@@ -1,4 +1,3 @@
-/** Employee metadata requests and the private credential entry path. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { PlannerError } from '../../core/contracts.ts';
@@ -13,7 +12,6 @@ export function createCredentialRequestRoutes(
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     // Private parsing never reflects plaintext or malformed secret input in an error.
-    // Reject/review/retry ignore their body, including malformed JSON, like Python.
     app.removeAllContentTypeParsers();
     app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, raw, done) => {
       done(null, raw);

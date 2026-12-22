@@ -1,4 +1,3 @@
-/** One short-lived Claude SDK session for a read that sends no prompt: owned, bounded, reaped. */
 import type { OwnedOneShotChildren, StopOptions } from '../../../lifecycle/contracts.ts';
 import { driver_environment } from '../../core/environment.ts';
 import { claude_manifest } from '../manifest.ts';
@@ -18,12 +17,6 @@ export interface ClaudeProbeSessionOptions {
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
 }
 
-/**
- * Starts the selected claude with an input stream that never yields, so no model turn runs,
- * hands the open query to `read`, then closes the query and reaps the child. Every failure,
- * the deadline and cancellation reject as `unavailable`; a failed native close rejects as
- * `ModelCatalogCleanupFailed`, which keeps the cleanup for a later retry.
- */
 export async function run_claude_probe_session<T>(
   claude_executable: string,
   children: OwnedOneShotChildren,
@@ -145,8 +138,6 @@ export async function run_claude_probe_session<T>(
           spawnClaudeCodeProcess(options) {
             const started = children.spawn(options.command, options.args, {
               cwd: options.cwd,
-              // The SDK adds and removes launch variables.
-              // The configured environment stays canonical.
               env: child_environment,
               stdio: ['pipe', 'pipe', 'pipe'],
             });

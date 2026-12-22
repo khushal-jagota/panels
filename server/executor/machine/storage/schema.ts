@@ -1,4 +1,3 @@
-/** Outbox format 5, unchanged from the Python executor except for the added Manager file table. */
 export const DATABASE_NAME = 'outbox.sqlite3';
 export { SPOOL_FORMAT_VERSION } from '../../wire.generated.ts';
 export const FORMAT_REFUSAL = 'unsupported outbox format; preserve the spool for compatible Panels';
@@ -27,8 +26,8 @@ export const OUTBOX_SCHEMA = [
   ) WITHOUT ROWID`,
 ] as const;
 /**
- * Added after format 5. An older executor ignores the table, so the format number stays, and
- * every open makes the table when it is missing.
+ * Added after format 5 without changing the format number, since older executors ignore the
+ * table; every open must create it when missing.
  */
 export const MANAGER_FILES_TABLE = `CREATE TABLE IF NOT EXISTS manager_files (
     manager_id TEXT NOT NULL, relative_path TEXT NOT NULL, byte_count INTEGER NOT NULL,

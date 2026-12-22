@@ -1,4 +1,3 @@
-/** Browser coverage for managed ticket-file previews. */
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -18,7 +17,6 @@ import {
   type ServerHandle,
 } from './support/fixtures.ts';
 
-/** Page-side state these tests keep on `window`. */
 type TestWindow = Window & {
   __retainedArtifactFrame?: Element;
   __retainedProposalArtifact?: Element | null;
@@ -26,7 +24,6 @@ type TestWindow = Window & {
   __artifactCompromised?: boolean;
 };
 
-/** A field edit can still resize the dock after its open/close transition finishes. */
 async function settleArtifactDock(page: Page): Promise<void> {
   await page.locator('[data-conversation-box]').evaluate(async (box, timeout) => {
     const deadline = performance.now() + timeout;
@@ -61,10 +58,8 @@ async function fadeEnded(page: Page): Promise<void> {
 }
 const CURRENT_HTML_FILE = `${CURRENT_FILE} iframe[data-file-preview-html]`;
 
-/** Production hosts retain page state while conversation covers it. */
 async function proveDockArtifactRetention(page: Page, label: string, evidence: string | undefined): Promise<void> {
   const artifact = page.locator('[data-ticket-artifact]');
-  // While the next file loads, the one before it stays under it. The newest is the file.
   const iframe = artifact.locator(CURRENT_HTML_FILE);
   const frame = artifact.frameLocator(CURRENT_HTML_FILE);
   const pane = page.locator('[data-conversation-pane]');
@@ -75,7 +70,6 @@ async function proveDockArtifactRetention(page: Page, label: string, evidence: s
   if ((await pane.getAttribute('data-conversation-state')) === 'opened')
     await page.locator('[data-conversation-collapse]').click({ timeout: WAIT_MS });
   await expect(pane).toHaveAttribute('data-conversation-state', 'rest', { timeout: WAIT_MS });
-  // The state changes before the dock motion releases the retained reader height.
   await expect(settledDock).toHaveCount(1, { timeout: WAIT_MS });
   await draft.fill('Keep this draft through full conversation');
   if ((await pane.getAttribute('data-conversation-state')) === 'opened')
@@ -132,7 +126,6 @@ async function proveDockArtifactRetention(page: Page, label: string, evidence: s
   expect(returnedBounds).not.toBeNull();
   expect(returnedBounds!.height).toBe(readerHeight);
   await draft.fill('');
-  // Focusing the field opens the phone conversation, including during cleanup.
   if ((await pane.getAttribute('data-conversation-state')) === 'opened')
     await page.locator('[data-conversation-collapse]').click({ timeout: WAIT_MS });
   await expect(settledDock).toHaveCount(1, { timeout: WAIT_MS });
@@ -176,7 +169,6 @@ function writeTicketFiles(server: ServerHandle, ticketId: string): void {
   writeFileSync(join(root, 'archive.bin'), Buffer.from('download me'));
 }
 
-/** Seed saved Markdown through the same proposal and decision writers as ordinary work. */
 async function settleWhatChanges(server: ServerHandle, ticketId: string, body: string): Promise<void> {
   await proposeAsWorker(server, ticketId, body);
   const ticket = await decide(server, ticketId, `approve-what_changes-${ticketId}`, {
@@ -200,11 +192,6 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   railServer,
   newContext,
 }) => {
-  // The real browser resolves managed assets and refreshes over its Ticket.
-  //
-  // Mock DOM preparation and API bytes cannot prove browser execution,
-  // sibling URL resolution, child navigation, or changed content in the open frame.
-  // The same browser and server exercise both hosts against the shipped bundle.
   const server = railServer;
   const startedAt = performance.now();
   const ticketId = (
@@ -281,7 +268,6 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
     `${server.base}/#/workspace/${ticketId}` + `?source=ticket&ticket=${ticketId}&path=previews%2Findex.html`;
   await page.waitForURL(artifactAddress, { timeout: WAIT_MS });
   const artifact = page.locator('[data-ticket-artifact]');
-  // While the next file loads, the one before it stays under it. The newest is the file.
   const iframe = artifact.locator(CURRENT_HTML_FILE);
   const frame = artifact.frameLocator(CURRENT_HTML_FILE);
   await frame.getByRole('heading', { name: 'Initial artifact' }).waitFor({ timeout: WAIT_MS });
@@ -310,8 +296,6 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   });
   expect(result).toEqual({ stored: 'saved', status: 200 });
 
-  // The browser, production route, served file and browser must agree on identity.
-  // A fixture-only DOM check cannot prove this connected retention boundary.
   for (const [width, height, layout] of [
     [1440, 1000, 'desktop'],
     [390, 844, 'mobile'],
@@ -321,7 +305,6 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
 
-  // Authored action anchors keep their handlers and never enter viewer navigation.
   const originalFrameSrc = await iframe.getAttribute('src');
   const requestsBeforeActions = [...htmlRequests];
   for (const [index, action] of ['empty', 'hash', 'none'].entries()) {
@@ -347,8 +330,6 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   await frame.getByRole('link', { name: 'Outside directory' }).click({ timeout: WAIT_MS });
   await frame.getByRole('heading', { name: 'HTML File' }).waitFor({ timeout: WAIT_MS });
 
-  // The frame moved away from the opened artifact, so Back is live. Refresh reloads the
-  // artifact that was opened, with its new content, not the page the frame moved to.
   await expect(artifact.locator('[data-ticket-artifact-back]')).toBeEnabled({ timeout: WAIT_MS });
   writeFileSync(documentPath, retainedDocument.replace('Initial artifact', 'Refreshed artifact'), 'utf8');
   await artifact.locator('[data-ticket-artifact-refresh]').click({ timeout: WAIT_MS });
@@ -372,12 +353,10 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   const review = page.locator('section[data-screen="review"]');
   const currentFinal = review.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-empty][data-review-final-count="0"]');
   await expect(currentFinal).toHaveCount(1, { timeout: WAIT_MS });
-  // The outgoing final screen remains mounted during the deck transition.
   await expect(review.locator('[data-deck-item]')).toHaveCount(1, { timeout: WAIT_MS });
   await expect(currentFinal).toBeVisible({ timeout: WAIT_MS });
   if (evidence) await page.screenshot({ path: join(evidence, 'combined-review-ui.png'), fullPage: true });
 
-  // Reuse this server and browser for the other hosts. No new provider run occurs.
   writeFileSync(documentPath, retainedDocument, 'utf8');
   const artifactLink = `[Dock artifact](/files/tickets/${ticketId}/previews/index.html)`;
   const project = await api.post(server, '/api/projects', { name: 'Dock artifact proof' });
@@ -387,7 +366,6 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   });
   await expectResponse(response.ok(), true, response);
   await page.goto(`${server.base}/#/workspace/manager/${manager.id}`);
-  // Clicking Goal also moves the pointer off the sidebar left under it by navigation.
   await page.locator('[data-goal-band] > button').click({ timeout: WAIT_MS });
   await page.locator('a.file-preview-artifact-link:visible[href*="index.html"]').first().click();
   for (const [width, height, layout] of [
@@ -456,10 +434,8 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
   railServer,
   newContext,
 }) => {
-  // Proves the live server PATCH -> SSE change stream -> TicketRoute refetch ->
-  // WorkerProposalCard + ArtifactPreview bar boundary in real Chromium. Lower layers
-  // cannot prove that a background holder transfer leaves the open artifact DOM node
-  // and bar draft untouched and submits the bumped proposal id on approval.
+  // A background holder transfer must leave the open artifact DOM node and bar draft untouched,
+  // and approval must submit the bumped proposal id.
   const server = railServer;
   const project = await api.post(server, '/api/projects', { name: 'Proposal retention proof' });
   const ticket = await api.post(server, '/api/tickets', {
@@ -497,6 +473,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
 
   const approvalCard = page.locator('[data-approval-block]');
   await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('The Boss');
+  await expect(approvalCard.locator('[data-reviewer-heading] [data-felt]')).toBeVisible();
   await approvalCard.locator('a[href*="proposal-note.md"]').click();
 
   const artifact = page.locator('[data-ticket-artifact]');
@@ -516,7 +493,6 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
     (window as unknown as TestWindow).__retainedProposalArtifact = document.querySelector('[data-ticket-artifact]');
   });
 
-  // Transfer ceiling_holder from chief to owner while the proposal artifact and draft note are open.
   await api.patch(server, `/api/tickets/${ticketId}`, {
     ceiling_holder: { kind: 'owner', id: 'owner' },
   });
@@ -526,6 +502,14 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
     timeout: WAIT_MS,
   });
   await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('User');
+  // The User's drawing has its own colours for each theme, and a theme change repaints it in place.
+  const userFace = approvalCard.locator('[data-reviewer-heading] [data-user-avatar]');
+  const drawing = (): Promise<string> => userFace.evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const dark = await drawing();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(drawing).not.toBe(dark);
   await expect(artifact).toBeVisible();
   await expect(bar).toBeVisible();
   await expect(noteInput).toHaveValue(draftNote);
@@ -541,7 +525,6 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
     await page.screenshot({ path: join(evidence, 'proposal-artifact-after-transfer.png'), fullPage: true });
   }
 
-  // Approve from the bar and confirm the bumped proposal id and preserved note reach the server.
   const decisionUrl = `${server.base}/api/tickets/${ticketId}/decision-operations/`;
   const approvedResponse = page.waitForResponse(
     (response) => response.request().method() === 'POST' && response.url().startsWith(decisionUrl),
@@ -568,8 +551,6 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
 });
 
 test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', async ({ railServer: server, newContext }) => {
-  // Only a browser plus the file server proves delegated clicks, frame _top containment,
-  // refusal of private bytes, and Back across the two histories. Reuse the rail host.
   const started = performance.now();
   const ticket = await api.post(server, '/api/tickets', {
     title: 'Relative artifact links', worker_type: 'coding', brief: 'Browser proof.',
@@ -589,7 +570,6 @@ test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', 
     `#/preview?source=ticket&ticket=${ticket.id}&path=artifacts%2Fsource.md`, '[data-file-preview-markdown]');
   const location = page.url();
   const viewer = page.locator('[data-ticket-artifact]');
-  // While the next file loads, the one before it stays under it. The newest is the file.
   const file = viewer.locator(CURRENT_FILE);
   for (const [label, text] of [['Sibling', 'Sibling evidence'], ['JSON', 'Download'], ['Missing', 'This file is not available'], ['Private', 'This file is not available']]) {
     await file.getByRole('link', { name: label, exact: true }).click();

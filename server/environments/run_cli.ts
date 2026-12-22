@@ -1,4 +1,3 @@
-/** A prepared launch retains its listener until the executable consumes or abandons it. */
 import type { OperatorHandler } from './command_contracts.ts';
 import { EnvironmentValidationError } from './registry/contracts.ts';
 export const environment_run: OperatorHandler<'run'> = async (args, deps) => {

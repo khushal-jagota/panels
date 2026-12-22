@@ -1,13 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  /** One line of words that can change. The old words lift and fade as the new ones rise into the
-   *  same place. The line keeps a fixed height, so nothing around it moves. The first words and
-   *  unchanged words do not move. */
   let { text, class: className = "" }: { text: string; class?: string } = $props();
 
   type Words = { id: number; text: string; motion: "" | "in" | "leave" };
   let next = 1;
-  // The first words are there on the first paint.
   let shown = $state<Words[]>([{ id: 0, text: untrack(() => text), motion: "" }]);
 
   $effect(() => {

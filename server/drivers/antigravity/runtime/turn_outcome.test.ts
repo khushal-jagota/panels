@@ -13,7 +13,6 @@ beforeEach(() => {
   const conversations = join(home, 'antigravity-cli', 'conversations');
   mkdirSync(conversations, { recursive: true });
   database = new BetterSqlite3(join(conversations, `${SESSION}.db`));
-  // agy 1.5.10's own steps table, as found on the VPS.
   database.exec(
     'CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, status, has_subtrajectory, ' +
       'metadata blob, error_details blob, permissions blob, task_details blob, render_info blob, ' +
@@ -27,11 +26,10 @@ afterEach(() => {
 const add_step = (type: number, payload: string) =>
   database
     .prepare('INSERT INTO steps (step_type, step_payload) VALUES (?, ?)')
-    // A protobuf field header leads the text, as in agy's own payloads.
     .run(type, Buffer.concat([Buffer.from([0x0a, 0x80, 0x01]), Buffer.from(payload)]));
 
-// Risk: an earlier turn's error fails a later, healthy turn, or a turn agy ended `end_turn` on
-// an API error is reported as a success. Only the newest step this prompt added counts.
+// Risk: an earlier turn's error fails a later healthy turn, or an API error ending in end_turn
+// reads as success.
 test('only a new error step fails the turn, with the API message or the quota text', async () => {
   add_step(17, 'Error 400, Message: An old failure., Status: INVALID_ARGUMENT, Details: []');
   const quiet = watch_antigravity_prompt_outcome(home, SESSION);

@@ -7,7 +7,7 @@ const start = (identity: [string, string][]) =>
     role_materials: { identity_environment_variables: identity },
   }) as unknown as ResolvedConversationStart;
 
-// Gap: scratch followed worker_ticket_id alone, so Managers launched without a TMPDIR.
+// Risk: a Manager launches without a TMPDIR.
 test('scratch belongs to a Worker or a Manager, never the Chief', () => {
   expect(
     scratch_owner(

@@ -20,6 +20,21 @@ export const maki_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_MAKI_EXECUTABLE'],
     reserved_environment_prefixes: ['MAKI_'],
+    account_install: {
+      kind: 'archive',
+      version: {
+        address: 'https://github.com/tontinton/maki/releases/latest/download/sha256sums.txt',
+        pattern: / maki-(v[\d.]+)-/,
+      },
+      platforms: {
+        'linux-x64': 'x86_64-unknown-linux-musl',
+        'darwin-arm64': 'aarch64-apple-darwin',
+      },
+      archive:
+        'https://github.com/tontinton/maki/releases/download/{version}/maki-{version}-{platform}.tar.gz',
+      checksum: 'https://github.com/tontinton/maki/releases/download/{version}/sha256sums.txt',
+      program: 'maki',
+    },
     status_recipe: {
       executable_name: 'maki',
       missing_binary_diagnosis: 'Install Maki and put `maki` on PATH.',

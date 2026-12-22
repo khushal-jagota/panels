@@ -18,7 +18,6 @@ export function part(
     result.approval = options.approval;
   return result;
 }
-/** Part names come as words, each of which may hold a comma-separated list: `a,b c`. */
 export function parse_part_names(words: readonly string[]): string[] | null {
   if (!words.length) return null;
   const names = words.flatMap((word) => word.split(',')).map((name) => name.trim());

@@ -1,4 +1,8 @@
+import { render } from 'svelte/server';
+import { createRawSnippet } from 'svelte';
 import { describe, expect, it } from 'vitest';
+import TicketStageSection from '../src/components/TicketStageSection.svelte';
+import PaneWithQueryClient from './fixtures/PaneWithQueryClient.svelte';
 import type { TicketDetail } from '../src/lib/types';
 import { finalApprovalFor, type WorkerTypeManifest } from '../src/lib/lifecycle';
 import type { TicketRecord } from '../src/lib/navigation/contracts';
@@ -51,11 +55,9 @@ describe('Ticket section presentation',()=>{
       expect(ticketSectionFieldState(section,view,'plan')).toBe('current-awaiting-approval');
       const lost=knowledge.loseRuntime()!;
       expect(lost.publication).toBe(view.publication);
-      // Runtime loss does not remove the loaded section.
       expect(ticketSection(detail,configuration)).toBeDefined();
       expect(ticketSectionRunLabel(section,lost)).toBe('Needs Manager review');
       expect(ticketSectionFieldState(section,lost,'plan')).toBe('current-awaiting-approval');
-      // The server's last decision stays; only the conversation facts become unknown.
       expect(ticketSectionFacts(section,lost)).toMatchObject({group:'status_awaiting_approval',awaiting_reply:true,awaiting_answer:null,
         conversation_signal:{message_for_owner:true}});
       expect(ticketSectionFacts(section,{...lost,conversations:new Map()}).conversation_signal).toEqual({});
@@ -80,14 +82,34 @@ describe('Ticket section presentation',()=>{
       resumed.value.attention.current!.awaiting_answer=false;
       adapter.publishSnapshot(currentSnapshot({...continuity,revision:'2',records:[held,resumed]}),'held-working');
       expect(ticketSectionRunLabel(section,knowledge.accept(adapter.getPublication()!))).toBe('Working');
-      // Until the live view holds the Ticket, the page shows it as resting.
       expect(ticketSectionRunLabel(section,null)).toBe('Waiting');
+    } finally {adapter.destroy();}
+  });
+  it('shows a running command on the current stage and in the dock, while the Worker is idle',()=>{
+    const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
+    try {
+      const command={...configuration,stages:configuration.stages.map(stage=>stage.id==='needs_plan' ? {...stage,ownership_mode:'command' as const} : stage)};
+      const section=ticketSection({...detail,ticket_status:'agent_owned',pending_proposal:null},command)!;
+      const running={...record,value:{...record.value,stage_ownership:'command',ticket_status:'agent_owned',proposal_field:null,proposal_created_at:null,proposal_id:0}};
+      const idle=conversation('conversation',0,false,false);
+      Object.assign(idle.value.attention.current!,{activity:'idle',awaiting_answer:false});
+      idle.value.attention.current!.signal.working=false;
+      adapter.publishSnapshot(currentSnapshot({...continuity,records:[running,idle]}),'command');
+      const view=knowledge.accept(adapter.getPublication()!),facts=ticketSectionFacts(section,view);
+      expect(ticketSectionRunLabel(section,view)).toBe('Running command');
+      const empty=createRawSnippet(()=>({render:()=>'<i></i>'}));
+      const stage=render(TicketStageSection,{props:{name:'plan',ticketStage:'needs_plan',lifecycle:section.lifecycle,
+        reviewer:empty,work:empty,live:{...facts,id:'ticket',title:'Ticket',stage:'needs_plan',conversation_id:'conversation'}}}).body;
+      expect(stage).toContain('data-conversation-signal="running_command"');
+      const dock=render(PaneWithQueryClient,{props:{conversationId:'conversation',draftKey:'command',onSend:async()=>'accepted' as const,
+        conversationState:'rest',runningCommand:facts.agent_state==='running_command'}}).body;
+      expect(dock).toContain('data-conversation-rest-state="running-command"');
+      expect(dock).toContain('Running command');
     } finally {adapter.destroy();}
   });
   it('names a blocked Ticket with a parked proposal as blocked in the heading and the stage marker',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     try {
-      // A live blocker outranks the proposal: the server's status is blocked.
       const blocked={...record,value:{...record.value,ticket_status:'blocked',blocked:true,ceiling_holder:{kind:'owner',id:'owner'}}};
       adapter.publishSnapshot(currentSnapshot({...continuity,records:[blocked]}),'blocked');
       const view=knowledge.accept(adapter.getPublication()!);

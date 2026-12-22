@@ -8,11 +8,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   belongsInQueueTray, homeHasTheSend, reduceSentMessages, sentMessageNote,
-  type SentMessage, type SentMessageFate, type SentMessageInput
+  type SentMessage, type SentMessageFate, type SentMessageInput, type SentMessageState
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
 import type { PendingAttachment, AttachmentUploadAdapter, AttachmentUploadStatus } from '../src/lib/conversation/attachmentUploads/contracts';
-import { tabStorage } from "./support/tabStorage";
+import { closeDatabases, refuseDatabase, tabStorage } from "./support/tabStorage";
 import { recallSentMessages, saveDraftPieces, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
 import type { HeldPrompt, PendingMessage } from '../src/lib/conversation/wire';
@@ -64,7 +64,7 @@ describe('one input moves one fate', () => {
 
 describe('the server\'s held and pending lists', () => {
   const view = (messages: SentMessage[], heldPrompts: Partial<HeldPrompt>[], pending: Partial<PendingMessage>[] = [], settledIds: string[] = []) =>
-    reduceSentMessages({ messages, settledIds }, { kind: 'view', conversationId: 'c', shownInLenses: () => ['focus', 'team', 'full'],
+    reduceSentMessages({ messages, settledIds }, { kind: 'view', conversationId: 'c', drawn: new Set(), shownInLenses: () => ['focus', 'team', 'full'],
       held: heldPrompts.map((prompt, index) => ({ held_prompt_id: `h${index}`, sender_label: 'owner', sent_at_unix_milliseconds: 5,
         queue_reason: 'requested', requested_mode: 'queue', text: 'held words', ...prompt }) as HeldPrompt),
       pending: pending.map(prompt => ({ requested_mode: 'steer', sender_label: 'Chief', sender: null, recipient: null,
@@ -102,7 +102,7 @@ describe('the server\'s held and pending lists', () => {
 
   it('keeps an own message the queue let go as accepted, and drops another sender\'s', () => {
     const before = view([message({ kind: 'accepted' })], [{ sender_message_id: 'm' }, { sender_message_id: 'agent' }]);
-    const after = reduceSentMessages({ messages: before, settledIds: [] }, { kind: 'view', conversationId: 'c', held: [], pending: [], shownInLenses: () => ['focus', 'team', 'full'] }).messages;
+    const after = reduceSentMessages({ messages: before, settledIds: [] }, { kind: 'view', conversationId: 'c', drawn: new Set(), held: [], pending: [], shownInLenses: () => ['focus', 'team', 'full'] }).messages;
     expect(after.map(entry => [entry.messageId, entry.fate.kind])).toEqual([['m', 'accepted']]);
   });
 });
@@ -118,7 +118,7 @@ describe('the wait for an answer', () => {
 
 describe('a server list read before this tab recalled its messages', () => {
   it('gives the place back to the own copy, at the further step', () => {
-    const early = reduceSentMessages({ messages: [], settledIds: [] }, { kind: 'view', conversationId: 'c', shownInLenses: () => ['focus', 'team', 'full'], pending: [],
+    const early = reduceSentMessages({ messages: [], settledIds: [] }, { kind: 'view', conversationId: 'c', drawn: new Set(), shownInLenses: () => ['focus', 'team', 'full'], pending: [],
       held: [{ held_prompt_id: 'h', sender_message_id: 'm', sender_label: 'owner', sent_at_unix_milliseconds: 1, queue_reason: 'requested', text: 'words' } as HeldPrompt] });
     const own = message({ kind: 'checking' }, { sentFrom: 'review', restored: true });
     const [merged] = reduceSentMessages(early, { kind: 'recalled', messages: [own] }).messages;
@@ -133,6 +133,19 @@ describe('the rows drawn for a conversation', () => {
     const drawn = reduceSentMessages(state, { kind: 'rows', conversationId: 'c', drawn: new Set(['m']), transcript: true });
     expect(drawn.messages.map(entry => entry.messageId)).toEqual(['d', 'other']);
     expect(drawn.settledIds).toEqual(['m']);
+    // The server returned it to the queue: the late list cannot bring it back under its own row,
+    // and once that row leaves, the message waits in the tray again.
+    const own = (state: SentMessageState) => state.messages.find(entry => entry.messageId === 'm');
+    const returned = (rows: string[]) => reduceSentMessages(drawn, { kind: 'view', conversationId: 'c', drawn: new Set(rows), pending: [], shownInLenses: () => ['focus'],
+      held: [{ held_prompt_id: 'h', sender_message_id: 'm', sender_label: 'owner', sent_at_unix_milliseconds: 1, queue_reason: 'steer_refused', text: 'words' } as HeldPrompt] });
+    expect(own(returned(['m']))).toBeUndefined();
+    expect(belongsInQueueTray(own(returned([]))!)).toBe(true);
+    // The agent takes it from the queue. It stays on screen until its new row is drawn.
+    const taken = reduceSentMessages(returned([]), { kind: 'view', conversationId: 'c', drawn: new Set(), held: [], shownInLenses: () => ['focus'],
+      pending: [{ sender_message_id: 'm', sender_label: 'owner', sent_at_unix_milliseconds: 1, requested_mode: 'steer', text: 'words' } as PendingMessage] });
+    expect(own(taken)?.fate).toEqual({ kind: 'accepted' });
+    const redrawn = reduceSentMessages(taken, { kind: 'rows', conversationId: 'c', drawn: new Set(['m']), transcript: true });
+    expect(own(redrawn)).toBeUndefined();
     expect(reduceSentMessages(drawn, { kind: 'rows', conversationId: 'c', drawn: new Set(), transcript: false }).messages.map(entry => entry.messageId)).toEqual(['other']);
     const many = { messages: Array.from({ length: 301 }, (_, index) => message({ kind: 'delivered' }, { messageId: `d${index}`, conversationId: 'o' })), settledIds: [] };
     expect(reduceSentMessages(many, { kind: 'rows', conversationId: 'c', drawn: new Set(), transcript: true }).messages).toHaveLength(300);
@@ -178,7 +191,7 @@ describe('the ledger', () => {
       const posted: string[] = [];
       ledger.useTransport(async body => { posted.push(body.sender_message_id!); return { fate: 'accepted', conversation_id: 'c' }; });
       const withFile = message({ kind: 'waiting' }, { content: [{ piece: 'file', data: 'AAAA', media_type: 'text/plain', file_name: 'a.txt' }] });
-      expect(await ledger.add(withFile)).toBe('The file could not be saved in this browser. It was returned to the composer.');
+      expect(await ledger.add(withFile)).toBe('The file could not be saved in this browser.');
       await ledger.pump();
       expect(posted).toEqual([]);
       expect(ledger.messages).toEqual([]);
@@ -287,17 +300,30 @@ describe('the ledger', () => {
     ]);
   });
 
-  // A chat can feed the list it moves to before that list has read its saved copy.
-  it('keeps a saved message and its file when a chat feeds the list before it is read', async () => {
-    const rows = new Map<string, unknown>();
-    setSentMessageFileStoreForTest({ read: async key => rows.get(key), write: async (key, value) => { rows.set(key, value); },
-      remove: async key => { rows.delete(key); } });
+  // A chat can feed the list it moves to before that list has read its saved copy. The browser
+  // can also refuse one read. This uses the browser's own store, which opens again after that.
+  it('keeps a saved message and its file when a chat feeds the list before it is read, or a read fails', async () => {
+    vi.resetModules();
+    const store = () => import('../src/lib/conversation/sentMessages/store');
     const file = { piece: 'file' as const, data: 'aGVsbG8=', media_type: 'text/plain', file_name: 'notes.txt' };
-    await saveSentMessages('early', [message({ kind: 'waiting' }, { content: [file] })]);
+    expect(await (await store()).saveSentMessages('early', [message({ kind: 'waiting' }, { content: [file] })])).toBe(true);
+    // The browser can also close the store while the page has it open. One use fails, not each.
+    closeDatabases();
+    await expect((await store()).recallSentMessages('early')).rejects.toThrow('could not be read');
+    expect(await (await store()).recallSentMessages('early')).toHaveLength(1);
+    vi.resetModules();
+    const { NOT_READ_NOTE, SentMessageLedger } = await import('../src/lib/conversation/sentMessages/ledger.svelte');
+    const allow = refuseDatabase();
     const ledger = new SentMessageLedger('early', null);
-    await ledger.apply({ kind: 'rows', conversationId: 'other', drawn: new Set(['drawn']), transcript: true });
+    // Nothing replaces the saved copy, and no new message is taken over it.
+    expect(await ledger.apply({ kind: 'rows', conversationId: 'other', drawn: new Set(['drawn']), transcript: true })).toBe(false);
+    expect(ledger.messages).toEqual([]);
+    expect(await ledger.add(message({ kind: 'waiting' }, { messageId: 'new' }))).toBe(NOT_READ_NOTE);
+    allow();
+    // The next use opens the store again and reads it.
+    await ledger.apply({ kind: 'rows', conversationId: 'other', drawn: new Set(['another']), transcript: true });
     expect(ledger.messages.map(entry => entry.messageId)).toEqual(['m']);
-    expect((await recallSentMessages('early')).map(entry => entry.content)).toEqual([[file]]);
+    expect((await (await store()).recallSentMessages('early')).map(entry => entry.content)).toEqual([[file]]);
   });
 
   // A save asked for while a new message is being saved must not write the list from before it.

@@ -1,4 +1,3 @@
-/** Rectangles use layout-viewport CSS pixels, including visual viewport displacement. */
 export interface LayoutRectangle {
   top: number;
   left: number;

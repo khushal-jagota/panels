@@ -1,4 +1,3 @@
-/** Codex's card readers: its `login status` answer with the saved login, and its model catalog. */
 import type {
   BackendIdentity,
   CatalogReader,

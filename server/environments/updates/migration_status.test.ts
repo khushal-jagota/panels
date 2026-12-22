@@ -24,7 +24,6 @@ import type { MigrationGraph } from '../release/contracts.ts';
 import { create_migration_status } from './migration_status.ts';
 
 it('accepts the head and TypeScript ancestors; refuses Python ancestors and unknown revisions; a missing baseline means an empty chain', async () => {
-  // The ancestor rule decides the backup and admits the install. A temporary staged app.
   const repository = resolve(import.meta.dirname, '../../..');
   const root = mkdtempSync(join(tmpdir(), 'panels-node-frontier-'));
   try {
@@ -81,7 +80,6 @@ it('accepts the head and TypeScript ancestors; refuses Python ancestors and unkn
       [false, true, true, refused, refused],
     );
 
-    // Without a baseline file the chain is empty: only the head is accepted.
     rmSync(join(staged, BASELINE_MIGRATION_GRAPH_PATH));
     assert.deepEqual(await Promise.all([rebuild_step.revision, probe_step.revision].map(outcome)), [
       false,

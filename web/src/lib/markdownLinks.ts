@@ -7,8 +7,6 @@ function label(node: MarkdownTreeNode): string {
   return node.value ?? String(node.properties?.alt ?? node.children?.map(label).join("") ?? "");
 }
 
-/** Read links from chat's sanitized tree. Keep the surrounding plain text,
- * including punctuation and line breaks. Omit reference definitions. */
 export function markdownLinks(source: string): Part[] {
   if (!source.includes("[")) return [{ text: source }];
   const { children, definitions } = parseMarkdown(source);

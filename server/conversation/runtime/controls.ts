@@ -58,6 +58,7 @@ import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { Message, ReservedTurn } from './contracts.ts';
 import { is_task_notice, user_queue_position } from '../logic/held_line.ts';
 import { discarded_row, prompt_row, uncertain_row } from './messages.ts';
+import { await_unread_steers, release_unread_steers } from './interrupted_steers.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { ConversationState, same_turn, set_phase } from './state.ts';
 import type { LockLease } from './synchronization.ts';
@@ -158,8 +159,9 @@ export async function cancel_and_end_running_turn(
       needs_result ? cancellation.id : null,
     );
     let admitted: Awaited<ReturnType<BackendChild['cancel_running_turn']>>;
+    const command = cancellation.command;
+    if (command) await_unread_steers(host, state, running.token, command.command_id);
     try {
-      const command = cancellation.command;
       const request = host.native_operation(() => child.cancel_running_turn(command));
       if (needs_result && command) {
         // Placement in the mailbox is not confirmation from the agent. Observe the same
@@ -177,6 +179,7 @@ export async function cancel_and_end_running_turn(
       } else admitted = await request;
     } catch (error) {
       if (host.shutting_down) throw error;
+      if (command) release_unread_steers(state, command.command_id);
       if (needs_result) {
         log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
         follow = () =>
@@ -202,19 +205,19 @@ export async function cancel_and_end_running_turn(
       cancel_fact = { ...attempt, status: S.unknown };
       return;
     }
-    if (
-      typeof admitted === 'object' ||
-      admitted === 'unconfirmed' ||
-      admitted === 'publication_failed'
-    ) {
-      waiting = typeof admitted === 'object';
+    const pending = typeof admitted === 'object' && 'completion' in admitted ? admitted : null;
+    if (pending !== null || admitted === 'unconfirmed' || admitted === 'publication_failed') {
+      waiting = pending !== null;
       const completion =
-        typeof admitted === 'object' ? admitted.completion : Promise.resolve(admitted);
+        pending !== null
+          ? pending.completion
+          : Promise.resolve(admitted as Exclude<typeof admitted, object | boolean | void>);
       follow = () => await_cancellation_result(host, state, child, cancellation, completion);
       cancel_fact = { ...attempt, status: admitted === 'unconfirmed' ? S.unknown : S.accepted };
       return;
     }
-    if (admitted === false || !cancellation.command || needs_result)
+    if (admitted === false && command) release_unread_steers(state, command.command_id);
+    if (admitted === false || !command || needs_result)
       await host.persist(state, () =>
         settle_cancellation(host, cancellation, admitted === false ? 'failed' : 'succeeded'),
       );
@@ -235,10 +238,13 @@ export async function interrupt(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   origin: CancellationOrigin,
+  turn_number?: number,
 ): Promise<void> {
   const lease = await host.acquire_settled(state);
   try {
     if (!state.running_turn) return;
+    // A later turn, such as one a held message started, is not the turn asked to stop.
+    if (turn_number !== undefined && state.running_turn.token.turn_number !== turn_number) return;
     try {
       await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
     } finally {
@@ -288,6 +294,7 @@ export async function discard_all(
 ): Promise<void> {
   state.late_steer_generation += 1;
   state.late_steers.clear();
+  for (const cancelled of state.cancelled_steers.values()) cancelled.discard = true;
   for (const message of [...state.held_prompts]) {
     if (message.delivery_uncertain) continue;
     state.held_prompts.splice(state.held_prompts.indexOf(message), 1);
@@ -620,6 +627,24 @@ const late_steer_messages = new WeakMap<Promise<void>, string | null>();
 export function late_steer_owns_message(state: ConversationState, id: string | null): boolean {
   return [...state.late_steers].some((task) => late_steer_messages.get(task) === id);
 }
+export function hold_unread_steer(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  message: Message,
+  position?: number,
+): void {
+  const fate = host.hold_prompt(
+    state,
+    { ...message, recording_receipt: null, queue_reason: PromptQueueReason.steer_refused },
+    position,
+  );
+  for (const attempt of recipient_attempts_for(
+    host.options.store.start_admission_database,
+    state.record.conversation_id,
+    [message],
+  ))
+    finish_recipient_delivery(host.options.store.start_admission_database, attempt, fate);
+}
 export function watch_late_steer(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -649,17 +674,7 @@ export function watch_late_steer(
           message.sender_message_id === null ||
           !state.held_prompts.some((held) => held.sender_message_id === message.sender_message_id)
         ) {
-          const fate = host.hold_prompt(
-            state,
-            { ...message, recording_receipt: null, queue_reason: PromptQueueReason.steer_refused },
-            position_after(state, held_before),
-          );
-          for (const attempt of recipient_attempts_for(
-            host.options.store.start_admission_database,
-            state.record.conversation_id,
-            [message],
-          ))
-            finish_recipient_delivery(host.options.store.start_admission_database, attempt, fate);
+          hold_unread_steer(host, state, message, position_after(state, held_before));
         }
       });
     }

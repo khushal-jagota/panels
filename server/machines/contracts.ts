@@ -1,4 +1,3 @@
-/** Stable execution destinations and their public display identity. */
 export const MACHINE_ICONS = ['server', 'laptop', 'desktop', 'cloud'] as const;
 export const MACHINE_COLORS = [
   'jade',

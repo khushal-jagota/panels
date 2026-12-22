@@ -13,7 +13,6 @@ const MONTHS_SHORT = [
   "Dec"
 ];
 
-// "Jul 10" — short-month day label, the date form the redesign speaks in.
 export function shortMonthDayLabel(date: Date): string {
   return `${MONTHS_SHORT[date.getMonth()]} ${date.getDate()}`;
 }

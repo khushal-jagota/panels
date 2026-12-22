@@ -1,4 +1,3 @@
-/** Hosted Darwin proof: real APP group custody, short socket exchange and restart. */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +12,6 @@ test.skipIf(process.env.GITHUB_ACTIONS !== 'true' || process.platform !== 'darwi
   'Darwin APP retains supervisor group through restart and releases its short control socket',
   async () => {
     const started = performance.now();
-    // A short private temp root models the native runtime root without shared account state.
     const root = mkdtempSync('/var/tmp/p7-');
     const app = join(root, 'app.mjs');
     const record = join(root, 'pid');
@@ -67,7 +65,6 @@ test.skipIf(process.env.GITHUB_ACTIONS !== 'true' || process.platform !== 'darwi
       expect(darwin_worker_process_info(first)).toBeNull();
       expect(darwin_worker_process_info(replacement)).toMatchObject({ parent: process.pid, group });
     } finally {
-      // Invoke only this supervisor's retained handler. No test-runner or account signal.
       const stop = process.listeners('SIGTERM').find((callback) => !before.has(callback));
       stop?.('SIGTERM');
       expect((await observe_promise(running, AbortSignal.timeout(5000))).completed).toBe(true);

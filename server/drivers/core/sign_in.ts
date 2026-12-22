@@ -46,6 +46,8 @@ export interface CommandSignInRecipe {
   readonly kind: 'command';
   /** After the executable. `{home}` stands for the driver's resolved home. */
   readonly arguments: readonly string[];
+  /** The login of older versions, tried when the agent ends before it offers a link. */
+  readonly older_arguments?: readonly string[];
   /** Run in a hidden terminal, for an agent that refuses a plain pipe. */
   readonly terminal?: boolean;
   /** Set for the login only, over the machine's provider environment. */

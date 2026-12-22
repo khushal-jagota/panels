@@ -12,7 +12,7 @@ export function createMetricsApi(): MetricsApi {
       const abort = () => { const index = waiting.indexOf(ready); if (index >= 0) waiting.splice(index, 1); reject(new DOMException('Aborted', 'AbortError')); };
       waiting.push(ready); signal.addEventListener('abort', abort, { once: true });
     });
-    // A released slot belongs to this waiter until it starts or observes cancellation.
+    // A freed slot must pass to a waiting read, not be released first, or the bound breaks.
     else active++;
     try { if (signal.aborted) throw new DOMException('Aborted', 'AbortError'); return await read(); }
     finally { const next = waiting.shift(); if (next) next(); else active--; }

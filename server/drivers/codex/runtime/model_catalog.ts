@@ -1,4 +1,4 @@
-/** Ask the app-server for models. Catalog presence does not establish entitlement. */
+/** Catalog presence does not establish entitlement. */
 import { homedir } from 'node:os';
 import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import { CodexAppServerClient, CodexAppServerError } from './client.ts';

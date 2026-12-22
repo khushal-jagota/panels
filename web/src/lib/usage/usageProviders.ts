@@ -11,10 +11,8 @@ export const NON_DRIVER_USAGE_SOURCES: Readonly<Record<string, { label: string; 
   grok: { label: "Grok Build", color: "#a1a1aa" },
 };
 
-/** A source nobody names shows its capitalised key in the neutral colour. */
 const UNKNOWN_USAGE_SOURCE_COLOR = "#a1a1aa";
 
-/** Stacking order, bottom first: the drivers in the server's order, then the other sources. */
 export function usageSourceOrder(drivers: readonly DriverPresentation[] | undefined): readonly UsageProviderKind[] {
   return [...(drivers ?? []).map((driver) => driver.driver_kind), ...Object.keys(NON_DRIVER_USAGE_SOURCES)];
 }

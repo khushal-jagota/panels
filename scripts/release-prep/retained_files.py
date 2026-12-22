@@ -17,7 +17,6 @@ if not all(p.is_relative_to(root) for p in (seed, trial, report)) or seed == tri
     raise ValueError('Expected separate private roots')
 attempt = json.loads((trial / 'data/update-attempt.json').read_text())
 pressed = datetime.fromisoformat(attempt['steps']['pressed']).timestamp()
-# Keep the predecessor as the independent reference for file loss.
 db = sqlite3.connect((seed / 'data/planner.db').as_uri() + '?mode=ro', uri=True)
 expiry = {key: end is not None and end + 7 * 86400 <= pressed
           for key, end in db.execute('SELECT id,done_at FROM tickets')}

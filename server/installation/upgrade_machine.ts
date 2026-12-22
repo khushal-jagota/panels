@@ -1,11 +1,10 @@
-/** Enroll only the missing local machine of a previously installed home. */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Database } from '../core/database/contracts.ts';
 import { plist } from '../executor/machine/platform.ts';
 import { ensure_home_login_link } from '../environments/updates/darwin/jobs.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import {
   enroll_missing_home_machine,
   has_home_credential,
@@ -26,13 +25,14 @@ export async function ensure_upgrade_machine(
   database: Database,
   deps: HomeInstallDependencies,
 ): Promise<void> {
+  const machine_id = database.read(home_machine_id);
   const pending = join(root, 'data/home-machine-enrollment.json');
   let resume = false;
   let machine_revision = revision;
   try {
     const record = JSON.parse(await readFile(pending, 'utf8'));
     if (
-      record.machine_id !== HOME_MACHINE_ID ||
+      record.machine_id !== machine_id ||
       typeof record.revision !== 'string' ||
       !/^[0-9a-f]{40}$/.test(record.revision)
     )
@@ -52,7 +52,7 @@ export async function ensure_upgrade_machine(
     } catch (error) {
       if (!absent(error)) throw error;
     }
-    atomic_write_json(pending, { machine_id: HOME_MACHINE_ID, revision });
+    atomic_write_json(pending, { machine_id, revision });
   }
   await mkdir(machine, { recursive: true, mode: 0o700 });
   const runtime = join(machine, 'runtime');
@@ -66,7 +66,7 @@ export async function ensure_upgrade_machine(
   } catch (error) {
     if (!absent(error)) throw error;
     machine_revision = revision;
-    atomic_write_json(pending, { machine_id: HOME_MACHINE_ID, revision: machine_revision });
+    atomic_write_json(pending, { machine_id, revision: machine_revision });
     const temporary = join(machine, '.runtime-installing');
     await rm(temporary, { recursive: true, force: true });
     try {
@@ -84,7 +84,7 @@ export async function ensure_upgrade_machine(
   }
   const saved = credential;
   database.write((tx) => enroll_missing_home_machine(tx, deps.system, saved));
-  atomic_write_json(join(state, 'identity.json'), { machine_id: HOME_MACHINE_ID });
+  atomic_write_json(join(state, 'identity.json'), { machine_id });
   const service =
     deps.system === 'darwin'
       ? service_unit.replace(/^gui\/\d+\//, '')
@@ -132,10 +132,10 @@ export async function ensure_upgrade_machine(
     );
     await plan.start_machine(deps.execution);
   }
-  // The credential stays owned after a database rollback. A later upgrade reuses
-  // it and the baseline machine service even if it targets a different release.
+  // The machine credential survives a database rollback, and a later upgrade must reuse it and
+  // the baseline machine service.
   atomic_write_json(pending, {
-    machine_id: HOME_MACHINE_ID,
+    machine_id,
     revision: machine_revision,
     complete: true,
   });

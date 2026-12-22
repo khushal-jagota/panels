@@ -1,10 +1,8 @@
-/** Conservative schema admission: optional additions never narrow an old message. */
 import { isDeepStrictEqual } from 'node:util';
 import { is_record } from '../../core/records.ts';
 
 type Definitions = Record<string, unknown>;
 
-/** A required string tag with unique values keeps oneOf branches disjoint. */
 function tagged_branches(schema: Definitions, defs: Definitions): Map<string, string> | null {
   const tag = is_record(schema.discriminator) ? schema.discriminator.propertyName : null;
   if (
@@ -77,7 +75,6 @@ function additive(
         if (!(field in next[name]) || !additive(schema, next[name][field], defs)) return false;
     } else if (!additive(value, next[name], defs)) return false;
   }
-  // A new constraint can reject old data. Only annotations and optional properties are additions.
   return Object.keys(next).every(
     (name) =>
       name in old || ['description', 'title', 'default', 'properties', '$defs'].includes(name),

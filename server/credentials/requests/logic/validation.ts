@@ -1,4 +1,3 @@
-/** Bounded public request metadata and the existing canonical snapshot decoder. */
 import { is_record as object } from '../../../core/records.ts';
 import { isIP } from 'node:net';
 import { invalid, text, validate_field_names } from '../../logic/validation.ts';
@@ -121,7 +120,6 @@ export function validate_request(value: unknown): CreateCredentialRequestBody {
     use: text(value.use, 2000).trim(),
     auth_kind: kind,
     header_name: header as string | null,
-    // Only a fields request carries the key, so a bearer or header request keeps its old form.
     ...(fields === null ? {} : { fields }),
     help: hint,
     help_url: url,

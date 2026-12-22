@@ -1,4 +1,3 @@
-/** Admit a machine provider update result before the server returns it. */
 import { HttpError } from '../../core/http/errors.ts';
 import { is_record } from '../../core/records.ts';
 import type { BackendUpdateResult } from './contracts.ts';

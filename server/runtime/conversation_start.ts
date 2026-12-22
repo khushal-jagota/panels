@@ -14,7 +14,7 @@ import { read_machine } from '../machines/data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { require_usable_model, stored_default_model } from '../conversation/backend_state.ts';
 import { assert_test_database_path } from '../core/test_paths.ts';
-/** Route-owned start/send/reset phases. No SQL capability survives an await. */
+/** No SQL capability survives an await. */
 import { observe_conversation_operation, ConversationStartAborted } from './abort.ts';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
@@ -113,14 +113,12 @@ interface WorkspaceContext {
   db_path: string;
   workspace_root: string | null;
   execution_refusal?: TicketExecutionRefusal;
-  /** Refuses a conversation that is not a Ticket's. Absent: no restriction. */
   conversation_refusal?: (sql: ReadSql, conversation_id: string) => PlannerError | null;
 }
 const contexts = new WeakMap<Database, WorkspaceContext>();
 export function configure_conversation_start(database: Database, context: WorkspaceContext): void {
   contexts.set(database, context);
 }
-/** An absent composition adds no restriction to the canonical domain guards. */
 export function configured_ticket_execution_refusal(
   database: Database,
   sql: ReadSql,
@@ -129,7 +127,6 @@ export function configured_ticket_execution_refusal(
   const policy = contexts.get(database)?.execution_refusal;
   return policy === undefined ? null : policy(sql, ticket);
 }
-/** The configured refusal of any conversation: a Ticket's by its policy, any other by its own. */
 export function configured_conversation_execution_refusal(
   database: Database,
   sql: ReadSql,
@@ -143,7 +140,6 @@ export function configured_conversation_execution_refusal(
     null
   );
 }
-/** A Ticket remembers the choice its conversation took, whether delivered now or held first. */
 export function remember_ticket_choice(
   database: Database,
   conversation_id: string,
@@ -295,7 +291,6 @@ export function agent_resolve_from_sql(
   require_usable_model(sql, values.backend_key, values.model, values.machine_id);
   return values;
 }
-/** The Chief's saved choice. */
 export function chief_run_choice(sql: ReadSql): RunChoice {
   const launch = read_chief_settings(sql).launch_defaults;
   return {
@@ -329,7 +324,6 @@ export function manager_resolve(
     machine_id: database.read((sql) => agent_machine_id(sql, { kind: 'manager', id: item.id })),
   });
 }
-/** A Manager's saved choice. */
 export function manager_run_choice(item: Manager): RunChoice {
   const launch = item.manager_launch_configuration;
   return {
@@ -375,7 +369,7 @@ export async function start_ticket_conversation(
     linked = database.write((tx) => {
       ensure_started_conversation_record(tx, resolve_conversation_start_request(request), {
         created_at: options.now,
-        machine_id: request.machine_id,
+        machine_id: values.machine_id,
       });
       const actual = tx.get<{ model: string | null; reasoning_effort: string | null }>(
         'SELECT model,reasoning_effort FROM conversations WHERE conversation_id=?',
@@ -413,7 +407,6 @@ interface MessageOptions {
   signal?: AbortSignal;
   conversation_id: string | null;
   created_conversation_id?: string | null;
-  /** The owner's whole pick, from `whole_pick`, or null to run with the saved choice. */
   pick?: RunChoice | null;
   sender_label: string;
   mode?: PromptDeliveryMode;
@@ -427,7 +420,6 @@ interface MessageOptions {
   step_decisions?: readonly StepDecision[];
 }
 export interface TicketMessageOptions extends MessageOptions {
-  /** Record a refusal as a conversation event; the sender is no longer waiting for it. */
   record_refusal?: boolean;
   worker_type_registry?: WorkerTypeRegistry;
   retain_definite_start_refusal?: boolean;
@@ -590,7 +582,6 @@ export function read_agent_conversation(database: Database, agent_key: string): 
       null,
   );
 }
-/** Read the current links for the caller's roster. Missing links are omitted. */
 export function read_agent_conversations(
   database: Database,
   agent_keys: Iterable<string>,

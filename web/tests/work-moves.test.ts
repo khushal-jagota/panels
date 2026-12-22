@@ -1,8 +1,7 @@
-/** Risks: admission must preserve individual versus bulk intent without awaiting
- * unrelated reads; a reopened screen must select persisted progress for its owner;
- * the dialog's five rows must follow the server's recorded phases, mark the right failed row,
- * and say "stopped" only when the agent was stopped; its clock must read tenths.
- * These gaps use the existing fetch/query fixture, without a browser host. */
+/**
+ * Risk: Admission must not await unrelated reads, and the dialog must say 'stopped' only when the
+ * agent was stopped.
+ */
 import { afterEach, expect, it, vi } from "vitest";
 import { latestWorkMove, sameWorkMoveOwner, submitWorkMove, workMoveDuration, workMoveFailedRow, workMoveNextStep, workMoveRowOfPhase, workMoveRows } from "../src/lib/machines/workMoves";
 import { queryClient } from "../src/lib/queryClient";
@@ -47,7 +46,6 @@ it("recovers the latest owner progress, including its item in a bulk move, from 
   expect(latestWorkMove(persisted, null, "another-machine")).toBeNull();
   expect(latestWorkMove([], ticket)).toBeNull();
   expect(sameWorkMoveOwner(ticket, unrelated.items[0].owner)).toBe(false);
-  // A current read wins over the original accepted snapshot with the same start.
   const updated = {...latest, finished_at_ms: 4000};
   expect(latestWorkMove([updated, latest], ticket)).toBe(updated);
 });
@@ -70,14 +68,12 @@ it("draws row times from recorded phase times and marks the failed row, or none 
   const running = item([["queued", 0, 100], ["stopping", 100, 900], ["verifying", 900, null]]);
   expect(workMoveRows(running, 5000).map(row => [row.state, row.ms])).toEqual([["done", 900], ["active", 4100], ["pending", null], ["pending", null], ["pending", null]]);
   expect(workMoveRows(running, 21000)[1].slow).toBe(true);
-  // The refusal of 25 November: stopping then verifying, then failed.
   const refused = item([["queued", 0, 0], ["stopping", 0, 500], ["verifying", 500, 1300], ["failed", 1300, 1300]], refusal);
   expect(workMoveFailedRow(refused)).toBe(1);
   expect(workMoveRows(refused, 9999).map(row => row.state)).toEqual(["done", "failed", "skipped", "skipped", "skipped"]);
   const validation = item([["queued", 0, 0], ["failed", 0, 0]], refusal);
   expect(workMoveFailedRow(validation)).toBeNull();
   expect(workMoveRows(validation, 9999).every(row => row.state === "skipped")).toBe(true);
-  // Moved, but the destination did not start: the fifth row failed. A queued prompt counts there.
   const unstarted = item([["queued", 0, 0], ["stopping", 0, 1], ["verifying", 1, 2], ["recording", 2, 3], ["recovering", 3, 4], ["starting", 4, 5], ["queued", 5, 6], ["failed", 6, 6]], {...refusal, moved: true});
   expect(workMoveFailedRow(unstarted)).toBe(4);
 });

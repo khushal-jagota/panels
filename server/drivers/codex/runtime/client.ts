@@ -1,4 +1,3 @@
-/** One Codex JSONL wire, correlated replies, and owned child lifetime. */
 import { Buffer } from 'node:buffer';
 import { copy_environment } from '../../../core/environment.ts';
 import {
@@ -65,11 +64,8 @@ export interface CodexClientStart {
   argv: readonly string[];
   environment: Readonly<Record<string, string>>;
   working_directory: string;
-  /** A conversation's child, always supervised. Catalog, usage and sign-in children have none. */
   conversation_id?: string;
-  /** From `worker_ticket_id(resolved_start)`. Only a Worker's child gets scratch. */
   worker_ticket_id?: string | null;
-  /** From `scratch_owner(resolved_start)`. A Worker's Ticket or a Manager. Defaults to the Ticket. */
   scratch_owner?: string | null;
   supervision_reporter?: (path: string) => Promise<void>;
   custody_reporter?: (identity: LocalChildIdentity) => Promise<void>;
@@ -251,7 +247,6 @@ export class CodexAppServerClient {
     }
   }
   async local_child_identity(): Promise<LocalChildIdentity | null> {
-    // Only a supervised child has an identity: catalog, usage and sign-in children need none.
     if (!this.process?.child.pid || !this.supervisor) return null;
     return this.supervisor.identity();
   }
@@ -277,7 +272,6 @@ export class CodexAppServerClient {
     if (this.supervisor === supervisor) this.supervisor = null;
     if (this.scratch === scratch) this.scratch = null;
   }
-  /** Check the Codex feature floor. A kept verdict for the same file spawns nothing. */
   async confirm_cli_compatible(
     executable: string,
     environment: Readonly<Record<string, string>>,
@@ -295,7 +289,6 @@ export class CodexAppServerClient {
         signal: check.signal,
       });
     } catch (error) {
-      // A stop kills the probe. Report the stop, not an unreadable version.
       failure = {
         error: check.signal.aborted
           ? new CodexChildWouldNotStart('the codex child stopped during startup')
@@ -465,13 +458,12 @@ export class CodexAppServerClient {
     if (startup !== null) {
       try {
         await startup;
-      } catch {
-        /* Startup owns and settles its cleanup. */
-      }
+      } catch {}
     }
     const owned = this.process;
     await this.cleanup(owned, this.supervisor, this.scratch, options);
-    // A core can call stop from its child-ended callback. Do not await that callback here.
+    // A core can call stop from its child-ended callback, so this stop must not await that
+    // callback.
     if (this.process === owned) this.process = null;
     this.watcher = null;
   }
@@ -527,7 +519,6 @@ export class CodexAppServerClient {
       return result;
     });
   }
-  /** The `initialize` userAgent names the running version after its first slash. */
   private async confirm_reported_version(result: unknown): Promise<void> {
     if (this.cli_executable === null || !object(result) || typeof result.userAgent !== 'string')
       return;

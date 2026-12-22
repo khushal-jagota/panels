@@ -1,4 +1,3 @@
-/** Permanent shutdown owns actual producers and cleanup, separately from cancelable maintenance. */
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
@@ -136,7 +135,6 @@ export class MachineRunnerLifetime implements MachineRunnerLifetimeContract {
         if (result.status === 'rejected') this.record_failure(result.reason, false);
     }
     await commands.settled_replays();
-    // A known outcome keeps its exact settlement retry until durable work succeeds.
     try {
       await commands.settle_known();
     } catch (error) {

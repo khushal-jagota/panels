@@ -6,13 +6,6 @@ export function token(name: string): number {
   return Math.max(0, parseFloat(value) || 0) * (value.endsWith("ms") || !value ? 1 : 1000);
 }
 
-/**
- * When a page's body draws. The page draws its head at once. Its body waits for what the page
- * reads (lib/pageReads) and for `ready`, and then comes in one piece. A wait under
- * --skeleton-delay shows nothing. A longer one shows `placeholder`, which then stays at least
- * --skeleton-hold, so it never flashes. `comesLate` says that the body was not ready when the
- * page drew, so it fades in.
- */
 export function createPageBody(reads: PageReads, ready: () => boolean) {
   const comesLate = !reads.ready;
   let read = $state(reads.ready);

@@ -1,5 +1,4 @@
 import { counter } from '../logic/counters.ts';
-/** Ordered receipt custody and bounded file publication through the invocation write door. */
 import { basename, dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -34,11 +33,7 @@ import { artifact_changed, PublicationGroup } from './publication.ts';
 import { manager_agent_key } from '../../managers/data.ts';
 import { conversation_machine_id } from '../../machines/conversation_machine.ts';
 
-/**
- * File sync: a Manager's artifacts come only from the machine that runs the Manager's current
- * conversation. Between a reset and the next conversation there is none, so the file waits.
- * A Ticket's owner check stays with the Ticket's machine.
- */
+/** Between a reset and the next conversation no machine runs the Manager, so its file waits. */
 export function require_manager_files_machine(
   sql: ReadSql,
   manager_id: string,
@@ -142,6 +137,11 @@ export class InboxStore {
     );
   }
   require_envelope(envelope: WireValue<'QueuedEnvelope'>, identity: ExecutorIdentity): void {
+    // A command run is no child. Its result's writer checks that the run went to this machine.
+    if (envelope.kind === 'command_run_ended') {
+      this.require_sender(identity);
+      return;
+    }
     const child = decode_value(InboxStore.payload_child(envelope.payload), 'ChildReference');
     this.database.read((sql) => {
       require_current_incarnation_in_transaction(
@@ -517,8 +517,8 @@ export class InboxStore {
 }
 
 /**
- * A dispatch reservation from before recipient journals holds no message. Its recipient's
- * conversation event, named by the submission ID, settles it. Without one it stays uncertain.
+ * A dispatch reservation from before recipient journals holds no message; its recipient's
+ * conversation event settles it.
  */
 function reconciled_dispatch(
   sql: ReadSql,

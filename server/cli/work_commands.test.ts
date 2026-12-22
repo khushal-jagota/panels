@@ -17,8 +17,8 @@ const complete_page = (count: number) => ({
   next_offset: null,
 });
 
-// The CLI transport retains wire numbers as exact markers. A search result must still print
-// a usable UTC time and sequence, and the next page must use the same search options.
+// The CLI transport keeps wire numbers as exact markers, but a search result must still print a
+// usable UTC time.
 test('conversation search prints a usable message reference and continuation', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue(
     parse_numeric_json(
@@ -76,7 +76,6 @@ test('conversation search prints a usable message reference and continuation', a
 });
 
 // Risk: the list sends a removed filter or the wrong scope, or hides what it left out.
-// Freezing the clock also proves the recap age boundary and the stage-changed marker.
 test('ticket list sends scope, needs, and Manager kind and says what it did not show', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-07-04T12:00:02Z'));
@@ -156,7 +155,6 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
   }
 });
 
-// Scalar-only checks miss facade exception conversion and Python.get pagination behavior.
 test('CLI validates missing native values and skips an absent optional page continuation', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({});
   try {
@@ -232,8 +230,6 @@ test('CLI validates missing native values and skips an absent optional page cont
   }
 });
 
-// Gap: HTTP comparisons cannot prove CLI option merging or the credential output policy.
-// Reuse the wire stub and stdin seam. No server or external credential store participates.
 test('machine commands print the credential once and merge ticket destination inputs', async () => {
   const remote = 'ad1f66de-bcaa-45b7-918a-8d0e7a018ae1';
   const grant = { machine_id: remote, credential: 'synthetic-secret', issued_at_ms: 100 };
@@ -281,7 +277,6 @@ test('machine commands print the credential once and merge ticket destination in
       stage: 'needs_brief',
       supervision_receipt: 'Owner review',
     });
-    // The JSON input rule: stdin when --input-json is absent.
     const args = ['ticket', 'create', '--machine-id', remote];
     const created = await run(args, SERVER, async () => Buffer.from('{"title":"Remote"}'));
     expect(created.exit_code).toBe(0);
@@ -335,8 +330,7 @@ test('text input takes --message, --body-file, or stdin, and refuses two sources
   }
 });
 
-// Risk: the CLI loses the ID that names an accepted message, or misprints an older home's
-// answer. Gap: no test read send-message output. The mocked transport is the plain-HTTP path.
+// Risk: the CLI loses the ID that names an accepted message, or misprints an older home's answer.
 test('send-message names its message and prints acceptance and older answers', async () => {
   const request = vi.spyOn(http, 'send');
   const sent = async (answer: Record<string, unknown>, extra: string[] = []) => {
@@ -549,7 +543,6 @@ test('ticket show and approve respect the review assignment, and send-back sends
       },
     });
 
-    // A Ticket read carries the full workflow. The Reviewer sees just the current questions.
     const pending = detail('implementation');
     request.mockResolvedValue(pending);
     const show = ['ticket', 'show'];
@@ -576,8 +569,8 @@ test('ticket show and approve respect the review assignment, and send-back sends
   }
 });
 
-// Risk: manager show names the wrong page commands, or reads the caller's own Manager
-// when an id is given.
+// Risk: manager show names the wrong page commands, or reads the caller's own Manager when an id
+// is given.
 test('manager show defaults to the caller and names its page commands', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({
     id: 'si_me',
@@ -606,8 +599,8 @@ test('manager show defaults to the caller and names its page commands', async ()
   }
 });
 
-// Risk: during an install this CLI reaches the release before it, which ignores scope and
-// omits the need fields. A list would then silently include backlog with no need column.
+// Risk: during an install this CLI reaches the release before it, so a list silently includes
+// backlog with no need column.
 test('each new read refuses an old-server response instead of printing it', async () => {
   const old_page = complete_page(1);
   const cases: [string[], unknown][] = [
@@ -640,8 +633,7 @@ test('each new read refuses an old-server response instead of printing it', asyn
   }
 });
 
-// Distinct risk: ambiguous selectors must not turn an individual move into a bulk move.
-// The stubbed HTTP boundary also preserves partial failure in JSON and process exit status.
+// Ambiguous selectors must not turn an individual move into a bulk move.
 test('machine move-work sends an explicit owner and reports partial failures', async () => {
   const result = {
     owner: { kind: 'chief' },
@@ -687,7 +679,6 @@ test('machine move-work sends an explicit owner and reports partial failures', a
 });
 
 // Risk: a reset command posts to the wrong conversation, or to a live one other than its target.
-// No existing CLI test covers the new commands, and server tests cover only the routes.
 test('manager reset and chief reset post to the app reset routes', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({ conversation_id: null });
   try {
@@ -705,8 +696,6 @@ test('manager reset and chief reset post to the app reset routes', async () => {
   }
 });
 
-// Gap: the new command must send one relative move and print the returned global order.
-// This parser/transport seam needs no server, identity token or browser.
 test('manager order validates direction and sends the relative move', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({
     managers: [
@@ -736,8 +725,6 @@ test('manager order validates direction and sends the relative move', async () =
   }
 });
 
-// Gap: no CLI test proved model options reach the Manager routes or reject partial choices.
-// Reuse the transport stub to cover argument validation and the exact HTTP payloads.
 test('manager create and configure send complete launch choices and reject partial choices', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({ id: 'si_created', startup: null });
   try {

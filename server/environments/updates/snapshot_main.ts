@@ -1,4 +1,3 @@
-/** Installer-only entry, run from the current app after the stop and before the swap. */
 import { create_database_backup } from '../backup/capture.ts';
 import { alarm_backup_integrity_failure } from '../backup/integrity_alarm.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
@@ -23,7 +22,6 @@ if (args.length !== 5 && args.length !== 6) {
     assert_test_database_path(path);
     assert_test_database_path(expand_path(path));
   }
-  // The check also covers every commit after the online copy.
   let integrity_failed = false;
   try {
     const started = performance.now();

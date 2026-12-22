@@ -130,7 +130,8 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
     code: "update_in_progress", message: "Wait for the update to finish, then try again."
   } }, { status: 503 });
   // A credential write waits in memory only. Its secret never goes to storage, also across a restart.
-  const keepable = !path.startsWith("/api/credentials/");
+  // A decision waits in memory too: `review/decision.ts` keeps it and is the only one that sends it.
+  const keepable = !path.startsWith("/api/credentials/") && !/^\/api\/tickets\/[^/]+\/decision-operations\//.test(path);
   let retained: string | null = null;
   try {
     for (;;) {

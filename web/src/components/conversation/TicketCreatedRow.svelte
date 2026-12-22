@@ -19,7 +19,6 @@
 
   let { ticketId, title }: { ticketId: string; title: string } = $props();
 
-  /** How long a pointer rests on the line before its card shows (the design's .preview). */
   const PREVIEW_DELAY_MS = 400;
 
   const ticket = createQuery(() => ({ ...queries.ticketTitle(ticketId), retry: false }));
@@ -35,8 +34,6 @@
     (target, immediate) => { line = target; instant = immediate; pointed = true; opened = true; },
     () => { pointed = false; },
   );
-  // The rail's controller waits its own enter delay; the line waits the rest of 400 ms first.
-  // Once the card is up, coming back to the line keeps it without a second wait.
   let resting: ReturnType<typeof setTimeout> | undefined;
   const preview = {
     show: (target: HTMLElement, immediate: boolean) => {
@@ -58,7 +55,6 @@
   let worker = $derived(facts.current && recap.body !== undefined ? { ...facts.current, recap: recap.body } : facts.current);
   let visible = $derived(pointed && !deleted && worker !== null);
 
-  // As on the workspace's page rows: an outside press or the person's own scrolling closes it.
   $effect(() => {
     if (!visible) return;
     const outside = (event: PointerEvent) => {
@@ -89,12 +85,15 @@
 {/if}
 
 <style>
-  /* The card stands in the top layer; this box only gives it the product's menu surface. */
+  /* The card stands in the top layer. On the phone layout this box gives it the product's menu
+     surface. On desktop it is the same preview as the sidebar's. */
   .cv-ticket-preview { display: contents; }
-  .cv-ticket-preview :global(.rail-hover-panel) {
-    border: 1px solid var(--cv-surface-edge);
-    border-radius: var(--cv-surface-radius);
-    background: var(--cv-surface);
-    box-shadow: var(--cv-shadow-float);
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) {
+    .cv-ticket-preview :global(.rail-hover-panel) {
+      border: 1px solid var(--cv-surface-edge);
+      border-radius: var(--cv-surface-radius);
+      background: var(--cv-surface);
+      box-shadow: var(--cv-shadow-float);
+    }
   }
 </style>

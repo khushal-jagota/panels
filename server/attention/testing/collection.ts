@@ -1,4 +1,3 @@
-/** Direct attention collector proof on populated, exclusively synthetic state. */
 import { tmpdir } from 'node:os';
 import { relative, isAbsolute, resolve } from 'node:path';
 import { createReadAccess } from '../../core/database/index.ts';

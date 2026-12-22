@@ -6,16 +6,10 @@ import {
   workspaceMark
 } from "./support/screenReadings";
 
-// Whose Ticket it is has one answer, the server's group, from the ownership mode of the
-// Ticket's current Stage. These tests hold every
-// screen to that one answer, so no screen can go back to deciding it for itself.
 describe("a Stage the worker owns", () => {
-  // Thirteen of the fourteen shipped Worker types declare the Brief worker-owned, so
-  // this is what an ordinary agent Ticket looks like while a worker writes its Brief.
   const workerOwned = ticketFacts({ stage: "needs_brief" });
 
   it("reads as its Worker's instead", () => {
-    // The sidebar row shows no mark while its worker is idle.
     expect(workspaceMark(workerOwned)).toBeNull();
     expect(managerHeading(workerOwned)).toBe("Staff owned");
     expect(ticketPageMark(workerOwned)).toBe("current-running");

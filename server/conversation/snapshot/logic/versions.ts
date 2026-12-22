@@ -1,4 +1,5 @@
-const VERSION_PATTERN = /(?<![\d.])v?(\d+\.\d+\.\d+)(?![\d.])/;
+// A full stop can end the sentence that names the version, as in Copilot's answer.
+const VERSION_PATTERN = /(?<![\d.])v?(\d+\.\d+\.\d+)(?!\.?\d)/;
 export function parse_version(output: string): string | null {
   return VERSION_PATTERN.exec(output)?.[1] ?? null;
 }

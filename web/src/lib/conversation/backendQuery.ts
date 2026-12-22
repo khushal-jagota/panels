@@ -5,7 +5,6 @@ import type { ResourceQueryData } from "../resourceVersions/query";
 import { BACKEND_READ_LIMIT_MS } from "../requestLimit/config";
 import type { BackendSnapshot } from "./wire";
 
-/** Discovery is explicit; ordinary reconciliation reads the saved machine facts. */
 export function backendQuery(queryKey: readonly unknown[], ticketId?: string, refresh = false) {
   const path = "/api/conversation/backends";
   const key = ticketId === undefined ? path : `${path}?ticket_id=${encodeURIComponent(ticketId)}`;
@@ -16,8 +15,7 @@ export function backendQuery(queryKey: readonly unknown[], ticketId?: string, re
     staleTime: Infinity,
     retry: false,
     queryFn: async (context) => {
-      // The preview can unmount before the composer subscribes. Let their shared Ticket read
-      // finish across that gap. Reading TanStack's signal opts into cancellation on unmount.
+      // Reading TanStack Query's abort signal opts a query into cancellation on unmount.
       const signal = ticketId === undefined ? context.signal : undefined;
       const discover = refreshNextRead;
       refreshNextRead = false;

@@ -8,7 +8,6 @@ import {
 } from './identity.ts';
 
 // Credential failures must never inherit owner ingress or the identity-free local default.
-// Direct request contexts cover this precedence without another HTTP server fixture.
 test('failed and duplicate credentials stay unidentified before owner ingress', async () => {
   const request = (rawHeaders: string[], headers: Record<string, string>, hosted = false) =>
     ({

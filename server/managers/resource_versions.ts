@@ -1,6 +1,5 @@
 import { admitCommand } from '../core/authority/intake.ts';
 import { requestContext } from '../core/authority/identity.ts';
-/** Manager documents and the Chief page share the selected-resource protocol. */
 import type { FastifyRequest } from 'fastify';
 import type { Clock } from '../core/clock.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
@@ -39,7 +38,6 @@ export class ManagerDocumentResources implements ResourceProvider {
       if (!row) throw new Error('Chief page singleton is missing');
       return { revision: String(row.page_revision), read: () => read_page(sql, null) };
     }
-    // A read in parts names its part, and the ranges its viewer chose.
     const readings = /^\/api\/(?:chief|managers\/([^/?]+))\/page\/readings(?:\?(.*))?$/.exec(key),
       query = new URLSearchParams(readings?.[2] ?? '');
     if (
@@ -62,7 +60,6 @@ export class ManagerDocumentResources implements ResourceProvider {
     if (!match) return null;
     const id = manager(match[1]);
     return {
-      // A move changes the Manager's machine without a write to the Manager row.
       revision:
         revision(sql, 'workspace-manager', id) +
         ':' +
@@ -71,7 +68,6 @@ export class ManagerDocumentResources implements ResourceProvider {
     };
   }
 }
-/** Every avatar, so a screen that shows any of them refreshes when one changes. */
 export class AvatarResources implements ResourceProvider {
   capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
     if (key !== '/api/avatars') return null;

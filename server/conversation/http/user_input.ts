@@ -1,5 +1,4 @@
 import type { Principal } from '../../core/contracts.ts';
-/** Answer uploads use the same managed files and aggregate limits as ordinary messages. */
 import { HttpError } from '../../core/http/errors.ts';
 import { canonical_principal } from '../../agent_identity/data.ts';
 import { adopt_upload_piece } from '../attachment_send_admission.ts';

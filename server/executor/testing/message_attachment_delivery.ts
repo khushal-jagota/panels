@@ -1,4 +1,3 @@
-/** A Manager's CLI, both HTTP paths, and a remote Worker's command share one test Home. */
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -343,7 +342,6 @@ export async function prove_message_attachment_delivery(
     const video = Buffer.concat([clip, padding_size, Buffer.alloc(MAX_ENVELOPE_BYTES)]);
     const video_path = join(sender_root, 'large.webm');
     await writeFile(video_path, video);
-    // Advance the stored lease age without a live machine or a wall-clock wait.
     database.write((tx) =>
       tx.run('UPDATE machine_presence SET last_lease_at_ms=0 WHERE machine_id=?', [
         ORIGINAL_MAC_MACHINE_ID,

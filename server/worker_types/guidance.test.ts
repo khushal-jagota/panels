@@ -95,7 +95,6 @@ test('conversion accounts for exact prose and stage instructions', () => {
       render_workflow_guide(converted),
     ),
   ).toContain(render_workflow_guide(converted));
-  // The display name for user must not select the instructions for saved paired stages.
   const guide = render_workflow_guide(converted);
   expect(guide).toContain('Stage: `needs_beta`. Owner: user (display name Paired).');
   expect(guide).toContain('Stage: `needs_alpha`. Owner: paired (saved mode).');
@@ -106,8 +105,6 @@ test('conversion accounts for exact prose and stage instructions', () => {
     ),
   };
   expect(render_workflow_guide(changed)).not.toContain('Do exactly this.');
-  // The specialist can change independently. Prove that the kickoff retains every
-  // specialist rule and the saved instructions, even for one changed stage.
   const same = render_worker_guide(converted, source);
   expect(same).toContain(source);
   expect(same.split('Do exactly this.')).toHaveLength(2);

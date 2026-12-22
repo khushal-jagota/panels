@@ -5,12 +5,6 @@ export type ComposerCatalogToken = {
   typedSoFar: string | null;
 };
 
-/** The message-start catalog token under the cursor.
- *
- * A composer shortcut is message syntax, not line syntax. Only a trigger at absolute
- * offset zero starts one. This prevents ordinary prose, pasted text, and later lines from
- * unexpectedly taking over the composer with a catalog menu.
- */
 export function catalogTokenAtMessageStart(
   written: string,
   at: number

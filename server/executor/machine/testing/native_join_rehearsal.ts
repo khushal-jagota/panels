@@ -1,8 +1,3 @@
-/**
- * A clean hosted Apple Silicon machine joins a private TypeScript server with the server's own
- * join command. The command gets a local release, because releases publish only from main.
- * The runner is disposable, so the join writes the real fixed paths of its account.
- */
 import assert from 'node:assert/strict';
 import { cp, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
@@ -46,7 +41,6 @@ const run = async (args: string[], environment = process.env, allow_nonzero = fa
   if (!allow_nonzero) assert.equal(result.code, 0, result.stdout + result.stderr);
   return result;
 };
-// Only a disposable hosted runner may receive these fixed paths. A live machine keeps its own.
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Run this rehearsal only on a hosted runner');
 await mkdir(evidence, { recursive: true });
 let server:
@@ -79,7 +73,6 @@ const proxy = createServer(
   },
 );
 const domain = `gui/${process.getuid!()}`;
-/** Run a join command as a person does in a terminal, with the credential at its prompt. */
 async function bootstrap(command: string, credential: string, log: string) {
   const child = owner.spawn('/bin/bash', ['-c', command], {
     env: {
@@ -152,7 +145,6 @@ try {
   proxy_target = server.address;
   steps.local_server = 'passed';
 
-  // The owner asks the server for a join command, as the Settings page does.
   const response = await fetch(new URL('/api/machines/join-command', server.address), {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'tailscale-user-login': login },
@@ -169,7 +161,7 @@ try {
   await writeFile(join(evidence, 'join-command.txt'), grant.command + '\n');
   steps.join_command = 'passed';
 
-  // Only the launchd domain needs the private certificate. The join itself never calls the server.
+  // Only the launchd domain needs the private certificate environment variable.
   await run(['launchctl', 'setenv', 'NODE_EXTRA_CA_CERTS', join(root, 'tls/cert.pem')]);
   const local_release =
     ' --archive ' +
@@ -196,7 +188,6 @@ try {
   const signature = await run(['codesign', '-dv', '--verbose=2', paths.app]);
   assert.match(signature.stderr, /Identifier=com\.panels\.executor\.typescript\.app/);
   steps.launch_agent = 'passed';
-  // The same command again must refuse before it changes the installation.
   const second = await bootstrap(grant.command + local_release, grant.credential, 'again.log');
   assert.notEqual(second.code, 0, second.output);
   assert.match(second.output, /This machine already has Regular Staff machine code/);

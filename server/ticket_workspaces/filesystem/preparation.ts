@@ -181,15 +181,14 @@ async function fetch_published_revision(
   options: WorkspaceOptions,
 ): Promise<void> {
   if (!/^[0-9a-f]{40,64}$/.test(revision)) throw new Error('Published Ticket revision is invalid.');
-  // Fetch the recorded commit even if the Ticket branch no longer exists on origin.
   const fetched = await git(destination, ['fetch', 'origin', revision], options);
   const recovered = await git(destination, ['rev-parse', 'FETCH_HEAD^{commit}'], options);
   if (fetched.returncode || recovered.returncode || recovered.stdout.trim() !== revision)
     throw new Error('The recorded Ticket revision is unavailable on origin.');
 }
 
-// A move stays on the Ticket after delivery. Compare with the last move,
-// never with the branch or commit the Worker subsequently checked out.
+// Compare with the last move, never with the branch or commit the Worker subsequently checked
+// out.
 function pending_move(
   repository: ProjectRepository | null,
   previous: RecoveredMove & { branch?: string | null },
