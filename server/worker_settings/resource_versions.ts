@@ -26,7 +26,7 @@ export class ChiefResources implements ResourceProvider {
   capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
     if (key === '/api/workers') return content_snapshot(read_worker_roster(sql));
     if (key === '/api/skills') return content_snapshot(read_skills_home(sql));
-    if (key === '/api/workers/chief-of-staff/settings') {
+    if (key === '/api/managers/chief/settings' || key === '/api/workers/chief-of-staff/settings') {
       return {
         revision:
           'manager:' +
@@ -40,7 +40,10 @@ export class ChiefResources implements ResourceProvider {
         read: () => read_chief_settings(sql),
       };
     }
-    if (key === '/api/chief/conversation/start-values') {
+    if (
+      key === '/api/managers/chief/conversation/start-values' ||
+      key === '/api/chief/conversation/start-values'
+    ) {
       const { launch_defaults } = read_chief_settings(sql);
       const model = `${launch_defaults.employee_backend}:${launch_defaults.employee_launch_model}`;
       return {

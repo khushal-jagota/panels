@@ -11,11 +11,11 @@ function route(invocation: Invocation): string {
       recovery: 'panels page --help',
     });
   }
-  const manager = encodeURIComponent(values.manager_id ?? '').replace(
+  const manager = encodeURIComponent(values.chief ? 'chief' : (values.manager_id ?? '')).replace(
     /[!'()*]/g,
     (character) => '%' + character.charCodeAt(0).toString(16).toUpperCase(),
   );
-  return values.chief ? '/api/chief/page' : `/api/managers/${manager}/page`;
+  return `/api/managers/${manager}/page`;
 }
 
 export async function run_page_command(invocation: Invocation): Promise<CommandResult> {

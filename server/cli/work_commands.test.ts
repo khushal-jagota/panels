@@ -376,7 +376,7 @@ test('recap writes the caller record for each role and refuses without an identi
     const roles: [NodeJS.ProcessEnv, string, string][] = [
       [{ PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_me' }, 'PATCH', '/api/tickets/t_me'],
       [{ PLAN_ACTOR: 'manager', PLAN_MANAGER_ID: 'si_me' }, 'PATCH', '/api/managers/si_me'],
-      [{ PLAN_ACTOR: 'chief' }, 'PUT', '/api/workers/chief-of-staff/recap'],
+      [{ PLAN_ACTOR: 'chief' }, 'PATCH', '/api/managers/chief'],
     ];
     for (const [identity, method, path] of roles) {
       const result = await run(['recap'], { ...SERVER, ...identity }, stdin);
@@ -736,7 +736,10 @@ test('manager reset and chief reset post to the app reset routes', async () => {
     ]);
     const chief = await run(['chief', 'reset'], SERVER);
     expect(chief).toMatchObject({ exit_code: 0, stdout: 'The Boss has a fresh session\n' });
-    expect(request.mock.lastCall?.slice(1)).toEqual(['POST', '/api/chief/conversation/reset']);
+    expect(request.mock.lastCall?.slice(1)).toEqual([
+      'POST',
+      '/api/managers/chief/conversation/reset',
+    ]);
   } finally {
     request.mockRestore();
   }

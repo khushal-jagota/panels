@@ -74,10 +74,10 @@
   });
 
   async function sendToTheChief(body: OwnerSendBody): Promise<DeliveredMessage> {
-    return postOwnerSend("/api/chief/conversation/send", body);
+    return postOwnerSend("/api/managers/chief/conversation/send", body);
   }
   async function newConversation():Promise<void> {
-    await mutateJson("/api/chief/conversation/reset",{method:"POST"});
+    await mutateJson("/api/managers/chief/conversation/reset",{method:"POST"});
     conversationId=null;
   }
 

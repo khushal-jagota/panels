@@ -93,7 +93,7 @@ test('The Boss and a Manager are found from their own chats, and each sender has
       caller: Principal,
       method: string,
       route: string,
-      params: Record<string, string>,
+      params: Record<string, string> = {},
       body = {},
     ) => admitCommand(sql, caller, method, '/api' + route, params, body, {});
     for (const caller of [own, boss_worker]) {
@@ -107,7 +107,19 @@ test('The Boss and a Manager are found from their own chats, and each sender has
         expect(() => ask(caller, method, route, { item_id: 'chief' }, body), route).toThrow(
           'does not stand above',
         );
-      for (const route of ['/chief/page', '/workers/chief-of-staff/launch-defaults', '/projects'])
+      for (const route of ['/chief/page', '/managers/chief/page']) {
+        expect(() => ask(caller, 'GET', route)).not.toThrow();
+        expect(() => ask(caller, 'PATCH', route)).toThrow('does not stand above');
+      }
+      expect(() => ask(caller, 'GET', '/managers/:item_id/page', { item_id: 'other' })).toThrow(
+        'does not stand above',
+      );
+      for (const route of [
+        '/workers/chief-of-staff/launch-defaults',
+        '/managers/chief/launch-defaults',
+      ])
+        expect(() => ask(caller, 'PUT', route)).toThrow('does not stand above');
+      for (const route of ['/managers/chief', '/projects'])
         expect(() => ask(caller, 'PATCH', route, {}), route).toThrow('does not stand above');
       expect(() =>
         admitCommand(

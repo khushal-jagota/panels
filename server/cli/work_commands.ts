@@ -750,15 +750,13 @@ async function recap(inv: Invocation): Promise<CommandResult> {
     });
   const text = await read_text(inv, { inline: 'message', label: 'recap' });
   const json_body = { recap: text };
-  const data =
-    self.kind === 'chief'
-      ? await send(inv, 'PUT', '/api/workers/chief-of-staff/recap', { json_body })
-      : await send(
-          inv,
-          'PATCH',
-          `/api/${self.kind === 'ticket' ? 'tickets' : 'managers'}/${quote(self.id)}`,
-          { json_body },
-        );
+  const id = self.kind === 'chief' ? 'chief' : self.id;
+  const data = await send(
+    inv,
+    'PATCH',
+    `/api/${self.kind === 'ticket' ? 'tickets' : 'managers'}/${quote(id)}`,
+    { json_body },
+  );
   return emit(data, inv.values.as_json, 'recap written');
 }
 /** One message as text: who sent it and what it says. */
@@ -1523,7 +1521,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       await send(inv, 'POST', `/api/managers/${v.manager_id}/conversation/reset`);
       return emit({ ok: true }, as_json, `${scalar(v.manager_id)} has a fresh session`);
     case 'chief reset':
-      await send(inv, 'POST', '/api/chief/conversation/reset');
+      await send(inv, 'POST', '/api/managers/chief/conversation/reset');
       return emit({ ok: true }, as_json, 'The Boss has a fresh session');
     case 'manager settle':
       data = await send(inv, 'PATCH', `/api/managers/${v.manager_id}/settled`, {

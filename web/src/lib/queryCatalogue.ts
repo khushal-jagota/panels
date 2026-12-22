@@ -163,18 +163,18 @@ export const queries = {
     ),
   chiefSettings: () =>
     versionedJsonQuery<ChiefPageSettings>(
-      ["chief", "settings"], "/api/workers/chief-of-staff/settings"
+      ["chief", "settings"], "/api/managers/chief/settings"
     ),
   chiefConversationStartValues: () =>
     versionedJsonQuery<ConversationStartValues>(
       ["chief", "conversation-start-values"],
-      "/api/chief/conversation/start-values"
+      "/api/managers/chief/conversation/start-values"
     ),
   chiefConversation: () =>
     queryOptions<ChiefConversationReference>({
       queryKey: ["chief", "conversation"],
       queryFn: ({ signal }) =>
-        fetchJson<ChiefConversationReference>("/api/chief/conversation", { signal }),
+        fetchJson<ChiefConversationReference>("/api/managers/chief/conversation", { signal }),
       // A failed owner lookup is a screen state with an explicit user-controlled retry.
       // Hiding it behind automatic attempts makes a blank/new thread appear authoritative.
       retry: false

@@ -32,7 +32,7 @@ export class ManagerDocumentResources implements ResourceProvider {
       admitCommand(sql, requestContext(request, sql).principal, 'GET', key, { item_id }, {});
       return item_id;
     };
-    if (key === '/api/chief/page') {
+    if (key === '/api/managers/chief/page' || key === '/api/chief/page') {
       return {
         revision: String(read_page(sql, CHIEF_ID).page_revision),
         read: () => read_page(sql, CHIEF_ID),
@@ -46,7 +46,7 @@ export class ManagerDocumentResources implements ResourceProvider {
     )
       return page_readings_snapshot(
         sql,
-        readings[1] === undefined ? CHIEF_ID : manager(readings[1]),
+        readings[1] === undefined || readings[1] === CHIEF_ID ? CHIEF_ID : manager(readings[1]),
         calendar_now(clock),
         clock instanceof TestClock ? clock.isoformat() : undefined,
         request.server.server,

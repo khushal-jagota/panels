@@ -33,10 +33,7 @@ export const sameAvatar = (a: Avatar, b: Avatar) => a.character === b.character 
 /** The draft stays on screen until the read shows the saved avatar, so nothing flashes back. */
 export async function saveAvatar(owner: AvatarOwner, avatar: Avatar, colour: AvatarColour, entry: AvatarEntry): Promise<void> {
   const body = { avatar: sameAvatar(avatar, entry.avatar_default) ? null : avatar, colour: colour === entry.colour_default ? null : colour };
-  if (owner.kind === "chief")
-    await mutateJsonAndWaitForScreen("/api/workers/chief-of-staff/avatar", { method: "PUT", body });
-  else
-    await mutateJsonAndWaitForScreen(`/api/managers/${encodeURIComponent(owner.id)}`, { method: "PATCH", body });
+  await mutateJsonAndWaitForScreen(`/api/managers/${encodeURIComponent(ownerKey(owner))}`, { method: "PATCH", body });
 }
 
 /** The Boss has another look than the one he came with. Then the live one sits in the office. */

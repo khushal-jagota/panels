@@ -149,7 +149,11 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
     const put = (payload: Record<string, unknown>) =>
       app.inject({ method: 'PUT', url: '/api/workers/chief-of-staff/avatar', payload });
     const flare = { character: 'flare', eyes: 'spark' };
-    const chief_choice = await put({ avatar: flare, colour: 'colour-4' });
+    const chief_choice = await app.inject({
+      method: 'PATCH',
+      url: '/api/managers/chief',
+      payload: { avatar: flare, colour: 'colour-4' },
+    });
     expect(chief_choice.statusCode, chief_choice.body).toBe(200);
     expect(chief_choice.json()).toEqual({ ...chief, avatar: flare, colour: 'colour-4' });
     for (const payload of [
