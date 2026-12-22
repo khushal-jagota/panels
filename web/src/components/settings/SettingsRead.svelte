@@ -4,7 +4,7 @@
   import SettingsReadFailure from "./SettingsReadFailure.svelte";
   import SettingsSection from "./SettingsSection.svelte";
 
-  let { error, hasData, onRetry, loadingText, failure = "Could not read this page.", rows = 3, switches = false, first = true, title, children }: {
+  let { error, hasData, onRetry, loadingText, failure = "Could not read this page.", rows = 3, switches = false, first = true, title, skeleton, children }: {
     error: unknown;
     hasData: boolean;
     onRetry: () => Promise<unknown>;
@@ -14,6 +14,8 @@
     switches?: boolean;
     first?: boolean;
     title?: string;
+    /** The shape of what comes, when it is not a card of rows. */
+    skeleton?: Snippet;
     children: Snippet;
   } = $props();
   let retrying = $state(false);
@@ -36,7 +38,7 @@
   {:else if !shown || retrying}
     <span class="skeleton-status" role="status">{loadingText}</span>
     <div class="settings-skeleton" aria-hidden="true">
-      <SettingsSection {first} {title}>
+      {#if skeleton}{@render skeleton()}{:else}<SettingsSection {first} {title}>
         {#each Array.from({ length: rows }, (_, index) => index) as index (index)}
           <div class="settings-item settings-skeleton-row">
             <div class="settings-skeleton-label">
@@ -46,7 +48,7 @@
             {#if switches}<span class="settings-skeleton-switch"></span>{/if}
           </div>
         {/each}
-      </SettingsSection>
+      </SettingsSection>{/if}
     </div>
   {/if}
 </div>
