@@ -42,8 +42,6 @@ const REST: Record<string, number> = { x: 0, y: 0, scale: 1, opacity: 1 };
 const FRAME_MS = 1000 / 120;
 /** The time between two frames that the page draws when it is not busy. */
 const PAGE_FRAME_MS = 1000 / 60;
-/** How long a turn takes to settle and be drawn. */
-const TURN_MS = 3 * PAGE_FRAME_MS;
 
 /** Where a layout value stands now, for a move that starts from rest with no `from`. */
 function measured(node: Element, key: Property): number {
@@ -158,7 +156,7 @@ function play(node: Element, pseudoElement: string, current: Track, fromNextDraw
       settleTurns(current, now());
       play(node, pseudoElement, current, true);
     }));
-    return duration + TURN_MS;
+    return duration;
   }
   if (continuing && [...current.channels.keys()].some((key) => !(key in REST))) skipWork(current, animation, start);
   animation.finished.then(() => {
@@ -188,7 +186,7 @@ function rest(node: Element, pseudoElement: string, current: Track): void {
 }
 
 /** Move `node` to `to` on the named timing, from wherever it is now.
- *  Returns how long until it rests (ms) and a promise for that moment. */
+ *  Returns how long it takes (ms), and a promise for its real end: the browser can draw it late. */
 export function move(node: Element, to: MotionValues, timingName: TimingName, options: MoveOptions = {}): { duration: number; finished: Promise<void> } {
   const pseudoElement = options.pseudoElement ?? "";
   const current = track(node, pseudoElement);

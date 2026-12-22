@@ -24,10 +24,27 @@ export function arrive(node: Element, { from = POP_AWAY, timing = "move", delay 
   return () => ({ duration: move(node, rest(from), timing, { from: isMoving(node) ? undefined : from, delay }).duration });
 }
 
+/** Longer than a slow page ever needs to start a move. `untilMoved` ends the wait before that. */
+const LATE_MS = 1000;
+
+/** What a Svelte `out:` transition returns for a move on the engine: the node stays until its move
+ *  has ended. Svelte removes it on a clock of its own, which starts before the browser draws the
+ *  move. So that clock runs long, and the end of the move ends it. The clock is the node's
+ *  animation without keyframes. */
+export function untilMoved(node: Element, { duration, finished }: { duration: number; finished: Promise<void> }): TransitionConfig {
+  if (duration === 0) return { duration };
+  void finished.then(() => {
+    for (const animation of node.getAnimations()) {
+      if ((animation.effect as KeyframeEffect).getKeyframes().length === 0) animation.finish();
+    }
+  });
+  return { duration: duration + LATE_MS };
+}
+
 /** `out:leave={{ to }}`: the node goes to `to`, from wherever it is, and stays there until Svelte
  *  removes it. */
 export function leave(node: Element, { to = POP_AWAY, timing = "state" }: { to?: MotionValues; timing?: TimingName } = {}): () => TransitionConfig {
-  return () => ({ duration: move(node, to, timing, { hold: true }).duration });
+  return () => untilMoved(node, move(node, to, timing, { hold: true }));
 }
 
 const closing = new WeakMap<HTMLDialogElement, number>();
