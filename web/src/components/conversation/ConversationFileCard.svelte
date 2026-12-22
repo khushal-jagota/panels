@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** A file in a message. A picture or a video is drawn as itself (the shared preview, which
-   *  opens the viewer). Any other file is a compact card (design v3 §3.9): a glyph tile, the
-   *  name, what kind of file it is and its size, Preview when the browser can show it, and
-   *  Download. It never unrolls the file's contents into the thread. */
   import FilePreview from "../FilePreview.svelte";
   import { conversationFileTarget, resolvePreview } from "../../lib/filePreview";
   import { byteSizeText } from "../../lib/byteSize";
@@ -21,17 +17,13 @@
     fileName: string;
     byteCount: number;
     mediaType?: string;
-    /** A picture's or video's recorded size, so its box is right before it loads. */
     mediaSize?: MediaSize | null;
-    /** This browser's own copy of a picture or video it sent. */
     backdrop?: string;
   } = $props();
 
   let target = $derived(conversationFileTarget(href, fileName));
   let media = $derived(target !== null && ["image", "video"].includes(resolvePreview(target).kind));
   let meta = $derived(`${friendlyFileType(fileName, mediaType)} · ${byteSizeText(byteCount)}`);
-  // A stored file opens in place, as the browser shows it. A file not yet stored (its bytes
-  // are still in the page) has no address to open, so it offers only Download.
   let previewable = $derived(!href.startsWith("data:") && fileOpensAsText(fileName, mediaType));
 </script>
 
@@ -59,15 +51,10 @@
 
 <style>
   .conversation-file-card { min-width: 0; }
-  /* A file is a quiet row on the Surface, not a document: the file's icon alone in a 32px
-     slot, its name and size, and Preview and download as quiet pill buttons. It also stands
-     in a review card outside the pane, so the Surface names keep their values as fallbacks. */
   .cv-file {
     display: flex;
     align-items: center;
     gap: var(--cv-s3);
-    /* As wide as its name needs, from 320 up to the message column, so a name only gives
-       way when there is truly no room. */
     inline-size: max-content;
     min-inline-size: min(100%, 320px);
     max-inline-size: 100%;

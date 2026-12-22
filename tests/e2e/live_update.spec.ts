@@ -1,15 +1,3 @@
-/**
- * Browser proof that open screens follow the server, and that composing survives it.
- *
- * The server says only "something changed"; the browser answers by refetching what it is
- * showing. These two tests hold that behaviour to what a person actually experiences: a
- * change made elsewhere lands on the open screen without a reload, and a change that lands
- * while someone is typing leaves the typing — the caret, the text, and the place on the
- * page — exactly where it was.
- *
- * Waits are on the browser's own counters (`window.__plannerDebug`) plus the resulting
- * DOM, never on a sleep.
- */
 import { update_card } from '../../server/environments/updates/logic/card.ts';
 import type { MachineUpdateState, UpdateCardFacts } from '../../server/environments/updates/view_contracts.d.ts';
 import type { Page, WebSocketRoute } from '@playwright/test';
@@ -22,17 +10,12 @@ const RECAP_SEED = 'Recap as it stood before anyone started typing.';
 const FIRST_HALF = ' Composed the first half,';
 const SECOND_HALF = ' and the second half after the change.';
 
-/** Page-side state these tests keep on `window`. */
 type TestWindow = Window & {
   __composer: { editor: HTMLElement; scroller: Element };
   __plannerDebug: { flushes: number };
   __documentMark?: string;
 };
 
-// Find the surface the composer scrolls inside, bring the composer to its top, and keep
-// both for later: the same editor node must still hold the caret at the end, and its
-// surface must still be sitting at the same place. The page header sits tight above the
-// recap, so centring the recap would not scroll; bringing it to the top always does.
 const CAPTURE_COMPOSER = (selector: string): number => {
   const editor = document.querySelector(selector) as HTMLElement;
   editor.scrollIntoView({ block: 'start' });
@@ -48,8 +31,6 @@ const CAPTURE_COMPOSER = (selector: string): number => {
   return scroller.scrollTop;
 };
 
-// Focus without scrolling (focus() would otherwise move the page), then put the caret at
-// the end of what is already written — where a person would carry on.
 const FOCUS_AT_END = (): void => {
   const editor = (window as unknown as TestWindow).__composer.editor;
   editor.focus({ preventScroll: true });
@@ -77,7 +58,6 @@ async function waitForFlush(page: Page, previous: number): Promise<void> {
   );
 }
 
-/** A value that only survives while this document does — a reload wipes it. */
 async function markPage(page: Page): Promise<void> {
   await page.evaluate(() => {
     (window as unknown as TestWindow).__documentMark = 'same document';
@@ -108,8 +88,6 @@ test('test_composing_survives_a_change_to_the_same_ticket', async ({ server, new
     `#/workspace/${ticketId}`,
     `section[data-screen="ticket"][data-ticket-id="${ticketId}"]`,
   );
-  // A short window makes the ticket's own column scroll, so "the page did not jump"
-  // is a claim with something behind it.
   await page.setViewportSize({ width: 1280, height: 400 });
 
   const composer = '[data-recap] [data-markdown-inline-edit]';
@@ -129,8 +107,6 @@ test('test_composing_survives_a_change_to_the_same_ticket', async ({ server, new
   await markPage(page);
   await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Composer ticket after the change' });
 
-  // The change reaches this very screen mid-composition: the title on the page behind
-  // the composer is rewritten from the server's answer.
   await waitForFlush(page, before);
   await page
     .locator('.ticket-title', { hasText: 'Composer ticket after the change' })
@@ -229,7 +205,6 @@ test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_ag
   await test.step('the recovered sidebar takes over a late machine after reload', () => checkMachineRetry(page));
 });
 
-// Use the same live connection and sidebar. Only the update responses are fictional.
 async function checkMachineRetry(page: Page): Promise<void> {
   // Later status polls otherwise travel over the socket and bypass the HTTP fixture.
   await keepHttpRequests(page.context());

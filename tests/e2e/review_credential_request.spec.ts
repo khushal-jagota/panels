@@ -1,10 +1,6 @@
 /**
- * Prove that a pending key request is a card in Review, counted the same by the badge and the screen.
- *
  * A key request waits on the owner after its turn ends, so the Review card has no question to
- * read from the conversation. Only the real projection, the browser's card and its count
- * together show that the card stays and draws the form, that saving it removes the card, and
- * that the badge and the screen agree throughout. The scripted Signal host runs the turns.
+ * read from the conversation.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -24,10 +20,8 @@ import {
 import { post } from './support/conversation.ts';
 
 const FRONT = '[data-deck-item]:not([data-deck-leaving])';
-// The front card's line, its Skip included, stands on the Stage's top line in the wide layout.
 const TOP_LINE = '[data-stage-top-line]';
 
-/** A key request made in a finished turn of `conversationId`, as its owner's agent. */
 async function keyRequest(server: ServerHandle, headers: { Authorization: string }, conversationId: string): Promise<string> {
   const requestId = randomUUID();
   const response = await fetch(server.base + '/api/credentials/requests', {
@@ -78,14 +72,11 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   const badge = page.locator('[data-review-badge]').first();
   const form = page.locator(`${FRONT} [data-review-ask="credential"] [data-credential-request="${requestId}"]`);
   await expect(badge).toHaveText('2');
-  // The key request waited first, so it is the front card, with the form, and it stays.
   await expect(form).toHaveAttribute('data-credential-state', 'pending');
-  // It says who asked, as the conversation's own form would not need to.
   await expect(form.locator('[data-credential-requester]')).toHaveText('From Suggestions box');
   await captureSuccess(page, 'review-key-request-manager-card.png');
 
-  // The same top line switches owners and gains a pass button. Neither change
-  // can shift Skip or expose the next Ticket's actions on the Manager card.
+  // Neither change can shift Skip or expose the next Ticket's actions on the Manager card.
   const skip = page.locator(`${TOP_LINE} [data-skip]`);
   const options = page.locator(`${TOP_LINE} [data-page-actions]`);
   const positions = () => Promise.all([skip, options].map(control =>
@@ -103,7 +94,6 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   await expect(page.locator('[data-review-final-status]')).toContainText('2 skipped');
   await expect(badge).toHaveText('2');
 
-  // Saving the key from its card settles the request: the card leaves and both counts drop.
   await page.locator('[data-review-return="skipped"]').click();
   await expect(form).toBeVisible();
   await form.getByLabel('API key', { exact: true }).fill('synthetic-review-key-' + randomUUID());
@@ -112,7 +102,6 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   await expect(badge).toHaveText('1');
   await expect(page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${messaged}"]`)).toBeVisible();
 
-  // The last skipped card uses the Ticket's own confirmation, then the Review summary.
   await options.click();
   await page.locator('[data-page-action="delete"]').click();
   const dialog = page.locator('[data-ticket-deletion][open]');

@@ -1,4 +1,3 @@
-/** Private custody ports. Native runners, catalogs, HTTP, and codecs have separate owners. */
 import type {
   ChildCommand,
   CommandOutcome,
@@ -32,7 +31,6 @@ export interface MailboxRunner {
 }
 export interface CanonicalCatalogResult {
   readonly failure_reason?: string;
-  /** Every reader starts at byte zero of the same immutable complete CommandResult. */
   open(): Promise<CanonicalReader>;
   /** A failed close remains retained by the catalog owner until its actual cleanup. */
   close(): Promise<void>;
@@ -50,7 +48,6 @@ export interface MailboxClient {
   /** Refuse an oversized first report using byte_count. Never truncate it. */
   report_outcomes(body: CanonicalReader, signal: AbortSignal): Promise<CommandOutcomeReply>;
 }
-/** The machine's preview owner: checks a Ticket's listener and opens its relay. */
 export interface MailboxPreviews {
   register(
     request: import('../../wire.generated.ts').PreviewRequest,

@@ -1,4 +1,3 @@
-/** Ordered Mac intake: each effect and its receipt share the canonical write transaction. */
 import type { Clock } from '../core/clock.ts';
 import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -50,7 +49,6 @@ type Json = WireValue<'JsonObject'>;
 type Receipt = WireValue<'AcceptanceReceipt'>;
 type Envelope = WireValue<'QueuedEnvelope'>;
 type Participant = RecordCommitParticipant<Json>;
-/** Source-shaped core admission. The real core binds these methods in the retained-run slice. */
 export interface MachineInboxConversations {
   take_backend_event(
     turn: WireValue<'TurnToken'> | null,
@@ -123,7 +121,6 @@ function missing_output(method: BackendEventMethod | undefined) {
 }
 function storage_error(error: unknown): boolean {
   if (is_os_error(error)) return true;
-  // sqlite3.OperationalError excludes integrity/programming/data exceptions.
   if (!is_sqlite_error(error)) return false;
   return !/^SQLITE_(CONSTRAINT|MISMATCH|MISUSE|RANGE|TOOBIG)(_|$)/.test(
     (error as { code: string }).code,
@@ -301,12 +298,12 @@ export class MachineInbox {
     return this.own(
       (async () => {
         this.store.require_envelope(envelope, identity);
-        // A committed receipt is readable while its original task still owns cleanup.
-        // Stop receipts retain their required post-commit run consequence below.
+        // A committed receipt is readable while its original task still owns cleanup, but stop
+        // receipts must still run their post-commit run consequence.
         if (envelope.kind !== 'child_stopped') {
           const previous = this.store.preflight(envelope, { identity });
-          // A dispatch reservation is not a terminal result while its producer runs.
-          // Retrying HTTP callers must wait through answer_item's existing owner.
+          // A dispatch reservation is not a terminal result while its producer runs, so retrying
+          // HTTP callers must wait through answer_item's existing owner.
           const active =
             this.still_settling.has(envelope.conversation_id) ||
             this.conversation_locks.get(envelope.conversation_id)?.locked;
@@ -576,7 +573,6 @@ export class MachineInbox {
         return await this.record_refusal(envelope, identity, refusal);
       }
     } finally {
-      // A partially prepared group retains cleanup in its own owner. A successful set belongs here.
       await close_published();
     }
   }
