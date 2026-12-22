@@ -23,7 +23,7 @@
   let result = $state.raw<HomeSharingResult | null>(null);
   // Sharing can also find a new name on its way.
   const question = $derived(running ? undefined : result === null ? rename : result?.kind === "renamed" ? result.rename : undefined);
-  const renaming = $derived(purpose === "rename" || question !== undefined);
+  const renaming = $derived((purpose === "rename" && result?.kind !== "moved") || question !== undefined);
   /** The short names, or the full ones when only the rest changed. */
   const names = ({ from, to }: HomeRename): string[] => {
     const hosts = [from, to].map((address) => new URL(address).host);
@@ -63,11 +63,23 @@
     running = problem === "";
   }
 
+  async function openMoved(): Promise<void> {
+    if (running || result?.kind !== "moved") return;
+    running = true;
+    try {
+      const opened = await desktopBridge().useServerAddress(result.address);
+      if (!opened.ok) result = { kind: "problem", problem: opened.problem };
+    }
+    catch { result = { kind: "problem", problem: "The app could not connect. Try again." }; }
+    finally { running = false; }
+  }
+
   $effect(() => {
     if (question) {
       const accepted = question;
       action = { label: "Use the new name", busy: false, changed: result?.kind === "renamed", leaves: true, run: () => void useNewName(accepted) };
-    } else if (renaming && result?.kind === "shared") action = { label: "Open Regular Staff", busy: false, changed: true, leaves: false, run: () => void desktopBridge().returnToServer() };
+    } else if (result?.kind === "moved") action = { label: "Open it there", busy: running, changed: false, leaves: false, run: () => void openMoved() };
+    else if (renaming && result?.kind === "shared") action = { label: "Open Regular Staff", busy: false, changed: true, leaves: false, run: () => void desktopBridge().returnToServer() };
     else if (rename) action = { label: "Try again", busy: running, changed: false, leaves: !running, run: () => void useNewName(rename) };
     else action = { leaves: false, label: started ? "Try again" : "Turn on sharing", busy: running, changed: continuing || (result !== null && "changed" in result && result.changed === true), run: () => void share() };
   });
@@ -99,6 +111,8 @@
 {/if}
 {#if result?.kind === "https-off"}
   <p class="problem" role="alert">Your Tailscale account needs MagicDNS and HTTPS certificates. Turn both on in <a href={result.settings} target="_blank" rel="noreferrer">Tailscale’s DNS settings</a>, then try again.</p>
+{:else if result?.kind === "moved"}
+  <p class="lead" role="status">Regular Staff moved from this Mac to <b>{result.address}</b>. Share it from there.</p>
 {:else if result?.kind === "problem"}
   <p class="problem" role="alert">{result.problem}</p>
 {:else if started && !question && !(renaming && result?.kind === "shared")}

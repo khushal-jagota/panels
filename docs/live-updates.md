@@ -57,6 +57,10 @@ Deployment status and the "this app is older than the server" prompt ride the sa
 
 The phone follows the same rules, with one known gap: a Ticket action there still waits for a few shell reads before its busy mark ends. It publishes successful reads before replaceable disk writes, and a cache failure does not replace a durable-save error. It saves an outgoing message on the device first and sends it from there, so a send never waits for the network.
 
+## A moved server in the browser
+
+A page at the old address of a moved server shows a card with the new address. It opens in a new tab, because a browser keeps drafts for each address. The old tab still has the text to copy. Decisions that wait never go, so the card says that the person must make them again at the new address. The page trusts only the server that it came from. A browser cannot read why a socket was refused, so after a failed reopen the page asks `/api/server-link`. `web/src/lib/serverMove.ts` holds this. The Mac app follows by itself, see [The desktop app](desktop.md).
+
 ## The live socket
 
 One authenticated WebSocket carries the change signal, navigation and both conversation feeds. Each server frame has a sequence number. If both sides agree to compression, each direction can reuse earlier frames on that connection.

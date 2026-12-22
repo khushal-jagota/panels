@@ -122,6 +122,12 @@ export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined
   }
 }
 
+/** The work that this browser keeps belongs to the old address, so say so before the person goes. */
+export function movedServerCard(open: () => void, leftBehind: string | null): SidebarCard {
+  return { id: "moved", kind: "problem", size: "large", picture: "cant-reach", title: "Regular Staff moved",
+    line: `${leftBehind ? leftBehind + " " : ""}This tab stays open. Copy unsent text from here.`, action: "Open", press: open };
+}
+
 /**
  * An update in progress can pause the change signal, so an unread status or a paused page must
  * poll.

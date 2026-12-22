@@ -7,7 +7,8 @@
 import { net, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
-import { serverAddress } from './server_address';
+import { namedServer } from './home_api';
+import { serverAddress, serverScope } from './server_address';
 import type { Comparison } from './server_change';
 import { workspace } from './failures/report';
 import { desktopIdentityHeaders } from './client_identity';
@@ -175,7 +176,8 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
     let body = await readFile(file);
     if (relative === 'web/dist/index.html' && appSha) {
       const escaped = appSha.replace(/[&<>"']/g, value => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[value]!);
-      const address = (serverAddress() ?? "").replace(/[&<>"']/g, value => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[value]!);
+      // The screens use it only to name what they save for this server.
+      const address = (serverScope() ?? "").replace(/[&<>"']/g, value => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[value]!);
       body = Buffer.from(body.toString('utf8').replace('</head>', `<meta name="panels-app-sha" content="${escaped}"><meta name="panels-server-address" content="${address}"></head>`));
     }
     return new Response(body, {
@@ -229,6 +231,13 @@ export async function forward(request: Request, url: URL): Promise<Response> {
   }
   // Tailscale answers so for a home that is down.
   if ([502, 503, 504].includes(response.status)) server.lost();
+  // A server that moved saved nothing. To the page it is a lost server, so the page keeps its work
+  // and asks again. The comparison finds the new address in the meantime.
+  if (response.status === 503 && namedServer(response)?.state === 'moved') {
+    void response.body?.cancel().catch(() => undefined);
+    void server.compare();
+    return Response.error();
+  }
   // Preserve Electron's fetch metadata and untouched body so its native relay owns
   // cancellation when the page closes a stream. A new Response loses that relay.
   const encoding = response.headers.get('content-encoding');

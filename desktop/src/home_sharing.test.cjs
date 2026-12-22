@@ -98,13 +98,18 @@ async function home({ id, trusts = null, onSettings } = {}) {
     const refuse = (code, message) => answer(400, { error: { code, message } });
     if (request.headers['x-panels-client'] && JSON.parse(request.headers['x-panels-client']).device_id === state.removed)
       return answer(410, { error: { code: 'device_removed', message: 'Removed.' } });
+    if (state.movedTo) {
+      const location = { server_id: state.id, move_number: 0, server_url: state.movedTo, state: 'moved' };
+      response.setHeader('x-panels-server-location', Buffer.from(JSON.stringify(location)).toString('base64url'));
+      return answer(503, location);
+    }
     // A shared home answers only to its own name.
     if (state.trusts && request.headers['x-name'] && request.headers['x-name'] !== state.trusts.origin) return answer(403, { error: { code: 'agent_forbidden', message: 'This home does not answer to the name.' } });
     if (request.url === '/api/meta') return answer(200, { app_sha: 'a'.repeat(40) });
     if (request.url === '/api/messages') { if (request.method === 'POST') state.messages.push(text); return answer(200, {}); }
     if (request.url === '/api/server-link') await state.held;
     if (request.url === '/api/server-link' && state.linkStatus !== 200) return answer(state.linkStatus, { error: { code: 'other', message: 'Update the app.' } });
-    if (request.url === '/api/server-link') return state.id ? answer(200, { server_id: state.id, state: 'active' }) : answer(404, {});
+    if (request.url === '/api/server-link') return state.id ? answer(200, { server_id: state.id, move_number: state.move ?? 0, state: 'active' }) : answer(404, {});
     const owner = !state.trusts || request.headers['tailscale-user-login'] === state.trusts.login;
     if (request.url === '/api/machines/home-address' && request.method === 'GET') return answer(200, { home_address: state.trusts?.origin ?? null });
     // It reads the same Tailscale as the app, and needs no owner.
@@ -133,7 +138,7 @@ async function home({ id, trusts = null, onSettings } = {}) {
 after(() => { for (const server of servers) { server.closeAllConnections(); server.close(); } rmSync(folder, { recursive: true, force: true }); });
 
 let reopened = 0;
-const host = { sharing: () => false, screensOpen: () => true, leaveScreens: async () => {}, changeCounted: () => {}, changed: () => {}, reopen: () => { reopened += 1; } };
+const host = { sharing: () => false, updating: () => false, screensOpen: () => true, leaveScreens: async () => {}, changeCounted: () => {}, changed: () => {}, reopen: () => { reopened += 1; } };
 beforeEach(() => { tailnet.clear(); cleared.length = 0; reopened = 0; rmSync(join(folder, 'home_sharing.json'), { force: true }); tailscale({}); });
 
 /** Share the home at `address`, which the app holds, and which Tailscale then reaches. */
@@ -371,6 +376,19 @@ test('a message never goes to a server that took over the address or did not say
     assert.deepEqual(mac.state.messages, ['first']);
   }
 
+  // A server that moved refused the message. The page sees a lost server, so it keeps the message.
+  const left = await home({ id: 'home' });
+  tailnet.set(SHARED, left.address);
+  await switchServer(SHARED, host);
+  left.state.movedTo = 'https://new.tail3f9c2.ts.net';
+  const arrived = await home({ id: 'home' });
+  arrived.state.move = 1;
+  tailnet.set(left.state.movedTo, arrived.address);
+  assert.equal((await send('waiting')).type, 'error');
+  while (serverAddress() === SHARED) await new Promise(setImmediate);
+  assert.equal((await send('waiting')).status, 200);
+  assert.deepEqual([left.state.messages, arrived.state.messages], [[], ['waiting']]);
+
   // The live connection compares each time: after sleep, no request has failed yet.
   const mac = await home({ id: 'home' });
   tailnet.set(SHARED, mac.address);
@@ -559,6 +577,21 @@ test('a renamed Mac keeps its home and its drafts, and only proof of the same ho
   assert.equal(await liveServerAddress(host), null);
   assert.deepEqual([cleared.length, reopened], [0, 0]);
   assert.deepEqual(await renamedHome(), question);
+  // That home moved on. Its answer is not about this session, so the question stays.
+  other.state.movedTo = 'https://mira-far.tail3f9c2.ts.net';
+  serverLost();
+  assert.equal(await compareServer(host), 'unknown');
+  assert.deepEqual(await renamedHome(), question);
+  // This Mac has a new name, but the home left it. Then the answer is the new address, not the name.
+  mac.state.movedTo = 'https://mira-new.tail3f9c2.ts.net';
+  const arrived = await home({ id: 'home', trusts: { login: LOGIN, origin: mac.state.movedTo } });
+  arrived.state.move = 1;
+  tailnet.set(mac.state.movedTo, arrived.address);
+  assert.equal(await renamedHome(), null);
+  const left = await switchServer(mac.address, host);
+  assert.deepEqual([left.movedTo, left.rename], [mac.state.movedTo, undefined]);
+  assert.equal(cleared.length, 0);
+  mac.state.movedTo = undefined;
 
   rename(mac);
   assert.deepEqual(await renamedHome(), question);

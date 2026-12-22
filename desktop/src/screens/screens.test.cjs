@@ -77,6 +77,7 @@ function controller(t, overrides = {}) {
   const meta = () => ({ screens: { sha256: currentDigest }, waiting_screens: null, app_sha: appSha, compatibility: { desktop_shell: { minimum_bridge_version: 2 } } });
   const dependencies = {
     address: () => address,
+    scope: () => address,
     canActivate: () => hasWindow,
     request: async path => { if (path === '/api/meta') reads.meta++; return new Response(JSON.stringify(path === '/api/meta' ? meta() : copy.value), { headers: { 'content-type': 'application/json' } }); },
     requireBridgeVersion: async floor => { calls.push(floor); return allowed; },
@@ -304,7 +305,7 @@ test('startup rollback selects native recovery, and a failed handoff postpones a
   assert.equal(canceled, 1);
   const presentations = [];
   const restarted = new ScreenController(first.store, {
-    address: () => 'server-a', canActivate: () => true,
+    address: () => 'server-a', scope: () => 'server-a', canActivate: () => true,
     request: async () => new Response(JSON.stringify({ screens: { sha256: first.copy.digest }, app_sha: 'release-a' })),
     requireBridgeVersion: async () => true,
     present: (value) => presentations.push(value),

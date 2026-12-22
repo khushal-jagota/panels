@@ -122,7 +122,7 @@
   }
   async function setUpThisMac(): Promise<void> {
     // After a problem the server that answered may have gone, so the next press checks again.
-    if (thisMac?.phase === "found" && thisMac.address && (!problem || canContinueSharing)) {
+    if (thisMac?.phase === "found" && thisMac.address && (!problem || canContinueSharing || thisMac.moved)) {
       address = thisMac.address;
       await connect();
       return;
@@ -171,6 +171,12 @@
         } else if (!result.ok) {
           problem = result.problem;
           canContinueSharing = result.canContinueSharing === true;
+          if (result.movedTo) {
+            // One more press opens the new address.
+            problem = `${result.problem} Connect to it there.`;
+            address = result.movedTo;
+            if (thisMac?.phase === "found") thisMac = { ...thisMac, address: result.movedTo, moved: true };
+          }
         }
       }
     } catch { problem = "The app could not connect. Try again."; }
@@ -272,7 +278,7 @@
           {:else if setsUpHere}
             <h1 id="setup-title">Set up Regular Staff on this Mac</h1>
             {#if thisMac?.phase === "found"}
-              <p class="lead">Regular Staff already runs on this Mac, at <b>{thisMac.address}</b>. Connect to it.</p>
+              <p class="lead">{#if thisMac.moved}Regular Staff moved from this Mac to <b>{thisMac.address}</b>. Connect to it there.{:else}Regular Staff already runs on this Mac, at <b>{thisMac.address}</b>. Connect to it.{/if}</p>
               {#if problem}<p class="problem" role="alert"><span>{problem}</span></p>{/if}
             {:else}
               <p class="lead">The app downloads Regular Staff and starts it on this Mac. It keeps running when you close the app, and starts again when you log in.</p>
