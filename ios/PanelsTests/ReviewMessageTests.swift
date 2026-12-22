@@ -780,6 +780,8 @@ import XCTest
 
         XCTAssertFalse(decision.decline(.init(requestId: "earlier", questions: [colour], canDecline: true), api: api))
         XCTAssertTrue(decision.decline(input, api: api))
+        let quiet = ContinuousClock.now + .seconds(5)
+        while decision.feedback == nil, ContinuousClock.now < quiet { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(decision.feedback, "Decline saved on this iPhone. Waiting for delivery.")
         XCTAssertFalse(decision.decline(input, api: api))
         let deadline = ContinuousClock.now + .seconds(5)
