@@ -100,6 +100,7 @@
     sendAvailable = true,
     showRunPicker = true,
     readOnly = false,
+    readOnlyNotice,
     historyOwner,
     pastConversations = [],
     pastConversationsLabel = "Conversation",
@@ -205,6 +206,8 @@
     /** A historical transcript is visible through this single boundary. No mutation
      *  control is rendered inside it. */
     readOnly?: boolean;
+    /** Why this conversation takes no message, when it is not a past one. */
+    readOnlyNotice?: Snippet;
     /** The owner's earlier conversations, for the options menu to offer beside its own
      *  actions. Empty for an owner that keeps one, and then no picker is drawn. */
     historyOwner?: {kind:HistoryOwnerKind;id:string};
@@ -755,7 +758,7 @@
   {/snippet}
   {#if readOnly}
     <div class="conversation-read-only" data-conversation-read-only-notice>
-      Past conversation · read only
+      {#if readOnlyNotice}{@render readOnlyNotice()}{:else}Past conversation · read only{/if}
     </div>
   {:else}
     <ConversationComposer

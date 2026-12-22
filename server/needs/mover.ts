@@ -162,6 +162,13 @@ async function deliver_notices(
       let resolved: ReturnType<typeof conversation_start.agent_resolve>;
       if (recipient.kind === 'manager') {
         const item = database.read((sql) => read_manager(sql, recipient.id).item);
+        // An archived Manager hears nothing. Its notices finish, as for one that is gone.
+        if (item.archived_at !== null) {
+          database.write((tx) =>
+            needs.settle_submission(tx, submission.submission_id, 'delivered', now()),
+          );
+          return false;
+        }
         agent_key = item.manager_agent_key;
         resolved = conversation_start.manager_resolve(database, item);
       } else {

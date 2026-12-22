@@ -101,6 +101,7 @@
     sendMessage,
     onNewConversation,
     readOnly = false,
+    readOnlyNotice,
     historyOwner,
     pastConversations = [],
     selectedPastConversationId = $bindable(null),
@@ -151,6 +152,8 @@
     onNewConversation?: () => Promise<void | boolean>;
     /** One display boundary for historical transcripts. The pane removes every action. */
     readOnly?: boolean;
+    /** Why this conversation takes no message, when it is not a past one. */
+    readOnlyNotice?: Snippet;
     /** The owner's earlier conversations, handed straight to the pane. The caller says
      *  which ones are past, because only it knows which conversation is the current one. */
     historyOwner?: {kind:HistoryOwnerKind;id:string};
@@ -1075,6 +1078,7 @@
   errorNote={errorNote ?? pickerReadError}
   {connectionTrouble}
   {readOnly}
+  {readOnlyNotice}
   {historyOwner}
   {pastConversations}
   pastConversationsLabel={`${label} conversation`}

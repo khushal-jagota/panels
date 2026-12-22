@@ -100,6 +100,12 @@ const INTENTS = {
   })),
   move: intent(data.move_ticket, ticket_and_options),
   delete: intent(data.delete_ticket, ticket_and_options),
+  /** The Manager is archived or deleted, so its Tickets go to another holder. */
+  manager_tickets_handed_over: intent(data.hand_over_tickets, ([ticket_ids, o]) => ({
+    ticket_ids,
+    now: o.now,
+    actor: o.principal,
+  })),
   manager_project_changed: intent(data.touch_manager_tickets, ([manager_id, now], sql) => ({
     ticket_ids: sql
       .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [manager_id])
@@ -229,7 +235,9 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
     if (before === null || after === null) continue;
     const from = assignee(before);
     const to = assignee(after);
-    if (from.kind !== to.kind || from.id !== to.id)
+    // A finished Ticket that comes over with its Manager asks nothing of the new holder.
+    const only_kept = change.intent === 'manager_tickets_handed_over' && after.stage === 'done';
+    if ((from.kind !== to.kind || from.id !== to.id) && !only_kept)
       write_assignment_notice(tx, {
         ticket_id: ticket.ticket_id,
         from,

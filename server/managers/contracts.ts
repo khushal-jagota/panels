@@ -25,6 +25,8 @@ export interface Manager {
   project_name: string;
   manager_launch_configuration: ManagerLaunchConfiguration;
   settled: boolean;
+  /** Set while the Manager is archived. An archived Manager is also settled. */
+  archived_at: number | null;
   created_at: number;
   updated_at: number;
   launch_configuration_is_explicit: boolean;
@@ -32,6 +34,14 @@ export interface Manager {
   page_revision: number;
   manager_agent_key: string;
 }
+/** The Boss or a Manager, as the holder that Tickets and measure sources go to. */
+export interface TicketHolder {
+  kind: 'chief' | 'manager';
+  id: string;
+}
+export const CHIEF_HOLDER: TicketHolder = { kind: 'chief', id: 'chief' };
+/** What happens to a Manager's Tickets when it goes: they move to one holder, or go with it. */
+export type ManagerTicketFate = { kind: 'move'; to: TicketHolder } | { kind: 'delete' };
 export interface ManagerRead {
   item: Manager;
 }

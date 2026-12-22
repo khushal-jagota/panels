@@ -254,6 +254,19 @@ export function read_ticket_by_conversation_id(sql: ReadSql, id: string): Ticket
     });
   return read_ticket(sql, rows[0]!.id);
 }
+/** An archived Manager supervises nothing new. */
+function require_manager_takes_tickets(sql: ReadSql, manager_id: string): void {
+  const archived = sql.get<{ title: string }>(
+    'SELECT title FROM managers WHERE id=? AND archived_at IS NOT NULL',
+    [manager_id],
+  );
+  if (archived)
+    throw new PlannerError(
+      'validation',
+      `Manager "${archived.title}" is archived. Restore it before you give it a Ticket.`,
+      { manager_id },
+    );
+}
 function placement(
   sql: ReadSql,
   p: string | null,
@@ -383,6 +396,7 @@ export function resolve_ticket_draft_context(
         project_id: string;
       }>('SELECT project_id FROM managers WHERE id=?', [m])?.project_id ?? null;
   placement(sql, p, m, o.blocked_by_ticket_ids ?? []);
+  if (m !== null) require_manager_takes_tickets(sql, m);
   return { locale, machine_id, launch_configuration, project_id: p };
 }
 export function resolve_ticket_creation_context(
@@ -777,6 +791,8 @@ function write_ticket_edit(
   { manager_kind, manager_id }: Pick<Ticket, 'manager_kind' | 'manager_id'>,
   edit: TicketEdit = {},
 ): Ticket {
+  if (manager_id !== null && manager_id !== t.manager_id)
+    require_manager_takes_tickets(tx, manager_id);
   if (manager_kind !== t.manager_kind) changes.manager_kind = manager_kind;
   if (manager_id !== t.manager_id) changes.manager_id = manager_id;
 
@@ -1286,6 +1302,32 @@ function ticket_published(
   id: string,
 ): { published_branch: string | null; published_revision: string | null } {
   return sql.get('SELECT published_branch,published_revision FROM tickets WHERE id=?', [id])!;
+}
+/**
+ * Give Tickets of one Manager to another holder, because their Manager goes. A review that the
+ * old Manager held goes to the new holder. The User's reviews stay with the User.
+ */
+export function hand_over_tickets(
+  tx: TransactionSql,
+  ticket_ids: readonly string[],
+  o: { to: { kind: 'chief' | 'manager'; id: string }; now: number; principal: Principal },
+): void {
+  const manager_id = o.to.kind === 'manager' ? o.to.id : null;
+  if (manager_id !== null) require_manager_takes_tickets(tx, manager_id);
+  for (const id of ticket_ids) {
+    const t = load_ticket_for_write(tx, id);
+    const stage_reviewers: StageReviewers = {};
+    for (const [stage, p] of Object.entries(t.stage_reviewers))
+      if (p?.kind === 'manager' && p.id === t.manager_id) stage_reviewers[stage] = o.to;
+    write_ticket_edit(
+      tx,
+      t,
+      o.now,
+      { project_id: manager_id === null ? t.project_id : null },
+      { manager_kind: o.to.kind, manager_id },
+      Object.keys(stage_reviewers).length ? { stage_reviewers } : {},
+    );
+  }
 }
 /** A Manager's project decides its Tickets' project, so their reads change with it. */
 export function touch_manager_tickets(tx: TransactionSql, manager_id: string, now: number): void {
