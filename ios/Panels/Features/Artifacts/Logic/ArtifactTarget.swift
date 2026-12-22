@@ -17,24 +17,7 @@ struct ArtifactTarget: Hashable, Identifiable, Sendable {
         guard ArtifactLink.sameServer(url, baseURL) else { return nil }
         if let fragment = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedFragment,
            let preview = URLComponents(string: fragment), preview.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "preview" {
-            let query = preview.queryItems ?? []
-            func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
-            guard let path = value("path"), isSafePath(path) else { return nil }
-            let source = value("source")
-            if source == "chief" {
-                return Self(owner: .chief, path: path, title: title ?? (path as NSString).lastPathComponent)
-            }
-            let kind: ArtifactOwner.Kind
-            let ownerKey: String
-            switch source {
-            case "ticket": (kind, ownerKey) = (.ticket, "ticket")
-            case "manager": (kind, ownerKey) = (.manager, "manager")
-            // Saved preview links from earlier releases still open the Manager's file.
-            case "sprint-item": (kind, ownerKey) = (.manager, "item")
-            default: return nil
-            }
-            guard let id = value(ownerKey), isSafePath(id), !id.contains("/") else { return nil }
-            return Self(owner: .init(kind: kind, id: id), path: path, title: title ?? (path as NSString).lastPathComponent)
+            return from(query: preview.queryItems ?? [], title: title)
         }
         let parts = url.path.split(separator: "/", omittingEmptySubsequences: false)
         if url.path.hasPrefix("/files/chief/") {
@@ -48,6 +31,27 @@ struct ArtifactTarget: Hashable, Identifiable, Sendable {
         let path = parts.dropFirst(4).joined(separator: "/")
         guard isSafePath(id), !id.contains("/"), isSafePath(path) else { return nil }
         return Self(owner: .init(kind: kind, id: id), path: path, title: title ?? url.lastPathComponent)
+    }
+
+    /// The file that the web names in the query of an address.
+    fileprivate static func from(query: [URLQueryItem], title: String?) -> Self? {
+        func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
+        guard let path = value("path"), isSafePath(path) else { return nil }
+        let source = value("source")
+        if source == "chief" {
+            return Self(owner: .chief, path: path, title: title ?? (path as NSString).lastPathComponent)
+        }
+        let kind: ArtifactOwner.Kind
+        let ownerKey: String
+        switch source {
+        case "ticket": (kind, ownerKey) = (.ticket, "ticket")
+        case "manager": (kind, ownerKey) = (.manager, "manager")
+        // Saved preview links from earlier releases still open the Manager's file.
+        case "sprint-item": (kind, ownerKey) = (.manager, "item")
+        default: return nil
+        }
+        guard let id = value(ownerKey), isSafePath(id), !id.contains("/") else { return nil }
+        return Self(owner: .init(kind: kind, id: id), path: path, title: title ?? (path as NSString).lastPathComponent)
     }
 
     static func from(entry: ArtifactEntry, owner: ArtifactOwner, baseURL: URL) -> Self? {
@@ -105,6 +109,20 @@ enum ArtifactLink {
               let fragment = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedFragment,
               fragment.hasPrefix("/") else { return nil }
         return NotificationRouting.linkDestination("#" + fragment)
+    }
+
+    /// The open file in a link to a Ticket or The Boss, such as `/#/workspace/<ticket>?source=ticket&ticket=<ticket>&path=…`.
+    static func pageFile(_ url: URL, baseURL: URL) -> ArtifactTarget? {
+        let owner: ArtifactOwner
+        switch screen(url, baseURL: baseURL) {
+        case .ticket(let id): owner = .init(kind: .ticket, id: id)
+        case .chief: owner = .chief
+        case .orchestrator, .review, nil: return nil
+        }
+        guard let fragment = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedFragment,
+              let query = URLComponents(string: fragment)?.queryItems,
+              let target = ArtifactTarget.from(query: query, title: nil), target.owner == owner else { return nil }
+        return target
     }
 
     static func sameServer(_ url: URL, _ baseURL: URL) -> Bool {

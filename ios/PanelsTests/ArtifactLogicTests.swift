@@ -36,6 +36,9 @@ final class ArtifactLogicTests: XCTestCase {
     }
 
     func testProseRoutesTicketChiefAndReviewLinks() throws {
+        func plan(_ owner: ArtifactOwner) -> AppRoute {
+            .artifact(owner: owner, path: "artifacts/plan.md", title: "plan.md", dock: .conversation(.chief))
+        }
         let links: [(String, AppRoute)] = [
             ("/#/workspace/t_linked", .ticket("t_linked")),
             ("\(base)/#/workspace/chief-of-staff", .chief),
@@ -45,7 +48,13 @@ final class ArtifactLogicTests: XCTestCase {
             // The web's own forms: a Ticket opened from a Manager, an open file, a conversation.
             ("/#/workspace/manager/m_9/t_linked", .ticket("t_linked")),
             ("#/workspace/item/m_9/t_linked", .ticket("t_linked")),
-            ("\(base)/#/workspace/t_linked?source=ticket&ticket=t_linked&path=artifacts%2Fplan.md", .ticket("t_linked")),
+            ("\(base)/#/workspace/t_linked?source=ticket&ticket=t_linked&path=artifacts%2Fplan.md", plan(.init(kind: .ticket, id: "t_linked"))),
+            ("/#/workspace/manager/m_9/t_linked?conversation=c_1&source=ticket&ticket=t_linked&path=artifacts%2Fplan.md", plan(.init(kind: .ticket, id: "t_linked"))),
+            ("/#/workspace/chief-of-staff?source=chief&path=artifacts%2Fplan.md", plan(.chief)),
+            // A file of another owner, or a path that is not safe, leaves the page itself.
+            ("/#/workspace/t_linked?source=ticket&ticket=t_other&path=artifacts%2Fplan.md", .ticket("t_linked")),
+            ("/#/workspace/t_linked?source=ticket&ticket=t_linked&path=..%2Fplan.md", .ticket("t_linked")),
+            ("/#/workspace/t_linked?path=artifacts%2Fplan.md", .ticket("t_linked")),
             ("/#/workspace/manager/m_9/t_linked?conversation=c_1&view=tickets", .ticket("t_linked")),
             ("/#/workspace/manager/m_9?conversation=c_1", .orchestrator("m_9")),
             ("/#/workspace/chief-of-staff?conversation=c_1", .chief),
@@ -143,6 +152,8 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(ArtifactLink.route(outside, baseURL: base, inPage: false, tapped: false), .stay, "A frame keeps its outside content")
         XCTAssertEqual(ArtifactLink.route(URL(string: "about:blank")!, baseURL: base, inPage: true, tapped: false), .stay)
         XCTAssertEqual(ArtifactLink.screen(URL(string: "#/workspace/t_42", relativeTo: document)!.absoluteURL, baseURL: base), .ticket("t_42"))
+        let linkedFile = URL(string: "#/workspace/t_42?source=ticket&ticket=t_42&path=a.md", relativeTo: document)!.absoluteURL
+        XCTAssertEqual(ArtifactLink.pageFile(linkedFile, baseURL: base)?.id, "ticket:t_42:a.md")
         XCTAssertEqual(ArtifactLink.screen(URL(string: "/#/workspace/item/m_9", relativeTo: document)!.absoluteURL, baseURL: base), .orchestrator("m_9"))
         XCTAssertEqual(ArtifactLink.screen(URL(string: "https://panels.example/#/review")!, baseURL: base), .review(ticketID: nil))
         XCTAssertNil(ArtifactLink.screen(URL(string: "https://elsewhere.example/#/workspace/t_42")!, baseURL: base))
@@ -192,6 +203,18 @@ final class ArtifactLogicTests: XCTestCase {
         | `a \| b` | one \| two |
         """#)
         XCTAssertEqual(table.first?.tableRows, [["Form", "Meaning"], ["`a | b`", "one | two"]])
+    }
+
+    func testCodeInAQuoteKeepsItsLines() throws {
+        let source = "> Run:\n> ```sh\n> git fetch\n>\n>   git *merge*\n> ```\n> Then `stop`."
+        let document = ArtifactMarkdownDocument(source: source, baseURL: base)
+        XCTAssertEqual(document.blocks.map(\.kind), [.quote])
+        let text = try XCTUnwrap(document.inline[0])
+        XCTAssertEqual(String(text.characters), "Run:\n\ngit fetch\n\n  git *merge*\n\nThen stop.")
+        XCTAssertEqual(text.runs.filter { $0.inlinePresentationIntent == .code }.map { String(text[$0.range].characters) },
+                       ["git fetch\n\n  git *merge*", "stop"])
+        XCTAssertEqual(CardMarkdownHTML.blocks(source),
+                       "<blockquote><p>Run:</p><pre><code>git fetch\n\n  git *merge*</code></pre><p>Then <code>stop</code>.</p></blockquote>")
     }
 
 #if canImport(UIKit)

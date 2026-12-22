@@ -199,7 +199,8 @@ struct ArtifactViewerView: View {
     /// the artifact, so Back returns to it. A Review link, with or without a Ticket, opens Review.
     private func follow(_ url: URL, textEntry: ScreenTextEntryContext) {
         let url = url.absoluteURL, baseURL = store.baseURL
-        if let screen = ArtifactLink.screen(url, baseURL: baseURL) {
+        let pageFile = ArtifactLink.pageFile(url, baseURL: baseURL)
+        if pageFile == nil, let screen = ArtifactLink.screen(url, baseURL: baseURL) {
             let route: AppRoute
             switch screen {
             case .ticket(let id): route = .ticket(id)
@@ -214,7 +215,7 @@ struct ArtifactViewerView: View {
                 return
             }
             textEntry.endEditingBeforeNavigation { openRoute(route) }
-        } else if let target = ArtifactTarget.from(url, baseURL: baseURL) {
+        } else if let target = pageFile ?? ArtifactTarget.from(url, baseURL: baseURL) {
             if target.id != self.target.id { textEntry.endEditingBeforeNavigation { openRoute(.artifact(target, dock: dock)) } }
         } else if ArtifactLink.isWeb(url) || ArtifactLink.leavesViewer(url, baseURL: baseURL) { UIApplication.shared.open(url) }
     }
