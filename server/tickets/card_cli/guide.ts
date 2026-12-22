@@ -88,7 +88,8 @@ DESIGN 2, draw the card yourself:
   hairline, var(--fill) behind a chosen item, var(--good) and var(--bad) for a result, var(--series-1) to var(--series-4)
   in a chart. A picture of a real thing, such as a shop sign, has its own colours. Set all of them.
   Make it work at 340 pixels wide, and use the space when it is 720 pixels wide.
-  Scripts work. Other files load over https only, and no form is sent. A link opens another site or a file on the card.
+  Scripts work. A mark cannot stand in a script or in onclick: put it in data-value="{{reason}}" and read that attribute
+  there. Other files load over https only, and no form is sent. A link opens another site or a file on the card.
   The note field, Send back and Approve stay outside your design. The limit is 100 KB.
 
 COMMANDS

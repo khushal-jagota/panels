@@ -162,6 +162,29 @@ function read_template(html: string, structure: ProposalStructure, report: Repor
   for (const { id } of scopes.slice(1)) report(where, `{{#${id}}} is not closed. Add {{/${id}}}.`);
 }
 
+const TAG_REST = `(?:"[^"]*"|'[^']*'|[^'"<>])*>`;
+/** Comments first, so that a script inside one does not count. */
+const CODE_PLACES = new RegExp(
+  `<!--[\\s\\S]*?(?:-->|$)|(<script\\b${TAG_REST})([\\s\\S]*?)(?:</script|$)|(<[a-z]${TAG_REST})`,
+  'gi',
+);
+/** The marks that would put a value into code: in a script, or in an attribute such as onclick. */
+function marks_in_code(html: string): string[] {
+  const code: string[] = [];
+  for (const [, script_tag, script, tag] of html.matchAll(CODE_PLACES)) {
+    if (script) code.push(script);
+    for (const [, name, value] of (script_tag ?? tag ?? '').matchAll(
+      /([^\s"'=<>/]+)\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)/g,
+    ))
+      if (/(?:^|\}\})on[a-z]+$/i.test(name!)) code.push(value!);
+  }
+  const marks = code.flatMap((text) => [
+    ...[...text.matchAll(TEMPLATE_MARK)].filter(([, sign]) => !sign),
+    ...text.matchAll(TEMPLATE_PART),
+  ]);
+  return [...new Set(marks.map(([mark]) => mark))];
+}
+
 /** What the browser would load from another place. A link that the reader opens is not one. */
 function loaded_addresses(html: string): string[] {
   const found = [
@@ -196,6 +219,15 @@ function read_design(raw: unknown, structure: ProposalStructure, report: Report)
     report(
       'design.html',
       `needs ${address}. Put pictures beside the HTML file, and everything else inside it.`,
+    );
+  for (const mark of marks_in_code(html))
+    report(
+      'design.html',
+      `has ${mark} in a script or in an attribute such as onclick. ${
+        mark.startsWith('<')
+          ? 'Put it in the HTML around the script.'
+          : `Put it in a data- attribute, such as data-value="${mark}", and read that attribute in the script.`
+      }`,
     );
   read_template(html, structure, report);
 }
