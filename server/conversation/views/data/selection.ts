@@ -1,4 +1,4 @@
-/** Read complete turn segments around the cursor. Only the requested page needs bodies. */
+/** Read turn segments around the cursor. Only the requested page needs bodies. */
 import type { ReadSql } from '../../../core/database/contracts.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
@@ -331,7 +331,14 @@ export class Selection {
     }
     return layout(first, last, events, prior);
   }
-  private sources(first: number, last: number, raw = false, target?: number, after?: number) {
+  private sources(
+    first: number,
+    last: number,
+    raw = false,
+    target?: number,
+    after?: number,
+    timelineCursor?: number,
+  ) {
     if (this.saved && !raw) {
       const rule = built_in_driver_of(this.backend)?.recorded_subagent_launches;
       return this.decode_sources(
@@ -343,6 +350,7 @@ export class Selection {
           rule?.kind === 'completed_tool' ? rule.titles : [],
           target,
           after,
+          timelineCursor,
         ),
       );
     }
@@ -372,6 +380,7 @@ export class Selection {
         tool_status: row.outcome ?? null,
         changed_sequence: row.result_sequence ?? row.sequence,
         skipped_calls: row.skipped_calls ?? 0,
+        skipped_work: row.skipped_work,
         removed: false,
       };
     });
@@ -382,16 +391,18 @@ export class Selection {
     count: number,
     target?: number,
     after?: number,
+    timeline = false,
   ): Segment[] {
     const first = this.edge(sequence, true, older ? count : 1) + 1;
     const last = this.edge(sequence, false, older ? 1 : count);
-    // Status, the initial page and its reverse cursor can all touch the
-    // newest turn. Only reuse a complete turn, never a live continuation.
+    // Status and the newest timeline page share a cursor. Other cursors
+    // and detail reads cannot reuse a head that skipped distant messages.
     const head =
       !this.prior &&
       last === this.latest &&
       after === undefined &&
-      (!target || this.head?.rows.has(target))
+      ((timeline && sequence === this.latest) ||
+        (!this.head?.compact && (!target || this.head?.rows.has(target))))
         ? this.head
         : undefined;
     if (head && first === head.first) return [head];
@@ -399,7 +410,14 @@ export class Selection {
     let start = first,
       events: Source[] = [];
     const segments: Segment[] = [];
-    for (const row of this.sources(first, end, false, target, after)) {
+    for (const row of this.sources(
+      first,
+      end,
+      false,
+      target,
+      after,
+      timeline && after === undefined ? sequence : undefined,
+    )) {
       events.push(row);
       if (row.payload.kind === 'turn_ended') {
         segments.push(this.resolve(events, start, row.sequence));
@@ -409,7 +427,8 @@ export class Selection {
     }
     if (start <= end) segments.push(this.resolve(events, start, end));
     if (head) segments.push(head);
-    else if (!this.prior && last === this.latest) this.head = segments.at(-1);
+    else if (!this.prior && last === this.latest && sequence === this.latest)
+      this.head = segments.at(-1);
     return segments;
   }
   at(sequence: number) {
@@ -419,12 +438,24 @@ export class Selection {
   // If a whole batch is silent, seek to the next possible Focus or Team row.
   // This is a superset: layout still decides about retries, send commands, and
   // turns. A completed silent turn cannot have a Focus head by itself.
-  private nextShown(sequence: number, older: boolean, lens: 'focus' | 'team') {
+  private nextShown(
+    sequence: number,
+    older: boolean,
+    lens: 'focus' | 'team',
+    seeks: Map<ConversationEventKind, number>,
+  ) {
     const comparison = older ? '<=' : '>=',
       order = older ? 'DESC' : 'ASC';
     let next = older ? 0 : this.latest;
     const subagents = built_in_driver_of(this.backend)?.recorded_subagent_launches;
     for (const kind of Object.values(ConversationEventKind)) {
+      // A walk moves in one direction in one database snapshot. Do not scan for
+      // the same distant failure or subagent again at every silent stretch.
+      const held = seeks.get(kind);
+      if (held !== undefined && (older ? held <= sequence : held >= sequence)) {
+        next = older ? Math.max(next, held) : Math.min(next, held);
+        continue;
+      }
       let condition = '',
         index = '';
       switch (kind) {
@@ -464,6 +495,7 @@ export class Selection {
         WHERE conversation_id=? AND kind=? AND sequence${comparison}? ${condition} ORDER BY sequence ${order} LIMIT 1`,
         parameters,
       );
+      seeks.set(kind, match?.sequence ?? (older ? 0 : this.latest));
       if (match) next = older ? Math.max(next, match.sequence) : Math.min(next, match.sequence);
     }
     // A forward seek always visits the open turn, even without a visible prompt.
@@ -475,8 +507,16 @@ export class Selection {
     lens?: ConversationViewLens,
     after?: number,
   ): Generator<Segment> {
+    const seeks = new Map<ConversationEventKind, number>();
     while (sequence > 0 && sequence <= this.latest) {
-      const records = this.batch(sequence, older, TIMELINE_TURN_BATCH, undefined, after);
+      const records = this.batch(
+        sequence,
+        older,
+        TIMELINE_TURN_BATCH,
+        undefined,
+        after,
+        lens !== undefined,
+      );
       if (older) records.reverse();
       yield* records;
       const edge = records.at(-1)!;
@@ -490,7 +530,7 @@ export class Selection {
           (s) => s.turn?.focus_head || [...s.rows.values()].some((r) => shown_in(r.effect, lens)),
         )
       )
-        sequence = this.nextShown(sequence, older, lens);
+        sequence = this.nextShown(sequence, older, lens, seeks);
     }
   }
   // Common streaming events extend a turn without revisiting its prefix.
@@ -544,7 +584,9 @@ export class Selection {
   newest() {
     return (this.head ??=
       (this.prior && this.prior.last <= this.latest ? this.extend(this.prior) : undefined) ??
-      (this.latest ? this.batch(this.latest, true, 1, undefined, this.prior?.last)[0] : undefined));
+      (this.latest
+        ? this.batch(this.latest, true, 1, undefined, this.prior?.last, true)[0]
+        : undefined));
   }
   *recent(lens: ConversationViewLens) {
     const newest = this.newest();
