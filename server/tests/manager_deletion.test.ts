@@ -225,7 +225,8 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
 }, 20_000);
 
 // Distinct risk: a delete that cannot finish loses work, or leaves its Tickets or its Manager
-// closed. The other delete tests all reach the end, or refuse before the first stop.
+// closed. The other delete tests all reach the end, or refuse before the first stop. Nothing else
+// reads the quarantine at startup.
 test('a Manager delete that stops in the middle removes nothing, and the work goes on', async () => {
   const { f, db, garden, folder, quarantine, say, remove } = home();
   const mover = new Mover({
@@ -376,14 +377,9 @@ test('a Manager delete that stops in the middle removes nothing, and the work go
   // The same delete then finishes, also with a done Ticket and an archived Manager.
   db.write((tx) => restore_manager(tx, garden, { principal: OWNER, now: time() }));
   const done = advance(db, create(db, { title: 'Done', manager_id: garden })).id;
-  expect((await remove()).deleted_ticket_ids).toEqual([done]);
-  expect(() => db.read((sql) => read_manager(sql, garden))).toThrow('manager not found');
-}, 20_000);
 
-// Distinct risk: a crash between the move of the files and the save loses the files of a Manager
-// that remains, or keeps those of a deleted one. Nothing else reads the quarantine at startup.
-test('startup finishes the files of a Manager delete that a crash cut short', () => {
-  const { f, db, garden, folder, quarantine } = home();
+  // A crash cuts the delete short after the move of the files. Startup reads the Manager row: the
+  // files of a Manager that remains go back, and those of a deleted one go.
   const start = () => db.read((sql) => settle_quarantined_manager_files(sql, f.database_path));
   const note = (path: string) => readFileSync(join(path, 'notes.md'), 'utf8');
   writeFileSync(join(folder, 'notes.md'), 'first');
@@ -399,7 +395,8 @@ test('startup finishes the files of a Manager delete that a crash cut short', ()
   start();
   expect([note(folder), note(kept)]).toEqual(['second', 'first']);
 
-  db.write((tx) => tx.run('DELETE FROM managers WHERE id=?', [garden]));
+  expect((await remove()).deleted_ticket_ids).toEqual([done]);
+  expect(() => db.read((sql) => read_manager(sql, garden))).toThrow('manager not found');
   start();
   expect(readdirSync(quarantine)).toEqual(['saved']);
-});
+}, 20_000);

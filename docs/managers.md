@@ -82,7 +82,7 @@ A delete of the Tickets has three steps:
 
 1. **Agree.** The dialog reads its numbers and a code for them together, and sends the code back. If the Tickets changed since then, the server deletes nothing and the dialog shows the new numbers. The command line has no dialog, so its list is fixed when the command arrives.
 2. **Stop.** All Workers on the list stop first, up to 32 at a time, and then the Manager. Until the delete ends, no Ticket on the list takes a message or starts work.
-3. **Delete.** One write removes the Tickets and the Manager. If anything fails before it, nothing is deleted. The error names what did not stop and counts the Workers that did. Those Tickets take work again at once, also after a server restart.
+3. **Delete.** One write removes the Tickets and the Manager. If anything fails before it, nothing is deleted. The error names what did not stop and counts the Workers that did. The delete gives up after 200 seconds for the Workers and 60 for the Manager, because a machine that is away never confirms a stop. A late confirmation deletes nothing. The Tickets take work again at once, also after a server restart, and their waiting messages stay.
 
 A Ticket that arrives during the delete goes to the Chief. A Ticket that moved away stays with its new Manager. A damaged Ticket can be deleted with its Manager or alone. Before the delete, the dialog names the open Tickets outside the Manager that lose their last blocker, because their work can then start. Another archive, restore, delete or preview of the same Manager waits for the first to end.
 
