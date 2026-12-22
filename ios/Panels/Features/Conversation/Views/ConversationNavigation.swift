@@ -833,7 +833,7 @@ private struct ConversationLatestButton: View {
         scroll.returnToLatest(animated: animated)
     }
     /// Loaded once, before the first drag crosses the Latest threshold.
-    private static let arrow = UIImage(systemName: "arrow.down").map { Image(uiImage: $0) }
+    private static let arrow = UIImage(systemName: "arrow.down").map { Image(uiImage: $0).renderingMode(.template) }
 
     var body: some View {
         ZStack {
