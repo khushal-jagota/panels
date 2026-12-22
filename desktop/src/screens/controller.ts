@@ -24,6 +24,7 @@ export class ScreenController {
   get recovery(): ScreenPresentation['screenRecovery'] {
     return this.phase === 'workspace' || this.phase === 'update' ? this.phase : null;
   }
+  get acceptsFailure(): boolean { return !this.serverUpdate && !this.recovery && !this.stopped; }
   get reopening(): boolean { return this.phase === 'reopening'; }
   get awaitingReady(): boolean { return this.store.pending || this.reopening; }
   private stopped = false;
@@ -165,7 +166,7 @@ export class ScreenController {
     }
   }
   failed(failure: ScreenFailure): void {
-    if (this.serverUpdate || this.recovery || this.stopped) return;
+    if (!this.acceptsFailure) return;
     // Discard any outstanding probe before it can swap the copy under recovery.
     this.generation++;
     if (this.store.pending) {

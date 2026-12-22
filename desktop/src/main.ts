@@ -40,6 +40,7 @@ import { checkServerAddress, loadStoredServerAddress, localServerAddress, server
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
+import { ConfirmedSave } from './updates/failures';
 import { startShellUpdates } from './updates';
 import { updateStore } from './updates/store';
 import { updateModal } from './updates/modal';
@@ -54,7 +55,8 @@ import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
 import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
 import { isScreensDocument, observeScreenStart } from './screens/observer';
-import { endNetLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
+import { reporter, startWorkspace } from './failures/report';
+import { endNetLog, selectFailureLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
 
 // The package supplies the visible name. Keep the original data folder across renames.
 const packagedMac = app.isPackaged && process.platform === 'darwin';
@@ -83,6 +85,7 @@ let shellUpdates: ShellUpdates | undefined;
 let screens: ScreenController;
 let modal: ReturnType<typeof updateModal> | null = null;
 let protecting = false;
+const confirmedSave = new ConfirmedSave();
 let recoveryUrl: string | null = null;
 let screenInterval: ReturnType<typeof setInterval> | undefined;
 
@@ -216,12 +219,13 @@ async function openUpdatePage(): Promise<void> {
 }
 
 async function confirmUpdate(): Promise<DesktopUpdateView> {
-  if (protecting || updateRun.view().phase !== 'offer') return updateRun.view();
+  const offer = updateRun.view();
+  if (protecting || offer.phase !== 'offer') return offer;
   const page = modal;
   if (page) {
     protecting = true;
     try {
-      const saved = await prepareScreenReplacement(true);
+      const saved = await confirmedSave.protect(() => prepareScreenReplacement(true), reporter(), offer.mac === 'available');
       if (modal !== page) return updateRun.view();
       if (!saved) {
         await cancelScreenReplacement();
@@ -278,7 +282,7 @@ function checkConfirmedUpdate(): void {
   if (protecting || !shellUpdates || !address || confirmationCheck || protectionDialogOpen || Date.now() < protectAgainAt) return;
   confirmationCheck = (async () => {
     let status;
-    try { status = await desktopUpdateServer(address).status(new AbortController().signal); }
+    try { status = await desktopUpdateServer(address, true).status(new AbortController().signal); }
     catch { return; } // The next check asks again.
     if (address !== serverAddress()) return;
     let paused = false;
@@ -286,7 +290,7 @@ function checkConfirmedUpdate(): void {
       if (protecting || (updateRun.current() && updateRun.view().phase !== 'failed')) return false;
       protecting = true;
       paused = true;
-      return prepareScreenReplacement(true);
+      return confirmedSave.protect(() => prepareScreenReplacement(true), reporter(), true);
     }).finally(() => { if (paused) protecting = false; });
     if (result === 'adopted') {
       closeModal();
@@ -335,6 +339,7 @@ async function eraseIfRemoved(): Promise<boolean> {
   const address = serverAddress();
   if (!address || !(await homeRemovedThisMac(address))) return false;
   await eraseThisMac();
+  selectFailureLog();
   holdNotificationStream(openRoute);
   updateRun.stop();
   shellUpdates?.serverChanged();
@@ -370,6 +375,7 @@ async function switchServer(typed: string): Promise<ServerAddressResult> {
     return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
   }
   storeServerAddress(result.address);
+  selectFailureLog();
   updateRun.stop();
   shellUpdates?.serverChanged();
   return result;
@@ -637,6 +643,7 @@ void app.whenReady().then(async () => {
   startPowerLog();
   await resumeNetLog(() => Menu.setApplicationMenu(applicationMenu()));
   loadStoredServerAddress();
+  selectFailureLog();
   let reopenedUpdated = false;
   if (packagedMac) {
     updateRun.restore(app.getVersion());
@@ -706,6 +713,8 @@ app.on('before-quit', (event) => {
     event.preventDefault();
     return;
   }
+  confirmedSave.quit();
+  startWorkspace(false);
   updateRun.stop();
   if (screenInterval) clearInterval(screenInterval);
   screens?.stop();
