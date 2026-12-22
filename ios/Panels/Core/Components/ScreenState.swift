@@ -58,7 +58,7 @@ struct ReadPlaceholder: View {
     }
 }
 
-private struct ScreenRetryButton: View {
+struct ScreenRetryButton: View {
     let retry: () async -> Void
     @State private var retrying = false
     var body: some View {

@@ -89,7 +89,7 @@ struct TicketView: View {
             }
         }) {
             if let detail {
-                TicketActionsSheet(ticket: detail, manifest: manifest, client: store.client,
+                TicketActionsSheet(ticketID: detail.id, ticket: detail, manifest: manifest, client: store.client,
                     onDeleted: { deleted = true; actionsOpen = false },
                     refresh: { await load(); await store.refresh() })
             }

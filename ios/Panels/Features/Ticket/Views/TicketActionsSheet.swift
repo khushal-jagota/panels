@@ -2,9 +2,11 @@ import SwiftUI
 
 /// The rare Ticket actions.
 struct TicketActionsSheet: View {
-    let ticket: TicketDetail
+    let ticketID: String
+    let ticket: TicketDetail?
     let manifest: TicketWorkerType?
     let client: APIClient
+    var loadError: String? = nil
     let onDeleted: () -> Void
     let refresh: () async -> Void
     @State private var action = SheetAction()
@@ -21,14 +23,15 @@ struct TicketActionsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let state = ticket.actionState(manifest: manifest, liveTerminal: store.presentation?.ticketsById[ticket.id]?.terminal)
+        let live = store.presentation?.ticketsById[ticketID]
+        let state = TicketActionState(ticket: ticket, manifest: manifest, liveTerminal: live?.terminal)
         return SheetForm(title: "Ticket", action: action) {
             Section {
                 if state.showsChanges {
                     row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap)
                         .disabled(!state.enabled)
                 }
-                ForEach(PageAction.ticket(canChange: state.showsChanges, backlogged: ticket.isBacklogged).flatMap { $0 }) { item in
+                ForEach(PageAction.ticket(canChange: state.showsChanges, backlogged: ticket?.isBacklogged ?? live?.isBacklogged ?? false).flatMap { $0 }) { item in
                     if item == .backlog || item == .resume {
                         row(item.title, systemImage: item.systemImage, id: "backlog", work: setBacklog)
                     } else { pageAction(item) }
@@ -39,12 +42,16 @@ struct TicketActionsSheet: View {
             } footer: {
                 if let reason = state.reason(store.serverConnection.loss, server: ServerConnectionBanner.serverName(store.baseURL)) {
                     Text(reason)
+                } else if ticket == nil, let loadError {
+                    Text(loadError)
+                    ScreenRetryButton(retry: refresh)
                 }
                 if let cleanup { Text(cleanup).textSelection(.enabled).foregroundStyle(cleanupFailed ? PanelsTheme.error : PanelsTheme.muted).accessibilityIdentifier("ticket-cleanup-result") }
             }
             Section {
                 Button(role: .destructive) {
-                    Task { if await client.deleteTicketAfterQuestion(ticket.id, title: InlineMarkdown.label(ticket.title), progress: { progress = $0 }) { onDeleted() } }
+                    guard let ticket else { return }
+                    Task { if await client.deleteTicketAfterQuestion(ticketID, title: InlineMarkdown.label(ticket.title), progress: { progress = $0 }) { onDeleted() } }
                 } label: {
                     if let progress {
                         HStack { ProgressView(); Text(progress) }
@@ -62,10 +69,10 @@ struct TicketActionsSheet: View {
         .task(id: rechecks) { if rechecks > 0 { await recheckCleanup() } }
         .sheet(item: $opened, onDismiss: { if moveStarted { dismiss() } }) { opened in
             if opened == .moveMachine {
-                WorkMoveSheet(owner: WorkMoveOwner(Principal(kind: "ticket", id: ticket.id)), currentMachineID: ticket.machineId) { moveStarted = true }
+                WorkMoveSheet(owner: WorkMoveOwner(Principal(kind: "ticket", id: ticketID)), currentMachineID: ticket?.machineId) { moveStarted = true }
             } else {
-                StartingBranchSheet(current: ticket.startingBranch) { branch in
-                    try await client.setStartingBranch(ticket.id, branch: branch)
+                StartingBranchSheet(current: ticket?.startingBranch) { branch in
+                    try await client.setStartingBranch(ticketID, branch: branch)
                     await refresh()
                 }
             }
@@ -92,8 +99,8 @@ struct TicketActionsSheet: View {
                 Label(item.title, systemImage: item.systemImage)
                 Spacer()
                 switch item {
-                case .moveMachine: value(TicketMachine.name(ticket.locale, machineId: ticket.machineId, machines: store.machines))
-                case .startingBranch: value(ticket.startingBranch ?? "Project default")
+                case .moveMachine: if let ticket { value(TicketMachine.name(ticket.locale, machineId: ticket.machineId, machines: store.machines)) }
+                case .startingBranch: if let ticket { value(ticket.startingBranch ?? "Project default") }
                 case .recheckCleanup: if rechecking { ProgressView() }
                 default: EmptyView()
                 }
@@ -108,7 +115,7 @@ struct TicketActionsSheet: View {
     /// The check can take a minute, so it does not hold the sheet as the other actions do.
     private func recheckCleanup() async {
         do {
-            let answer = try await client.recheckWorkerCleanup(ticket.id)
+            let answer = try await client.recheckWorkerCleanup(ticketID)
             guard !Task.isCancelled else { return }
             cleanup = answer; cleanupFailed = false; Haptics.play(.success)
         } catch {
@@ -119,18 +126,19 @@ struct TicketActionsSheet: View {
     }
 
     private func askForRecap() async throws {
-        let delivery = try await client.requestTicketRecap(ticket.id)
+        let delivery = try await client.requestTicketRecap(ticketID)
         if let note = delivery.note { throw APIError(status: 0, message: note) }
         await refresh()
     }
 
     private func setBacklog() async throws {
+        guard let ticket else { return }
         try await client.setTicketBacklogged(ticket, backlogged: !ticket.isBacklogged)
         await refresh()
     }
 
     private func copyLink() {
-        PageAction.copyLink(to: Principal(kind: "ticket", id: ticket.id), baseURL: client.baseURL)
+        PageAction.copyLink(to: Principal(kind: "ticket", id: ticketID), baseURL: client.baseURL)
         dismiss()
     }
 }

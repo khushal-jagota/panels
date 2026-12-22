@@ -24,6 +24,12 @@ struct TicketPresentation {
 enum TicketActionState {
     case unknown, open, done
 
+    init(ticket: TicketDetail?, manifest: TicketWorkerType?, liveTerminal: Bool?) {
+        guard let ticket, let terminal = (ticket.workflow ?? manifest)?.stages.first(where: { $0.id == ticket.stage })?.isTerminal
+            ?? liveTerminal else { self = .unknown; return }
+        self = terminal ? .done : .open
+    }
+
     var showsChanges: Bool { self != .done }
     var enabled: Bool { self != .unknown }
 
@@ -39,12 +45,6 @@ enum TicketActionState {
 }
 
 extension TicketDetail {
-    func actionState(manifest: TicketWorkerType?, liveTerminal: Bool?) -> TicketActionState {
-        guard let terminal = (workflow ?? manifest)?.stages.first(where: { $0.id == stage })?.isTerminal
-            ?? liveTerminal else { return .unknown }
-        return terminal ? .done : .open
-    }
-
     /// Panels runs a command at this stage, and no Worker needs to exist.
     var isCommandStage: Bool { workflow?.stages.first { $0.id == stage }?.ownershipMode == "command" }
     /// A send back needs the Worker's conversation, or the next run of the command, which takes the note.

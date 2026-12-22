@@ -84,19 +84,14 @@ struct ReviewView: View {
     private func ticketActions(_ id: String) -> some View {
         let resource = store.resources.handle(TicketResources.detail(id))
         let detail = resource.value?.detail
-        return Group {
-            if let detail {
-                TicketActionsSheet(ticket: detail, manifest: nil, client: store.client,
-                    onDeleted: {
-                        actionItem = nil
-                        Task { await store.reviewQueueResource.refreshNow() }
-                    },
-                    refresh: { await store.reviewQueueResource.refreshNow() })
-            } else {
-                Color.clear
-            }
-        }
-        .screenLoadState("Ticket", hasContent: detail != nil, error: resource.error) { await resource.refresh() }
+        return TicketActionsSheet(ticketID: id, ticket: detail, manifest: nil, client: store.client,
+            loadError: resource.error, onDeleted: {
+                actionItem = nil
+                Task { await store.reviewQueueResource.refreshNow() }
+            }, refresh: {
+                if detail == nil { await resource.refresh() }
+                else { await store.reviewQueueResource.refreshNow() }
+            })
         .resourceDemand(resource)
         .presentationDetents([.medium, .large])
     }
