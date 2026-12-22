@@ -234,7 +234,7 @@ struct DecisionNoteActions: View {
                         .padding(.top, 6)
                 }
                 if holdsRefusedFiles {
-                    ComposerReason(text: "A command takes text, not files. Remove the files first.")
+                    ComposerReason(text: "A command gets only the text, not files. Remove the files first.")
                         .accessibilityIdentifier("review.filesRefused")
                 }
                 if let error = attachments?.composerError {
