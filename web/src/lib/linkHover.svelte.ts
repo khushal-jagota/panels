@@ -33,7 +33,8 @@ function show(link: HoveredLink | null): void {
 
 /** Close the preview now. */
 export function leaveLink(): void {
-  dismissed = current?.anchor ?? dismissed;
+  // From the preview itself, the pointer has left the link already.
+  dismissed = onPreview ? null : current?.anchor ?? dismissed;
   onPreview = false;
   show(null);
 }
@@ -72,7 +73,8 @@ export function watchLinkHover(inside: Window, scope: LinkHoverScope, offset: ()
   let y = 0;
   function at(event: PointerEvent): void { x = event.clientX; y = event.clientY; }
   function over(event: PointerEvent): void {
-    if (event.pointerType !== "mouse") return;
+    // A held button selects text or drags.
+    if (event.pointerType !== "mouse" || event.buttons !== 0) return;
     const anchor = linkUnder(event.target);
     if (!anchor || anchor === dismissed || !getsLinkHover(anchor, scope)) return;
     at(event);

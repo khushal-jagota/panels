@@ -5,6 +5,7 @@
  * the target, and an outside page is never read (docs/desktop.md). */
 import { appPreview, panelsOrigin } from "../appPreview";
 import { isManagedFile, resolvePreview, targetFromHref, targetFromPreviewHref, type ManagedFileTarget } from "../filePreview";
+import { linkLabels } from "../markdownLinks";
 import { settingsSectionLabel, type SettingsSection } from "../settings/address";
 import { parseShellDestination } from "../shellDestination";
 
@@ -33,8 +34,9 @@ export type PreviewHolder = { kind: "ticket" | "manager" | "chief"; id: string }
 
 /** What must still be read about a link. */
 export type LinkRead =
-  | { kind: "html-title" | "markdown-heading" | "picture" | "original-picture" | "presence" | "sent-file"; href: string }
-  | { kind: "holder-title"; holder: PreviewHolder };
+  | { kind: "html-title" | "markdown-heading" | "picture" | "original-picture" | "presence"; href: string }
+  | { kind: "sent-file"; href: string }
+  | { kind: "ticket-title"; ticketId: string };
 
 export type LinkPreview =
   | { kind: "holder"; holder: PreviewHolder }
@@ -45,8 +47,11 @@ export type LinkContext = {
   page: { origin: string };
   /** The desktop app, where an outside page opens in the default browser. */
   desktop: boolean;
+  /** The words of the link. They stand in for the name of a Ticket that the app cannot find. */
+  words: string;
+  /** The page that the link stands on, whose title needs no read. */
+  openPage: { path: string; title: string };
   ticketTitle: (id: string) => string | null;
-  isManager: (id: string) => boolean;
   /** How many wait in Review, or null before the app knows. */
   reviewCount: number | null;
 };
@@ -61,15 +66,21 @@ function screen(title: string): LinkPreview {
   return row({ object: "screen", title, line: "Screen" });
 }
 
+/** Whether an ID is a Manager's. The app holds only some Managers, so its lists cannot say. */
+function isManagerId(id: string): boolean {
+  return /^(?:si|m)_/.test(id);
+}
+
 /** A file or a Ticket that does not exist. */
 export function goneRow(name: string, what: "file" | "Ticket" | "Manager"): LinkRow {
   return { object: "gone", title: name, line: `This ${what} is not available`, gone: true };
 }
 
-function fileRow(file: ManagedFileTarget): LinkPreview {
+function fileRow(file: ManagedFileTarget, { openPage }: LinkContext): LinkPreview {
   const { kind, label: name, href: address } = resolvePreview(file);
   const href = address.replace(/[?#].*$/, "");
   const extension = /\.([^.]+)$/.exec(name)?.[1].toLowerCase() ?? "";
+  if (kind === "html" && href === openPage.path) return row({ object: "html", title: openPage.title || name, line: "HTML page" });
   if (kind === "html") return row({ object: "html", title: null, line: "HTML page" }, { kind: "html-title", href }, name);
   if (kind === "markdown") return row({ object: "doc", title: null, line: "Document" }, { kind: "markdown-heading", href }, name);
   if (kind === "image" || kind === "video") {
@@ -87,22 +98,22 @@ function fileRow(file: ManagedFileTarget): LinkPreview {
 function appRow(href: string, context: LinkContext): LinkPreview {
   const id = new URL(href).pathname.split("/")[3];
   const title = context.ticketTitle(id);
-  return row({ object: "app", title, line: "App preview" },
-    title === null ? { kind: "holder-title", holder: { kind: "ticket", id } } : null, title ?? "App preview");
+  return row({ object: "app", title: title === null ? null : linkLabels(title), line: "App preview" },
+    title === null ? { kind: "ticket-title", ticketId: id } : null, context.words || "App preview");
 }
 
 function screenPreview(hash: string, context: LinkContext): LinkPreview {
   const file = targetFromPreviewHref(hash);
-  if (file) return fileRow(file);
+  if (file) return fileRow(file, context);
   const { name, params, workspace } = parseShellDestination(hash);
   if (workspace?.openFile) {
-    return workspace.openFile.kind === "app-preview" ? appRow(workspace.openFile.href, context) : fileRow(workspace.openFile);
+    return workspace.openFile.kind === "app-preview" ? appRow(workspace.openFile.href, context) : fileRow(workspace.openFile, context);
   }
   const selection = workspace?.selection;
   if (selection?.kind === "chief") return { kind: "holder", holder: { kind: "chief", id: "chief" } };
   if (selection?.kind === "ticket" || selection?.kind === "manager") {
     // An address of the shape #/workspace/<id> is read as a Ticket, and it can hold a Manager.
-    const kind = context.isManager(selection.id) ? "manager" : selection.kind;
+    const kind = isManagerId(selection.id) ? "manager" : selection.kind;
     return { kind: "holder", holder: { kind, id: selection.id } };
   }
   if (name === "review") {
@@ -115,6 +126,15 @@ function screenPreview(hash: string, context: LinkContext): LinkPreview {
       : row({ object: "settings", title: settingsSectionLabel(params.section as SettingsSection), line: "Settings" });
   }
   return screen(name === "workspace" ? "Workspace" : "Regular Staff");
+}
+
+/** A file that was sent in a conversation. Its address carries no name, and only the server knows
+ *  its kind. The preview opens once that is known, so that it opens in its own size. */
+export function sentFileRow(href: string, contentType: string | null): LinkPreview {
+  const title = "Sent in a conversation";
+  const picture = /^(image|video)\//.exec(contentType ?? "")?.[1] as "image" | "video" | undefined;
+  if (picture) return row({ object: "image", title, line: picture === "image" ? "Image" : "Video", picture }, { kind: "picture", href });
+  return row({ object: "doc", title, line: "File" }, contentType === null ? { kind: "sent-file", href } : null);
 }
 
 /** Text of an address as a person reads it. */
@@ -144,10 +164,9 @@ export function describeLink(url: URL, context: LinkContext): LinkPreview | null
   if (app) return appRow(app.href, context);
   if (url.origin === context.page.origin) {
     const target = targetFromHref(url.pathname + url.search + url.hash);
-    if (isManagedFile(target)) return fileRow(target);
+    if (isManagedFile(target)) return fileRow(target, context);
     if (target.kind === "conversation-file") {
-      // Its address carries no name, and only the server knows its kind.
-      return row({ object: "doc", title: "Sent in a conversation", line: "File" }, { kind: "sent-file", href: url.pathname });
+      return sentFileRow(url.pathname, null);
     }
     if (url.hash.startsWith("#/") && (url.pathname === "/" || url.pathname === "")) return screenPreview(url.hash, context);
     if (url.pathname === "/" || url.pathname === "") return screen("Regular Staff");

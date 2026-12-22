@@ -3,17 +3,16 @@
  * The preview says what comes next: a name and what it is, and an arrow when a press leaves Panels.
  * The pointer wiring needs a real browser; these are the rules. */
 import { describe, expect, it } from "vitest";
-import { enterLinkPreview, getsLinkHover, linkHover, watchLinkHover } from "../src/lib/linkHover.svelte";
-import { describeLink } from "../src/lib/linkPreview/describe";
+import { enterLinkPreview, getsLinkHover, leaveLinkPreview, linkHover, watchLinkHover } from "../src/lib/linkHover.svelte";
+import { describeLink, sentFileRow } from "../src/lib/linkPreview/describe";
 import { lineAt, placeAtLine, showsWhole } from "../src/lib/linkPreview/place";
 import { headingInMarkdown, titleInHtmlHead } from "../src/lib/linkPreview/reads";
 
 const page = { origin: "https://panels.test" };
 const files = "/files/tickets/t_abc12345/artifacts/";
 const describeAt = (href: string, desktop = false, reviewCount: number | null = 2) => describeLink(new URL(href, page.origin), {
-  page, desktop, reviewCount,
-  ticketTitle: (id) => (id === "t_abc12345" ? "Links hide what they open" : null),
-  isManager: (id) => id === "si_one"
+  page, desktop, reviewCount, words: "the words", openPage: { path: files + "open.html", title: "The open page" },
+  ticketTitle: (id) => (id === "t_abc12345" ? "Links [hide](https://example.com) what they open" : null)
 });
 const row = (href: string, desktop = false, reviewCount: number | null = 2) => {
   const preview = describeAt(href, desktop, reviewCount);
@@ -42,10 +41,23 @@ describe("describeLink", () => {
     expect(describeAt("/files/managers/si_one/plan.md")).toMatchObject({ name: "plan.md", read: { kind: "markdown-heading" } });
   });
 
+  it("reads nothing for a link to its own page", () => {
+    expect(describeAt(files + "open.html#part")).toMatchObject({ row: { title: "The open page" }, read: null });
+  });
+
+  it("knows the size of a file from a conversation before it opens", () => {
+    const href = "/api/conversation/conversations/c-1/files/f-1";
+    expect(describeAt(href)).toMatchObject({ read: { kind: "sent-file", href } });
+    expect(sentFileRow(href, "image/png")).toMatchObject({ row: { picture: "image", line: "Image" }, read: { kind: "picture", href } });
+    expect(sentFileRow(href, "text/plain")).toMatchObject({ row: { object: "doc", line: "File" }, read: null });
+  });
+
   it("gives a Ticket, a Manager and The Boss the sidebar's own preview", () => {
     expect(describeAt("/#/workspace/t_abc12345")).toEqual({ kind: "holder", holder: { kind: "ticket", id: "t_abc12345" } });
     expect(describeAt("/#/workspace/manager/si_one")).toEqual({ kind: "holder", holder: { kind: "manager", id: "si_one" } });
-    // An address of this shape is read as a Ticket, also when it holds a Manager.
+    // An address of this shape is read as a Ticket, also when it holds a Manager. The app does not
+    // hold every Manager, such as a settled one.
+    expect(describeAt("/#/workspace/m_settled1")).toEqual({ kind: "holder", holder: { kind: "manager", id: "m_settled1" } });
     expect(describeAt("/#/workspace/si_one")).toEqual({ kind: "holder", holder: { kind: "manager", id: "si_one" } });
     expect(describeAt("/#/chief")).toMatchObject({ kind: "holder", holder: { kind: "chief" } });
   });
@@ -61,7 +73,7 @@ describe("describeLink", () => {
   it("names an app preview after its Ticket, and reads the title of a Ticket it does not hold", () => {
     const build = "a".repeat(32);
     expect(describeAt(`/dev/tickets/t_abc12345/${build}/`)).toMatchObject({ row: { object: "app", title: "Links hide what they open", line: "App preview" }, read: null });
-    expect(describeAt(`/dev/tickets/t_zzz99999/${build}/`)).toMatchObject({ row: { title: null }, read: { kind: "holder-title", holder: { id: "t_zzz99999" } } });
+    expect(describeAt(`/dev/tickets/t_zzz99999/${build}/`)).toMatchObject({ row: { title: null }, name: "the words", read: { kind: "ticket-title", ticketId: "t_zzz99999" } });
   });
 
   it("shows an outside page by its site and path, and never reads it", () => {
@@ -145,7 +157,7 @@ describe("the link that the pointer is on", () => {
     const element = { href, contains: (other: unknown) => other === element, closest: (selector: string) => (selector.startsWith("a[href]") ? element : null), hasAttribute: () => false };
     return element;
   };
-  const send = (name: string, target: unknown = null) => listeners.get(name)!({ target, relatedTarget: null, pointerType: "mouse", clientX: 0, clientY: 0 });
+  const send = (name: string, target: unknown = null, buttons = 0) => listeners.get(name)!({ target, relatedTarget: null, pointerType: "mouse", buttons, clientX: 0, clientY: 0 });
   const [first, second] = [anchor("https://one.example/"), anchor("https://two.example/")];
   watchLinkHover(window, "every");
 
@@ -162,11 +174,28 @@ describe("the link that the pointer is on", () => {
   });
 
   it("stays closed after a key until the pointer leaves the link", () => {
+    leaveLinkPreview();
+    send("pointerover", first);
     send("keydown");
     send("pointerover", first);
     expect(linkHover.link).toBeNull();
     send("pointerout", first);
     send("pointerover", first);
     expect(linkHover.link?.url.host).toBe("one.example");
+  });
+
+  it("opens again after a key closed the preview that the pointer was on", () => {
+    enterLinkPreview(linkHover.link!);
+    send("keydown");
+    leaveLinkPreview();
+    send("pointerover", first);
+    expect(linkHover.link?.url.host).toBe("one.example");
+  });
+
+  it("ignores a link that a drag crosses", () => {
+    send("keydown");
+    send("pointerout", first);
+    send("pointerover", second, 1);
+    expect(linkHover.link).toBeNull();
   });
 });

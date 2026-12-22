@@ -24,3 +24,8 @@ export const WIDEST_FILLED = 2.4;
 /** How much of a file is read to find its name. */
 export const HTML_HEAD_CHARACTERS = 64 * 1024;
 export const MARKDOWN_HEAD_CHARACTERS = 16 * 1024;
+
+/** The largest GIF or SVG that a preview loads. Panels makes no small picture of these. */
+export const ORIGINAL_PICTURE_BYTES = 1024 * 1024;
+/** How long after a "busy" answer the server is asked once more for a small picture. */
+export const BUSY_RETRY_MS = 1000;

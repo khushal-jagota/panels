@@ -63,7 +63,8 @@
   let workerSetup = $derived(preview.currentActivity && activity_holds_work(preview.currentActivity) ? null : currentWorker?.worker_setup ?? null);
   const previewSignal = $derived(currentWorker?.conversation_signal ?? signal);
   const showWorkClock = $derived(preview.activity === "Working");
-  let activity = $derived(showWorkClock ? previewWorkLabel(preview.startedAtUnixMilliseconds === null ? null : elapsed.seconds)
+  // Without a target the facts are still on their way, so nothing is said about the work.
+  let activity = $derived(!recapTarget ? null : showWorkClock ? previewWorkLabel(preview.startedAtUnixMilliseconds === null ? null : elapsed.seconds)
     : workerSetup ? "Setting up" : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());
@@ -265,7 +266,7 @@
   /* At a link, lib/motion/popover.ts opens it, because only then is its side known. */
   .rail-hover-panel.at-line { transform:none; }
   .rail-hover-panel.at-line.visible { transition:none; }
-  .kicker { display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); margin-bottom:5px; }
+  .kicker { min-height:1lh; display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); margin-bottom:5px; }
   .activity { display:inline-flex; align-items:center; gap:var(--space-2); margin-left:auto; flex:none; font-variant-numeric:tabular-nums; }
   [data-preview-model] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .title { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); font-size:var(--type-body); font-weight:var(--weight-title); line-height:1.4; color:var(--tone-strong); overflow-wrap:anywhere; }

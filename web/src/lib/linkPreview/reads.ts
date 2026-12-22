@@ -1,13 +1,15 @@
-/** The one read that a link preview can need. It starts when the pointer reaches the link, and the
- *  preview never waits for it. An outside page is never read, and an HTML page is never loaded. */
+/** The one read that a link preview can need. It starts when the preview opens, so a link that the
+ *  pointer only crosses costs nothing. An outside page is never read, and an HTML page is never
+ *  loaded. */
 import { PlannerFetchError } from "../api";
 import { chatMediaPreviewHref } from "../chatMediaPreview";
 import type { MarkdownTreeNode } from "../markdown/contracts";
+import { linkLabels } from "../markdownLinks";
 import { parseMarkdown } from "../markdownPipeline";
 import { queries } from "../queryCatalogue";
 import { queryClient } from "../queryClient";
-import { HTML_HEAD_CHARACTERS, MARKDOWN_HEAD_CHARACTERS } from "./config";
-import type { LinkRead, LinkRow } from "./describe";
+import { BUSY_RETRY_MS, HTML_HEAD_CHARACTERS, MARKDOWN_HEAD_CHARACTERS, ORIGINAL_PICTURE_BYTES } from "./config";
+import { sentFileRow, type LinkPreview, type LinkRead } from "./describe";
 import { showsWhole } from "./place";
 
 /** A picture that is loaded, and whether it shows whole. */
@@ -19,8 +21,6 @@ export type LinkFacts = {
   gone?: boolean;
   title?: string;
   picture?: LinkPicture;
-  /** The kind of a file whose address does not say it. */
-  row?: Partial<LinkRow>;
 };
 
 const GONE: LinkFacts = { gone: true };
@@ -63,20 +63,16 @@ export function knownTitle(read: LinkRead | null): string | undefined {
   return read && "href" in read ? titles.get(read.href) : undefined;
 }
 
-export async function readLink(read: LinkRead, signal: AbortSignal): Promise<LinkFacts> {
+export async function readLink(read: Exclude<LinkRead, { kind: "sent-file" }>, signal: AbortSignal): Promise<LinkFacts> {
   try {
     switch (read.kind) {
       case "html-title": return await fileTitle(read.href, signal, HTML_HEAD_CHARACTERS, titleInHtmlHead, /<\/title>/i);
       case "markdown-heading": return await fileTitle(read.href, signal, MARKDOWN_HEAD_CHARACTERS, headingInMarkdown);
       case "picture": return await smallPicture(read.href, signal);
-      case "original-picture": return { ...await presence(read.href, signal), picture: await loadedPicture(read.href) };
+      case "original-picture": return await originalPicture(read.href, signal);
       case "presence": return await presence(read.href, signal);
-      case "sent-file": return await sentFile(read.href, signal);
-      case "holder-title": {
-        const { kind, id } = read.holder;
-        const query = kind === "manager" ? queries.managerTitle(id) : queries.ticketTitle(id);
-        return { title: (await queryClient.fetchQuery({ ...query, retry: false })).body.title };
-      }
+      case "ticket-title":
+        return { title: linkLabels((await queryClient.fetchQuery({ ...queries.ticketTitle(read.ticketId), retry: false })).body.title) };
     }
   } catch (error) {
     // A lost connection says nothing about the target.
@@ -112,7 +108,11 @@ async function fileTitle(href: string, signal: AbortSignal, characters: number, 
 async function smallPicture(href: string, signal: AbortSignal): Promise<LinkFacts> {
   const address = chatMediaPreviewHref(href);
   if (!address) return {};
-  const response = await fetch(address, { signal });
+  let response = await fetch(address, { signal });
+  if (response.status === 503) {
+    await new Promise((done) => setTimeout(done, BUSY_RETRY_MS));
+    response = await fetch(address, { signal });
+  }
   if (response.status === 404) return GONE;
   if (!response.ok) return {};
   const src = URL.createObjectURL(await response.blob());
@@ -129,10 +129,19 @@ async function loadedPicture(src: string): Promise<LinkPicture | undefined> {
   return await loaded ? { src, whole: showsWhole({ width: image.naturalWidth, height: image.naturalHeight }) } : undefined;
 }
 
-async function sentFile(href: string, signal: AbortSignal): Promise<LinkFacts> {
+async function originalPicture(href: string, signal: AbortSignal): Promise<LinkFacts> {
   const response = await fetch(href, { method: "HEAD", signal });
   if (response.status === 404) return GONE;
-  const picture = /^(image|video)\//.exec(response.headers.get("content-type") ?? "")?.[1] as "image" | "video" | undefined;
-  if (!picture) return {};
-  return { ...await smallPicture(href, signal), row: { object: "image", picture, line: picture === "image" ? "Image" : "Video" } };
+  const bytes = Number(response.headers.get("content-length") ?? Infinity);
+  return response.ok && bytes <= ORIGINAL_PICTURE_BYTES ? { picture: await loadedPicture(href) } : {};
+}
+
+/** The preview of a file that was sent in a conversation, or null when it does not exist. */
+export async function readSentFile(href: string, signal: AbortSignal): Promise<LinkPreview | null> {
+  try {
+    const response = await fetch(href, { method: "HEAD", signal });
+    return response.status === 404 ? null : sentFileRow(href, response.headers.get("content-type") ?? "");
+  } catch {
+    return sentFileRow(href, "");
+  }
 }

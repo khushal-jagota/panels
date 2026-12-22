@@ -24,7 +24,8 @@
 <div class="link-preview" class:has-picture={row.picture} class:is-gone={row.gone} class:arrives={wasReading}>
   {#if row.picture}
     <span class="picture" class:whole={picture?.whole}>
-      {#if reading}<i class="waiting"></i>
+      {#if row.gone}<span class="small-object"><LinkObject object="gone" /></span>
+      {:else if reading}<i class="waiting"></i>
       {:else if moves}<video src={href} poster={picture?.src} muted loop playsinline autoplay onerror={() => { videoFailed = true; }}></video>
       {:else if picture}<img src={picture.src} alt="" draggable="false" />
       {:else}<LinkObject object="image" />{/if}

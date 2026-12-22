@@ -1,5 +1,6 @@
 <script lang="ts">
-  /** A link to a Ticket, a Manager or The Boss shows the sidebar's own preview, at the link. */
+  /** A link to a Ticket, a Manager or The Boss shows the sidebar's own preview, at the link. When the
+   *  page does not hold its facts, the words of the link are the title until they come. */
   import { navigationApplication } from "../../lib/navigation/application.svelte";
   import type { NavigationPresentation } from "../../lib/navigation/presentation";
   import { holderPreview } from "../../lib/navigation/views/holderPreview.svelte";
@@ -9,14 +10,15 @@
   import type { Box } from "../../lib/linkPreview/place";
   import WorkspaceRailHover from "../WorkspaceRailHover.svelte";
 
-  let { holder, wanted, line, instant, onenter, press }: {
+  let { holder, words, line, instant, onenter, ongone, press }: {
     holder: PreviewHolder;
-    /** The pointer is on the link, so its facts are read. */
-    wanted: boolean;
-    /** The line of the link, once the preview is open. */
+    words: string;
+    /** The line of the link while the preview is open. */
     line: Box | null;
     instant: boolean;
     onenter: () => void;
+    /** The Ticket or Manager does not exist. */
+    ongone: () => void;
     press: (event: MouseEvent) => void;
   } = $props();
 
@@ -32,10 +34,11 @@
   }
   // The page's view holds only the rows near what is on screen. Any other is read on its own.
   const pageHolds = $derived(holds(page));
-  const own = selectedWorkspace(() => wanted && !pageHolds ? holder : null);
-  const known = $derived(pageHolds || holds(own.current));
-  const visible = $derived(line !== null && known);
-  const facts = holderPreview(() => ({ holder, visible, workspace: pageHolds ? page : own.current }));
+  const visible = $derived(line !== null);
+  const own = selectedWorkspace(() => visible && !pageHolds ? holder : null);
+  const read = $derived(own.current?.holder.id === holder.id ? own.current.workspace : null);
+  const facts = holderPreview(() => ({ holder, visible, workspace: pageHolds ? page : read }));
+  $effect(() => { if (visible && !pageHolds && read && !holds(read)) ongone(); });
 
   // The preview fades out where it stood.
   let stood = $state.raw<Box | null>(null);
@@ -44,10 +47,8 @@
 
 <!-- A press on the preview opens the link, as a press on the sidebar's row does. Its buttons and links keep theirs. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="at-link" data-link-hover onclick={(event) => {
-  if (!(event.target as Element).closest("a, button, input, textarea, select, label, summary")) press(event);
-}}>
-  <WorkspaceRailHover {visible} {instant} line={line ?? stood} title={facts.title ?? ""} headline={facts.headline} worker={facts.worker}
+<div class="at-link" data-link-hover onclick={press}>
+  <WorkspaceRailHover {visible} {instant} line={line ?? stood} title={facts.title ?? words} headline={facts.headline} worker={facts.worker}
     signal={facts.signal} conversationId={facts.conversationId} recap={facts.recap} recapUpdatedAt={facts.recapUpdatedAt} recapTarget={facts.recapTarget}
     onKeepOpen={onenter} onLeave={leaveLinkPreview} onHeadlineOpen={leaveLink} />
 </div>
