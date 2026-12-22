@@ -135,7 +135,7 @@ Recipient admission gives all producers one order and releases its locks before 
 
 Failed or interrupted cleanup keeps its safety fence until an explicit retry proves cleanup. Messages to that recipient receive a terminal refusal, so the sender can continue with later writes. Pending custody limits apply per recipient, and a full recipient does not block admission for another recipient.
 
-A Manager reset that interrupts a failed child recovery retains the existing conversation after exact cleanup. A retry can finish that reset after a server restart. An older fence whose lifecycle cannot be identified stays fenced, and the reset reports that it cannot safely take it over. The available history stays linked.
+A Manager reset that interrupts a failed child recovery retains the existing conversation after exact cleanup. A retry can finish that reset after a server restart. An older fence whose lifecycle cannot be identified stays fenced, and the reset reports that it cannot safely take it over. The available history stays linked. If Regular Staff already refused a message because the saved session ID is missing, the reset starts a new conversation as usual.
 
 A busy agent is not a refusal. The sender picks how a busy agent meets the message:
 

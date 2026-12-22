@@ -551,6 +551,8 @@ export async function deliver_prompt(
     reservation.prompt_write_attempted = false;
     host.start_admission.bind_source(reservation.token, null);
     rebound = true;
+    // Until ensure_child returns, `child` still names the retired child. Never discard that one again.
+    let replacement: BackendChild | null = null;
     await state.lock.run(() => {
       owned(host, state, reservation);
       if (state.child !== child) throw new DeliveryCancelled();
@@ -581,6 +583,7 @@ export async function deliver_prompt(
         ),
         () => ensure_child(host, state, reservation, first),
       );
+      replacement = child;
       owned(host, state, reservation);
       // Preparation can outlive an owner decision. Recheck the original envelopes.
       ({ decisions, interruption_notice } = await decide(recovery_turn_number));
@@ -601,9 +604,26 @@ export async function deliver_prompt(
       owned(host, state, reservation);
       return await write(child);
     } catch (next) {
+      // This attempt marked the failed child as recovered. No session was left to recover, so an
+      // explicit New conversation must not keep this one.
+      if (
+        next instanceof SavedSessionMissing &&
+        error.failed_child_recovery &&
+        state.reserved_turn === reservation
+      )
+        state.recovered_failed_child = false;
       if (next instanceof NeedsRebind) reservation.prompt_write_attempted = false;
       if (next instanceof PromptWriteFailed || hold_on_load_failure(next)) throw next;
-      await host.discard_child(state, child);
+      // A refused ensure_child built no replacement, or already quarantined and discarded it. The
+      // exception is a remote child whose start failed: it stays assigned in state.child.
+      if (
+        replacement === null &&
+        !host.shutting_down &&
+        state.reserved_turn === reservation &&
+        !state.child_is_quarantined
+      )
+        replacement = state.child;
+      if (replacement !== null) await host.discard_child(state, replacement);
       if (next instanceof NeedsRebind)
         // A failed first child was logged above, so the log line names only the fresh one.
         return backend_refusal(
@@ -617,9 +637,13 @@ export async function deliver_prompt(
       const attempt = refusal_or_throw(state, next);
       return { ...attempt, record_refusal: attempt.record_refusal || error.failed_child_recovery };
     } finally {
-      if (rebound && !same_turn(state.reserved_turn?.token ?? null, reservation.token)) {
+      if (
+        rebound &&
+        replacement !== null &&
+        !same_turn(state.reserved_turn?.token ?? null, reservation.token)
+      ) {
         // The replacement belongs only to this exact admitted delivery.
-        await host.discard_child(state, child);
+        await host.discard_child(state, replacement);
       }
     }
   }
