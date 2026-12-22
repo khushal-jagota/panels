@@ -258,9 +258,8 @@ export function reconcile_ticket_needs(
         now,
       );
     else if (running && !ran && state === 'open')
-      tx.run("UPDATE needs SET state='in_flight',submission_id=?,updated_at=? WHERE need_key=?", [
+      tx.run("UPDATE needs SET state='in_flight',submission_id=? WHERE need_key=?", [
         attempt!.opener_message_id,
-        now,
         need.need_key,
       ]);
     else if (ran && (state === 'open' || state === 'in_flight'))
@@ -273,14 +272,42 @@ export function reconcile_ticket_needs(
     write_former_review_notice(tx, ticket_id, facts.title, options.handoff, now);
 }
 
-/** Tickets whose step opener is open: their stage work waits for the mover. */
-export function open_step_tickets(sql: ReadSql): string[] {
+/** Tickets whose step opener is open and need not wait: their stage work is due. */
+export function open_step_tickets(sql: ReadSql, now: number): string[] {
   return sql
     .all<{ id: string }>(
       "SELECT t.id FROM needs n JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='open' " +
-        'AND t.integrity_error_reason IS NULL AND t.is_backlogged=0 ORDER BY t.updated_at,t.id',
+        'AND (n.not_before IS NULL OR n.not_before<=?) AND t.integrity_error_reason IS NULL AND t.is_backlogged=0 ORDER BY t.updated_at,t.id',
+      [now],
     )
     .map((row) => row.id);
+}
+
+/**
+ * Report what became of a step's opener. If that queues another attempt, the opener did not
+ * arrive, and the next one waits by the rule for notices. A step that is only not ready reports
+ * nothing here, so it never waits.
+ */
+export function settle_opener_or_wait(
+  tx: TransactionSql,
+  ticket_id: string,
+  now: number,
+  report: () => void,
+): void {
+  const opener = () =>
+    tx.get<{ need_key: string; wait: number | null }>(
+      `SELECT need_key,${LAST_WAIT} AS wait FROM needs WHERE ticket_id=? AND kind='step_opener' AND state IN ('open','in_flight')`,
+      [ticket_id],
+    );
+  const failed = opener();
+  report();
+  const next = opener();
+  if (failed === undefined || next === undefined || next.need_key === failed.need_key) return;
+  tx.run("UPDATE needs SET not_before=?,updated_at=? WHERE need_key=? AND state='open'", [
+    now + next_wait(failed.wait),
+    now,
+    next.need_key,
+  ]);
 }
 
 /** Running turns that a change asked to stop, with the conversation each runs in. */
@@ -744,8 +771,8 @@ export function end_wait(tx: TransactionSql, recipient: NoticeRecipient): void {
 /**
  * The recipient ledger settled a prompt. A step opener's fate goes to the attempt that sent it,
  * through `apply()`. Notices settle here: delivered and uncertain finish them (an uncertain notice
- * may have arrived, so it is not sent again), a refusal or a drop returns them to
- * wait. Called in the same write as the ledger's settle.
+ * may have arrived, so it is not sent again), a refusal or a drop returns them to wait. Called in
+ * the same write as the ledger's settle.
  */
 export function settle_submission(
   tx: TransactionSql,
@@ -771,13 +798,16 @@ function settle_step_opener(
   reason: string | null,
   now: number,
 ): void {
-  const step = tx.get<{ attempt_id: number }>(
-    "SELECT a.attempt_id FROM needs n JOIN ticket_step_attempts a ON a.opener_message_id=n.submission_id WHERE n.kind='step_opener' AND n.submission_id=?",
+  const step = tx.get<{ attempt_id: number; ticket_id: string }>(
+    "SELECT a.attempt_id,a.ticket_id FROM needs n JOIN ticket_step_attempts a ON a.opener_message_id=n.submission_id WHERE n.kind='step_opener' AND n.submission_id=?",
     [submission_id],
   );
   if (step === undefined) return;
   const outcome = opener_outcome_from_ledger(state, reason);
-  if (outcome !== null) apply(tx, 'opener_outcome', Number(step.attempt_id), outcome, now);
+  if (outcome !== null)
+    settle_opener_or_wait(tx, step.ticket_id, now, () =>
+      apply(tx, 'opener_outcome', Number(step.attempt_id), outcome, now),
+    );
 }
 
 /** Delivery recognises a notice by its submission id. */

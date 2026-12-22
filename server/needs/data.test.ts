@@ -31,6 +31,7 @@ import {
   read,
 } from '../tests/ticket_fixture.ts';
 import type { NoticeRecipient } from './contracts.ts';
+import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { write_model_enablement } from '../conversation/backend_state.ts';
 import * as needs from './data.ts';
 import { save as save_schedule, schedule } from '../schedules/data.ts';
@@ -264,7 +265,7 @@ test('a recipient that fails waits longer each time and hears soon after the cau
   // The Chief fails before its conversation is known, and the Manager at the start check.
   const enable = (enabled: boolean) =>
     db.write((tx) => {
-      for (const row of tx.all<{ backend: string; model: string }>(
+      for (const row of tx.all<{ backend: BackendInstanceId; model: string }>(
         'SELECT employee_backend AS backend,employee_launch_model AS model FROM chief_settings ' +
           'UNION SELECT manager_backend,manager_model FROM managers WHERE id=?',
         [failing!.id],

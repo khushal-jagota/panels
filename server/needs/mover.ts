@@ -8,9 +8,10 @@ import type { CancellationOrigin } from '../conversation/cancellations.ts';
  * ledger settles what it sent in the ledger's own write.
  *
  * Steps: each open step opener whose Ticket is ready starts, one per Ticket at a time, taking
- * machines in turn. A step never waits behind a running turn: the turn's end wakes the mover.
- * A change that stops a live turn leaves a `stopping` step need: the mover interrupts that turn,
- * and the next opener waits until it has stopped.
+ * machines in turn. A step whose opener did not arrive waits as a notice does. A step never
+ * waits behind a running turn: the turn's end wakes the mover. A change that stops a live turn
+ * leaves a `stopping` step need: the mover interrupts that turn, and the next opener waits until
+ * it has stopped.
  *
  * Memory notices: each open memory notice steers into its Ticket's conversation, as that Ticket's
  * one task at a time.
@@ -401,7 +402,7 @@ export class Mover {
   private ready_ticket_ids(destinations: Map<string, string>): string[] {
     const database = this.options.database;
     return database.read((sql) => {
-      let ready = needs.open_step_tickets(sql).filter((id) => {
+      let ready = needs.open_step_tickets(sql, this.options.clock.nowUnix()).filter((id) => {
         try {
           const ticket = tickets_data.read_ticket(sql, id);
           if (
