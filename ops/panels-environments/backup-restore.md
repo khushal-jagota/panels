@@ -90,8 +90,8 @@ If verification fails, keep live stopped and select another snapshot.
 ### A machine that the home refuses after a restore
 
 An old snapshot can hold no credential for a machine, or an old one. A snapshot from before
-15 November 2026 holds none for Mac 1. The home then refuses the machine until it has a new
-credential. The machine keeps its ID, its Tickets and its folders. Do not join it again.
+15 November 2026 holds none for Mac 1. The home then refuses the machine, and new
+messages to its agents, until it has a new credential. The machine keeps its ID, its Tickets and its folders. Do not join it again.
 
 1. On the home, make a new credential. This command prints it once:
 

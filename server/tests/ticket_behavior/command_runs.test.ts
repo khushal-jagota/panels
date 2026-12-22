@@ -18,7 +18,6 @@ import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { configure_conversation_start, worker_resolve } from '../../runtime/conversation_start.ts';
 import { link_ticket_conversation } from '../../tickets/testing/conversation_link.ts';
 import { create, fixture, fixture_path, now } from '../ticket_fixture.ts';
-import { replace_credential } from '../../machines/executor_credentials.ts';
 
 const identity = {
   protocol_version: PROTOCOL_VERSION,
@@ -41,7 +40,6 @@ async function home(command_runs: boolean) {
       media_signal: new AbortController().signal,
     },
   );
-  database.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID));
   database.read((sql) => registry.load(sql));
   const machine = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
   await lease(machine, identity, command_runs);

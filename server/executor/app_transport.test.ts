@@ -225,21 +225,19 @@ test('an update that fails returns to a version that can still check in', async 
 test('a restored database from before the key of Mac 1 takes a new key, and the Mac checks in', async () => {
   const database = fixture();
   const ticket = create(database);
-  database.write((tx) =>
-    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [ORIGINAL_MAC_MACHINE_ID, ticket.id]),
-  );
+  database.write((tx) => {
+    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [ORIGINAL_MAC_MACHINE_ID, ticket.id]);
+    tx.run('UPDATE machine_executor_credentials SET credential_sha256=NULL WHERE machine_id=?', [
+      ORIGINAL_MAC_MACHINE_ID,
+    ]);
+  });
   const stored = () =>
     database.read((sql) =>
       sql.get(
-        'SELECT credential_sha256,legacy_closed_at_ms,pending_credential FROM machine_executor_credentials WHERE machine_id=?',
+        'SELECT legacy_closed_at_ms,pending_credential FROM machine_executor_credentials WHERE machine_id=?',
         [ORIGINAL_MAC_MACHINE_ID],
       ),
     );
-  expect(stored()).toEqual({
-    credential_sha256: null,
-    legacy_closed_at_ms: null,
-    pending_credential: null,
-  });
   const home = await mac_server(database);
   try {
     expect(await home.lease(ORIGINAL_MAC_MACHINE_ID, 'k'.repeat(43))).toBe(403);
@@ -251,7 +249,7 @@ test('a restored database from before the key of Mac 1 takes a new key, and the 
       database.read((sql) => sql.get('SELECT machine_id FROM tickets WHERE id=?', [ticket.id])),
     ).toEqual({ machine_id: ORIGINAL_MAC_MACHINE_ID });
     // The previous version reads the closing time, so a new key must keep setting it.
-    expect(stored()).toMatchObject({
+    expect(stored()).toEqual({
       legacy_closed_at_ms: expect.any(Number),
       pending_credential: null,
     });

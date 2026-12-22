@@ -30,7 +30,6 @@ import {
 import { create, fixture, fixture_path, now } from '../tests/ticket_fixture.ts';
 import { accept_lease_in_transaction } from './home_presence_store.ts';
 import { HomeExecutorRegistry } from './registry.ts';
-import { replace_credential } from '../machines/executor_credentials.ts';
 
 const identity = {
   protocol_version: PROTOCOL_VERSION,
@@ -51,7 +50,6 @@ async function machine_code_endpoint() {
       media_signal: new AbortController().signal,
     },
   );
-  database.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID));
   database.read((sql) => registry.load(sql));
   const endpoint = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
   const lease = {

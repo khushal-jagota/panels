@@ -44,7 +44,6 @@ import { text_message_content } from '../conversation/message_content.ts';
 import { decode_value } from '../executor/protocol.ts';
 import { accept_lease_in_transaction } from '../executor/home_presence_store.ts';
 import { createReadAccess } from '../core/database/index.ts';
-import { replace_credential } from '../machines/executor_credentials.ts';
 import { acquireRuntimeOwnership } from '../core/locks/index.ts';
 
 const incarnation = '11111111-1111-4111-8111-111111111111';
@@ -56,7 +55,6 @@ function retained_fixture() {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'old-view',0)");
     tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
-    replace_credential(tx, ORIGINAL_MAC_MACHINE_ID);
     accept_lease_in_transaction(
       tx,
       machine_lease_request(),
