@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ReturnedDecision } from "../lib/review/contracts";
-  import { DECIDED_ALREADY, NOT_MADE } from "../lib/review/decisionWords";
+  import { DECIDED_ALREADY, notMade } from "../lib/review/decisionWords";
 
   // A decision that did not count, where no box can take its note: the proposal was decided
   // already. The note is a quote, and the reason stands under it.
@@ -9,7 +9,7 @@
 
 <div data-decision-returned>
   {#if decision.command.message?.trim()}<p class="note">{decision.command.message}</p>{/if}
-  <p class="reason" role="status"><b>{NOT_MADE[decision.command.decision]}.</b> {DECIDED_ALREADY}</p>
+  <p class="reason" role="status"><b>{notMade(decision)}.</b> {DECIDED_ALREADY}</p>
 </div>
 
 <style>

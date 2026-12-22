@@ -33,10 +33,11 @@
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import { pendingFilesAsPieces, restoredPendingFiles, type PendingConversationFile } from "../lib/conversation/pendingFiles";
   import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
+  import ApproveWord from "./ApproveWord.svelte";
   import { advanceTargetFor, finalApprovalFor, fieldLabelFor, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
   import { decisionIdentity, identityOf, decisionAttachments, returnedDecisions, submitReviewDecision, undoReviewDecision, waitingDecisions, type ReviewDecision } from "../lib/review/decision";
   import ReturnedDecision from "./ReturnedDecision.svelte";
-  import { MADE, NOT_MADE, returnedReason } from "../lib/review/decisionWords";
+  import { made as madeWord, notApplied, notMade, returnedReason } from "../lib/review/decisionWords";
   import { connectionStatus } from "../lib/liveSocket";
   import type { SavedDecision } from "../lib/review/contracts";
   import { buildProposalApproveDecision, buildProposalSendBackDecision, proposalNote } from "../lib/review/proposalState";
@@ -246,7 +247,7 @@
     {#if utilityActions}<div class="utilities">{@render utilityActions()}</div>{/if}
     <div class="decision" bind:this={decisionRow} onanimationend={() => decisionRow?.classList.remove("flash")}>
       {#if made}
-        <span class="decision-made" role="status">{@render mark(made.command.decision)}<b>{MADE[made.command.decision]}</b><span>{offline ? "Goes when you're back online." : made.held ? "Waits to be sent." : "Sending…"}</span></span>
+        <span class="decision-made" role="status">{@render mark(made.command.decision)}<b>{madeWord(made)}</b><span>{offline ? "Goes when you're back online." : made.held ? "Waits to be sent." : "Sending…"}</span></span>
         {#if canUndo}<Button variant="secondary" data-undo-decision onclick={() => void undo()}>Undo</Button>{/if}
       {:else}
       {#if proposal.field !== "brief"}
@@ -256,14 +257,14 @@
       <!-- Approve wears Send back's fill (owner): its place, furthest right, marks it. -->
       <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={approvesDirectly ? undefined : "listbox"} aria-expanded={approvesDirectly ? undefined : scopePicker?.expanded ?? false} aria-controls={approvesDirectly ? undefined : scopePicker?.controls}
         onkeydown={(event: KeyboardEvent) => { if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={locked || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
-        onclick={(event) => approve(event.currentTarget as HTMLElement)}>{@render mark("approve")}Approve</Button>
+        onclick={(event) => approve(event.currentTarget as HTMLElement)}><ApproveWord ends={finalApproval}>{@render mark("approve")}</ApproveWord></Button>
       {/if}
     </div>
   </div>
   {#if returnedDecision}
     <p class="decision-line" role="status" data-decision-returned>
-      {#if holder.kind === "owner"}<b>{NOT_MADE[returnedDecision.command.decision]}.</b> {returnedReason(returnedDecision, proposal.proposal_id)}
-      {:else}{returnedDecision.command.decision === "approve" ? "Approval" : "Send back"} did not apply: {returnedDecision.reason.message}{/if}
+      {#if holder.kind === "owner"}<b>{notMade(returnedDecision)}.</b> {returnedReason(returnedDecision, proposal.proposal_id)}
+      {:else}{notApplied(returnedDecision)}{/if}
     </p>
   {:else if cameBack}
     <div class="decision-earlier"><ReturnedDecision decision={cameBack} /></div>
