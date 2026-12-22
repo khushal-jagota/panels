@@ -139,7 +139,7 @@ export function installMiddleware(
             .send({
               error: {
                 code: 'update_in_progress',
-                message: 'Owner update in progress.',
+                message: 'User update in progress.',
                 detail: {},
               },
             });
@@ -203,6 +203,8 @@ export function installMiddleware(
       }
       // A removed app erases itself on this answer. Its id grants nothing, so this is no lock.
       if (client && client_versions?.database.read((sql) => client_removed(sql, client!))) {
+        // A page cannot clear the browser's own copies of files, so the browser gets the order.
+        if (client.kind === 'browser') reply.header('clear-site-data', '"cache"');
         return reply.code(410).send({
           error: {
             code: DEVICE_REMOVED_CODE,

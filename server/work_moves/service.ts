@@ -141,7 +141,7 @@ export async function move_work(
 ): Promise<WorkMoveResult> {
   const { database, system, registry, now } = services;
   const { owner, machine_id } = request;
-  let title = owner.kind === 'chief' ? 'Chief' : owner.id;
+  let title = owner.kind === 'chief' ? 'The Boss' : owner.id;
   let moved = false;
   let note: string | undefined;
   const read_movable_work = () =>
@@ -266,12 +266,12 @@ export async function move_work(
         const record = database.read((sql) => read_work(sql, owner).record);
         const prompt =
           'Your work moved to this machine. This is a fresh conversation. ' +
-          'Recover your context from the following canonical record and read your Panels skill layers. ' +
+          'Recover your context from the following canonical record and read your Regular Staff skill layers. ' +
           (owner.kind === 'ticket'
             ? 'Read your full Ticket record and workflow, including settled stage text, the pending proposal, recap and relevant history. Preserve every approval gate and backlog pause. This message only restores context. Wait for the next authorized Worker step before substantive work. '
             : owner.kind === 'manager'
-              ? 'Read your Manager page, goal, recap and current child Tickets through Panels before you act. Continue only work that the record authorizes. '
-              : 'Read your current Chief page, recap and Manager and Ticket records through Panels before you act. Continue only work that the record authorizes. ') +
+              ? 'Read your Manager page, goal, recap and current child Tickets through Regular Staff before you act. Continue only work that the record authorizes. '
+              : 'Read your current page for The Boss, recap and Manager and Ticket records through Regular Staff before you act. Continue only work that the record authorizes. ') +
           '\n\nCanonical record:\n' +
           JSON.stringify(record);
         if (owner.kind === 'ticket') {

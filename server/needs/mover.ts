@@ -62,7 +62,7 @@ import { unowned_command_runs } from '../command_runs/home.ts';
 import type { NoticeRecipient } from './contracts.ts';
 import * as needs from './data.ts';
 
-export const NOTICE_SENDER_LABEL = 'Panels';
+export const NOTICE_SENDER_LABEL = 'Regular Staff';
 /** Each try has a new submission. The recipient keeps one place in the line of starts. */
 const NOTICE_PREPARATION_PREFIX = 'notice_preparation:';
 

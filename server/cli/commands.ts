@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 /** Native command declarations. Runtime handlers load only after selection. */
 import {
   CliCommand,
@@ -36,13 +37,13 @@ const text_input = (inline: 'message' | 'value' = 'message') => [
     description: 'Read the text from this file, or - for stdin. Default: stdin.',
   }),
 ];
-const limit_input = (max: number, default_limit: number, description = '') =>
+const limit_input = (max: number, default_limit = DEFAULT_LIST_LIMIT, description = '') =>
   option('limit', '--limit <INTEGER>', integer(1, max), {
     default: default_limit,
     description: `${description} From 1 to ${max}.`.trim(),
   });
 const page_inputs = () => [
-  option('limit', '--limit <INTEGER>', integer(1), { default: 30 }),
+  option('limit', '--limit <INTEGER>', integer(1), { default: DEFAULT_LIST_LIMIT }),
   option('offset', '--offset <INTEGER>', integer(0), { default: 0 }),
 ];
 const MANAGER_ID = () => argument('manager_id', '<MANAGER_ID>', text);
@@ -133,7 +134,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       choice(['owner_messages', 'owner_approvals', 'approval_wait_seconds']),
       { default: 'owner_messages' },
     ),
-    option('limit', '--limit <INTEGER>', integer(), { default: 50 }),
+    option('limit', '--limit <INTEGER>', integer(), { default: DEFAULT_LIST_LIMIT }),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -173,7 +174,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Read why turns were cancelled in a conversation.',
     [
       argument('conversation_id', '<CONVERSATION_ID>', text),
-      limit_input(100, 50),
+      limit_input(100),
       option('offset', '--offset <COUNT>', integer(0), { default: 0 }),
       json_output(),
     ],
@@ -193,7 +194,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('before', '--before <DATE>', text, {
       description: 'First excluded UTC date (YYYY-MM-DD).',
     }),
-    limit_input(100, 30),
+    limit_input(100),
     option('sort', '--sort <ORDER>', choice([...SEARCH_SORTS]), {
       description: 'Order by relevance (default) or newest.',
     }),
@@ -207,7 +208,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'data',
   );
   command('credential list', 'List credential names and metadata without secret values.', [
-    limit_input(100, 30),
+    limit_input(100),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -264,7 +265,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('dataset list', 'List dataset definitions.', [
     option('project_id', '--project-id <TEXT>', text, {}),
     option('source_id', '--source-id <TEXT>', text, {}),
-    limit_input(100, 30),
+    limit_input(100),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -638,7 +639,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('measure list', 'List measure definitions.', [
     option('project_id', '--project-id <TEXT>', text, {}),
     option('source_id', '--source-id <TEXT>', text, {}),
-    limit_input(100, 30),
+    limit_input(100),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -666,7 +667,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
 
   group('package', 'Find, add and write packages. A package is a ready Manager.', 'supervisor');
-  command('package list', 'List the packages that this Panels can add.', [json_output()]);
+  command('package list', 'List the packages that this Regular Staff installation can add.', [
+    json_output(),
+  ]);
   command('package show', 'Read everything in one package.', [
     argument('package_id', '<PACKAGE_ID>', text),
     json_output(),
@@ -727,7 +730,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command('measure-source list', 'List measure sources and their collection health.', [
     option('project_id', '--project-id <TEXT>', text, {}),
-    limit_input(100, 30),
+    limit_input(100),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -742,7 +745,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command('measure-source runs', 'List the runs of one measure source.', [
     argument('source_id', '<SOURCE_ID>', text, {}),
-    limit_input(100, 30),
+    limit_input(100),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -891,7 +894,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
 
   group(
     'ready-command',
-    'Run a command that Panels ships, from a command stage on a Ticket machine.',
+    'Run a command that Regular Staff ships, from a command stage on a Ticket machine.',
     'host',
   );
   command(
@@ -1096,7 +1099,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         default: false,
         description: 'Read the Worker conversation before the current one.',
       }),
-      limit_input(100, 30),
+      limit_input(100),
       option('before', '--before <INTEGER>', integer(), {
         description: 'Read the page before this sequence.',
       }),

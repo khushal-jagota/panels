@@ -73,6 +73,10 @@ Only a pending proposal requests review. The User sees it in [Review](review.md)
 
 ## How status is read
 
+The server puts Errored after all groups waiting on the User, then Needs Manager review, Staff owned, Empty, Blocked, Backlogged and Done. The CLI sorts before it divides the list into pages. Lists default to 30 rows.
+
+Saved approvals and sender labels keep their original values. Screens and search show User and The Boss. Completion and failed delivery notices quote up to 160 characters, including the final ellipsis.
+
 The server derives status from the open Step Attempt, proposals and blockers. A proposal with no open blocker takes precedence over an error. When a blocker clears, the proposal returns to Review, the sidebar and notifications.
 
 **Needs User review** identifies proposals for the User. **Needs Manager review** includes proposals for The Boss. The Ticket names its actual Reviewer. Tool requests say **Needs User permission**.

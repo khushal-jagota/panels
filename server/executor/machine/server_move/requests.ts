@@ -125,10 +125,11 @@ export class ServerMoveRequests {
     move_id: string,
     old_command: string | null,
     left_out: ServerMoveLeftOut | undefined,
+    local_settings: readonly string[],
   ): Promise<ServerMoveCommitReply> {
     return parse_commit_reply(
       await this.json('POST', `${ROUTE}/held/commit`, {
-        body: { move_id, old_command, left_out },
+        body: { move_id, old_command, left_out, local_settings },
       }),
     );
   }

@@ -88,7 +88,7 @@ export class SimulatorClones {
       });
     } catch (cause) {
       throw new Error(
-        `Created simulator ${udid} but could not confirm its ownership record. Report this UDID to the Chief.`,
+        `Created simulator ${udid} but could not confirm its ownership record. Report this UDID to The Boss.`,
         { cause },
       );
     }

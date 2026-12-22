@@ -7,7 +7,7 @@ import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
 import { initialize_server_location, read_persisted_server_location } from '../server_link/data.ts';
 import { install_server_link } from '../server_link/http.ts';
-import { startup_move_hold } from '../server_move/hold.ts';
+import { remove_copy_after_move, startup_move_hold } from '../server_move/hold.ts';
 import { dirname, join } from 'node:path';
 import { begin_startup_phase } from './startup_diagnostics.ts';
 import { start_home_labels } from '../tickets/core/home_labels.ts';
@@ -210,7 +210,9 @@ export class ServerServices {
     });
     // The previous app is back in place. Exit, so the service manager starts it.
     if (interrupted === 'rolled_back')
-      throw new Error('An interrupted update was undone; Panels restarts on the previous version');
+      throw new Error(
+        'An interrupted update was undone; Regular Staff restarts on the previous version',
+      );
     this.assert_startup_open();
     require_application_schema(config.db_path);
     const database = createDatabase(config.db_path, {
@@ -609,6 +611,7 @@ export class ServerServices {
       this.app.own(app);
       install_request_lifetime(app, this.lifetime.request_lifetime);
       install_server_link(app, () => location);
+      await remove_copy_after_move(dirname(this.config.db_path));
       return this.listen(app);
     }
     // A server inside a move starts sealed, and only the move reopens it. A server behind an
