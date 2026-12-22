@@ -421,7 +421,7 @@
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .decline:hover:not(:disabled) { background: var(--cv-control-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .decline:hover:not(:disabled) { background: var(--cv-control-hover); } }
   .decline:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 1px; }
   .decline:disabled { cursor: default; color: var(--cv-disabled-ink); }
 </style>
