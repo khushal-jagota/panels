@@ -1,8 +1,13 @@
 // Distinct risk: the list reads join need words, scope and paging in the route. A page cut before
 // need filtering, a done Ticket counted as waiting, or a lost not_shown count each mislead every
 // agent that reads them. Hand-written navigation records pin each Ticket's facts; no conversation.
+// The live list case runs on real reader threads. A list there could miss a write that was just
+// answered, lose the words of a refusal, or never answer again after
+// the pause for the database log. The other cases run the same read on the main line.
 import Fastify from 'fastify';
 import { expect, test } from 'vitest';
+import { checkpointDatabase } from '../core/database/index.ts';
+import { DatabaseReaders } from '../database_readers/index.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
@@ -16,8 +21,12 @@ import type { ReadSql, SqlValue } from '../core/database/contracts.ts';
 import { list_ticket_summaries } from '../tickets/views.ts';
 
 const owner = { kind: 'owner', id: 'owner' };
-async function setup() {
+async function setup(on_readers = false) {
   const database = fixture();
+  const readers = on_readers
+    ? new DatabaseReaders(fixture_path(database), () => checkpointDatabase(database, 'PASSIVE'))
+    : undefined;
+  await readers?.start();
   const held = manager(database, 'Held work');
   manager(database, 'Settled work');
   database.write((tx) => tx.run("UPDATE managers SET settled=1 WHERE title='Settled work'"));
@@ -90,12 +99,17 @@ async function setup() {
     PLAN_DB_PATH: fixture_path(database),
   });
   for (const routes of [tickets, managers])
-    registerArea(app, { prefix: '/api', routes }, { database, config, clock: buildClock(config) });
+    registerArea(
+      app,
+      { prefix: '/api', routes },
+      { database, readers, config, clock: buildClock(config) },
+    );
+  if (readers) app.addHook('onClose', () => readers.close());
   await app.ready();
   const get = async (path: string) => (await app.inject(`/api${path}`)).json();
   const names = (body: { tickets: { id: string; needs: string }[] }) =>
     body.tickets.map((row) => `${Object.keys(ids).find((k) => ids[k] === row.id)}:${row.needs}`);
-  return { app, database, held, ids, get, names };
+  return { app, database, readers, held, ids, get, names };
 }
 
 // Distinct risk: a list reads only the Tickets that its index filter picks. A filter that drops a
@@ -169,7 +183,7 @@ const holders = (held: string): [string, (row: Placed) => boolean][] => {
 };
 
 test('the live list orders by need, pages after need filtering, and counts what it hides', async () => {
-  const f = await setup();
+  const f = await setup(true);
   try {
     const live = await f.get('/tickets?detail=summary&scope=live');
     expect(f.names(live)).toEqual([
@@ -242,6 +256,21 @@ test('the live list orders by need, pages after need filtering, and counts what 
       allowed: expect.arrayContaining(['owner_approval', 'done']),
     });
 
+    // Each read sees the write before it, also while the log pauses the readers.
+    const titles = async (query: string) =>
+      (await f.get(`/tickets?detail=${query}`)).tickets.map((row: { title: string }) => row.title);
+    const { stage } = f.database.read((sql) =>
+      sql.get<{ stage: string }>('SELECT stage FROM tickets WHERE id=?', [f.ids.approve!]),
+    )!;
+    for (const title of ['first pear', 'second pear', 'third pear']) {
+      f.database.write((tx) =>
+        tx.run('UPDATE tickets SET title=? WHERE id=?', [title, f.ids.approve!]),
+      );
+      const paused = f.readers!.leave_log_gap(0);
+      expect(await titles(`full&stage=${stage}`)).toContain(title);
+      expect(await titles('summary&scope=all&needs=errored')).toEqual([]);
+      await paused;
+    }
     // Distinct risk: the answers stay right when SQLite reads every Ticket or every summary for
     // one list, and only the live server gets slow. The plan is the one place that shows it.
     for (const scope of ['live', 'all'] as const)

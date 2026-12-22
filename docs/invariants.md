@@ -7,7 +7,7 @@ These decisions cut across systems and look removable until a change tries to re
 - **An attempt starts work and does not watch it.** Starting a step makes its attempt active and sends one prompt. Nothing waits for the turn to end. See [Worker steps](worker-steps.md).
 - **Status is derived.** The open Step Attempt, a parked proposal, and live blockers are the only stored facts behind a Ticket's status. See [Ticket lifecycle](tickets.md).
 - **You may act on anything strictly below you.** One rule decides guarded writes, so a Worker can never approve its own work. See [Who may act](authority.md).
-- **Database work runs on the main thread.** The server answers every request on one event loop, and each database read or write holds that loop until it ends. So a read must take only the rows that it needs. See [The product](product.md).
+- **Database work runs on the main thread, except Ticket lists.** The server answers every request on one event loop, and a database read or write there holds that loop until it ends. So a read must take only the rows that it needs. Ticket lists and Ticket search read on threads of their own. A read on a thread takes no fact from the server's memory, because an edit cannot reach it there. See [The product](product.md).
 - **The change signal carries no payload.** A commit announces only that something changed. Readers fetch current state, and the database stays canonical. See [Live screens](live-updates.md).
 - **One home per backend.** Each conversation uses one installed backend. Each agent identity keeps one login that Regular Staff never copies. See [Conversations](conversations.md).
 - **The skill row is the instruction.** Skill text lives in the database. Files on disk are copies. See [Skills](skills.md).

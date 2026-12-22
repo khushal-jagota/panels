@@ -35,7 +35,11 @@ When a Ticket is ready, the [worker-step loop](worker-steps.md) sends the Worker
 
 One home holds the SQLite database, the server, and the loops that start work. The home runs on Linux x86_64 or Apple Silicon. Agents use the provider logins on the machine where they run. An extra machine can run a Ticket while the home keeps the record. See [Extra machines](executor.md).
 
-The server answers every request on one event loop, so work there holds up every request. Database work runs on that loop too, so a long read or write delays every screen and agent. Each read therefore takes only the rows that it needs: a Ticket list finds its Tickets in a small index, and only a text search, or a request for all Tickets in full, reads the text of every Ticket. A few long calculations over history, such as [Historical attention](attention.md), read on a thread of their own.
+The server answers every request on one event loop, so work there holds up every request. Database work runs on that loop too, so a long read or write delays every screen and agent. Each read therefore takes only the rows that it needs: a Ticket list finds its Tickets in a small index, and only a text search, or a request for all Tickets in full, reads the text of every Ticket.
+
+Ticket lists and Ticket search are the first reads that left the loop. Two reader threads answer them, each with a read-only connection. One takes only searches and full lists, one after another, so a search never takes the place of a short list. Each read starts after its request, so it sees every write that ended before it. If a reader dies, only its own read fails, and a new reader starts. A write waits for no reader. When the database log gets large, the readers pause for a moment so that it can start again. The setting `read_threads_lists` sends these reads back to the loop after a restart.
+
+A few long calculations over history, such as [Historical attention](attention.md), read on a thread of their own.
 
 The browser is the main surface: the Workspace with Chief, Managers, and Tickets; Review; and Settings. The `panels` command reaches the same records over HTTP, for the owner and the agents. [Notifications](notifications.md) report new items that need the owner.
 

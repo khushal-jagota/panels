@@ -16,7 +16,8 @@ import { ChatPreviews } from '../files/chat_previews.ts';
 import { buildClock } from './clock.ts';
 import { applicationRootFromEnvironment, type Config } from './config.ts';
 import { ATTENTION_CHANGED, ChangeSignal } from './changes/index.ts';
-import { createDatabase } from './database/index.ts';
+import { checkpointDatabase, createDatabase } from './database/index.ts';
+import { DatabaseReaders } from '../database_readers/index.ts';
 import { require_application_schema } from './database/admission.ts';
 import { recover_interrupted_install } from '../environments/updates/interrupted_install.ts';
 import { notify_chief as notify_chief_of_integrity_faults } from '../tickets/integrity_notice.ts';
@@ -141,6 +142,8 @@ export class ServerServices {
     (value) => value.settled(),
   );
   database: ReturnType<typeof createDatabase> | undefined;
+  readers: DatabaseReaders | undefined;
+  #readers_ready: Promise<void> | undefined;
   dispatcher: ReturnType<typeof acquireLock> = null;
   publication: SignalPublicationCoordinator | undefined;
   environmentsStarting: Promise<void> | undefined;
@@ -228,6 +231,14 @@ export class ServerServices {
       },
     });
     this.database = database;
+    if (config.read_threads_lists) {
+      this.readers = new DatabaseReaders(config.db_path, () =>
+        checkpointDatabase(database, 'PASSIVE'),
+      );
+      // They load while the rest starts. `create_http` waits for them.
+      this.#readers_ready = this.readers.start();
+      void this.#readers_ready.catch(() => {});
+    }
     initialize_server_location(database);
     const publication = new SignalPublicationCoordinator({
       database,
@@ -438,6 +449,7 @@ export class ServerServices {
       },
       request_lifetime,
       database,
+      readers: this.readers,
       changes,
       previews: areas.previews,
       chatPreviews: new ChatPreviews(this.lifetime.one_shot_children),
@@ -526,6 +538,7 @@ export class ServerServices {
     );
     const routes_ready = begin_startup_phase('HTTP routes');
     await app.ready();
+    await this.#readers_ready;
     routes_ready();
     this.assert_startup_open();
     return { app, background };

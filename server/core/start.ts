@@ -273,6 +273,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
     finalize: [
       { name: 'conversation record', run: () => areas.closeRecord() },
       { name: 'navigation detach', run: () => areas.detachNavigation() },
+      { name: 'database readers', run: () => services.readers?.close() },
       {
         name: 'database',
         run: () => {
