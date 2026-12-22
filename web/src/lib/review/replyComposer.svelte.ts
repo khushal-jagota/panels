@@ -8,6 +8,7 @@ import { watchReplyRecovery } from './replyRecovery.svelte';
 import { messageUploads } from "../conversation/sentMessages/parts";
 import type { SentMessage } from '../conversation/sentMessages/fate';
 import { sentMessageLedgerFor, type SentMessageLedger } from '../conversation/sentMessages/ledger.svelte';
+import { ConversationViewReader } from '../conversation/view/reader.svelte';
 import { heldPromptLenses } from '../conversation/lens';
 import { rememberSentAttachments } from '../conversation/localSentMedia';
 import type { SendOwner } from '../conversation/ownerSend';
@@ -16,7 +17,7 @@ import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, typ
 import { attachmentTransfersFor, clearAttachmentDraft, openAttachmentDraft, pendingUploadsAsPieces, publishAttachmentDraft, restoredPendingUploads } from '../conversation/attachmentUploads/uploads';
 import { attachmentUploadAdapter } from '../conversation/attachmentUploads/adapter';
 import type { PendingAttachment, UploadDestination } from '../conversation/attachmentUploads/contracts';
-import { messageContentText, openConversationTail, readConversation, type SentMessagePiece } from '../conversation/wire';
+import { messageContentText, readConversation, type SentMessagePiece } from '../conversation/wire';
 import { readReviewDraft, saveReviewDraft } from './messages';
 
 /** A reply home has taken: accepted, held for a busy agent, or delivered. */
@@ -226,9 +227,8 @@ export class ReviewReplyComposer {
     if (id === null) return;
 
     const scope = new AbortController();
-    let closeTail: (() => void) | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    let stopWaitingForSocket: (() => void) | undefined;
+    let watching = false;
     let reading = false;
     let requested = false;
     const refresh = async () => {
@@ -243,30 +243,16 @@ export class ReviewReplyComposer {
           // The queue tells the ledger which replies the agent's queue holds.
           void this.#ledger.apply({ kind: 'view', conversationId: id, drawn: new Set(), held: view.held_prompts, pending: view.pending_messages,
             shownInLenses: prompt => heldPromptLenses(prompt, 'owner') });
-          closeTail ??= openConversationTail(id, view.latest_sequence, {
-            onLiveFrame: frame => { if (frame.frame === 'held_prompts_changed') void refresh(); },
-            onCommittedEvent: event => {
-              if (event.kind === 'prompt' || event.kind === 'turn_ended'
-                || event.kind === 'prompt_delivery_refused' || event.kind === 'prompt_delivery_uncertain'
-                || event.kind === 'prompt_discarded') void refresh();
-            },
-            // A dropped socket reads again when the next socket is ready, from where the record is then.
-            onTrouble: dropped => { closeTail = undefined; if (dropped) readWhenConnected(); else scheduleRetry(); }
-          });
+          if (!watching) {
+            watching = true;
+            void reader.connect().catch(() => undefined);
+          }
         }
       } catch {
         scheduleRetry();
       } finally {
         reading = false;
       }
-    };
-    const readWhenConnected = () => {
-      if (scope.signal.aborted || stopWaitingForSocket !== undefined) return;
-      stopWaitingForSocket = onConnected(() => {
-        stopWaitingForSocket?.();
-        stopWaitingForSocket = undefined;
-        void refresh();
-      });
     };
     const scheduleRetry = () => {
       if (scope.signal.aborted || retry !== undefined) return;
@@ -276,14 +262,26 @@ export class ReviewReplyComposer {
       }, LIVE_FEED_RETRY_MS);
     };
 
+    // A subscription can start with the same revision after a change while away.
+    // Read again on its first frame, then only when the queue changes or a turn ends.
+    let revision: number | undefined;
+    let turn: string | null = null;
+    const reader = new ConversationViewReader(id, 'full', false, frame => {
+      const status = reader.status;
+      if (!frame || !status) return;
+      if (frame === 'first' || revision !== status.waiting_messages_revision || (turn !== null && turn !== status.turn_key)) {
+        void refresh();
+      }
+      revision = status.waiting_messages_revision;
+      turn = status.turn_key;
+    });
     this.#refreshQueue = refresh;
     void refresh();
     return () => {
       this.#refreshQueue = undefined;
       scope.abort();
       clearTimeout(retry);
-      stopWaitingForSocket?.();
-      closeTail?.();
+      reader.close();
     };
   }
 
