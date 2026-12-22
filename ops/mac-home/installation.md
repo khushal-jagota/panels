@@ -14,6 +14,10 @@ A disposable test home can share an account with `--isolated-providers --skip-co
 Use only its private provider folders. Use its absolute `ROOT/app/bin/panels` command.
 The test home does not create, replace, or remove the account command.
 
+## Set up on a Mac with the app
+
+On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 800 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
+
 ## Install with one command
 
 The server release carries its own Node. The installer needs `curl` and Python 3.11.8 or newer. The Mac requires macOS 15 or newer.

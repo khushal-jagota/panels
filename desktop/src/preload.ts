@@ -1,14 +1,15 @@
 // The preload script. It runs in the sandbox, where `require` reaches only Electron's
 // own modules, so it imports nothing from this package but types.
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopWindowState, PanelsBridge } from './bridge';
+import type { DesktopWindowState, PanelsBridge, ThisMacSetupView } from './bridge';
 
 // The same name as `WINDOW_STATE_CHANNEL` in bridge.ts, which the sandbox cannot load.
 const WINDOW_STATE_CHANNEL = 'panels:window-state';
 const RESUME_CHANNEL = 'panels:resume';
+const THIS_MAC_SETUP_CHANNEL = 'panels:this-mac-setup';
 
 // The same channel rule as `bridgeChannel` in bridge.ts, which the sandbox cannot load.
-function call<Method extends Exclude<keyof PanelsBridge, 'onResume'>>(
+function call<Method extends Exclude<keyof PanelsBridge, 'onResume' | 'onThisMacSetup'>>(
   method: Method,
   ...args: Parameters<NonNullable<PanelsBridge[Method]>>
 ): ReturnType<NonNullable<PanelsBridge[Method]>> {
@@ -35,6 +36,13 @@ const bridge: PanelsBridge = {
   findTailscaleHomes: () => call('findTailscaleHomes'),
   openTailscaleApp: () => call('openTailscaleApp'),
   useServerAddress: (address) => call('useServerAddress', address),
+  setUpThisMac: () => call('setUpThisMac'),
+  thisMacSetup: () => call('thisMacSetup'),
+  onThisMacSetup: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, view: ThisMacSetupView) => listener(view);
+    ipcRenderer.on(THIS_MAC_SETUP_CHANNEL, receive);
+    return () => { ipcRenderer.removeListener(THIS_MAC_SETUP_CHANNEL, receive); };
+  },
 };
 
 contextBridge.exposeInMainWorld('panels', bridge);

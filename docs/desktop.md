@@ -1,13 +1,13 @@
 # The desktop app
 
-The Regular Staff app runs on the Mac. It uses Electron to show the screens from one Regular Staff server. It does not run a server.
+The Regular Staff app runs on the Mac. It uses Electron to show the screens from one Regular Staff server. It can also set up that server on the same Mac, with no terminal. launchd then runs the server, not the app.
 
 ## What it is made of
 
 The app has two sides and a bridge between them.
 
 - **The screens** come from the selected server and stay in the app’s data folder. The app also carries a baseline copy. They run in the sandbox, with context isolation and no Node.
-- **The native side** (the Electron main process) holds the one server address, serves the screens, and does the jobs that need the operating system: menus, the window, notifications, and opening links in the browser.
+- **The native side** (the Electron main process) holds the one server address, serves the screens, and does the jobs that need the operating system: menus, the window, notifications, opening links in the browser, and setting up a server on this Mac.
 - **The bridge** is one typed object that the preload script gives each page as `window.panels`. One type file defines it, and each call is answered by the native side.
 
 ```text
@@ -41,9 +41,23 @@ Screen trust stays with the selected server and its connection, as for the owner
 
 ## The server address
 
-First launch uses a step-by-step assistant that asks where the server lives: on this Mac or on another machine. The app never connects to a local server without that choice. The local path offers the default loopback address. The remote path asks for a Tailscale HTTPS address. Both paths ask whether Regular Staff is installed, then offer a connection or the complete installation and first-setup guide, which ships offline from `ops/mac-home/installation.md`. Copy the official install command from the assistant and run it on the chosen machine. The app does not install or run a server.
+First launch uses a step-by-step assistant that asks where the server lives: on this Mac or on another machine. The app never connects to a local server without that choice. The local path offers the default loopback address. The remote path asks for a Tailscale HTTPS address. Both paths ask whether Regular Staff is installed. On the remote path, "No" shows the official install command and the complete installation and first-setup guide, which ships offline from `ops/mac-home/installation.md`.
 
 Remote access requires Tailscale, so the remote path checks it first. The native side counts Tailscale as on when the CLI inside the Tailscale app reports `BackendState` `Running`, or when a network interface holds a Tailscale address (100.64.0.0/10 or fd7a:115c:a1e0::/48). If it is on, setup says nothing about it. If not, setup shows one "Get Tailscale" screen: a button to Tailscale's Mac App Store page, a line that the app is waiting, and a closed three-step guide. The screen checks again every two seconds and carries on by itself. `desktop/src/tailscale.ts` holds the check, and `web/src/desktop/TailscaleStep.svelte` is the screen. An app without the check, before bridge version 4, skips the screen.
+
+### Set up on this Mac
+
+On the local path, "No" offers **Set up**. The native side then does what the install command does, with no terminal and no Python:
+
+1. If a server already answers at the local address, it offers to connect to that server instead.
+2. It stops on a Mac older than macOS 15, when the install folder already exists, when the folder's path is too long for the server's socket, and when this macOS account already runs machine code for another home. Two machine codes in one account would both claim the agents' account skill links.
+3. It finds the newest trusted home release on GitHub with the same identity checks as `scripts/panels_install.py`, and downloads `mac-home.zip`. `src/this_mac/release.ts` repeats those checks, because the desktop build cannot import the script or the server.
+4. It takes the one sealed archive out of the ZIP, checks its SHA256 against the publication and unpacks it.
+5. It reads the environment of the person's login shell, so the installer finds agent programs as a terminal install does. An app opened from the Dock has only launchd's short PATH.
+6. The release's own Node runs the release's own installer, `server/installation/home_main.ts`. It installs into `~/Library/Application Support/PanelsHome` on port 8767 and starts the home and machine code under launchd. The installer prints one line as each step starts, and setup shows the latest line.
+7. When the home answers, the app stores its address and opens the screens.
+
+The bridge calls `setUpThisMac` and `thisMacSetup` and the `onThisMacSetup` feed arrived in bridge version 6 and answer only `panels://setup`. They report the step (download with its bytes, unpack, install), the installer's latest line, and a refusal in plain words. The home keeps running when the app quits. If the app quits during setup, the installer gets SIGTERM and removes what it made before the app exits. Setup leaves an existing `~/.local/bin/panels` command in place and does not add its own. Tests set `PANELS_THIS_MAC_TEST_ROOT` and `PANELS_THIS_MAC_TEST_SERVICE` to install a disposable home with private provider folders and no command, at the port of `PANELS_LOCAL_SERVER_ADDRESS`.
 
 A person who already uses Regular Staff on another computer can join it with no address. The first screen offers "I already use Regular Staff on another computer". After the Tailscale check, the app reads `tailscale status --json` through the Tailscale app's own tool. It asks each other online device of this Mac's Tailscale account for `/api/meta` at that device's Tailscale HTTPS address. A device that answers as Regular Staff is a home. A home behind Tailscale Serve refuses a different Tailscale login before it answers, so an answer also means that the home trusts this Mac. The screen shows each home by its Tailscale device name, and Connect stores its address through the same address check. If it finds none, the screen names this Mac's Tailscale account and looks again every few seconds. Tagged devices are skipped, because Serve sends no login for them. If this Mac cannot read its Tailscale status, the screen says so, offers the address form, and keeps trying. `PANELS_TAILSCALE_CLI` names a stand-in tool for tests.
 
@@ -129,6 +143,6 @@ Artifact HTML runs at the screens' own origin, so a script in an artifact can re
 
 ## Where the code lives
 
-`desktop/` holds the app: `src/main.ts` (lifecycle, window, menus, links), `src/app_scheme.ts` (the scheme and the forward), `src/server_address.ts`, `src/last_session.ts`, `src/notifications.ts` (the stream and macOS notifications), `src/updates/` (native updates), `src/screens/` (verified copies and activation), `src/bridge.ts` (the bridge type), `web/src/desktop/` for setup, with the connection dialog in `web/src/components/ShellStatus.svelte`, and `web/src/components/stage/` with `web/src/lib/stage/` for the Stage frame the window shows. The screens' side of the last session is `web/src/lib/savedSession.ts`. Its build packs the `web/` build. The checks in `tests/e2e/desktop/` drive the built app with Playwright under a virtual display against a test server, through `tests/e2e/desktop.config.ts`. The "Desktop app" workflow runs them.
+`desktop/` holds the app: `src/main.ts` (lifecycle, window, menus, links), `src/app_scheme.ts` (the scheme and the forward), `src/server_address.ts`, `src/this_mac/` (setting up a server on this Mac), `src/last_session.ts`, `src/notifications.ts` (the stream and macOS notifications), `src/updates/` (native updates), `src/screens/` (verified copies and activation), `src/bridge.ts` (the bridge type), `web/src/desktop/` for setup, with the connection dialog in `web/src/components/ShellStatus.svelte`, and `web/src/components/stage/` with `web/src/lib/stage/` for the Stage frame the window shows. The screens' side of the last session is `web/src/lib/savedSession.ts`. Its build packs the `web/` build. The checks in `tests/e2e/desktop/` drive the built app with Playwright under a virtual display against a test server, through `tests/e2e/desktop.config.ts`. The "Desktop app" workflow runs them.
 
 _Last verified: 2026-12-21._

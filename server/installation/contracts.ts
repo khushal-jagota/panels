@@ -94,6 +94,8 @@ export interface HomeInstallDependencies extends HomeInstallHost {
     request: HomeInstallRequest,
     host: HomeInstallHost,
   ) => Promise<HomeServicePlan>;
+  /** One plain line as each step starts. The Mac app shows the latest line as its progress. */
+  readonly report_step?: (text: string) => void;
 }
 /** Stop and remove the home services of `root`, refusing any service that names another root. */
 export type HomeServiceRemoval = (
