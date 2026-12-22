@@ -69,7 +69,7 @@ struct WorkerRows<T: GroupedWorker>: View {
                 let spoken = repeatsMark ? title : "\(title), \(group.title)"
                 NavigationLink(value: AppRoute.ticket(ticket.id)) {
                     HStack(alignment: .center, spacing: PanelsTheme.Space.md) {
-                        TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId)
+                        TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId).labelStyle(.iconOnly).frame(minWidth: 20)
                         Text(title).font(PanelsTheme.TypeScale.body)
                             .foregroundStyle((ticket.awaitingApproval || ticket.awaitingAnswer || ticket.assigned || ticket.agentState == "errored" || ticket.conversationSignal?.messageForOwner == true) ? PanelsTheme.strong : PanelsTheme.faint)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)

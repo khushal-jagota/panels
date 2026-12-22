@@ -1,26 +1,218 @@
+import CryptoKit
 import JavaScriptCore
 import SwiftUI
 
 struct SidebarScene: View {
-    // The Manager row owns the image. A new request never clears the last successful print.
+    let place: ScenePlace
+    /// The card's own color, until its first picture is ready. A dark picture is
+    /// translucent, so the color never stays under it.
+    let ground: Color
     let print: StoryPrint?
-    @State private var rendered: (print: StoryPrint, image: CGImage)?
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        let image = ScenePictures.shared.picture(place)?.image
         ZStack {
             PanelsTheme.Web.rail
-            if let rendered {
-                Image(decorative: rendered.image, scale: rendered.print.scale).resizable()
+            if let image {
+                Image(decorative: image, scale: 1).resizable().transition(.opacity)
+            } else {
+                ground.transition(.opacity)
             }
         }
+        // Only the first picture fades in. A replacement swaps at once.
+        .animation(still ? nil : PanelsTiming.state.animation, value: image != nil)
         .task(id: print) {
-            guard let print, print != rendered?.print, print.width > 0, print.height > 0 else { return }
-            if let image = await StoryPainter.shared.image(print), !Task.isCancelled {
-                rendered = (print, image)
-            }
+            guard let print, print.width > 0, print.height > 0 else { return }
+            await ScenePictures.shared.draw(print, for: place)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// One card in one appearance.
+struct ScenePlace: Codable, Hashable, Sendable {
+    let card: String
+    let light: Bool
+}
+
+struct ScenePicture: Sendable {
+    /// `StoryPrint.key` of the drawn print.
+    let print: String
+    /// Nil when the print could not be drawn, so the character does not wait for it.
+    let image: CGImage?
+}
+
+/// The last picture of each card. A card reads it while it builds its first frame. The files
+/// bring the pictures back after a new start.
+@MainActor @Observable final class ScenePictures {
+    static let shared = ScenePictures(files: SceneFiles(
+        folder: URL.cachesDirectory.appendingPathComponent("SidebarPictures", isDirectory: true), stamp: StoryPainter.stamp))
+
+    private var pictures: [ScenePlace: ScenePicture] = [:]
+    @ObservationIgnored private var wanted: [ScenePlace: String] = [:]
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private let files: SceneFiles
+
+    init(files: SceneFiles) { self.files = files }
+
+    /// After a change of appearance, the card's other picture stays until the new one is ready.
+    func picture(_ place: ScenePlace) -> ScenePicture? {
+        pictures[place] ?? pictures[ScenePlace(card: place.card, light: !place.light)]
+    }
+
+    /// Reads the files once.
+    func load() async {
+        if loading == nil {
+            loading = Task {
+                let stored = await files.read()
+                pictures.merge(stored) { current, _ in current }
+            }
+        }
+        await loading?.value
+    }
+
+    /// The last picture stays until the new one is drawn.
+    func draw(_ print: StoryPrint, for place: ScenePlace) async {
+        let key = print.key
+        wanted[place] = key
+        await load()
+        guard wanted[place] == key, pictures[place]?.print != key else { return }
+        let image = await StoryPainter.shared.image(print)
+        // A newer request can finish first. A closed Sidebar still keeps its picture.
+        guard wanted[place] == key else { return }
+        guard let image else {
+            if pictures[place] == nil { pictures[place] = ScenePicture(print: key, image: nil) }
+            return
+        }
+        let picture = ScenePicture(print: key, image: image)
+        pictures[place] = picture
+        await files.write(picture, for: place)
+    }
+
+    /// Forgets the pictures of cards that left the Sidebar.
+    func keep(_ cards: Set<String>) async {
+        await load()
+        pictures = pictures.filter { cards.contains($0.key.card) }
+        wanted = wanted.filter { cards.contains($0.key.card) }
+        await files.keep(cards)
+    }
+
+    func eraseAll() async throws {
+        pictures = [:]
+        wanted = [:]
+        try await files.eraseAll()
+    }
+}
+
+/// One file for each place, with the raw pixels, so nothing decodes while the Sidebar slides.
+/// A new picture replaces the old file.
+actor SceneFiles {
+    private struct Stored: Codable {
+        let stamp: String
+        let place: ScenePlace
+        let print: String
+        let width, height, bytesPerRow: Int
+        let pixels: Data
+    }
+
+    private let folder: URL
+    private let makeStamp: @Sendable () -> String
+    private lazy var stamp = makeStamp()
+
+    /// `stamp` names the drawing code. A file with another stamp is thrown away.
+    init(folder: URL, stamp: @autoclosure @escaping @Sendable () -> String) {
+        self.folder = folder
+        makeStamp = stamp
+    }
+
+    private func file(_ place: ScenePlace) -> URL {
+        let card = place.card.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return folder.appendingPathComponent(card + (place.light ? ".light" : ".dark"))
+    }
+
+    func read() -> [ScenePlace: ScenePicture] {
+        var pictures: [ScenePlace: ScenePicture] = [:]
+        for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+            guard let data = try? Data(contentsOf: file) else { continue }
+            guard let stored = try? PropertyListDecoder().decode(Stored.self, from: data), stored.stamp == stamp,
+                  let provider = CGDataProvider(data: stored.pixels as CFData),
+                  let image = CGImage(width: stored.width, height: stored.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                      bytesPerRow: stored.bytesPerRow, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                      provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else {
+                try? FileManager.default.removeItem(at: file)
+                continue
+            }
+            pictures[stored.place] = ScenePicture(print: stored.print, image: image)
+        }
+        return pictures
+    }
+
+    /// The image must come from a premultiplied RGBA bitmap in sRGB, as `StoryPainter` makes it.
+    func write(_ picture: ScenePicture, for place: ScenePlace) {
+        guard let image = picture.image, let pixels = image.dataProvider?.data as Data? else { return }
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        let stored = Stored(stamp: stamp, place: place, print: picture.print, width: image.width, height: image.height,
+                            bytesPerRow: image.bytesPerRow, pixels: pixels)
+        guard let data = try? encoder.encode(stored) else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: file(place), options: .atomic)
+    }
+
+    func keep(_ cards: Set<String>) {
+        let names = Set(cards.flatMap { card in
+            [true, false].map { file(ScenePlace(card: card, light: $0)).lastPathComponent }
+        })
+        for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        where !names.contains(file.lastPathComponent) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    func eraseAll() throws {
+        guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        try FileManager.default.removeItem(at: folder)
+    }
+}
+
+/// Makes the Sidebar's pictures and characters ready while it is closed.
+struct SidebarPictures: ViewModifier {
+    @Environment(AppStore.self) private var store
+    @Environment(\.displayScale) private var scale
+
+    /// The Sidebar's cards, once the home's list is known.
+    private var cards: Set<String>? {
+        guard store.workspaceView?.window("rail_parents") != nil, store.workspaceView?.mode == "current" else { return nil }
+        return Set(["chief"] + store.managers.map(\.id))
+    }
+
+    private var looks: [AvatarLook] {
+        guard let avatars = store.resources.handle(AvatarResources.all).value else { return [] }
+        let owners = [AvatarOwner.chief] + store.managers.map { AvatarOwner.manager($0.id) }
+        return owners.compactMap { avatars.entry($0)?.look }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .task { await ScenePictures.shared.load() }
+            .task(id: cards) {
+                if let cards { await ScenePictures.shared.keep(cards) }
+            }
+            .task(id: looks) {
+                let (looks, scale) = (looks, scale)
+                await Task.detached(priority: .userInitiated) {
+                    for look in looks {
+                        // Beside the name, then above it. Every size over 80 points shares one painting.
+                        for points: CGFloat in [104, 72] {
+                            _ = try? FeltPainter.shared.image(FeltPainter.Look(look, markStep: .lit), points: points,
+                                                              scale: scale, role: .mini)
+                        }
+                    }
+                }.value
+            }
     }
 }
 
@@ -52,6 +244,11 @@ struct StoryPrint: Equatable, Sendable {
     let colours: [String]
     let day: SceneByDay?
 
+    /// Every value that changes the pixels.
+    var key: String {
+        "\(String(describing: day)):\(character):\(stacked):\(String(describing: title)):\(width)x\(height)@\(scale):\(colours)"
+    }
+
     init?(character: String?, colours: [String], day: SceneByDay?, scale: CGFloat, card: CGSize,
          stacked: Bool, label: CGSize?, leading: CGFloat, lineHeight: CGFloat, direction: LayoutDirection) {
         guard let character, let label else { return nil }
@@ -74,17 +271,27 @@ struct StoryPrint: Equatable, Sendable {
 /// Run only the bundled, DOM-free generator. Reuse one context off the main thread.
 private actor StoryPainter {
     static let shared = StoryPainter()
+    /// Raise this number when the Swift drawing code changes a picture.
+    private static let drawing = 1
+    private static let folder = Bundle.main.resourceURL!.appendingPathComponent("storybook")
+    /// Names the shapes, the grain and the drawing code that make a stored picture.
+    static var stamp: String {
+        var hash = SHA256()
+        for name in ["scene.js", "grain.png"] {
+            hash.update(data: (try? Data(contentsOf: folder.appendingPathComponent(name))) ?? Data())
+        }
+        return "\(drawing)-" + hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
     private let images = NSCache<NSString, CGImage>()
     private let generate: JSValue
     private let grain: CGImage
 
     init() {
-        let folder = Bundle.main.resourceURL!.appendingPathComponent("storybook")
-        let source = try! String(contentsOf: folder.appendingPathComponent("scene.js"), encoding: .utf8)
+        let source = try! String(contentsOf: Self.folder.appendingPathComponent("scene.js"), encoding: .utf8)
         // JavaScriptCore evaluates a script, not an ES module.
         let function = source.replacingOccurrences(of: "export default function scene", with: "function scene")
         generate = JSContext()!.evaluateScript(function + "\nscene")!
-        grain = UIImage(contentsOfFile: folder.appendingPathComponent("grain.png").path)!.cgImage!
+        grain = UIImage(contentsOfFile: Self.folder.appendingPathComponent("grain.png").path)!.cgImage!
         images.totalCostLimit = 24 * 1024 * 1024
     }
 
@@ -112,7 +319,7 @@ private actor StoryPainter {
     }
 
     func image(_ print: StoryPrint) -> CGImage? {
-        let key = "\(print.day != nil):\(print.character):\(print.stacked):\(String(describing: print.title)):\(print.width)x\(print.height)@\(print.scale):\(print.colours)" as NSString
+        let key = print.key as NSString
         if let image = images.object(forKey: key) { return image }
         let scale = print.scale
         let size = CGSize(width: print.width, height: print.height)

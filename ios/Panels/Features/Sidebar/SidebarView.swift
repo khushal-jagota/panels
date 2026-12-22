@@ -574,6 +574,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
     private var colours: ColourSteps {
         PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
     }
+    private var place: ScenePlace { ScenePlace(card: cardId, light: scheme == .light) }
     private var day: SceneByDay? { scheme == .light ? SceneByDay(fill: colours.css[3]) : nil }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -632,9 +633,10 @@ private struct SidebarPortraitStyle: ButtonStyle {
                 let print = StoryPrint(character: look?.avatar.character, colours: colours.css, day: day,
                                        scale: scale, card: card.size, stacked: stacked, label: label,
                                        leading: leading, lineHeight: lineHeight, direction: direction)
-                SidebarScene(print: print)
+                let ground = day.map { Color(css: $0.sky) } ?? colours.lit.opacity(0.64)
+                SidebarScene(place: place, ground: look == nil ? .clear : ground, print: print)
                     .overlay(alignment: .topLeading) {
-                        speech(label).fade(day.map { Color(css: $0.sky) } ?? colours.lit.opacity(0.64)).opacity(visible ? 1 : 0)
+                        speech(label).fade(ground).opacity(visible ? 1 : 0)
                             .animation(still ? nil : PanelsTiming.state.animation, value: visible)
                             .allowsHitTesting(false)
                     }
@@ -658,7 +660,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
             GeometryReader { _ in
                 let layout = speech(label)
                 if visible {
-                    SpeechBubble(layout: layout, colour: scheme == .light ? colours.fill : colours.light, message: message)
+                    SpeechBubble(layout: layout, colour: scheme == .light ? colours.fill : colours.light, lit: colours.light, message: message)
                         .transition(still ? .identity : .opacity.animation(PanelsTiming.state.animation)
                             .combined(with: .scale(scale: 0.84, anchor: UnitPoint(x: 0.12, y: 0.94))
                                 .animation(PanelsTiming.move.animation)))
@@ -674,11 +676,40 @@ private struct SidebarPortraitStyle: ButtonStyle {
 
     private func portrait(size: CGFloat) -> some View {
         ZStack {
-            if let look {
-                FeltImage(look: .init(look, markStep: .lit), size: size, role: .mini)
-                    .id(look.avatar.character)
-            }
+            if let look { SidebarCharacter(place: place, look: look, size: size) }
         }.frame(width: size, height: size)
+    }
+}
+
+/// The card's character. It never shows before the card's picture. When both must still be
+/// made, they fade in together.
+private struct SidebarCharacter: View {
+    let place: ScenePlace
+    let look: AvatarLook
+    let size: CGFloat
+    @State private var painted = false
+    @Environment(\.displayScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let felt = FeltPainter.Look(look, markStep: .lit)
+        let ready = ScenePictures.shared.picture(place) != nil
+            && (painted || FeltPainter.shared.cached(felt, points: size, scale: scale, role: .mini) != nil)
+        ZStack {
+            if ready {
+                FeltImage(look: felt, size: size, role: .mini)
+                    .id(look.avatar.character)
+                    .transition(.opacity)
+            }
+        }
+        .animation(still ? nil : PanelsTiming.state.animation, value: ready)
+        .task {
+            let (size, scale) = (size, scale)
+            await Task.detached(priority: .userInitiated) {
+                _ = try? FeltPainter.shared.image(felt, points: size, scale: scale, role: .mini)
+            }.value
+            painted = true
+        }
     }
 }
 
@@ -703,6 +734,7 @@ private struct SidebarSpeech {
 private struct SpeechBubble: View {
     let layout: SidebarSpeech
     let colour: Color
+    let lit: Color
     let message: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
@@ -712,18 +744,25 @@ private struct SpeechBubble: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Self.balloon.fill(scheme == .light ? colour : PanelsTheme.Web.strong.mix(with: colour, by: 0.35))
             if message {
-                Self.lines.stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                ZStack(alignment: .topLeading) {
+                    Self.balloon.fill(scheme == .light ? colour : PanelsTheme.Web.strong.mix(with: colour, by: 0.35))
+                    Self.lines.stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                        .foregroundStyle(Color(dark: 0x111318, light: Paper.card))
+                }
+                .compositingGroup()
+                .shadow(color: Color(dark: Color(hex: 0x090909).opacity(0.44), light: PanelsTheme.lift.opacity(0.24)), radius: 2, y: scheme == .light ? 1 : 2)
             } else {
                 ForEach(0..<3) { index in
-                    let dot = Circle().frame(width: 4.4, height: 4.4)
+                    // The desktop's working dots: WorkspaceRailCard.svelte, `.own i`.
+                    let dot = Circle().fill(PanelsTheme.Web.secondary.mix(with: lit, by: 0.4, in: .device))
+                        .frame(width: 4, height: 4)
                     Group {
                         if still {
                             dot.offset(y: index == 1 ? -2 : 0)
                         } else {
                             dot.keyframeAnimator(initialValue: 0.0, repeating: true) { view, lift in
-                                view.offset(y: -4 * lift).opacity(0.72 + 0.28 * lift)
+                                view.offset(y: -4 * lift)
                             } keyframes: { _ in
                                 let delay = Double(index) * PanelsTiming.state.duration
                                 LinearKeyframe(0, duration: delay)
@@ -737,10 +776,7 @@ private struct SpeechBubble: View {
                 }
             }
         }
-        .foregroundStyle(Color(dark: 0x111318, light: Paper.card))
         .frame(width: 36, height: 32)
-        .compositingGroup()
-        .shadow(color: Color(dark: Color(hex: 0x090909).opacity(0.44), light: PanelsTheme.lift.opacity(0.24)), radius: 2, y: scheme == .light ? 1 : 2)
         .scaleEffect(layout.width / 36, anchor: .topLeading)
         .accessibilityHidden(true)
         .allowsHitTesting(false)

@@ -646,7 +646,10 @@ The Chief comes first, then active Managers in their saved order. Each card show
 the holder’s Felt 2 portrait and full name. The portrait character selects the same scene as on desktop.
 Each theme keeps the scene colors at rest and through a press or selection.
 The app bundles the scene generator and grain tile from `web/src/lib/storybook`.
-`SidebarScene` runs the generator off the main thread and caches the print by character, size, appearance and title bounds. At large text sizes the name
+`SidebarScene` runs the generator off the main thread. `ScenePictures` keeps the last picture of each card and appearance,
+in memory for the first frame and as a file in the cache folder for the next start. A change of the shapes or the grain drops
+the files. A change of the Swift drawing code needs a higher `StoryPainter.drawing`. The character never shows before
+its picture. At large text sizes the name
 can move below the portrait. A fixed column on the right holds the unread dot
 or, if there is no unread message, the activity ring. Tickets stay on the
 Chief and Manager pages and in Review.
