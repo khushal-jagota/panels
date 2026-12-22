@@ -63,7 +63,7 @@ extension APIClient {
     }
 }
 enum SettingsServerAddress {
-    static let key = "panels.baseURL"
+    private static let key = "panels.baseURL"
 
     static func saved(in defaults: UserDefaults = .standard) -> URL? {
         guard let address = defaults.string(forKey: key) else { return nil }

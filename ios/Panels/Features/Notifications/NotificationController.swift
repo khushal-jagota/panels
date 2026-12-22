@@ -307,7 +307,7 @@ import UserNotifications
         await postLocalNotification(Self.replyNotSent(notificationID: notificationID, server: selectedServer()))
     }
 
-    static func replyNotSent(notificationID: String, server: URL?) -> UNNotificationRequest {
+    nonisolated static func replyNotSent(notificationID: String, server: URL?) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = "Reply not sent"
         content.body = "Your reply was not sent. Open Regular Staff to reply."
