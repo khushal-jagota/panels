@@ -626,7 +626,7 @@ import XCTest
         XCTAssertEqual(model.rows[1].retryID, "refused")
         XCTAssertEqual(model.rows[2].note, "Delivery unconfirmed", "An unconfirmed message does not look delivered")
         XCTAssertNil(model.rows[2].retryID, "An unconfirmed message is never resent")
-        await model.retry("refused", to: .chief, using: api)
+        await model.retry("refused")
         XCTAssertEqual(model.rows.map(\.id), ["waiting", "refused", "unconfirmed"], "The retried message keeps its bubble")
         XCTAssertNil(model.rows[1].note)
         XCTAssertNil(model.rows[1].retryID)
@@ -955,7 +955,7 @@ import XCTest
     /// Sends what the box holds, waits for the server's answer, and gives the bubble's ID.
     private func send(_ words: String, from model: ConversationModel) async throws -> String {
         model.draft = words
-        let sent = await model.send(to: .ticket("ticket"), using: api)
+        let sent = await model.send(to: .ticket("ticket"))
         XCTAssertTrue(sent, "A send succeeds when it is saved")
         let id = try XCTUnwrap(model.outgoing.last?.id)
         try await settle(model)
@@ -986,11 +986,11 @@ import XCTest
     func testEachOwnSendThatDrawsAMessageIsAMoveToTheEnd() async throws {
         let (model, _) = chat()
         model.draft = " \n "
-        let blank = await model.send(to: .ticket("ticket"), using: api)
+        let blank = await model.send(to: .ticket("ticket"))
         XCTAssertFalse(blank)
         XCTAssertEqual(model.ownSends, 0, "A send that draws nothing moves nothing")
         model.draft = "First"
-        _ = await model.send(to: .ticket("ticket"), using: api)
+        _ = await model.send(to: .ticket("ticket"))
         XCTAssertEqual(model.ownSends, 1, "A saved send counts at once")
         XCTAssertEqual(model.rows.map(\.text), ["First"])
         try await settle(model)
@@ -1007,7 +1007,7 @@ import XCTest
         XCTAssertEqual(model.rows.first?.retryID, original)
         XCTAssertEqual(model.draft, "Hello", "Refused words go back to the box")
         OfflineProtocol.state.messageAnswer = nil
-        await model.retry(original, to: .ticket("ticket"), using: api)
+        await model.retry(original)
         try await settle(model)
         let next = try XCTUnwrap(model.outgoing.first?.id)
         XCTAssertNotEqual(next, original)
@@ -1028,7 +1028,7 @@ import XCTest
         OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
         let id = try await send("Read this", from: model)
         OfflineProtocol.state.messageAnswer = nil
-        await model.retry(id, to: .ticket("ticket"), using: api)
+        await model.retry(id)
         try await settle(model)
         XCTAssertEqual(OfflineProtocol.state.messageBodies.count, 2)
         let body = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))
@@ -1150,7 +1150,7 @@ import XCTest
         creation.restore(owner: .manager("new"), api: api)
         creation.applyConfiguration(try runs("opus"))
         creation.draft = "Start"
-        _ = await creation.send(to: .manager("new"), using: api)
+        _ = await creation.send(to: .manager("new"))
         let start = try XCTUnwrap(creation.outgoing.last.flatMap { outbox.work(server, id: $0.id)?.message })
         XCTAssertEqual(start.backendKey, "claude")
         XCTAssertEqual(start.model, "opus")
@@ -1188,7 +1188,7 @@ import XCTest
         XCTAssertTrue(model.preparingPhoto)
         XCTAssertEqual(Array(model.preparingPhotos.values), ["Picture.heic"])
         model.draft = "The main actor remains available"
-        let sentDuringPreparation = await model.send(to: .ticket("ticket"), using: api)
+        let sentDuringPreparation = await model.send(to: .ticket("ticket"))
         XCTAssertFalse(sentDuringPreparation)
         XCTAssertTrue(try store.outgoing.allSummaries(server: server).isEmpty, "Nothing was saved to send")
         probe.release()
@@ -1214,7 +1214,7 @@ import XCTest
                 mediaType: "image/heic", fileName: "Restored.heic")]
             model.draft = "Original"
             let original = model.attachments
-            let send = Task { await model.send(to: .ticket("ticket"), using: api) }
+            let send = Task { await model.send(to: .ticket("ticket")) }
             await fulfillment(of: [probe.started], timeout: 3)
             defer { probe.release() }
             XCTAssertTrue(model.preparingPhoto)
@@ -1440,7 +1440,7 @@ import XCTest
         XCTAssertEqual(model.rows.first?.note, "Not delivered · backend could not start")
         XCTAssertEqual(model.rows.first?.retryID, "late")
 
-        await model.retry("late", to: .ticket("ticket"), using: api)
+        await model.retry("late")
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(OfflineProtocol.state.writes.count, 2, "Try Again sends it once")
         let resendID = try XCTUnwrap(OfflineProtocol.state.writes.last)

@@ -128,7 +128,7 @@ import UniformTypeIdentifiers
         readThroughSequence = 0; readPositionConversationID = nil; hasUnread = false
         heldPrompts = []; machineWaitingReason = nil; error = nil; loadingOlder = false
         outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil
-        outgoingText = [:]; outgoingAttachments = [:]
+        outgoingAttachments = [:]
         backendKey = nil; selectedModel = nil; reasoningEffort = nil
         runningModel = nil; runningEffort = nil
         syncOutbox()
@@ -915,7 +915,6 @@ import UniformTypeIdentifiers
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         return (text.isEmpty ? [] : [.init(text: text)]) + prepared
     }
-    private var outgoingText: [String: String] = [:]
     private var outgoingAttachments: [String: [ConversationSend.Piece]] = [:]
     var backendKey: String?
     var selectedModel: String?
@@ -1240,7 +1239,7 @@ import UniformTypeIdentifiers
     func applyHeldChange(_ result: ConversationHeldChange, senderID: String) {
         if result.discarded == true { setNote(senderID, ConversationItemPresentation.discardedNote) }
         else if let fate = result.fate {
-            _ = applyDelivery(ConversationDelivery(conversationId: nil, fate: fate, refusalReason: result.refusalReason, reason: result.reason), id: senderID)
+            applyDelivery(ConversationDelivery(conversationId: nil, fate: fate, refusalReason: result.refusalReason, reason: result.reason), id: senderID)
         }
     }
     // Cached or previous-lens heads may render before the first live snapshot.
@@ -1653,10 +1652,7 @@ import UniformTypeIdentifiers
             guard received.contains(message.id) else { return passedWithoutRow(message.id) }
             // A refusal remains retryable even after its server row arrives.
             let delivered = items.first(where: { $0.senderMessageId == message.id })?.body?.value?.kind == "prompt"
-            if delivered {
-                outgoingText[message.id] = nil
-                if !message.attachments.isEmpty { outgoingAttachments[message.id] = message.attachments }
-            }
+            if delivered, !message.attachments.isEmpty { outgoingAttachments[message.id] = message.attachments }
             return delivered
         }
         for item in items {
@@ -1868,9 +1864,10 @@ import UniformTypeIdentifiers
     /// deliberate move to the end, as on the web: the thread returns to Latest.
     private(set) var ownSends = 0
 
-    @discardableResult func send(to owner: ConversationOwner, using service: any ConversationServing) async -> Bool {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !sending, !preparingPhoto, !text.isEmpty || !attachments.isEmpty else { return false }
+    /// Saves the box's words and files in the outbox, which sends them. A send succeeds when it is saved.
+    @discardableResult func send(to owner: ConversationOwner) async -> Bool {
+        guard let api = persistenceAPI, !sending, !preparingPhoto,
+              !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return false }
         composerError = nil
         let generation = readerGeneration
         let content: [ConversationSend.Piece]
@@ -1878,97 +1875,37 @@ import UniformTypeIdentifiers
         catch is CancellationError { return false }
         catch { composerError = error.localizedDescription; return false }
         guard generation == readerGeneration else { return false }
-        if let api = persistenceAPI {
-            let id = UUID().uuidString
-            var message = ConversationSend(conversationId: conversationID, content: content,
-                senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
-            configureIntent(&message)
-            let work = PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message)
-            do {
-                let capture = try store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey)
-                try outbox.enqueue(work, api: api, capturedDraft: capture)
-                restoring = true; draft = ""; attachments = []; restoring = false
-                clearedMessageDrafts[id] = (composerRevision, draftKey)
-                syncOutbox()
-                ownSends += 1
-                return true
-            } catch { composerError = "Message is still in the composer: \(error.localizedDescription)"; return false }
-        }
         let id = UUID().uuidString
-        outgoing.append(Outgoing(id: id, text: text, attachments: attachments))
-        ownSends += 1
-        outgoingText[id] = text
-        outgoingAttachments[id] = attachments
-        let originalDraft = draft
-        attachments = []
-        draft = ""
-        return await deliver(id: id, text: text, to: owner, using: service,
-            rejectedDraft: (originalDraft, composerRevision))
-    }
-
-    func retry(_ id: String, to owner: ConversationOwner, using service: any ConversationServing) async {
-        if let api = persistenceAPI {
-            composerError = nil
-            await retrySaved(id, api: api)
-            syncOutbox()
-            return
-        }
-        guard !sending, let at = outgoing.firstIndex(where: { $0.id == id && $0.retryable }) else { return }
-        let old = outgoing[at]
-        // In-memory attempts already captured prepared bytes at their original send.
-        let prepared = outgoingAttachments[id] ?? old.attachments
-        // An explicitly refused attempt has a terminal server identity. A new attempt
-        // keeps the same visual identity but gets its own delivery receipt.
-        let next = UUID().uuidString
-        retryAliases[next] = retryAliases[id] ?? id
-        supersededIDs.insert(id)
-        outgoingText[next] = outgoingText.removeValue(forKey: id)
-        outgoingAttachments.removeValue(forKey: id)
-        outgoingAttachments[next] = prepared
-        items.removeAll { $0.senderMessageId == id }
-        outgoing[at] = Outgoing(id: next, text: old.text, attachments: prepared)
-        _ = await deliver(id: next, text: outgoingText[next] ?? old.text, to: owner, using: service)
-    }
-
-    private func deliver(id: String, text: String, to owner: ConversationOwner, using service: any ConversationServing,
-                         rejectedDraft: (text: String, revision: Int)? = nil) async -> Bool {
-        sending = true
-        defer { sending = false }
-        var message = ConversationSend(conversationId: conversationID, content: (text.isEmpty ? [] : [.init(text: text)]) + (outgoingAttachments[id] ?? []), senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
+        var message = ConversationSend(conversationId: conversationID, content: content,
+            senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
         configureIntent(&message)
-        let generation = readerGeneration
+        let work = PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message)
         do {
-            let result = try await service.sendConversation(owner, message: message)
-            guard generation == readerGeneration else { return false }
-            if let newID = result.conversationId { conversationID = newID }
-            return applyDelivery(result, id: id)
-        } catch let error as APIError where error.status == 422 && message.content.contains(where: { $0.piece == "image" }) {
-            guard generation == readerGeneration else { return false }
-            setNote(id, "Not sent · " + error.message, retryable: true)
-            if let rejectedDraft, composerRevision == rejectedDraft.revision {
-                draft = rejectedDraft.text
-                attachments = message.content.filter { $0.piece != "text" }
-            }
-            composerError = error.message
-        } catch let error as URLError where [.notConnectedToInternet, .cannotConnectToHost, .cannotFindHost].contains(error.code) {
-            guard generation == readerGeneration else { return false }
-            setNote(id, "Not sent", retryable: true)
-        } catch {
-            guard generation == readerGeneration else { return false }
-            // Timeout or a lost response does not prove the server rejected it.
-            setNote(id, nil)
-        }
-        return false
+            let capture = try store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey)
+            try outbox.enqueue(work, api: api, capturedDraft: capture)
+            restoring = true; draft = ""; attachments = []; restoring = false
+            clearedMessageDrafts[id] = (composerRevision, draftKey)
+            syncOutbox()
+            ownSends += 1
+            return true
+        } catch { composerError = "Message is still in the composer: \(error.localizedDescription)"; return false }
     }
-    private func applyDelivery(_ result: ConversationDelivery, id: String) -> Bool {
-            switch result.fate {
-            case _ where result.accepted: setNote(id, nil); return true
-            case "suppressed": setNote(id, "Not delivered · \(result.reason ?? "no longer applicable")")
-            case "refused": setNote(id, "Not delivered · \(ConversationDelivery.refusalText(result.refusalReason))", retryable: true)
-            // Uncertain, or a fate this build does not know: never resent, never shown as delivered.
-            default: setNote(id, ConversationDelivery.unconfirmedNote)
-            }
-        return false
+
+    func retry(_ id: String) async {
+        guard let api = persistenceAPI else { return }
+        composerError = nil
+        await retrySaved(id, api: api)
+        syncOutbox()
+    }
+
+    private func applyDelivery(_ result: ConversationDelivery, id: String) {
+        switch result.fate {
+        case _ where result.accepted: setNote(id, nil)
+        case "suppressed": setNote(id, "Not delivered · \(result.reason ?? "no longer applicable")")
+        case "refused": setNote(id, "Not delivered · \(ConversationDelivery.refusalText(result.refusalReason))", retryable: true)
+        // Uncertain, or a fate this build does not know: never resent, never shown as delivered.
+        default: setNote(id, ConversationDelivery.unconfirmedNote)
+        }
     }
     private func setNote(_ id: String, _ note: String?, retryable: Bool = false) {
         if let at = outgoing.firstIndex(where: { $0.id == id }) {

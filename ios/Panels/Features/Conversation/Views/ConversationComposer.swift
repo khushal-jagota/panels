@@ -298,7 +298,7 @@ struct ConversationComposer: View {
         case .send:
             // Review's reply plays its own outcome.
             if let sendReply { sendReply(); return }
-            Task { if await model.send(to: owner, using: store.client) { Haptics.play(.success) } }
+            Task { if await model.send(to: owner) { Haptics.play(.success) } }
         }
     }
 

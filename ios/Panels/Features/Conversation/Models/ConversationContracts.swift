@@ -409,7 +409,6 @@ protocol ConversationServing: Sendable {
     func conversationPage(_ id: String, cursor: ConversationCursor) async throws -> ConversationPage
     func conversationScope(_ id: String, lens: ConversationLens, scope: ConversationCursor.Scope) async throws -> ConversationPage
     func conversationBody(_ id: String, reference: ConversationBodyReference) async throws -> ConversationBody
-    func sendConversation(_ owner: ConversationOwner, message: ConversationSend) async throws -> ConversationDelivery
 }
 
 // Existing conversation detail and owner start-values contracts.

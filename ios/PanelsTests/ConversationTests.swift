@@ -148,7 +148,7 @@ import UniformTypeIdentifiers
     func testFocusWorkTimingNeedsNoFullSnapshot() async throws {
         let model = ConversationModel()
         model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         model.beginTail()
         func apply(_ json: String) async throws {
             let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(json.utf8))
@@ -476,7 +476,7 @@ import UniformTypeIdentifiers
             let body: [String: Any] = ["kind": "prompt", "sender_label": sender,
                                      "content": [["piece": "text", "text": "Continue the authorized step."]]]
             let item: [String: Any] = ["kind": "row", "key": "prompt", "body": ["kind": "inline", "value": body]]
-            let service = ConversationStub(fate: "started")
+            let service = ConversationStub()
             await service.setSnapshot(Self.snapshot([item]))
             let model = ConversationModel(); model.conversationID = "conv_1"
             await model.refresh(using: service, transcript: true)
@@ -488,7 +488,7 @@ import UniformTypeIdentifiers
     }
     func testUnchangedPollRetainsProjectionButBodyAndOutgoingChangesRefreshIt() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.setSnapshot(Self.snapshot([Self.item("reply", kind: "agent_message", text: "Before")]))
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(model.latestLine, "Before")
@@ -513,7 +513,7 @@ import UniformTypeIdentifiers
     }
     func testLiveReferenceReusesOnlyIdenticalBytesAndCoalescesRefreshDuringInFlightRead() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"; model.lens = .full
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let reference: [String: Any] = ["body_id": "live", "version": "v1", "byte_count": 10, "media_type": "text/markdown"]
         await service.setSnapshot(Self.snapshot([], live: ["turn_key": "turn", "reference": reference]))
         await model.refresh(using: service, transcript: true)
@@ -540,7 +540,7 @@ import UniformTypeIdentifiers
     // The bar follows its open tail: frames change the window without another transcript read.
     func testTailFramesUpdateWindowWithoutReadingTranscript() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         func ordered(_ id: String, _ sequence: Int, _ text: String) -> [String: Any] {
             var item = Self.item(id, kind: "agent_message", text: text); item["order"] = ["sequence": sequence, "slot": 0]; return item
         }
@@ -573,7 +573,7 @@ import UniformTypeIdentifiers
     // rows of the same frame, and messages it knew first stayed above the server's rows.
     func testServerRowsStayInServerOrderWhenSideReadsFail() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.failSideReads()
         let held = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"held-1","sender_message_id":"held-1","text":"Waiting"}]}"#
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
@@ -597,7 +597,7 @@ import UniformTypeIdentifiers
     // replace the tail's rows: later frames build on them and never resend them.
     func testFallbackReadThatEndsAfterTheTailSnapshotKeepsTheTailRows() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         func ordered(_ id: String, _ sequence: Int, _ text: String) -> [String: Any] {
             var item = Self.item(id, kind: "agent_message", text: text); item["order"] = ["sequence": sequence, "slot": 0]; return item
         }
@@ -618,7 +618,7 @@ import UniformTypeIdentifiers
     // waits to admit it. The fallback must still stand down.
     func testFallbackReadAdmittedAfterTheTailSnapshotKeepsTheTailRows() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         func ordered(_ id: String, _ sequence: Int, _ text: String) -> [String: Any] {
             var item = Self.item(id, kind: "agent_message", text: text); item["order"] = ["sequence": sequence, "slot": 0]; return item
         }
@@ -651,7 +651,7 @@ import UniformTypeIdentifiers
     func testFocusKeepsServerRowsAndUpdatesWorkInPlace() async throws {
         let corpus = try conversationCorpus()
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         func open(_ lens: ConversationLens) async throws -> ConversationSnapshot {
             model.lens = lens
             if lens != .full { XCTAssertTrue(model.rows.isEmpty, "A wider stop must not leak through while a narrower one loads") }
@@ -706,7 +706,7 @@ import UniformTypeIdentifiers
         let model = ConversationModel()
         model.conversationID = "conv_1"
         model.lens = .focus
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         func snapshot(_ rows: String, through: Int) throws -> ConversationSnapshot {
             let json = """
             {"page":{"items":[\(rows)]},"status":{"authority":"current","turn_running":false,"rest":{"plan_progress":{}}},
@@ -910,7 +910,7 @@ import UniformTypeIdentifiers
 
     func testTailGapResetOrChangedEpochNeedsFreshSnapshot() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let snapshotJSON = try JSONSerialization.jsonObject(with: Data(Self.snapshot([]).utf8)) as! [String: Any]
         var withCoverage = snapshotJSON; withCoverage["coverage"] = ["through_sequence": 5]
         func decode(_ value: [String: Any]) throws -> ConversationTailChanges {
@@ -1053,7 +1053,7 @@ import UniformTypeIdentifiers
     /// attach, and the status line took that reason for a failed read.
     func testAFileReasonStaysThroughTheNextFrameAndIsNotAFailedRead() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         func snapshot(_ sequence: Int) throws -> ConversationSnapshot {
             var value = try JSONSerialization.jsonObject(with: Data(Self.snapshot([]).utf8)) as! [String: Any]
             value["coverage"] = ["through_sequence": sequence]
@@ -1357,7 +1357,7 @@ import UniformTypeIdentifiers
     func testLiveBodyBecomesRecordedReplyWithoutChangingIdentity() async throws {
         let model = ConversationModel()
         model.conversationID = "conv_1"; model.lens = .full
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let output: [String: Any] = ["turn_key": "turn-1", "reference": ["body_id": "live", "version": "epoch:turn-1:0", "byte_count": 10, "media_type": "text/markdown"]]
         await service.setSnapshot(Self.snapshot([], live: output))
         await model.refresh(using: service, transcript: true)
@@ -1375,7 +1375,7 @@ import UniformTypeIdentifiers
     // As on the desktop, an open chat is read through its newest server row, also one
     // below the screen. The reader that scrolled up before the note arrived missed it.
     func testOpenChatIsReadThroughItsNewestServerRow() async throws {
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         var shown = Self.item("shown", kind: "agent_message", text: "On screen")
         shown["source_sequence"] = 8
         var below = Self.item("below", kind: "agent_message", text: "Below the screen")
@@ -1403,7 +1403,7 @@ import UniformTypeIdentifiers
     }
 
     func testFailedReadAcknowledgmentKeepsUnreadState() async throws {
-        let service = ConversationStub(fate: "started", failure: .networkConnectionLost)
+        let service = ConversationStub(failure: .networkConnectionLost)
         let model = ConversationModel(); model.conversationID = "conv_1"
         let deferred: [String: Any] = ["kind": "row", "key": "long", "source_sequence": 8,
             "body": ["kind": "deferred", "reference": ["body_id": "long", "version": "v", "byte_count": 10, "media_type": "application/json"]]]
@@ -1465,7 +1465,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.rows.first?.text, "Saved words")
         XCTAssertEqual(model.status?.authority, "stale")
         XCTAssertNil(model.openReadBoundary(active: true))
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.setSnapshot(Self.snapshot([row], ownerSequence: 8))
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(model.openReadBoundary(active: true)?.throughSequence, 8)
@@ -1482,7 +1482,7 @@ import UniformTypeIdentifiers
         let sent = Self.item("sent", kind: "message_to_agent", text: "For another agent")
         let retained = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot([cached, sent]).utf8)).page.items
         model.items = retained
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let live: [String: Any] = ["turn_key": "turn", "reference": ["body_id": "live", "version": "v1", "byte_count": 10, "media_type": "text/plain"]]
         let rest: [String: Any] = ["latest_happened": ["kind": "prompt", "sender_label": "Panels deployment recovery", "excerpt": "Inspect interrupted work"]]
         let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot([Self.item("hidden", kind: "agent_message", text: "Hidden")], live: live, rest: rest).utf8))
@@ -1539,7 +1539,7 @@ import UniformTypeIdentifiers
             model.draft = "Keep these unsent words"
             model.attachments = [.init(piece: "file", data: "dGVzdA==", mediaType: "text/plain", fileName: "draft.txt")]
             let attachments = model.attachments
-            let service = ConversationStub(fate: "started")
+            let service = ConversationStub()
             await service.setSnapshot(Self.snapshot([Self.item("old-reply", kind: "agent_message", text: "Old conversation")]))
             await model.refresh(using: service, transcript: true)
             XCTAssertEqual(model.rows.first?.text, "Old conversation", "The server's rows come before an unsent message")
@@ -1570,7 +1570,7 @@ import UniformTypeIdentifiers
 
     func testReplacementRejectsLateResponseEvenAfterReturnToOriginalID() async throws {
         let model = ConversationModel(); model.selectConversation("old")
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.holdNextSnapshot()
         let oldRead = Task { await model.refresh(using: service, transcript: true) }
         while !(await service.snapshotHeld) { await Task.yield() }
@@ -1585,7 +1585,7 @@ import UniformTypeIdentifiers
 
     func testReaderGenerationRejectsAnOldResponseAfterReturningToSameLens() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.holdNextSnapshot()
         let pending = Task { await model.refresh(using: service, transcript: true) }
         while !(await service.snapshotHeld) { await Task.yield() }
@@ -1596,7 +1596,7 @@ import UniformTypeIdentifiers
     }
 
     func testTrimWaitsForIdleThenRefreshesOnceWithoutLosingTheReadBoundary() async throws {
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let model = ConversationModel()
         model.conversationID = "conv_1"
         func page(_ numbers: ClosedRange<Int>, words: Int = 1) throws -> ConversationSnapshot {
@@ -1718,7 +1718,7 @@ import UniformTypeIdentifiers
     /// later read then replaced the history the reader was in. Latest's own success is above.
     func testLatestThatFailsOrIsOvertakenByADragKeepsTheReadersHistory() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let records: [[String: Any]] = (1...320).map { index in
             var row = Self.item("row-\(index)", kind: "agent_message", text: "Words \(index)")
             row["order"] = ["sequence": index, "slot": 0]
@@ -1752,7 +1752,7 @@ import UniformTypeIdentifiers
 
     func testHistoryBoundsKeepVisibleAnchorAndExposeOlderAndLatestRecovery() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let records: [[String: Any]] = (1...320).map { index in
             var row = Self.item("row-\(index)", kind: "agent_message", text: "Words \(index)")
             row["order"] = ["sequence": index, "slot": 0]
@@ -1800,7 +1800,7 @@ import UniformTypeIdentifiers
     }
 
     func testOneVisibleOversizedDeferredExpansionKeepsHistoryAndReleasesOffscreen() async throws {
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         func deferred(_ key: String) -> [String: Any] {
             ["kind": "row", "key": key, "body": ["kind": "deferred", "reference":
                 ["body_id": key, "version": "v1", "byte_count": 700_000, "media_type": "application/json"]]]
@@ -1836,7 +1836,7 @@ import UniformTypeIdentifiers
     }
 
     func testLateOlderPageCannotBridgeAReplacedSnapshotAfterReconnect() async throws {
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let model = ConversationModel(); model.conversationID = "conv_1"
         await service.setSnapshot("{\"page\":" + Self.page + ",\"status\":{\"authority\":\"current\",\"rest\":{\"plan_progress\":{}}}}")
         await model.refresh(using: service, transcript: true)
@@ -1859,7 +1859,7 @@ import UniformTypeIdentifiers
     }
 
     func testTailReconnectPreservesPendingHistoryAndBodyReads() async throws {
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let model = ConversationModel(); model.conversationID = "conv_1"
         let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(("{\"page\":" + Self.page + ",\"status\":{\"authority\":\"current\",\"rest\":{\"plan_progress\":{}}}}").utf8))
         // The fixture decoder uses snake case, as the server does.
@@ -1910,7 +1910,7 @@ import UniformTypeIdentifiers
     // These cases cover the wire-to-display boundary in the existing Foundation host.
     func testFocusKeepsBothRepliesBeforeTimeAndTeamCanOpenEarlierMessages() async throws {
         let fixture = Self.structuredProjection()
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.setSnapshot(Self.snapshot(fixture.timeline))
         // Include real steps as well as their group so that the fold exercises both filters.
         let turnScopeData = try JSONSerialization.data(withJSONObject: ["items": fixture.turn + fixture.calls, "older": NSNull()])
@@ -1948,7 +1948,7 @@ import UniformTypeIdentifiers
 
     func testFullScopeSurvivesReconnectAndReceivesScopedTailChanges() async throws {
         let fixture = Self.structuredProjection()
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let turnScopeData = try JSONSerialization.data(withJSONObject: ["items": fixture.turn, "older": NSNull()])
         try await service.setScope(.init(kind: "turn", key: "turn"), data: turnScopeData)
         let workScopeData = try JSONSerialization.data(withJSONObject: ["items": fixture.calls, "older": NSNull()])
@@ -2016,7 +2016,7 @@ import UniformTypeIdentifiers
         let model = ConversationModel(); model.conversationID = "conv_1"
         let local = ConversationSend.Piece(piece: "image", data: "local-image-bytes", mediaType: "image/jpeg", fileName: "photo.jpeg")
         model.outgoing = [.init(id: "local", text: "", attachments: [local])]
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.setSnapshot(Self.snapshot([owner, agent]))
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(model.rows.count, 2, "An image-only message is real content")
@@ -2073,7 +2073,7 @@ import UniformTypeIdentifiers
             "credential": NSNull(), "delivery": NSNull(),
         ]
         let item: [String: Any] = ["kind": "row", "key": "e9", "row_kind": "credential_request", "body": ["kind": "inline", "value": request]]
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.setSnapshot(Self.snapshot([item]))
         let model = ConversationModel(); model.conversationID = "conv_1"
         await model.refresh(using: service, transcript: true)
@@ -2194,11 +2194,7 @@ private actor ConversationStub: ConversationServing {
         if let failure { throw URLError(failure) }
         return through
     }
-    var fate: String
     let failure: URLError.Code?
-    var lastMessage: ConversationSend?
-    var calls = 0
-    var senderID = ""
     var snapshot: String?
     var page: ConversationPage?
     var body: ConversationBody?
@@ -2221,7 +2217,6 @@ private actor ConversationStub: ConversationServing {
         guard let page = scopes[scope] else { throw URLError(.unsupportedURL) }
         return page
     }
-    var receipt: String?
     var liveReads = 0
     var requestedLenses: [ConversationLens] = []
     var holdNext = false
@@ -2237,22 +2232,15 @@ private actor ConversationStub: ConversationServing {
         return "Live words"
     }
     func setSnapshot(_ value: String) { snapshot = value }
-    func setReceipt(_ value: String) { receipt = value }
     func conversationReceipts(_ id: String, messageIDs: [String]) async throws -> [ConversationReceipt] {
         if sideReadsFail { throw URLError(.timedOut) }
-        return receipt.map { [ConversationReceipt(senderMessageId: senderID, fate: $0)] } ?? []
+        return []
     }
-    init(fate: String, failure: URLError.Code? = nil) { self.fate = fate; self.failure = failure }
-    func setFate(_ fate: String) { self.fate = fate }
-    func sendConversation(_ owner: ConversationOwner, message: ConversationSend) async throws -> ConversationDelivery {
-        calls += 1; senderID = message.senderMessageId; lastMessage = message
-        if let failure { throw URLError(failure) }
-        return ConversationDelivery(conversationId: "conv_1", fate: fate, refusalReason: nil, reason: "no longer current")
-    }
+    init(failure: URLError.Code? = nil) { self.failure = failure }
     func conversationSnapshot(_ id: String, lens: ConversationLens, transcript: Bool) async throws -> ConversationSnapshot {
         requestedLenses.append(lens)
         if holdNext { holdNext = false; await withCheckedContinuation { held = $0 } }
-        let json = #"{"page":{"items":[{"kind":"row","key":"row-1","sender_message_id":"SENDER","body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Hello"}]}}}],"older":null},"status":{"authority":"current","turn_running":true,"rest":{"latest_happened":null,"latest_tool":{"kind":"tool_call","title":"Reading the code"},"permission_title_excerpt":null,"plan_progress":{"current_text_excerpt":null}}}}"#.replacingOccurrences(of: "SENDER", with: senderID)
+        let json = #"{"page":{"items":[{"kind":"row","key":"row-1","sender_message_id":"","body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Hello"}]}}}],"older":null},"status":{"authority":"current","turn_running":true,"rest":{"latest_happened":null,"latest_tool":{"kind":"tool_call","title":"Reading the code"},"permission_title_excerpt":null,"plan_progress":{"current_text_excerpt":null}}}}"#
         return try APIClient.decoder().decode(ConversationSnapshot.self, from: Data((snapshot ?? json).utf8))
     }
     func conversationPage(_ id: String, cursor: ConversationCursor) async throws -> ConversationPage {

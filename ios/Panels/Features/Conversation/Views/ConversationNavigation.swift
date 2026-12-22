@@ -1302,7 +1302,7 @@ extension ConversationThread {
                     WorkerRestartButton(ticketID: id, label: "Try again")
                         .foregroundStyle(PanelsTheme.Item.action)
                 } else if let id = row.retryID {
-                    Button("Try again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
+                    Button("Try again") { Haptics.play(.tap); Task { await model.retry(id) } }
                         .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: model.lens == .focus ? 20 : 44)
                         .disabled(model.sending || model.preparingPhoto)
                         .accessibilityIdentifier("conversation.retry")
