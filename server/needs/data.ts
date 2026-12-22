@@ -568,10 +568,12 @@ export function write_completion_notice(
     recipient: Principal;
     actor: Principal | null;
     body: string;
+    /** The text for a note on the final approval, which no Worker gets. */
+    note: string | null;
     now: number;
   },
 ): void {
-  const { ticket_id, title, stage, recipient, actor, body, now } = completion;
+  const { ticket_id, title, stage, recipient, actor, body, note, now } = completion;
   if (actor?.kind === recipient.kind && actor.id === recipient.id) return;
   const decision =
     actor === null ? 'Panels accepted automatically' : `${principal_name(tx, actor)} approved`;
@@ -580,11 +582,13 @@ export function write_completion_notice(
   insert(
     tx,
     {
-      need_key: `completion_notice:${ticket_id}`,
+      need_key: `completion_notice:${ticket_id}${note === null ? '' : ':note'}`,
       kind: 'completion_notice',
       ticket_id,
       recipient,
-      summary: `Ticket \`${ticket_id}\` (${title}) reached ${stage}. ${decision}.${excerpt ? ` ${excerpt}` : ''}`,
+      summary:
+        note ??
+        `Ticket \`${ticket_id}\` (${title}) reached ${stage}. ${decision}.${excerpt ? ` ${excerpt}` : ''}`,
     },
     now,
   );
@@ -605,8 +609,16 @@ const OFFERABLE =
   ')) ' +
   `AND NOT (${CURRENT_REVIEW} AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.is_backlogged=1))`;
 
-/** A Manager that is archived or deleted no longer hears of waiting events. */
+/**
+ * A Manager that is archived or deleted no longer hears of waiting events. A note on finished work
+ * reached nobody yet, so The Boss gets it.
+ */
 export function drop_notices_to_manager(tx: TransactionSql, manager_id: string): void {
+  tx.run(
+    "UPDATE needs SET recipient_kind='chief',recipient_id='chief',state='open',submission_id=NULL,not_before=NULL " +
+      "WHERE need_key GLOB 'completion_notice:*:note' AND recipient_kind='manager' AND recipient_id=? AND state IN ('open','in_flight')",
+    [manager_id],
+  );
   tx.run("DELETE FROM needs WHERE recipient_kind='manager' AND recipient_id=? AND state='open'", [
     manager_id,
   ]);
@@ -804,9 +816,10 @@ export function end_wait(tx: TransactionSql, recipient: NoticeRecipient): void {
 
 /**
  * The recipient ledger settled a prompt. A step opener's fate goes to the attempt that sent it,
- * through `apply()`. Notices settle here: delivered and uncertain finish them (an uncertain notice
- * may have arrived, so it is not sent again), a refusal or a drop returns them to wait. Called in
- * the same write as the ledger's settle.
+ * through `apply()`. `joined` means that a running turn took the prompt. Notices settle here:
+ * delivered, joined and uncertain finish them (an uncertain notice may have arrived, so it is not
+ * sent again), a refusal or a drop returns them to wait. Called in the same write as the ledger's
+ * settle.
  */
 export function settle_submission(
   tx: TransactionSql,
@@ -819,7 +832,8 @@ export function settle_submission(
     settle_step_opener(tx, sender_message_id, state, reason, now);
     return;
   }
-  if (state === 'delivered' || state === 'uncertain') finish(tx, sender_message_id, now);
+  if (state === 'delivered' || state === 'joined' || state === 'uncertain')
+    finish(tx, sender_message_id, now);
   else if (state === 'refused' || state === 'discarded')
     return_submission(tx, sender_message_id, now, { wait: 'longer' });
 }
@@ -833,8 +847,10 @@ function settle_step_opener(
   now: number,
 ): void {
   const step = tx.get<{ attempt_id: number; ticket_id: string }>(
-    "SELECT a.attempt_id,a.ticket_id FROM needs n JOIN ticket_step_attempts a ON a.opener_message_id=n.submission_id WHERE n.kind='step_opener' AND n.submission_id=?",
-    [submission_id],
+    // An interrupt can return an opener after its need ended. It is still read when it starts a turn.
+    "SELECT a.attempt_id,a.ticket_id FROM ticket_step_attempts a WHERE a.opener_message_id=? AND (?='delivered' OR EXISTS " +
+      "(SELECT 1 FROM needs n WHERE n.kind='step_opener' AND n.submission_id=a.opener_message_id))",
+    [submission_id, state],
   );
   if (step === undefined) return;
   const outcome = opener_outcome_from_ledger(state, reason);
@@ -842,19 +858,6 @@ function settle_step_opener(
     settle_opener_or_wait(tx, step.ticket_id, now, () =>
       apply(tx, 'opener_outcome', Number(step.attempt_id), outcome, now),
     );
-}
-
-export function doubt_step_opener(
-  tx: TransactionSql,
-  sender_message_id: string,
-  now: number,
-): void {
-  const step = tx.get<{ attempt_id: number }>(
-    'SELECT attempt_id FROM ticket_step_attempts WHERE opener_message_id=?',
-    [sender_message_id],
-  );
-  if (step !== undefined)
-    apply(tx, 'opener_outcome', Number(step.attempt_id), { kind: 'doubted' }, now);
 }
 
 /** Delivery recognises a notice by its submission id. */

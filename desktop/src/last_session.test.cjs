@@ -1,6 +1,7 @@
 // Distinct risks that no window is needed to prove: a batch of the old server's connection log
 // that is on its way during a change of server, a failure log that a late write brings back, and
-// a change of server or Remove that stops part way, so that a later connection must still clear.
+// a change of server or Remove that stops part way, so that a later connection must still clear,
+// and a same-server move that must keep everything.
 // Electron is a small stand-in. The two servers and the data folder are real.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
@@ -22,7 +23,7 @@ const electron = {
 const load = Module._load;
 Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
 const built = (name) => require(join(process.env.PANELS_DESKTOP_TEST_BUILD, name));
-const { keepLastSessionFor, storeNextServer } = built('last_session.js');
+const { keepLastSessionFor, moveLastSession, storeNextServer } = built('last_session.js');
 const { eraseThisMac } = built('device_removal.js');
 const { selectFailureLog, startPowerLog } = built('connection_log.js');
 const { reporter } = built('failures/report.js');
@@ -66,23 +67,24 @@ test('a change of server or Remove that stops part way never skips the next clea
     mkdirSync(join(userData, `${name}.next`));
     try { await assert.rejects(async () => act()); } finally { rmdirSync(join(userData, `${name}.next`)); }
   };
+  const ids = { [first]: 'first home', [second]: 'second home' };
   const clears = async (server) => {
     cleared.length = 0;
-    await keepLastSessionFor(server);
+    await keepLastSessionFor(server, ids[server]);
     return cleared.length;
   };
-  await keepLastSessionFor(first);
-  storeNextServer(first);
+  await keepLastSessionFor(first, ids[first]);
+  storeNextServer(first, null);
 
-  await failing('last_session.json', () => keepLastSessionFor(second));
+  await failing('last_session.json', () => keepLastSessionFor(second, ids[second]));
   assert.equal(await clears(second), 1, 'the session file was not written');
 
-  await failing('server.json', () => storeNextServer(second));
+  await failing('server.json', () => storeNextServer(second, ids[first]));
   assert.equal(serverAddress(), first);
-  assert.equal(stored('last_session.json').server, first, 'a restart keeps the work for the old server');
+  assert.deepEqual(stored('last_session.json'), { server: first, id: ids[first], hash: '' }, 'a restart keeps the work for the old server');
   assert.equal(await clears(first), 0);
   assert.equal(await clears(second), 1, 'the address was not stored');
-  storeNextServer(second);
+  storeNextServer(second, ids[first]);
 
   // The app quits while the screens leave, so nothing after that runs.
   void eraseThisMac(() => new Promise(() => {}));
@@ -90,7 +92,7 @@ test('a change of server or Remove that stops part way never skips the next clea
   assert.equal(await clears(second), 1, 'Remove stopped part way');
 });
 
-test('the connection log of the old server never reaches another server', async (t) => {
+test('the connection log follows its server to a new address, and never reaches another server', async (t) => {
   t.after(() => rmSync(userData, { recursive: true, force: true }));
   // The log also spaces its batches by the clock, so both move together.
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
@@ -109,10 +111,13 @@ test('the connection log of the old server never reaches another server', async 
   const [first, second] = [await listen('first'), await listen('second')];
   startPowerLog();
 
-  await keepLastSessionFor(first);
-  storeServerAddress(first);
+  await keepLastSessionFor('http://127.0.0.1:1', null);
+  storeServerAddress('http://127.0.0.1:1');
   cleared.length = 0;
   powerMonitor.emit('suspend');
+  moveLastSession(first);
+  storeServerAddress(first);
+  assert.deepEqual(cleared, [], 'a new address for the same server clears nothing');
   assert.equal(stored('connection-events.json').length, 1);
 
   // The old server holds the batch while the person changes to another one.
@@ -120,7 +125,7 @@ test('the connection log of the old server never reaches another server', async 
   t.mock.timers.tick(5_000);
   const [held] = await batch;
   assert.deepEqual(held.events.map(({ power }) => power), ['suspend']);
-  await keepLastSessionFor(second);
+  await keepLastSessionFor(second, null);
   storeServerAddress(second);
   assert.equal(cleared.length, 1);
   assert.equal(stored('connection-events.json'), null);

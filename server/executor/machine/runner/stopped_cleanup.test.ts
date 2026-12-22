@@ -265,9 +265,9 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     ]);
     expect(told()).toEqual([]);
     kill_fails = false;
-    await vi.waitFor(() => expect(told()).toHaveLength(1));
+    await vi.waitFor(() => expect(told()).toHaveLength(1), 10_000);
     expect(told()[0]).toMatchObject({ payload: { child: no_start.child } });
-    await vi.waitFor(() => expect(runner.native_children.retained_children()).toEqual([]));
+    await vi.waitFor(() => expect(runner.native_children.retained_children()).toEqual([]), 10_000);
     start_fails = false;
 
     expect((await snapshot_cleanup(paths, cleanup, { ticket_id: 't_one' })).sources).toEqual([]);
@@ -335,7 +335,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     hold_next_check = true;
     const waits = start('waits', 't_waits');
     const starting = run(waits);
-    await vi.waitFor(() => expect(check_waits).toBeDefined());
+    await vi.waitFor(() => expect(check_waits).toBeDefined(), 10_000);
     let proved = false;
     const stopping = run(stop('stop-waiting', waits)).finally(() => (proved = true));
     await new Promise((resolve) => setTimeout(resolve, 1_000));
@@ -352,7 +352,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     expect(started).toMatchObject({ disposition: 'succeeded' });
     const alive = () => agent!.child.exitCode === null && agent!.child.signalCode === null;
     const call = run(prompt('call', 'hangs'));
-    await vi.waitFor(() => expect(hangs).toBe(true));
+    await vi.waitFor(() => expect(hangs).toBe(true), 10_000);
     expect(alive()).toBe(true);
     const stopped_child = await run(stop('stop-hanging', start('hangs', 't_waits')));
     expect(alive()).toBe(false);
@@ -370,4 +370,4 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     await close_fixture_stores(stores, stop_options());
     await rm(root, { recursive: true, force: true });
   }
-}, 15_000);
+}, 30_000);

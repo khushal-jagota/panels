@@ -21,7 +21,11 @@
   // for it. A failed list falls back to each key's own name and the neutral colour.
   const drivers = $derived(driversQuery.data?.drivers ?? (driversQuery.isError ? [] : undefined));
   let days = $state<UsageDays>(1);
-  let windowSelection = $state.raw(makeWindow(1, new Date(), "hour"));
+  const newWindow = () => makeWindow(days, new Date(), days === 1 ? "hour" : "day");
+  let windowSelection = $state.raw(untrack(newWindow));
+  /** The server holds the totals of a window this long. An older window gives old totals. */
+  const WINDOW_LASTS_MS = 5 * 60_000;
+  let windowMadeAt = Date.now();
   let providerSelection = $state<string[] | null>(null);
   // Tokens and Cost show every machine's recorded usage, which the server merges. The page asks
   // for a window, and then follows it as each machine answers. `shown` alone holds the totals on
@@ -62,11 +66,19 @@
       if (turn === asks) throw problem;
     } finally { if (turn === asks) asking = false; }
   }
+  function setWindow(): void { windowSelection = newWindow(); windowMadeAt = Date.now(); }
   async function openWindow(): Promise<void> {
     openProblem = null;
     try { await ask(openRecordedUsage, windowSelection); } catch (problem) { openProblem = problem; }
   }
-  $effect(() => { if (recordedTab) void untrack(openWindow); });
+  $effect(() => {
+    if (!recordedTab) return;
+    untrack(() => {
+      if (Date.now() - windowMadeAt >= WINDOW_LASTS_MS) setWindow();
+      void openWindow();
+    });
+  });
+  $effect(() => { void tab; refreshError = null; });
   const unavailable = $derived(summary || asking || machines.length ? null
     : openProblem ?? recorded.error ?? new Error("The server has no totals for this period."));
   // Limits belong to provider accounts, not machines: the server reads them by account.
@@ -80,11 +92,12 @@
     days = value;
     shown = null;
     refreshError = null;
-    windowSelection = makeWindow(value, new Date(), value === 1 ? "hour" : "day");
+    setWindow();
     void openWindow();
   }
   async function refresh() {
     refreshError = null;
+    const from = tab;
     try {
       if (tab === "limits") {
         if (refreshing) return;
@@ -95,11 +108,12 @@
           await limits.refetch();
         } finally { refreshing = false; }
       } else {
-        await ask(refreshRecordedUsage, makeWindow(days, new Date(), days === 1 ? "hour" : "day"));
+        await ask(refreshRecordedUsage, newWindow());
+        windowMadeAt = Date.now();
       }
       now = Date.now();
     } catch (problem) {
-      refreshError = problem instanceof Error ? problem.message : "Usage could not refresh.";
+      if (tab === from) refreshError = problem instanceof Error ? problem.message : "Usage could not refresh.";
     }
   }
   onMount(() => { const timer = setInterval(() => now = Date.now(), 60_000); return () => clearInterval(timer); });

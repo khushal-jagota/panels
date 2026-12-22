@@ -27,17 +27,17 @@ export function recipient_keeps_notices(sql: ReadSql, target: Principal): boolea
 function conversation_is_orphaned(sql: ReadSql, target: { kind: string; id: string }): boolean {
   return target.kind === 'conversation' && conversation_owner_is_gone(sql, target.id);
 }
-/** An agent that stops for good, or until a restore. */
+/** An agent that stops for good, until a restore, or while its home goes to another machine. */
 export interface AgentToStop {
-  readonly kind: 'ticket' | 'manager';
+  readonly kind: 'ticket' | 'manager' | 'chief';
   readonly id: string;
   readonly conversation_id: string | null;
 }
-/** The agents that wait for their delete or archive, one entry for each that runs. */
+/** The agents that wait for their delete, archive or move, one entry for each that runs. */
 const being_stopped = new Set<readonly AgentToStop[]>();
 /**
  * Take no message and start no work for these agents until the release. This is not stored, so a
- * delete that fails or a server that stops leaves nothing closed.
+ * delete or a move that fails, or a server that stops, leaves nothing closed.
  */
 export function hold_agents_that_stop(agents: readonly AgentToStop[]): () => void {
   being_stopped.add(agents);

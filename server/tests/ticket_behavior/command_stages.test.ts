@@ -433,6 +433,22 @@ test('a send back runs the command again with its note, and a restart, a send ba
   world.end_command(ticket);
   await world.settle();
   world.take();
+  // A command stage refuses a send back with files, with or without text, and keeps the proposal.
+  const picture = {
+    piece: 'image' as const,
+    file_name: 'error.png',
+    media_type: 'image/png',
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  };
+  for (const note of [null, 'Look at this screenshot.']) {
+    expect(await world.manager(manager).send_back(ticket, note, [picture])).toMatchObject({
+      status: 400,
+      body: { error: { code: 'validation', message: 'A command gets only the text, not files.' } },
+    });
+  }
+  await world.settle();
+  expect(world.command_runs).toHaveLength(1);
+  expect((await world.ticket(ticket)).pending_proposal).not.toBeNull();
   expect((await world.manager(manager).send_back(ticket, 'Run the slow suite too.')).status).toBe(
     200,
   );
@@ -522,10 +538,23 @@ test('an approval note before a command reaches the command and then the next ag
   world.end_command(ticket);
   await world.settle();
   world.take();
-  expect((await world.manager(manager).approve(ticket)).status).toBe(200);
+  const { proposal_id } = (await world.ticket(ticket)).pending_proposal;
+  expect((await world.manager(manager).approve(ticket, { note: 'Keep it short.' })).status).toBe(
+    200,
+  );
+  const early = await world.worker(ticket).propose(ticket, 'Review.');
+  expect(early.body.error.message).toMatch(
+    new RegExp(
+      '^Not filed\\. This proposal does not name the last of these notes\\. Read them:\n' +
+        'Manager .* approved the .* proposal #1 with a note:\n  Skip the flaky suite\\.\n' +
+        `Manager .* approved the .* proposal #${proposal_id} with a note:\n  Keep it short\\.\n` +
+        `Change your work .* file again with --read-note ${proposal_id}\\.$`,
+    ),
+  );
   await world.settle();
   const [opener] = world.take().filter((delivery) => delivery.to === `ticket:${ticket}`);
   expect(opener).toMatchObject({ kind: 'step_opener', stage: 'needs_review' });
+  expect(opener!.text).toContain('Keep it short.');
   expect(opener!.text).toContain('Skip the flaky suite.');
   expect(opener!.text).not.toContain('Run it once more.');
 });

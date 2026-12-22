@@ -34,6 +34,14 @@ export function holdNotificationStream(openRoute: (route: string) => void): void
   if (address && connection) void listen(address, connection.signal, openRoute);
 }
 
+/** Close what one server showed and end its stream: a click would open its route on another one. */
+export function forgetNotifications(): void {
+  connection?.abort();
+  connection = null;
+  for (const notification of [...shown.values()]) notification.close();
+  shown.clear();
+}
+
 async function listen(address: string, signal: AbortSignal, openRoute: (route: string) => void): Promise<void> {
   while (!signal.aborted) {
     const attempt = new AbortController();
@@ -57,7 +65,7 @@ async function listen(address: string, signal: AbortSignal, openRoute: (route: s
             clearTimeout(silence);
             silence = setTimeout(stop, SILENT_STREAM_MS);
           },
-          (event) => show(event, openRoute),
+          (event) => show(event, signal, openRoute),
         );
     } catch {
       // The server is gone, the stream went silent, or the address changed. Try again below.
@@ -111,7 +119,9 @@ function parseNotification(data: string): ShownNotification | null {
   return null;
 }
 
-function show(event: ShownNotification, openRoute: (route: string) => void): void {
+function show(event: ShownNotification, signal: AbortSignal, openRoute: (route: string) => void): void {
+  // An event that was read as the stream ended belongs to the old server.
+  if (signal.aborted) return;
   shown.get(event.tag)?.close();
   const notification = new Notification({ title: event.title, body: event.body });
   shown.set(event.tag, notification);

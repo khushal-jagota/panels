@@ -375,14 +375,27 @@ async function ticket_parts(
   }
   return parts;
 }
+function decision_line(decision: Body | null, show: string): string {
+  if (decision === null) return 'none yet';
+  if (decision.decision === 'accepted_automatically')
+    return `Panels accepted the ${decision.field_label} without a review.`;
+  // A decision from before Panels kept them. Only the approval is known.
+  if (decision.proposal_id === null)
+    return `${decision.actor_label}: the ${decision.field_label}. Panels has no record of a note.`;
+  const verb = decision.decision === 'approve' ? 'approved' : 'sent back';
+  return (
+    `${decision.actor_label} ${verb} the ${decision.field_label} proposal #${scalar(decision.proposal_id)}, ` +
+    (decision.delivery === null ? 'without a note.' : `with a note. Read it: ${show}`)
+  );
+}
 async function show_ticket(inv: Invocation): Promise<CommandResult> {
   const positional = [inv.values.ticket_id, ...(inv.values.part_names ?? [])].filter(
     (word): word is string => word != null,
   );
   if (positional[0] === '-') positional.shift();
   const named = positional[0]?.startsWith('t_') ? positional.shift()! : null;
-  if (inv.values.send_back && positional.length)
-    fail_validation(inv, '--send-back cannot be combined with part names');
+  if (inv.values.decision && positional.length)
+    fail_validation(inv, '--decision cannot be combined with part names');
   const tid = named ?? ticket_id(inv, null);
   const data = await send(
     inv,
@@ -392,7 +405,7 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
   );
   require_current_server(
     inv,
-    has(data, 'needs') && (!inv.values.send_back || has(data, 'send_back')),
+    has(data, 'needs') && (!inv.values.decision || has(data, 'decision')),
   );
   // One part prints as it is, so that an agent can keep it in a file and change it.
   if (positional.length === 1 && !inv.values.as_json) {
@@ -400,12 +413,17 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
     if (one !== null) return raw(one.endsWith('\n') ? one : one + '\n');
   }
   const [header, human] = ticket_headers(data);
-  if (inv.values.send_back)
+  if (has(data, 'decision'))
+    human.decision = decision_line(
+      data.decision,
+      `panels ticket show ${named ? `${named} ` : ''}--decision`,
+    );
+  if (inv.values.decision)
     return emit_record(
       inv,
       header,
-      new Map([['send_back', part(data.send_back)]]),
-      ['send_back'],
+      new Map([['decision', part(data.decision)]]),
+      ['decision'],
       human,
     );
   const reader = caller(inv);
@@ -499,7 +517,20 @@ async function approve(inv: Invocation): Promise<CommandResult> {
         })
       : {}),
   });
-  return emit(ticket, v.as_json, `${scalar(tid)} approved ${scalar(field)}`);
+  const supervisor = caller(inv);
+  const own_note =
+    final_approval &&
+    v.note != null &&
+    supervisor?.kind === detail.manager?.kind &&
+    (supervisor?.kind === 'chief' || supervisor?.id === detail.manager?.id);
+  return emit(
+    ticket,
+    v.as_json,
+    `${scalar(tid)} approved ${scalar(field)}` +
+      (own_note
+        ? `. The Ticket is Done. No agent receives your note. It stays in the Ticket: panels ticket show ${scalar(tid)} --decision`
+        : ''),
+  );
 }
 async function send_back(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
@@ -1204,7 +1235,11 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket propose': {
       const tid = own_ticket(inv);
       const body = await read_text(inv, { inline: 'message', label: 'proposal' });
-      const json_body: Record<string, unknown> = await send_proposal_files(inv, tid, body!);
+      const json_body: Record<string, unknown> = {
+        ...(await send_proposal_files(inv, tid, body!)),
+        // Always sent: a request without it comes from a CLI that cannot name a note.
+        read_note: v.read_note ?? null,
+      };
       if (v.stage != null) json_body.expected_stage = v.stage;
       data = await send(inv, 'POST', `/api/tickets/${tid}/propose`, { json_body });
       const parts = Object.entries((data.filed_parts ?? {}) as FiledParts)

@@ -9,7 +9,7 @@ const clicked = { serverAddress: 'https://panels.test', screensUrl: 'panels://ap
 const scripted = { ...clicked, userJustActed: false };
 
 test('an app link opens its app after a click, and does nothing for a page script', () => {
-  for (const link of ['slack://channel?id=1', 'zoommtg://zoom.us/join?confno=1', 'vscode://file/a.ts']) {
+  for (const link of ['slack://channel?id=1', 'zoommtg://zoom.us/join?confno=1', 'vscode://file/a.ts', 'macappstore://apps.apple.com/app/id1475387142']) {
     assert.deepEqual(routeLink(link, clicked), { kind: 'app', url: new URL(link).href });
     assert.deepEqual(routeLink(link, scripted), { kind: 'ignore' });
   }
