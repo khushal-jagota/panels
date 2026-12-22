@@ -17,6 +17,7 @@ import {
   signOutBackend,
   startBackendSignIn,
   submitBackendSignInReturnUrl,
+  type BackendSignIn,
   type ConversationBackendKey
 } from "./wire";
 
@@ -126,8 +127,33 @@ export class BackendSignInSheet {
   /** The sheet is gone. A sign-in still in progress is cancelled: nothing else shows it. */
   leave(): void {
     this.left = true;
-    if (this.session !== null && signInIsPending(this.state.signIn.signIn)) void this.session.cancel(this.backendKey);
+    const step = this.state.current === null ? undefined : this.state.steps[this.state.current];
+    const signIn = this.state.signIn.signIn;
+    // Sent past the session, which refuses a cancel while a paste is on its way.
+    if (step && signIn !== null && signInIsPending(signIn)) this.cancelUnseen(step.machineId, signIn.session_id);
     this.session?.leave();
+  }
+
+  /** Cancels a sign-in after the sheet left, so nobody reads the answer. The server ends a
+   *  sign-in by itself in time if the cancel does not arrive. */
+  private cancelUnseen(machineId: string, sessionId: string): void {
+    this.ports.machine(machineId).cancel(this.backendKey, sessionId).catch(() => {});
+  }
+
+  /** Starts one machine's sign-in, and cancels it if the sheet left before the answer.
+   *
+   * The server answers a start with the sign-in already in progress, if there is one, and does
+   * not say so. Another person can own that one. So this reads what is there first, and a late
+   * answer cancels only a sign-in that is known to be new. */
+  private async startOn(machineId: string): Promise<{ sign_in: BackendSignIn }> {
+    const machine = this.ports.machine(machineId);
+    const before = await machine.read(this.backendKey).catch(() => null);
+    if (this.left) throw new Error("The sheet left before the sign-in started.");
+    const answer = await machine.start(this.backendKey);
+    const { session_id: sessionId } = answer.sign_in;
+    if (this.left && signInIsPending(answer.sign_in) && before !== null && before.sign_in?.session_id !== sessionId)
+      this.cancelUnseen(machineId, sessionId);
+    return answer;
   }
 
   private async runStep(index: number): Promise<void> {
@@ -163,6 +189,7 @@ export class BackendSignInSheet {
       let started = false;
       const session = new BackendSignInSession({
         ...this.ports.machine(machineId),
+        start: () => this.startOn(machineId),
         // The sheet re-reads the machine's cards itself once the step settles.
         reloadCards: async () => {},
         setTimer: (run, ms) => this.ports.setTimer(run, ms),
