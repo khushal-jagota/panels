@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -460,6 +461,7 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
   symlinkSync(person, scratch('link'));
   mkdirSync(join(checkout, '.git'), { recursive: true });
   await write_credential(credential_path(paths.root), s.grant.credential);
+  database.write((tx) => tx.run('UPDATE server_link SET move_number=1'));
   await new MachineServerLink(paths.root, socket).prepare(identify);
   await order_removal(paths, {
     server_id: server_id!,
@@ -491,8 +493,26 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
   expect(await removal_order(paths)).toMatchObject({ erasing: {} });
   expect(database.read(removal_problems).get(machine_id)).toContain('Folders are missing');
   removed_at(1);
-  rmSync(stranger, { recursive: true });
+  // An old server crashed, so only its log says that it moved. The deletion of its folder stops
+  // beside the database, and the next try must still know whose server it was.
+  const crashed = join(home, 'crashed');
+  mkdirSync(crashed);
+  const writer = new DatabaseSync(join(crashed, 'planner.db'));
+  writer.exec('PRAGMA journal_mode=WAL');
+  write_server_link(writer, server_id!, 0, 'active');
+  writer.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  writer.exec("UPDATE server_link SET state='moved',server_url='https://new.example'");
+  cpSync(crashed, join(stranger, 'data'), { recursive: true });
+  writer.close();
+  const old_database = join(stranger, 'data/planner.db');
+  const blocker = old_database + '-x';
+  mkdirSync(blocker);
+  expect(await remove()).toBe('failed');
+  expect(existsSync(old_database)).toBe(true);
+  expect(existsSync(old_database + '-wal')).toBe(false);
+  rmSync(blocker, { recursive: true });
   expect(await remove()).toBe('removed');
+  expect(existsSync(stranger)).toBe(false);
   expect(existsSync(paths.root)).toBe(false);
   expect(database.read(removed_machines_with_work)).toEqual([]);
 }, 60_000);
@@ -537,6 +557,14 @@ test('a machine erases itself only for its own server, not for a redirect, anoth
   }
 });
 
+function write_server_link(database: DatabaseSync, id: string, number: number, state: string) {
+  database.exec(
+    'CREATE TABLE server_link(singleton INTEGER,server_id TEXT,move_number INTEGER,server_url TEXT,state TEXT)',
+  );
+  database
+    .prepare('INSERT INTO server_link VALUES(1,?,?,?,?)')
+    .run(id, number, state === 'moved' ? 'https://new.example' : null, state);
+}
 // Risk: Remove deletes a server that did not move to the present home, or the only copy of a home.
 async function check_old_server_folders() {
   const own = { server_id: 'own', highest_move_number: 2, server_url: '/s' };
@@ -551,13 +579,8 @@ async function check_old_server_folders() {
     const data = join(server_install_root(PLATFORM, home), 'data');
     mkdirSync(join(data, 'files/managers/m_fern', content), { recursive: true });
     const database = new DatabaseSync(join(data, 'planner.db'));
-    database.exec(
-      'CREATE TABLE server_link(singleton INTEGER,server_id TEXT,move_number INTEGER,server_url TEXT,state TEXT)',
-    );
     const [server_id, number, state] = values;
-    database
-      .prepare('INSERT INTO server_link VALUES(1,?,?,?,?)')
-      .run(server_id, number, state === 'moved' ? 'https://new.example' : null, state);
+    write_server_link(database, server_id, number, state);
     database.close();
     const none = { only_here: async () => [] };
     const { items } = await new KeptWorkSearch({

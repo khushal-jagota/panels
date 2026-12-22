@@ -223,6 +223,8 @@ try {
     assert.equal(await readFile(own_file, 'utf8'), 'the person made this');
   };
   await wait_for('The machine did not return', () => registry.is_present(grant.machine_id));
+  const programs = await run(['/bin/ps', '-axo', 'args']);
+  assert.ok(programs.stdout.includes(paths.app), 'The app does not run while it is removed');
   const removal = await fetch(new URL(`/api/machines/${grant.machine_id}/remove`, server.address), {
     method: 'POST',
     headers: { 'tailscale-user-login': login },

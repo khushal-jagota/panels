@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { lstat, readFile, readlink, realpath, rm, rmdir, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { path_is_within } from '../../../core/path_containment.ts';
 import { remove_owned_tree } from '../../../environments/release/archive.ts';
 import { run_release_command } from '../../../environments/release/process.ts';
@@ -124,7 +125,16 @@ async function remove_old_server(
       );
     }
     for (const path of left) if (!path.startsWith(database)) await remove_tree(path);
-    for (const path of left) if (path.startsWith(database)) await unlink(path);
+    // After a crash, only the log can hold that this server moved. The main file must say it alone.
+    const folded = new DatabaseSync(database);
+    try {
+      folded.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    } finally {
+      folded.close();
+    }
+    for (const path of left)
+      if (path.startsWith(database) && path !== database) await rm(path, { force: true });
+    await unlink(database);
   }
   for (const path of [data, root])
     await rmdir(path).catch((error: unknown) => {
