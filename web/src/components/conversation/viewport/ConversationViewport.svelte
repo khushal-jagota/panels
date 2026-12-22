@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Native anchoring owns ordinary scrollback except at scroll offset zero.
+  /** Native anchoring owns ordinary scrollback unless the browser misses a prepend near the top.
    * Entry and accepted sends retain their destination until presentation is ready.
    * Layout preserves the newest line or a held target without travel. Only actual
    * arriving stream text funds line travel, so a relayout cannot replay a backlog.
@@ -1098,19 +1098,21 @@
     });
   });
 
-  // At scrollTop zero the browser does not anchor prepends. Without a fixed
-  // row the older edge stays in view and can pull in page after page.
+  // The browser can miss a prepend at zero or during a wheel gesture near the
+  // older edge. Measure the shift in content coordinates to keep any wheel input.
+  // If the browser already advanced scrollTop, leave its anchor alone.
   async function keepTopRow(thread: HTMLDivElement): Promise<void> {
     const row = [...thread.querySelectorAll<HTMLElement>('[data-conversation-view-key]')]
       .find(node => node.getBoundingClientRect().height > 0);
     if (!row) return;
-    const before = row.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+    const start = thread.scrollTop;
+    const before = row.getBoundingClientRect().top - thread.getBoundingClientRect().top + start;
     const startedIn = generation;
     await tick();
-    if (startedIn !== generation || !thread.contains(row) || thread.scrollTop > 0 ||
+    if (startedIn !== generation || !thread.contains(row) ||
         !controller.history || !placed() || !canMeasure()) return;
-    const now = row.getBoundingClientRect().top - thread.getBoundingClientRect().top;
-    if (now > before) place(thread, { kind: 'kept', nowAt: now, wantedAt: before });
+    const now = row.getBoundingClientRect().top - thread.getBoundingClientRect().top + thread.scrollTop;
+    if (thread.scrollTop <= start && now > before) place(thread, { kind: 'kept', nowAt: now, wantedAt: before });
   }
 
   /** Read the thread as it is now, before this update is written into it. */
@@ -1140,7 +1142,7 @@
     outgoingMessages;
     threadElement;
     untrack(() => {
-      if (reader && controller.history && placed() && canMeasure() && threadElement && threadElement.scrollTop === 0)
+      if (reader && controller.history && placed() && canMeasure() && threadElement && threadElement.scrollTop < threadElement.clientHeight)
         void keepTopRow(threadElement);
       noteMessageArrivals();
       requestReconciliation();
