@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { canShareHomeHere, returnedFromHomeSharing, startHomeSharing } from "../../desktop/homeSharing";
+  import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { createQuery, createQueries } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
-  import { mutateJson, mutateJsonAndWaitForScreen } from "../../lib/mutate";
-  import { PlannerFetchError } from "../../lib/api";
+  import { mutateJson } from "../../lib/mutate";
+  import { fetchJson } from "../../lib/api";
   import { MACHINE_ICONS, MACHINE_COLORS, type Machine, type MachineIcon, type MachineColor } from "../../lib/machines/contracts";
   import MachineStatus from "../machines/MachineStatus.svelte";
   import MachineSymbol from "../machines/MachineSymbol.svelte";
@@ -14,6 +16,8 @@
   import { machinePresenceLabel } from "../../lib/ticketMachines";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { machineStatus } from "../../lib/settings/statusText";
+  import { saveFields } from "../../lib/settings/saveEdit";
+  import { saveFailureText } from "../../lib/settings/saveFailure";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";
@@ -40,6 +44,8 @@
   let bossDialog = $state<WorkMoveDialog | null>(null);
 
   let editing = $state<string | null>(null);
+  /** The machine as the form opened with it. */
+  let opened: Machine | null = null;
   let name = $state("");
   let icon = $state<MachineIcon>("server");
   let color = $state<MachineColor>("jade");
@@ -55,13 +61,23 @@
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let sheet: SettingsSheet;
   let nameField = $state<HTMLInputElement | null>(null);
+  // A machine joins at the home's Tailscale address. The Mac app with the home on this Mac sets it up.
+  let share = $state(false);
 
   async function startAdding() {
-    newName = ""; addError = null; grant = null; copied = null;
+    newName = ""; addError = null; grant = null; copied = null; share = false;
     sheet.open();
     await tick();
     nameField?.focus();
+    try {
+      const { home_address } = await fetchJson<{ home_address: string | null }>("/api/machines/home-address", { cache: "no-store" });
+      share = home_address === null && await canShareHomeHere();
+    } catch { /* The join command says what is wrong. */ }
+    if (!share) return;
+    await tick();
+    sheet.focus();
   }
+  onMount(() => { void returnedFromHomeSharing("computer").then((shared) => { if (shared) void startAdding(); }); });
   async function finishAdding() {
     // The credential goes with the sheet, so it is gone once the sheet has left.
     if (await sheet.close()) { grant = null; copied = null; }
@@ -76,7 +92,7 @@
     finally { creating = false; }
   }
   async function copy(label: string, text: string) {
-    await navigator.clipboard.writeText(text);
+    if (!await copyToClipboard(text)) return;
     copied = label;
     clearTimeout(copiedTimer);
     copiedTimer = setTimeout(() => { if (copied === label) copied = null; }, COPIED_MARK_MS);
@@ -96,17 +112,15 @@
   }
 
   function edit(machine: Machine) {
-    editing = machine.machine_id; name = machine.name; icon = machine.icon; color = machine.color; error = null;
+    editing = machine.machine_id; opened = machine; name = machine.name; icon = machine.icon; color = machine.color; error = null;
   }
   async function save() {
     saving = true; error = null;
     try {
-      await mutateJsonAndWaitForScreen(`/api/machines/${encodeURIComponent(editing!)}`, {method: "PATCH", body: {name, icon, color}});
+      await saveFields(`/api/machines/${encodeURIComponent(editing!)}`, {name, icon, color}, {name: opened!.name, icon: opened!.icon, color: opened!.color});
       editing = null;
     } catch (cause) {
-      // Only an answer from the server proves that it kept the old values.
-      const refused = cause instanceof PlannerFetchError && cause.status !== undefined;
-      error = `Could not save. ${refused ? "Regular Staff did not change this machine. " : ""}${errorMessage(cause)}`;
+      error = saveFailureText(cause, "Could not save. Regular Staff did not change this machine.", "form");
     }
     finally { saving = false; }
   }
@@ -176,6 +190,13 @@
                 <div class="machine-move" class:machine-move--failed={move.phase === "failed"} role="status"
                   data-server-move-phase={move.phase} aria-busy={serverMoveActive(move)}>{serverMovePhaseText(move)}</div>
               {/if}
+              {#if machine.server_address_command}
+                <details class="machine-address">
+                  <summary>Does Regular Staff have a new address?</summary>
+                  <p>Then {machine.name} needs it too. Run this line there, in the account that runs Regular Staff:</p>
+                  <pre class="settings-code">{machine.server_address_command}<Button variant="ghost" onclick={() => copy(machine.machine_id, machine.server_address_command!)} aria-label="Copy address command">{copied === machine.machine_id ? "Copied" : "Copy"}</Button></pre>
+                </details>
+              {/if}
               {#if !machine.is_home || health?.cleanup_uncertainties?.length}<MachineStatus machineId={machine.machine_id} {health} problemsOnly />{/if}
             {/if}
           {/snippet}
@@ -193,7 +214,13 @@
 {/if}
 
 <SettingsSheet bind:this={sheet} title={grant ? `Join ${newName.trim()} to Regular Staff` : "Add a machine"} wide={!!grant} scrimCancels onCancel={cancelAdding} data-add-machine>
-  {#if !grant}
+  {#if share}
+    <p>Other machines reach this Mac through Tailscale. Regular Staff sets it up for you, and restarts once.</p>
+    <div class="settings-actions">
+      <Button variant="ghost" onclick={() => void finishAdding()}>Cancel</Button>
+      <Button variant="primary" onclick={() => void startHomeSharing("computer")}>Continue</Button>
+    </div>
+  {:else if !grant}
     <form class="settings-form machine-add" onsubmit={(event) => { event.preventDefault(); void createJoinCommand(); }}>
       <label class="settings-field">Name<input class="settings-input" bind:this={nameField} bind:value={newName} required maxlength="80" disabled={creating} placeholder="Second machine" autocomplete="off" /></label>
       {#if addError}<div class="machine-error" role="alert">{addError}</div>{/if}
@@ -225,6 +252,9 @@
   .machine-mark { display:flex; color:var(--machine-color); }
   .machine-away { color:var(--accent-attention); }
   .machine-move { font-size:var(--type-row); color:var(--tone-secondary); overflow-wrap:anywhere; }
+  .machine-address { font-size:var(--type-small); color:var(--tone-secondary); }
+  .machine-address summary { cursor:pointer; }
+  .machine-address p { margin:var(--space-2) 0; }
   .machine-move--failed, .machine-error { color:var(--accent-error); }
   .machine-error { font-size:var(--type-small); line-height:1.45; }
   .machine-edit { max-width:360px; }

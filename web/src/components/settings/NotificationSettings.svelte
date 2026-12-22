@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { base64UrlToBytes } from "../../lib/encoding";
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
   import SettingsPage from "./SettingsPage.svelte";
@@ -32,16 +33,10 @@
     ready: "Off. Turn on to get notifications while Regular Staff is closed."
   };
 
-  function base64UrlBytes(value: string): Uint8Array<ArrayBuffer> {
-    const padding = "=".repeat((4 - (value.length % 4)) % 4);
-    const decoded = atob((value + padding).replace(/-/g, "+").replace(/_/g, "/"));
-    const bytes = new Uint8Array(decoded.length);
-    for (let index = 0; index < decoded.length; index += 1) bytes[index] = decoded.charCodeAt(index);
-    return bytes;
-  }
-
   function isIosBrowserOutsideStandalone(): boolean {
-    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    // Safari on an iPad calls itself a Mac, and no Mac has a touch screen.
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent)
+      || (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     const standalone = Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
     return ios && !standalone;
   }
@@ -101,7 +96,7 @@
         existing ??
         (await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: base64UrlBytes(settings.data?.vapid_public_key ?? "")
+          applicationServerKey: base64UrlToBytes(settings.data?.vapid_public_key ?? "")
         }));
       subscriptionId = await registerWithPanels(subscription);
       deviceState = "enabled";

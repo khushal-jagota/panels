@@ -1,4 +1,8 @@
 import {
+  end_messages_without_conversation,
+  keep_waiting_messages,
+} from '../message_delivery/data/messages.ts';
+import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
 } from '../message_delivery/data/lifecycles.ts';
@@ -54,11 +58,11 @@ export function require_restartable(
     ownership !== 'worker' &&
     ownership !== 'command' &&
     !step_attempts.has_undelivered_notes(sql, ticket_id) &&
-    step_attempts.current_send_back(sql, ticket)?.delivery !== 'unknown'
+    step_attempts.current_decision(sql, ticket)?.delivery !== 'unknown'
   ) {
     throw new PlannerError(
       'validation',
-      'Only a Stage with Staff owned or a command has a step to restart',
+      'Only a Stage with Worker owned or a command has a step to restart',
       {
         ticket_id,
         stage: ticket.stage,
@@ -71,7 +75,7 @@ export function require_restartable(
       'validation',
       ownership === 'command'
         ? `Waiting for ${destination.name}: rerun the command once it is back`
-        : `Waiting for ${destination.name}: restart this Ticket once it is back`,
+        : `Waiting for ${destination.name}: restart this Worker once it is back`,
       {
         ticket_id,
       },
@@ -119,7 +123,10 @@ export async function restart_worker(
       reruns_command = true;
       step_queued = database.write((tx) => {
         // As for a Worker's restart, a rerun takes the Ticket back from a move that failed.
-        finish_recipient_lifecycle(tx, target, begin_recipient_lifecycle(tx, target));
+        const generation = begin_recipient_lifecycle(tx, target);
+        if (ticket.conversation_id !== null)
+          keep_waiting_messages(tx, ticket.conversation_id, target);
+        finish_recipient_lifecycle(tx, target, generation);
         // A new model or backend is for the later agent stages. The write refuses one while the
         // Worker's conversation holds the old one, and then nothing reruns.
         options.write_employee_configuration?.(tx, options.now());
@@ -130,6 +137,9 @@ export async function restart_worker(
         });
         return step_attempts.read_open_attempt(tx, ticket_id)?.state === 'queued';
       });
+      // The messages that a failed move left there go out now.
+      if (ticket.conversation_id !== null)
+        conversations.end_move(ticket.conversation_id, { moved: false });
       return;
     }
     const generation = database.write((tx) => begin_recipient_lifecycle(tx, target));
@@ -178,7 +188,7 @@ export async function restart_worker(
           (sql) =>
             step_attempts.has_undelivered_notes(sql, ticket_id) ||
             (ticket.pending_proposal === null &&
-              step_attempts.current_send_back(sql, ticket)?.delivery === 'unknown'),
+              step_attempts.current_decision(sql, ticket)?.delivery === 'unknown'),
         );
         killed_conversation_looked_running = await conversations.is_running(killed_conversation_id);
         await conversations.kill_for_restart(killed_conversation_id, ticket_id, finish, {
@@ -231,6 +241,7 @@ export function _unlink_give_back_the_claim_and_write_configuration(
     recover_after_failure?: boolean;
   },
 ): void {
+  end_messages_without_conversation(sql, { kind: 'ticket', id: ticket_id }, 'discarded');
   const ticket = tickets_data.read_ticket(sql, ticket_id);
   if (
     options.recover_after_failure === false &&

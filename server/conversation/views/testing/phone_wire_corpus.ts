@@ -146,6 +146,7 @@ const EVENTS: [ConversationEventKind, object][] = [
   ['command_reply', { reply_text: 'Command output' }],
   ['system_notice', { notice_text: 'Notice text' }],
   ['ticket_created', { ticket_id: 't_abc', title: 'New ticket' }],
+  ['package_drafted', { manager_id: 'm_abc', title: 'Trips' }],
   [
     'proposal_filed',
     { ticket_id: 't_abc', ticket_title: 'New ticket', field_label: 'What Changes' },

@@ -1,8 +1,6 @@
+import { USER_ANSWER } from '../tickets/logic/status_presentation.ts';
 import type { Principal } from '../core/contracts.ts';
-export const TICKET_NOTIFICATION_SUBJECT_KEY = 'tickets';
-export const MANAGER_NOTIFICATION_SUBJECT_KEY = 'managers';
 export const PANELS_NOTIFICATION_SUBJECT_KEY = 'panels';
-export const STALL_ALARM_NOTIFICATION_TYPE = 'stall_alarm';
 export const BACKUP_FAILED_NOTIFICATION_TYPE = 'backup_failed';
 export interface NotificationType {
   id: string;
@@ -25,14 +23,14 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   },
   {
     id: 'awaiting_answer',
-    label: 'Needs User answer',
+    label: USER_ANSWER,
     description: 'A question needs a User answer.',
     default_enabled: true,
   },
   {
     id: 'awaiting_approval',
     label: 'Needs User review',
-    description: 'A Ticket proposal needs User review.',
+    description: 'A Worker’s proposal needs User review.',
     default_enabled: true,
   },
   {
@@ -44,7 +42,7 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   {
     id: 'errored',
     label: 'Error',
-    description: 'A worker turn or Ticket failed and needs attention.',
+    description: 'A Worker failed and needs attention.',
     default_enabled: true,
   },
   {
@@ -64,7 +62,7 @@ export const NOTIFICATION_TYPE_BY_ID = new Map(NOTIFICATION_TYPES.map((item) => 
 export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
   {
     key: 'tickets',
-    label: 'Tickets',
+    label: 'Workers',
     principal_kind: 'ticket',
     notification_type_ids: [
       'awaiting_reply',
@@ -113,6 +111,7 @@ export interface AttentionEdge {
   subject_label: string;
   occurred_at: number;
   message?: NotificationMessage | null;
+  permission?: boolean;
   stage_label?: string | null;
 }
 export interface NotificationReply {

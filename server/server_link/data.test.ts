@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import Fastify from 'fastify';
 import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import { createDatabase } from '../core/database/index.ts';
-import { initialize_server_location, read_server_location, set_server_address } from './data.ts';
+import { initialize_server_location, read_server_location } from './data.ts';
 import { install_server_link } from './http.ts';
 import { MOVE_NUMBER_HEADER, SERVER_ID_HEADER, SERVER_LOCATION_HEADER } from './contracts.ts';
 
@@ -15,29 +15,6 @@ test('server identity survives a database reopen', () => {
   } finally {
     reopened.close();
   }
-});
-
-test('server address check refuses HTTP, failed probes and other identities without a record change', async () => {
-  const database = fixture();
-  const location = initialize_server_location(database);
-  await expect(
-    set_server_address(database, 'http://server.example', async () => location),
-  ).rejects.toThrow(/HTTPS/);
-  await expect(
-    set_server_address(database, 'https://server.example', async () => {
-      throw new Error('unreachable');
-    }),
-  ).rejects.toThrow(/unreachable/);
-  await expect(
-    set_server_address(database, 'https://server.example', async () => ({
-      ...location,
-      server_id: 'other',
-    })),
-  ).rejects.toThrow(/current active server/);
-  expect(database.read(read_server_location)).toEqual(location);
-  expect(
-    await set_server_address(database, 'https://server.example/', async () => location),
-  ).toEqual({ ...location, server_url: 'https://server.example' });
 });
 
 test('authority fences machine requests before authentication and body effects', async () => {
@@ -82,6 +59,28 @@ test('authority fences machine requests before authentication and body effects',
         })
       ).statusCode,
     ).toBe(200);
+    expect(effects).toBe(2);
+
+    // A person who opens the old address gets a page. Every request of an app gets the location.
+    const moved = { ...location, state: 'moved', server_url: 'https://new.example' };
+    database.write((tx) =>
+      tx.run("UPDATE server_link SET state='moved', server_url='https://new.example'"),
+    );
+    const html = { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' };
+    const page = await app.inject({ url: '/', headers: html });
+    expect(page.statusCode).toBe(503);
+    expect(page.headers['content-type']).toContain('text/html');
+    expect(page.headers['cache-control']).toBe('no-store');
+    expect(page.body).toContain('href="https://new.example"');
+    for (const request of [
+      { url: '/api/meta', headers: html },
+      { url: '/files/a.png', headers: { accept: '*/*' } },
+      { method: 'POST' as const, url: '/api/executor/items', headers: html },
+    ]) {
+      const answer = await app.inject(request);
+      expect(answer.statusCode).toBe(503);
+      expect(answer.json()).toEqual(moved);
+    }
     expect(effects).toBe(2);
   } finally {
     await app.close();

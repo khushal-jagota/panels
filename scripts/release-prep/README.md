@@ -24,6 +24,18 @@ If no extra check applies, use `Release checks: none`.
 A missing, repeated or unknown choice blocks qualification. An edit to the description starts a new run.
 For a manual rehearsal, enter the same list or `none` in the workflow input.
 
+## Withdraw a release
+
+A first install reads `newest.json`, or the file of one commit, from the permanent release `installation-files`. It does not see a pre-release mark on the release itself. Withdraw a release in this order:
+
+1. Read `newest.json`. If its `source_run.source_sha` is the commit of the bad release, delete the file: `gh release delete-asset installation-files newest.json`.
+2. Delete the file of that commit: `gh release delete-asset installation-files <commit>.json`.
+3. Delete the bad release and its tag: `gh release delete <tag> --cleanup-tag`. A second run of one build makes a second release, so do this for each `server-<commit>-*` release.
+
+First installs then use the release list, which gives the newest good release. The next release writes `newest.json` again. Do not run the job `installation-files` of the withdrawn release again. Never delete `installation-files` itself, never remove its pre-release mark, and never make it the latest release.
+
+If that job fails, the release is public and stands. First installs can still get the release before it. Run the failed job again.
+
 ## Rehearsal scripts
 
 These scripts rehearse a release on a private copy of live. The release prep Worker type (`panels-worker-release-prep`) uses them. Several hold paths and names from the VPS or from one rehearsal, so read a script before you run it.
@@ -60,7 +72,7 @@ Set `CANDIDATE_SHA` (`readiness.py`, `snapshot_flow.py`, `update_from_live.py`),
 - **Machine update.** The copy machine runs live's supervisor, which installs runtimes under `<copy>/mdata/updates/releases` and reports the runtime's own revision. `MACH_REV` alone does not make the home machine current, and the press is then refused with "The release has no package for this home machine". Pass the first-install package's `machine/linux-executor-publication.json` and `machine/panels-linux-executor.tar.gz` to `release_publication.py`. The copy machine then really prefetches and switches to the candidate runtime.
 - **Packaged upgrade.** Start the private supervisor on the prior installed executor package. Check both the revision and the build ID in its lease against the old publication before you press Install. A source-only child without a build ID can make retained update reports stale.
 - **Stop.** `stop_copy.py` takes the unit as a fourth argument and counts only processes in that unit's cgroup. Without it, the installer, which runs the copy's Node, counts as a process that did not stop, and the installer rolls back.
-- **Release feed.** The provider hard-codes `https://api.github.com`, for the release list and the asset download. On the copy only, run `sed -i 's#https://api.github.com/repos/#http://127.0.0.1:<feed port>/repos/#g'` on the release's `server/environments/updates/provider.ts`. Then rewrite the copy's `manifest.json` digest with `redigest_copy.ts` (the launcher refuses a changed tree otherwise) and restart the copy. Set `REHEARSAL_LIVE_RELEASE_JSON` to the release record supplied with the copy. `release_publication.py` writes a publication for an admitted `.app-next-<sha>`. `release_feed.py` serves it. Set `REHEARSAL_RELEASE_REPOSITORY` for both scripts to match `PLAN_UPDATE_REPOSITORY` in the copy's `extra_env`.
+- **Release feed.** The server hard-codes `https://api.github.com`, for the release list and the asset download. On the copy only, run `python3 -I point_at_feed.py <release app folder> <feed port>`. It fails when it finds no address to change. Then rewrite the copy's `manifest.json` digest with `redigest_copy.ts` (the launcher refuses a changed tree otherwise) and restart the copy. Set `REHEARSAL_LIVE_RELEASE_JSON` to the release record supplied with the copy. `release_publication.py` writes a publication for an admitted `.app-next-<sha>`. `release_feed.py` serves it. Set `REHEARSAL_RELEASE_REPOSITORY` for both scripts to match `PLAN_UPDATE_REPOSITORY` in the copy's `extra_env`.
 - **Private CA.** For the hosted qualification feed with its private CA, set `REHEARSAL_HOME_ENTRYPOINT=panels` in the copy's extra environment. The packaged CLI retains the proxy and CA settings that the normal launcher clears.
 - **Press and watch.** Press with `POST /api/updates/install {"app_sha"}`. `watch_update.py` records health, `writes_admitted`, `write_pause_reason`, the marker and the record. `press_probe.py` also sends an owner message and an ordinary write during the snapshot and reads the machine's lease time.
 - **Time to the first accepted send.** Start the update and browser observers first. Run `python3 -I scripts/release-prep/owner_send_outage.py PORT TARGET_SHA CHIEF_CONVERSATION install OUT_JSON` once. The probe makes the press itself, so do not also run `press_probe.py` for that attempt. For Retry, replace `install` with the failed attempt ID.

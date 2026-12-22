@@ -287,6 +287,30 @@ function open_stream(reply: FastifyReply, headers: Record<string, string>): Serv
   response.writeHead(200, headers);
   return response;
 }
+/** A list that breaks off is never complete at the machine. */
+async function file_list_response(
+  reply: FastifyReply,
+  files: AsyncIterable<WireInput<'TicketFileListLine'>> | Iterable<WireInput<'TicketFileListLine'>>,
+): Promise<FastifyReply> {
+  reply.hijack();
+  const line = (value: WireInput<'TicketFileListLine'>) =>
+    Buffer.concat([encode_bounded(value, 'TicketFileListLine'), Buffer.from('\n')]);
+  let sign: ReturnType<typeof setInterval> | undefined;
+  try {
+    const response = open_stream(reply, { 'content-type': 'application/x-ndjson' });
+    sign = setInterval(() => {
+      if (!response.destroyed) response.write(line({}));
+    }, TICKET_FILE_LIST_SIGN_SECONDS * 1000);
+    for await (const file of files) await send_chunk(response, line(file));
+    clearInterval(sign);
+    await send_chunk(response, null);
+  } catch (error) {
+    reply.raw.destroy(error instanceof Error ? error : new Error(String(error)));
+  } finally {
+    clearInterval(sign);
+  }
+  return reply;
+}
 async function input_response(reply: FastifyReply, file: InputFile): Promise<void> {
   reply.hijack();
   const response = reply.raw;
@@ -601,29 +625,6 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       );
     }
     app.put(
-      '/api/executor/uploads/:sha256',
-      work(async (request, reply) => {
-        const { endpoint, identity } = await current_for(request),
-          { sha256 } = request.params as { sha256: string };
-        if (request.headers['content-encoding'] || !/^[0-9a-f]{64}$/.test(sha256))
-          throw new PlannerError('validation', 'an upload is raw bytes named by digest');
-        const upload = decode(
-          description(String(request.headers[DESCRIPTION] ?? '')),
-          'FileUploadRequest',
-          MAX_ENVELOPE_BYTES,
-        );
-        const length = request.headers['content-length'];
-        const count = typeof length === 'string' && /^[0-9]+$/.test(length) ? Number(length) : null;
-        try {
-          await endpoint.upload(identity, sha256, upload, count, source(request));
-        } catch (error) {
-          if (request.raw.aborted) return reply.code(400).send();
-          throw error;
-        }
-        return reply.code(204).send();
-      }),
-    );
-    app.put(
       '/api/executor/ticket-files/:sha256',
       work(async (request, reply) => {
         const { endpoint, identity } = await current_for(request),
@@ -668,26 +669,38 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       work(async (request, reply) => {
         const { endpoint, identity } = await current_for(request),
           { ticket_id } = request.params as { ticket_id: string };
-        const files = endpoint.ticket_files(identity, ticket_id);
-        reply.hijack();
-        const line = (value: WireInput<'TicketFileListLine'>) =>
-          Buffer.concat([encode_bounded(value, 'TicketFileListLine'), Buffer.from('\n')]);
-        let sign: ReturnType<typeof setInterval> | undefined;
-        try {
-          const response = open_stream(reply, { 'content-type': 'application/x-ndjson' });
-          sign = setInterval(() => {
-            if (!response.destroyed) response.write(line({}));
-          }, TICKET_FILE_LIST_SIGN_SECONDS * 1000);
-          for await (const file of files) await send_chunk(response, line(file));
-          clearInterval(sign);
-          await send_chunk(response, null);
-        } catch (error) {
-          // A list that breaks off is never complete at the machine.
-          reply.raw.destroy(error instanceof Error ? error : new Error(String(error)));
-        } finally {
-          clearInterval(sign);
-        }
-        return reply;
+        return file_list_response(reply, endpoint.ticket_files(identity, ticket_id));
+      }),
+    );
+    app.get(
+      '/api/executor/homes/:owner_id/served-artifacts',
+      { config: { uncompressed: true } },
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request),
+          { owner_id } = request.params as { owner_id: string };
+        return file_list_response(reply, endpoint.manager_files(identity, owner_id));
+      }),
+    );
+    app.get(
+      '/api/executor/homes/:owner_id/missing/:list_sha256',
+      { config: { uncompressed: true } },
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request),
+          { owner_id, list_sha256 } = request.params as { owner_id: string; list_sha256: string };
+        const missing = await endpoint.missing_home_files(identity, owner_id, list_sha256);
+        return file_list_response(
+          reply,
+          missing.map((file) => ({ file })),
+        );
+      }),
+    );
+    app.post(
+      '/api/executor/homes/:owner_id/arrived/:move_id',
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request),
+          { owner_id, move_id } = request.params as { owner_id: string; move_id: string };
+        await endpoint.home_arrived(identity, owner_id, move_id);
+        return reply.code(204).send();
       }),
     );
     app.post(
@@ -755,19 +768,6 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         return reply.type('application/json').send(JSON.stringify(value));
       }),
     );
-    app.post(
-      '/api/executor/conversations/:conversation_id/live',
-      work(async (request, reply) => {
-        const { endpoint, identity } = await current_for(request),
-          { conversation_id } = request.params as { conversation_id: string };
-        await endpoint.live(
-          identity,
-          conversation_id,
-          decode(await body(request, MAX_ENVELOPE_BYTES), 'LiveEventBatch', MAX_ENVELOPE_BYTES),
-        );
-        return reply.code(204).send();
-      }),
-    );
     app.get('/api/executor/update', { config: { uncompressed: true } }, async (request, reply) => {
       try {
         const { updates } = await updates_for(request);
@@ -831,59 +831,9 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       }
       return reply.send({ confirmed: report.phase === 'current' });
     });
-    install_old_websocket_refusal(app, services);
     if (services.previews) install_preview_websocket(app, services);
   };
 }
-function close_before_accept(socket: Duplex, refusal: { code: 1008; reason?: string }): void {
-  void refusal;
-  socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-}
-function install_old_websocket_refusal(app: FastifyInstance, services: ExecutorHttpServices): void {
-  const upgrade = (request: IncomingMessage, socket: Duplex): void => {
-    if ((request.url ?? '').split('?')[0] !== '/api/executor/connect') return;
-    const operation = async () => {
-      const headers = header_map(request),
-        config = services.config;
-      let trusted_login: string | null = null;
-      try {
-        if (!is_executor_link_connection(request.socket))
-          trusted_login = trusted_ingress_login(config, headers, 'websocket');
-      } catch (error) {
-        if (!(error instanceof PlannerError)) throw error;
-        return close_before_accept(socket, { code: 1008, reason: error.message });
-      }
-      let machine_id: string;
-      try {
-        machine_id = authenticated_machine(request, trusted_login, services);
-      } catch (error) {
-        if (!(error instanceof PlannerError)) throw error;
-        return close_before_accept(socket, { code: 1008 });
-      }
-      try {
-        if (services.registry !== null) {
-          const owner = await services.registry.ensure(machine_id);
-          await owner.refuse_old_websocket();
-        }
-      } finally {
-        close_before_accept(socket, { code: 1008 });
-      }
-    };
-    void (
-      app.request_lifetime
-        ? app.request_lifetime.run('/api/executor/connect', 'upgrade refusal', operation)
-        : operation()
-    ).catch((error: unknown) => {
-      console.error('Executor websocket upgrade failed:', error);
-      socket.destroy();
-    });
-  };
-  app.server.on('upgrade', upgrade);
-  app.addHook('onClose', async () => {
-    app.server.off('upgrade', upgrade);
-  });
-}
-
 function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpServices): void {
   const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
     const match = /^\/api\/executor\/previews\/([0-9a-f]{32})\/connect$/.exec(

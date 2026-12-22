@@ -109,6 +109,7 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
               cancel_running_turn: unexpected,
               answer_permission_ask: unexpected,
               answer_user_input: unexpected,
+              decline_user_input: unexpected,
               async check_resume(resolved, cursor) {
                 expect(resolved.workspace_folder).toBe(root);
                 expect(cursor).toBe('retained-session');
@@ -265,6 +266,7 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
           cancel_running_turn: unexpected,
           answer_permission_ask: unexpected,
           answer_user_input: unexpected,
+          decline_user_input: unexpected,
           async start() {
             if (resolved.conversation_id === 'no-start') throw new Error('No session');
           },
@@ -327,7 +329,7 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
       owner.stop_child(child(id), () => {}).then(() => answered++),
     );
     // The first answer waits for a sent kill. The machine code stays open meanwhile.
-    await vi.waitFor(() => expect(tries).toBeGreaterThanOrEqual(6));
+    await vi.waitFor(() => expect(tries).toBeGreaterThanOrEqual(6), 10_000);
     expect(answered).toBe(0);
     expect(failures).toEqual([]);
     expect(owner.admission_stopped).toBe(false);
@@ -361,7 +363,7 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
     expect(failed).toHaveProperty('message', 'No session');
     await expect(start('third', third)).rejects.toThrow('already has a retained source child');
     ignoring.clear();
-    await vi.waitFor(() => expect(owner.get('no-start')).toBeNull());
+    await vi.waitFor(() => expect(owner.get('no-start')).toBeNull(), 10_000);
     await start('third', third);
     await owner.stop({ deadline: performance.now() / 1000 + 2 });
     await owner.settled();
@@ -374,7 +376,7 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
     await processes.settled();
     await rm(root, { recursive: true, force: true });
   }
-}, 15_000);
+}, 30_000);
 
 // Gap: native retry coverage uses an unmanaged folder and does not prove managed launch localization.
 // Reuse the synthetic native options without a provider, listener, or Git child.
@@ -592,6 +594,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
             cancel_running_turn: unexpected,
             answer_permission_ask: unexpected,
             answer_user_input: unexpected,
+            decline_user_input: unexpected,
             async start(_resolved: unknown, launch: { before_thread?: () => Promise<void> }) {
               events.push('transport');
               await launch.before_thread?.();

@@ -49,6 +49,7 @@ import {
 import { open_executor_link, type ExecutorLinkListener } from '../core/http/executor_link.ts';
 import { OWNER } from '../core/contracts.ts';
 import { bootstrap_application } from '../environments/bootstrap.ts';
+import { seed_shipped_worker_types } from '../worker_types/shipped.ts';
 import { create_test_environment_runtime } from '../environments/testing/composition.ts';
 import { HomeExecutorRegistry } from '../executor/registry.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
@@ -241,6 +242,7 @@ const initial = createDatabaseFromSeed(
   ) as ApplicationSchemaSeed,
   (tx) => {
     bootstrap_application(tx, Math.floor(Date.now() / 1000));
+    seed_shipped_worker_types(tx);
     if (macRoot) seed_original_mac_rows(tx);
   },
 );

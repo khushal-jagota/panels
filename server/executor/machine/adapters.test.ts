@@ -12,6 +12,7 @@ import type { ExecutorCatalogCustody } from '../../drivers/core/executor.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import type { ClaudeAgentSdkChildLaunch } from '../../drivers/claude/runtime/adapter.ts';
 import type { AntigravityLaunchOptions } from '../../drivers/antigravity/runtime/flavor.ts';
+import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import { AntigravityModelCatalog } from '../../drivers/antigravity/runtime/catalog.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
@@ -76,9 +77,14 @@ function claude_launch(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform
   };
 }
 
-test('an unconfigured Mac Claude launch omits CLAUDE_CONFIG_DIR but publishes to ~/.claude', () => {
-  for (const environment of [{}, { CLAUDE_CONFIG_DIR: '' }]) {
-    const launch = claude_launch(environment);
+test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishes to ~/.claude', () => {
+  for (const [platform, environment] of [
+    ['darwin', {}],
+    ['darwin', { CLAUDE_CONFIG_DIR: '' }],
+    ['linux', {}],
+    ['linux', { CLAUDE_CONFIG_DIR: join(home, '.claude') }],
+  ] as const) {
+    const launch = claude_launch(environment, platform);
     expect(launch.environment.has('CLAUDE_CONFIG_DIR')).toBe(false);
     expect(launch.environment.get('PLAN_SERVER_URL')).toBe('http://127.0.0.1:9');
     expect('CLAUDE_CONFIG_DIR' in launch.host.environment).toBe(false);
@@ -104,10 +110,15 @@ test('an explicit Mac CLAUDE_CONFIG_DIR is passed through unchanged', () => {
   expect(launch.host.native_skill_home('claude').path).toBe(configured);
 });
 
-test('the shared Linux executor host still names the resolved Claude folder', () => {
-  const launch = claude_launch({}, 'linux');
-  expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(join(home, '.claude'));
-  expect(launch.host.native_skill_home('claude').path).toBe(join(home, '.claude'));
+test('a Linux provider folder, and the default folder that a Mac names, keep CLAUDE_CONFIG_DIR', () => {
+  for (const [platform, configured] of [
+    ['linux', '/synthetic/configured-claude'],
+    ['darwin', join(home, '.claude')],
+  ] as const) {
+    const launch = claude_launch({ CLAUDE_CONFIG_DIR: configured }, platform);
+    expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(configured);
+    expect(launch.host.native_skill_home('claude').path).toBe(configured);
+  }
 });
 
 test('a backend this build has no driver for is refused, not launched as another', () => {
@@ -220,17 +231,10 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
     expect(card.available_models).toEqual([]);
     read.mockResolvedValue({
       signed_in: true,
-      initial: [
-        {
-          id: 'choice',
-          name: 'Model',
-          category: 'model',
-          type: 'select',
-          currentValue: 'next',
-          options: [{ value: 'next', name: 'New choice' }],
-        },
-      ],
-      after_selecting: new Map(),
+      models: answer({
+        models: [model({ model_id: 'next', display_name: 'New choice' })],
+        complete: true,
+      }),
     });
     executable = '/synthetic/new/agy';
     host.factory(start);
@@ -241,8 +245,10 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
     expect(ready.available_models).toMatchObject([
       { model_id: 'next', display_name: 'New choice' },
     ]);
-    expect(read).toHaveBeenCalledWith('/synthetic/bin/agy', signal);
-    expect(read).toHaveBeenLastCalledWith(executable, signal);
+    expect(read).toHaveBeenCalledWith('/synthetic/bin/agy', undefined, undefined);
+    expect(read).toHaveBeenLastCalledWith(executable, undefined, undefined);
+    // The reader gets the custody that cancels it.
+    expect(read.mock.contexts[0]).toMatchObject({ custody });
     expect(card.identity?.status).toBe('unauthenticated');
     await source.shutdown?.();
     expect(shutdown).toHaveBeenCalledWith(stop_options);

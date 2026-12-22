@@ -25,7 +25,7 @@ const opener = { content: [{ piece: "text" as const, text: "Whole opener" }], se
 function draw(lens: "focus" | "full"): string {
   const row = rowForBody({ key: "e4", source_sequence: 4, created_at: 4 }, { ...opener, kind: "prompt", mode: "queue", sent_at_unix_milliseconds: 4000 });
   return render(ConversationTranscript, {
-    props: { rows: [], visibleRows: [], lens, conversationId: "c", projectedItems: [{ kind: "row", key: row.key, row, behindTheFoldOf: null }] },
+    props: { lens, conversationId: "c", projectedItems: [{ kind: "row", key: row.key, row, behindTheFoldOf: null }] },
   }).body;
 }
 
@@ -104,6 +104,46 @@ describe("a Worker step opener", () => {
     const uncertain = workerErrorWords("delivery uncertain", [bossApproval("uncertain")], "Mac 1");
     expect(uncertain.line).toBe("The Boss's approval of Brief may not have reached the Worker.");
     expect(uncertain.warn).toBe(MAY_RECEIVE_TWICE);
+    // Uncertain delivery with ZERO decision feedback keeps the duplicate-send warning with or without a separate fixed detail.
+    const lineLimit = "Agent output exceeded the 50 MiB line limit. Regular Staff closed the connection.";
+    const unsupported = "The installed agent CLI rejected resume without history. Update the CLI to resume this conversation.";
+    expect(workerErrorWords("delivery uncertain", [], "Mac 1")).toEqual({
+      line: "The latest message may not have reached the Worker.",
+      body: ["Mac 1 lost contact while it was sent."],
+      warn: MAY_RECEIVE_TWICE, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
+    });
+    expect(workerErrorWords("delivery uncertain", [], "Mac 1", lineLimit)).toEqual({
+      line: "The latest message may not have reached the Worker.",
+      body: ["Mac 1 lost contact while it was sent.", lineLimit],
+      warn: MAY_RECEIVE_TWICE, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
+    });
+    expect(workerErrorWords(`could not start (output_line_limit): ${lineLimit}`, [], "Mac 1")).toEqual({
+      line: "The Worker could not start.",
+      body: [lineLimit],
+      warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
+    });
+    expect(workerErrorWords(`could not start (resume_option_unsupported): ${unsupported}`, [], "Mac 1")).toEqual({
+      line: "The Worker could not start.",
+      body: [unsupported],
+      warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
+    });
+    expect(workerErrorWords(`the resume opener was refused (backend_did_not_start): ${lineLimit}`, [], "Mac 1")).toEqual({
+      line: "The Worker stopped with an error.",
+      body: ["It was interrupted, and it could not pick up its work again.", lineLimit],
+      warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
+    });
+    expect(workerErrorWords(`The recovery prompt was refused (backend_did_not_start). ${lineLimit}`, [], "Mac 1")).toEqual({
+      line: "The Worker stopped with an error.",
+      body: [lineLimit],
+      warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
+    });
+    // An uncertain recovery keeps the duplicate-send warning and shows only a fixed cause.
+    for (const [detail, shown] of [[lineLimit, [lineLimit]], ["command-id-1", []]] as const)
+      expect(workerErrorWords(`Recovery delivery is uncertain. ${detail}`, [], "Mac 1")).toEqual({
+        line: "The latest message may not have reached the Worker.",
+        body: ["Mac 1 lost contact while it was sent.", ...shown],
+        warn: MAY_RECEIVE_TWICE, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
+      });
     // A command's reason carries its last lines and one served path. The page links the path.
     const log = "/files/tickets/t_1/artifacts/command-runs/7/log.txt";
     expect(commandErrorWords(`the command exited with status 3. Its log ends:\nE: no space. Stop\nLog: ${log}`)).toEqual({

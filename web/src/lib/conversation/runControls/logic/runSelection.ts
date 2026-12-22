@@ -168,16 +168,11 @@ export function applyComposerRunSelectionIntent(
 export const COMPOSER_PLACEHOLDER = "Write a message";
 export const ASK_REPLY_PLACEHOLDER = "Or write a reply";
 
-export function composerPlaceholderFor(input: {
-  askWaiting: ComposerRunControlsInput["askWaiting"];
-  mode: PromptDeliveryMode;
-  running: boolean;
-  base: string;
-}): string {
+export function composerPlaceholderFor(askWaiting: ComposerRunControlsInput["askWaiting"]): string {
   // v8 (8): one placeholder everywhere, in the pane and the dock: "Write a message". Under an
   // ask, the composer line is the place for an own answer, or for a message the turn will
   // read once it goes on. (The caller's role-named base is no longer shown.)
   // v15 (7): every ask (a question or a permission) says the same thing: "Or write a reply".
-  if (input.askWaiting !== null) return ASK_REPLY_PLACEHOLDER;
+  if (askWaiting !== null) return ASK_REPLY_PLACEHOLDER;
   return COMPOSER_PLACEHOLDER;
 }

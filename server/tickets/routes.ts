@@ -26,10 +26,17 @@ import { resolve_destination } from '../machines/data.ts';
 import { TITLE_MAX_CHARS } from './contracts.ts';
 import type { TicketEdit } from './contracts.ts';
 import type { WorkflowDefinition, TicketWorkflowDefinition } from '../worker_types/contracts.ts';
-import { ticket_json, ticket_creation_json, ticket_detail, copy_text } from './views.ts';
+import {
+  ticket_json,
+  ticket_creation_json,
+  ticket_detail,
+  copy_text,
+  stage_change_receipt,
+} from './views.ts';
 import type { Json } from './views.ts';
 import { TicketCreatedEventPayload } from '../conversation/events.ts';
 import { proposal_filed_event } from './logic/proposal_events.ts';
+import { read_note_of } from './logic/admission.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
 import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
@@ -217,6 +224,12 @@ export function write_patch_ticket(
   if ('stage_reviewers' in body) edit.stage_reviewers = parse_reviewers(body.stage_reviewers);
   if ('expected_stage_reviewers' in body)
     edit.expected_stage_reviewers = parse_reviewers(body.expected_stage_reviewers);
+  if ('add_stages' in body) {
+    if (!Array.isArray(body.add_stages))
+      throw new PlannerError('validation', 'add_stages must be a list of stages');
+    edit.add_stages = body.add_stages;
+  }
+  if ('remove_stages' in body) edit.remove_stages = body_str_list(body, 'remove_stages');
   if ('ceiling' in body) edit.ceiling = body_str(body, 'ceiling');
   if ('ceiling_holder' in body)
     edit.ceiling_holder = stated_holder(body.ceiling_holder, 'ceiling_holder');
@@ -246,15 +259,19 @@ export function write_patch_ticket(
       edit[replaced_key] = raw as Record<string, string>;
     }
   }
-  return ticket_json(
-    apply(sql, 'edit', ticket_id, {
-      edit,
-      title_max_chars: TITLE_MAX_CHARS,
-      principal,
-      now,
-    }),
+  const before = data.read_ticket(sql, ticket_id);
+  const after = apply(sql, 'edit', ticket_id, {
+    edit,
+    title_max_chars: TITLE_MAX_CHARS,
+    principal,
     now,
-  );
+  });
+  return {
+    ...ticket_json(after, now),
+    ...(edit.add_stages || edit.remove_stages
+      ? { stage_change_receipt: stage_change_receipt(before, after) }
+      : {}),
+  };
 }
 function query_values(request: FastifyRequest): URLSearchParams {
   return new URL(request.url, 'http://panels.invalid').searchParams;
@@ -470,6 +487,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         id = request.params.ticket_id;
       const body = body_str(request.body, 'body'),
         expected_stage = request.body.expected_stage ?? null,
+        read_note = read_note_of(request.body),
         now = services.clock.nowUnix();
       if (expected_stage !== null && typeof expected_stage !== 'string')
         throw new PlannerError('validation', 'expected_stage must be text');
@@ -481,6 +499,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           principal,
           now,
           expected_stage,
+          read_note,
           files: sent_files(tx, uploads, id, files),
         });
       const answer = ({ ticket, filed_stage, parts }: ReturnType<typeof propose>) => ({

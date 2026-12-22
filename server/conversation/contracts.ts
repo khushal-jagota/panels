@@ -1,3 +1,4 @@
+import type { QuotedMessage } from '../message_delivery/data/moved_messages.ts';
 import type { CancellationOrigin } from './cancellations.ts';
 import type { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { ConversationActivity } from './activity.ts';
@@ -33,8 +34,15 @@ export const WorkspacePathPolicy = {
 export type WorkspacePathPolicy = (typeof WorkspacePathPolicy)[keyof typeof WorkspacePathPolicy];
 export const AnswerFate = { applied: 'applied', saved: 'saved', refused: 'refused' } as const;
 export type AnswerFate = (typeof AnswerFate)[keyof typeof AnswerFate];
+/** Which kind of settlement a user-input answer envelope carries. An ordinary answer is
+ * `answer` (the default when the tag is absent, so older rows read as answers). A `decline`
+ * is the explicit refusal of the whole request; it is never inferred from empty content. */
+export const UserInputAction = { answer: 'answer', decline: 'decline' } as const;
+export type UserInputAction = (typeof UserInputAction)[keyof typeof UserInputAction];
 export const PromptDeliveryMode = { queue: 'queue', send_now: 'send_now', steer: 'steer' } as const;
 export type PromptDeliveryMode = (typeof PromptDeliveryMode)[keyof typeof PromptDeliveryMode];
+/** What a send does if its sender names no choice. */
+export const DEFAULT_DELIVERY_MODE: PromptDeliveryMode = PromptDeliveryMode.steer;
 export const HeldPromptPromotionMode = { send_now: 'send_now', steer: 'steer' } as const;
 export type HeldPromptPromotionMode =
   (typeof HeldPromptPromotionMode)[keyof typeof HeldPromptPromotionMode];
@@ -44,6 +52,7 @@ export const PromptQueueReason = {
   run_change: 'run_change',
   steer_refused: 'steer_refused',
   command_needs_its_own_turn: 'command_needs_its_own_turn',
+  stop_unconfirmed: 'stop_unconfirmed',
 } as const;
 export type PromptQueueReason = (typeof PromptQueueReason)[keyof typeof PromptQueueReason];
 /**
@@ -57,6 +66,7 @@ export const PromptDeliveryRefusalReason = {
   model_resolution_failed: 'model_resolution_failed',
   session_did_not_load: 'session_did_not_load',
   write_to_backend_failed: 'write_to_backend_failed',
+  attachment_not_supported: 'attachment_not_supported',
   no_running_turn_to_steer_into: 'no_running_turn_to_steer_into',
   backend_cannot_steer: 'backend_cannot_steer',
   command_cannot_join_running_turn: 'command_cannot_join_running_turn',
@@ -66,6 +76,7 @@ export const PromptDeliveryRefusalReason = {
   message_cannot_be_steered: 'message_cannot_be_steered',
   backend_rejected_steer: 'backend_rejected_steer',
   backend_rejected_prompt: 'backend_rejected_prompt',
+  stopped_before_delivery: 'stopped_before_delivery',
 } as const;
 export type PromptDeliveryRefusalReason =
   (typeof PromptDeliveryRefusalReason)[keyof typeof PromptDeliveryRefusalReason];
@@ -238,7 +249,6 @@ export class HeldPrompt {
   readonly sender: Principal | null;
   readonly recipient: Principal | null;
   readonly queue_reason: PromptQueueReason;
-  readonly delivery_uncertain: boolean;
   constructor(values: {
     requested_mode?: PromptDeliveryMode;
     held_prompt_id: string;
@@ -249,9 +259,8 @@ export class HeldPrompt {
     sender?: Principal | null;
     recipient?: Principal | null;
     queue_reason?: PromptQueueReason;
-    delivery_uncertain?: boolean;
   }) {
-    this.requested_mode = values.requested_mode ?? PromptDeliveryMode.queue;
+    this.requested_mode = values.requested_mode ?? DEFAULT_DELIVERY_MODE;
     this.held_prompt_id = values.held_prompt_id;
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -261,8 +270,6 @@ export class HeldPrompt {
     this.recipient = values.recipient === undefined ? null : values.recipient;
     this.queue_reason =
       values.queue_reason === undefined ? PromptQueueReason.requested : values.queue_reason;
-    this.delivery_uncertain =
-      values.delivery_uncertain === undefined ? false : values.delivery_uncertain;
   }
 }
 
@@ -344,6 +351,8 @@ export interface SendOptions {
   recording_receipt?: NativeMessageOperation | null;
   /** The decisions a Worker step opener carries; its prompt row records them. */
   step_decisions?: readonly StepDecision[];
+  /** What this first message of a move quotes. */
+  quoted_messages?: readonly QuotedMessage[];
 }
 export interface RecordMessageToOwnerOptions {
   sender_label: string;
@@ -447,6 +456,11 @@ export interface ConversationSystem {
    * this conversation. After a delete it also takes nothing more.
    */
   close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
+  /**
+   * A stop for a move keeps the waiting messages and holds them. After a move, this conversation
+   * takes nothing more. After a failed one, they go out here.
+   */
+  end_move(conversation_id: string, options: { moved: boolean }): void;
   is_running(conversation_id: string): Promise<boolean>;
   /** The agent's program is there, also between turns. A message to it starts nothing. */
   agent_program_runs(conversation_id: string): Promise<boolean>;

@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 export type GroupBy = 'project' | 'manager' | 'ticket';
 export type ScopeKind = 'all' | GroupBy | 'chief';
 export interface Scope {
@@ -107,7 +108,7 @@ export function summary_request(values: Partial<SummaryRequest> = {}): SummaryRe
     group_by: 'project',
     scope: { kind: 'all', id: null },
     sort: 'owner_messages',
-    limit: 50,
+    limit: DEFAULT_LIST_LIMIT,
     offset: 0,
     ...values,
   };

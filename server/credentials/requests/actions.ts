@@ -11,7 +11,7 @@ import { invalid, text } from '../logic/validation.ts';
 import { DatabaseCredentialResolver, FileCredentialCipher } from '../store.ts';
 import { read_manager } from '../../managers/data.ts';
 import { read_ticket } from '../../tickets/data/index.ts';
-import { CHIEF_SETTINGS_KEY } from '../../worker_settings/service.ts';
+import { CHIEF_AGENT_KEY } from '../../managers/supervisors.ts';
 import * as data from './data.ts';
 import type { CredentialRequestRowBody, RequestCredential } from './contracts.ts';
 import { validate_request } from './logic/validation.ts';
@@ -36,7 +36,7 @@ export function origin_conversation(sql: ReadSql, ctx: RequestContext): string {
     )?.conversation_id ?? null;
   let current: string | null;
   if (principal.kind === 'ticket') current = read_ticket(sql, principal.id).conversation_id;
-  else if (principal.kind === 'chief') current = agent_conversation(CHIEF_SETTINGS_KEY);
+  else if (principal.kind === 'chief') current = agent_conversation(CHIEF_AGENT_KEY);
   else if (principal.kind === 'manager')
     current = agent_conversation(read_manager(sql, principal.id).item.manager_agent_key);
   else current = null;

@@ -3,10 +3,10 @@
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../lib/compactLayout";
   import { createQuery } from "@tanstack/svelte-query";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { AVATAR_CHARACTERS, AVATAR_EYES, MANAGER_COLOURS, type Avatar, type AvatarColour } from "../../../../server/managers/logic/avatar";
+  import { AVATAR_CHARACTERS, AVATAR_EYES, CHARACTERS_SHOWN, EYES_SHOWN, MANAGER_COLOURS, type Avatar, type AvatarColour } from "../../../../server/managers/logic/avatar";
   import { queries } from "../../lib/queryCatalogue";
   import { clearDraft, ownerKey, sameAvatar, saveAvatar, savedEntry, setDraft, shownAvatar, type AvatarOwner } from "../../lib/avatars/avatars.svelte";
-  import { avatarLabel } from "../../lib/avatars/labels";
+  import { AVATAR_COLOUR_NAMES, avatarLabel, BRIGHT_COLOURS } from "../../lib/avatars/labels";
   import { canvasPixels, colourIndex, loadFelt, paintFelt } from "../../lib/avatars/felt";
   import { closeEditorMotion, liftAvatar, measureEditorHero, motionReduced, openEditorMotion, playAvatar, pressAvatar, windAvatar, type AvatarMotion } from "../../lib/avatars/motion";
   import { desktopPopovers, openPopover, popoverOut } from "../../lib/motion/popover";
@@ -27,9 +27,8 @@
   let chosenColour = $state(untrack(() => entry?.colour));
   let preview = $state<AvatarColour>();
   const visibleColour = $derived(preview ?? chosenColour);
-  const colours = $derived<readonly AvatarColour[]>(owner.kind === "chief" ? ["colour-steel", "colour-gold", ...MANAGER_COLOURS] : MANAGER_COLOURS);
+  const colours = MANAGER_COLOURS;
   const colourColumns = $derived(colours.length / 2);
-  const colourNames = ["Pink", "Crimson", "Orange", "Viridian", "Blue", "Cobalt", "Violet", "Leaf", "Magenta", "Rose", "Azure", "Chocolate", "Purple", "Gold", "Steel"];
   const swatches: HTMLButtonElement[] = [];
 
   $effect(() => {
@@ -39,7 +38,7 @@
   function chooseColour(colour: AvatarColour) {
     chosenColour = colour;
     preview = undefined;
-    status = colourNames[colourIndex(colour)];
+    status = AVATAR_COLOUR_NAMES[colourIndex(colour)];
   }
 
   let pop = $state<HTMLElement>();
@@ -53,14 +52,14 @@
   const tiles: HTMLCanvasElement[][] = [[], []];
   const buttons: HTMLButtonElement[][] = [[], []];
   const fields = [
-    { label: "Character", keys: AVATAR_CHARACTERS as readonly string[] },
-    { label: "Eyes", keys: AVATAR_EYES as readonly string[] },
+    { label: "Character", keys: CHARACTERS_SHOWN as readonly string[] },
+    { label: "Eyes", keys: EYES_SHOWN as readonly string[] },
   ] as const;
   const TILE = 44;
 
-  const indexOf = (avatar: Avatar, field: number) => field === 0 ? AVATAR_CHARACTERS.indexOf(avatar.character) : AVATAR_EYES.indexOf(avatar.eyes);
+  const indexOf = (avatar: Avatar, field: number) => field === 0 ? CHARACTERS_SHOWN.indexOf(avatar.character) : EYES_SHOWN.indexOf(avatar.eyes);
   const withChoice = (avatar: Avatar, field: number, index: number): Avatar =>
-    field === 0 ? { ...avatar, character: AVATAR_CHARACTERS[index] } : { ...avatar, eyes: AVATAR_EYES[index] };
+    field === 0 ? { ...avatar, character: CHARACTERS_SHOWN[index] } : { ...avatar, eyes: EYES_SHOWN[index] };
   const atDefault = $derived(!!draft && !!entry && sameAvatar(draft, entry.avatar_default) && chosenColour === entry.colour_default);
 
   function adjust(next: Avatar) {
@@ -229,17 +228,17 @@
   {#if draft}
     <div class="avatar-editor-controls">
       <div class="avatar-editor-field">
-        <div class="avatar-editor-line"><span>Colour</span><span class="avatar-editor-current">{colourNames[colourIndex(visibleColour)]}</span></div>
+        <div class="avatar-editor-line"><span>Colour</span><span class="avatar-editor-current">{AVATAR_COLOUR_NAMES[colourIndex(visibleColour)]}</span></div>
         <div class="avatar-editor-set swatches" style:--columns={colourColumns} role="radiogroup" aria-label="Colour">
           {#each colours as colour, index (colour)}
-            {@const label = colourNames[colourIndex(colour)]}
+            {@const label = AVATAR_COLOUR_NAMES[colourIndex(colour)]}
             <button type="button" class="swatch" bind:this={swatches[index]} role="radio" aria-label={label} title={label}
               aria-checked={chosenColour === colour} tabindex={chosenColour === colour ? 0 : -1}
               onpointerenter={(event) => { if (event.pointerType !== "touch") preview = colour; }}
               onpointerleave={() => preview = undefined}
               onfocus={() => preview = colour} onblur={() => preview = undefined}
               onclick={() => chooseColour(colour)} onkeydown={(event) => onKey(event, "colour", index)}>
-              <span style:background={`var(--${colour}-fill)`}>
+              <span class:bright={BRIGHT_COLOURS.includes(colour)} style:background={`var(--${colour}-fill)`}>
                 {#if chosenColour === colour}
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4 10-10"/></svg>
                 {/if}
@@ -305,6 +304,7 @@
   .swatch { display:grid; place-items:center; min-width:0; height:calc(var(--window-control-size) + var(--gap)); padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; }
   .swatch span { width:var(--space-5); aspect-ratio:1; border-radius:50%; display:grid; place-items:center; color:var(--media-overlay-text); }
   .swatch svg { width:var(--type-page-section); }
+  .swatch span.bright { color:var(--felt-ink); }
   .swatch:focus-visible { background:var(--interaction-hover); }
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .swatch:hover { background:var(--interaction-hover); } }
   @media (prefers-reduced-motion:no-preference) {

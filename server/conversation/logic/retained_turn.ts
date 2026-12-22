@@ -44,7 +44,7 @@ export function kept_turn_number(
   facts: readonly LifecycleFact[],
   open_run: OpenRunTurn | null,
 ): number | null {
-  if (open_run === null) return null;
+  if (open_run === null || open_run.prompt_never_taken) return null;
   const number = open_run.turn_number;
   const turn = fact(facts, K.turn, number, O.turn);
   const prompt = fact(facts, K.attempt, number, O.prompt);
@@ -94,7 +94,8 @@ export function facts_after_restart(
     }
     if (
       open_run !== null &&
-      value.turn_number > open_run.turn_number &&
+      (value.turn_number > open_run.turn_number ||
+        (open_run.prompt_never_taken && value.turn_number === open_run.turn_number)) &&
       value.kind === K.attempt &&
       value.operation === O.prompt
     ) {
@@ -109,7 +110,11 @@ export function adopted_running_turn(
   token: TurnToken,
   facts: readonly LifecycleFact[],
   user_input_questions: ReadonlyMap<string, readonly UserInputQuestion[]>,
-  options: { executor_process_current: boolean; memory_notice_only?: boolean },
+  options: {
+    executor_process_current: boolean;
+    memory_notice_only?: boolean;
+    user_input_can_decline?: ReadonlySet<string>;
+  },
 ): RunningTurn | null {
   const turn = fact(facts, K.turn, token.turn_number, O.turn);
   if (turn === undefined || (turn.status !== S.intent && turn.status !== S.running)) return null;
@@ -121,6 +126,7 @@ export function adopted_running_turn(
     permission_provider_ids: new Map(),
     user_input_provider_ids: new Map(),
     pending_user_input_questions: new Map(),
+    pending_user_input_can_decline: new Set(),
     answering_request_ids: new Set(),
     automatic_notice: false,
     memory_notice_only: options.memory_notice_only ?? false,
@@ -148,8 +154,11 @@ export function adopted_running_turn(
     } else if (value.operation === O.user_input) {
       running.user_input_provider_ids.set(value.identity, value.provider_identity);
       const questions = user_input_questions.get(value.identity);
-      if (pending && questions !== undefined)
+      if (pending && questions !== undefined) {
         running.pending_user_input_questions.set(value.identity, questions);
+        if (options.user_input_can_decline?.has(value.identity))
+          running.pending_user_input_can_decline.add(value.identity);
+      }
     }
   }
   running.answering_request_ids = answering;

@@ -100,7 +100,7 @@ function read_parts(
   find: FindReference,
   heading: '===' | '---' = '===',
 ): { values: PartValues; problems: PartProblem[] } {
-  const values: Record<string, PartValue> = {};
+  const values: Record<string, PartValue> = Object.create(null);
   const problems: PartProblem[] = [];
   for (const part of parts) {
     const bodies = (blocks.get(part.id) ?? []).filter(Boolean);
@@ -286,7 +286,7 @@ export function change_instructions(structure: ProposalStructure, field: string)
   const items = structure.filter(is_items).map((part) => `"${part.id}"`);
   const html = structure.find((part) => part.kind === 'html');
   return [
-    'Panels kept your last text. File only the parts that change. All other parts stay as they are.',
+    'Regular Staff kept your last text. File only the parts that change. All other parts stay as they are.',
     'To remove an optional part, send its === line with nothing below it.',
     ...(items.length ? [`Send all of ${items.join(', ')} again if one of them changes.`] : []),
     ...(html

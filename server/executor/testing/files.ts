@@ -1,3 +1,4 @@
+import { MovingHomes } from '../moving_homes.ts';
 import { finished } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import type { Database } from '../../core/database/contracts.ts';
@@ -27,20 +28,11 @@ export function file_fixture(database: Database, path: string) {
   const inbox: HomeFileInbox = {
     upload_staging_root: staging.staging,
     runs: { authority },
-    async authorize_upload(upload) {
-      const principal = authority(upload.child);
-      await staging.file_target(upload.manifest);
-      if (principal.kind !== 'ticket' || principal.id !== upload.manifest.owner_id)
-        throw new PlannerError('agent_forbidden', 'artifact belongs to another Ticket');
-    },
     ticket_file_target: (manifest) => staging.file_target(manifest),
-    async store_upload(upload, source, options) {
-      await inbox.authorize_upload(upload);
-      await staging.store_upload(upload.manifest, source, options);
-    },
   };
   const service = new HomeFiles(path, inbox, mailbox, new ConversationMessageFiles(path), {
     signal: media.signal,
+    moving_homes: new MovingHomes(path),
   });
   return { service, staging, inbox, mailbox, media };
 }

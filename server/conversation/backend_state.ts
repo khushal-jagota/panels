@@ -143,8 +143,8 @@ export class BackendStateStore {
     failed_at = new Date(),
     account?: BackendUsageAccount,
   ): void {
-    if (result.outcome === 'succeeded')
-      throw new Error('a successful usage result is not a failure');
+    if (result.outcome === 'succeeded' || result.outcome === 'unsupported')
+      throw new Error('only a refresh that failed is kept as a failure');
     this.database.write((tx) => {
       const machine = machine_id ?? home_machine_id(tx);
       const row = tx.get<{ usage_json: string | null }>(
@@ -171,13 +171,45 @@ export class BackendStateStore {
       );
     });
   }
+  /**
+   * A backend that confirms it does not report allowance is not a failure. Drop any stored failure
+   * for this exact machine and backend, so a stale offline warning from an earlier read clears.
+   * Keep real figures if the row still holds them.
+   */
+  clear_usage(backend_key: BackendInstanceId, machine_id?: string): void {
+    this.database.write((tx) => {
+      const machine = machine_id ?? home_machine_id(tx);
+      const row = tx.get<{ usage_json: string | null }>(
+        'SELECT usage_json FROM machine_backend_state WHERE machine_id=? AND backend_key=?',
+        [machine, backend_key],
+      );
+      if (!row?.usage_json) return;
+      const value = JSON.parse(row.usage_json);
+      if (value.failure === undefined) return;
+      // A row that only ever held a failure drops whole. A row with figures keeps them.
+      if (value.observed_at === undefined || value.observed_at === null) {
+        tx.run(
+          'UPDATE machine_backend_state SET usage_json=NULL WHERE machine_id=? AND backend_key=?',
+          [machine, backend_key],
+        );
+        return;
+      }
+      delete value.failure;
+      tx.run('UPDATE machine_backend_state SET usage_json=? WHERE machine_id=? AND backend_key=?', [
+        JSON.stringify(value),
+        machine,
+        backend_key,
+      ]);
+    });
+  }
   /** Both refresh routes save a result through here, so a failure is never dropped. */
   keep_usage_result(
     result: BackendUsageResult,
     machine_id: string | undefined,
     account?: BackendUsageAccount,
   ): void {
-    if (result.outcome !== 'succeeded')
+    if (result.outcome === 'unsupported') this.clear_usage(result.backend_key, machine_id);
+    else if (result.outcome !== 'succeeded')
       this.keep_failed_usage(result, machine_id, undefined, account);
     else if (result.observed_at !== null) this.keep_successful_usage(result, machine_id, account);
   }
@@ -353,7 +385,7 @@ export function usage_covers_backend(
   const card = decode_machine_snapshot(row.snapshot_json);
   return card.installed && card.identity?.status !== 'unauthenticated';
 }
-function stored_catalog(
+export function stored_catalog(
   sql: ReadSql,
   machine: string,
   backend_key: BackendInstanceId,
@@ -425,7 +457,15 @@ export function models_of_account(
   snapshot: BackendSnapshot,
 ): readonly BackendModel[] {
   const account = signed_in_account(snapshot);
-  if (account === null || !snapshot.available_models.length) return snapshot.available_models;
+  // Another machine's list must not bring back a choice that this machine's agent called invalid. A
+  // pending card can lack such a choice too, and it does not say so.
+  if (
+    account === null ||
+    !snapshot.available_models.length ||
+    snapshot.model_read === 'pending' ||
+    snapshot.model_read === 'model_refused'
+  )
+    return snapshot.available_models;
   const models = [...snapshot.available_models];
   const listed = new Set(models.flatMap(model_ids));
   for (const row of sql.all<{ snapshot_json: string }>(

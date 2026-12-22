@@ -1,11 +1,16 @@
 import type { FastifyRequest, FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { OWNER, PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { WorkMoveOwner, WorkMoveRequest } from './contracts.ts';
 import { work_move_status } from './data.ts';
 import { move_work, move_everything } from './service.ts';
-import { create_operation, visible_operations, work_move_runtime } from './operations.ts';
+import {
+  create_operation,
+  resume_moves_with_messages,
+  visible_operations,
+  work_move_runtime,
+} from './operations.ts';
 
 function machine_input(input: unknown): string {
   if (!is_record(input) || typeof input.machine_id !== 'string' || !input.machine_id)
@@ -19,7 +24,7 @@ function request_input(input: unknown): WorkMoveRequest {
     Object.keys(body).some((key) => !['owner', 'machine_id'].includes(key)) ||
     !is_record(body.owner)
   )
-    throw new PlannerError('validation', 'Name one Ticket, Manager or the Chief to move.');
+    throw new PlannerError('validation', 'Name one Ticket, Manager or The Boss to move.');
   const owner = body.owner;
   if (owner.kind === 'chief' && Object.keys(owner).length === 1)
     return { owner: { kind: 'chief' }, machine_id };
@@ -30,7 +35,7 @@ function request_input(input: unknown): WorkMoveRequest {
     Object.keys(owner).length === 2
   )
     return { owner: owner as WorkMoveOwner, machine_id };
-  throw new PlannerError('validation', 'Name one Ticket, Manager or the Chief to move.');
+  throw new PlannerError('validation', 'Name one Ticket, Manager or The Boss to move.');
 }
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const runtime = work_move_runtime(services.database);
@@ -39,6 +44,19 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   });
   app.addHook('onClose', async () => {
     await runtime.settled();
+  });
+  app.addHook('onReady', async () => {
+    const { conversationSystem: system, database, clock } = services;
+    const registry = app.executor_registry;
+    if (!system || !registry) return;
+    // An update or a server move can keep the server closed for a while.
+    system.write_admission.on_open(() => {
+      for (const operation of resume_moves_with_messages(database))
+        runtime.submit(
+          { database, system, registry, now: () => clock.nowUnix(), principal: OWNER },
+          operation,
+        );
+    });
   });
   const move_services = (request: FastifyRequest) => {
     if (!services.conversationSystem || !app.executor_registry)

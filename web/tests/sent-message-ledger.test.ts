@@ -15,7 +15,12 @@ import type { PendingAttachment, AttachmentUploadAdapter, AttachmentUploadStatus
 import { closeDatabases, refuseDatabase, tabStorage } from "./support/tabStorage";
 import { recallSentMessages, saveDraftPieces, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
-import type { HeldPrompt, PendingMessage } from '../src/lib/conversation/wire';
+import type { HeldPrompt, OwnerSendOutcome, PendingMessage } from '../src/lib/conversation/wire';
+import { readOwnerSend } from '../src/lib/conversation/ownerSend';
+
+vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
+  ...(await original<typeof import('../src/lib/conversation/ownerSend')>()), readOwnerSend: vi.fn()
+}));
 
 function message(fate: SentMessageFate, extra: Partial<SentMessage> = {}): SentMessage {
   const messageId = extra.messageId ?? 'm';
@@ -79,9 +84,9 @@ describe('the server\'s held and pending lists', () => {
     expect(messages.every(belongsInQueueTray)).toBe(true);
   });
 
-  it('keeps an uncertain held message in the thread without a caption', () => {
-    const [entry] = view([message({ kind: 'accepted' })], [{ sender_message_id: 'm', delivery_uncertain: true }]);
-    expect(entry?.fate).toEqual({ kind: 'uncertain', heldPromptId: 'h0' });
+  it('keeps an uncertain message in the thread without a caption', () => {
+    const [entry] = view([message({ kind: 'uncertain' })], []);
+    expect(entry?.fate).toEqual({ kind: 'uncertain' });
     expect(belongsInQueueTray(entry!)).toBe(false);
     expect(sentMessageNote(entry!)).toBeNull();
   });
@@ -204,7 +209,7 @@ describe('the ledger', () => {
     }
   });
 
-  it('answers a send that goes now with home\'s answer, not before it', async () => {
+  it('answers a send that goes now with home\'s answer, not before it, and asks home why a receipt refused one', async () => {
     const ledger = new SentMessageLedger('goes-now', null);
     let answer!: (value: unknown) => void;
     ledger.useTransport(() => new Promise(resolve => { answer = resolve; }) as never);
@@ -216,6 +221,62 @@ describe('the ledger', () => {
     expect(ledger.find('m')?.fate.kind).toBe('sending');
     answer({ fate: 'refused', refusal_reason: 'conversation_closed', conversation_id: 'c' });
     expect((await fate)?.kind).toBe('refused');
+
+    // A receipt says a message was refused, not why. With no transcript row to say it, home is
+    // asked, so Try again does not send a second copy that a missing saved session refuses too.
+    const refusal = (id: string, missing: boolean): OwnerSendOutcome => ({ message_id: id, conversation_id: 'c', outcome: 'refused',
+      refusal_reason: 'backend_did_not_start', reason: `Reason for ${id}`, ...(missing ? { saved_session_missing: true as const } : {}) });
+    const receipts = (...ids: string[]) => ids.map(id => ({ sender_message_id: id, fate: 'prompt_refused' as const }));
+    const owned = new SentMessageLedger('receipts', { kind: 'chief', id: 'chief' });
+    for (const id of ['missing', 'ordinary', 'unread', 'arrived']) await owned.add(message({ kind: 'accepted' }, { messageId: id }));
+    let answerEarlyRead!: () => void;
+    const read = vi.mocked(readOwnerSend).mockImplementation(async (_owner, id) => {
+      if (id === 'unread') throw new Error('unreachable');
+      return refusal(id, id === 'missing');
+    }).mockImplementationOnce(async (_owner, id) => {
+      await new Promise<void>(resolve => { answerEarlyRead = resolve; });
+      return { message_id: id, conversation_id: 'c', outcome: 'pending', refusal_reason: null, reason: null };
+    });
+    // This read leaves home before the refusal, and its answer comes after the receipt.
+    void owned.check(['missing']);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+    await owned.takeReceipts([...receipts('missing', 'ordinary', 'unread', 'another-tab'), { sender_message_id: 'arrived', fate: 'prompt' }]);
+    // Only this tab's refused messages are read.
+    await vi.waitFor(() => expect(read.mock.calls.map(([, id]) => id)).toEqual(['missing', 'ordinary', 'unread']));
+    // A press now does not take the early answer as its own. It asks again, then stops.
+    const pressed = owned.checkBeforeSendingAgain('missing');
+    await new Promise(resolve => setTimeout(resolve));
+    answerEarlyRead();
+    expect(await pressed).toBeNull();
+    expect(read).toHaveBeenCalledTimes(5);
+    const known = { kind: 'refused', reason: expect.stringContaining("Reason for missing"), savedSessionMissing: true };
+    expect(owned.find('missing')?.fate).toEqual(known);
+    // A late copy of the receipt, or an answer that says less, asks nothing and erases nothing.
+    await owned.takeReceipts(receipts('missing', 'ordinary'));
+    await owned.apply({ kind: 'owner_send', messageId: 'missing', outcome: refusal('missing', false) });
+    expect(read).toHaveBeenCalledTimes(5);
+    expect(owned.find('missing')?.fate).toEqual(known);
+    expect(owned.find('ordinary')?.fate).toMatchObject({ reason: expect.stringContaining("Reason for ordinary") });
+    // The ordinary refusal can still go again. A message home cannot be asked about cannot.
+    expect(await owned.checkBeforeSendingAgain('ordinary')).toMatchObject({ messageId: 'ordinary', fate: { kind: 'refused' } });
+    expect(await owned.checkBeforeSendingAgain('unread')).toBeNull();
+    // The cause can also arrive with the check itself.
+    read.mockResolvedValue(refusal('unread', true));
+    expect(await owned.checkBeforeSendingAgain('unread')).toBeNull();
+
+    // An agent that cannot read an attachment refuses each copy too. The words and files stay for Edit.
+    await owned.add(message({ kind: 'accepted' }, { messageId: 'picture', uploads: [upload(1, { phase: 'ready', uploadId: 'kept' })] }));
+    const { content } = owned.find('picture')!;
+    read.mockResolvedValue({ ...refusal('picture', false), refusal_reason: 'attachment_not_supported', reason: null });
+    await owned.takeReceipts(receipts('picture'));
+    await vi.waitFor(() => expect(owned.find('picture')?.fate).toMatchObject({ attachmentNotSupported: true }));
+    expect(await owned.checkBeforeSendingAgain('picture')).toBeNull();
+    await owned.apply({ kind: 'owner_send', messageId: 'picture', outcome: refusal('picture', false) });
+    expect(owned.find('picture')).toMatchObject({ content, fate: { kind: 'refused', attachmentNotSupported: true,
+      reason: 'Not delivered. This agent cannot read one or more attachments. Remove the unsupported image or file, then send the message again.' } });
+    // A reload keeps the cause.
+    const reloaded = (await recallSentMessages('receipts')).find(saved => saved.messageId === 'picture');
+    expect(reloaded?.fate).toMatchObject({ kind: 'refused', attachmentNotSupported: true });
   });
 
   /** A file of a sent message, and an upload service whose transfers the test answers. */

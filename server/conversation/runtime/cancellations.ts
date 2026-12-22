@@ -1,6 +1,12 @@
 import { SystemNoticeEventPayload } from '../events.ts';
 import type { BackendChild, CancellationResult, TurnToken } from '../backends/contracts.ts';
-import { record_cancellation, finish_cancellation } from '../cancellations.ts';
+import {
+  finish_cancellation,
+  last_stop,
+  record_cancellation,
+  write_cancellation as write_cancellation_row,
+  write_cancellation_outcome,
+} from '../cancellations.ts';
 import type {
   CancellationAttempt,
   CancellationOrigin,
@@ -8,6 +14,10 @@ import type {
   CancellationOutcome,
 } from '../cancellations.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
+import { drop_note, no_machine_fetched } from '../../message_delivery/data/messages.ts';
+import { PromptDeliveryRefusalReason as R } from '../contracts.ts';
+import type { ReservedTurn } from './contracts.ts';
+import { refused_row } from './messages.ts';
 import { own_settlement, type ConversationState } from './state.ts';
 
 export function begin_cancellation(
@@ -17,8 +27,53 @@ export function begin_cancellation(
   child: BackendChild | null,
   operation: CancellationOperation,
   origin: CancellationOrigin,
+  saved?: CancellationAttempt,
 ): Promise<CancellationAttempt> {
-  return host.persist(state, () => write_cancellation(host, turn, child, operation, origin));
+  return host.persist(state, () => write_cancellation(host, turn, child, operation, origin, saved));
+}
+/**
+ * A Stop before the agent answered its prompt. While no machine fetched that prompt, this one write
+ * also refuses its messages, so no restart and no new machine process sends them later. The mailbox
+ * then takes the prompt back, and its delivery ends itself.
+ */
+export async function save_early_stop(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  starting: ReservedTurn,
+  origin: CancellationOrigin,
+): Promise<{ readonly attempt: CancellationAttempt; readonly unfetched: boolean } | null> {
+  return state.lock.run(async () => {
+    // The answer came first, so the turn runs and this Stop is an ordinary one.
+    if (state.reserved_turn !== starting) return null;
+    const { conversation_id } = state.record;
+    const messages = starting.messages.filter((message) => !message.dispatch_note);
+    const { value, written } = await host.persist(state, () =>
+      host.options.store.transact_events(conversation_id, (tx) => {
+        const now = Math.floor(host.unix_time_now() * 1000);
+        const attempt = write_cancellation_row(tx, starting.token, null, 'cancel', origin, now);
+        const unfetched = no_machine_fetched(
+          tx,
+          conversation_id,
+          messages,
+          starting.prompt_write_attempted,
+        );
+        if (unfetched) {
+          write_cancellation_outcome(tx, attempt, 'succeeded', now);
+          drop_note(tx, conversation_id);
+        }
+        return {
+          value: { attempt, unfetched },
+          payloads: unfetched
+            ? messages.map((message) =>
+                refused_row(message, starting.mode, R.stopped_before_delivery),
+              )
+            : [],
+        };
+      }),
+    );
+    host.note_written(state, written);
+    return value;
+  });
 }
 
 function write_cancellation(
@@ -27,6 +82,7 @@ function write_cancellation(
   child: BackendChild | null,
   operation: CancellationOperation,
   origin: CancellationOrigin,
+  saved?: CancellationAttempt,
 ): CancellationAttempt {
   return record_cancellation(
     host.options.store.start_admission_database,
@@ -35,6 +91,7 @@ function write_cancellation(
     operation,
     origin,
     Math.floor(host.unix_time_now() * 1000),
+    saved,
   );
 }
 
@@ -169,24 +226,7 @@ export function restore_cancellation(
   state: ConversationState,
 ): void {
   const id = state.record.conversation_id;
-  const previous = host.options.store.start_admission_database.read((sql) =>
-    sql.get<{
-      id: string;
-      turn_number: number;
-      child_id: string;
-      executor_incarnation: string | null;
-      outcome: CancellationOutcome | null;
-    }>(
-      `SELECT c.id,c.turn_number,c.child_id,c.executor_incarnation,c.outcome
-      FROM conversation_turn_cancellations c JOIN conversation_lifecycle_facts f
-      ON f.conversation_id=c.conversation_id AND f.provider_identity=c.id AND f.operation='cancel'
-      WHERE c.conversation_id=? AND c.operation='cancel' AND NOT EXISTS (
-        SELECT 1 FROM conversation_lifecycle_facts p WHERE p.conversation_id=c.conversation_id
-        AND p.operation='prompt' AND p.status='started' AND p.turn_number>c.turn_number)
-      ORDER BY c.turn_number DESC LIMIT 1`,
-      [id],
-    ),
-  );
+  const previous = host.options.store.start_admission_database.read((sql) => last_stop(sql, id));
   if (!previous) return;
   if (previous.outcome === 'succeeded') return;
   if (previous.outcome === 'failed') {

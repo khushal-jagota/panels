@@ -1,18 +1,39 @@
 import { expect, test, vi } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
-import { BackendPermissionAsk, PermissionAskRaised } from '../conversation/backends/contracts.ts';
-import { PermissionAskOption } from '../conversation/events.ts';
-import { UserInputAnswer } from '../conversation/events.ts';
+import {
+  BackendPermissionAsk,
+  BackendUserInputRequest,
+  PermissionAskRaised,
+  UserInputRequested,
+} from '../conversation/backends/contracts.ts';
+import {
+  PermissionAskOption,
+  UserInputAnswer,
+  UserInputOption,
+  UserInputQuestion,
+} from '../conversation/events.ts';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { createConversationRoutes } from '../conversation/routes.ts';
+import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
 import { create } from './ticket_fixture.ts';
 
 // Risk: a lost response makes an answer land twice.
 async function with_asks() {
-  const f = setup();
+  // A client reads its open question from the published attention.
+  let producer: SignalPublicationCoordinator | undefined;
+  const f = setup({
+    database: { commitSteps: [(tx) => producer?.finalize_signal(tx)] },
+    core: { save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations) },
+  });
+  producer = new SignalPublicationCoordinator({
+    database: f.database,
+    require_runtime_ownership: () => {},
+  });
+  producer.bind_runtime((id) => f.core.runtime_turn(id));
+  producer.initialize();
   await f.start();
   await f.send();
   const child = await f.child;
@@ -148,7 +169,9 @@ test('a repeat with a saved receipt gets its fate after the Ticket moved to a ne
         `INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at)
         VALUES('restarted','codex','model','/workspace','full',0)`,
       );
-      tx.run("INSERT INTO ticket_conversations VALUES('core',?)", [ticket.id]);
+      tx.run("INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES('core',?)", [
+        ticket.id,
+      ]);
       tx.run("UPDATE tickets SET conversation_id='restarted' WHERE id=?", [ticket.id]);
     });
     const repeat = await answer('op-1');
@@ -205,7 +228,16 @@ test('answer uploads retain readable files and their identity across retries and
       },
     });
   };
+  // Review draws the waiting question from this read.
+  const waiting = async () =>
+    (await app.inject('/api/conversation/conversations/core')).json().pending_user_input;
   try {
+    // An ordinary question carries neither mark of a form that takes only words and can be declined.
+    const ordinary = await waiting();
+    expect(ordinary).toMatchObject({ request_id, questions: [{}, {}] });
+    expect(ordinary).not.toHaveProperty('can_decline');
+    for (const question of ordinary.questions) expect(question).not.toHaveProperty('text_only');
+    // Missing streamed files keep their client error and do not consume the pending ask.
     const missing = await app.inject({
       method: 'POST',
       url: '/api/conversation/conversations/core/user-input-answers',
@@ -254,6 +286,9 @@ test('answer uploads retain readable files and their identity across retries and
         byte_count: 19,
       },
     ]);
+    // Chat draws the question from this row. It carries the marks as the read above does.
+    expect(projected).not.toHaveProperty('can_decline');
+    for (const question of projected.questions) expect(question).not.toHaveProperty('text_only');
     const received = (await child.inspect()).answers['input-1'];
     expect(
       received.find((answer) => answer.question_id === 'proof')!.attachments![0].stored_file_id,
@@ -262,6 +297,39 @@ test('answer uploads retain readable files and their identity across retries and
     expect(
       (await child.inspect()).calls.filter((call) => call.command === 'answer_user_input'),
     ).toHaveLength(1);
+    await child.emit(
+      new UserInputRequested({
+        request: new BackendUserInputRequest({
+          request_id: 'form-1',
+          can_decline: true,
+          questions: [
+            new UserInputQuestion({
+              question_id: 'place',
+              header: 'Place',
+              question: 'Where?',
+              options: [],
+              multi_select: false,
+              allow_other: true,
+              text_only: true,
+            }),
+          ],
+        }),
+      }),
+    );
+    await child.flush_events();
+    await f.core.wait_until_quiescent();
+    expect(await waiting()).toMatchObject({
+      request_id: expect.stringContaining('form-1'),
+      can_decline: true,
+      questions: [{ question_id: 'place', text_only: true }],
+    });
+    const form = f.store
+      .read_events_after('core', 0)
+      .findLast((row) => row.kind === 'user_input_requested')!.payload;
+    expect(row_body(form, { created_at: 100, settlement: null })).toMatchObject({
+      can_decline: true,
+      questions: [{ question_id: 'place', text_only: true }],
+    });
   } finally {
     await app.close();
     await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
@@ -270,7 +338,6 @@ test('answer uploads retain readable files and their identity across retries and
 
 test('an attachment-only free-text answer is valid, while a closed-choice answer cannot carry files', async () => {
   const { ordered_user_input_answers } = await import('../conversation/logic/user_input.ts');
-  const { UserInputQuestion, UserInputOption } = await import('../conversation/events.ts');
   const { MessageFile } = await import('../conversation/message_content.ts');
   const question = new UserInputQuestion({
     question_id: 'proof',
@@ -299,4 +366,16 @@ test('an attachment-only free-text answer is valid, while a closed-choice answer
       [new UserInputAnswer({ ...answer, answers: ['Browser'] })],
     ),
   ).toBeNull();
+  // A backend that carries words only: the core refuses what the driver could not send, before it
+  // saves the answer, so a remote question never closes on a reply that the agent cannot get.
+  const words = new UserInputQuestion({ ...question, multi_select: true, text_only: true });
+  const given = (answers: string[], attachments = answer.attachments) =>
+    ordered_user_input_answers(
+      [words],
+      [new UserInputAnswer({ question_id: 'proof', answers, attachments })],
+    );
+  expect(given(['Browser'])).toBeNull();
+  expect(given(['Browser', 'one', 'two'], [])).toBeNull();
+  expect(given(['  '], [])).toBeNull();
+  expect(given(['Browser', 'one'], [])).not.toBeNull();
 });

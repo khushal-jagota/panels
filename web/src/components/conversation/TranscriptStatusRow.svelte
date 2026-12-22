@@ -10,6 +10,7 @@
    *
    *  A message that was not delivered says so inside its bubble (UserMessage), not here. */
   import { untrack, type Snippet } from "svelte";
+  import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import type { TranscriptStatus } from "../../lib/conversation/transcript";
   import { statusReason } from "../../lib/conversation/transcript";
@@ -45,13 +46,8 @@
   $effect.pre(() => { if (detailsOpen) detailsDrawn = true; });
   let copied = $state(false);
   async function copyDetails(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(status.detail ?? "");
-      copied = true;
-      setTimeout(() => (copied = false), COPIED_MARK_MS);
-    } catch {
-      copied = false;
-    }
+    copied = await copyToClipboard(status.detail ?? "");
+    if (copied) setTimeout(() => (copied = false), COPIED_MARK_MS);
   }
 </script>
 
@@ -95,6 +91,8 @@
   {/if}
   {#if status.action === "choose-model"}
     <div class="c2-failed-next"><button type="button" data-conversation-status-choose-model onclick={() => openComposerModelPicker(root)}>Choose another model</button></div>
+  {:else if status.action === "new-conversation"}
+    <p class="c2-failed-next" data-conversation-status-new-conversation>{status.next}</p>
   {:else if status.action === "sign-in"}
     <div class="c2-failed-next"><button type="button" data-conversation-status-sign-in onclick={() => requestSignIn(root)}>Sign in</button></div>
   {/if}
@@ -197,7 +195,8 @@
   .c2-failed.is-open > .c2-failed-copy { opacity: 1; visibility: visible; }
   @media (pointer: coarse) { .c2-failed-copy { width: 32px; height: 32px; top: 0; right: 0; } }
   /* The next step stands under the line, in the mark's column. */
-  .c2-failed-next { display: flex; padding-inline-start: var(--cv-mark-slot); margin-top: var(--cv-s2); }
+  .c2-failed-next { display: flex; padding-inline-start: var(--cv-mark-slot); margin: var(--cv-s2) 0 0; }
+  p.c2-failed-next { color: var(--cv-system-ink); font-family: var(--cv-font); font-size: var(--cv-type-meta); line-height: var(--cv-leading-meta); }
   .c2-failed-next button {
     height: 24px;
     padding: 0 var(--cv-s2);

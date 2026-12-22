@@ -1,5 +1,5 @@
 [Unit]
-Description=Panels SQLite database backup
+Description=Regular Staff SQLite database backup
 After=panels-live.service
 
 [Service]

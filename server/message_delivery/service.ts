@@ -37,20 +37,20 @@ import {
 import { read_manager, update_manager_launch_configuration } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
 import { validate_launch_configuration } from '../managers/launch_settings.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { MessageRecordedToOwner } from './contracts.ts';
 import type { MessageAdmission, MessageDeliveryResult } from './contracts.ts';
 export function sender_label(ctx: RequestContext, detail?: ReadSql): string {
   const sender = ctx.principal;
   if (sender.kind === 'owner') return 'owner';
-  if (sender.kind === 'chief') return 'Chief';
+  if (sender.kind === 'chief') return 'The Boss';
   if (sender.kind === 'unidentified') return 'External sender';
   if (sender.kind === 'ticket') {
-    if (!detail) return `Ticket ${sender.id}`;
+    if (!detail) return `Worker ${sender.id}`;
     const ticket = read_ticket(detail, sender.id);
     const under =
       ticket.manager_kind === 'chief'
-        ? 'Chief'
+        ? 'The Boss'
         : `Manager "${ticket.manager_title}" (manager ${ticket.manager_id})`;
     return `Worker on "${ticket.title}" (ticket ${sender.id}), under ${under}`;
   }
@@ -61,7 +61,7 @@ function sender_conversation_id(database: Database, sender: Principal): string |
   if (sender.kind === 'ticket')
     return database.read((sql) => read_ticket(sql, sender.id).conversation_id);
   if (sender.kind === 'chief')
-    return conversation_start.read_agent_conversation(database, CHIEF_SETTINGS_KEY);
+    return conversation_start.read_agent_conversation(database, CHIEF_AGENT_KEY);
   if (sender.kind === 'manager') {
     const item = database.read((sql) => read_manager(sql, sender.id).item);
     return conversation_start.read_agent_conversation(database, item.manager_agent_key);
@@ -101,7 +101,7 @@ async function record_in_sender_conversation(
 }
 export function sender_conversation_link_key(database: Database, sender: Principal): string {
   if (sender.kind === 'ticket') return `ticket:${sender.id}`;
-  if (sender.kind === 'chief') return `agent:${CHIEF_SETTINGS_KEY}`;
+  if (sender.kind === 'chief') return `agent:${CHIEF_AGENT_KEY}`;
   if (sender.kind === 'manager') {
     return `agent:${database.read((sql) => read_manager(sql, sender.id).item.manager_agent_key)}`;
   }
@@ -128,7 +128,7 @@ export function send_message(
   ctx: RequestContext,
   recipient: Principal,
   message: string | ConversationMessageContent,
-  mode: PromptDeliveryMode = 'queue',
+  mode: PromptDeliveryMode | undefined = undefined,
   options: SendMessageOptions = {},
 ): Promise<MessageDeliveryResult> {
   return own_recipient_delivery(conversations, () =>
@@ -142,7 +142,7 @@ async function send_message_owned(
   ctx: RequestContext,
   recipient: Principal,
   message: string | ConversationMessageContent,
-  mode: PromptDeliveryMode = 'queue',
+  mode: PromptDeliveryMode | undefined = undefined,
   options: SendMessageOptions = {},
 ): Promise<MessageDeliveryResult> {
   const caller = ctx.principal;
@@ -157,7 +157,7 @@ async function send_message_owned(
   if (recipient.kind !== 'owner')
     database.read((sql) => require_recipient_available(sql, recipient));
   const label = system_message
-    ? 'Panels'
+    ? 'Regular Staff'
     : recipient.kind === 'owner'
       ? sender_label(ctx)
       : database.read((sql) => sender_label(ctx, sql));
@@ -263,16 +263,16 @@ async function send_message_owned(
         });
     } else if (recipient.kind === 'chief') {
       delivered = await conversation_start
-        .conversation_link_lock(`agent:${CHIEF_SETTINGS_KEY}`)
+        .conversation_link_lock(`agent:${CHIEF_AGENT_KEY}`)
         .run(async () => {
           options.chief_admission_signal?.throwIfAborted();
           if (admission !== null) {
             const prior = await admission.preflight(
-              conversation_start.read_agent_conversation(database, CHIEF_SETTINGS_KEY),
+              conversation_start.read_agent_conversation(database, CHIEF_AGENT_KEY),
             );
             if (prior !== null) return prior;
           }
-          const current = conversation_start.read_agent_conversation(database, CHIEF_SETTINGS_KEY);
+          const current = conversation_start.read_agent_conversation(database, CHIEF_AGENT_KEY);
           const target = options.conversation_id ?? current;
           const pick = await pick_against(
             target,
@@ -286,13 +286,14 @@ async function send_message_owned(
           return conversation_start.send_to_agent_conversation(
             conversations,
             database,
-            CHIEF_SETTINGS_KEY,
+            CHIEF_AGENT_KEY,
             content,
             values,
             {
               ...metadata,
               signal: options.chief_admission_signal,
               pick,
+              retain_created_conversation: options.retain_created_conversation ?? false,
               conversation_id: target,
               created_conversation_id:
                 options.created_conversation_id ?? conversation_start.new_conversation_id(),

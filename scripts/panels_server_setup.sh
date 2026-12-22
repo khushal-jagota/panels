@@ -409,6 +409,12 @@ with socket.socket() as listener:
       echo "open $1 $address" >"$RUN/open.new"
       mv "$RUN/open.new" "$RUN/open"
     else
+      # A person reads this mode, and the report line below is for a program.
+      case "$1" in
+        sign-in) echo "Open this address in your browser, to add this server to your Tailscale:" ;;
+        https) echo "Open this address in your browser, to turn on HTTPS in Tailscale:" ;;
+      esac
+      echo "  $address"
       report open "$1" "$address"
     fi
   }
@@ -494,7 +500,13 @@ except subprocess.TimeoutExpired:
 sys.exit("Regular Staff setup refused: The install did not end in time.")
 '
     installing=1
-    as_home env TMPDIR="$work" "$python" -c "$install_program" "$INSTALL_SECONDS" "$@"
+    as_home env TMPDIR="$work" "$python" -c "$install_program" "$INSTALL_SECONDS" "$@" || {
+      status=$?
+      # panels_install.py keeps this status for GitHub's hourly limit. No home exists yet.
+      [ "$status" != 75 ] \
+        || fail download-limit "GitHub stopped the download, because this server's network asked too often. Try again in an hour."
+      exit "$status"
+    }
     note_new_home
     installing=''
   fi

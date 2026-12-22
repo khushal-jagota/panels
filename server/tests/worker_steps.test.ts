@@ -1,6 +1,6 @@
 import { setup as core_setup } from './conversation_core_fixture.ts';
 import { send_message } from '../message_delivery/service.ts';
-import { settle_recipient_event } from '../message_delivery/data/recipient_deliveries.ts';
+import { settle_message } from '../message_delivery/data/messages.ts';
 import { VendorSessionCursorRebound } from '../conversation/backends/contracts.ts';
 import { RETENTION_SECONDS } from '../ticket_workspaces/contracts.ts';
 import { read_workspace_states_for_tickets } from '../ticket_workspaces/data.ts';
@@ -9,7 +9,8 @@ import {
   PromptDiscardedEventPayload,
   PromptEventPayload,
 } from '../conversation/events.ts';
-import { pre_dispatch_validate } from '../needs/data.ts';
+import { pre_dispatch_validate, settle_submission } from '../needs/data.ts';
+import { worker_step_message_id_for_attempt } from '../runtime/worker_memory.ts';
 /** Gaps: autonomous orchestration and delivery fates are absent from Ticket route proofs.
  * Reuses Ticket SQLite fixtures and the existing in-memory contract. No provider adapter.
  */
@@ -303,7 +304,7 @@ test('restart refuses a Mac ticket while the Mac is away without changing it', a
     }),
   ).rejects.toMatchObject({
     code: 'validation',
-    message: 'Waiting for Mac: restart this Ticket once it is back',
+    message: 'Waiting for Mac: restart this Worker once it is back',
     detail: { ticket_id: ticket.id },
   });
   expect(kill).not.toHaveBeenCalled();
@@ -442,7 +443,7 @@ test('a step that cannot start waits longer each time, and one that can starts a
     refused.mockResolvedValue(new PromptDeliveryStarted());
     db.write((tx) =>
       tx.run(
-        "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES ('c:m','ticket',?,'c','1','{}','delivered','a')",
+        "INSERT INTO messages(message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES ('m','ticket',?,'c','1','{}','delivered','a')",
         [failing.id],
       ),
     );
@@ -489,7 +490,7 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
   expect(system.backend_prompt_writes(id)[0]).toMatchObject({
     content: expect.arrayContaining([
       expect.objectContaining({
-        text: expect.stringContaining('User approved the Brief proposal.'),
+        text: expect.stringMatching(/User approved the Brief proposal #\d+\./),
       }),
     ]),
   });
@@ -513,7 +514,7 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
     ).receipt?.outcome,
   ).toBe('applied');
   expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
-    'Delivery of the send-back reason is unconfirmed',
+    'Not filed. The User sent back the What Changes proposal #',
   );
   const starts = new AutomaticStartAdmission({ clock: () => 0 });
   Object.assign(system, { start_admission: starts });
@@ -535,15 +536,27 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
   // The ledger holds the opener's outcome. Uncertain is never resent automatically.
   db.write((tx) =>
     tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES (?,'ticket',?,?,'{}','{}','uncertain','attempt')",
-      [`${id}:${opener}`, ticket.id, id],
+      "INSERT INTO messages(message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES (?,'ticket',?,?,'{}','{}','uncertain','attempt')",
+      [opener, ticket.id, id],
     ),
   );
   expect(db.read((sql) => step_attempts.unresolved_notes(sql, ticket.id))).toHaveLength(1);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
   expect(() => propose(db, read(db, ticket.id), 'Receipt is uncertain.')).toThrow(
-    'Delivery of the send-back reason is unconfirmed',
+    `Ask your supervisor for panels ticket restart-worker ${ticket.id}. It brings the note again.`,
   );
+  // An agent that names the note had it. The write is undone, because the restart is next.
+  expect(() =>
+    db.write((tx) => {
+      const { ticket: filed } = apply(tx, 'propose', ticket.id, {
+        body: 'Named.',
+        principal: { kind: 'ticket', id: ticket.id },
+        now,
+        read_note: proposed.proposal_id,
+      });
+      throw new Error(filed.pending_proposal!.body);
+    }),
+  ).toThrow('Named.');
   expect(system.backend_prompt_writes(id)).toHaveLength(2);
   const result = await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   expect(result.revision_restarted_in_fresh_conversation).toBe(true);
@@ -579,12 +592,22 @@ test('an explicit restart recovers an archived send-back with no receipt evidenc
     tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]);
   });
   const awaiting = read(db, ticket.id);
-  expect(db.read((sql) => step_attempts.current_send_back(sql, awaiting))).toMatchObject({
+  expect(db.read((sql) => step_attempts.current_decision(sql, awaiting))).toMatchObject({
     delivery: 'unknown',
     message: command.message,
   });
-  expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
-    'Delivery of the send-back reason is unconfirmed',
+  // No attempt holds the note, so only a restart brings its picture. The number alone does not.
+  expect(() =>
+    db.write((tx) =>
+      apply(tx, 'propose', ticket.id, {
+        body: 'Too early.',
+        principal: { kind: 'ticket', id: ticket.id },
+        now,
+        read_note: proposed.proposal_id,
+      }),
+    ),
+  ).toThrow(
+    `The note has 1 file. Its message did not arrive. Ask your supervisor for panels ticket restart-worker ${ticket.id}. It brings the note again.`,
   );
   // The running turn holds the opener, which has no note to give.
   expect((await start_ready_worker_step(ticket.id, files)).delivery_fate).toBe('queued');
@@ -655,12 +678,35 @@ test('a later send-back carries stranded feedback in order and Done gets no wake
   expect(writes).toHaveLength(2);
   expect(writes[1]!.text).toContain(pending.map((note) => note.text).join('\n\n'));
   system.complete_running_turn(id);
-  advance(db, read(db, ticket.id));
+  const last = propose(db, advance(db, read(db, ticket.id), 'needs_consequences'), 'Landed.');
+  db.write((tx) =>
+    apply(
+      tx,
+      'decide',
+      ticket.id,
+      'last-note',
+      {
+        decision: 'approve',
+        field: 'consequences',
+        proposal_id: last.proposal_id,
+        message: 'Last reason.',
+      },
+      OWNER,
+      now,
+    ),
+  );
   await start_ready_worker_step(ticket.id, options);
   expect(system.backend_prompt_writes(id)).toHaveLength(2);
-  // The approvals that reached Done opened no attempt, so their notes went nowhere.
+  // Done opens no attempt, so the supervisor gets the last note.
   expect(read(db, ticket.id).step_attempt).toBeNull();
   expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(false);
+  expect(
+    db.read((sql) =>
+      sql.all("SELECT recipient_kind,summary FROM needs WHERE kind='completion_notice'"),
+    ),
+  ).toEqual([
+    { recipient_kind: 'chief', summary: expect.stringContaining('The note:\nLast reason.') },
+  ]);
 });
 test('poll hook, in-flight deduplication, and shutdown share one loop owner', async () => {
   const { db, system, options } = setup();
@@ -949,12 +995,12 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
       [conversation_id],
     );
     tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}','{}','dispatching','taken')",
-      [`${conversation_id}:${opener}`, ticket.id, conversation_id],
+      "INSERT INTO messages(message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}','{}','sending','taken')",
+      [opener, ticket.id, conversation_id],
     );
-    settle_recipient_event(tx, conversation_id, new PromptEventPayload(message(opener)));
+    settle_message(tx, conversation_id, new PromptEventPayload(message(opener)));
     apply(tx, 'attempt_started', attempt_id, 1, now);
-    settle_recipient_event(
+    settle_message(
       tx,
       conversation_id,
       new PromptDeliveryUncertainEventPayload({ ...message(opener), failure_detail: null }),
@@ -971,7 +1017,7 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
   advance(db, opened);
   expect(read(db, ticket.id).stage).toBe('done');
   db.write((tx) =>
-    settle_recipient_event(
+    settle_message(
       tx,
       opened.conversation_id!,
       new PromptDiscardedEventPayload({
@@ -993,7 +1039,211 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
       sql.all("SELECT 1 FROM needs WHERE ticket_id=? AND kind='error_alert'", [ticket.id]),
     ),
   ).toEqual([]);
+
+  // Safe fixed causes on initial start, paired resumed start, and uncertain delivery (zero feedback),
+  // plus negative controls with sensitive markers and no restart loop.
+  const { OUTPUT_LINE_LIMIT_REASON, RESUME_OPTION_UNSUPPORTED_REASON } =
+    await import('../conversation/backends/safe_failures.ts');
+  const { PromptDeliveryRefusedEventPayload } = await import('../conversation/events.ts');
+  const { ticket_detail } = await import('../tickets/views.ts');
+  const { workspace_ticket } = await import('../tickets/workspace/views.ts');
+  const { is_ready_for_worker_step } = await import('../runtime/worker_step_readiness.ts');
+  const OWNER = { kind: 'owner', id: 'owner' } as const;
+
+  const settle_case = (
+    ticket_id: string,
+    kind: 'refused' | 'uncertain',
+    detail: string | null,
+    options_case: { paired?: boolean; resume?: boolean; no_feedback?: boolean } = {},
+  ) => {
+    let opener_id = '';
+    const conv_id = `conv_${ticket_id}`;
+    const open = read(db, ticket_id).step_attempt!;
+    db.write((tx) => {
+      if (options_case.paired) {
+        const row = tx.get<{ stage: string; workflow_json: string }>(
+          'SELECT stage,workflow_json FROM tickets WHERE id=?',
+          [ticket_id],
+        )!;
+        const wf = JSON.parse(row.workflow_json) as {
+          stages: { id: string; ownership_mode: string }[];
+        };
+        for (const s of wf.stages) if (s.id === row.stage) s.ownership_mode = 'user';
+        tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [JSON.stringify(wf), ticket_id]);
+      }
+      if (options_case.no_feedback)
+        tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE attempt_id=?", [
+          open.attempt_id,
+        ]);
+      tx.run(
+        "INSERT OR IGNORE INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES(?,'codex','/','full',0)",
+        [conv_id],
+      );
+      tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conv_id, ticket_id]);
+      if (options_case.resume)
+        tx.run(
+          "UPDATE ticket_step_attempts SET resume_count=1,resume_reason='interrupted' WHERE attempt_id=?",
+          [open.attempt_id],
+        );
+      const started = apply(tx, 'start_step', ticket_id, { readiness_check: () => true, now });
+      opener_id = started!.opener_message_id;
+      apply(tx, 'opener_dispatched', started!.attempt_id, now);
+      tx.run(
+        "INSERT INTO messages(message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}','{}','sending','a1')",
+        [opener_id, ticket_id, conv_id],
+      );
+      const event =
+        kind === 'refused'
+          ? new PromptDeliveryRefusedEventPayload({
+              ...message(opener_id),
+              refusal_reason: 'backend_did_not_start',
+              refusal_detail: detail,
+            })
+          : new PromptDeliveryUncertainEventPayload({
+              ...message(opener_id),
+              failure_detail: detail,
+            });
+      tx.run('INSERT INTO conversation_events VALUES(?,1,?,?,0)', [
+        conv_id,
+        event.kind,
+        JSON.stringify(event),
+      ]);
+      settle_message(tx, conv_id, event);
+    });
+    const current = read(db, ticket_id);
+    return db.read((sql) => ({
+      detail: ticket_detail(sql, ticket_id, now, OWNER),
+      workspace: workspace_ticket(sql, ticket_id, OWNER),
+      ready: is_ready_for_worker_step(sql, current, { worker_type_definition: current.workflow }),
+      alerts: sql.all<{ summary: string }>(
+        "SELECT summary FROM needs WHERE ticket_id=? AND kind='error_alert'",
+        [ticket_id],
+      ),
+    }));
+  };
+
+  // Initial start overflow and unsupported resume option surface fixed causes with no restart loop.
+  const t_overflow = create_ticket(db);
+  const r_overflow = settle_case(t_overflow.id, 'refused', OUTPUT_LINE_LIMIT_REASON);
+  expect(r_overflow.detail.worker_error_reason).toBe(
+    `could not start (output_line_limit): ${OUTPUT_LINE_LIMIT_REASON}`,
+  );
+  expect(r_overflow.detail.worker_error_detail).toBeUndefined();
+  expect(r_overflow.ready).toBe(false);
+
+  const t_unsupported = create_ticket(db);
+  const r_unsupported = settle_case(t_unsupported.id, 'refused', RESUME_OPTION_UNSUPPORTED_REASON);
+  expect(r_unsupported.detail.worker_error_reason).toBe(
+    `could not start (resume_option_unsupported): ${RESUME_OPTION_UNSUPPORTED_REASON}`,
+  );
+  expect(r_unsupported.ready).toBe(false);
+
+  // Negative control: other start errors, also ones close to a trusted sentence, never reach the
+  // Ticket or its alert. The previous wording of the line limit is such a sentence too.
+  for (const text of [
+    'raw crash SENSITIVE_START_MARKER',
+    `${OUTPUT_LINE_LIMIT_REASON} token=SENSITIVE_START_MARKER`,
+    `/home/SENSITIVE_START_MARKER: ${OUTPUT_LINE_LIMIT_REASON}`,
+    OUTPUT_LINE_LIMIT_REASON.replace('Regular Staff', 'Panels'),
+    'Git is missing on SENSITIVE_START_MARKER.',
+  ]) {
+    const r_neg_start = settle_case(create_ticket(db).id, 'refused', text);
+    expect(r_neg_start.detail.worker_error_reason).toBe('could not start (backend_did_not_start)');
+    expect(r_neg_start.detail.worker_error_detail).toBeUndefined();
+    expect(r_neg_start.alerts).toHaveLength(1);
+    expect(JSON.stringify(r_neg_start)).not.toMatch(/SENSITIVE_START_MARKER|line limit/);
+  }
+
+  // Each cause that a person can cure passes alone: not the text around it, and with the machine.
+  const { GIT_MISSING, github_not_connected, github_other_account, github_no_access } =
+    await import('../ticket_workspaces/start_failures.ts');
+  for (const [cause, sentence] of [
+    ['git_missing', GIT_MISSING],
+    ['github_not_connected', github_not_connected('acorn-books/shop')],
+    ['github_other_account', github_other_account('acorn-books/shop', 'sam', 'mira')],
+    ['github_no_access', github_no_access('acorn-books/shop', 'mira')],
+  ]) {
+    const curable = create_ticket(db);
+    const { name } = db.read((sql) => read_machine(sql, curable.machine_id));
+    const r_curable = settle_case(
+      curable.id,
+      'refused',
+      `Ticket worktree unavailable: ${sentence} SENSITIVE_START_MARKER`,
+    );
+    const reason = `could not start (${cause}): ${sentence.replace('this machine', name)}`;
+    expect(r_curable.detail.worker_error_reason).toBe(reason);
+    expect(r_curable.alerts[0]?.summary).toContain(reason);
+    expect(JSON.stringify(r_curable)).not.toContain('SENSITIVE_START_MARKER');
+  }
+
+  // Paired resumed start preserves recognized overflow and blocks sensitive marker.
+  const t_paired = create_ticket(db);
+  const r_paired = settle_case(t_paired.id, 'refused', OUTPUT_LINE_LIMIT_REASON, {
+    paired: true,
+    resume: true,
+  });
+  expect(r_paired.detail.worker_error_reason).toBe(
+    `the resume opener was refused (backend_did_not_start): ${OUTPUT_LINE_LIMIT_REASON}`,
+  );
+  expect(r_paired.ready).toBe(false);
+
+  const t_paired_neg = create_ticket(db);
+  const r_paired_neg = settle_case(t_paired_neg.id, 'refused', 'SENSITIVE_PAIRED_MARKER', {
+    paired: true,
+    resume: true,
+  });
+  expect(r_paired_neg.detail.worker_error_reason).toBe(
+    'the resume opener was refused (backend_did_not_start)',
+  );
+  expect(JSON.stringify(r_paired_neg)).not.toContain('SENSITIVE_PAIRED_MARKER');
+
+  // Uncertain delivery with ZERO decision feedback keeps exact "delivery uncertain" AND carries
+  // worker_error_detail ONLY when recognized.
+  const t_uncertain = create_ticket(db);
+  const r_uncertain = settle_case(t_uncertain.id, 'uncertain', OUTPUT_LINE_LIMIT_REASON, {
+    no_feedback: true,
+  });
+  expect(r_uncertain.detail.worker_error_reason).toBe('delivery uncertain');
+  expect(r_uncertain.detail.worker_error_detail).toBe(OUTPUT_LINE_LIMIT_REASON);
+  expect(r_uncertain.workspace).toMatchObject({
+    worker_error_reason: 'delivery uncertain',
+    worker_error_detail: OUTPUT_LINE_LIMIT_REASON,
+    unresolved_decision_feedback: [],
+  });
+  expect(r_uncertain.alerts[0]?.summary).toContain('delivery uncertain');
+  expect(r_uncertain.alerts[0]?.summary).toContain(OUTPUT_LINE_LIMIT_REASON);
+  expect(r_uncertain.ready).toBe(false);
+
+  const t_uncertain_neg = create_ticket(db);
+  const r_uncertain_neg = settle_case(
+    t_uncertain_neg.id,
+    'uncertain',
+    'SENSITIVE_UNCERTAIN_MARKER',
+  );
+  expect(r_uncertain_neg.detail.worker_error_reason).toBe('delivery uncertain');
+  expect(r_uncertain_neg.detail.worker_error_detail).toBeUndefined();
+  expect('worker_error_detail' in r_uncertain_neg.workspace).toBe(false);
+  expect(JSON.stringify(r_uncertain_neg)).not.toContain('SENSITIVE_UNCERTAIN_MARKER');
   void system;
+
+  // A Stop refused the opener before a machine fetched it. The step waits, as after a Stop of its
+  // turn, and Panels does not send it again.
+  const stopped = create_ticket(db);
+  await start_ready_worker_step(stopped.id, options);
+  const attempt = read(db, stopped.id).step_attempt!;
+  db.write((tx) =>
+    settle_submission(
+      tx,
+      worker_step_message_id_for_attempt(stopped.id, attempt.attempt_id),
+      'refused',
+      now,
+      'stopped_before_delivery',
+    ),
+  );
+  expect(read(db, stopped.id).step_attempt).toMatchObject({
+    attempt_id: attempt.attempt_id,
+    state: 'waiting',
+  });
 });
 
 // Gap: a saved upload token is not delivery. This reuses the existing Worker prompt fixture,
@@ -1141,9 +1391,7 @@ test('a kickoff racing a steer shares admission order without releasing its clai
     expect(
       f.database
         .read((sql) =>
-          sql.all<{ payload: string }>(
-            'SELECT payload FROM recipient_deliveries ORDER BY delivery_order',
-          ),
+          sql.all<{ payload: string }>('SELECT payload FROM messages ORDER BY message_order'),
         )
         .map((row) => JSON.parse(row.payload).sender_message_id),
     ).toEqual([expect.stringMatching(/^worker_step_message_/), 'correction']);

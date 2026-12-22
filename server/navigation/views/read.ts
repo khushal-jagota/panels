@@ -122,7 +122,7 @@ function ticketRow(id: string, raw: Fact, conversation: Fact | null, settled: bo
   const presentation = ticket_presentation(raw, conversation?.attention?.current ?? null, settled);
   Object.assign(row.value, presentation, {
     stage_display: {
-      label: currentStageLabel(presentation, raw.is_backlogged),
+      label: currentStageLabel(presentation, raw.is_backlogged, conversation?.pending_ask?.kind),
       mark: currentStageMark(
         stageMarkerStatus(presentation.group, raw.ticket_status),
         !!raw.gating_field &&
@@ -195,10 +195,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       const { key: item, full } = pending.pop()!;
       const encoded = identity(item);
       const existing = found.get(encoded) ?? records.get(encoded);
-      if (
-        existing !== undefined &&
-        (item[0] !== 'manager' || !full || 'recap_reference' in existing.value)
-      )
+      if (existing !== undefined && (item[0] !== 'manager' || !full || 'recap' in existing.value))
         continue;
       const raw = fact(item);
       if (raw === null) throw new NavigationUnavailable('navigation view dependency is absent');

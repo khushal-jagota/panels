@@ -27,6 +27,7 @@ export type AnswerUserInput = {
   answers: UserInputAnswer[];
   kind?: 'answer_user_input';
   request_id: string;
+  user_input_action?: 'answer' | 'decline';
 };
 export type AskKind = 'permission' | 'user_input';
 export type AskReference = {
@@ -106,7 +107,8 @@ export type BackendRequest = {
     | 'read_usage_summary'
     | 'github_status'
     | 'github_repositories'
-    | 'github_use_for_git';
+    | 'github_use_for_git'
+    | 'github_install_git';
   secret_id?: string;
   session_id?: string;
   update_id?: string;
@@ -121,6 +123,7 @@ export type BackendSnapshot = {
   executable_path: string | null;
   identity: BackendIdentity | null;
   installed: boolean;
+  model_read?: 'pending' | 'levels_missing' | 'model_refused';
   models_complete?: boolean;
   reasoning_effort_options: string[];
   update_advisory: BackendUpdateAdvisory | null;
@@ -134,7 +137,11 @@ export type BackendUpdateAdvisory = {
   update_available: boolean;
   update_command: string[] | null;
 };
-export type BackendUserInputRequest = { questions: UserInputQuestion[]; request_id: string };
+export type BackendUserInputRequest = {
+  can_decline?: boolean;
+  questions: UserInputQuestion[];
+  request_id: string;
+};
 export type BackgroundTaskEnded = { run_id?: string; task_id: string; task_status: string };
 export type BackgroundTaskStarted = {
   parent_task_id?: string;
@@ -264,6 +271,7 @@ export type DurableAnswer = {
   answer_id: string;
   ask: AskReference;
   option_id: string | null;
+  user_input_action?: 'answer' | 'decline';
   user_input_answers?: UserInputAnswer[] | null;
 };
 export type EnvelopeKind =
@@ -287,6 +295,7 @@ export type ExecutorIdentity = {
   executor_incarnation: string;
   protocol_version: number;
   spool_format_version: number;
+  supports_user_input_decline?: boolean;
   supports_work_moves?: boolean;
 };
 export type ExecutorRefusal = {
@@ -302,9 +311,39 @@ export type FileManifest = {
   scope: FileScope;
   sha256: string;
 };
-export type FileScope = 'ticket' | 'conversation' | 'manager';
+export type FileScope = 'ticket' | 'conversation' | 'manager' | 'home';
 export type FileSnapshot = { local_path: string; manifest: FileManifest };
 export type FileUploadRequest = { child: ChildReference; manifest: FileManifest };
+export type HomeEntry = {
+  byte_count?: number;
+  kind: 'file' | 'folder' | 'link';
+  mode: number;
+  modified_us: number;
+  relative_path: string;
+  sha256?: string;
+  target?: string;
+};
+export type HomeList = { byte_count: number; sha256: string };
+export type HomeMoveAnswer = {
+  folder?: string;
+  list?: HomeList;
+  place?: HomePlace;
+  special_files?: string[];
+  special_files_count?: number;
+};
+export type HomeMoveQuestion = {
+  after_stop?: boolean;
+  job_id: string;
+  previous_manager_id?: string;
+  step: 'place' | 'list' | 'send';
+};
+export type HomePlace = {
+  folder: string;
+  free_bytes: number;
+  ignores_case: boolean;
+  ignores_unicode_form: boolean;
+  path_limit: number;
+};
 export type IpcOperation = 'read' | 'write' | 'retry' | 'health' | 'quiesce' | 'preview';
 export type IpcRequest = {
   capability: string | null;
@@ -352,6 +391,7 @@ export type LeaseRequest = {
   admission_stopped: boolean;
   backend_controls?: boolean;
   backend_installs?: boolean;
+  brings_homes?: boolean;
   brings_ticket_files?: boolean;
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   command_runs?: boolean;
@@ -539,6 +579,7 @@ export type ServerMoveNotice = { move_id: string };
 export type StartRun = {
   bring_ticket_files?: boolean;
   canonical_skill_snapshot: CanonicalSkillSnapshot;
+  home_list?: HomeList;
   kind?: 'start';
   move_id?: string;
   move_note?: string;
@@ -618,6 +659,7 @@ export type UserInputQuestion = {
   options: UserInputOption[];
   question: string;
   question_id: string;
+  text_only?: boolean;
 };
 export type UserInputRequested = { request: BackendUserInputRequest };
 export type VendorSessionCursorRebound = { vendor_session_cursor: string };
@@ -625,6 +667,7 @@ export type WaitingConversation = { conversation_id: string; oldest_sequence: nu
 export type WorkMoveProof = { published_branch: string | null; published_revision: string | null };
 export type WorkMoveSourceRequest = {
   files_only?: boolean;
+  home?: HomeMoveQuestion;
   owner_id: string;
   owner_kind: 'ticket' | 'manager' | 'chief';
   repository?: WorkspaceRepository;
@@ -635,6 +678,7 @@ export type WorkMoveSourceResult = {
   files_refused?: string[];
   files_refused_count?: number;
   files_sending?: boolean;
+  home?: HomeMoveAnswer;
   proof: WorkMoveProof | null;
 };
 export type WorkerCleanupUncertainty = {
@@ -804,5 +848,6 @@ export interface WireTypes {
   CommandRunCredentialRead: CommandRunCredentialRead;
   CommandRunCredentialValue: CommandRunCredentialValue;
   TicketFileListLine: TicketFileListLine;
+  HomeEntry: HomeEntry;
 }
 export type WireRootName = keyof WireTypes;

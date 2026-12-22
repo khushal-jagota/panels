@@ -1,3 +1,4 @@
+import type { ProposalStructure, StageDesign } from "../../../server/tickets/logic/proposal_parts/contracts.ts";
 import type { ReviewChoices } from "../../../server/tickets/logic/review_choices.ts";
 import type { LaunchConfiguration } from "../../../server/drivers/core/launch_configuration.ts";
 import type { ConversationSignal } from "./conversationSignal";
@@ -122,6 +123,9 @@ export type WorkerTypeRecordStage = {
   ownership_mode: StageOwnershipMode | null;
   instructions?: string;
   review_questions?: string[];
+  /** The parts of its proposal, and how the card looks. Absent for free text. */
+  structure?: ProposalStructure;
+  design?: StageDesign;
   /** A command stage's command. Agents declare it at creation; the editor keeps it as it is. */
   command?: CommandStageDeclaration;
 };
@@ -252,6 +256,8 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   field_approvals?: Record<string, TicketFieldApproval>;
   pending_proposal: PendingTicketProposal | null;
   unresolved_decision_feedback?: UnresolvedDecisionFeedback[];
+  worker_error_reason?: string;
+  worker_error_detail?: string;
   awaiting_reply?: boolean;
   awaiting_answer?: boolean;
   awaiting_approval?: boolean;

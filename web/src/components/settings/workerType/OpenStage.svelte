@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, untrack, type Snippet } from "svelte";
   import type { InlineEditDraft } from "../../../lib/inlineEditDraft";
   import { renderMarkdownToElement, serializeMarkdownDomToSource } from "../../../lib/markdownPipeline";
   import { EVERY_STAGE } from "../../../lib/settings/workflowEdits";
@@ -9,11 +9,12 @@
   import InlineEdit from "../../InlineEdit.svelte";
   import PageActionsMenu from "../../pageHeader/PageActionsMenu.svelte";
   import NotSaved from "./NotSaved.svelte";
+  import StageParts from "./StageParts.svelte";
   import StageQuestions from "./StageQuestions.svelte";
 
   /* The open stage: its name, who owns it, its guidance and its review questions. `stage` is
      absent for the text that every stage gets. */
-  let { saves, stage, guidance, isNew = false, sideways = false, earlier, later, onTypeName, onNamed, onMove, onRemove }: {
+  let { saves, stage, guidance, isNew = false, sideways = false, earlier, later, proposal, onTypeName, onNamed, onMove, onRemove }: {
     saves: WorkflowSaves;
     stage?: WorkerTypeRecordStage;
     guidance: string;
@@ -24,6 +25,8 @@
     /** The stage that it goes in front of when it moves. Absent when it cannot move there. */
     earlier?: string;
     later?: string;
+    /** What the stage hands over, under its questions. */
+    proposal?: Snippet;
     onTypeName: (name: string | null) => void;
     /** A new stage got its name, or null when the person left it without one. */
     onNamed: (name: string | null) => void;
@@ -35,7 +38,7 @@
   const isGone = $derived(saves.isGone(id));
   const canChange = $derived(stage !== undefined && !stage.is_terminal && !isGone);
   const draft: InlineEditDraft = { value: null, error: null, saving: false };
-  const OWNERS: readonly { value: StageOwnershipMode; label: string }[] = [{ value: "worker", label: "Staff owned" }, { value: "user", label: "Paired" }];
+  const OWNERS: readonly { value: StageOwnershipMode; label: string }[] = [{ value: "worker", label: "Worker owned" }, { value: "user", label: "Paired" }];
 
   function saveGuidance(value: string, from: string): void {
     // The editor writes Markdown in its own style. Words that nobody changed stay as they are.
@@ -103,84 +106,49 @@
   const headEdit = $derived(addEdit?.state === "failed" ? addEdit : nameEdit);
 </script>
 
-<div data-open-stage={id} onfocusin={() => { saves.typing = id; }} onfocusout={leave}>
-  <div class="stage-head">
-    {#if !stage}
-      <h2 class="stage-name">Across the workflow</h2>
-    {:else}
-      <input class="stage-name" type="text" placeholder="Stage name" aria-label="Stage name" autocomplete="off" readonly={isGone} bind:value={name} bind:this={input}
-        onfocus={startName} oninput={typeName} onblur={leaveName} onkeydown={nameKey} />
-      {#if stage.ownership_mode === "command"}<span class="stage-command-owner">Command</span>
-      {:else if canChange}
-        <ChoiceMenu label="Stage ownership" variant="ghost" caret={false} options={OWNERS} value={stage.ownership_mode === "worker" ? "worker" : "user"} onchange={(value) => saves.own(id, value)} />
-      {/if}
-      {#if !stage.is_terminal && stage.id !== "needs_brief"}
-        <PageActionsMenu label="Move or remove this stage" groups={[[
-          { id: "earlier", label: sideways ? "Move earlier" : "Move up", disabled: !earlier || isGone, run: () => { if (earlier) onMove(earlier); } },
-          { id: "later", label: sideways ? "Move later" : "Move down", disabled: !later || isGone, run: () => { if (later) onMove(later); } },
-          { id: "remove", label: "Remove", destructive: true, run: onRemove }
-        ]]} />
-      {/if}
-    {/if}
-  </div>
-  {#if stage}<NotSaved {saves} edit={headEdit} note={saves.notes.get(id)} head />{/if}
-
-  {#if stage?.is_terminal}
-    <p class="stage-end">The Ticket ends here.</p>
+{#snippet nameField()}
+  {#if !stage}
+    <h2 class="stage-name">Across the workflow</h2>
   {:else}
-    {#if stage?.command}
-      {@const command = stage.command}
-      <section class="part" data-stage-command>
-        <h3>Command</h3>
-        <div class="command">
-          <pre>{command.text}</pre>
-          <p>Panels runs this in the worktree, with a limit of {command.time_limit_seconds} seconds{command.safe_to_rerun ? ". Safe to rerun" : ""}.{#if command.secret_names.length}{" "}Keys it can read: {command.secret_names.join(", ")}.{/if}</p>
-        </div>
-      </section>
+    <input class="stage-name" type="text" placeholder="Stage name" aria-label="Stage name" autocomplete="off" readonly={isGone} bind:value={name} bind:this={input}
+      onfocus={startName} oninput={typeName} onblur={leaveName} onkeydown={nameKey} />
+  {/if}
+{/snippet}
+{#snippet aside()}
+  {#if stage}
+    {#if stage.ownership_mode === "command"}<span class="stage-command-owner">Command</span>
+    {:else if canChange}
+      <ChoiceMenu label="Stage ownership" variant="ghost" caret={false} options={OWNERS} value={stage.ownership_mode === "worker" ? "worker" : "user"} onchange={(value) => saves.own(id, value)} />
     {/if}
-    <section class="part">
-      <h3>Guidance</h3>
-      <div class="guidance worker-type-text">
-        <InlineEdit value={guidance} markdown multiline ariaLabel="Guidance" {draft}
-          placeholder={stage ? "What must this stage produce?" : "Instructions that apply to every stage"}
-          onSave={async (raw, replaced) => saveGuidance(raw, replaced)} />
-      </div>
-      <NotSaved {saves} edit={saves.editOf("text", id)} />
-    </section>
-    {#if stage}
-      <section class="part">
-        <h3>Review questions</h3>
-        <StageQuestions questions={stage.review_questions ?? []} onSave={(value, replaced) => saves.type({ kind: "questions", stage: id, value }, replaced)} />
-        <NotSaved {saves} edit={saves.editOf("questions", id)} />
-      </section>
+    {#if !stage.is_terminal && stage.id !== "needs_brief"}
+      <PageActionsMenu label="Move or remove this stage" groups={[[
+        { id: "earlier", label: sideways ? "Move earlier" : "Move up", disabled: !earlier || isGone, run: () => { if (earlier) onMove(earlier); } },
+        { id: "later", label: sideways ? "Move later" : "Move down", disabled: !later || isGone, run: () => { if (later) onMove(later); } },
+        { id: "remove", label: "Remove", destructive: true, run: onRemove }
+      ]]} />
     {/if}
   {/if}
+{/snippet}
+{#snippet problem()}{#if stage}<NotSaved {saves} edit={headEdit} note={saves.notes.get(id)} head />{/if}{/snippet}
+{#snippet text()}
+  <InlineEdit value={guidance} markdown multiline ariaLabel="Guidance" {draft}
+    placeholder={stage ? "What must this stage produce?" : "Instructions that apply to every stage"}
+    onSave={async (raw, replaced) => saveGuidance(raw, replaced)} />
+{/snippet}
+{#snippet textProblem()}<NotSaved {saves} edit={saves.editOf("text", id)} />{/snippet}
+{#snippet questions()}
+  <StageQuestions questions={stage?.review_questions ?? []} onSave={(value, replaced) => saves.type({ kind: "questions", stage: id, value }, replaced)} />
+  <NotSaved {saves} edit={saves.editOf("questions", id)} />
+{/snippet}
+
+<div data-open-stage={id} onfocusin={() => { saves.typing = id; }} onfocusout={leave}>
+  <StageParts {nameField} {aside} {problem} ended={stage?.is_terminal} command={stage?.command} guidance={text} guidanceProblem={textProblem} questions={stage ? questions : undefined} last={stage ? proposal : undefined} />
 </div>
 
 <style>
-  .stage-head { display:flex; align-items:center; gap:var(--space-1); min-height:34px; margin-bottom:var(--space-3); }
-  .stage-head :global(.page-actions) { margin-right:-7px; }
-  .stage-name { flex:1; min-width:0; height:34px; margin:0 0 0 -8px; padding:0 8px; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-primary); font-family:var(--font-ui); font-size:16px; font-weight:var(--weight-title); letter-spacing:-0.005em; text-overflow:ellipsis; transition:background var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease); }
-  h2.stage-name { display:flex; align-items:center; }
   .stage-name::placeholder { color:var(--tone-faint-words); font-weight:400; }
+  h2.stage-name { display:flex; align-items:center; }
   @media (hover:hover) { input.stage-name:hover:not(:focus, :read-only) { background:var(--state-step); } }
   input.stage-name:focus { background:var(--stage-ground); outline:0; box-shadow:inset 0 0 0 var(--border-hairline) var(--border-hover); caret-color:var(--accent-bright); }
   .stage-command-owner { flex:none; padding:0 var(--button-pad-x); color:var(--tone-tertiary); font-size:var(--type-button); }
-  .stage-end { margin:0; color:var(--tone-tertiary); font-size:var(--type-body); }
-  .part + .part { margin-top:var(--space-5); }
-  .part > h3 { display:flex; align-items:center; min-height:20px; margin:0 0 var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }
-  .command { padding:var(--space-4) var(--page-card-pad); border-radius:var(--page-card-radius); background:var(--stage-ground); color:var(--tone-tertiary); font-size:var(--type-small); }
-  .command pre { margin:0 0 var(--space-2); color:var(--tone-primary); font:var(--type-code)/1.6 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; }
-  .command p { margin:0; }
-
-  .guidance { border-radius:var(--page-card-radius); background:var(--stage-ground); transition:box-shadow var(--motion-fast) var(--motion-ease); }
-  .guidance:focus-within { box-shadow:inset 0 0 0 var(--border-hairline) var(--border-hover); }
-  .guidance :global(.ed) { min-height:52px; padding:var(--space-4) var(--page-card-pad); border-radius:inherit; outline:0; }
-  .guidance :global(.ed:is(:empty, [data-empty="true"])::before) { float:left; height:0; color:var(--tone-tertiary); font-style:normal; pointer-events:none; }
-  @media (max-width: 720px) {
-    .stage-name { height:40px; font-size:20px; }
-    .part > h3 { margin-left:var(--page-card-pad); }
-    .guidance { font-size:var(--type-input); }
-    .guidance :global(.ed) { padding:14px 16px; }
-  }
 </style>

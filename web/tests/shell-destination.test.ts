@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { joinedMachine } from "../src/lib/homeSetup/address";
 import { parseShellDestination } from "../src/lib/shellDestination";
 
 describe("persistent shell addresses", () => {
@@ -15,7 +16,18 @@ describe("persistent shell addresses", () => {
     expect(parseShellDestination(destination.hash)).toEqual(destination);
   });
 
-  it("changes Settings detail keys", () => {
+  // Risk: a Mac that joins the home comes back to the app, and the person never sees its agents.
+  it("reads the machine of a setup address before the page of The Boss takes its place", () => {
+    expect(joinedMachine("#/setup/agents?machine=m_1")).toBe("m_1");
+    expect(joinedMachine("#/setup/model")).toBeNull();
+    for (const address of ["#/setup/agents?machine=m_1", "#/setup/model"])
+      expect(parseShellDestination(address).hash).toBe("#/workspace/chief-of-staff");
+  });
+
+  // Risk: a new key draws the page again. A tab of Usage then forgets the period and the filter.
+  it("changes Settings detail keys, but keeps one key for the tabs of Usage", () => {
+    const usage = ["", "/tokens", "/cost", "/limits"].map(tab => parseShellDestination("#/settings/usage" + tab).key);
+    expect(new Set(usage).size).toBe(1);
     expect(parseShellDestination("#/settings/agents/chief-of-staff").key)
       .not.toBe(parseShellDestination("#/settings/workers/coding").key);
   });

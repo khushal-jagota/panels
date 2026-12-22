@@ -68,9 +68,27 @@ export class SavedSessionMissing extends SessionContinuityFailed {
     );
   }
 }
+/** The machine process ended before it took this command, so no agent has the prompt. */
+export class MachineProcessReplaced extends BackendAdapterError {}
 export class PromptWriteRefused extends BackendAdapterError {}
+/**
+ * A pre-send refusal for a message the agent cannot read: it carries an image or a file that this
+ * agent does not support. It keeps every `PromptWriteRefused` rule (nothing sent, draft kept),
+ * but the delivery layer maps it to the `attachment_not_supported` reason, which the client turns
+ * into an actionable sentence. The error text stays server-side and is never sent to the client.
+ */
+export class PromptAttachmentUnsupported extends PromptWriteRefused {}
 export class PromptWriteFailed extends BackendAdapterError {}
-export class RemoteCommandUncertain extends PromptWriteFailed {}
+export class RemoteCommandUncertain extends PromptWriteFailed {
+  /** Only populated for an explicitly recognized fixed failure cause; message keeps the command ID. */
+  readonly safe_failure_reason: string | null = null;
+  static with_safe_reason(
+    command_id: string,
+    safe_failure_reason: string | null,
+  ): RemoteCommandUncertain {
+    return Object.assign(new RemoteCommandUncertain(command_id), { safe_failure_reason });
+  }
+}
 export class DeliveryCancelled extends Error {}
 export class BackendPromptRejected extends BackendAdapterError {}
 export class PermissionAnswerWriteFailed extends BackendAdapterError {}
@@ -111,16 +129,9 @@ export class BackendSteerRefused {
 }
 export class BackendSteerUncertain {
   readonly composed_content_delivered: boolean | null;
-  readonly not_delivered: Promise<boolean> | null;
-  constructor(
-    values: {
-      composed_content_delivered?: boolean | null;
-      not_delivered?: Promise<boolean> | null;
-    } = {},
-  ) {
+  constructor(values: { composed_content_delivered?: boolean | null } = {}) {
     this.composed_content_delivered =
       values.composed_content_delivered === undefined ? true : values.composed_content_delivered;
-    this.not_delivered = values.not_delivered === undefined ? null : values.not_delivered;
   }
 }
 export class BackendPermissionAsk {
@@ -151,14 +162,24 @@ export class BackendPermissionAsk {
 export class BackendUserInputRequest {
   readonly request_id: string;
   readonly questions: readonly UserInputQuestion[];
-  constructor(values: { request_id: string; questions: readonly UserInputQuestion[] }) {
+  /** Whether a person may decline the whole request. Only a backend that can send a distinct
+   * decline sets this; an older reader that does not know the field simply shows no decline. */
+  readonly can_decline: boolean;
+  constructor(values: {
+    request_id: string;
+    questions: readonly UserInputQuestion[];
+    can_decline?: boolean;
+  }) {
     this.request_id = values.request_id;
     this.questions = values.questions;
+    this.can_decline = values.can_decline ?? false;
   }
 }
 export class RetainedBackendRun {
   /** Exact existing remote prompt whose native admission lacks a committed receipt. */
   readonly pending_prompt: WireChildCommand | null;
+  /** The machine process ended before it took that prompt. */
+  readonly prompt_never_taken: boolean;
   readonly reference: ChildReference;
   readonly turn: WireTurnToken;
   readonly delivery_uncertain: boolean;
@@ -167,6 +188,7 @@ export class RetainedBackendRun {
   readonly incarnation_current: boolean;
   constructor(values: {
     pending_prompt?: WireChildCommand | null;
+    prompt_never_taken?: boolean;
     reference: ChildReference;
     turn: WireTurnToken;
     delivery_uncertain: boolean;
@@ -175,6 +197,7 @@ export class RetainedBackendRun {
     incarnation_current?: boolean;
   }) {
     this.pending_prompt = values.pending_prompt ?? null;
+    this.prompt_never_taken = values.prompt_never_taken ?? false;
     this.reference = values.reference;
     this.turn = values.turn;
     this.delivery_uncertain = values.delivery_uncertain;
@@ -548,6 +571,11 @@ export interface BackendChild {
   answer_user_input(
     request_id: string,
     answers: readonly UserInputAnswer[],
+    options?: { answer_id?: string | null; turn_token?: TurnToken | null },
+  ): Promise<AnswerFate>;
+  /** Decline a question without ending the turn. A backend that cannot decline refuses this. */
+  decline_user_input(
+    request_id: string,
     options?: { answer_id?: string | null; turn_token?: TurnToken | null },
   ): Promise<AnswerFate>;
   stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;

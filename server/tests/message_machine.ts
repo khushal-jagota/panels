@@ -30,6 +30,7 @@ import { conversation_machine_refusal } from '../machines/conversation_machine.t
 import { run_owner_send, owner_send_outcome } from '../message_delivery/owner_sends.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import { send_message } from '../message_delivery/service.ts';
+import { read_agent_conversation } from '../runtime/conversation_start.ts';
 
 type Command = WireValue<'ChildCommand'>;
 const CONVERSATION = 'core';
@@ -58,6 +59,14 @@ export function new_home_database(): Database {
 /** The machine process. A replaced process has a new number and remembers what the old one took. */
 export class HandMachine {
   incarnation = 1;
+  /** Its agent loads a saved session before it takes a prompt. The next home knows it. */
+  loads_sessions = false;
+  /** After a Stop, the queue waits for the word of the agent. */
+  confirms_stops = false;
+  /** The steers that the agent names as unread when a Stop comes. */
+  unread_steers: string[] = [];
+  refuses_prompts = false;
+  silent_prompts = false;
   taken_through = 0;
   /** Every message that reached the agent, in order, as the agent reads it. */
   readonly received: string[] = [];
@@ -82,10 +91,10 @@ export class HandMachine {
 /** One home process. Open it again on the same database and machine to restart the home. */
 export async function open_home(database: Database, machine: HandMachine, joined = true) {
   const endpoint = new HomeExecutor(database, new RealClock(), {
-    machine_id: ORIGINAL_MAC_MACHINE_ID,
     db_path: fixture_path(database),
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
   });
   // The production order: settle turns that no open run holds, then adopt the open runs.
   const start_store = new ConversationStore(database, {
@@ -107,6 +116,15 @@ export async function open_home(database: Database, machine: HandMachine, joined
     },
   });
   core = f.core;
+  for (const entry of core.options.backend_registry.list())
+    if (entry.kind === 'live') {
+      Object.assign(entry.instance.capabilities.sessions, {
+        requiresVerifiedResume: machine.loads_sessions,
+      });
+      Object.assign(entry.instance.capabilities.turns, {
+        requiresCancellationResult: machine.confirms_stops,
+      });
+    }
   const app = Fastify({ logger: false });
   await app.register(
     createConversationRoutes({ record: { store: f.store, database }, core } as never),
@@ -183,16 +201,19 @@ export async function open_home(database: Database, machine: HandMachine, joined
         agent_acceptance_proven: true,
       },
       steer: { kind: 'steer_accepted', composed_content_delivered: true },
-      cancel_running_turn: { cancellation: 'published', unread_steers: [] },
+      cancel_running_turn: { cancellation: 'published', unread_steers: machine.unread_steers },
     })[command.operation as string] ?? {};
-  const item = (kind: 'backend_event' | 'child_stopped', payload: object) =>
-    endpoint.accept_items(machine.identity(), CONVERSATION, {
+  const item = (
+    kind: 'backend_event' | 'child_stopped',
+    payload: { child?: { conversation_id: string } },
+  ) =>
+    endpoint.accept_items(machine.identity(), payload.child!.conversation_id, {
       sender_id: 'machine',
       items: [
         {
           envelope: {
             sender_id: 'machine',
-            conversation_id: CONVERSATION,
+            conversation_id: payload.child!.conversation_id,
             sequence: ++machine.sequence,
             submission_id: `item-${machine.sequence}`,
             kind,
@@ -212,7 +233,14 @@ export async function open_home(database: Database, machine: HandMachine, joined
   const accept = async (command: Command) => {
     if (command.operation === 'start')
       await event(command, 'vendor_session_cursor_rebound', { vendor_session_cursor: 's' }, null);
-    if (command.operation === 'stop') await prove_stop(command);
+    if (command.operation === 'write_prompt' && machine.silent_prompts) return;
+    if (command.operation === 'write_prompt' && machine.refuses_prompts)
+      await answer(
+        command,
+        { error_type: 'BackendPromptRejected', error_message: 'Not now' },
+        'refused',
+      );
+    else if (command.operation === 'stop') await prove_stop(command);
     else await answer(command, accepted(command));
   };
   const prove_stop = (command: Command) =>
@@ -237,14 +265,17 @@ export async function open_home(database: Database, machine: HandMachine, joined
   /** Wait until the home hands over a command of this kind, and take it without an answer. */
   const take = async (operation: string): Promise<Command> => {
     let found: Command | undefined;
+    const wait = { timeout: 10_000, interval: 20 };
     await vi.waitFor(async () => {
       for (const command of await fetch())
         if (command.operation === operation) found = command;
         else await accept(command);
       if (!found) throw new Error(`no ${operation} yet`);
-    });
+    }, wait);
     return found!;
   };
+  /** The conversation that the agent has now. A move gives it a new one. */
+  const here = () => read_agent_conversation(database, 'chief_of_staff') ?? CONVERSATION;
   const get = async (path: string) => {
     const response = await app.inject({ method: 'GET', url: '/api/conversation' + path });
     if (response.statusCode !== 200) throw new Error(`${path}: ${response.body}`);
@@ -252,15 +283,19 @@ export async function open_home(database: Database, machine: HandMachine, joined
   };
   return {
     core,
+    here,
     store: f.store,
     endpoint,
     lease,
     fetch,
+    /** The home hands its commands over, and the machine process ends before it reads them. */
+    lose_reply: () => endpoint.poll(machine.identity(), machine.taken_through, 0),
     answer,
     event,
     work,
     take,
     prove_stop,
+    accept,
     cancellations: async (): Promise<string[]> =>
       (await get(`/conversations/${CONVERSATION}/cancellations`)).cancellations.map(
         (row: { outcome: string }) => row.outcome,
@@ -286,14 +321,14 @@ export async function open_home(database: Database, machine: HandMachine, joined
           reconciles_sequence: null,
           provided_fields: new Set(),
         },
-        async (body, remember_destination, recording_receipt) => {
+        async (body, recording_receipt) => {
           const delivered = await send_message(
             core,
             database,
             new RealClock(),
             { principal: OWNER, conversationId: null },
             CHIEF,
-            remember_destination(text_message_content(text)),
+            text_message_content(text),
             body.mode,
             { conversation_id: body.conversation_id, sender_message_id: id, recording_receipt },
           );
@@ -303,11 +338,18 @@ export async function open_home(database: Database, machine: HandMachine, joined
           };
         },
       ),
+    /** A message from Panels itself, which has no sender. */
+    notice: (id: string, text: string) =>
+      core.send(CONVERSATION, text_message_content(text), {
+        sender_label: 'Panels',
+        sender_message_id: id,
+        record_refusal: true,
+      }),
     /** The status that an app reads for one message. */
     status: (id: string) => owner_send_outcome(database, CHIEF, id)?.outcome ?? null,
     /** The rows of the chat: each message with its outcome, and each end of a turn. */
-    chat: () =>
-      f.store.read_events_after(CONVERSATION, 0).flatMap(({ payload }) => {
+    chat: (conversation_id = here()) =>
+      f.store.read_events_after(conversation_id, 0).flatMap(({ payload }) => {
         if (payload.kind === 'agent_turn_started') return ['agent turn'];
         if (payload.kind === 'turn_ended') return [`turn ${payload.ending}`];
         if (!(payload.kind in PROMPT_ROWS)) return [];
@@ -316,17 +358,22 @@ export async function open_home(database: Database, machine: HandMachine, joined
       }),
     /** Every message that the conversation shows as waiting, in order. */
     waiting: async (): Promise<string[]> => {
-      const read = await get(`/conversations/${CONVERSATION}`);
+      const read = await get(`/conversations/${here()}`);
       return [...read.held_prompts, ...read.pending_messages].map((row) => row.sender_message_id);
     },
     queue: async () =>
-      (await get(`/conversations/${CONVERSATION}`)).held_prompts as {
+      (await get(`/conversations/${here()}`)).held_prompts as {
         held_prompt_id: string;
         sender_message_id: string;
         queue_reason: string;
         text: string;
       }[],
     joined: () => leased,
+    /** A request of the machine that the home must finish before it stops. */
+    hold_door: (milliseconds: number) =>
+      (endpoint as unknown as { owned_work(work: () => Promise<void>): Promise<void> }).owned_work(
+        () => quiet(milliseconds),
+      ),
     /** The agent ends the turn that it works on. */
     end: async () => {
       const prompt = machine.open_prompt;
@@ -343,7 +390,7 @@ export async function open_home(database: Database, machine: HandMachine, joined
     /** Agents whose end is not yet confirmed. A cleanup that repeats leaves the old one here. */
     open_runs: () =>
       endpoint.runs.retained_runs().filter((run) => !run.retirement_confirmed).length,
-    turn_is_open: () => core.runtime_turn(CONVERSATION) !== null,
+    turn_is_open: () => core.runtime_turn(here()) !== null,
     close: async () => {
       const options = { deadline: performance.now() / 1000 + 5 };
       await Promise.all([endpoint.stop(options), core.shutdown(options)]);

@@ -23,7 +23,8 @@ import {
   keep_backend_card_failure,
   save_machine_model_list,
 } from '../conversation/backend_state.ts';
-import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
+import { createBackendRoutes, refresh_backend_usage } from '../conversation/snapshot/routes.ts';
+import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from '../conversation/snapshot/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
@@ -342,14 +343,35 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
   },
 );
 
-test('machine driver capabilities and allowance failures retain distinct outcomes', async () => {
+test('machine allowance outcomes stay distinct and an unsupported backend never shows a failure', async () => {
   expect(
     await run_backend_request({ backend_key: key, operation: 'capabilities' }, undefined),
   ).toEqual({ can_sign_in: false, reports_allowance_usage: false });
+  // An absent source (no driver for the key on this machine) stays an error, not unsupported.
   expect(
     (await run_backend_request({ backend_key: key, operation: 'refresh_usage' }, undefined))
       .outcome,
   ).toBe('unavailable');
+  // A known active backend with no reader confirms unsupported. The decision is the missing
+  // reader, never the detail text.
+  const without_reader = { status: {} as never };
+  expect(
+    await run_backend_request({ backend_key: key, operation: 'capabilities' }, without_reader),
+  ).toEqual({ can_sign_in: false, reports_allowance_usage: false });
+  expect(
+    (await run_backend_request({ backend_key: key, operation: 'refresh_usage' }, without_reader))
+      .outcome,
+  ).toBe('unsupported');
+  // The wire decoder accepts the new outcome, so a machine answer survives the boundary.
+  expect(
+    decode_machine_usage(key, {
+      backend_key: key,
+      outcome: 'unsupported',
+      detail: 'This backend does not report allowance.',
+      observed_at: null,
+      windows: [],
+    }).outcome,
+  ).toBe('unsupported');
   const database = fixture();
   const state = new BackendStateStore(database);
   state.keep_successful_usage(usage(17), ORIGINAL_MAC_MACHINE_ID);
@@ -366,6 +388,100 @@ test('machine driver capabilities and allowance failures retain distinct outcome
   expect(() =>
     decode_machine_usage(key, { ...JSON.parse(JSON.stringify(usage(5))), backend_key: 'claude' }),
   ).toThrow();
+  // An unsupported answer is not a failure. Through a real refresh it clears a stale offline
+  // warning and leaves a reporting backend and other machines untouched.
+  const machine_db = fixture();
+  machine_db.write((tx) => seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID));
+  const machine_state = new BackendStateStore(machine_db);
+  const claude_key = parse_backend_instance_id('claude');
+  const reporting: BackendUsageAdapter = { refresh: async () => usage(42) };
+  let available = false;
+  const card = (backend_key: typeof key): BackendSnapshot => ({ ...snapshot, backend_key });
+  const runtime: BackendHttpRuntime = {
+    database: machine_db,
+    backend_state: machine_state,
+    backend_ids: [key, claude_key],
+    drivers: [],
+    driver_of: () => null,
+    reports_allowance_usage: () => false,
+    backend_snapshots: {
+      retained: () => snapshot,
+      snapshot: async () => snapshot,
+      snapshots: async () => [snapshot],
+      update_backend: vi.fn(),
+    },
+    backend_usage: { refresh: vi.fn() },
+    sign_in: () => null,
+    settled: async () => {},
+    machine_catalog: () => ({
+      retained: (backend_key) => card(backend_key),
+      snapshot: async (backend_key) => card(backend_key),
+      identity: null,
+      ready: true,
+      owns_conversation: () => false,
+    }),
+    machine_backends: () => ({
+      available,
+      async request(request) {
+        if (request.operation === 'capabilities')
+          return { can_sign_in: false, reports_allowance_usage: request.backend_key === key };
+        if (request.operation !== 'refresh_usage') return {};
+        // The reporting backend has a reader; the other is a known active backend with none.
+        const source =
+          request.backend_key === key
+            ? { allowance_usage: reporting, status: {} as never }
+            : { status: {} as never };
+        return run_backend_request(request, source);
+      },
+    }),
+  };
+  // The non-reporting backend also carried a stale warning on another machine.
+  machine_state.keep_usage_result(
+    {
+      backend_key: claude_key,
+      outcome: 'unavailable',
+      detail: 'off',
+      observed_at: null,
+      windows: [],
+    },
+    HOME_MACHINE_ID,
+  );
+  // Offline: both backends on this machine keep a genuine unavailable warning.
+  await refresh_backend_usage(runtime, ORIGINAL_MAC_MACHINE_ID, key);
+  await refresh_backend_usage(runtime, ORIGINAL_MAC_MACHINE_ID, claude_key);
+  expect(machine_state.read_failed_usage(key, ORIGINAL_MAC_MACHINE_ID)?.outcome).toBe(
+    'unavailable',
+  );
+  expect(machine_state.read_failed_usage(claude_key, ORIGINAL_MAC_MACHINE_ID)?.outcome).toBe(
+    'unavailable',
+  );
+  // Reconnect: the reporting backend restores figures; the non-reporting backend clears, and only
+  // on its own machine and backend.
+  available = true;
+  await refresh_backend_usage(runtime, ORIGINAL_MAC_MACHINE_ID, key);
+  await refresh_backend_usage(runtime, ORIGINAL_MAC_MACHINE_ID, claude_key);
+  expect(machine_state.read_usage(key, ORIGINAL_MAC_MACHINE_ID)?.windows[0]?.used_percent).toBe(42);
+  expect(machine_state.read_failed_usage(key, ORIGINAL_MAC_MACHINE_ID)).toBeNull();
+  expect(machine_state.read_failed_usage(claude_key, ORIGINAL_MAC_MACHINE_ID)).toBeNull();
+  expect(machine_state.read_usage(claude_key, ORIGINAL_MAC_MACHINE_ID)).toBeNull();
+  expect(machine_state.read_failed_usage(claude_key, HOME_MACHINE_ID)?.outcome).toBe('unavailable');
+  // The no-registry path lists built-in placeholders, not verified sources. A placeholder, even
+  // for a backend that normally reports allowance, stays unavailable, so no stale failure clears.
+  const placeholder_db = fixture();
+  const no_registry = create_backend_runtime({
+    database: placeholder_db,
+    config: loadConfig(undefined, {
+      PLAN_TEST_MODE: '1',
+      PLAN_DB_PATH: fixture_path(placeholder_db),
+    }),
+    now: () => new Date(),
+    environment: new RecordingBackendProbeEnvironment(),
+  });
+  try {
+    expect((await no_registry.backend_usage.refresh(key)).outcome).toBe('unavailable');
+  } finally {
+    await no_registry.shutdown?.({ deadline: performance.now() / 1000 + 5 });
+  }
 });
 
 test.each(['unavailable', 'unauthenticated', 'failed'] as const)(

@@ -239,7 +239,7 @@ class LogTail {
     );
     this.removed += this.bytes - this.notice_bytes - bytesRead;
     const notice = Buffer.from(
-      `[Panels kept the last part of this log. ${this.removed} earlier bytes were removed.]\n`,
+      `[Regular Staff kept the last part of this log. ${this.removed} earlier bytes were removed.]\n`,
     );
     await this.handle.truncate(0);
     await this.handle.write(notice, 0, notice.length, 0);

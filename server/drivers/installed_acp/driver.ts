@@ -6,6 +6,10 @@ export const installed_acp_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('installed_acp'),
   client: {
     label: 'Installed ACP',
+    installed_by_person: {
+      how: 'An administrator connects it with a settings file on {machine}.',
+      page: 'https://github.com/khushal-jagota/panels/blob/main/docs/conversations.md#connect-an-installed-acp-agent',
+    },
     machine_named: true,
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#35776d',

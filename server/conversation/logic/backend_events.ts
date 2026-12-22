@@ -105,6 +105,7 @@ function copy_turn(running: RunningTurn): RunningTurn {
     ...running,
     pending_permission_ask_ids: new Set(running.pending_permission_ask_ids),
     pending_user_input_questions: new Map(running.pending_user_input_questions),
+    pending_user_input_can_decline: new Set(running.pending_user_input_can_decline),
     permission_provider_ids: new Map(running.permission_provider_ids),
     user_input_provider_ids: new Map(running.user_input_provider_ids),
   };
@@ -189,6 +190,7 @@ export function interpret_backend_event(
     ];
     predicted?.pending_user_input_questions.set(identity, event.request.questions);
     predicted?.user_input_provider_ids.set(identity, event.request.request_id);
+    if (event.request.can_decline) predicted?.pending_user_input_can_decline.add(identity);
   } else if (event instanceof UserInputFailed && token) {
     const identity = `${token.turn_number}:user_input:${event.request_id}`;
     payloads = [new UserInputFailedEventPayload({ ...event, request_id: identity })];
@@ -242,6 +244,7 @@ export function interpret_backend_event(
       predicted.ended = true;
       predicted.pending_permission_ask_ids.clear();
       predicted.pending_user_input_questions.clear();
+      predicted.pending_user_input_can_decline.clear();
       predicted.answering_request_ids = new Set();
       predicted.permission_provider_ids.clear();
       predicted.user_input_provider_ids.clear();

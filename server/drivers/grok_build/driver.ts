@@ -7,6 +7,7 @@ export const grok_build_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('grok_build'),
   client: {
     label: 'Grok Build',
+    account_name: 'xAI',
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#a1a1aa',
   },

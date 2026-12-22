@@ -1,6 +1,10 @@
-export const WORKER_STATUS_LABEL = 'Staff owned';
+export const WORKER_STATUS_LABEL = 'Worker owned';
 export const USER_REVIEW = 'Needs User review';
 export const MANAGER_REVIEW = 'Needs Manager review';
+export const USER_PERMISSION = 'Needs User permission';
+export const IDLE = 'Idle';
+export const ERRORED = 'Errored';
+export const TURN_FAILED = 'Turn failed';
 export const USER_ANSWER = 'Needs User answer';
 
 /**
@@ -72,20 +76,22 @@ export function derive_ticket_status(facts: {
   return 'empty';
 }
 
-export const TICKET_GROUPS = [
-  'awaiting_approval',
-  'awaiting_answer',
-  'assigned',
-  'awaiting_reply',
-  'errored',
-  'backlog',
-  'agent',
-  'status_awaiting_approval',
-  'empty',
-  'blocked',
-  'done',
-] as const;
-export type TicketGroup = (typeof TICKET_GROUPS)[number];
+/** One order for Ticket groups on screens and their needs in lists. */
+export const NEED_BY_GROUP = {
+  awaiting_approval: 'owner_approval',
+  awaiting_answer: 'owner_answer',
+  assigned: 'owner_stage',
+  awaiting_reply: 'owner_reply',
+  errored: 'errored',
+  status_awaiting_approval: 'agent_approval',
+  agent: 'working',
+  empty: 'ready',
+  blocked: 'blocked',
+  backlog: 'backlog',
+  done: 'done',
+} as const;
+export type TicketGroup = keyof typeof NEED_BY_GROUP;
+export const TICKET_GROUPS = Object.keys(NEED_BY_GROUP) as TicketGroup[];
 export type AgentState = 'idle' | 'setting_up' | 'working' | 'running_command' | 'errored';
 export interface TicketPresentation {
   group: TicketGroup;
@@ -195,6 +201,7 @@ export function decide_ticket_presentation(
 export function currentStageLabel(
   facts: Pick<TicketPresentation, 'group' | 'agent_state'>,
   backlogged: boolean,
+  questionKind?: string,
 ): string {
   if (backlogged) return 'Backlogged';
   switch (facts.group) {
@@ -203,17 +210,17 @@ export function currentStageLabel(
     case 'status_awaiting_approval':
       return MANAGER_REVIEW;
     case 'awaiting_answer':
-      return USER_ANSWER;
+      return questionKind === 'permission' ? USER_PERMISSION : USER_ANSWER;
     case 'blocked':
       return 'Blocked';
     case 'errored':
-      return 'Errored';
+      return ERRORED;
     case 'assigned':
       return 'Paired';
   }
   if (facts.agent_state === 'setting_up') return 'Setting up';
   if (facts.agent_state === 'running_command') return 'Running command';
-  return facts.agent_state === 'working' ? 'Working' : 'Waiting';
+  return facts.agent_state === 'working' ? 'Working' : IDLE;
 }
 
 export function stageMarkerStatus(group: TicketGroup, status: string) {

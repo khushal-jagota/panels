@@ -1,4 +1,4 @@
-import { USER_REVIEW, MANAGER_REVIEW, USER_ANSWER, WORKER_STATUS_LABEL, type TicketGroup } from "../../../server/tickets/logic/status_presentation";
+import { TICKET_GROUPS, USER_REVIEW, MANAGER_REVIEW, USER_ANSWER, ERRORED, WORKER_STATUS_LABEL, type TicketGroup } from "../../../server/tickets/logic/status_presentation";
 import type { WorkAttention } from "./types";
 
 export type WorkItemAttentionFacts = Omit<WorkAttention, 'awaiting_reply' | 'awaiting_answer' | 'agent_state'> & {
@@ -9,6 +9,7 @@ export type WorkItemAttentionFacts = Omit<WorkAttention, 'awaiting_reply' | 'awa
 
 export type WorkItemTicketFacts = WorkItemAttentionFacts & {
   group: TicketGroup;
+  stage_display?: import("./navigation/contracts").ViewTicketValue["stage_display"];
   integrity_error?: {reason:string};
   machine_id?: string;
   locale?: import("./ticketMachines").TicketLocale;
@@ -18,7 +19,6 @@ export type WorkItemTicketFacts = WorkItemAttentionFacts & {
   title: string;
   recap?: string;
   recap_updated_at?: number | null;
-  recap_reference?:import("./navigation/contracts").ViewContentReference|null;
   recap_preview?: string;
   blocked?: boolean;
   stage: string;
@@ -46,18 +46,22 @@ export type WorkItemTicketGroupDefinition = {
   attention: boolean;
 };
 
-export const WORK_ITEM_TICKET_GROUPS: readonly WorkItemTicketGroupDefinition[] = [
-  { key: "awaiting_approval", label: USER_REVIEW, quiet: false, attention: true },
-  { key: "awaiting_answer", label: USER_ANSWER, quiet: false, attention: true },
-  { key: "assigned", label: "Paired", quiet: false, attention: true },
-  { key: "errored", label: "Errored", quiet: false, attention: true },
-  { key: "backlog", label: "Backlogged", quiet: false, attention: false },
-  { key: "agent", label: WORKER_STATUS_LABEL, quiet: false, attention: false },
-  { key: "status_awaiting_approval", label: MANAGER_REVIEW, quiet: true, attention: false },
-  { key: "empty", label: "Empty", quiet: true, attention: false },
-  { key: "blocked", label: "Blocked", quiet: true, attention: false },
-  { key: "done", label: "Done", quiet: true, attention: false }
-] as const;
+const groupDetails = {
+  awaiting_approval: { label: USER_REVIEW, quiet: false, attention: true },
+  awaiting_answer: { label: USER_ANSWER, quiet: false, attention: true },
+  assigned: { label: "Paired", quiet: false, attention: true },
+  errored: { label: ERRORED, quiet: false, attention: true },
+  backlog: { label: "Backlogged", quiet: false, attention: false },
+  agent: { label: WORKER_STATUS_LABEL, quiet: false, attention: false },
+  status_awaiting_approval: { label: MANAGER_REVIEW, quiet: true, attention: false },
+  empty: { label: "Empty", quiet: true, attention: false },
+  blocked: { label: "Blocked", quiet: true, attention: false },
+  done: { label: "Done", quiet: true, attention: false }
+};
+
+export const WORK_ITEM_TICKET_GROUPS: readonly WorkItemTicketGroupDefinition[] = TICKET_GROUPS
+  .filter((key) => key !== "awaiting_reply")
+  .map((key) => ({ key, ...groupDetails[key] }));
 
 export type WorkItemTicketGroup<T extends WorkItemTicketFacts> =
   WorkItemTicketGroupDefinition & { tickets: T[] };
@@ -71,13 +75,4 @@ export function workItemTicketOrder(
     left.title.localeCompare(right.title, undefined, { sensitivity: "base" }) ||
     left.id.localeCompare(right.id)
   );
-}
-
-export function workItemWorkGroups<T extends WorkItemTicketFacts>(
-  tickets: readonly T[]
-): WorkItemTicketGroup<T>[] {
-  return WORK_ITEM_TICKET_GROUPS.flatMap((definition) => {
-    const grouped = tickets.filter((ticket) => ticket.group === definition.key).sort(workItemTicketOrder);
-    return grouped.length ? [{ ...definition, tickets: grouped }] : [];
-  });
 }

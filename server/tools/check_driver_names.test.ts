@@ -138,7 +138,7 @@ describe('allowances', () => {
     { path: 'server/conversation/routes.ts', text: "const keys = ['codex'];" },
     { path: 'server/executor/machine/a.ts', text: "const keys = ['claude'];" },
   ];
-  it('covers a file or a directory prefix for one driver kind', () => {
+  it('covers a driver kind broadly, or one environment name when the allowance names it', () => {
     const report = check(files, [
       {
         path: 'server/conversation/routes.ts',
@@ -153,7 +153,73 @@ describe('allowances', () => {
         until: 'Core' as const,
       },
     ]);
+    // An allowance with no name still covers every name of its driver kind in the path.
     expect([report.uncovered, report.stale_names]).toEqual([[], []]);
+
+    // A name-scoped allowance covers only the exact token that equals its environment name.
+    // This mirrors Oh My Pi: it may name PI_CODING_AGENT_DIR, but must not get a free pass for
+    // the Pi executable override, a different spelling, or a reach into the Pi package.
+    const pi = [
+      driver('pi_coding_agent', {
+        executable: { name: 'pi', override_environment_name: 'PLAN_PI_EXECUTABLE' },
+        home: {
+          environment_name: 'PI_CODING_AGENT_DIR',
+          default_path: '~/.pi/agent',
+          isolated_directory_name: 'pi',
+        },
+      }),
+    ];
+    const scoped: DriverNameAllowance = {
+      path: 'server/drivers/oh_my_pi/runtime.ts',
+      driver_kind: 'pi_coding_agent',
+      name: 'PI_CODING_AGENT_DIR',
+      reason: 'r',
+      until: 'Permanent',
+    };
+    const scope = (sources: readonly SourceFile[]) =>
+      check_driver_names({
+        files: sources,
+        drivers: pi,
+        name_allowances: [scoped],
+        import_allowances: [],
+      });
+    const uncoveredText = (r: ReturnType<typeof scope>) =>
+      r.uncovered.map((finding) => (finding.rule === 'name' ? finding.text : finding.target));
+
+    // One file names both: the shared home name passes, the executable override does not.
+    const mixed = scope([
+      {
+        path: 'server/drivers/oh_my_pi/runtime.ts',
+        text: "const env = [['PI_CODING_AGENT_DIR', home], ['PLAN_PI_EXECUTABLE', bin]];",
+      },
+    ]);
+    expect(uncoveredText(mixed)).toEqual(['PLAN_PI_EXECUTABLE']);
+    expect(mixed.stale_names).toEqual([]);
+
+    // A different spelling of the name is a candidate finding but not an exact match, so it
+    // stays uncovered and leaves the allowance stale. This guards against loose normalization.
+    const nonexact = scope([
+      { path: 'server/drivers/oh_my_pi/runtime.ts', text: "const dir = 'pi_coding_agent_dir';" },
+    ]);
+    expect(uncoveredText(nonexact)).toEqual(['pi_coding_agent_dir']);
+    expect(nonexact.stale_names).toEqual([scoped]);
+
+    // The shared name outside the approved file stays uncovered: path scope is unchanged.
+    const elsewhere = scope([
+      { path: 'server/conversation/routes.ts', text: "const dir = 'PI_CODING_AGENT_DIR';" },
+    ]);
+    expect(uncoveredText(elsewhere)).toEqual(['PI_CODING_AGENT_DIR']);
+    expect(elsewhere.stale_names).toEqual([scoped]);
+
+    // A reach into the Pi package from the same file is an import finding. The name allowance
+    // does not cover imports, and the import allowance list stays empty, so it still fails.
+    const crossImport = scope([
+      {
+        path: 'server/drivers/oh_my_pi/runtime.ts',
+        text: "import { child } from '../pi_coding_agent/child.ts';",
+      },
+    ]);
+    expect(uncoveredText(crossImport)).toEqual(['server/drivers/pi_coding_agent/child.ts']);
   });
   it('reports a site with no allowance, an allowance with no site, and one whose until names no stage', () => {
     const stale = {

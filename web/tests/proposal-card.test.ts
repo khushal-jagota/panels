@@ -25,6 +25,11 @@ describe("a card", () => {
     expect(rows.map((row) => row.kind === "part" ? row.part.part.id : row.kind === "facts" ? row.parts.map((fact) => fact.part.id) : row.kind))
       .toEqual(["names", ["call", "tests", "late"]]);
 
+    // After JSON transport a missing optional value must stay absent, even on an old card.
+    const old = { structure: [part("constructor", "number", { optional: true })], values: {}, edited_at: null, design: null };
+    expect(cardRows(old)).toEqual([]);
+    expect(fillDesign("{{^constructor}}Absent{{/constructor}}", old, pieces)).toBe("Absent");
+
     // HTML opens only other sites, and a design also the files that its card names.
     const file = "/files/tickets/t_1/artifacts/a.html";
     const refused = ["/files/tickets/t_2/artifacts/a.html", "https://panels.test/#/review", "//panels.test/", "javascript:alert(1)",

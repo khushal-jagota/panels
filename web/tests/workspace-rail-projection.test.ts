@@ -270,11 +270,12 @@ describe("manager rail projection", () => {
     expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"}).approval).toBe("Review at Consequences · Reviewer Design");
     expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"owner",id:"owner"}}).approval).toBe("Review at Consequences · Reviewer User");
     expect(workspaceWorkerStage({...ticket, group:"done"})).toEqual({current:"Done", approval:""});
-    expect(workspaceWorkerStage({...ticket, conversation_signal:{working:false}})).toEqual({current:"At Review · Worker idle", approval});
+    expect(workspaceWorkerStage({...ticket, conversation_signal:undefined, agent_state:"running_command"}).current).toBe("Running the command of Review");
+    expect(workspaceWorkerStage({...ticket, conversation_signal:{working:false}})).toEqual({current:"At Review · Idle", approval});
     expect(workspaceWorkerStage({...ticket, ceiling:"review", ceiling_label:"Review"}).approval).toBe("Review at this stage · Reviewer The Boss");
     expect(workspaceWorkerStage({...ticket, ceiling:"done", ceiling_label:"Done"}).approval).toBe("No further review");
     expect(workspaceWorkerStage({...ticket, ceiling:undefined, ceiling_label:undefined}).approval).toBe("");
-    for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Last turn failed at Review"], ["awaiting_answer", "Needs User answer at Review"], ["backlog", "Backlogged at Review"], ["assigned", "Paired on Review"]] as const)
+    for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Errored at Review"], ["awaiting_answer", "Needs User answer at Review"], ["backlog", "Backlogged at Review"], ["assigned", "Paired on Review"]] as const)
       expect(workspaceWorkerStage({...ticket, group})).toEqual({current, approval});
     expect(workspaceWorkerStage({...ticket, stage_label:undefined})).toEqual({current:"", approval:""});
   });
@@ -283,7 +284,7 @@ describe("manager rail projection", () => {
 // Shared-publication adoption: these are browser adapters, not a new Signal policy.
 import { createNavigationCollection } from './support/navigation/collection';
 import { createNavigationKnowledge } from '../src/lib/navigation/knowledge';
-import { navigationWorkspacePresentation, navigationTicketMasthead, navigationWorkingAgentCount, reviewProposalDetailMatches } from '../src/lib/navigation/presentation';
+import { navigationWorkspacePresentation, navigationWorkingAgentCount, reviewProposalDetailMatches } from '../src/lib/navigation/presentation';
 import { currentSnapshot, conversation, continuity, envelope } from './support/navigation/fixtures';
 import { encodeCursor } from './support/navigation/fixtures';
 import type { TicketRecord, NavigationRecord } from '../src/lib/navigation/contracts';
@@ -330,21 +331,6 @@ describe('canonical navigation workspace presentation',()=>{
       const ticket=navigationWorkspacePresentation(knowledge.accept(adapter.getPublication()!)).tickets[0];
       expect(ticket).toMatchObject({ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder_name:'Parent',stage_ownership:'paired'});
       expect(workspaceWorkerStage(ticket)).toEqual({current:'Needs User answer at Implementation', approval:'Review at Consequences · Reviewer Parent'});
-    } finally {adapter.destroy();}
-  });
-  it('names the masthead Manager through the assigned parent without a raw Ticket fallback',()=>{
-    const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
-    try {
-      const read=(records:NavigationRecord[])=>{
-        adapter.publishSnapshot(currentSnapshot({...continuity,records}),'masthead');
-        return navigationTicketMasthead(knowledge.accept(adapter.getPublication()!),sourceTicket.id);
-      };
-      expect(read(sourceRecords)).toMatchObject({id:sourceTicket.id,title:'Source Ticket',manager:'Parent',conversation_id:'conversation',
-        conversation_signal:{working:true,message_for_owner:true}});
-      expect(read(sourceRecords.filter(record=>record.kind!=='manager'))).toBeUndefined();
-      // A Chief Ticket names the Chief, by the Chief's own label.
-      expect(read(sourceRecords.map(record=>record.kind==='ticket' ? {...record,value:{...record.value,manager_id:null,manager_kind:'chief'}} : record))?.manager).toBe('Chief');
-      expect(read(sourceRecords.filter(record=>record.kind!=='ticket'))).toBeUndefined();
     } finally {adapter.destroy();}
   });
   it('preserves independent canonical structural facts and exact known/unknown conversation values',()=>{
@@ -425,7 +411,7 @@ describe('canonical navigation workspace presentation',()=>{
       expect(staleLabels.gatingField.needs_implementation).toBe('implementation');
       const ticket=navigationWorkspacePresentation(knowledge.getView()!).tickets[0];
       expect(ticket.gating_field).toBe('consequences');
-      expect(workspaceWorkerStage(ticket)).toEqual({current:'At Implementation · Worker idle', approval:''});
+      expect(workspaceWorkerStage(ticket)).toEqual({current:'At Implementation · Idle', approval:''});
     } finally {adapter.destroy();}
   });
   it('retains exact historical unread addresses independently of current conversation and visible sidebar classification',()=>{

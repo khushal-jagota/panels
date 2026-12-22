@@ -345,6 +345,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
   const chiefEntry = (f: Awaited<ReturnType<typeof setup>>) => {
     const queue = f.database.read(read_review_queue);
     expect(queue.available).toBe(true);
+    expect(queue.scope).toBe(f.producer.capture().permit.scope);
     return queue.entries.find((entry) => entry.kind === 'conversation' && entry.id === 'actual');
   };
   const permission = (detail: string) => ({
@@ -472,6 +473,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     expect(fixture().read(read_review_queue)).toEqual({
       available: false,
       installation_id: null,
+      scope: null,
       counts: null,
       entries: [],
     });
@@ -513,6 +515,8 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
       id: f.ticketId,
       ask: { pending_ask: { kind: 'user_input', ...ask } },
     });
+    // An ordinary question carries neither mark of a form that takes only words and can be declined.
+    expect(waiting()?.ask?.pending_ask).toStrictEqual({ kind: 'user_input', ...ask });
     // Distinct risk: an answer to the newer of two questions hid the older one, which still waits.
     const add = (sequence: number, kind: string, payload: object) =>
       f.database.write((tx) =>
@@ -523,8 +527,17 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
         ]),
       );
     f.held.inputs.set('request-2', []);
-    add(2, 'user_input_requested', { ...ask, request_id: 'request-2' });
-    expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-2' } } });
+    const form = {
+      request_id: 'request-2',
+      can_decline: true,
+      questions: ask.questions.map((question) => ({
+        ...question,
+        allow_other: true,
+        text_only: true,
+      })),
+    };
+    add(2, 'user_input_requested', form);
+    expect(waiting()?.ask?.pending_ask).toStrictEqual({ kind: 'user_input', ...form });
     f.held.inputs.delete('request-2');
     add(3, 'user_input_answered', { request_id: 'request-2', answers: [] });
     expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-1' } } });
@@ -1037,6 +1050,33 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
         }),
       );
     settle(true);
+    const window = {
+      group: 'all',
+      child_filter: 'all',
+      anchor: null,
+      direction: 'after',
+      limit: 60,
+    };
+    const settledParent = async (sections: { section: string; owner: object | null }[]) => {
+      const request = JSON.stringify({
+        ...JSON.parse(decodeURIComponent(view)),
+        windows: sections.map((section) => ({ ...window, ...section })),
+      });
+      const { content } = (
+        await f.app.inject(`/api/navigation/view/snapshot?view=${encodeURIComponent(request)}`)
+      ).json() as CurrentViewSnapshot;
+      return content.records.find(({ kind, id }) => kind === 'manager' && id === 'm-settled')
+        ?.value;
+    };
+    const settledList = { section: 'settled', owner: null };
+    expect(await settledParent([settledList])).not.toHaveProperty('recap');
+    // The list admits the Manager as a lean record first. Its Tickets then need the full one.
+    expect(
+      await settledParent([
+        settledList,
+        { section: 'children', owner: { kind: 'manager', id: 'm-settled' } },
+      ]),
+    ).toMatchObject({ recap: expect.any(String), project_id: 'project_vylo' });
     const active = (await f.app.inject('/api/navigation/view/working-agents')).json();
     const counts = (await f.app.inject(snapshotPath)).json().content.counts;
     expect(active.running_conversations).toBe(counts.running_conversations);

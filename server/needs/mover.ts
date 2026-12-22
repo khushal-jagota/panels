@@ -43,7 +43,7 @@ import type { StopOptions } from '../lifecycle/contracts.ts';
 import { read_manager } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { automatic_ticket_admitted } from '../runtime/automatic_work.ts';
 import * as tickets_data from '../tickets/data/index.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
@@ -62,7 +62,7 @@ import { unowned_command_runs } from '../command_runs/home.ts';
 import type { NoticeRecipient } from './contracts.ts';
 import * as needs from './data.ts';
 
-export const NOTICE_SENDER_LABEL = 'Panels';
+export const NOTICE_SENDER_LABEL = 'Regular Staff';
 /** Each try has a new submission. The recipient keeps one place in the line of starts. */
 const NOTICE_PREPARATION_PREFIX = 'notice_preparation:';
 
@@ -202,7 +202,7 @@ async function send_submission(
         agent_key = item.manager_agent_key;
         resolved = conversation_start.manager_resolve(database, item);
       } else {
-        agent_key = CHIEF_SETTINGS_KEY;
+        agent_key = CHIEF_AGENT_KEY;
         resolved = conversation_start.agent_resolve(database);
       }
       const required_manager_id = recipient.kind === 'manager' ? recipient.id : null;

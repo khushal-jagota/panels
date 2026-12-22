@@ -58,7 +58,11 @@ import {
   InstallFailed,
   SNAPSHOT_INTEGRITY_FAILURE_REASON,
 } from './commands.ts';
+import { SERVICE_COMMAND_TIMEOUT_SECONDS } from './configuration.ts';
 import { install } from './install.ts';
+import { correct_service_files, restore_service_files } from './service_files.ts';
+import { unit_of } from './testing/killed_install_main.ts';
+import { home_jobs, unit_directory } from '../../../installation/service_definition.ts';
 import { InstallationRecord } from './record.ts';
 import { saved_attempt } from '../testing/attempt.ts';
 import { move_served_folder } from './folder_moves.ts';
@@ -446,6 +450,7 @@ async function with_installer_children(
     owner: ChildProcesses;
     lock: number;
     effects: InstallerEffects;
+    account: string;
   }) => Promise<void>,
   seed = application_schema_seed,
 ): Promise<void> {
@@ -453,6 +458,8 @@ async function with_installer_children(
   const owner = new ChildProcesses();
   const controller = new AbortController();
   const lock = openSync(join(root, 'lifetime.lock'), 'w');
+  const account = join(root, 'account');
+  mkdirSync(account);
   // The fixture uses the real installer entries from this source directory.
   const unregister = register_test_root(fileURLToPath(new URL('../', import.meta.url)));
   try {
@@ -461,9 +468,9 @@ async function with_installer_children(
     const effects = create_installer_effects(request, {
       child_processes: owner,
       signal: controller.signal,
-      environment: { ...process.env },
+      environment: { ...process.env, HOME: account },
     });
-    await test({ root, request, owner, lock, effects });
+    await test({ root, request, owner, lock, effects, account });
   } finally {
     unregister();
     closeSync(lock);
@@ -510,6 +517,85 @@ it('node-v2 launches the schema child with the lock fd and refuses pending steps
       /no backup was taken, so none ran/,
     );
     assert.equal(digest(), before);
+  }));
+
+it('an update corrects the installed service files, keeps the settings of the VPS home, and puts the old files back', () =>
+  with_installer_children(async ({ root, request, effects, account }) => {
+    const units = unit_directory(account),
+      unit = join(units, request.service_unit),
+      operator_file = join(unit + '.d', 'delegate.conf'),
+      other = unit.replace('.service', '.backup.service'),
+      main = join(root, 'app/server/environments/updates/service_files_main.ts');
+    mkdirSync(join(request.data_directory, 'update-installer-' + request.attempt_id));
+    mkdirSync(dirname(operator_file), { recursive: true });
+    // The operator can add keys to the environment of the unit, with spaces and on two lines.
+    const installed = unit_of(root).replace(
+      'ExecStart=',
+      'Environment="PLAN_APNS_KEY_ID=fictional" \\\n  "PLAN_EXTRA=100%%"\n  Environment = PLAN_SPACED=1\nExecStart=',
+    );
+    const operator = '[Service]\nDelegate=yes\nMemoryHigh=6G\n';
+    const foreign = '[Service]\nWorkingDirectory=/another/home\nExecStart=/bin/true\n';
+    for (const [path, text] of [
+      [unit, installed],
+      [operator_file, operator],
+      [other, foreign],
+    ] as const)
+      writeFileSync(path, text);
+
+    // A release without this entry, such as a revert, installs and leaves the files alone.
+    await effects.correct_services!();
+    assert.equal(readFileSync(unit, 'utf8'), installed);
+    symlinkSync(fileURLToPath(new URL('../service_files_main.ts', import.meta.url)), main);
+    await effects.correct_services!();
+    const lines = readFileSync(unit, 'utf8').split('\n');
+    const settings = (text: string) =>
+      text
+        .split('\n')
+        .filter((line) => /^(NoNew|Private|OOM|Memory|CPU|Delegate|TimeoutStop)/.test(line));
+    assert.equal(settings(installed).length, 9);
+    for (const line of settings(installed)) assert(lines.includes(line), line);
+    // The installer waits longer for a stop than systemd lets the home take.
+    const limit = Number(lines.find((line) => line.startsWith('TimeoutStopSec='))!.split('=')[1]);
+    assert.equal(limit, 90);
+    assert(limit < SERVICE_COMMAND_TIMEOUT_SECONDS);
+    assert(lines.includes('Restart=always') && lines.includes('RestartSec=5'));
+    assert(lines.includes(`ExecStart="${root}/app/bin/panels-launcher" "serve"`));
+    const environment = (text: string) => text.match(/^ *Environment *=(?:.*\\\n)*.*$/gm);
+    assert.deepEqual(environment(lines.join('\n')), environment(installed));
+    assert(lines.includes('  Environment = PLAN_SPACED=1'));
+    assert.equal(readFileSync(operator_file, 'utf8'), operator);
+    assert.equal(readFileSync(other, 'utf8'), foreign);
+    // A second pass finds nothing to correct, so it keeps the saved old file.
+    await effects.correct_services!();
+    assert.equal(readFileSync(unit, 'utf8'), lines.join('\n'));
+    restore_service_files(request.data_directory, request.attempt_id);
+    assert.equal(readFileSync(unit, 'utf8'), installed);
+
+    // A Mac home: the same correction in its launchd jobs. `plutil` exists only on a Mac.
+    const label = 'com.panels.test',
+      job = join(root, 'agents', label + '.plist'),
+      environment_variables = { PLAN_PORT: '1', PLAN_KEPT: 'yes' };
+    mkdirSync(dirname(job));
+    writeFileSync(job, 'the old job');
+    const old_job = {
+      ...home_jobs(root, label, environment_variables)[label]!,
+      ExitTimeOut: 20,
+    };
+    await correct_service_files({
+      system: 'darwin',
+      account_home: account,
+      root,
+      service_unit: 'gui/501/' + label,
+      data_directory: request.data_directory,
+      attempt_id: request.attempt_id,
+      read_job: async () => old_job,
+    });
+    assert.deepEqual(readdirSync(dirname(job)), [label + '.plist']);
+    const corrected = readFileSync(job, 'utf8');
+    assert(corrected.includes('<key>ExitTimeOut</key><integer>90</integer>'));
+    assert(corrected.includes('<key>PLAN_KEPT</key><string>yes</string>'));
+    restore_service_files(request.data_directory, request.attempt_id);
+    assert.equal(readFileSync(job, 'utf8'), 'the old job');
   }));
 
 // The in-process step tests cannot catch a missed export, move or cleanup in the actual update.
@@ -582,7 +668,9 @@ it(
           check_saved_files(database, before.goals, true);
         }, seed);
       } catch (cause) {
-        failures.push(revision + (with_folders ? '' : ' (direct)') + ': ' + String(cause));
+        failures.push(
+          revision + (with_folders ? '' : ' (direct)') + ': ' + String((cause as Error).stack),
+        );
       }
     }
     if (failures.length) throw new Error('Failed release upgrades\n' + failures.join('\n'));
@@ -592,70 +680,75 @@ it(
   (SCHEMA_STEPS.length + 2) * 5_000,
 );
 
-it('the installer snapshot children restore a backup, catch up a staged copy, and report integrity failures', () =>
-  with_installer_children(async ({ root, request, lock, effects }) => {
-    // The real snapshot_main.ts child, after the stop: a wrong argument or record write
-    // would fail every update that has schema steps. Its snapshot must restore.
-    symlinkSync(
-      fileURLToPath(new URL('../snapshot_main.ts', import.meta.url)),
-      join(root, 'app/server/environments/updates/snapshot_main.ts'),
-    );
-    await effects.snapshot(FROM, lock);
-    const taken = record(root);
-    assert.equal(typeof taken.steps.backup, 'string');
-    assert.equal(dirname(taken.backup), request.backup_directory);
-    await restore_database_snapshot(taken.backup, join(root, 'restored.sqlite'), {
-      live_stopped: true,
-    });
+it(
+  'the installer snapshot children restore a backup, catch up a staged copy, and report integrity failures',
+  () =>
+    with_installer_children(async ({ root, request, lock, effects }) => {
+      // The real snapshot_main.ts child, after the stop: a wrong argument or record write
+      // would fail every update that has schema steps. Its snapshot must restore.
+      symlinkSync(
+        fileURLToPath(new URL('../snapshot_main.ts', import.meta.url)),
+        join(root, 'app/server/environments/updates/snapshot_main.ts'),
+      );
+      await effects.snapshot(FROM, lock);
+      const taken = record(root);
+      assert.equal(typeof taken.steps.backup, 'string');
+      assert.equal(dirname(taken.backup), request.backup_directory);
+      await restore_database_snapshot(taken.backup, join(root, 'restored.sqlite'), {
+        live_stopped: true,
+      });
 
-    // The staged route through the same children: rows written after the online copy reach
-    // the snapshot, which equals the stopped file byte for byte and passes the late check.
-    const staged = await stage_database_copy(request.database, request.backup_directory);
-    const writer = new BetterSqlite3(request.database);
-    writer.exec('CREATE TABLE after_staging (id INTEGER PRIMARY KEY, body BLOB)');
-    writer
-      .prepare(
-        'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50) ' +
-          'INSERT INTO after_staging (body) SELECT randomblob(3000) FROM n',
-      )
-      .run();
-    writer.prepare('INSERT INTO after_staging (body) VALUES (randomblob(200000))').run();
-    // An open idle connection keeps those frames in the WAL until the capture checkpoints.
-    assert.ok(statSync(request.database + '-wal').size > 0);
-    await effects.snapshot(FROM, lock, staged);
-    writer.close();
-    const caught_up = record(root).backup as string;
-    const bytes = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
-    assert.equal(bytes(join(caught_up, 'database.sqlite')), bytes(request.database));
-    assert.equal(record(root).snapshot_sha256, bytes(request.database));
-    assert.equal(existsSync(staged), false);
-    const release = join(root, '.release-' + FROM, 'server/environments/updates');
-    mkdirSync(release, { recursive: true });
-    symlinkSync(
-      fileURLToPath(new URL('../snapshot_verify_main.ts', import.meta.url)),
-      join(release, 'snapshot_verify_main.ts'),
-    );
-    await effects.verify_snapshot(caught_up, FROM);
-    assert.equal(typeof record(root).steps.snapshot_verified, 'string');
-    // Retention, deferred from the window, keeps both verified snapshots.
-    assert.equal(
-      readdirSync(request.backup_directory).filter((name) => name.startsWith('snapshot-')).length,
-      2,
-    );
-    // The record shows the cost of each part, for the real window of later updates.
-    const seconds = record(root).snapshot_seconds;
-    for (const part of ['stopped_copy', 'catch_up', 'late_check', 'retention'])
-      assert.equal(typeof seconds[part], 'number', part);
+      // The staged route through the same children: rows written after the online copy reach
+      // the snapshot, which equals the stopped file byte for byte and passes the late check.
+      const staged = await stage_database_copy(request.database, request.backup_directory);
+      const writer = new BetterSqlite3(request.database);
+      writer.exec('CREATE TABLE after_staging (id INTEGER PRIMARY KEY, body BLOB)');
+      writer
+        .prepare(
+          'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50) ' +
+            'INSERT INTO after_staging (body) SELECT randomblob(3000) FROM n',
+        )
+        .run();
+      writer.prepare('INSERT INTO after_staging (body) VALUES (randomblob(200000))').run();
+      // An open idle connection keeps those frames in the WAL until the capture checkpoints.
+      assert.ok(statSync(request.database + '-wal').size > 0);
+      await effects.snapshot(FROM, lock, staged);
+      writer.close();
+      const caught_up = record(root).backup as string;
+      const bytes = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+      assert.equal(bytes(join(caught_up, 'database.sqlite')), bytes(request.database));
+      assert.equal(record(root).snapshot_sha256, bytes(request.database));
+      assert.equal(existsSync(staged), false);
+      const release = join(root, '.release-' + FROM, 'server/environments/updates');
+      mkdirSync(release, { recursive: true });
+      symlinkSync(
+        fileURLToPath(new URL('../snapshot_verify_main.ts', import.meta.url)),
+        join(release, 'snapshot_verify_main.ts'),
+      );
+      await effects.verify_snapshot(caught_up, FROM);
+      assert.equal(typeof record(root).steps.snapshot_verified, 'string');
+      // Retention, deferred from the window, keeps both verified snapshots.
+      assert.equal(
+        readdirSync(request.backup_directory).filter((name) => name.startsWith('snapshot-')).length,
+        2,
+      );
+      // The record shows the cost of each part, for the real window of later updates.
+      const seconds = record(root).snapshot_seconds;
+      for (const part of ['stopped_copy', 'catch_up', 'late_check', 'retention'])
+        assert.equal(typeof seconds[part], 'number', part);
 
-    // A damaged database: the child alarms, exits with its own code, and the installer
-    // names the integrity failure. A test home has no push transport, which must not matter.
-    damage_with_push_device(request.database);
-    await assert.rejects(
-      effects.snapshot(FROM, lock),
-      (error: unknown) =>
-        error instanceof InstallFailed && error.message === SNAPSHOT_INTEGRITY_FAILURE_REASON,
-    );
-  }));
+      // A damaged database: the child alarms, exits with its own code, and the installer
+      // names the integrity failure. A test home has no push transport, which must not matter.
+      damage_with_push_device(request.database);
+      await assert.rejects(
+        effects.snapshot(FROM, lock),
+        (error: unknown) =>
+          error instanceof InstallFailed && error.message === SNAPSHOT_INTEGRITY_FAILURE_REASON,
+      );
+    }),
+  // Its child processes each start Node and copy a database, which takes seconds on a busy runner.
+  30_000,
+);
 
 // Gap: a damaged database once failed the update snapshot with nothing but a journal line.
 // Real capture and alarm on SQLite, a recorded push device, and a Chief that cannot be

@@ -54,7 +54,7 @@ A failed health trial returns to the previous app and snapshot record. This roll
 
 Mac home publication requires a hosted Apple Silicon build and proof of the sealed archive. The proof admits its native dependencies, starts the real home, checks readiness, and confirms a clean stop. Publication binds the uploaded archive and proof to the same source revision and workflow attempt. The home archive contains the server, provider packages, web assets, and installation recipe. The archive supplies Node. The Mac executor archive has a separate identity and cannot substitute for it. It leaves out the Claude Agent SDK's bundled Claude program, because machine code always names the Claude it runs. The home archive keeps it.
 
-Process supervision covers every conversation that a machine's code runs: Chief, Manager and generic conversations as well as Workers. It uses exact identities and durable custody for bounded shutdown and scoped cleanup proof. Unknown cleanup retains a fence. On Linux, delegated cgroup v2 child groups keep each supervised process and its descendants inside a separate cleanup boundary; hosts without delegation retain a cleanup fence. Everything shares the home service resource domain, and only Workers lower their priority and give up the protected OOM score before the backend starts. Separate Worker units and slices do not apply. [Conversations](conversations.md#worker-processes) owns the details.
+Process supervision covers every conversation that a machine's code runs: Chief, Manager and generic conversations as well as Workers. It uses exact identities and durable custody for bounded shutdown and scoped cleanup proof. Unknown cleanup retains a fence. On Linux, delegated cgroup v2 child groups keep each supervised process and its descendants inside a separate cleanup boundary; hosts without delegation retain a cleanup fence. Everything shares the home service resource domain, and only Workers lower their priority and give up the protected OOM score before the backend starts. Separate Worker units and slices do not apply. [Conversations](conversations.md#worker-processes) owns the details. Each supervised process has a record in `run/worker-processes`. When machine code starts, it deletes a record and its lock seven days after the process ended, but only when the command journal proves that this exact agent stopped or was refused. Without that proof, the record stays, because the Ticket cannot start again without it.
 
 The contracts and OS adapters live in `platform_runtime/`. Domain policy stays in lifecycle, preview, conversation, and environment code.
 
@@ -70,10 +70,10 @@ Live and staging launches rebuild the process environment from a fixed allowlist
 
 ## Host automation
 
-The user units in `ops/panels-environments/` cover the live service and two daily timers:
+The live service comes from the description in `server/installation/service_definition.ts`, and each update corrects it. The user units in `ops/panels-environments/` cover two daily timers:
 
 - **Backup.** Takes a verified snapshot of live data with the installed app. See [Backups](backups.md).
-- **Cleanup.** Runs `panels environment cleanup --apply`: rotates oversized Linux logs, truncates live Mac logs in place, removes expired backup temporaries, prunes old verified backups, and runs the [Ticket file clock](#ticket-scratch). It re-proves every target when it runs and never stops a process or removes an environment or the installed app.
+- **Cleanup.** Runs `panels environment cleanup --apply`: rotates oversized Linux logs, truncates live Mac logs in place, removes expired backup temporaries, and prunes old verified backups. Machine code cleans [Ticket files](#ticket-scratch). It re-proves every target when it runs and never stops a process or removes an environment or the installed app.
 
 ## TypeScript test server
 
@@ -98,7 +98,56 @@ env -i PATH="$PATH" HOME="$TEST_SERVER_ROOT/home" TMPDIR="$TMPDIR" \
   PLAN_NOTIFICATIONS_ENABLED=false npm run test-server
 ```
 
+A fresh database opens in [the setup of a new home](home-setup.md). To open the app instead, delete `unfinished_setup.json` beside the database, or send `POST /api/home-setup/finish` with the body `{}`. It has no Worker types until you add the Coding package.
+
 The command runs the normal server in test mode with an empty environment apart from these values. Stop it when the work ends. The Worker runtime owns the temporary directory and removes it when the backend process ends. The production smoke uses a populated fixture, the production server and private home machine code connected through its local socket; this test server uses a fresh database and the test-mode composition.
+
+## Offline adapter checks
+
+A local adapter check must reach nothing beyond loopback. A pointed environment variable cannot ensure that: Panels strips it from the agent environment, and an agent can route to its own hosted provider from its saved login. So the test-only helper `server/drivers/testing/network_isolation.ts` denies the network itself. It runs the private loopback fixture, the agent and every descendant inside one bubblewrap sandbox — the same `bwrap` sandbox the demo uses (`ops/panels-demo`) — with user, network, pid, ipc and uts namespaces, a loopback-only network, a filesystem whitelist, a minimal explicit environment and every capability dropped. It verifies the boundary before it starts the fixture or the agent, and it refuses to launch when the boundary does not hold. The pid namespace and `--die-with-parent` reap every descendant when the sandbox ends.
+
+The verified boundary is: only the `lo` interface (read through `ip`, and a failed read is a refusal, not a pass), no non-loopback route for IPv4 or IPv6, `CAP_NET_ADMIN` dropped, a minimal environment with only allowed base names and specific listed synthetic inputs, and every sentinel proven absent. Each reserved documentation address must fail closed with positive no-route evidence (`ENETUNREACH` or `EHOSTUNREACH`) before the agent starts; a connection, a refusal or a timeout keeps the launch closed. A sentinel socket is proven absent by its missing pathname (`ENOENT`), with no connection attempted; a present pathname, a timeout or an unexpected error fails closed. Host homes and host sockets are absent because the sandbox mounts only the needed system paths, a curated set of individual `/etc` runtime files, and the exact source files it runs — not the rest of `/etc` or this whole folder. The agent's supervision root (`PLAN_WORKER_PROCESS_ROOT`) is set internally to a private, writable directory inside the sandbox tmpfs (`/run/panels`), and a caller cannot override it. Loopback stays usable, so the fixture works. The outer `bwrap` launcher runs with a minimal explicit environment and a trusted absolute `bwrap` path, because `--clearenv` cleans only the environment inside the sandbox.
+
+This is a synthetic verification tool, not a real-adapter runner. The launch is constrained to the bundled synthetic probe: the probe's argv is built internally, and a request that asks for any other command or argument is refused at the launch point before anything runs. What is enforced, tested and not available, precisely: the confinement is the network namespace, which gives the sandboxed payload and its descendants only a loopback interface with no route off it; the mount namespace hides host homes and sockets; all capabilities are dropped. The proof covers exactly this traffic: loopback connections to the private fixture succeed, and synthetic IPv4 and IPv6 connects to reserved documentation addresses fail with no-route errors; the private sentinel socket is absent and the supervision root is private and writable — no real remote destination and no real credential. What is **not** available is an explicit per-socket-family filter: a seccomp program would be a bespoke low-level sandbox, which is out of scope, and route and interface reads do not exercise every socket family. So the helper runs the synthetic probe only and is **not** certified to run a real adapter (`REAL_ADAPTER_ISOLATION_READY` is `false`). Running a real adapter needs an enforced address-family restriction through a supported mechanism, or verified equivalent host confinement, before it is enabled.
+
+Run the standalone proof directly: `node server/drivers/testing/network_isolation.proof.ts`. It proves the gate with synthetic inputs and, where the sandbox is available, runs the synthetic probe as a three-generation tree. It prints each skipped check on its own `skip` line, separate from the `ok` passes, ends with the pass and skip counts, and prints the enforced/tested/unavailable assurance summary. A caller invokes the synthetic check without naming a command — the probe argv is internal — and reads the outcome:
+
+```ts
+import { run_in_loopback_namespace } from './network_isolation.ts';
+import { NetworkBoundaryNotIsolated } from './network_isolation_boundary.ts';
+
+try {
+  // No payload command: the bundled synthetic probe runs. An arbitrary command would be refused.
+  const outcome = await run_in_loopback_namespace({ payload_env: { PANELS_PROBE_SENTINEL: 'ok' } });
+  if (outcome.timed_out) throw new Error('the check did not finish inside the bounded wait');
+  if (outcome.payload_exit !== 0) throw new Error(`the probe exited with ${outcome.payload_exit}`);
+  // outcome.boundary holds the verified loopback-only evidence the probe ran behind.
+} catch (error) {
+  if (error instanceof NetworkBoundaryNotIsolated) {
+    // Isolation did not hold, so the probe never started. error.violations lists each reason.
+  }
+  throw error;
+}
+```
+
+The limits are real. The helper needs Linux with `bwrap` and rootless user namespaces. Where those are unavailable the proof prints a skip for each sandbox check and the review stays a source read. The wait is bounded; a timeout kills the sandbox and reaps the whole tree. The helper is test-only. It does not change the production launch path, the production provider probes, or user traffic.
+
+The private record root above belongs to this helper's own probe. A separate script that passes no root to supervision gets the root of its own process, and in a Worker shell that is the running executor's. Use the command below for such a script. Record-only means that the script creates a record, cancels it with `cancel_unspawned()` and starts no process. Save the script at the path in the first line.
+
+```sh
+CHECK_SCRIPT="$TMPDIR/record-check.mjs"
+(
+  : "${TMPDIR:?}" &&
+    test -f "$CHECK_SCRIPT" &&
+    CHECK_ROOT=$(mktemp -d "$TMPDIR/record-check.XXXXXX") &&
+    mkdir -m 700 "$CHECK_ROOT/home" "$CHECK_ROOT/records" &&
+    env -i PATH="$PATH" HOME="$CHECK_ROOT/home" TMPDIR="$CHECK_ROOT" \
+      PLAN_WORKER_PROCESS_ROOT="$CHECK_ROOT/records" \
+      node "$CHECK_SCRIPT"
+)
+```
+
+Keep the `&&` chain: a failed step must stop the command before the script starts. Set the private root here, on the process that calls supervision. A driver can filter it out of its child environment, and supervision then uses the root of the calling process. An inherited root wins over the database fallback. Without any root, supervision refuses only if the environment passed to it has no `PLAN_DB_PATH` either. This command separates records only. It does not isolate the network, and it does not permit an agent launch.
 
 ## Ticket scratch
 

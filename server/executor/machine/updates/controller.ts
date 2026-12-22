@@ -18,6 +18,7 @@ import type { FilesService } from '../files.ts';
 import type { TransferHandle } from '../file_worker_contracts.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import * as settings from '../configuration.ts';
+import { validate_server_address } from '../../../server_link/logic.ts';
 import type { MachineMaintenanceContract } from '../runner/maintenance_contracts.ts';
 import { atomic_record, read_record } from '../runtime/records.ts';
 import { handoff_record } from '../runtime/handoff.ts';
@@ -72,7 +73,7 @@ export function create_update_session(
   options: MachineHttpOptions = {},
 ): HttpSessions {
   return new HttpSessions(
-    settings.validate_server_url(server_url),
+    validate_server_address(server_url),
     { ...CONNECTORS, lease: settings.MACHINE_READS_CONNECTOR },
     options,
   );

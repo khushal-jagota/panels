@@ -1,15 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useReducedMotion } from 'motion/react';
 import { Chart, registerables, type ChartDataset } from 'chart.js';
 import type { CategoryChartRange, ChartBlock, ChartSeries, ChartProjection } from '../../pageKit/contracts';
 import type { LineChartDatum } from './line-chart-integrated';
-import { chartHeadline, chartTone, formatReading, formatAxisTick, hasWholeAxis, chartReadings, categoryRange, seriesKey } from '../presentation';
+import { chartHeadline, chartTone, formatReading, formatWrittenReading, formatAxisTick, hasWholeAxis, chartReadings, categoryRange, seriesKey } from '../presentation';
 import { motionTokens } from '../lib/chart-motion';
 import { SeriesLegend } from './series-legend';
 import { ChartInspectionContent } from './chart-inspection-content';
 import { seriesColor } from './indicators';
-
-export const comparisonColor = seriesColor;
 
 export function projectBarColours(range: CategoryChartRange | undefined): Map<string, string> {
   return new Map(range?.series[0]?.points.map((point, index) => [point.key, seriesColor(undefined, index)]));
@@ -52,6 +50,12 @@ Chart.register({
   afterDatasetDraw(chart, args) { if (chart.options.scales?.x && 'stacked' in chart.options.scales.x && chart.options.scales.x.stacked && args.meta.type === 'bar') chart.ctx.restore(); },
 });
 
+function subscribeTheme(changed: () => void) {
+  const observer = new MutationObserver(changed);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  return () => observer.disconnect();
+}
+
 export function Bars({ block, data, series, compact, activeKey, onActive, projection, range = 'all', dateAxis, showLegend = false, loading = false }: {
   showLegend?: boolean; loading?: boolean; block: ChartBlock; data: LineChartDatum[]; series: ChartSeries[]; compact: boolean; dateAxis: boolean; activeKey: string | null; onActive: (d: LineChartDatum | null) => void; projection?: ChartProjection; range?: string;
 }) {
@@ -71,6 +75,9 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     c.update('none');
   }
   const reduce = useReducedMotion();
+  // The canvas holds resolved colors, so a theme change must draw it again.
+  const theme = useSyncExternalStore(subscribeTheme, () => document.documentElement.dataset.theme, () => undefined);
+  const format = showLegend ? formatWrittenReading : formatReading;
   const readingless = loading || chartReadings(data).length === 0;
   const plotted = series.length ? series : [{ name: block.title ?? 'Current', points: [] }];
   const latest = data.at(-1)?.values;
@@ -78,12 +85,12 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const summaries = new Map(selectedRange?.point_summaries.map(item => [item.key, item.summary]));
   const byProject = projection?.kind === 'category' && projection.split_by_project;
   const projectBars = projectBarColours(byProject && selectedRange?.axis === 'category' ? selectedRange : undefined);
-  const currentTone = chartTone(block, latest?.actual, latest?.target, undefined, summaries.get(data.at(-1)?.key ?? ''), data.at(-1)?.coverage_status);
+  const currentTone = chartTone(block, latest?.actual, latest?.target, undefined, summaries.get(data.at(-1)?.key ?? ''));
   const latestSummary = summaries.get(data.at(-1)?.key ?? '');
   const unknownVerdict = (summary: typeof latestSummary) => !!block.binding && !!summary && summary.comparison !== null && summary.meets_expectation === null;
   const currentColor = latest?.actual === undefined ? 'var(--chart-muted)' : unknownVerdict(latestSummary) ? 'var(--chart-muted)' : latest.target === undefined ? 'var(--chart-primary)'
     : { good: 'var(--chart-good)', bad: 'var(--chart-bad)', attention: 'var(--chart-attention)', neutral: 'var(--chart-muted)' }[currentTone];
-  const entries = plotted.map((item, i) => ({ key: block.measure_id && i === 0 ? 'actual' : seriesKey(item, i), label: item.name, color: block.stacked ? seriesColor(item, i, 'composition') : i === 0 && plotted.length === 1 && !showLegend ? currentColor : seriesColor(item, i) }));
+  const entries = plotted.map((item, i) => ({ key: block.measure_id && i === 0 ? 'actual' : seriesKey(item, i), label: item.name, color: block.stacked ? seriesColor(item, i) : i === 0 && plotted.length === 1 && !showLegend ? currentColor : seriesColor(item, i) }));
   if (data.some(d => d.values.target !== undefined)) entries.push({ key: 'target', label: block.target_label ?? 'Target', color: 'var(--chart-reference)' });
 
   const [legendInset, setLegendInset] = useState(0);
@@ -102,7 +109,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
         if (unknownVerdict(summaries.get(d.key))) return color('--chart-muted');
         if (d.values.target === undefined) return color('--chart-primary');
         const point = projection?.kind === 'scalar' ? projection.points.find(item => item.date === d.key) : undefined;
-        const tone = chartTone(block, d.values.actual, d.values.target, point, summaries.get(d.key), d.coverage_status);
+        const tone = chartTone(block, d.values.actual, d.values.target, point, summaries.get(d.key));
         return color(tone === 'good' ? '--chart-good' : tone === 'neutral' ? '--chart-muted' : tone === 'attention' ? '--chart-attention' : '--chart-bad');
       }),
       borderRadius: block.stacked ? 0 : Number.parseFloat(color('--chart-mark-radius')),
@@ -159,7 +166,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       chart.current = new Chart<'bar' | 'line'>(ref.current, configuration);
     }
     if (showLegend) setLegendInset(Math.max(0, Math.round(chart.current?.chartArea?.left ?? 0)));
-  }, [data, block, series, reduce, projection, range, dateAxis, showLegend, readingless]);
+  }, [data, block, series, reduce, projection, range, dateAxis, showLegend, readingless, theme]);
 
   useEffect(repaint, [index]);
 
@@ -183,7 +190,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     <div className="bar-plot" style={{ height: block.plot_height ?? (showLegend ? 156 : compact ? 146 : 242) }}>
       <canvas ref={ref} role="slider" tabIndex={data.length ? 0 : -1} aria-label={`${block.title ?? 'Chart'}, explore observations`}
         aria-valuemin={1} aria-valuemax={Math.max(1, data.length)} aria-valuenow={Math.max(1, (index ?? data.length - 1) + 1)}
-        aria-valuetext={`${readingLabel}: ${reading === undefined ? 'No reading' : formatReading(block, reading)}`}
+        aria-valuetext={`${readingLabel}: ${reading === undefined ? 'No reading' : format(block, reading)}`}
         onPointerEnter={event => { pointerOrigin.current = event.pointerType; }}
         onPointerMove={event => { pointerOrigin.current = event.pointerType; }}
         onPointerDown={event => { pointerOrigin.current = event.pointerType; }}
@@ -199,7 +206,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       {readingless && !loading && <p className="chart-plot-message">No data yet</p>}
       {selected && index !== null && <BarInspection label={selected.label} share={(index + 0.5) / data.length} area={chart.current?.chartArea}
         rows={entries.filter(entry => (selected.values[entry.key] ?? 0) !== 0).map(entry => ({ key: entry.key, label: entry.label, color: entry.key === 'actual' ? projectBars.get(selected.key) ?? entry.color : entry.color,
-          value: formatReading(block, selected.values[entry.key]!), dashed: entry.key === 'target', square: entry.key !== 'target' }))} />}
+          value: format(block, selected.values[entry.key]!), dashed: entry.key === 'target', square: entry.key !== 'target' }))} />}
     </div>
   </>;
 }

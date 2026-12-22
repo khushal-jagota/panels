@@ -1,4 +1,4 @@
-import type { Avatar, ManagerColour } from '../managers/logic/avatar.ts';
+import type { Avatar, AvatarColour } from '../managers/logic/avatar.ts';
 
 export interface PackageInstruction {
   title: string;
@@ -28,7 +28,7 @@ export interface PackageText {
 }
 export interface Package extends PackageText {
   avatar: Avatar;
-  colour: ManagerColour;
+  colour: AvatarColour;
 }
 export interface PackageSummary {
   title: string;
@@ -56,6 +56,8 @@ export interface PackageListResponse {
 export interface PackageResponse extends PackageHere {
   id: string;
   official: boolean;
+  /** Add sends it back, so that it installs what the person read. */
+  content_hash: string;
   package: Package;
 }
 export interface ManagerPackageResponse {

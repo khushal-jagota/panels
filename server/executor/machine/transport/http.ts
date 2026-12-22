@@ -23,13 +23,13 @@ import type {
   ChildReference,
   ItemBatch,
   LeaseRequest,
-  LiveEventBatch,
   LiveReadRequest,
   JsonObject,
   WorkspaceIdentity,
 } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
+import { validate_server_address } from '../../../server_link/logic.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
 import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
 import { http_error } from './errors.ts';
@@ -41,8 +41,7 @@ export const CONNECTORS = {
   items: settings.MACHINE_ITEMS_CONNECTOR,
   downloads: settings.MACHINE_DOWNLOADS_CONNECTOR,
   reads: settings.MACHINE_READS_CONNECTOR,
-  live: settings.MACHINE_LIVE_CONNECTOR,
-  failures: settings.MACHINE_LIVE_CONNECTOR,
+  failures: settings.MACHINE_FAILURES_CONNECTOR,
 };
 const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-ID',
@@ -66,7 +65,7 @@ export class MachineHttpClient {
     options: MachineHttpOptions = {},
   ) {
     this.server_link = options.server_link;
-    this.initial_server_url = settings.validate_server_url(server_url).replace(/\/$/, '');
+    this.initial_server_url = validate_server_address(server_url);
     this.request_headers = Object.freeze({
       [CLIENT_IDENTITY_HEADER]: JSON.stringify({
         kind: 'machine',
@@ -417,21 +416,6 @@ export class MachineHttpClient {
     });
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
     return decode_bounded(reply.body, 'WorkspaceRetirementReply').authorized;
-  }
-  async post_live(
-    conversation_id: string,
-    batch: LiveEventBatch,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    const reply = await this.json({
-      loop: 'live',
-      method: 'POST',
-      path: `/api/executor/conversations/${encodeURIComponent(conversation_id)}/live`,
-      body: encode_bounded(batch, 'LiveEventBatch'),
-      timeout: settings.LIVE_EVENT_TIMEOUT_SECONDS,
-      signal,
-    });
-    if (reply.status !== 204) throw http_error(reply.status, reply.body);
   }
   reset(): Promise<void> {
     return this.sessions.reset();

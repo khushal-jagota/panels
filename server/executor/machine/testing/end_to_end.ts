@@ -153,6 +153,7 @@ const real_children = new Map<
     release: (() => void) | null;
   }
 >();
+const real_child_starts: { conversation_id: string; vendor_session_cursor: string | null }[] = [];
 let retired_sink: BackendEventSink | undefined;
 const sinks = new Map<string, BackendEventSink>(),
   turns = new Map<string, TurnToken>();
@@ -199,6 +200,14 @@ const bindings: MachineHostBindings = {
               release: (() => void) | null;
             } = { child, dead: false, entered: false, hold: null, release: null };
             real_children.set(resolved.conversation_id, entry);
+            const start = child.start.bind(child);
+            child.start = async (resolved_start, start_options) => {
+              real_child_starts.push({
+                conversation_id: resolved.conversation_id,
+                vendor_session_cursor: start_options.vendor_session_cursor,
+              });
+              await start(resolved_start, start_options);
+            };
             const write_prompt = child.write_prompt.bind(child);
             child.write_prompt = async (...args) => {
               if (entry.dead)
@@ -361,6 +370,10 @@ const bindings: MachineHostBindings = {
               calls.user_answers.push([id, answers]);
               return 'applied';
             },
+            async decline_user_input(id) {
+              calls.user_answers.push([id, []]);
+              return 'applied';
+            },
           } as BackendChild;
         };
       },
@@ -463,6 +476,7 @@ async function state() {
     minted: published.length,
     receipts: receipts.map((receipt) => as_object(receipt, 'AcceptanceReceipt')),
     calls,
+    real_child_starts,
     real_child_stopping: [...real_children].filter(([, entry]) => entry.entered).map(([id]) => id),
     turn,
     children: service.runner.native_children.retained_children().map((child) => ({

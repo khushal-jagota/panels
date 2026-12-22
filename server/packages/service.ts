@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -11,7 +12,12 @@ import {
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { ownerRoot, writeText } from '../files/managed_files.ts';
-import { create_manager, read_launch_defaults, update_manager } from '../managers/data.ts';
+import {
+  create_manager,
+  read_launch_defaults,
+  update_manager,
+  validate_manager_title,
+} from '../managers/data.ts';
 import type { Manager } from '../managers/contracts.ts';
 import { write_first_message } from '../needs/data.ts';
 import { read_skill_source_rows } from '../skills/data.ts';
@@ -66,10 +72,12 @@ export async function read_package(services: AreaServices, id: string): Promise<
   const found = shipped
     ? { official: true, package: shipped.package }
     : await read_listed(services.config.package_list_url, id);
+  const value = parse_package(found.package);
   return {
     id,
     official: found.official,
-    package: parse_package(found.package),
+    content_hash: createHash('sha256').update(JSON.stringify(value)).digest('hex'),
+    package: value,
     ...services.database.read(packages_here)(id),
   };
 }
@@ -128,14 +136,23 @@ export function add_package(...input: Parameters<typeof add_one>): ReturnType<ty
 async function add_one(
   services: AreaServices,
   id: string,
+  read_hash?: unknown,
 ): Promise<{ manager: Manager; worker_types: string[] }> {
   const { database, clock, config } = services;
-  const { package: source, added_manager_id } = await read_package(services, id);
+  const { package: source, content_hash, added_manager_id } = await read_package(services, id);
   if (added_manager_id !== null)
     throw new PlannerError('validation', 'You already have the Manager of this package.', {
       manager_id: added_manager_id,
     });
-  const { fitted, reused } = database.read((sql) => fit_names(source, home_names(sql)));
+  if (read_hash !== undefined && read_hash !== content_hash)
+    throw new PlannerError(
+      'revision_conflict',
+      'This package changed. Read it again before you add it.',
+    );
+  const { fitted: renamed, reused } = database.read((sql) => fit_names(source, home_names(sql)));
+  // Renaming a reference can make two choices or column names identical.
+  const fitted = parse_package(renamed);
+  validate_manager_title(fitted.title);
   const definitions = await Promise.all(
     fitted.ticket_types
       .filter((type) => !reused.has(type.definition.worker_type))

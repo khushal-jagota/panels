@@ -10,7 +10,7 @@ export type ConversationViewLens = "focus" | "team" | "full";
 /** Every lens this home reads. A snapshot names them, so a client offers only those. */
 export const CONVERSATION_VIEW_LENSES: readonly ConversationViewLens[] = ["focus", "team", "full"];
 
-export type ViewRowKind = "agent_turn_started" | "background_task_started" | "background_task_ended" | "credential_request" | "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" | "agent_message" | "message_to_agent" | "tool_call" | "permission_ask" | "user_input" | "model_changed" | "token_usage" | "context_compacted" | "safety_check_refused" | "command_reply" | "system_notice" | "ticket_created" | "proposal_filed" | "proposal_decided" | "turn_ended" | "turn_stopped";
+export type ViewRowKind = "agent_turn_started" | "background_task_started" | "background_task_ended" | "credential_request" | "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" | "agent_message" | "message_to_agent" | "tool_call" | "permission_ask" | "user_input" | "model_changed" | "token_usage" | "context_compacted" | "safety_check_refused" | "command_reply" | "system_notice" | "ticket_created" | "package_drafted" | "proposal_filed" | "proposal_decided" | "turn_ended" | "turn_stopped";
 
 export type AskDeadReason = "turn_ended" | "no_ending_recorded";
 
@@ -108,7 +108,7 @@ export interface ViewStepDecision {
   in_focus: boolean;
 }
 
-export type PromptDeliveryRefusalReason = "no_such_conversation" | "backend_did_not_start" | "model_resolution_failed" | "session_did_not_load" | "write_to_backend_failed" | "no_running_turn_to_steer_into" | "backend_cannot_steer" | "command_cannot_join_running_turn" | "remote_steer_not_delivered" | "running_turn_changed_before_steer" | "running_turn_cannot_accept_steer" | "message_cannot_be_steered" | "backend_rejected_steer" | "backend_rejected_prompt";
+export type PromptDeliveryRefusalReason = "no_such_conversation" | "backend_did_not_start" | "model_resolution_failed" | "session_did_not_load" | "write_to_backend_failed" | "attachment_not_supported" | "no_running_turn_to_steer_into" | "backend_cannot_steer" | "command_cannot_join_running_turn" | "remote_steer_not_delivered" | "running_turn_changed_before_steer" | "running_turn_cannot_accept_steer" | "message_cannot_be_steered" | "backend_rejected_steer" | "backend_rejected_prompt" | "stopped_before_delivery";
 
 export interface RefusedPromptRowBody {
   kind: "prompt_refused";
@@ -119,6 +119,8 @@ export interface RefusedPromptRowBody {
   requested_mode?: PromptDeliveryMode;
   reason: PromptDeliveryRefusalReason;
   refusal_detail: string | null;
+  /** Present when only a new conversation can continue. A retry cannot succeed. */
+  saved_session_missing?: true;
   /** Present when the refused prompt opened a Ticket's Worker step. */
   worker_step?: ViewWorkerStepOpener;
 }
@@ -193,6 +195,8 @@ export interface UserInputQuestion {
   options: Array<UserInputOption>;
   multi_select: boolean;
   allow_other: boolean;
+  /** The answer is words only: the agent cannot take a file with it. */
+  text_only?: true;
 }
 
 export interface UserInputAnswer {
@@ -204,8 +208,10 @@ export interface UserInputAnswer {
 export interface UserInputRowBody {
   kind: "user_input";
   request_id: string;
+  /** Whether a person may decline the whole request. Absent on an older row means no decline. */
+  can_decline?: boolean;
   questions: Array<UserInputQuestion>;
-  state: "live" | "answered" | "failed" | "dead";
+  state: "live" | "answered" | "declined" | "failed" | "dead";
   dead_reason: AskDeadReason | null;
   answers: Array<UserInputAnswer> | null;
   failure_detail: string | null;
@@ -235,6 +241,8 @@ export interface TurnEndingRowBody {
   ending: ConversationTurnEnding;
   error_summary: string | null;
   automatic_compaction_result: AutomaticCompactionResult | null;
+  /** Present when only a new conversation can continue. A retry cannot succeed. */
+  saved_session_missing?: true;
 }
 
 export interface MarkerRowBody {
@@ -251,6 +259,12 @@ export interface CommandReplyRowBody {
 export interface TicketCreatedRowBody {
   kind: "ticket_created";
   ticket_id: string;
+  title: string;
+}
+
+export interface PackageDraftedRowBody {
+  kind: "package_drafted";
+  manager_id: string;
   title: string;
 }
 
@@ -332,7 +346,7 @@ export interface CredentialRequestRowBody {
   delivery: RequestDelivery | null;
 }
 
-export type ViewRowBody = AgentTurnStartedRowBody | BackgroundTaskStartedRowBody | BackgroundTaskEndedRowBody | CredentialRequestRowBody | PromptRowBody | RefusedPromptRowBody | UndeliveredPromptRowBody | AgentMessageRowBody | MessageToAgentRowBody | ToolCallRowBody | PermissionRowBody | UserInputRowBody | ModelRowBody | UsageRowBody | TurnEndingRowBody | MarkerRowBody | CommandReplyRowBody | SafetyCheckRefusedRowBody | SystemNoticeRowBody | TicketCreatedRowBody | ProposalFiledRowBody | ProposalDecidedRowBody;
+export type ViewRowBody = AgentTurnStartedRowBody | BackgroundTaskStartedRowBody | BackgroundTaskEndedRowBody | CredentialRequestRowBody | PromptRowBody | RefusedPromptRowBody | UndeliveredPromptRowBody | AgentMessageRowBody | MessageToAgentRowBody | ToolCallRowBody | PermissionRowBody | UserInputRowBody | ModelRowBody | UsageRowBody | TurnEndingRowBody | MarkerRowBody | CommandReplyRowBody | SafetyCheckRefusedRowBody | SystemNoticeRowBody | TicketCreatedRowBody | PackageDraftedRowBody | ProposalFiledRowBody | ProposalDecidedRowBody;
 
 export interface ViewBodyReference {
   body_id: string;

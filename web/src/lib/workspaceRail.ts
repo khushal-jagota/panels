@@ -8,6 +8,7 @@ import {
   type WorkItemTicketFacts
 } from "./workItemPresentation";
 import { formatDuration } from "./conversation/transcript";
+import { ERRORED, IDLE, USER_ANSWER } from "../../../server/tickets/logic/status_presentation";
 import { RAIL_MARK_PLACES, railMarkPlace, type RailMarkPlace } from "./railMark";
 
 
@@ -15,7 +16,7 @@ import { RAIL_MARK_PLACES, railMarkPlace, type RailMarkPlace } from "./railMark"
 export type WorkspaceTicket = WorkItemTicketFacts & Pick<BoardCard, 'manager' | 'manager_id' | 'manager_title'>;
 export type WorkspaceManager = Pick<BoardManager,
   'id' | 'title' | 'created_at' | 'updated_at' | 'settled' | 'archived_at' | 'project_id' | 'project' | 'recap' | 'recap_preview' | 'conversation_id'>
-  & WorkItemAttentionFacts & {recap_updated_at?: number | null; recap_reference?:import("./navigation/contracts").ViewContentReference|null;conversation_signal?: Partial<import('./conversationSignal').ConversationSignal>; tickets: readonly WorkItemTicketFacts[]};
+  & WorkItemAttentionFacts & {recap_updated_at?: number | null;conversation_signal?: Partial<import('./conversationSignal').ConversationSignal>; tickets: readonly WorkItemTicketFacts[]};
 /** Settled-only membership never fabricates full recap or Project facts. */
 export type WorkspaceSettledManager = Pick<WorkspaceManager,
   'id' | 'title' | 'created_at' | 'updated_at' | 'conversation_id' | 'conversation_signal' | 'tickets'>
@@ -45,7 +46,6 @@ export type WorkspaceRailItem = {
   tickets: WorkItemTicketFacts[];
   recap?: string;
   recap_updated_at?: number | null;
-  recap_reference?:import("./navigation/contracts").ViewContentReference|null;
 };
 
 export type WorkspaceRail = {
@@ -132,14 +132,14 @@ export function workspaceWorkerStage(ticket: WorkItemTicketFacts): { current: st
   const approval = ticket.ceiling === "done" ? "No further review" : limit ? `Review at ${limit} · Reviewer ${reviewer}` : "";
   let current: string;
   if (ticket.group === "blocked") current = `Blocked at ${stage}`;
-  else if (ticket.group === "errored") current = `Last turn failed at ${stage}`;
-  else if (ticket.group === "awaiting_answer") current = `Needs User answer at ${stage}`;
+  else if (ticket.group === "errored") current = `${ERRORED} at ${stage}`;
+  else if (ticket.group === "awaiting_answer") current = `${ticket.stage_display?.label ?? USER_ANSWER} at ${stage}`;
   else if (ticket.group === "backlog") current = `Backlogged at ${stage}`;
   else if (ticket.group === "assigned") current = `Paired on ${stage}`;
-  else if (ticket.conversation_signal?.working) current = `${ticket.stage_ownership === "paired" ? "Working with the User on" : "Working on"} ${stage}`;
-  else if (ticket.conversation_signal?.running_command) current = `Running the command of ${stage}`;
-  else if (ticket.worker_setup) current = `At ${stage}`;
-  else current = `At ${stage} · Worker idle`;
+  else if (ticket.conversation_signal?.working || ticket.agent_state === "working") current = `${ticket.stage_ownership === "paired" ? "Working with the User on" : "Working on"} ${stage}`;
+  else if (ticket.conversation_signal?.running_command || ticket.agent_state === "running_command") current = `Running the command of ${stage}`;
+  else if (ticket.worker_setup || ticket.agent_state === "setting_up") current = `At ${stage}`;
+  else current = `At ${stage} · ${IDLE}`;
   return { current, approval };
 }
 
@@ -161,7 +161,7 @@ export function buildWorkspaceRail(
     conversationSignal: item.conversation_signal,
     conversationId: item.conversation_id,
     groups: workspaceAttentionGroups(item.tickets),
-    ...("recap" in item ? {recap:item.recap,recap_updated_at:item.recap_updated_at,recap_reference:item.recap_reference,
+    ...("recap" in item ? {recap:item.recap,recap_updated_at:item.recap_updated_at,
       project:item.project ?? null,projectId:item.project_id ?? null} : {}),
     tickets: [...item.tickets],
     settled: item.settled === true,

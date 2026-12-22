@@ -9,11 +9,8 @@ import { AUTOMATIC_COMPACTION_AFTER_SECONDS } from '../conversation/runtime/conf
 import { setup } from './conversation_core_fixture.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 /** Internal ordering risks that HTTP request lists cannot pause at their exact boundary. */
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, expect, test, vi } from 'vitest';
-import { create, fixture } from './ticket_fixture.ts';
+import { expect, test, vi } from 'vitest';
+import { create } from './ticket_fixture.ts';
 import { OWNER } from '../core/contracts.ts';
 import { TestClock } from '../core/clock.ts';
 import {
@@ -22,8 +19,6 @@ import {
 } from '../runtime/conversation_start.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { create_manager } from '../managers/data.ts';
-import { ConversationStore } from '../conversation/record/data/store.ts';
-import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import {
   ConversationRoleMaterials,
@@ -49,9 +44,6 @@ import { current_attention } from '../conversation/publication/attention.ts';
 import { Deferred } from '../core/deferred.ts';
 import { ScriptedChild } from '../conversation/testing/scripted_child.ts';
 import { ScriptedMachine } from '../conversation/testing/scripted_machine.ts';
-import type { ScriptedBehavior } from '../conversation/testing/scripted_protocol.ts';
-import type { ConversationStoreOptions } from '../conversation/record/contracts.ts';
-import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
 import { ConversationRecord } from '../conversation/record/contracts.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
@@ -546,7 +538,7 @@ test('publication failure after receipt commit does not append or deliver twice'
   ).toHaveLength(2);
   expect(await f.core.is_running('core')).toBe(true);
   expect(f.core.conversations.get('core')!.reserved_turn).toBeNull();
-  expect(f.core.conversations.get('core')!.sender_messages_being_delivered.size).toBe(0);
+  expect(f.core.conversations.get('core')!.sends_running.size).toBe(0);
   expect(console.error).toHaveBeenCalledWith(
     'conversation core could not drain held prompts',
     secondary,
@@ -724,7 +716,7 @@ test('a failed admission save releases preparation before any provider starts', 
       expect(injected).toHaveBeenCalledOnce();
       expect(state.phase).toBe('idle');
       expect(state.reserved_turn).toBeNull();
-      expect(state.sender_messages_being_delivered.size).toBe(0);
+      expect(state.sends_running.size).toBe(0);
       expect((await f.core.held_prompts('core')).map((held) => held.sender_message_id)).toEqual([
         identity,
       ]);
@@ -787,6 +779,8 @@ test('a saved session must pass its continuity check before launch', async () =>
       kind: 'turn_ended',
       ending: 'failed',
       error_summary: expect.stringContaining('The saved account changed.'),
+      // Only a missing saved ID rules out a retry. The account can change back.
+      saved_session_missing: false,
     });
   } finally {
     release.resolve();
@@ -853,6 +847,8 @@ function expect_session_load_refusal(
   expect(observed.fates).toEqual(Array(attempts).fill(SESSION_DID_NOT_LOAD));
   expect(observed.refusals).toHaveLength(1);
   expect(observed.refusals[0].refusal_reason).toBe('session_did_not_load');
+  // A session that did not load can load later, so clients still offer a retry.
+  expect(observed.refusals[0]).toMatchObject({ saved_session_missing: false });
   expect(observed.logged).toHaveLength(1);
   expect(observed.logged[0]).toContain('conversation_id=core');
   expect(observed.logged[0]).toContain('error_class=SessionLoadFailed');

@@ -28,7 +28,6 @@ import { configure_conversation_start, worker_resolve } from '../../runtime/conv
 import { create } from '../../tests/ticket_fixture.ts';
 import { write_credential } from '../credential_file.ts';
 import { MAX_ENVELOPE_BYTES } from '../configuration.ts';
-import type { HomeExecutor } from '../home_transport.ts';
 import { AgentGateway } from '../machine/ipc/gateway.ts';
 import { GatewayOutbox } from '../machine/ipc/outbox.ts';
 import type { GatewayOptions } from '../machine/ipc/contracts.ts';
@@ -188,8 +187,8 @@ export async function prove_message_attachment_delivery(
   let target: { kind: 'ticket'; id: string };
   const deliveries = () =>
     database.read((sql) =>
-      sql.all<{ submission_id: string; state: string }>(
-        'SELECT submission_id,state FROM recipient_deliveries WHERE conversation_id=? ORDER BY delivery_order',
+      sql.all<{ message_id: string; state: string }>(
+        'SELECT message_id,state FROM messages WHERE conversation_id=? ORDER BY message_order',
         [receiver_id],
       ),
     );
@@ -383,19 +382,15 @@ export async function prove_message_attachment_delivery(
     expect(pinned.map((row) => row.state)).toEqual(['linked', 'linked', 'linked']);
     expect(
       deliveries()
-        .map((row) => row.submission_id)
+        .map((row) => row.message_id)
         .slice(1),
-    ).toEqual([
-      receiver_id + ':' + file_message_id,
-      receiver_id + ':' + machine_message_id,
-      receiver_id + ':' + plain.message_id,
-    ]);
+    ).toEqual([file_message_id, machine_message_id, plain.message_id]);
     await vi.waitFor(() =>
       expect(
         deliveries()
           .slice(1)
           .map((row) => row.state),
-      ).toEqual(['held', 'held', 'held']),
+      ).toEqual(['waiting', 'waiting', 'waiting']),
     );
     await expect_relay_status(
       file_message_id,
@@ -444,11 +439,9 @@ export async function prove_message_attachment_delivery(
       ]),
     );
     await expect_relay_status(file_message_id, `delivered · ${file_message_id}`);
-    // The prompt receipt also scopes a direct HTTP send after journal retention ends.
+    // The row drops its words after seven days, and still answers its sender only.
     database.write((tx) =>
-      tx.run('DELETE FROM recipient_deliveries WHERE submission_id=?', [
-        receiver_id + ':' + plain.message_id,
-      ]),
+      tx.run('UPDATE messages SET payload=NULL WHERE message_id=?', [plain.message_id]),
     );
     expect(await status(plain.message_id, direct)).toEqual({
       message_id: plain.message_id,

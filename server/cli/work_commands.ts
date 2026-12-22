@@ -65,6 +65,7 @@ const queue_reasons: Readonly<Record<string, string>> = {
   run_change: 'Queued until the recipient can change models',
   steer_refused: 'Queued because the active turn did not accept the message',
   command_needs_its_own_turn: 'Queued because the command needs its own turn',
+  stop_unconfirmed: 'Queued because the agent did not confirm an earlier Stop',
 };
 const message_outcomes: Readonly<Record<MessageStatusOutcome, string>> = {
   pending: 'accepted for delivery',
@@ -253,6 +254,7 @@ const TICKET_HEADER_KEYS = [
   'ticket_status',
   'agent_state',
   'worker_error_reason',
+  'worker_error_detail',
   'is_backlogged',
   'record_sha256',
   'deadline',
@@ -375,14 +377,27 @@ async function ticket_parts(
   }
   return parts;
 }
+function decision_line(decision: Body | null, show: string): string {
+  if (decision === null) return 'none yet';
+  if (decision.decision === 'accepted_automatically')
+    return `Regular Staff accepted the ${decision.field_label} without a review.`;
+  // A decision from before Panels kept them. Only the approval is known.
+  if (decision.proposal_id === null)
+    return `${decision.actor_label}: the ${decision.field_label}. Regular Staff has no record of a note.`;
+  const verb = decision.decision === 'approve' ? 'approved' : 'sent back';
+  return (
+    `${decision.actor_label} ${verb} the ${decision.field_label} proposal #${scalar(decision.proposal_id)}, ` +
+    (decision.delivery === null ? 'without a note.' : `with a note. Read it: ${show}`)
+  );
+}
 async function show_ticket(inv: Invocation): Promise<CommandResult> {
   const positional = [inv.values.ticket_id, ...(inv.values.part_names ?? [])].filter(
     (word): word is string => word != null,
   );
   if (positional[0] === '-') positional.shift();
   const named = positional[0]?.startsWith('t_') ? positional.shift()! : null;
-  if (inv.values.send_back && positional.length)
-    fail_validation(inv, '--send-back cannot be combined with part names');
+  if (inv.values.decision && positional.length)
+    fail_validation(inv, '--decision cannot be combined with part names');
   const tid = named ?? ticket_id(inv, null);
   const data = await send(
     inv,
@@ -392,7 +407,7 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
   );
   require_current_server(
     inv,
-    has(data, 'needs') && (!inv.values.send_back || has(data, 'send_back')),
+    has(data, 'needs') && (!inv.values.decision || has(data, 'decision')),
   );
   // One part prints as it is, so that an agent can keep it in a file and change it.
   if (positional.length === 1 && !inv.values.as_json) {
@@ -400,12 +415,17 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
     if (one !== null) return raw(one.endsWith('\n') ? one : one + '\n');
   }
   const [header, human] = ticket_headers(data);
-  if (inv.values.send_back)
+  if (has(data, 'decision'))
+    human.decision = decision_line(
+      data.decision,
+      `panels ticket show ${named ? `${named} ` : ''}--decision`,
+    );
+  if (inv.values.decision)
     return emit_record(
       inv,
       header,
-      new Map([['send_back', part(data.send_back)]]),
-      ['send_back'],
+      new Map([['decision', part(data.decision)]]),
+      ['decision'],
       human,
     );
   const reader = caller(inv);
@@ -499,7 +519,20 @@ async function approve(inv: Invocation): Promise<CommandResult> {
         })
       : {}),
   });
-  return emit(ticket, v.as_json, `${scalar(tid)} approved ${scalar(field)}`);
+  const supervisor = caller(inv);
+  const own_note =
+    final_approval &&
+    v.note != null &&
+    supervisor?.kind === detail.manager?.kind &&
+    (supervisor?.kind === 'chief' || supervisor?.id === detail.manager?.id);
+  return emit(
+    ticket,
+    v.as_json,
+    `${scalar(tid)} approved ${scalar(field)}` +
+      (own_note
+        ? `. The Ticket is Done. No agent receives your note. It stays in the Ticket: panels ticket show ${scalar(tid)} --decision`
+        : ''),
+  );
 }
 async function send_back(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
@@ -1132,10 +1165,10 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         `Machine ${scalar(data.machine_id)} registered. Its credential, shown once: ${scalar(data.credential)}`,
       );
     case 'machine join-command': {
-      const { validate_server_url } = await import('../executor/machine/configuration.ts');
+      const { validate_server_address } = await import('../server_link/logic.ts');
       let home_url: string;
       try {
-        home_url = validate_server_url(v.home_url);
+        home_url = validate_server_address(v.home_url);
       } catch (error) {
         return fail_validation(inv, error instanceof Error ? error.message : 'Invalid home origin');
       }
@@ -1204,16 +1237,24 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket propose': {
       const tid = own_ticket(inv);
       const body = await read_text(inv, { inline: 'message', label: 'proposal' });
-      const json_body: Record<string, unknown> = await send_proposal_files(inv, tid, body!);
+      const json_body: Record<string, unknown> = {
+        ...(await send_proposal_files(inv, tid, body!)),
+        // Always sent: a request without it comes from a CLI that cannot name a note.
+        read_note: v.read_note ?? null,
+      };
       if (v.stage != null) json_body.expected_stage = v.stage;
       data = await send(inv, 'POST', `/api/tickets/${tid}/propose`, { json_body });
       const parts = Object.entries((data.filed_parts ?? {}) as FiledParts)
         .filter(([, ids]) => ids.length)
         .map(([what, ids]) => ` ${what[0]!.toUpperCase()}${what.slice(1)}: ${ids.join(', ')}.`);
+      const now_at =
+        data.stage && data.stage !== data.filed_stage
+          ? `\nThe Ticket is now at ${scalar(data.stage)}.`
+          : '';
       return emit(
         data,
         as_json,
-        `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}${parts.join('')}`,
+        `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}${parts.join('')}${now_at}`,
       );
     }
     case 'ticket approve':
@@ -1236,8 +1277,13 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       const body = await read_json_input(inv, 'Ticket edit input');
       if (!Object.keys(body).length)
         fail_validation(inv, 'Ticket edit input must contain at least one field');
+      await read_design_files(inv, body.add_stages);
       data = await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: body });
-      return emit(data, as_json, `${scalar(data.id)} edited`);
+      return emit(
+        data,
+        as_json,
+        `${scalar(data.id)} edited${data.stage_change_receipt ? `\n${data.stage_change_receipt}` : ''}`,
+      );
     }
     case 'ticket history': {
       const tid = ticket_id(inv, v.ticket_id);
@@ -1264,7 +1310,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         v.after != null
           ? { after: v.after, limit: v.limit }
           : drop_none({ limit: v.limit, before: v.before });
-      const page = await send(inv, 'GET', `/api/conversation/conversations/${cid}/events`, {
+      const page = await send(inv, 'GET', `/api/conversation/conversations/${cid}/history`, {
         params: as_json ? params : { ...params, message_rows: 1 },
       });
       if (as_json)

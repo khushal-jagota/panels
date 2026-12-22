@@ -12,6 +12,8 @@
   import type { ConversationState } from "../lib/conversation/conversationState";
   import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import PageTickets from "./pageKit/PageTickets.svelte";
+  import BossFirstWords from "./homeSetup/BossFirstWords.svelte";
+  import { setupJustFinished } from "../lib/homeSetup/justFinished.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import { mutateJson } from "../lib/mutate";
   import { queries } from "../lib/queryCatalogue";
@@ -52,6 +54,15 @@
   const startValues = createQuery(() => queries.chiefConversationStartValues());
   const chiefPage=createQuery(()=>holderPageQuery({kind:'chief',id:'chief'}));
   const chiefSettings = createQuery(() => queries.chiefSettings());
+  const firstTask = createQuery(() => queries.firstTask());
+  const first = $derived(firstTask.data?.first_task ?? null);
+  // After the setup, the page opens on what The Boss says.
+  const hasFirst = $derived(first !== null);
+  $effect(() => {
+    if (!hasFirst && !setupJustFinished.here) return;
+    setupJustFinished.here = false;
+    conversationState = "opened";
+  });
 
   $effect(() => {
     if (!chief) return;
@@ -85,6 +96,7 @@
   </section>
   {#if chiefPage.data?.page}<div class="manager-content"><HolderDocument holder={{kind:"chief",id:"chief"}}/></div>{/if}
   {#snippet conversation()}
+  {#snippet firstWords()}{#if first}<BossFirstWords task={first} />{/if}{/snippet}
   <LiveConversation
     ownerLoading={!chief}
     bind:conversationState
@@ -99,6 +111,7 @@
     senderLabel="owner"
     sendMessage={sendToTheChief}
     onNewConversation={newConversation}
+    emptyState={first ? firstWords : undefined}
   />
 
   {/snippet}

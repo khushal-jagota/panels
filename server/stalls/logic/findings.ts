@@ -21,15 +21,6 @@ export interface OverdueWait {
   wait: TrackedWait;
   stalled_since_ms: number;
 }
-export function empty_observation(): PresenceObservation {
-  return {
-    items: new Map(),
-    contact_since_ms: null,
-    present_stretches: [],
-    last_run_lease_ms: null,
-    open_findings: new Map(),
-  };
-}
 export function items_wait_key(conversation_id: string, oldest_sequence: number): string {
   return `${conversation_id}:${oldest_sequence}`;
 }
