@@ -77,8 +77,6 @@ export class MachinePresenceService {
   server_move_notice: () => ServerMoveNotice | null = () => null;
   incarnation_replaced: IncarnationReplaced | null = null;
   returned: (() => void) | null = null;
-  /** This machine code reported an unproven stop of the conversation, and now it does not. */
-  cleanup_proved: ((conversation_id: string) => void) | null = null;
   private loaded_record: PresenceRecord | null = null;
   private record_loaded = false;
   private flushed_contact_ms: number | null = null;
@@ -249,13 +247,6 @@ export class MachinePresenceService {
       }
     }
     if (!this.closed && returned && this.returned !== null) this.returned();
-    if (!this.closed && !accepted.new_incarnation) {
-      const open = new Set(
-        accepted.current.lease?.cleanup_uncertainties?.map((item) => item.conversation_id),
-      );
-      for (const item of accepted.previous?.lease?.cleanup_uncertainties ?? [])
-        if (!open.has(item.conversation_id)) this.cleanup_proved?.(item.conversation_id);
-    }
     const server_move = this.closed ? null : this.server_move_notice();
     let reply: WireValue<'LeaseReply'> = {
       agent_started_turns: true,
@@ -545,13 +536,6 @@ export class MachinePresenceService {
       cleanup_uncertainties: record?.lease?.cleanup_uncertainties ?? [],
       legacy_cleanup_notice: record?.lease?.legacy_cleanup_notice ?? null,
     };
-  }
-  reports_cleanup(conversation_id: string): boolean {
-    const lease = this.get_record()?.lease;
-    return (
-      lease?.cleanup_uncertainties?.some((item) => item.conversation_id === conversation_id) ??
-      false
-    );
   }
   private drained(conversation_id: string): boolean {
     const record = this.get_record();

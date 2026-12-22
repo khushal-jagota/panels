@@ -36,7 +36,7 @@ import { read_ticket } from '../tickets/data/index.ts';
 import { readProject } from '../projects/data/index.ts';
 import { now_ms } from './clock.ts';
 import { native_message_content } from './backend_events.ts';
-import { CommandSettlementReason, NATIVE_START_CLEANUP_FAILED } from './contracts.ts';
+import { CommandSettlementReason } from './contracts.ts';
 import type { WireValue } from './contracts.ts';
 import { ExecutorStore } from './data/runs.ts';
 import type { ChildOwner } from './data/runs.ts';
@@ -591,16 +591,6 @@ export class MachineRuns {
         true,
       );
     }
-    if (child.operation === 'start' && outcome.result.error_type === NATIVE_START_CLEANUP_FAILED) {
-      // The failed start left a process. Hold this conversation as after any stop without proof.
-      const proxy = this.children.get(child.child.child_id);
-      if (proxy !== undefined)
-        void this.own(
-          () => this.require_conversations().stop_interrupted_remote_child(child.child, proxy),
-          true,
-        );
-      return;
-    }
     if (
       child.operation !== 'cancel_running_turn' ||
       outcome.disposition === 'succeeded' ||
@@ -714,25 +704,6 @@ export class MachineRuns {
       if (!awaited)
         void this.own(() => conversations.confirm_remote_child_termination(outcome.child), true);
     });
-  }
-  /**
-   * The same machine code no longer reports a process of this conversation. Its earlier stop had
-   * no proof, so ask again. The answer then follows the ordinary way of a confirmed stop.
-   */
-  repeat_unproven_stop(conversation_id: string): void {
-    if (this.sealed) return;
-    void this.own(async () => {
-      const run = this.store
-        .retained_runs()
-        .find((run) => run.reference.conversation_id === conversation_id);
-      if (run === undefined || !run.stop_requested || run.retirement_confirmed) return;
-      const child = this.children.get(run.reference.child_id) ?? this.recover(run.reference);
-      if (child !== null)
-        await this.require_conversations().stop_interrupted_remote_child(run.reference, child);
-    }, true);
-  }
-  reports_unproven_stop(child: ChildReference): boolean {
-    return this.presence.reports_cleanup(child.conversation_id);
   }
   incarnation_replaced(_replaced: string, current: string): Promise<void> {
     return this.own(async () => {

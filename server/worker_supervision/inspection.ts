@@ -13,13 +13,8 @@ import type {
   ReconciliationResult,
   WorkerProcessRecord,
 } from './contracts.ts';
-import { INSPECTION_SECONDS, REPEATED_KILL_SECONDS, STOP_SECONDS, TERM_SECONDS } from './config.ts';
-import {
-  alive,
-  leaderless_session,
-  retirement_process_scope,
-  validate_pending_shape,
-} from './logic/ownership.ts';
+import { INSPECTION_SECONDS, STOP_SECONDS, TERM_SECONDS } from './config.ts';
+import { alive, retirement_process_scope, validate_pending_shape } from './logic/ownership.ts';
 import { capture_observation } from './observation.ts';
 import { WorkerSupervisionRuntime } from './runtime.ts';
 import * as records from './records.ts';
@@ -38,26 +33,6 @@ export interface InspectionOptions {
   readonly deadline?: number;
   readonly context?: InspectionContext;
   readonly revoke_pending?: boolean;
-}
-/**
- * The processes that a session without its leader can still claim. The cgroup names them exactly.
- * Without one, only the first stop by the launcher itself trusts the session. It watched the
- * session until now. At any later time, Linux can have used the session number again.
- */
-async function claimable_orphans(
-  record: WorkerProcessRecord,
-  observation: ProcessObservation,
-  runtime: WorkerSupervisionRuntime,
-): Promise<ReadonlySet<number> | null> {
-  if (record.cgroup_joined && record.cgroup && runtime.cgroups)
-    try {
-      return new Set(await runtime.cgroups.members(record.cgroup));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      return new Set();
-    }
-  const watched = record.owner != null && alive(record.owner, observation.stable);
-  return watched && !record.killed ? null : new Set();
 }
 export async function observe_unlocked(
   path: string,
@@ -97,9 +72,6 @@ export async function observe_unlocked(
       record,
       observation,
       context.primitives.owns_isolated_session_members,
-      leaderless_session(record, observation) === null
-        ? null
-        : await claimable_orphans(record, observation, runtime),
     );
     const known = new Set(found.map((process) => `${process.pid}:${process.birth}`));
     const root = record.root;
@@ -294,14 +266,11 @@ export function stop_record(path: string, options: InspectionOptions): Promise<C
           }
           if (record.root == null) return revoke(path, record);
           const term_deadline = Math.min(deadline, runtime.clock() + TERM_SECONDS);
-          const repeat_deadline = Math.min(deadline, runtime.clock() + REPEATED_KILL_SECONDS);
           let last_evidence_error: unknown = null;
-          const first_stop = [
+          for (const [signal, phase_deadline] of [
             [15, term_deadline],
             [9, deadline],
-          ] as const;
-          const repeated_stop = [[9, repeat_deadline]] as const;
-          for (const [signal, phase_deadline] of record.killed ? repeated_stop : first_stop) {
+          ] as const) {
             record = await observe_unlocked(path, settings);
             if (signal === 9 && record.cgroup) {
               if (!runtime.cgroups)
@@ -333,11 +302,8 @@ export function stop_record(path: string, options: InspectionOptions): Promise<C
             reason += '; unattributed isolated-session processes remain';
           if (last_evidence_error !== null)
             reason += `; last evidence failure: ${failure_message(last_evidence_error)}`;
-          // A repeated stop that learns nothing new writes nothing.
-          if (!record.killed || record.state !== 'not_proven' || record.reason !== reason) {
-            Object.assign(record, { state: 'not_proven', killed: true, reason });
-            await records.write(path, record);
-          }
+          Object.assign(record, { state: 'not_proven', reason });
+          await records.write(path, record);
           return cleanup_result(false, reason);
         },
         { clock: runtime.clock },
@@ -421,12 +387,7 @@ export function cleanup_uncertainties(
 }
 export function reconcile(
   root: string,
-  options: {
-    runtime: WorkerSupervisionRuntime;
-    ticket_id?: string;
-    /** The live children of a repeated pass. It leaves them, and every finished record, alone. */
-    retained_sources?: readonly { executor_incarnation: string; child_id: string }[];
-  },
+  options: { runtime: WorkerSupervisionRuntime; ticket_id?: string },
 ): Promise<ReconciliationResult> {
   return options.runtime.operation(async () => {
     const results: ReconciliationRecord[] = [];
@@ -445,16 +406,6 @@ export function reconcile(
         continue;
       }
       if (options.ticket_id !== undefined && record.ticket_id !== options.ticket_id) continue;
-      if (
-        options.retained_sources &&
-        (record.state === 'complete' ||
-          options.retained_sources.some(
-            (source) =>
-              source.executor_incarnation === record.source_incarnation &&
-              source.child_id === record.source_child_id,
-          ))
-      )
-        continue;
       let result: CleanupResult;
       try {
         validate_pending_shape(record);

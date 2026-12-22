@@ -6,7 +6,6 @@ import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { Message, ReservedTurn } from './contracts.ts';
 import type { ConversationState } from './state.ts';
-import { child_factory_for, retained_factory, retained_run } from './remote.ts';
 import { own_settlement } from './state.ts';
 import {
   PromptDeliveryMode,
@@ -98,19 +97,6 @@ async function deliver_automatic_compaction(
   await host.drain_held_prompts(state);
 }
 
-function lost_unproven_stop(
-  host: SqliteProcessConversationSystem,
-  state: ConversationState,
-): boolean {
-  if (
-    state.retained_child_reference === null ||
-    !state.child_is_quarantined ||
-    state.retirement_task !== null
-  )
-    return false;
-  const run = retained_run(host, state);
-  return run !== null && run.stop_requested && !run.retirement_confirmed;
-}
 export async function sweep_idle_children(host: SqliteProcessConversationSystem): Promise<void> {
   await host.write_admission.lease('send', async (admitted) => {
     if (!admitted || host.shutting_down) return;
@@ -150,21 +136,12 @@ export async function sweep_idle_children(host: SqliteProcessConversationSystem)
     }
     const recovered: ConversationState[] = [];
     for (const state of host.conversations.values()) {
-      if (state.lock.locked) continue;
-      if (state.child === null && !lost_unproven_stop(host, state)) continue;
+      if (state.child === null || state.lock.locked) continue;
       await state.lock.run(async () => {
-        // The home restarted while a stop had no proof, so nothing here asks for it again.
-        if (state.child === null && lost_unproven_stop(host, state))
-          state.child =
-            retained_factory(child_factory_for(host, state.record.backend_key))?.recover(
-              state.retained_child_reference!,
-            ) ?? null;
         const child = state.child;
         if (child === null || state.phase !== 'idle') return;
         if (state.stop_hold !== null) return;
         const was_quarantined = state.child_is_quarantined;
-        // The report of the machine ends with the proof. Until then a stop from here adds nothing.
-        if (was_quarantined && child.stop_is_repeated?.()) return;
         if (!was_quarantined) {
           if (with_background_tasks.has(state.record.conversation_id)) return;
           const conversation_id = state.record.conversation_id;

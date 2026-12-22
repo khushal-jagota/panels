@@ -114,8 +114,6 @@ export const MailboxCommandState = {
   expired: 'expired',
 } as const;
 export type MailboxCommandState = (typeof MailboxCommandState)[keyof typeof MailboxCommandState];
-/** The error type of a start that failed and left its own process without a proved stop. */
-export const NATIVE_START_CLEANUP_FAILED = 'NativeStartCleanupFailed';
 export const CommandSettlementReason = {
   executor_process_replaced: 'executor_process_replaced',
   executor_process_restarted: 'executor_process_restarted',
