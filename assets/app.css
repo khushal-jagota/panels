@@ -4798,7 +4798,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * component's style. "The key" below comes after it and raises the row under the pointer. */
 @media (hover:hover) and (pointer:fine) and (min-width:721px) {
   :is(#popover, .popover-panel) { animation:none; border:0; border-radius:var(--popover-radius); background:var(--popover-fill); box-shadow:var(--popover-shadow); -webkit-app-region:no-drag;
-    --rail-preview-well:var(--popover-well); --cv-well:var(--popover-well); --key-step:var(--key-step-raised); --key-step-press:var(--key-step-raised-press); }
+    --rail-preview-well:var(--popover-well); --cv-well:var(--popover-well); }
   :is(#popover, .popover-panel):is([role="menu"], .compact) { padding:var(--popover-pad); }
   :is(#popover, .popover-panel).rail :is(.listbox-picker-list, .picker-rail) { padding:var(--popover-pad); }
   :is(#popover, .popover-panel).compact .listbox-picker-list { padding:0; }
