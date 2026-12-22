@@ -57,6 +57,7 @@
   const elapsed = elapsedTurnTime(() => preview.startedAtUnixMilliseconds);
   // A Worker being prepared is a Ticket fact, often before any conversation; the conversation's own work outranks it.
   let workerSetup = $derived(preview.currentActivity && activity_holds_work(preview.currentActivity) ? null : currentWorker?.worker_setup ?? null);
+  const previewSignal = $derived(currentWorker?.conversation_signal ?? signal);
   const showWorkClock = $derived(preview.activity === "Working");
   let activity = $derived(showWorkClock ? previewWorkLabel(preview.startedAtUnixMilliseconds === null ? null : elapsed.seconds)
     : workerSetup ? "Setting up" : preview.activity);
@@ -197,9 +198,22 @@
     const moved = event.relatedTarget as Node | null;
     if (moved !== null && !element?.contains(moved)) { focusVisit = false; onLeave?.(); }
   }}>
-  <div class="kicker">{#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} />{/if}<span data-preview-model>{preview.modelLabel}</span><span class="activity" data-preview-activity>{#if showWorkClock}<StageMark state="current-running" aria-hidden="true" />{/if}{activity ?? ""}</span></div>
-  <!-- The clock owns the spinner. Keep the title mark for unread messages and setup. -->
-  <div class="title" data-avatar-gaze>{#if avatarOwner}{#key avatarOwner.kind === "chief" ? "chief" : avatarOwner.id}<FeltAvatar owner={avatarOwner} size={40} role="peek" />{/key}{/if}<span class="title-text">{linkLabels(currentWorker?.title ?? title)}</span><MachineActivityMark working={!showWorkClock} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} />{#if tag}<button type="button" class="headline-tag" data-headline-status={tag.status} aria-label={`Headline: ${tag.label}`} onclick={openHeadline}>{tag.label}</button>{/if}</div>
+  {#snippet activityMark()}
+    <MachineActivityMark working={!showWorkClock} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined}
+      locale={currentWorker?.locale} signal={previewSignal} conversationId={currentWorker?.conversation_id ?? conversationId} />
+  {/snippet}
+  <div class="kicker">
+    {#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} />{/if}
+    <span data-preview-model>{preview.modelLabel}</span>
+    <span class="activity" data-preview-activity>{#if showWorkClock}<StageMark state="current-running" aria-hidden="true" />{/if}{activity ?? ""}</span>
+    {#if previewSignal?.message_for_owner}{@render activityMark()}{/if}
+  </div>
+  <div class="title" data-avatar-gaze>
+    {#if avatarOwner}{#key avatarOwner.kind === "chief" ? "chief" : avatarOwner.id}<FeltAvatar owner={avatarOwner} size={40} role="peek" />{/key}{/if}
+    <span class="title-text">{linkLabels(currentWorker?.title ?? title)}</span>
+    {#if !previewSignal?.message_for_owner}{@render activityMark()}{/if}
+    {#if tag}<button type="button" class="headline-tag" data-headline-status={tag.status} aria-label={`Headline: ${tag.label}`} onclick={openHeadline}>{tag.label}</button>{/if}
+  </div>
   {#if recapText || recapTarget}
     <div bind:this={recapElement} class="recap-frame">
       {#key recapIdentity}

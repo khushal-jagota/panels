@@ -87,7 +87,15 @@ function message(page: Page, words: string) {
 
 test('a reload mid-upload resumes it', async ({ signalServer, newContext }) => {
   const context = await newContext();
-  await keepHttpRequests(context);
+  const path = '/api/conversation/conversations/reload';
+  const opening = gate();
+  const held = gate();
+  let delayTranscript = false;
+  await keepHttpRequests(context, async () => {
+    if (!delayTranscript) return;
+    opening.open();
+    await held.opened;
+  });
   const page = await chiefPage(signalServer, context, 'reload');
   const sends = watchSends(page);
   const reloaded = gate();
@@ -114,7 +122,17 @@ test('a reload mid-upload resumes it', async ({ signalServer, newContext }) => {
   await page.locator('[data-conversation-send-mode-choice="queue"]').click();
   const buffer = Buffer.from('Keep every byte.');
   await page.locator('[data-conversation-file-input]').setInputFiles({ name: 'map.txt', mimeType: 'text/plain', buffer });
+  // Let the server hold the file between the dock unsubscribe and the transcript
+  // subscribe. Neither feed can tell the page to read the new held prompt ID.
+  delayTranscript = true;
+  await page.route('**/api/chief/conversation/send', async route => {
+    await opening.opened;
+    await route.continue();
+  }, { times: 1 });
   await send(page, 'Trail map');
+  await expect.poll(async () => (await getJson(signalServer, path)).held_prompts[0]?.held_prompt_id).toBeTruthy();
+  delayTranscript = false;
+  held.open();
   const row = page.locator('[data-conversation-held-row]').filter({ hasText: 'map.txt' });
   await expect(row).toContainText('Trail map');
   await row.locator('button.chat-qrow-txt').click();
@@ -132,7 +150,6 @@ test('a reload mid-upload resumes it', async ({ signalServer, newContext }) => {
   try { await page.reload(); } finally { release.open(); }
   await expect(page.locator('[data-conversation-input]')).toHaveValue('Trail map');
   await send(page, 'New trail map');
-  const path = '/api/conversation/conversations/reload';
   await expect.poll(async () => (await getJson(signalServer, path)).held_prompts.length).toBe(1);
   await post(signalServer, '/api/test/signals/reload/finish');
   const delivered = async () => (await getJson(signalServer, path + '/events')).events.filter(

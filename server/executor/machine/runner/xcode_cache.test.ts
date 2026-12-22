@@ -76,7 +76,19 @@ test('managed Mac starts deliver a shared cache through the backend without shar
           factory: (start) => {
             const environment = new Map(start.role_materials!.identity_environment_variables);
             const configuration = environment.get('XCODE_XCCONFIG_FILE');
+            if (managed) {
+              expect(start.role_materials?.role_text).toContain(
+                'Remove your disposable build output after its last use',
+              );
+              expect(start.role_materials?.role_text).toContain(
+                'check that origin holds your commits',
+              );
+            }
             if (mode.startsWith('mac-')) {
+              expect(start.role_materials?.role_text).toContain(
+                'shut down and delete each by UDID',
+              );
+              expect(start.role_materials?.role_text).toContain('panels simulator handoff');
               expect(start.role_materials?.role_text).toContain('panels simulator clone');
               expect(configuration).toBe(
                 join(paths.ticket_folders, mode, 'xcode-compilation-cache.xcconfig'),

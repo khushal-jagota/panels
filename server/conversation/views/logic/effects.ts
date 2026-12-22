@@ -32,7 +32,7 @@ export function event_effect(
         settlement: true,
       });
     case 'agent_turn_started':
-      return effect('agent_turn_started', true, { opens_turn: true });
+      return effect('agent_turn_started', undefined, { opens_turn: true });
     case 'background_task_started':
     case 'background_task_ended':
       // A task is one row: its ending settles the row its start drew. An ending whose

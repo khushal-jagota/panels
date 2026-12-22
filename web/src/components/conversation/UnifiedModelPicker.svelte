@@ -17,7 +17,6 @@
   import PickerRail from "./PickerRail.svelte";
   import PickerRailRow from "./PickerRailRow.svelte";
   import UsageRings from "./UsageRings.svelte";
-  import { windowCoversModel } from "../../lib/conversation/usagePresentation";
 
   let {
     readError = null,
@@ -111,14 +110,6 @@
 
   function showsBackendUsage(key: ConversationBackendKey): boolean {
     return snapshotFor(key)?.identity?.status !== "unauthenticated";
-  }
-
-  function hasModelUsage(modelId: string): boolean {
-    const snapshot = view.backendKey === null ? null : snapshotFor(view.backendKey);
-    if (snapshot?.identity?.status === "unauthenticated") return false;
-    return snapshot?.cached_usage?.windows.some(
-      (window) => windowCoversModel(window, modelId)
-    ) ?? false;
   }
 
   function preparePanel(): void {
@@ -279,25 +270,13 @@
       </div>
     </PickerRail>
   {/snippet}
-  {#snippet optionContent(choice, selected)}
+  {#snippet optionContent(choice)}
     <span class="model-picker-choice-name">{choice.name}</span>
-    {#if showUsage && showing === "models" && view.backendKey !== null && hasModelUsage(choice.value)}
-      <UsageRings
-        windows={snapshotFor(view.backendKey)?.cached_usage?.windows ?? []}
-        checking={snapshotFor(view.backendKey)?.cached_usage?.checking ?? false}
-        modelId={choice.value}
-        label={`Usage allowances for ${choice.name}`}
-        compact
-      />
-    {/if}
   {/snippet}
   {#snippet afterList()}
-    <div class="model-picker-foot">
-      {#if foot}
-        <div class="model-picker-summary" data-conversation-picker-feedback aria-live="polite">{foot}</div>
-      {/if}
-      Some backends can run tools with the machine account’s permissions without User permission.
-    </div>
+    {#if foot}
+      <div class="model-picker-foot" data-conversation-picker-feedback aria-live="polite">{foot}</div>
+    {/if}
   {/snippet}
 </ListboxPicker>
 
@@ -307,11 +286,11 @@
   .model-picker-face { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-default); }
   /* A real space between the model and its effort, so the words read and copy as two. */
   .model-picker-effort { color: var(--text-faint); }
-  .model-picker-tools { margin-top: auto; padding-top: var(--space-1); border-top: var(--border-hairline) solid var(--border-color); }
+  .model-picker-tools { padding-top: var(--space-1); border-top: var(--border-hairline) solid var(--border-color); }
   .model-picker-tools svg { width: 13px; height: 13px; }
   .model-picker-choice-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-  .model-picker-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .model-picker-foot {
+    contain: inline-size; overflow-wrap: anywhere;
     grid-column: 1 / -1; border-top: var(--border-hairline) solid var(--border-color);
     background: var(--surface-recessed); color: var(--text-muted); font-size: var(--type-xs);
     line-height: 1.45; padding: var(--space-2) var(--space-3);

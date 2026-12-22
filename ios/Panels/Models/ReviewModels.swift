@@ -480,6 +480,12 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         if isProposal { return ticketId }
         return ownerKind == "ticket" ? ownerId : nil
     }
+    var recapTarget: Principal? {
+        if let owningTicketID { return Principal(kind: "ticket", id: owningTicketID) }
+        if ownerKind == "chief" { return Principal(kind: "chief", id: "chief") }
+        guard ownerKind == "manager", let ownerId else { return nil }
+        return Principal(kind: "manager", id: ownerId)
+    }
     var owner: ConversationOwner? {
         switch ownerKind {
         case "chief": return .chief

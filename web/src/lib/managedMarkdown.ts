@@ -1,4 +1,4 @@
-import { mediaSizeOf, type MediaSize } from "./mediaFrame";
+import { mediaFrame, mediaSizeOf, type MediaSize } from "./mediaFrame";
 import type { MessageMedia } from "./chatMediaPreview";
 import type { MarkdownPresentationController } from "./markdown/textLocation";
 import { mount, unmount } from "svelte";
@@ -324,6 +324,7 @@ export function createManagedMarkdownSurface(
         codeBlocks.set(frame, stop);
       }
     }
+    const chatMedia = mode === "read-only" && presentsCodeBlocks(host);
     for (const renderedTarget of Array.from(root.querySelectorAll("a[href], img[src]"))) {
       if (!root.contains(renderedTarget)) continue;
       const isImage = renderedTarget.tagName === "IMG";
@@ -362,6 +363,14 @@ export function createManagedMarkdownSurface(
         if (renderedTarget instanceof HTMLImageElement) {
           const image = renderedTarget;
           image.removeAttribute("src"); image.loading = "eager";
+          // An extensionless image or a picture inside a link stays a native
+          // image. Give it the same box as a preview, even if the request fails.
+          if (chatMedia) {
+            const frame = mediaFrame(mediaSize);
+            image.classList.add("chat-image-frame");
+            image.dataset.mediaFrame = frame.kind;
+            if (frame.style) image.style.cssText = frame.style;
+          }
           const stop = observeVisibleContent(image, visible => {
             if (visible) image.src = resolvedHref;
             else image.removeAttribute("src");
@@ -391,7 +400,7 @@ export function createManagedMarkdownSurface(
           target: slot,
           // A bare URL's text is the URL itself, so only written words are kept.
           props: { target, depth, visited: [...visited], mediaSize,
-            chatMedia: mode === "read-only" && presentsCodeBlocks(host),
+            chatMedia,
             linkText: label !== href ? label : undefined }
         }),
         unmounted: false

@@ -364,15 +364,18 @@ export class BackgroundTaskStarted {
   readonly task_id: string;
   readonly task_description: string;
   declare readonly run_id?: string;
+  declare readonly parent_task_id?: string;
   declare readonly tool_call_id?: string;
   constructor(values: {
     run_id?: string;
+    parent_task_id?: string;
     tool_call_id?: string;
     task_id: string;
     task_description: string;
   }) {
     this.task_id = values.task_id;
     if (values.run_id !== undefined) this.run_id = values.run_id;
+    if (values.parent_task_id !== undefined) this.parent_task_id = values.parent_task_id;
     if (values.tool_call_id !== undefined) this.tool_call_id = values.tool_call_id;
     this.task_description = values.task_description;
   }
@@ -441,7 +444,14 @@ export type CancellationResult = 'published' | 'unconfirmed' | 'publication_fail
 export interface PendingCancellation {
   readonly completion: Promise<CancellationResult>;
 }
+/** Machine-local context for a new or resumed session, including unprompted turns. */
+export interface SessionNotice {
+  readonly text: string;
+  delivered(): void;
+}
 export interface BackendChild {
+  /** For a start without a model, the session's choice followed by any equivalent aliases. */
+  readonly default_model_ids?: readonly string[];
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;
   readonly stop_outside_lock: boolean;
@@ -470,6 +480,7 @@ export interface BackendChild {
     resolved_start: ResolvedConversationStart,
     options: {
       vendor_session_cursor: string | null;
+      notice?: SessionNotice;
       /** Opted-in drivers must wait before opening a thread or inspecting the checkout. */
       before_thread?: () => Promise<void>;
       require_session_load?: boolean;

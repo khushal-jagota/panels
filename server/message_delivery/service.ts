@@ -189,7 +189,8 @@ async function send_message_owned(
           { backend_fixed: target !== null },
         )
       : null;
-    if (pick) await discover_model(database, machine(), pick.backend_key, pick.model);
+    if (target !== null && pick)
+      await discover_model(database, machine(), pick.backend_key, pick.model);
     return pick;
   };
   const sender = system_message ? null : caller;
@@ -338,7 +339,7 @@ async function send_message_owned(
               employee_launch_model: resolved.model,
               employee_launch_reasoning_effort: resolved.reasoning_effort,
             };
-            if (explicit_choice)
+            if (target !== null && explicit_choice)
               database.read((sql) => validate_launch_configuration(sql, configuration, item.id));
             const result = await conversation_start.send_to_agent_conversation(
               conversations,

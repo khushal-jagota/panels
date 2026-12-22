@@ -4,17 +4,10 @@ import {
   SENT_MESSAGE_TOP_GAP_PIXELS
 } from "./viewportConfiguration";
 
-/** Jump to latest shows whenever the newest content is more than the "near the newest line"
- *  margin below the visible area, so it shows whenever the reader is not at the bottom.
- *  `distancePixels` is how far the thread must still scroll to reach it. A thread with no
- *  height (hidden) never shows it. */
-export function jumpToLatestWanted(distancePixels: number, viewportHeightPixels: number): boolean {
-  return viewportHeightPixels > 0 && distancePixels > NEAR_NEWEST_LINE_PIXELS;
-}
-
 export type ThreadReading = {
-  /** v5.4: the newest content is more than one viewport below the visible area. */
-  newestLineIsFarBelow: boolean;
+  distanceToEnd: number;
+  viewportHeight: number;
+  lastRowClipped: boolean;
   newestLineBottomPixels: number;
   remainingReservedSpacePixels: number;
   newestLineIsInSight: boolean;
@@ -30,7 +23,6 @@ export type ThreadGeometry = {
   ): ThreadReading;
   newestLineIsInSight(cachedNewestLineBottomPixels: number): boolean;
   newestLineIsBelowTheView(cachedNewestLineBottomPixels: number): boolean;
-  newestLineIsFarBelow(cachedNewestLineBottomPixels: number): boolean;
   newestLineScrollTop(cachedNewestLineBottomPixels: number): number;
   sentMessage(messageId: string): Element | null;
   /** Where the thread must be for this element to sit at the top, clear of the fade. */
@@ -138,10 +130,6 @@ export function threadGeometry(
     return newestLineScrollTop(cachedNewestLineBottomPixels) - thread.scrollTop > NEAR_NEWEST_LINE_PIXELS;
   }
 
-  function newestLineIsFarBelow(cachedNewestLineBottomPixels: number): boolean {
-    return jumpToLatestWanted(newestLineScrollTop(cachedNewestLineBottomPixels) - thread.scrollTop, thread.clientHeight);
-  }
-
   function newestLineIsInSight(cachedNewestLineBottomPixels: number): boolean {
     if (newestLineIsBelowTheView(cachedNewestLineBottomPixels)) return false;
     return cachedNewestLineBottomPixels >= thread.scrollTop;
@@ -172,7 +160,9 @@ export function threadGeometry(
       remainingReservedSpacePixels,
       newestLineIsInSight: newestLineIsInSight(newestLineBottomPixels),
       newestLineIsBelowTheView: newestLineIsBelowTheView(newestLineBottomPixels),
-      newestLineIsFarBelow: newestLineIsFarBelow(newestLineBottomPixels)
+      distanceToEnd: newestLineScrollTop(newestLineBottomPixels) - thread.scrollTop,
+      viewportHeight: thread.clientHeight,
+      lastRowClipped: newestLineBottomPixels > thread.scrollTop + thread.clientHeight + 1
     };
   }
 
@@ -194,7 +184,6 @@ export function threadGeometry(
 
     newestLineIsInSight,
     newestLineIsBelowTheView,
-    newestLineIsFarBelow,
     newestLineScrollTop,
 
     sentMessage(messageId: string): Element | null {
