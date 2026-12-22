@@ -10,7 +10,7 @@
   const machines=createQuery(() => queries.machines());
   const name=$derived(machineName(locale, machineId, machines.data?.machines));
   let unknown=$derived(locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data)));
-  let savedSignal=$derived(signal ? {...signal,working:signal.working && !unknown && !completed && working,setting_up:signal.setting_up && !unknown && !completed && working} : undefined);
+  let savedSignal=$derived(signal ? {...signal,working:signal.working && !unknown && !completed && working,setting_up:signal.setting_up && !unknown && !completed && working,running_command:signal.running_command && !unknown && !completed && working} : undefined);
   // The mark draws nothing new while the machine is away; the reason is read out. The Ticket
   // page and the rail hover show it as text.
   let activityLabel=$derived(completed ? null : machineTicketActivityLabel(health.isError ? undefined : health.data, {...agentHold, locale, conversation_signal: signal}, name));
