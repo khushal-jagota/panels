@@ -18,7 +18,6 @@ export type WorkItemTicketFacts = WorkItemAttentionFacts & {
   title: string;
   recap?: string;
   recap_updated_at?: number | null;
-  recap_reference?:import("./navigation/contracts").ViewContentReference|null;
   recap_preview?: string;
   blocked?: boolean;
   stage: string;

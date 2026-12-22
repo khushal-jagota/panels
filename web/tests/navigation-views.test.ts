@@ -198,7 +198,7 @@ describe('bounded navigation owner',()=>{
       expect(first.managersById.has('settled')).toBe(false);
       expect(first.settledManagers[0]).not.toHaveProperty('recap');
       expect(first.settledManagers[0].updated_at).toBe(1);
-      const full={...lean,value:{...lean.value,recap:'Retained for selection',recap_preview:'Retained',project_id:'p',recap_reference:null}};
+      const full={...lean,value:{...lean.value,recap:'Retained for selection',recap_preview:'Retained',project_id:'p'}};
       const patch:ViewFrame={event:'patch',wire_version:3,projection_version:8,view_id:initial.view_id,
         scope_generation:initial.scope_generation,ordering_generation:initial.ordering_generation,authority:initial.authority,
         coverage:{...continuity,revision:'1'},previous_coverage:initial.coverage,content_version:'full',previous_content_version:initial.content_version,
