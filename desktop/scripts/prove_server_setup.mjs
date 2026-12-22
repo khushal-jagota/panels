@@ -266,6 +266,10 @@ root('loginctl', 'disable-linger', 'panels');
 root('systemctl', 'stop', `user@${homeUser}.service`);
 root('userdel', '--remove', 'panels');
 root('rm', NOTE);
+// The installer also refuses a port whose last connections are still closing.
+const portIsQuiet = () => spawnSync('python3', ['-c', 'import socket; socket.socket().bind(("127.0.0.1", 8767))'],
+  { stdio: 'ignore' }).status === 0;
+await until('port 8767 is quiet', portIsQuiet, 180);
 const stopReady = new AbortController();
 await setUp('canceled', {
   signal: stopReady.signal,
