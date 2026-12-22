@@ -334,6 +334,20 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(UsagePresentation.observedLine(value, now: now), "Checking 1 of 2 accounts…")
         XCTAssertEqual(UsagePresentation.hexColor("#d97757"), 0xd97757)
     }
+    // Risk: an unreachable home reads as a finished refresh, so the button plays the success haptic.
+    @MainActor func testUsageRefreshSaysWhenTheHomeWasNotReached() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MachineContractStub.self]
+        let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
+        let resources = ResourceOwner(api: client)
+        MachineContractStub.offline = true
+        defer { MachineContractStub.offline = false }
+        let unreached = await UsageResources.refreshAccounts(using: client, in: resources)
+        XCTAssertEqual(unreached, [ServerActionFailure.notDone])
+        MachineContractStub.offline = false
+        let updated = await UsageResources.refreshAccounts(using: client, in: resources)
+        XCTAssertEqual(updated, [])
+    }
     func testMacActivityRequiresReadyIdentityAndNeverClearsUnread() throws {
         let signal = ConversationSignal(activity: .working, messageForOwner: true)
         let ready = ExecutorHealth(mode: "remote", identity: .init(executorIncarnation: "current", connectionGeneration: 2), connectionState: "ready", lastContactAtMs: 1000)
@@ -495,9 +509,11 @@ private let usageAccountsJSON = #"{"refresh":{"running":true,"accounts_checking"
 private final class MachineContractStub: URLProtocol, @unchecked Sendable {
     static let lock = NSLock()
     nonisolated(unsafe) static var refreshed: [String] = []
+    nonisolated(unsafe) static var offline = false
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "machine.invalid" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        if Self.offline { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
         let body: String
         switch request.url!.path {
         case "/api/conversation/backends":

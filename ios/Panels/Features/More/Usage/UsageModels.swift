@@ -325,6 +325,21 @@ enum UsagePresentation {
 enum UsageResources {
     /// Its revision covers the running refresh, so each account settles as its machines answer.
     static let accounts = ResourceRegistration<UsageAccounts>(key: "/api/conversation/usage/accounts")
+    /// The one refresh of the Usage page and the Sidebar. It answers as the run starts, and each
+    /// account then settles as its machines answer. The reasons it failed, or nil when the server
+    /// changed or the task ended meanwhile.
+    @MainActor static func refreshAccounts(using client: APIClient, in resources: ResourceOwner) async -> [String]? {
+        let server = resources.server
+        var failures: [String] = []
+        do { try await client.refreshUsageAccounts() } catch { failures.append(ServerActionFailure.message(error)) }
+        guard resources.server == server else { return nil }
+        let read = resources.handle(accounts)
+        resources.invalidate([read.key])
+        await read.refresh()
+        guard resources.server == server, !Task.isCancelled else { return nil }
+        if let failure = read.error { failures.append(failure) }
+        return failures
+    }
     // Only the current selection is retained. A local day can be 23 or 25 hours.
     final class CachedSummary {
         let days: Int
