@@ -275,11 +275,13 @@ These runs need their own simulator, because the commands above do not undo what
 
 Put a walk that needs the notification permission question last in the job. iOS can start
 its notification service minutes after the simulator starts, and until then it does not
-answer. This command returns when iOS answers:
+answer. Check it first with a push to Reminders, which shows nothing:
 
 ```sh
 echo '{"aps":{"alert":"Ready?"}}' | xcrun simctl push "$PANELS_DEVICE" com.apple.reminders -
 ```
+
+If the command does not return in 15 seconds, iOS is not ready. Stop it and try again.
 
 For the conversation and offline proof scripts, set the matching
 `PANELS_CONVERSATION_DEVICE` or `PANELS_OFFLINE_DEVICE` to your simulator's UDID.
