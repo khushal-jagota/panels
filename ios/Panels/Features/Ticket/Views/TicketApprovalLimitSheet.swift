@@ -137,6 +137,8 @@ private struct ReviewerChoice: View {
     let agent: Principal
     let agentName: String
     @Binding var toAgent: Bool
+    /// Half the height of the control. The form clips its row to round ends, so smaller corners look cut off.
+    private static let corner: CGFloat = 25
     @Namespace private var parts
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -145,11 +147,11 @@ private struct ReviewerChoice: View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         layout { part(false); part(true) }
             .background {
-                RoundedRectangle(cornerRadius: 9).fill(PanelsTheme.Web.choiceFill).shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+                RoundedRectangle(cornerRadius: Self.corner - 3).fill(PanelsTheme.Web.choiceFill).shadow(color: .black.opacity(0.12), radius: 1, y: 1)
                     .matchedGeometryEffect(id: toAgent, in: parts, isSource: false)
             }
             .padding(3)
-            .background(PanelsTheme.Item.well, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+            .background(PanelsTheme.Item.well, in: RoundedRectangle(cornerRadius: Self.corner))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Reviewer").accessibilityValue(toAgent ? agentName : "User")
             .accessibilityAdjustableAction { choose($0 == .increment) }
