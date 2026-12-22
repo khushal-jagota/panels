@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createDatabaseFromSeed } from '../core/database/index.ts';
 import { application_schema_seed } from '../core/database/admission.ts';
 import { loadConfig } from '../core/config.ts';
@@ -15,6 +15,11 @@ import { installMiddleware } from '../core/http/middleware.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import { seed_home_machine_row } from '../environments/bootstrap.ts';
+import { register_device } from '../notifications/apns_data.ts';
+import { register_subscription } from '../notifications/data.ts';
+import { desktop_notification_streams } from '../notifications/desktop_streams.ts';
+import type { NotificationIntent } from '../notifications/contracts.ts';
+import { routes as notification_routes } from '../notifications/routes.ts';
 import { routes } from './routes.ts';
 
 test('the list shows apps only, and a removed app is refused and not recorded again', async () => {
@@ -34,6 +39,7 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
     clock,
   });
   registerArea(app, { prefix: '/api', routes }, { database, config, clock });
+  registerArea(app, { prefix: '/api', routes: notification_routes }, { database, config, clock });
   const identity = (kind: string, device_id: string, name?: string) =>
     // New enough to pass the version gate, which is not under test here.
     JSON.stringify({
@@ -74,8 +80,40 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
   expect((await call(mac, 'DELETE', '/api/devices/desktop/oak-mac')).statusCode).toBe(400);
   expect((await call(mac, 'DELETE', '/api/devices/machine/agents-box')).statusCode).toBe(404);
 
+  // Each token names the app that registered it. Remove deletes only that app's tokens.
+  database.write((tx) => {
+    const token = (device_token: string, client_device_id: string | null) =>
+      register_device(tx, {
+        device_token,
+        bundle_id: 'app.example',
+        environment: 'production',
+        client_device_id,
+        now: 1,
+      });
+    token('fern-token', 'fern-phone');
+    token('willow-token', 'willow-phone');
+    token('fern-token', null); // A registration without the header keeps the link.
+    for (const name of ['birch', 'ash'])
+      register_subscription(tx, {
+        endpoint: `https://push.example/${name}`,
+        p256dh: 'p256dh-key',
+        auth: 'auth-key',
+        client_device_id: `${name}-tab`,
+        now: 1,
+      });
+  });
+  const tokens = () =>
+    database.read((sql) => ({
+      apns: sql.all('SELECT device_token FROM notification_apns_devices ORDER BY 1'),
+      web: sql.all('SELECT endpoint FROM notification_push_subscriptions ORDER BY 1'),
+    }));
+  expect((await call(mac, 'DELETE', '/api/devices/browser/birch-tab')).statusCode).toBe(200);
   expect((await call(mac, 'DELETE', '/api/devices/ios/fern-phone')).json()).toEqual({
     removed: true,
+  });
+  expect(tokens()).toEqual({
+    apns: [{ device_token: 'willow-token' }],
+    web: [{ endpoint: 'https://push.example/ash' }],
   });
   const refused = await call(phone);
   expect(refused.statusCode).toBe(410);
@@ -93,7 +131,7 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
       .json()
       .devices.map((d: { device_id: string }) => d.device_id)
       .sort(),
-  ).toEqual(['birch-tab', 'fern-phone', 'oak-mac']);
+  ).toEqual(['fern-phone', 'oak-mac']);
   // The refusal did not record the phone again, and a second Remove finds nothing.
   expect(
     database.read((sql) =>
@@ -105,4 +143,14 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
   expect((await call(mac, 'DELETE', '/api/devices/ios/fern-phone')).statusCode).toBe(404);
   // The phone erases itself and comes back as a new installation.
   expect((await call(identity('ios', 'fern-phone-2'))).statusCode).toBe(200);
+
+  // A Mac app's open notification stream ends before its next notification once it is removed.
+  const elm = identity('desktop', 'elm-mac');
+  const streams = desktop_notification_streams(database);
+  const stream = call(elm, 'GET', '/api/notifications/desktop');
+  await vi.waitFor(() => expect(streams.listening).toBe(true));
+  expect((await call(mac, 'DELETE', '/api/devices/desktop/elm-mac')).statusCode).toBe(200);
+  streams.send({ title: 'Fictional', body: 'b', route: '/', tag: 't' } as NotificationIntent);
+  expect((await stream).body).not.toContain('Fictional');
+  expect(streams.listening).toBe(false);
 });

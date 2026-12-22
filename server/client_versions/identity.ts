@@ -3,6 +3,11 @@ import type { ClientIdentity, ClientKind } from './contracts.ts';
 const kinds = new Set<ClientKind>(['ios', 'desktop', 'browser', 'machine', 'cli']);
 const numeric_fields = ['build', 'bridge_version', 'protocol_version', 'outbox_format'] as const;
 
+/** The middleware already checked the header. It names the caller and grants nothing. */
+export function declared_client(header: string | string[] | undefined): ClientIdentity | null {
+  return header === undefined ? null : parse_client_identity([header].flat());
+}
+
 export function parse_client_identity(
   headers: readonly string[] | undefined,
 ): ClientIdentity | null {
