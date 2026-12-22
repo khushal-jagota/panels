@@ -22,8 +22,8 @@ extension ManagerTicket: GroupedWorker {}
 extension TicketSummary: GroupedWorker {}
 
 enum WorkerGroup: String, CaseIterable, Identifiable {
-    case approval = "awaiting_approval", answer = "awaiting_answer", yours = "assigned", errored, agent
-    case agentApproval = "status_awaiting_approval", empty, blocked, backlogged = "backlog", done
+    case approval = "awaiting_approval", answer = "awaiting_answer", yours = "assigned", errored
+    case agentApproval = "status_awaiting_approval", agent, empty, blocked, backlogged = "backlog", done
     static let active = allCases.filter { $0 != .backlogged && $0 != .done }
     var id: String { rawValue }
     var title: String {
