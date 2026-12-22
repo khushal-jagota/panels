@@ -618,7 +618,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
             GeometryReader { _ in
                 let layout = speech(label)
                 if visible {
-                    SpeechBubble(layout: layout, colour: scheme == .light ? colours.fill : colours.light, message: message)
+                    SpeechBubble(layout: layout, colour: scheme == .light ? colours.fill : colours.light, lit: colours.light, message: message)
                         .transition(still ? .identity : .opacity.animation(PanelsTiming.state.animation)
                             .combined(with: .scale(scale: 0.84, anchor: UnitPoint(x: 0.12, y: 0.94))
                                 .animation(PanelsTiming.move.animation)))
@@ -663,6 +663,7 @@ private struct SidebarSpeech {
 private struct SpeechBubble: View {
     let layout: SidebarSpeech
     let colour: Color
+    let lit: Color
     let message: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
@@ -672,18 +673,25 @@ private struct SpeechBubble: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Self.balloon.fill(scheme == .light ? colour : PanelsTheme.Web.strong.mix(with: colour, by: 0.35))
             if message {
-                Self.lines.stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                ZStack(alignment: .topLeading) {
+                    Self.balloon.fill(scheme == .light ? colour : PanelsTheme.Web.strong.mix(with: colour, by: 0.35))
+                    Self.lines.stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                        .foregroundStyle(Color(dark: 0x111318, light: Paper.card))
+                }
+                .compositingGroup()
+                .shadow(color: Color(dark: Color(hex: 0x090909).opacity(0.44), light: PanelsTheme.lift.opacity(0.24)), radius: 2, y: scheme == .light ? 1 : 2)
             } else {
                 ForEach(0..<3) { index in
-                    let dot = Circle().frame(width: 4.4, height: 4.4)
+                    // The desktop's working dots: WorkspaceRailCard.svelte, `.own i`.
+                    let dot = Circle().fill(PanelsTheme.Web.secondary.mix(with: lit, by: 0.4, in: .device))
+                        .frame(width: 4, height: 4)
                     Group {
                         if still {
                             dot.offset(y: index == 1 ? -2 : 0)
                         } else {
                             dot.keyframeAnimator(initialValue: 0.0, repeating: true) { view, lift in
-                                view.offset(y: -4 * lift).opacity(0.72 + 0.28 * lift)
+                                view.offset(y: -4 * lift)
                             } keyframes: { _ in
                                 let delay = Double(index) * PanelsTiming.state.duration
                                 LinearKeyframe(0, duration: delay)
@@ -697,10 +705,7 @@ private struct SpeechBubble: View {
                 }
             }
         }
-        .foregroundStyle(Color(dark: 0x111318, light: Paper.card))
         .frame(width: 36, height: 32)
-        .compositingGroup()
-        .shadow(color: Color(dark: Color(hex: 0x090909).opacity(0.44), light: PanelsTheme.lift.opacity(0.24)), radius: 2, y: scheme == .light ? 1 : 2)
         .scaleEffect(layout.width / 36, anchor: .topLeading)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
