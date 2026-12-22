@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { relative_manifest, sha256_file } from '../backup/evidence.ts';
-import { server_state_manifest, server_state_valid } from './inventory.ts';
+import { server_state_manifest } from './inventory.ts';
 import type { ServerStatePaths } from './contracts.ts';
 
 const roots: string[] = [];
@@ -83,15 +83,15 @@ test('the full inventory covers the five state classes and verifies the same byt
     apns_key_path: join(copy, 'secrets/push.p8'),
     update_token_path: join(copy, 'secrets/update-token'),
   };
-  expect(await server_state_valid(moved, manifest)).toBe(true);
+  expect(await server_state_manifest(moved)).toEqual(manifest);
   await writeFile(moved.update_token_path, 'changed token');
-  expect(await server_state_valid(moved, manifest)).toBe(false);
+  expect(await server_state_manifest(moved)).not.toEqual(manifest);
   await writeFile(moved.update_token_path, 'token');
   await unlink(join(copy, 'files/tickets/example/artifacts/evidence.png'));
-  expect(await server_state_valid(moved, manifest)).toBe(false);
+  expect(await server_state_manifest(moved)).not.toEqual(manifest);
   await writeFile(join(copy, 'files/tickets/example/artifacts/evidence.png'), 'image');
   await writeFile(join(copy, 'secrets/additional'), 'new secret');
-  expect(await server_state_valid(moved, manifest)).toBe(false);
+  expect(await server_state_manifest(moved)).not.toEqual(manifest);
 });
 
 // A full proof must refuse incomplete inventory, because SQLite WAL and external configured paths

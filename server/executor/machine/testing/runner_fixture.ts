@@ -233,7 +233,6 @@ export function pending_envelopes(store: OutboxStore): QueuedEnvelope[] {
         submission_id: random_event ? 'event_' + index : row.submission_id,
         kind: row.kind,
         payload: stored.payload,
-        file_dependencies: stored.files,
       }),
       'QueuedEnvelope',
     );

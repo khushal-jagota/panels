@@ -108,9 +108,6 @@ const NEED_BY_GROUP: Record<TicketGroup, TicketNeed> = {
   backlog: 'backlog',
   done: 'done',
 };
-export function ticket_need(value: Fact, attention: Fact | null): TicketNeed {
-  return ticket_presentation(value, attention).needs;
-}
 export function ticket_presentation(
   value: Fact,
   attention: Fact | null,

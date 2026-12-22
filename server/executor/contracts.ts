@@ -20,12 +20,11 @@ export interface PresenceRecord {
   last_contact_at_ms: number | null;
   last_lease_at_ms: number | null;
   continuous_since_ms: number | null;
-  going_to_sleep_at_ms: number | null;
   lease: WireTypes['LeaseRequest'] | null;
   refusal: ExecutorRefusal | null;
 }
 export interface PresenceJudgement {
-  presence: 'never' | 'refused' | 'asleep' | 'present' | 'not_heard_from';
+  presence: 'never' | 'refused' | 'present' | 'not_heard_from';
   since_ms: number | null;
 }
 
@@ -85,13 +84,7 @@ export interface UploadSource extends AsyncIterable<Uint8Array> {
 }
 export interface HomeFileInbox {
   readonly upload_staging_root: string;
-  authorize_upload(upload: WireTypes['FileUploadRequest']): void | Promise<void>;
   ticket_file_target(manifest: WireTypes['FileManifest']): Promise<string>;
-  store_upload(
-    upload: WireTypes['FileUploadRequest'],
-    source: HeldFileLocation,
-    options?: FileOperationOptions,
-  ): Promise<void>;
   readonly runs: {
     authority(child: WireTypes['ChildReference']): Principal | Promise<Principal>;
   };

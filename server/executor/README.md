@@ -1,12 +1,12 @@
 # VPS executor
 
-`registry.ts::HomeExecutorRegistry` owns the invocation's executor destinations. Each `home_transport.ts::HomeExecutor` owns one destination's mailbox, presence, inbox, file transfers, retained runs, and catalog relay. They share the application's database, clock, change signal, and media cutoff. `app_transport.ts::create_executor_routes` supplies the HTTP and obsolete-WebSocket boundary.
+`registry.ts::HomeExecutorRegistry` owns the invocation's executor destinations. Each `home_transport.ts::HomeExecutor` owns one destination's mailbox, presence, inbox, file transfers, retained runs, and catalog relay. They share the application's database, clock, change signal, and media cutoff. `app_transport.ts::create_executor_routes` supplies the HTTP boundary.
 
 Production loads credentialed destinations before retained adoption. Enrollment commits the machine grant, then awaits the same registry's `ensure(machine_id)` before it returns the grant. A configured executor ID also enables the original Mac's legacy endpoint. `LocaleBackendChildFactory` selects remote children by the canonical Ticket's `machine_id` and keeps Home work local. A remote Ticket with absent or conflicting Worker identity hints refuses before child creation. Recovery selects the persisted incarnation and assignment, even after the Ticket changes destination. Unknown destinations and Home cannot create an executor through `ensure`.
 
 Each endpoint names its `machine_id`. No code has a default machine. Its mailbox, presence, run custody, inbox, catalog relay, and upload staging share that destination. Each owner scopes presence, commands, cursors, retained recovery, replacement stalls, receipts, and catalog rows to that machine. Command sequences remain global. Public command-ID and child-authority reads check machine ownership. Trusted exact-child transaction participants retain their existing caller authority. The registry tags aggregate stalls with their machine. A stall that belongs to no machine belongs to the Home. Its `is_present(machine_id)` reads existing owners and never allocates one.
 
-Inbox admission checks the sender, child incarnation, and conversation before receipt replay or any batch effects. Receipt rows record their machine. Each machine's uploads use `executor-uploads/<machine_id>`. At boot, the server deletes abandoned uploads. This happens once after it takes runtime ownership and before it creates transfer services, so no active transfer exists at that point. It also deletes the `executor-upload-archive/` folder where earlier servers kept them. Publication still targets the canonical Ticket files only after authority checks.
+Inbox admission checks the sender, child incarnation, and conversation before receipt replay or any batch effects. Receipt rows record their machine. Each machine's uploads use `executor-uploads/<machine_id>`. At boot, the server deletes abandoned uploads. This happens once after it takes runtime ownership and before it creates transfer services, so no active transfer exists at that point. It also deletes the `executor-upload-archive/` folder where earlier servers kept them.
 
 Ticket execution admission, readiness, restart, memory notices, and decision delivery use `ticket.machine_id`. The policy helpers are `can_execute_machine(machine_id, connection)` and `machine_unavailable_reason(machine_id, connection)`. Home remains local. A known compatible remote incarnation permits queued work while absent, but readiness and restart also require that destination's presence. Refusals keep their existing payload fields.
 
@@ -16,7 +16,7 @@ Before record initialization, startup loads the registry and asks it for `open_r
 
 Registry `configure` binds every endpoint to the same core, start-admission gate, and update barrier. A destination added later receives the same bindings and starts before `ensure` returns it. Endpoint `start` loads durable presence/mailbox state and resumes replacement drains, late-steer watches, and never-ran prompt delivery. A fresh child registered before a VPS crash receives its owed prompt on the original turn. Interruption closure and exact claim restoration follow the committed prompt. Ticket catalog reads select `catalog_for(ticket.machine_id)` while Home uses local snapshots.
 
-Durable items enter through `MachineInbox`. Ordered receipts, replay, assignment authority, canonical writes, answer application, and file publication share the existing write door. A refused domain effect can roll back its savepoint while the outer refusal receipt commits. Runtime predictions are restored before the global publication finalizer, so rolled-back events do not escape through the live tail or Signal.
+Durable items enter through `MachineInbox`. Ordered receipts, replay, assignment authority, canonical writes, and answer application share the existing write door. A refused domain effect can roll back its savepoint while the outer refusal receipt commits. Runtime predictions are restored before the global publication finalizer, so rolled-back events do not escape through the live tail or Signal.
 
 A graceful server restart retains each admitted relayed write through its final receipt. After a forced kill, generic writes without a committed final receipt remain unconfirmed and are never executed again.
 
@@ -40,7 +40,6 @@ Only the original configured executor can request bootstrap credentials, with no
 | GET | `/api/executor/commands` | Current executor's bounded mailbox poll |
 | POST | `/api/executor/commands/outcomes` | Current executor's typed command outcomes; stop success still needs exact proof |
 | POST | `/api/executor/conversations/:conversation_id/items` | Ordered durable intake and item receipts |
-| PUT | `/api/executor/uploads/:sha256` | Authorized child's digest-named raw upload into private staging, for an executor from before the file sync |
 | PUT | `/api/executor/ticket-files/:sha256` | File sync: one file version for the `artifacts/` folder of a Ticket that runs on this machine now |
 | DELETE | `/api/executor/ticket-files/:sha256` | File sync: remove one file from that folder |
 | GET | `/api/executor/tickets/:ticket_id/files` | One JSON line for each `artifacts/` and `logs/` file that the home serves, for the machine where the Ticket runs now |
@@ -48,7 +47,6 @@ Only the original configured executor can request bootstrap credentials, with no
 | POST | `/api/executor/tickets/:ticket_id/files/arrived` | The machine has a moved Ticket's files, so the home takes its changes again |
 | GET | `/api/executor/commands/:command_id/files/:stored_file_id` | Authorized input of a waiting or delivered command |
 | POST | `/api/executor/reads` | Allowlisted application read as the assigned principal |
-| POST | `/api/executor/conversations/:conversation_id/live` | Transient events for the exact current child |
 | POST | `/api/executor/workspaces/states` | Bounded lifecycle states for local workspace maintenance, and which of the given Managers were deleted |
 | POST | `/api/executor/workspaces/register` | Bind physical workspace identity to an exact open child |
 | POST | `/api/executor/workspaces/retire` | Check whether the machine can clean this Ticket workspace |
@@ -56,7 +54,6 @@ Only the original configured executor can request bootstrap credentials, with no
 | GET | `/api/executor/update/:request_id/archive` | Real update service's selected archive |
 | GET | `/api/executor/update/prefetch/:archive_sha256` | Real update service's digest-selected prefetch |
 | POST | `/api/executor/update` | Strict typed update report with current health |
-| WebSocket | `/api/executor/connect` | Refuse the obsolete transport before upgrade |
 
 `ComposedEnvironmentRuntime.machine_updates` supplies `for_machine(machine_id)` for each current or later endpoint's presence checks and update routes. Update reports pass strict generated decoding before the current health snapshot and synchronous service call. The health route answers for the named machine. A request that names no machine is from the iPhone app, and it gets Mac 1 with a connection generation of at least one. The default production backend/environment dependency table remains a supplier-owned gate.
 
@@ -133,15 +130,11 @@ Private filesystem nanosecond timestamps and inode values come from Node stat ca
 
 Linux opens files relative to retained directories through `/proc/self/fd`. Intake checks procfs before it consumes an upload. macOS uses the executor's native descriptor-relative operations. Both start at `/`, open each directory without following symlinks, and hold the acquired directory through every operation. Peer paths reject absolute paths, dot segments, backslashes, NUL and encoded escape forms. Symlink loops produce the clean 'artifact path contains symlink' refusal. Regular-file opens use NOFOLLOW, NONBLOCK and fstat. Exclusive mode-0600 creation, copy, rename, metadata, cleanup and flush use the same retained parents. A pathname never replaces a retained capability for byte I/O.
 
-Hashing and copying use 256 KiB blocks and safe number counts. For file sync, the hash thread borrows the open file descriptor until it returns the digest. `descriptor_hash` reads positionally from zero without advancing the descriptor's implicit offset. `file_digest`, `verified_version` and input-file admission share it. Short writes complete before a buffer is reused. Cleanup errors retain the original failure in AggregateError. `file_version_at` supplies synchronous metadata reads. Ordinary `rename_at` and `unlink_at` are asynchronous and finish before their retained parents close. Hashes, copies, parent creation, staging installation, cleanup and directory flushes stay outside the writer.
-
-FileStaging is constructed before the inbox. An upload's held source parent and checked leaf pass through the inbox's second authorization into staging installation. The parent remains owned through cleanup, even if its former pathname changes. A later authorized inbox item publishes staged bytes through bounded synchronous rename groups inside the writer, after authority and version rechecks. Every source and destination parent opens before that writer. Exclusive hold links are created in retained destination parents before publication, then removed asynchronously with directory flushes after success or partial failure. Destination parents remain held through the receipt's unchanged-version check.
+Hashing and copying use 256 KiB blocks and safe number counts. For file sync, the hash thread borrows the open file descriptor until it returns the digest. `descriptor_hash` reads positionally from zero without advancing the descriptor's implicit offset. `file_digest` and input-file admission share it. Short writes complete before a buffer is reused. Cleanup errors retain the original failure in AggregateError. `file_version_at` supplies synchronous metadata reads. Ordinary `rename_at` and `unlink_at` are asynchronous and finish before their retained parents close. Hashes, parent creation, cleanup and directory flushes stay outside the writer.
 
 Executor uploads refuse private Ticket names at the first path segment. The file sync sends only the `artifacts` folder. Both boundaries use the file system's shared `PRIVATE_TICKET_NAMES` set. Nested artifact names remain valid.
 
-Hard-link holds defer overwritten-inode cleanup until after the publication writer.
-A same-user destination swap after the check inside the writer and before rename is undetected. It can release large data on the event loop.
-Hard crashes can leave `.hold-*`, `.incoming-*`, and `.tmp-*` files. No startup sweeper removes them.
+Hard crashes can leave `.incoming-*` files. No startup sweeper removes them.
 
 InputFile retains its checked descriptor through a single-consumer stream. It starts at offset zero, emits exactly the hashed count, refuses premature EOF, and never emits an appended suffix. Yielded chunks remain stable across later reads. Retaining the descriptor closes a path substitution race between hashing and the response. The input response consumes held chunks and closes the capability on completion or disconnect.
 
@@ -158,7 +151,6 @@ An executor sends each Ticket's `artifacts/` folder through the two `ticket-file
 `HomeFiles.save_ticket_file` streams the body into private staging without hashing on the main thread. `FileHasher` then hashes the held file on its own worker thread, once.
 Matching bytes move into the served Ticket folder with one rename through retained parents. A mismatch, a path outside `artifacts/`, or a private name is a validation refusal.
 `remove_ticket_file` unlinks one regular file and removes the folders that this leaves empty, up to `artifacts`.
-The earlier staging upload and item-bound publication remain only for an executor that still runs the earlier version.
 
 ## VPS command mailbox
 

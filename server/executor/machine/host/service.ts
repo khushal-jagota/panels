@@ -48,7 +48,6 @@ import { MachineServerLink } from '../../../server_link/machine.ts';
 import { MachineHttpClient } from '../transport/http.ts';
 import { MachineFileTransport } from '../transport/files.ts';
 import { MachinePresence, MachineLeaseLoop } from '../transport/presence.ts';
-import { MachineLiveSender } from '../transport/live.ts';
 import { MachineOutboxSender } from '../transport/outbox.ts';
 import { MachineArtifactSync } from '../transport/artifact_sync.ts';
 import { MachineInputs } from '../inputs.ts';
@@ -105,7 +104,6 @@ export class MachineHostService {
   readonly github: GitHubMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
-  readonly live: MachineLiveSender;
   readonly lease: MachineLeaseLoop;
   readonly sender: MachineOutboxSender;
   readonly ticket_file_sync: MachineArtifactSync;
@@ -172,7 +170,6 @@ export class MachineHostService {
     );
     this.previews = new MachinePreviews(this.client, configuration.paths.ticket_folders);
     this.transfer = new MachineFileTransport(this.client, this.files);
-    this.live = new MachineLiveSender(this.client);
     const adapters = bindings.adapters(this);
     this.github = new GitHubMachine({
       environment: adapters.environment,
@@ -214,7 +211,6 @@ export class MachineHostService {
         }
         return null;
       },
-      live: this.live,
       inputs: new MachineInputs(this.transfer, this.files, configuration.paths, on_failure),
       now_ms: Date.now,
       workspace_git,
@@ -618,7 +614,6 @@ export class MachineHostService {
         this.sender,
         this.ticket_file_sync,
         this.manager_file_sync,
-        this.live,
         this.catalog,
         this.cleanup_loop,
         this.runner,

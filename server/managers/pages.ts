@@ -104,22 +104,6 @@ export function page_readings_snapshot(
     },
   };
 }
-export function page_readings(
-  sql: ReadSql,
-  manager_id: string | null,
-  now: Date,
-  calendar_iso?: string,
-): Record<string, unknown> {
-  const saved = read_page(sql, manager_id);
-  if (saved.page && has_page_readings(saved.page))
-    return manager_document_dependencies().document_readings(
-      sql,
-      { id: manager_id ?? 'chief', page: saved.page, revision: saved.page_revision },
-      now,
-      calendar_iso,
-    );
-  return plain_readings(manager_id, saved.page, saved.page_revision, now, calendar_iso);
-}
 function plain_readings(
   manager_id: string | null,
   page: PageDocument | null,

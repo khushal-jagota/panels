@@ -13,7 +13,7 @@ import type {
 } from './contracts.ts';
 import { pair_key } from './contracts.ts';
 import { measure_json } from './serialization.ts';
-import { calendar_date, invalid } from './logic/dates.ts';
+import { invalid } from './logic/dates.ts';
 import { dependencies, parse_formula } from './logic/formulas.ts';
 import { observation_coverage } from './logic/coverage.ts';
 export function hydrate_measure(row: Record<string, unknown>): Measure {
@@ -171,21 +171,6 @@ export function read_demanded(
     }
   }
   return new Map(hydrate_observations(sql, rows, definitions).map((o) => [pair_key(o), o]));
-}
-export function read_observations(
-  sql: ReadSql,
-  id: string,
-  first: string,
-  last: string,
-): Observation[] {
-  if (calendar_date(first) > calendar_date(last)) throw invalid('measure date range is reversed');
-  return hydrate_observations(
-    sql,
-    sql.all<Record<string, unknown>>(
-      'SELECT * FROM measure_observations WHERE measure_id=? AND date>=? AND date<=? ORDER BY date',
-      [id, first, last],
-    ),
-  );
 }
 export function latest_observations(sql: ReadSql, ids: string[]): Observation[] {
   const rows: Record<string, unknown>[] = [];

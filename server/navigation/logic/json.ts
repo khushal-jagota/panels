@@ -27,13 +27,3 @@ export function digest(value: unknown): string {
   return createHash('sha256').update(compact(value)).digest('hex');
 }
 export const ORDERING_GENERATION = `intl-${process.versions.icu}-base-v1-review-v5`;
-export function compareTitles(
-  locale: string,
-  left: { title: string; id: string },
-  right: { title: string; id: string },
-): number {
-  return (
-    new Intl.Collator(locale, { sensitivity: 'base' }).compare(left.title, right.title) ||
-    new Intl.Collator(locale).compare(left.id, right.id)
-  );
-}

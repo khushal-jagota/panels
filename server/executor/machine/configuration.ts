@@ -35,7 +35,6 @@ export const CLI_READ_RETRY_SECONDS = 1;
 export const CLI_TRANSPORT_RESERVE_SECONDS = 5;
 export const REQUEST_TIMEOUT_SECONDS = 30;
 export const HTTP_CONNECT_TIMEOUT_SECONDS = 10;
-export const HTTP_CLOSE_TIMEOUT_SECONDS = 5;
 export const MAX_OUTBOX_SENDERS = 4;
 /** The home waits 60 seconds for a move's source check, and the Git check needs the rest. */
 export const MOVE_FILES_SENT_LIMIT_SECONDS = 30;
@@ -51,7 +50,6 @@ export const OUTBOX_ITEM_DELIVERY_SECONDS = 420;
 export const OUTBOX_RETRY_INITIAL_SECONDS = 1;
 export const OUTBOX_RETRY_MAX_SECONDS = 60;
 export const CONNECTION_FAILURE_LOG_INTERVAL_SECONDS = 60;
-export const LAUNCH_AGENT_RESTART_THROTTLE_SECONDS = 10;
 export const LEASE_INTERVAL_SECONDS = 10;
 // Only during reconnect. A prolonged outage falls back to the ordinary lease interval.
 export const RECONNECT_LEASE_SECONDS = 0.25;
@@ -77,9 +75,6 @@ export const FILE_TRANSFER_STALL_SECONDS = 60;
 export const INPUT_DOWNLOAD_RETRY_INITIAL_SECONDS = 1;
 export const INPUT_DOWNLOAD_MAX_ATTEMPTS = 3;
 export const LIVE_READ_TIMEOUT_SECONDS = 25;
-export const MAX_LIVE_EVENTS_PER_BATCH = 64;
-export const LIVE_EVENT_TIMEOUT_SECONDS = 5;
-export const AGENT_CHILD_NICE = 10;
 
 export interface MachineHttpConnectorSettings {
   readonly limit: number;
@@ -95,7 +90,7 @@ export const MACHINE_OUTCOME_CONNECTOR = connector(2, true);
 export const MACHINE_ITEMS_CONNECTOR = connector(0, false, 15);
 export const MACHINE_DOWNLOADS_CONNECTOR = connector(0, false, 15);
 export const MACHINE_READS_CONNECTOR = connector(4, false, 15);
-export const MACHINE_LIVE_CONNECTOR = connector(4, false, 5);
+export const MACHINE_FAILURES_CONNECTOR = connector(4, false, 5);
 
 export const EXECUTOR_ROOT_ENV = 'PLAN_EXECUTOR_ROOT';
 export const EXECUTOR_CHILD_ID_ENV = 'PLAN_EXECUTOR_CHILD_ID';

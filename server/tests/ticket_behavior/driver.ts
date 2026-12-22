@@ -924,14 +924,15 @@ export async function open_world(): Promise<World> {
     },
     machine_offline() {
       current.context.database.write((tx) =>
-        tx.run('UPDATE machine_presence SET going_to_sleep_at_ms=0 WHERE machine_id=?', [
+        tx.run('UPDATE machine_presence SET last_lease_at_ms=0 WHERE machine_id=?', [
           HOME_MACHINE_ID,
         ]),
       );
     },
     machine_online() {
       current.context.database.write((tx) =>
-        tx.run('UPDATE machine_presence SET going_to_sleep_at_ms=NULL WHERE machine_id=?', [
+        tx.run('UPDATE machine_presence SET last_lease_at_ms=? WHERE machine_id=?', [
+          Number.MAX_SAFE_INTEGER,
           HOME_MACHINE_ID,
         ]),
       );

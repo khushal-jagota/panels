@@ -6,7 +6,6 @@ import type {
   BackendEventValue,
 } from '../../../conversation/backends/contracts.ts';
 import type {
-  BackendEvent,
   ChildCommand,
   ChildReference,
   CommandOutcome,
@@ -37,10 +36,6 @@ import type { MoveFilesAnswer } from '../transport/artifact_sync.ts';
 import type { MachineMaintenanceContract } from './maintenance_contracts.ts';
 import type { MachineRunnerLifetimeContract } from './lifetime_contracts.ts';
 
-export interface MachineLiveEvents {
-  /** Lossy and nonblocking. This is a port, not an HTTP sender. */
-  send(event: BackendEvent): void;
-}
 export interface MachineEventsDependencies {
   readonly native_children: MachineNativeChildrenContract;
   readonly state: MachineChildStateContract;
@@ -53,7 +48,6 @@ export interface MachineEventsDependencies {
     submission_id: string,
     signal: AbortSignal,
   ) => Promise<import('../../wire.generated.ts').AcceptanceReceipt | null>;
-  readonly live: MachineLiveEvents | null;
 }
 export interface MachineRunnerEventsContract {
   event_sink(reference: ChildReference): BackendEventSink;
@@ -102,7 +96,6 @@ export interface MachineRunnerOptions {
   readonly supports_native_timers?: MachineEventsDependencies['supports_native_timers'];
   readonly confirm_agent_turn?: MachineEventsDependencies['confirm_agent_turn'];
   readonly inputs: MachineCommandDependencies['inputs'];
-  readonly live: MachineLiveEvents | null;
   readonly now_ms: MachineCommandDependencies['now_ms'];
 }
 export interface MachineRunnerContract

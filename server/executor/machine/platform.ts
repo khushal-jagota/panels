@@ -250,22 +250,6 @@ export function unlink_relative_async(parent: number, name: string): Promise<voi
     0,
   );
 }
-export function link_relative(parent: number, source: string, target: string): Promise<void> {
-  require_relative_component(source);
-  require_relative_component(target);
-  const linkat = native(
-    'int linkat(int source_dirfd, const char *source, int target_dirfd, const char *target, int flags)',
-  );
-  return checked_async(
-    'linkat',
-    linkat,
-    parent,
-    native_path_argument(source),
-    parent,
-    native_path_argument(target),
-    0,
-  );
-}
 /** Enumeration opens only dot relative to the held inode and retains the stream until close succeeds. */
 const directory_readers = new Set<() => void>();
 export function cleanup_directory_readers(): void {
