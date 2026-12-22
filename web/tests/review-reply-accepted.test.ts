@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { refuseDatabase, tabStorage } from './support/tabStorage';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
   ...(await original<typeof import('../src/lib/conversation/ownerSend')>()),
@@ -13,6 +13,9 @@ vi.mock('svelte', async (original) => ({ ...(await original<typeof import('svelt
 import { messageDraftKey, textDraft } from '../src/lib/conversation/composerDraft';
 import { ReviewReplyComposer } from '../src/lib/review/replyComposer.svelte';
 import { sentMessageLedgerFor } from '../src/lib/conversation/sentMessages/ledger.svelte';
+
+// Reads of the queue and the record find no server here.
+beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); })); });
 
 // A reply that home holds for a busy agent is done at acceptance: the composer counts it as
 // sent, and the ledger keeps it as held for the conversation, not as a reply still going.
