@@ -35,6 +35,7 @@ const bridge: PanelsBridge = {
   findTailscaleHomes: () => call('findTailscaleHomes'),
   openTailscaleApp: () => call('openTailscaleApp'),
   useServerAddress: (address) => call('useServerAddress', address),
+  shareLink: (link) => call('shareLink', link),
 };
 
 contextBridge.exposeInMainWorld('panels', bridge);

@@ -83,7 +83,12 @@ export interface PanelsBridge {
   openTailscaleApp?(): Promise<void>;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
+  /** Open the Mac share menu (AirDrop, Messages) for an iPhone connect link. Shells before this call lack it, so the page checks for it. */
+  shareLink(link: string): Promise<void>;
 }
+
+/** The page that every iPhone connect link opens. The same address as in web/src/lib/iphone/connectLink.ts. */
+export const IPHONE_CONNECT_PAGE = 'https://regularstaff.com/connect';
 
 /** The native window's state, which the main process sends to the page as it changes. */
 export interface DesktopWindowState {

@@ -7,6 +7,7 @@ import SwiftUI
     @State private var store = AppStore.configuredBaseURL.map { AppStore(baseURL: $0) }
     @Environment(\.scenePhase) private var scenePhase
     @State private var dictation = DictationAwake()
+    @State private var firstConnection = FirstConnection(resume: AppStore.configuredBaseURL == nil)
     /// Conversation composers read whether the keyboard is up from their first frame.
     init() { _ = ConversationKeyboard.shared }
     var body: some Scene {
@@ -34,6 +35,7 @@ import SwiftUI
                 // The share sheet reads the home address that this app last used.
                 .onChange(of: store?.baseURL, initial: true) { _, url in if let url { SharedServerAddress.publish(url) } }
                 .onOpenURL { url in
+                    if let home = ConnectLink.homeAddress(from: url) { opened(home); return }
                     // The Lock Screen card and the Island link here. Open Review itself.
                     guard url == ReviewActivityAttributes.reviewURL,
                           let server = AppStore.configuredBaseURL.flatMap({ NotificationRouting.origin($0.absoluteString) }) else { return }
@@ -42,14 +44,23 @@ import SwiftUI
         }
     }
 
+    /// A connect link from the Camera or a code from the scanner. A new home asks first, with
+    /// the home it would replace. Before any home is saved, Connect starts the first connection.
+    @discardableResult private func opened(_ home: URL) -> Bool {
+        ConnectRoute(saved: store?.baseURL, firstConnection: firstConnection, ask: ConnectQuestion.ask,
+                     switchHome: { store?.configure(baseURL: $0) }).open(home)
+    }
+
     @ViewBuilder private var home: some View {
         if let store {
             AppShell().environment(store)
         } else {
-            ServerAddressSheet(initialAddress: "", isFirstLaunch: true) { url in
-                SettingsServerAddress.save(url)
-                store = AppStore(baseURL: url)
-            }
+            FirstConnectionView(connection: firstConnection, scanned: opened)
+                .onChange(of: firstConnection.connectedHome) { _, home in
+                    guard let home else { return }
+                    SettingsServerAddress.save(home)
+                    store = AppStore(baseURL: home)
+                }
         }
     }
 }
