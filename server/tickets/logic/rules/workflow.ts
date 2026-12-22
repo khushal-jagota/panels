@@ -87,14 +87,4 @@ export function validate_workflow(definition: WorkflowDefinition, source: 'new' 
   for (const field of definition.fields)
     if (!counts.get(field.id))
       fail('declared field is never gated', { worker_type, field: field.id });
-  if (source === 'saved') return;
-  const completion = definition.stages.find((stage) => stage.gating_field === 'consequences');
-  if (
-    completion &&
-    (completion !== definition.stages.at(-2) || completion.ownership_mode !== 'worker')
-  )
-    throw new PlannerError(
-      'validation',
-      'Consequences must be the final stage before Done and must use Staff owned',
-    );
 }

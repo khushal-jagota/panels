@@ -1,5 +1,6 @@
 import type {ViewWindow} from '../contracts';
 import type {ScrollWindowCoordinator} from './scrollWindowRestoration';
+import {isDesktopWindow} from '../../stage/frame.svelte';
 
 const SCROLL_INPUT_IDLE_MS=200;
 
@@ -95,7 +96,10 @@ export function navigationScrollWindow(root:HTMLElement,initial:ScrollWindowOpti
     const cursor=direction==='after'?(view.forward_overlap??view.next):(view.backward_overlap??view.previous);
     return cursor?turn(direction,cursor):false;
   }
-  function wheel(event:WheelEvent){if(event.deltaY&&boundary(event.deltaY>0?'after':'before')){event.preventDefault();event.stopPropagation();}}
+  // In the Mac app a sideways swipe over the list turns the page. Its small up or down part is not
+  // a wish for more rows.
+  const swipes=isDesktopWindow();
+  function wheel(event:WheelEvent){if(swipes&&Math.abs(event.deltaX)>Math.abs(event.deltaY))return;if(event.deltaY&&boundary(event.deltaY>0?'after':'before')){event.preventDefault();event.stopPropagation();}}
   let touchY:number|undefined;
   function touchStart(event:TouchEvent){touchY=event.touches[0]?.clientY;}
   function touchMove(event:TouchEvent){const next=event.touches[0]?.clientY;if(next===undefined||touchY===undefined)return;const delta=touchY-next;if(Math.abs(delta)>8&&boundary(delta>0?'after':'before')){touchY=next;event.preventDefault();event.stopPropagation();}}

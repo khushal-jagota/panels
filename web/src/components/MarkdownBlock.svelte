@@ -30,13 +30,10 @@
   let surface: ReadOnlyManagedMarkdownSurface | null = null;
   let presentation = $state.raw<MarkdownPresentationController | null>(null);
   let active = $state(false);
-  let pendingPresentation: { token: object; before: number } | null = null;
-  function textHeight(target: HTMLElement): number {
-    return target.querySelector('.markdown-block')?.getBoundingClientRect().height ?? 0;
-  }
-  function announce(target: HTMLElement, phase: 'before' | 'after', operation: {token:object;before:number}): void {
+  let pendingPresentation: object | null = null;
+  function announce(target: HTMLElement, phase: 'before' | 'after', token: object): void {
     untrack(() => target.dispatchEvent(new CustomEvent('conversation-text-presentation', {bubbles:true,
-      detail:{...operation,phase,after:textHeight(target)}})));
+      detail:{token,phase}})));
   }
   const large = $derived(typeof text === "string" && text.length >= MARKDOWN_WORKER_THRESHOLD);
 
@@ -90,7 +87,7 @@
     target.setAttribute("data-markdown-rendering", "");
     if (target.closest('[data-conversation-row="streaming"], [data-conversation-row="agent_message"]')) {
       if (pendingPresentation) announce(target, 'after', pendingPresentation);
-      pendingPresentation = {token:{}, before:textHeight(target)};
+      pendingPresentation = {};
       announce(target, 'before', pendingPresentation);
     }
     surface ??= createManagedMarkdownSurface(target, { mode: "read-only", linkedMedia, presentation: presentation ?? undefined, onRendered: () => {
