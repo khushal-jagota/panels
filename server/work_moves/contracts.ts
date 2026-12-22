@@ -29,9 +29,6 @@ export interface WorkMoveResult {
   /** What a person must know about a move that worked. */
   note?: string;
 }
-export interface WorkMoveBatchResult {
-  results: WorkMoveResult[];
-}
 
 export interface WorkMoveStatus {
   move_everything_machine_id: string | null;
