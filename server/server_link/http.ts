@@ -14,17 +14,15 @@ export function install_server_link(app: FastifyInstance, read: () => ServerLoca
       SERVER_LOCATION_HEADER,
       Buffer.from(JSON.stringify(location)).toString('base64url'),
     );
-    if (location.state === 'moved') {
-      reply.header('cache-control', 'no-store').code(503).send(location);
-      return;
-    }
+    if (location.state === 'moved')
+      return reply.header('cache-control', 'no-store').code(503).send(location);
     if (!new URL(request.url, 'http://server').pathname.startsWith('/api/executor/')) return;
     const identity = request.headers[SERVER_ID_HEADER];
     const number = request.headers[MOVE_NUMBER_HEADER];
     // Adjacent older peers send neither header; new peers always send both.
     if (identity === undefined && number === undefined) return;
     if (identity !== location.server_id || number !== String(location.move_number))
-      reply
+      return reply
         .header('cache-control', 'no-store')
         .code(409)
         .send({

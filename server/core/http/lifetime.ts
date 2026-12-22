@@ -138,10 +138,8 @@ export function install_request_lifetime(
           readonly [ADMITTED_REQUEST_SCOPE]?: HttpRequestScope;
         }
       )[ADMITTED_REQUEST_SCOPE] === scope;
-    if (scope.sealed && !continuation) {
-      reply.code(503).send({ detail: 'the server is shutting down' });
-      return;
-    }
+    if (scope.sealed && !continuation)
+      return reply.code(503).send({ detail: 'the server is shutting down' });
     request.request_lifetime = scope;
     void scope.track(
       http_route_label(request),
