@@ -17,7 +17,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { name_list } from '../../../files/logic/name_list.ts';
-import { home_files } from '../../logic/home_entries.ts';
+import { folders_above, home_files, require_safe_home } from '../../logic/home_entries.ts';
 import { decode_bounded } from '../../protocol.ts';
 import type { FileManifest, HomeEntry, HomeList } from '../../wire.generated.ts';
 import { HOME_ARRIVING_FOLDER } from '../configuration.ts';
@@ -54,24 +54,35 @@ async function read_list(
   );
   const lines = (await readFile(path, 'utf8')).split('\n').filter(Boolean);
   await rm(path, { force: true });
-  return lines.map((line) => decode_bounded(Buffer.from(line), 'HomeEntry'));
+  const entries = lines.map((line) => decode_bounded(Buffer.from(line), 'HomeEntry'));
+  require_safe_home(entries);
+  return entries;
 }
 async function set_metadata(path: string, wanted: FileMetadata): Promise<void> {
   if (await has_metadata(path, wanted)) return;
   await chmod(path, wanted.mode);
   await utimes(path, wanted.modified_us / 1e6, wanted.modified_us / 1e6);
 }
-/** An earlier try can hold a file that this home does not have, and its links. */
+/**
+ * Keeps only what the same place of this home needs. A left folder can stand where a file goes now,
+ * and one that is gone since then would come back empty.
+ */
 async function clear_earlier_try(
   arriving: string,
-  wanted: ReadonlySet<string>,
+  files: ReadonlySet<string>,
+  folders: ReadonlySet<string>,
 ): Promise<Set<string>> {
-  for (const path of await regular_files(arriving, '', false, true))
-    await unlink(join(arriving, path));
   const names = new Set<string>();
-  for (const path of await regular_files(arriving, ''))
-    if (wanted.has(path)) names.add(path);
-    else await unlink(join(arriving, path));
+  const waiting = [''];
+  while (waiting.length) {
+    const folder = waiting.pop()!;
+    for (const item of await readdir(join(arriving, folder), { withFileTypes: true })) {
+      const path = folder ? `${folder}/${item.name}` : item.name;
+      if (item.isFile() && files.has(path)) names.add(path);
+      else if (item.isDirectory() && folders.has(path)) waiting.push(path);
+      else await rm(join(arriving, path), { recursive: true, force: true });
+    }
+  }
   return names;
 }
 async function remove_earlier_links(folder: string): Promise<void> {
@@ -98,8 +109,15 @@ export async function bring_home(home: HomeArrival): Promise<void> {
       { scope: 'home', owner_id, relative_path, sha256, byte_count },
     ]),
   );
-  const names = await clear_earlier_try(arriving, new Set(manifests.keys()));
   const folders = entries.filter(({ kind }) => kind === 'folder');
+  const names = await clear_earlier_try(
+    arriving,
+    new Set(manifests.keys()),
+    new Set([
+      ...folders.map(({ relative_path }) => relative_path),
+      ...entries.flatMap(({ relative_path }) => folders_above(relative_path)),
+    ]),
+  );
   const links = entries.filter(({ kind }) => kind === 'link');
   for (const { relative_path } of folders)
     await mkdir(join(arriving, relative_path), { recursive: true });

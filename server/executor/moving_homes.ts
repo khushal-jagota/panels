@@ -22,9 +22,10 @@ import { PlannerError } from '../core/contracts.ts';
 import { chief_home_folder, served_files_root } from '../files/logic/paths.ts';
 import { FileHasher } from './file_hasher.ts';
 import { safe_component, with_regular_descriptor } from './files.ts';
-import { home_files } from './logic/home_entries.ts';
+import { home_files, require_safe_home } from './logic/home_entries.ts';
 import type { HomeFile } from './logic/home_entries.ts';
 import { TICKET_FILES_FREE_BYTES } from './machine/configuration.ts';
+import { contained_path } from './machine/file_metadata.ts';
 import { decode_bounded, ExecutorValidationError } from './protocol.ts';
 import type { FileManifest, HomeEntry, HomeList } from './wire.generated.ts';
 
@@ -85,6 +86,7 @@ export class MovingHomes {
       start = end + 1;
       if (entries.length % ENTRIES_IN_ONE_TURN === 0) await next_turn();
     }
+    require_safe_home(entries);
     return entries;
   }
   /** Each file that is not here yet, once. */
@@ -127,11 +129,11 @@ export class MovingHomes {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     await mkdir(this.folder(owner_id), { recursive: true, mode: 0o700 });
     for (const file of await this.missing(owner_id, entries)) {
-      const own = join(served, file.relative_path);
-      const info = await lstat(own).catch(() => null);
-      if (!info?.isFile() || info.size !== file.byte_count) continue;
       const part = join(this.folder(owner_id), `.part-${randomUUID()}`);
       try {
+        const own = contained_path(served, file.relative_path);
+        const info = await lstat(own);
+        if (!info.isFile() || info.size !== file.byte_count) continue;
         await copyFile(own, part, constants.COPYFILE_FICLONE);
         const [sha256] = await with_regular_descriptor(part, (copy) => this.hasher.digest(copy.fd));
         if (sha256 === file.sha256) await rename(part, this.file(owner_id, file.sha256));

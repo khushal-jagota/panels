@@ -4,6 +4,7 @@
  * What this machine held before, and the home does not have, stays in `earlier-files/`.
  */
 import {
+  chmod,
   constants,
   copyFile,
   link,
@@ -274,19 +275,28 @@ export async function place(
   return null;
 }
 
-/** Puts the complete files in place. What was there before goes to a dated folder. */
+/** A folder that nobody can write in cannot go to another folder. */
+async function make_movable(path: string): Promise<void> {
+  const info = await lstat(path);
+  if (info.isDirectory() && (info.mode & 0o200) === 0)
+    await chmod(path, (info.mode & 0o777) | 0o700);
+}
+/**
+ * Puts the complete files in place. What was there before goes to a dated folder, and all of it goes
+ * first: a Mac takes "Notes.md" and "notes.md" for one name, so a new file can hit an old one.
+ */
 export async function swap_names(
   { folder, arriving }: Pick<FileArrival, 'folder' | 'arriving'>,
   names: readonly string[],
 ): Promise<void> {
   const root = join(folder, EARLIER_FILES, new Date().toISOString().replace(/[:.]/g, '-'));
+  const own = (await readdir(folder)).filter((name) => names.includes(name));
+  const arrived = (await readdir(arriving)).filter((name) => names.includes(name));
+  for (const name of own) await make_movable(join(folder, name));
   await mkdir(root, { recursive: true });
   try {
-    for (const name of names) {
-      const own = join(folder, name);
-      if (await entry(own)) await rename(own, join(root, name));
-      if (await entry(join(arriving, name))) await rename(join(arriving, name), own);
-    }
+    for (const name of own) await rename(join(folder, name), join(root, name));
+    for (const name of arrived) await rename(join(arriving, name), join(folder, name));
   } catch (error) {
     await remove_empty_folders(root);
     throw error;
