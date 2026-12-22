@@ -34,6 +34,8 @@ import {
 } from '../environments/updates/darwin/service.ts';
 import { create_darwin_home_service } from './darwin.ts';
 import { create_linux_home_service } from './linux.ts';
+import { HOME_CLEANUP_TIMEOUT_SECONDS } from './configuration.ts';
+import { home_service_names, home_start_files } from './service_definition.ts';
 import { initialize_candidate_home_database } from './database.ts';
 import { require_application_schema } from '../core/database/admission.ts';
 import { createReadAccess } from '../core/database/index.ts';
@@ -193,6 +195,20 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
       mkdirSync(dirname(file.path), { recursive: true });
       writeFileSync(file.path, file.content, { mode: file.mode });
     }
+    const start_files = home_start_files({
+      system: 'darwin',
+      account_home: f.account,
+      root,
+      service: label,
+    }).filter((file) => !file.update_job && !file.path.endsWith('.machine.plist'));
+    assert.deepEqual(
+      start_files.map((file) => file.path).sort(),
+      [...plan.links, ...plan.files.filter((file) => file.format === 'plist-json')]
+        .map((file) => file.path)
+        .sort(),
+    );
+    for (const { path, inside_home } of start_files)
+      assert.equal(inside_home, path.startsWith(root + '/'));
     const domain = `gui/${f.deps.uid}`,
       watchdog = label + '.stall-watchdog',
       maintenance = label + '.maintenance';
@@ -571,9 +587,38 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
       'com.panels.test.stall-watchdog.service',
       'com.panels.test.stall-watchdog.timer',
     ]);
+    // The list that a clean start reads names every file here, and only an update adds more.
+    const start_files = home_start_files({
+      system: 'linux',
+      account_home: f.account,
+      root,
+      service: f.request.service,
+    }).filter((file) => !file.update_job);
+    assert.deepEqual(
+      start_files.map((file) => file.path).sort(),
+      Object.keys(units)
+        .map((name) => join(unit_directory, name))
+        .sort(),
+    );
+    assert(start_files.every((file) => !file.inside_home));
+    // The first installer check runs before the download, with its own copy of the names.
+    const bootstrap = readFileSync(
+      new URL('../../scripts/panels_install.py', import.meta.url),
+      'utf8',
+    );
+    const suffixes = (name: string) =>
+      [...new RegExp(`^${name} = \\(([^)]*)\\)`, 'm').exec(bootstrap)![1]!.matchAll(/"([^"]*)"/g)]
+        .map((match) => f.request.service + match[1])
+        .sort();
+    assert.deepEqual(suffixes('HOME_UNITS'), Object.keys(units).sort());
+    assert.deepEqual(suffixes('HOME_LAUNCH_AGENTS'), home_service_names(f.request.service).sort());
+    const machine_unit = units['com.panels.test.machine.service']!;
+    // Without the second dollar sign, systemd replaces the arguments with nothing.
+    assert(machine_unit.includes('exec \\"$$@\\""'));
+    for (const unit of [units['com.panels.test.service']!, machine_unit])
+      assert.match(unit, /^Restart=always\nRestartSec=5\nTimeoutStopSec=90$/m);
     for (const timer of ['backup', 'maintenance', 'stall-watchdog'])
       assert(commands.includes(`systemctl --user enable --now com.panels.test.${timer}.timer`));
-    assert.match(units['com.panels.test.service']!, /^Restart=always$/m);
     assert.match(units['com.panels.test.service']!, /^Delegate=yes$/m);
     const panels = JSON.stringify(join(root, 'app/bin/panels'));
     assert(
@@ -688,7 +733,9 @@ test('an expired cleanup observer retains descriptor custody through the actual 
   const timeout = vi
     .spyOn(AbortSignal, 'timeout')
     .mockImplementation((milliseconds) =>
-      milliseconds === 120000 ? cleanup_abort.signal : original_timeout(milliseconds),
+      milliseconds === HOME_CLEANUP_TIMEOUT_SECONDS * 1000
+        ? cleanup_abort.signal
+        : original_timeout(milliseconds),
     );
   const admitted = Promise.withResolvers<void>(),
     hold = Promise.withResolvers<void>();

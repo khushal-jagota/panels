@@ -12,7 +12,7 @@ import { write_credential } from '../../executor/credential_file.ts';
 import type { ReleaseExecution } from '../release/contracts.ts';
 import { validate_app_sha } from '../release/logic/manifest.ts';
 import { assert_release_execution, run_release_command } from '../release/process.ts';
-import { unit_value } from '../release/units.ts';
+import { environment_lines } from '../../installation/service_definition.ts';
 import type { LinuxExecutorInstallation, LinuxExecutorJoinRequest } from './contracts.ts';
 import { install } from './install.ts';
 import { absolute_executor_path, linux_executor_path } from './logic/paths.ts';
@@ -218,9 +218,7 @@ export async function install_linux_executor(
       const marker = '\n[Install]\n',
         index = text.indexOf(marker);
       if (index < 0) throw new Error('The new executor unit has no Install section');
-      const additions = Object.entries(private_environment)
-        .map(([name, value]) => 'Environment=' + unit_value(`${name}=${value}`))
-        .join('\n');
+      const additions = environment_lines(private_environment).join('\n');
       text = text.slice(0, index) + '\n' + additions + text.slice(index);
       await writeFile(staged_unit, text);
     }

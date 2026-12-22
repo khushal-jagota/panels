@@ -246,6 +246,19 @@ export function create_installer_effects(
       prepared_attempt_id,
     );
   };
+  /** The Node and an entry file of the selected release. */
+  const new_app_entry = (entry: string): [node: string, main: string] => {
+    const app = selected_release(request.current_root),
+      main = join(app, entry);
+    assert_installer_path(app, execution.environment);
+    assert_installer_path(main, execution.environment);
+    return [
+      app === join(request.current_root, 'app')
+        ? request.node_executable
+        : join(app, 'node/bin/node'),
+      main,
+    ];
+  };
   const mac =
     process.platform === 'darwin'
       ? darwin_installer_effects(request, execution, check_health)
@@ -257,10 +270,14 @@ export function create_installer_effects(
         throw new Error('Installer service actions are unavailable in tests');
       if (mac) return mac.service(action);
       const value = phase(execution, SERVICE_COMMAND_TIMEOUT_SECONDS);
-      await run_installer_command(['systemctl', '--user', action, request.service_unit], value, {
-        check: true,
-        output: 'inherit',
-      });
+      const systemctl = (...args: string[]) =>
+        run_installer_command(['systemctl', '--user', ...args], value, {
+          check: true,
+          output: 'inherit',
+        });
+      // An update or its undo can change the service files while the home is stopped.
+      if (action === 'start') await systemctl('daemon-reload');
+      await systemctl(action, request.service_unit);
     },
     async capture() {
       try {
@@ -382,19 +399,25 @@ export function create_installer_effects(
     },
     async schema_steps(lifetime_lock_fd, backup_taken) {
       const value = phase(execution, SCHEMA_STEP_TIMEOUT_SECONDS);
-      const app = selected_release(request.current_root);
-      const node =
-        app === join(request.current_root, 'app')
-          ? request.node_executable
-          : join(app, 'node/bin/node');
-      const main = join(app, 'server/environments/updates/schema_step_main.ts');
+      const [node, main] = new_app_entry('server/environments/updates/schema_step_main.ts');
       assert_installer_path(request.database, execution.environment);
-      assert_installer_path(app, execution.environment);
-      assert_installer_path(main, execution.environment);
       await run_installer_command(
         [node, main, request.database, backup_taken ? 'backup' : 'no-backup'],
         value,
         { check: true, output: 'inherit', lifetime_lock_fd },
+      );
+    },
+    async correct_services() {
+      await run_installer_command(
+        [
+          ...new_app_entry('server/environments/updates/service_files_main.ts'),
+          request.current_root,
+          request.service_unit,
+          request.data_directory,
+          request.attempt_id,
+        ],
+        phase(execution, SERVICE_COMMAND_TIMEOUT_SECONDS),
+        { check: true, output: 'inherit' },
       );
     },
     healthy: check_health,

@@ -15,6 +15,7 @@ import type { FileVersion } from './file_metadata.ts';
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import { MAC_AGENT_PROCESS_PROBE_TIMEOUT_SECONDS } from '../configuration.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
+import { joined_machine_job } from '../../installation/service_definition.ts';
 import { flock } from '../../core/locks/flock.ts';
 import { WORKER_LAUNCHER_MODE } from '../../platform_runtime/darwin/launchd/configuration.ts';
 import { has_worker_job_marker } from '../../platform_runtime/darwin/launchd/logic/process_arguments.ts';
@@ -1013,33 +1014,30 @@ export function mac_installation_assets(options: {
   const paths = mac_installation_paths(options.home);
   if (!options.backend_path.split(':').every((part) => isAbsolute(part)))
     throw new Error('Backend PATH must contain absolute directories.');
-  const launch_agent = plist({
-    Label: paths.job,
-    AssociatedBundleIdentifiers: [paths.bundle_id],
-    ProgramArguments: [
-      paths.app_executable,
-      'executor',
-      'run',
-      '--application-revision',
-      options.revision,
-      '--executor-id',
-      options.executor_id,
-      '--panels-server-url',
-      options.server_url,
-    ],
-    LimitLoadToSessionType: 'Aqua',
-    RunAtLoad: true,
-    KeepAlive: { SuccessfulExit: false },
-    ProcessType: 'Interactive',
-    ThrottleInterval: 10,
-    EnvironmentVariables: {
-      HOME: paths.home,
-      PLAN_EXECUTOR_ROOT: paths.state,
-      PATH: join(paths.supervisor, 'node/bin') + ':' + options.backend_path,
-    },
-    StandardOutPath: paths.stdout,
-    StandardErrorPath: paths.stderr,
-  });
+  const launch_agent = plist(
+    joined_machine_job({
+      label: paths.job,
+      bundle_id: paths.bundle_id,
+      command: [
+        paths.app_executable,
+        'executor',
+        'run',
+        '--application-revision',
+        options.revision,
+        '--executor-id',
+        options.executor_id,
+        '--panels-server-url',
+        options.server_url,
+      ],
+      environment: {
+        HOME: paths.home,
+        PLAN_EXECUTOR_ROOT: paths.state,
+        PATH: join(paths.supervisor, 'node/bin') + ':' + options.backend_path,
+      },
+      stdout: paths.stdout,
+      stderr: paths.stderr,
+    }),
+  );
   const console =
     '#!/bin/sh\nset -eu\nunset NODE_OPTIONS NODE_PATH\n' +
     `if [ "\${PLAN_EXECUTOR_ROOT+x}" != x ]; then export PLAN_EXECUTOR_ROOT=${shell_quote(paths.state)}; fi\nif [ "\${PLAN_SERVER_URL+x}" != x ]; then export PLAN_SERVER_URL=${shell_quote(options.server_url)}; fi\nexec ${shell_quote(paths.app_executable)} "$@"\n`;

@@ -58,7 +58,11 @@ import {
   InstallFailed,
   SNAPSHOT_INTEGRITY_FAILURE_REASON,
 } from './commands.ts';
+import { SERVICE_COMMAND_TIMEOUT_SECONDS } from './configuration.ts';
 import { install } from './install.ts';
+import { correct_service_files, restore_service_files } from './service_files.ts';
+import { unit_of } from './testing/killed_install_main.ts';
+import { home_jobs, unit_directory } from '../../../installation/service_definition.ts';
 import { InstallationRecord } from './record.ts';
 import { saved_attempt } from '../testing/attempt.ts';
 import { move_served_folder } from './folder_moves.ts';
@@ -446,6 +450,7 @@ async function with_installer_children(
     owner: ChildProcesses;
     lock: number;
     effects: InstallerEffects;
+    account: string;
   }) => Promise<void>,
   seed = application_schema_seed,
 ): Promise<void> {
@@ -453,6 +458,8 @@ async function with_installer_children(
   const owner = new ChildProcesses();
   const controller = new AbortController();
   const lock = openSync(join(root, 'lifetime.lock'), 'w');
+  const account = join(root, 'account');
+  mkdirSync(account);
   // The fixture uses the real installer entries from this source directory.
   const unregister = register_test_root(fileURLToPath(new URL('../', import.meta.url)));
   try {
@@ -461,9 +468,9 @@ async function with_installer_children(
     const effects = create_installer_effects(request, {
       child_processes: owner,
       signal: controller.signal,
-      environment: { ...process.env },
+      environment: { ...process.env, HOME: account },
     });
-    await test({ root, request, owner, lock, effects });
+    await test({ root, request, owner, lock, effects, account });
   } finally {
     unregister();
     closeSync(lock);
@@ -510,6 +517,81 @@ it('node-v2 launches the schema child with the lock fd and refuses pending steps
       /no backup was taken, so none ran/,
     );
     assert.equal(digest(), before);
+  }));
+
+it('an update corrects the installed service files, keeps the settings of the VPS home, and puts the old files back', () =>
+  with_installer_children(async ({ root, request, effects, account }) => {
+    const units = unit_directory(account),
+      unit = join(units, request.service_unit),
+      operator_file = join(unit + '.d', 'delegate.conf'),
+      other = unit.replace('.service', '.backup.service'),
+      main = join(root, 'app/server/environments/updates/service_files_main.ts');
+    symlinkSync(fileURLToPath(new URL('../service_files_main.ts', import.meta.url)), main);
+    mkdirSync(join(request.data_directory, 'update-installer-' + request.attempt_id));
+    mkdirSync(dirname(operator_file), { recursive: true });
+    // The operator can add keys to the environment of the unit and continue a long line.
+    const installed = unit_of(root).replace(
+      'ExecStart=',
+      'Environment="PLAN_APNS_KEY_ID=fictional" \\\n  "PLAN_EXTRA=100%%"\nExecStart=',
+    );
+    const operator = '[Service]\nDelegate=yes\nMemoryHigh=6G\n';
+    const foreign = '[Service]\nWorkingDirectory=/another/home\nExecStart=/bin/true\n';
+    for (const [path, text] of [
+      [unit, installed],
+      [operator_file, operator],
+      [other, foreign],
+    ] as const)
+      writeFileSync(path, text);
+
+    await effects.correct_services!();
+    const lines = readFileSync(unit, 'utf8').split('\n');
+    const settings = (text: string) =>
+      text
+        .split('\n')
+        .filter((line) => /^(NoNew|Private|OOM|Memory|CPU|Delegate|TimeoutStop)/.test(line));
+    assert.equal(settings(installed).length, 9);
+    for (const line of settings(installed)) assert(lines.includes(line), line);
+    // The installer waits longer for a stop than systemd lets the home take.
+    const limit = Number(lines.find((line) => line.startsWith('TimeoutStopSec='))!.split('=')[1]);
+    assert.equal(limit, 90);
+    assert(limit < SERVICE_COMMAND_TIMEOUT_SECONDS);
+    assert(lines.includes('Restart=always') && lines.includes('RestartSec=5'));
+    assert(lines.includes(`ExecStart="${root}/app/bin/panels-launcher" "serve"`));
+    const environment = (text: string) => text.match(/^Environment=(?:.*\\\n)*.*$/gm);
+    assert.deepEqual(environment(lines.join('\n')), environment(installed));
+    assert.equal(readFileSync(operator_file, 'utf8'), operator);
+    assert.equal(readFileSync(other, 'utf8'), foreign);
+    // A second pass finds nothing to correct, so it keeps the saved old file.
+    await effects.correct_services!();
+    assert.equal(readFileSync(unit, 'utf8'), lines.join('\n'));
+    restore_service_files(request.data_directory, request.attempt_id);
+    assert.equal(readFileSync(unit, 'utf8'), installed);
+
+    // A Mac home: the same correction in its launchd jobs. `plutil` exists only on a Mac.
+    const label = 'com.panels.test',
+      job = join(root, 'agents', label + '.plist'),
+      environment_variables = { PLAN_PORT: '1', PLAN_KEPT: 'yes' };
+    mkdirSync(dirname(job));
+    writeFileSync(job, 'the old job');
+    const old_job = {
+      ...home_jobs(root, label, environment_variables)[label]!,
+      ExitTimeOut: 20,
+    };
+    await correct_service_files({
+      system: 'darwin',
+      account_home: account,
+      root,
+      service_unit: 'gui/501/' + label,
+      data_directory: request.data_directory,
+      attempt_id: request.attempt_id,
+      read_job: async () => old_job,
+    });
+    assert.deepEqual(readdirSync(dirname(job)), [label + '.plist']);
+    const corrected = readFileSync(job, 'utf8');
+    assert(corrected.includes('<key>ExitTimeOut</key><integer>90</integer>'));
+    assert(corrected.includes('<key>PLAN_KEPT</key><string>yes</string>'));
+    restore_service_files(request.data_directory, request.attempt_id);
+    assert.equal(readFileSync(job, 'utf8'), 'the old job');
   }));
 
 // The in-process step tests cannot catch a missed export, move or cleanup in the actual update.
