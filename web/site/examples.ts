@@ -25,7 +25,7 @@ export const EXAMPLES: readonly Example[] = [
     line: "Turns your ideas into finished code.",
     avatar: { character: "terminal", eyes: "deadpan" },
     colour: "colour-4",
-    how_it_works: "Splits an idea into Tickets, gives each one to a Worker, and checks what comes back.",
+    how_it_works: "Splits an idea into pieces, gives each one to a Worker, and checks what comes back.",
     responsible_for: "The plan, the order of the work and its quality.",
     coming_soon: false,
     workers: [
@@ -34,7 +34,7 @@ export const EXAMPLES: readonly Example[] = [
       { name: "Designer", line: "Shows you a screen before anyone builds it.", does: "Shows it first" },
       { name: "Explorer", line: "Works out a question that nobody can answer yet.", does: "Tests an idea" },
       { name: "Planner", line: "Splits a large piece of work into Tickets." },
-      { name: "Reviewer", line: "Checks that the finished parts work as one." },
+      { name: "Initiative reviewer", line: "Checks that the finished parts work as one." },
     ],
   },
   {
