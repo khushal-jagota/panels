@@ -9,6 +9,14 @@ final class ReviewQueueTests: XCTestCase {
     private let ticketMessage = ReviewItem(reviewItemType: "message", title: "A", waitingSince: 2, conversationId: "a-conversation", ownerKind: "ticket", ownerId: "a")
     private let chiefMessage = ReviewItem(reviewItemType: "message", title: "Chief", waitingSince: 3, conversationId: "chief", ownerKind: "chief", ownerId: "chief")
     private let ask = ReviewItem(reviewItemType: "ask", title: "Manager", waitingSince: 4, conversationId: "manager", ownerKind: "manager", ownerId: "m")
+
+    func testRecapRequestTargetsTheWorkShownOnTheCard() {
+        XCTAssertEqual(proposal.recapTarget, Principal(kind: "ticket", id: "a"))
+        XCTAssertEqual(ticketMessage.recapTarget, Principal(kind: "ticket", id: "a"))
+        XCTAssertEqual(ask.recapTarget, Principal(kind: "manager", id: "m"))
+        XCTAssertEqual(chiefMessage.recapTarget, Principal(kind: "chief", id: "chief"))
+    }
+
     private func reconcile(_ queue: inout ReviewQueue, _ live: [ReviewItem], refusals: [ReviewRefusal] = [],
                            moved: [String: String] = [:], fresh: Int? = nil) {
         queue.reconcile(live, refusals: refusals, moved: { moved[$0.id] }, freshSession: fresh)
