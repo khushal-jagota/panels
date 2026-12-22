@@ -618,9 +618,13 @@ export class MachineCommandRuns {
     let scratch: WorkerScratch | null = null;
     let owned: OwnedProcess | null = null;
     let registration: Promise<void> = Promise.resolve();
-    // A command that still runs must end, so its stop repeats until the kill is sent. A command
-    // that ended has its result. The supervision repeats what is left of its cleanup.
-    const stop = async (ended: () => boolean): Promise<string | null> => {
+    const gone = (): boolean => {
+      const process = owned?.child;
+      return process?.pid === undefined || process.exitCode !== null || process.signalCode !== null;
+    };
+    // While the process of the command lives, the stop repeats until the kill is sent. When it is
+    // gone, one try is enough for a result. The supervision repeats the rest of the cleanup.
+    const stop = async (): Promise<string | null> => {
       let unproven: string | null = null;
       await repeat_until_killed(
         async () => {
@@ -632,7 +636,7 @@ export class MachineCommandRuns {
         },
         this.closing.signal,
         (error) => {
-          if (ended()) return true;
+          if (gone()) return true;
           run.unkilled = message(error);
           return false;
         },
@@ -669,12 +673,7 @@ export class MachineCommandRuns {
       if (owned.child.pid === undefined) throw new Error('The command process has no PID.');
       await supervisor.started(owned.child.pid);
     } catch (error) {
-      const cleanup = await stop(() => {
-        const process = owned?.child;
-        return (
-          process?.pid === undefined || process.exitCode !== null || process.signalCode !== null
-        );
-      }).catch((failure: unknown) => message(failure));
+      const cleanup = await stop().catch((failure: unknown) => message(failure));
       throw new Error(cleanup ? `${message(error)} ${cleanup}` : message(error));
     }
     const command = owned;
@@ -692,7 +691,7 @@ export class MachineCommandRuns {
     if (halted_by === null)
       await observe_promise(child_lifetime(command.child).closed, OUTPUT_DRAIN_SECONDS * 1000);
     // Stops the command after a halt, and any process it left behind after an exit.
-    const cleanup = await stop(() => halted_by === null);
+    const cleanup = await stop();
     return [command.child.exitCode, command.child.signalCode, cleanup, halted_by];
   }
   private environment(run: LiveRun, context_file: string): Record<string, string> {

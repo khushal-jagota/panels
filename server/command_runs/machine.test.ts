@@ -464,8 +464,8 @@ test(
       ending: 'not_started',
       detail: 'Machine code is stopping.',
     });
-    // Risk: a finished command waits for a cleanup proof that can never come, as on a machine
-    // without cgroups. Its result says what is not proven.
+    // Risk: a command whose process is gone waits for a cleanup proof that can never come, as on a
+    // machine without cgroups. Its result says what is not proven.
     for (const [id, lasting] of [
       ['a_unproven', async () => unsent],
       ['a_unread', () => Promise.reject(new Error('unreadable record'))],
@@ -479,6 +479,22 @@ test(
         detail: expect.stringMatching(/^Process cleanup is not proven: /),
       });
     }
+    stop.mockImplementation(async function (this: WorkerSupervisor, ...input) {
+      await real_stop.apply(this, input);
+      return unsent;
+    });
+    runs.begin(runs.admit('cmd-late', request('a_late', 'sleep 30', { time_limit_seconds: 1 }))!);
+    const halted = runs.admit('cmd-halted', request('a_halted', 'sleep 30'))!;
+    runs.begin(halted);
+    while (!existsSync(started.replace('a_stop', 'a_halted')))
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    runs.stop({ attempt_id: 'a_halted', ticket_id: ticket });
+    const note = 'Process cleanup is not proven: cgroup refused the kill';
+    expect(await ended('a_halted')).toMatchObject({ ending: 'stopped', detail: note });
+    expect(await ended('a_late')).toMatchObject({
+      ending: 'timed_out',
+      detail: expect.stringContaining(note),
+    });
     stop.mockRestore();
     const run = runs.admit('cmd-done', request('a_done', 'echo kept'))!;
     runs.begin(run);
