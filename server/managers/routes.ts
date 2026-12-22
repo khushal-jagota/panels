@@ -45,7 +45,7 @@ import {
   conversation_message_content,
   delivery_fate_json,
 } from '../conversation/http.ts';
-import { video_send_admission } from '../conversation/video_send_admission.ts';
+import { attachment_send_admission } from '../conversation/attachment_send_admission.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send } from '../message_delivery/owner_sends.ts';
@@ -365,7 +365,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         parsed,
         async (body, remember_destination, recording_receipt) => {
           const item = database.read((sql) => data.read_manager(sql, request.params.item_id).item);
-          const admission = video_send_admission(
+          const admission = attachment_send_admission(
             database,
             services.config.db_path,
             files,

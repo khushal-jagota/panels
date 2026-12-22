@@ -37,7 +37,7 @@ test('the approval note sends a picked picture and a pasted file back with Send 
   await page.setViewportSize({ width: 1200, height: 900 });
   const card = page.locator('[data-approval-block]');
   await card.locator('[data-revision-note]').fill('The header is wrong, see the screenshot.');
-  const imageTransfer = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().includes('/video-uploads/') && response.url().endsWith('/bytes'));
+  const imageTransfer = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().includes('/attachment-uploads/') && response.url().endsWith('/bytes'));
   await card.locator('input[type=file]').setInputFiles({ name: 'header.png', mimeType: 'image/png', buffer: PNG });
   const imageUpload = await imageTransfer;
   expect(imageUpload.ok(), await imageUpload.text()).toBe(true);
@@ -45,7 +45,7 @@ test('the approval note sends a picked picture and a pasted file back with Send 
   expect(imageStatus.state).toBe('ready');
   expect(imageStatus.media_type).toBe('image/png');
   await expect(card.locator('[data-chat-image-preview], .chat-att.img')).toHaveCount(1);
-  const fileTransfer = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().includes('/video-uploads/') && response.url().endsWith('/bytes'));
+  const fileTransfer = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().includes('/attachment-uploads/') && response.url().endsWith('/bytes'));
   await card.locator('[data-revision-note]').evaluate((field) => {
     const transfer = new DataTransfer();
     transfer.items.add(new File(['# Notes\n'], 'notes.md', { type: 'text/markdown' }));
@@ -87,7 +87,7 @@ test('the approval note sends a picked picture and a pasted file back with Send 
   expect(JSON.parse(saved!.command_json).attachments).toEqual(attachments);
   // The next Worker adopts these pinned bytes; native image conversion stays server-owned.
   for (const [status, bytes] of [[imageStatus, PNG], [fileStatus, Buffer.from('# Notes\n')]] as const) {
-    const pinned = await api.get(server, `/api/conversation/video-uploads/${status.upload_id}`);
+    const pinned = await api.get(server, `/api/conversation/attachment-uploads/${status.upload_id}`);
     expect(pinned.state).toBe('admitted');
     expect(readFileSync(join(dirname(server.dbPath), 'files', 'video-uploads', status.upload_id))).toEqual(bytes);
   }

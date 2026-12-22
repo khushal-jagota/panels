@@ -61,9 +61,9 @@ import {
 import { resolve_conversation_start_request } from './logic/conversation_start_resolution.ts';
 import type { SqliteProcessConversationSystem } from './system.ts';
 import { history_message_rows, type ConversationViewRuntime } from './views/routes.ts';
-import { VideoUploadService } from './video_uploads/service.ts';
-import { VideoUploadError } from './video_uploads/contracts.ts';
-import { video_send_admission } from './video_send_admission.ts';
+import { AttachmentUploadService } from './attachment_uploads/service.ts';
+import { AttachmentUploadError } from './attachment_uploads/contracts.ts';
+import { attachment_send_admission } from './attachment_send_admission.ts';
 
 interface RecordedConversationHttpRuntime {
   readonly core?: SqliteProcessConversationSystem;
@@ -322,7 +322,8 @@ async function answer_error<T>(answer: () => Promise<T>): Promise<T> {
   try {
     return await answer();
   } catch (error) {
-    if (error instanceof VideoUploadError) throw new HttpError(error.status_code, error.message);
+    if (error instanceof AttachmentUploadError)
+      throw new HttpError(error.status_code, error.message);
     if (error instanceof Error && error.message === 'operation_id already names a different answer')
       throw new HttpError(422, error.message);
     throw error;
@@ -556,7 +557,7 @@ export function createConversationRoutes(
         return conversation_link_lock(`conversation:${id}`).run(async () => {
           mutable_conversation(runtime, id);
           unassociated_send(runtime, id);
-          const admission = video_send_admission(
+          const admission = attachment_send_admission(
             services.database,
             services.config.db_path,
             runtime.core.options.message_files,
@@ -724,7 +725,7 @@ export function createConversationRoutes(
             answers,
             uploads,
             services.identity(request).principal,
-            new VideoUploadService(services.database, services.config.db_path),
+            new AttachmentUploadService(services.database, services.config.db_path),
           ),
         );
         try {

@@ -41,10 +41,10 @@ The catalog also lets models be enabled or disabled. A disabled model is refused
 
 ## Where it shows up
 
-Usage is a section of Settings, at `#/settings/usage`, with its Tokens, Cost and Limits tabs. The sidebar’s Usage card groups bars by account and model. Each bar shows the allowance left and the time until reset, or “—” if unknown. The card shares the refresh and account warnings with Limits and iPhone. Old `#/backends` and Workspace Usage addresses redirect to the Settings section.
+Usage is a section of Settings, at `#/settings/usage`, with its Tokens, Cost and Limits tabs. The sidebar’s Usage card groups bars by account and model. Each bar shows the allowance left and the time until reset, or “—” if unknown. The card’s title opens the full Usage section. The card shares the refresh and account warnings with Limits and iPhone. Old `#/backends` and Workspace Usage addresses redirect to the Settings section.
 
 ## Code
 
 `server/conversation/usage/`, `server/conversation/backend_usage/accounts.ts` (the account reading) and `refresh_run.ts` (the one refresh), and `web/src/components/settings/UsageSettings.svelte` with `web/src/components/usage/UsageLedger.svelte`; the sidebar's card is `web/src/components/usage/UsageCard.svelte`. The iPhone screen is `ios/Panels/Features/More/Usage/`. Settings and sign-in are `web/src/components/settings/BackendSettings.svelte` and `web/src/components/conversation/BackendSignInBlock.svelte`, with the session in `web/src/lib/conversation/backendSignInSession.ts`.
 
-_Last verified: 2026-12-21._
+_Last verified: 2026-12-22._

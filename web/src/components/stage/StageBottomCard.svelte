@@ -56,6 +56,13 @@
     drawer = drawer === kind ? (settingsSection !== null ? "settings" : null) : kind;
   }
 
+  // The page's address closes the card. With Usage already on screen the address stays the same,
+  // so the press closes it. A press that opens a new tab or window leaves the card open.
+  function fullUsagePressed(event: MouseEvent): void {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (settingsSection === "usage") drawer = "settings";
+  }
+
   // ⌘U opens and closes Usage, and shows the sidebar if it is hidden. Esc closes Settled or
   // Usage; the Settings list stays while its page is on screen.
   $effect(() => {
@@ -118,7 +125,7 @@
         <div class="stage-drawer-head"><span>Settled</span>{#if settledCount !== null}<small data-settled-count>{settledCount}</small>{/if}</div>
         {@render settled()}
       {:else if shown === "usage"}
-        <UsageCard />
+        <UsageCard onOpenFull={fullUsagePressed} />
       {:else if shown === "settings"}
         <SettingsSectionList section={settingsSection} />
       {/if}
