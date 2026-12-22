@@ -589,6 +589,8 @@ import XCTest
         failSave = true
         XCTAssertThrowsError(try outgoing.enqueue(work, server: "a", capturedDraft: capture))
         XCTAssertNotNil(store.outgoingError)
+        store.saveDraft("Other words", server: "a", id: "other")
+        XCTAssertNotNil(store.outgoingError, "Another draft does not save the message")
         for inspected in [store, LocalStore(url: url)] {
             XCTAssertEqual(inspected.draft(server: "a", id: "draft"), "Unsent")
             XCTAssertEqual(try inspected.record(server: "a", kind: "attachments", id: "draft")?.payload, attachments)

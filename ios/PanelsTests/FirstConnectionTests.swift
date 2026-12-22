@@ -263,7 +263,8 @@ final class FirstConnectionTests: XCTestCase {
         let store = AppStore(baseURL: old, session: session)
         // The same address keeps the open live updates.
         let live = store.client.live
-        let same = await store.changeHome(to: old)
+        let typed = try XCTUnwrap(SettingsServerAddress.typed("Fern-Home.example.ts.net"))
+        let same = await store.changeHome(to: typed)
         XCTAssertEqual(same, .changed)
         XCTAssertTrue(store.client.live === live)
         HomesStub.answer { _ in .fails(.timedOut) }
