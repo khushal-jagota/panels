@@ -72,7 +72,6 @@ struct WorkerRows<T: GroupedWorker>: View {
                     }.padding(.horizontal, AgentPageLayout.rowInset).padding(.vertical, PanelsTheme.Space.sm)
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                    .opacity(actions.isBusy(ticket.id) ? 0.45 : 1).disabled(actions.isBusy(ticket.id))
                     .accessibilityIdentifier("worker-\(ticket.id)")
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(TicketMachine.accessibilityLabel(spoken, locale: ticket.locale, machineId: ticket.machineId, machines: store.machines, health: store.executorHealth(ticket.machineId)))
@@ -80,6 +79,7 @@ struct WorkerRows<T: GroupedWorker>: View {
                     .pageActionMenu(PageAction.ticketMenu(group)) {
                         actions.run($0, on: Principal(kind: "ticket", id: ticket.id), title: title, machineID: ticket.machineId, store: store, refresh: refresh)
                     }
+                    .opacity(actions.isBusy(ticket.id) ? 0.45 : 1).disabled(actions.isBusy(ticket.id))
             }
         }
     }

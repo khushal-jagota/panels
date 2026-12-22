@@ -73,6 +73,7 @@ enum PageAction: String, Identifiable, Sendable {
 extension View {
     /// The system's long-press menu on a row or a card. The system cancels the touch that opens it,
     /// so the release does not open the page, and a swipe still scrolls the list.
+    /// The order is fixed: a menu that opens upward must not put Delete first.
     func pageActionMenu(_ groups: [[PageAction]], radius: CGFloat = PanelsTheme.Radius.md, run: @escaping (PageAction) -> Void) -> some View {
         contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: radius))
             .contextMenu {
@@ -84,6 +85,7 @@ extension View {
                     }
                 }
             }
+            .menuOrder(.fixed)
     }
 }
 

@@ -112,10 +112,10 @@ struct SidebarView: View {
             .accessibilityValue(signal?.spokenState ?? "")
             .accessibilityIdentifier(identifier)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .opacity(busy ? 0.45 : 1).disabled(busy)
             .pageActionMenu(PageAction.agentMenu(settled: owner == .chief ? nil : false), radius: PanelsTheme.Web.cardRadius) {
                 run($0, on: target, title: title)
             }
+            .opacity(busy ? 0.45 : 1).disabled(busy)
     }
 
     private func run(_ action: PageAction, on target: Principal, title: String) {
