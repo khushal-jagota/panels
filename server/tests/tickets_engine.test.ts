@@ -535,10 +535,8 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
   ).toBe(true);
 });
 
-// Gap: original-Mac comparisons cannot prove that runtime overrides use another
-// destination's complete catalogue. Reuse the ordinary Ticket database without a host.
-test('a schedule reuses a saved model, checks new choices and reports a disabled model', async () => {
-  const db = fixture();
+// A scheduled launch must distinguish a saved model from a new choice, just like a direct Ticket.
+async function check_scheduled_model(db: ReturnType<typeof fixture>) {
   const backend = parse_backend_instance_id('claude');
   const input = { title: 'Pears', brief: 'Count pears.', worker_type: 'coding' };
   const createSchedule = (name: string, ticket: Record<string, unknown>) =>
@@ -592,9 +590,13 @@ test('a schedule reuses a saved model, checks new choices and reports a disabled
   );
   expect(notice?.message).toContain('“Fruit” failed');
   expect(notice?.message).toContain('is disabled.');
-});
+}
+
+// Gap: original-Mac comparisons cannot prove that runtime overrides use another
+// destination's complete catalogue. Reuse the ordinary Ticket database without a host.
 test('Worker model checks refresh the destination catalog but launch uses only saved data', async () => {
   const db = fixture();
+  await check_scheduled_model(db);
   const grant = db.write((tx) => register_machine(tx, 'Build host', 'linux'));
   db.write((tx) => seed_machine_lease(tx, grant.machine_id));
   const ticket = create(db, {
