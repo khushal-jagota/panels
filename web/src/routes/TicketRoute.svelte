@@ -22,6 +22,7 @@
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
   import { createConversationDismissal } from "../lib/conversation/dismissal";
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import { initialTicketConversationState } from "../lib/conversation/ticketConversationState";
   import {
     type DeliveredMessage,
@@ -155,7 +156,7 @@
    * opens full, and every other Ticket opens at rest. The person moves it from there and
    * the conversation writes back here when they do.
    */
-  let conversationState = $state<ConversationState>("rest");
+  let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
   /** Seed the conversation once from the status at the start of this Ticket visit.
    *
    * A live status change is not a new visit. After the seed, only the person's expand,
@@ -167,7 +168,7 @@
     const ownership = canonicalTicket && 'stage_ownership' in canonicalTicket.value ? canonicalTicket.value.stage_ownership : undefined;
     if (ownership === undefined || seededConversationStateFromStatus) return;
     seededConversationStateFromStatus = true;
-    conversationState = requestedConversationId ? "opened" : initialTicketConversationState(ownership);
+    conversationState = returningConversationState() ?? (requestedConversationId ? "opened" : initialTicketConversationState(ownership));
   });
 
   const dismissal = createConversationDismissal(() => { conversationState = "rest"; });
@@ -324,7 +325,7 @@
         />
       </div>
     {:else if masthead}
-      <div class="ticket-page" use:conversationDock use:dismissOutsideConversation>
+      <div class="ticket-page" data-page-body-waiting={body.waiting} use:conversationDock use:dismissOutsideConversation>
       <div class="ticket-reading">
       <main class="ticket-doc" data-page-scroll>
         <header bind:this={mastheadElement} class="ticket-head" data-ticket-masthead-id={masthead.id} data-ticket-locale={masthead.locale}>

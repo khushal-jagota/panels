@@ -765,6 +765,9 @@
    * bottom card, and the page, one inset panel with rounded corners. */
   --stage-ground: #090909;
   --stage-gap: 8px;
+  /* The Mac app's page swipe: the dark over the page beneath, and the edge of the page in front. */
+  --page-swipe-shade: rgb(0 0 0 / 45%);
+  --page-swipe-shadow: 0 0 0 1px rgb(255 255 255 / 14%), 0 0 36px rgb(0 0 0 / 70%);
   --stage-radius: 12px;
   /* The top card's height, and the page's top line's: their words share one centre line. */
   --stage-card-height: 44px;
@@ -1146,6 +1149,8 @@
   --border-color: rgb(40 32 20 / 10%);
   --border-hover: rgb(40 32 20 / 16%);
   --shadow-float: 0 4px 16px rgb(40 32 20 / 10%), 0 1px 2px rgb(40 32 20 / 6%);
+  --page-swipe-shade: rgb(40 32 20 / 12%);
+  --page-swipe-shadow: 0 0 0 1px rgb(40 32 20 / 10%), 0 0 32px rgb(40 32 20 / 16%);
   --setup-inset-shadow: inset 0 1px 3px rgb(40 32 20 / 14%);
   --desktop-icon-ring: inset 0 0 0 1px rgb(40 32 20 / 8%);
   --desktop-icon-shadow: 0 8px 24px rgb(40 32 20 / 14%);
