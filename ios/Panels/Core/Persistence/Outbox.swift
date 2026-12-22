@@ -34,6 +34,7 @@ import os
     /// Five unsettled attempts span about a minute of backoff (5, 10, 20, 30 seconds):
     /// enough to ride out a server restart, short enough that the lane soon moves on.
     nonisolated static let unsettledAttemptBound = 5
+    nonisolated static let refusalQuestionTimeoutBound = 2
     nonisolated static let droppedUploadNote = "Not sent · the upload kept dropping."
     nonisolated static let missingVideoNote = "Not sent · the video file is gone."
     /// The saved video file is no longer on the phone, so no attempt can upload it.
@@ -336,7 +337,7 @@ import os
 
     /// A refused message gets a new identity in its old place. A failed recording is transcribed again.
     @discardableResult
-    func retry(_ id: String, api: APIClient, content: [ConversationSend.Piece]? = nil, reconcilesSequence: Int? = nil,
+    func retry(_ id: String, api: APIClient, content: [ConversationSend.Piece]? = nil,
                imageWorkStarted: @escaping @Sendable () -> Void = {}) async -> String? {
         let server = LocalStore.server(api.baseURL)
         guard let work = work(server, id: id) else { return nil }
@@ -367,10 +368,11 @@ import os
             let nextID = UUID().uuidString
             let next = ConversationSend(conversationId: message.conversationId, content: replacementContent, mode: message.mode,
                 backendKey: message.backendKey, model: message.model, reasoningEffort: message.reasoningEffort, reasoningEffortIsSet: message.reasoningEffortIsSet,
-                senderMessageId: nextID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: message.ownerReadThroughSequence,
-                reconcilesSequence: reconcilesSequence)
+                senderMessageId: nextID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: message.ownerReadThroughSequence)
             let replacement = PendingWork(id: nextID, created: .now, kind: .message, owner: work.owner, message: next, draftID: work.draftID,
-                priorMessageIDs: (work.priorMessageIDs ?? []) + [id], notificationName: work.notificationName)
+                priorMessageIDs: (work.priorMessageIDs ?? []) + [id],
+                refusedConversationID: original?.conversationID ?? work.refusedConversationID,
+                notificationName: work.notificationName)
             var capturedDraft: OutgoingStore.DraftCapture?
             if let recovery = work.rejectedPhotoDraft {
                 let capture = try store.outgoing.captureDraft(server: server, id: recovery.id)
@@ -533,7 +535,7 @@ import os
             return
         }
         switch work.kind {
-        case .message: await processMessage(work, api: api, server: server)
+        case .message: await processMessage(row, work: work, api: api, server: server)
         case .approval, .sendBack: await processDecision(row, work: work, api: api, server: server)
         case .voice: await processVoice(work, api: api, server: server)
         case .markRead: await processMarkRead(work, api: api, server: server)
@@ -552,8 +554,60 @@ import os
         }
     }
 
-    private func processMessage(_ work: PendingWork, api: APIClient, server: String) async {
+    /// What the server says about the refused message that a resend replaces: the newest one that
+    /// has a row, because a replacement can fail before it reaches the server. Nil: the resend
+    /// goes to another conversation, or the server does not know.
+    private func refusal(replacedBy work: PendingWork, owner: ConversationOwner, api: APIClient) async throws -> (sequence: Int?, outcome: OwnerSendOutcome?)? {
+        guard let ids = work.priorMessageIDs, let newest = ids.last,
+              let conversationID = work.refusedConversationID ?? work.message?.conversationId else { return nil }
+        func known<T: Sendable>(_ read: () async throws -> T?) async throws -> T? {
+            do { return try await read() }
+            catch let error as APIError where !error.homeDidNotAnswer && !error.isUpdateRequired { return nil }
+            catch where error is APIError || ServerReadFailure.isPassing(error) { throw error }
+            catch { return nil }
+        }
+        var destination = work.message?.conversationId
+        if destination == nil { destination = try await known { try await api.currentConversation(owner) } }
+        guard destination == conversationID else { return nil }
+        let receipt = try await known {
+            try await api.conversationReceipts(conversationID, messageIDs: ids)
+                .filter { ids.contains($0.senderMessageId) && $0.fate == "prompt_refused" }
+                .max { ($0.sourceSequence ?? 0) < ($1.sourceSequence ?? 0) }
+        }
+        let outcome = try await known { try await api.ownerSendOutcome(owner, messageID: receipt?.senderMessageId ?? newest) }
+        return (receipt?.sourceSequence, outcome)
+    }
+
+    /// Whether the message goes out without the place of the refused one.
+    private func givesUpOnRefusal(_ error: any Error, id: String, server: String) async -> Bool {
+        guard (error as? URLError)?.code == .timedOut, networkAvailable else { return false }
+        let timeouts = try? await store.writeOutgoing(server: server) { try $0.countRefusalQuestionTimeout(server: server, id: id) }
+        return (timeouts ?? 0) >= Self.refusalQuestionTimeoutBound
+    }
+
+    private func processMessage(_ row: OutgoingStore.Summary, work: PendingWork, api: APIClient, server: String) async {
         guard var message = work.message, let owner = work.owner else { return }
+        var refusedSequence: Int?
+        if !row.attempted, message.reconcilesSequence == nil {
+            do {
+                let refusal = try await refusal(replacedBy: work, owner: owner, api: api)
+                if let outcome = refusal?.outcome, outcome.savedSessionMissing == true {
+                    // Every copy is refused too, so this one does not go out.
+                    try await store.writeOutgoing(server: server) {
+                        try $0.settle(server: server, id: work.id, state: .failed,
+                            note: "Not delivered · " + (outcome.reason ?? ConversationDelivery.refusalText(outcome.refusalReason)), restoreRejectedMessageDraft: true, savedSessionMissing: true)
+                    }
+                    return
+                }
+                refusedSequence = refusal?.sequence
+                message.reconcilesSequence = refusedSequence
+            } catch {
+                guard await givesUpOnRefusal(error, id: work.id, server: server) else {
+                    await settleFailure(.later, id: work.id, server: server)
+                    return
+                }
+            }
+        }
         do {
             if message.content.contains(where: { $0.localVideo != nil }) {
                 var delivery = work.videoDelivery ?? VideoDeliveryState()
@@ -575,7 +629,7 @@ import os
                     senderMessageId: message.senderMessageId, sentAtUnixMilliseconds: message.sentAtUnixMilliseconds,
                     ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence)
             }
-            try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
+            try await store.writeOutgoing(server: server) { [refusedSequence] in try $0.beginAttempt(server: server, id: work.id, refusedSequence: refusedSequence) }
             let result = try await api.sendConversation(owner, message: message)
             // A refused first message leaves no conversation behind, so later messages keep
             // their own start.

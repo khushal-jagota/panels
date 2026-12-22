@@ -356,7 +356,7 @@ struct ConversationTranscriptRow: View {
     /// own words, and Choose another model stands under it when that is the next step.
     @ViewBuilder private func turnFailed(_ body: ConversationBody) -> some View {
         let focus = model.lens == .focus
-        let failure = ConversationItemPresentation.turnFailure(body.errorSummary, focus: focus)
+        let failure = ConversationItemPresentation.turnFailure(body.errorSummary, focus: focus, savedSessionMissing: body.savedSessionMissing == true)
         VStack(alignment: focus ? .center : .leading, spacing: 4) {
             let words = HStack(alignment: .firstTextBaseline, spacing: focus ? 6 : 8) {
                 Circle().fill(PanelsTheme.Item.failure).frame(width: 6, height: 6).frame(width: focus ? 6 : PanelsTheme.Item.slot)

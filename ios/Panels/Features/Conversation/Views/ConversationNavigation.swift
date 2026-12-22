@@ -742,12 +742,12 @@ private struct ConversationControls: View {
         }
     }
 
-    private func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool) {
-        guard model.conversationID != nil, changingQueue == nil, discard || model.queueSteer == .enabled else { return }
+    private func changeQueue(_ held: ConversationConfiguration.HeldPrompt, _ change: ConversationQueueChange) {
+        guard model.conversationID != nil, model.offersQueueChange(change, changing: changingQueue != nil) else { return }
         changingQueue = held.heldPromptId
         Task {
             defer { changingQueue = nil }
-            await model.changeQueue(held, discard: discard, owner: owner, using: store.client) { Haptics.play(.success) }
+            await model.changeQueue(held, change, owner: owner, using: store.client) { Haptics.play(.success) }
         }
     }
 }
@@ -1258,10 +1258,11 @@ extension ConversationThread {
     /// A failed step restarts the Worker. Only personal messages use the local outbox.
     @ViewBuilder func messageNote(_ row: ConversationRow, note: String) -> some View {
         let step = row.body?.workerStep != nil
+        let next = row.savedSessionMissing ? "\n" + ConversationItemPresentation.savedSessionMissing : ""
         let line: (failed: Bool, words: String) = if step, let body = row.body {
-            (true, ConversationItemPresentation.stepFailure(body))
+            (true, ConversationItemPresentation.stepFailure(body) + next)
         } else {
-            ConversationItemPresentation.undeliveredLine(note)
+            ConversationItemPresentation.undeliveredLine(note + next)
         }
         HStack(spacing: 8) {
             if !step { Spacer(minLength: 0) }
@@ -1275,7 +1276,7 @@ extension ConversationThread {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(InlineMarkdown.label(line.words))
             if line.failed, !readOnly {
-                if step, case .ticket(let id) = owner {
+                if step, !row.savedSessionMissing, case .ticket(let id) = owner {
                     WorkerRestartButton(ticketID: id, label: "Try again")
                         .foregroundStyle(PanelsTheme.Item.action)
                 } else if let id = row.retryID {
@@ -1285,7 +1286,8 @@ extension ConversationThread {
                     if let id = row.editableID {
                         Button("Edit") { model.editFailed(id) }.accessibilityIdentifier("conversation.edit-failed")
                     }
-                    if !step, ConversationItemPresentation.offersAnotherModel(reason: row.body?.kind == "prompt_refused" ? row.body?.reason : nil, note: note) {
+                    if !step, ConversationItemPresentation.offersAnotherModel(reason: row.body?.kind == "prompt_refused" ? row.body?.reason : nil, note: note,
+                        savedSessionMissing: row.savedSessionMissing) {
                         Button("Choose another model") { choosingModel = true }
                     }
                     Button("Copy error") { UIPasteboard.general.string = row.body?.refusalDetail ?? note }

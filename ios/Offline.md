@@ -279,9 +279,14 @@ conversation, so later messages start their own. Its start can also be refused a
 home accepted it, so Try Again of a message saved without a conversation sends it
 without one: it joins or starts the current conversation.
 
+Before its first try, a resend asks the server for the row of the refused message and for
+a lost saved session. It uses the answer only if the conversation of the refused message is
+still the current one. If the home does not answer, the resend waits. After two timeouts with a
+connection, it goes out without the row.
+
 The server can hold a message, for example one that names a model, until the turn
 ends. The conversation shows held messages above the composer with the server's
-reason, Steer in and removal.
+reason, Steer, Send now and removal.
 
 ## Video attachments
 

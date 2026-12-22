@@ -38,6 +38,8 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var decisionAttachments: [ConversationSend.Piece]?
     var completed: Date?
     var priorMessageIDs: [String]?
+    /// The conversation that holds the refused message which this one replaces.
+    var refusedConversationID: String?
     /// The persisted key predates recovery for messages without photos.
     var rejectedPhotoDraft: RejectedMessageDraft?
     var ticketTitle: String?

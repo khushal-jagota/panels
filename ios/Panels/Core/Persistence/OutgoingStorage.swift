@@ -40,6 +40,12 @@ import SwiftData
     var askID: String?
     var notificationReply: Bool = false
     var replyOutcomeKnown: Bool = false
+    /// The row of the refused message that this one replaces, saved with the first attempt.
+    var refusedSequence: Int? = nil
+    /// How often the question for that row timed out while the phone had a connection.
+    var refusalQuestionTimeouts: Int = 0
+    /// The server refused it because the conversation lost its saved session.
+    var savedSessionMissing: Bool = false
 
     init(key: String, server: String, work: PendingWork, sequence: Int64) {
         let owner = work.owner.map(Self.ownerKey)
@@ -125,6 +131,7 @@ final class OutgoingStore {
         let created: Date
         let completed: Date?
         let expiresAt: Date?
+        let savedSessionMissing: Bool
         init(_ value: OutgoingMetadata) {
             id = value.identity; ownerKey = value.ownerKey; conversationID = value.conversationID; ownerReadThroughSequence = value.ownerReadThroughSequence
             askID = value.askID
@@ -134,6 +141,7 @@ final class OutgoingStore {
             proposalField = value.proposalField; proposalID = value.proposalID
             proposalCreatedAt = value.proposalCreatedAt
             created = value.created; completed = value.completed; expiresAt = value.expiresAt
+            savedSessionMissing = value.savedSessionMissing
         }
         var refused: Bool { state == PendingWork.State.failed.rawValue }
         /// Failed without a settling answer from the server. Try Again sends it again with the same identity.
@@ -330,6 +338,7 @@ final class OutgoingStore {
                 senderMessageId: message.senderMessageId, sentAtUnixMilliseconds: message.sentAtUnixMilliseconds,
                 ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence)
         }
+        if let refused = metadata.refusedSequence { work.message?.reconcilesSequence = refused }
         return work
     }
     /// The message as it was saved, before it took the conversation a first message created.
@@ -540,16 +549,26 @@ final class OutgoingStore {
     }
 
     /// Saved before each send, so a relaunch knows the item may have reached the server.
-    func beginAttempt(server: String, id: String) throws {
+    /// The refused row joins the message only here: the server refuses the same ID with other content.
+    func beginAttempt(server: String, id: String, refusedSequence: Int? = nil) throws {
         try transaction(server) {
             guard let row = try metadata(server, id), row.state == "waiting" else { throw StoreError.invalidTransition }
-            if !row.attempted { row.attempted = true }
+            if !row.attempted { row.attempted = true; if let refusedSequence { row.refusedSequence = refusedSequence } }
+        }
+    }
+    /// Returns the new count.
+    func countRefusalQuestionTimeout(server: String, id: String) throws -> Int {
+        try transaction(server) {
+            guard let row = try metadata(server, id), row.state == "waiting" else { throw StoreError.invalidTransition }
+            row.refusalQuestionTimeouts += 1
+            return row.refusalQuestionTimeouts
         }
     }
     func settle(server: String, id: String, state: PendingWork.State, note: String = "", conversationID: String? = nil, now: Date = .now,
                 decisionDraft: (id: String, text: String, updated: Date)? = nil,
                 decisionAttachments: (id: String, pieces: [ConversationSend.Piece])? = nil,
-                attachmentVersion: PendingWork.DecisionAttachmentVersion? = nil, restoreRejectedMessageDraft: Bool = false) throws {
+                attachmentVersion: PendingWork.DecisionAttachmentVersion? = nil, restoreRejectedMessageDraft: Bool = false,
+                savedSessionMissing: Bool = false) throws {
         try transaction(server) {
             guard let row = try metadata(server, id) else { throw StoreError.missingWork }
             if restoreRejectedMessageDraft, let work = try work(server: server, id: id) {
@@ -570,6 +589,7 @@ final class OutgoingStore {
             if row.notificationReply && note == ConversationDelivery.unconfirmedNote { row.replyOutcomeKnown = true }
             if row.note != note { row.note = note }
             if row.unsettledAttempts != 0 { row.unsettledAttempts = 0 }
+            if savedSessionMissing { row.savedSessionMissing = true }
             if [.sent, .failed].contains(state), row.completed == nil { row.completed = now }
             let deadline = Self.expiry(row, state: state, completed: row.completed ?? now)
             if row.expiresAt != deadline { row.expiresAt = deadline }
@@ -617,6 +637,14 @@ final class OutgoingStore {
             if let work = try work(server: server, id: id) { try restoreMessageDraft(work, server: server, restoredAt: now) }
             row.state = PendingWork.State.failed.rawValue; row.note = note; row.completed = now
             row.expiresAt = Self.expiry(row, state: .failed, completed: now)
+            return true
+        }
+    }
+    /// Returns whether it changed. The note comes too, because a receipt can fail the message first, without a reason.
+    func markSavedSessionMissing(server: String, id: String, note: String) throws -> Bool {
+        try transaction(server) {
+            guard let row = try metadata(server, id), row.state == PendingWork.State.failed.rawValue, !row.savedSessionMissing else { return false }
+            row.savedSessionMissing = true; row.note = note
             return true
         }
     }

@@ -157,6 +157,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var answerFate: String? = nil
     var toOwner: Bool? = nil
     var deliveryFailure: String? = nil
+    /// On a refused message or a failed turn: only a new conversation can go on.
+    var savedSessionMissing: Bool? = nil
     var toolName: String? = nil
     var launchesSubagent: Bool? = nil
     var taskId: String? = nil
@@ -513,6 +515,8 @@ struct ConversationRow: Identifiable, Equatable {
     var failedID: String? = nil
     /// A failed saved message that can go back to the composer.
     var editableID: String? = nil
+    /// Its conversation lost its saved session, so no resend can arrive.
+    var savedSessionMissing = false
     var item: ConversationItem? = nil
     enum Presentation: Equatable { case message, narration, turn, workGroup, tool, system, credential, ticket }
     var body: ConversationBody? = nil
@@ -594,6 +598,13 @@ extension ConversationServing {
     func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String { "" }
 }
 
+struct OwnerSendOutcome: Decodable, Sendable {
+    let refusalReason: String?
+    let reason: String?
+    let savedSessionMissing: Bool?
+}
+
+enum ConversationQueueChange { case steer, sendNow, discard }
 struct ConversationHeldChange: Decodable, Sendable {
     let promoted: Bool?
     var succeeded: Bool {

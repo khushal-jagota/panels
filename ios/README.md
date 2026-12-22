@@ -839,12 +839,14 @@ microphone remains available while working or editing a draft.
 A message appears at once with no delivery label, and the outbox sends it again
 with the same ID until the server answers. The local message and its server row
 share one visual identity and position. Only a refusal shows: a "Not delivered"
-line with its reason under the message, Try again, and a "…" menu with Edit, Choose
+line with its reason under the message, Try again (not when the conversation lost its
+saved session: then a line says to start a new conversation), and a "…" menu with Edit, Choose
 another model when the model was the reason, Copy error and Dismiss. Suppressed
 delivery says why the message was not delivered. Only the full conversation shows
 the queue tray above the composer. The server’s machine wait reason appears above its rows. It shows three lines, or two with the keyboard up.
 Scroll for older messages, tap a line to read it, or use its X to remove it.
-An open line and its context menu offer Steer on supported backends during a turn.
+An open line and its context menu offer Steer on supported backends during a turn, and Send now at any time.
+The menu can also copy the words of a queued message.
 Receipts settle delivery even when
 the corresponding row falls outside the loaded window. An uncertain receipt
 adds no caption to a message or Worker step and leaves Focus and Latest alone.

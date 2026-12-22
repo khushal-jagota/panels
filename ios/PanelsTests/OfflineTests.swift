@@ -1352,13 +1352,18 @@ import UserNotifications
         model.applyConfiguration(try configuration(#"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"held","sender_message_id":"queued","text":"Queued"}]}"#))
         let prompt = try XCTUnwrap(model.heldPrompts.first)
         var succeeded = 0
-        func change() async { await model.changeQueue(prompt, discard: false, owner: .ticket("ticket"), using: api) { succeeded += 1 } }
+        func change() async { await model.changeQueue(prompt, .sendNow, owner: .ticket("ticket"), using: api) { succeeded += 1 } }
 
         await change()
         XCTAssertEqual(succeeded, 0)
         XCTAssertNotNil(model.composerError, "A change that did not reach the server says so")
 
-        OfflineProtocol.state.heldChange = #"{"promoted":true,"fate":"injected"}"#
+        OfflineProtocol.state.heldChange = #"{"promoted":false}"#
+        await change()
+        XCTAssertEqual(succeeded, 0, "The server took the line in the same moment")
+        XCTAssertNil(model.composerError)
+
+        OfflineProtocol.state.heldChange = #"{"promoted":true,"fate":"started"}"#
         OfflineProtocol.state.configuration = "{}"
         await change()
         XCTAssertEqual(succeeded, 1)
@@ -1719,6 +1724,8 @@ import UserNotifications
         XCTAssertEqual(model.rows.first?.note, "Not delivered · the backend did not start")
         XCTAssertEqual(model.rows.first?.retryID, "late")
 
+        OfflineProtocol.state.viewReceipts = ["late": "prompt_refused"]
+        OfflineProtocol.state.viewReceiptSequences = ["late": 7]
         await model.retry("late")
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(OfflineProtocol.state.writes.count, 2, "Try Again sends it once")
@@ -1759,14 +1766,203 @@ import UserNotifications
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(Outbox.shared.work(shared, id: "first")?.message?.conversationId, "C1", "Acceptance names the new conversation")
         XCTAssertEqual(try LocalStore.shared.outgoing.reopenRefused(server: shared, id: "first", note: "Not delivered · the backend did not start"), true)
+        OfflineProtocol.state.viewReceipts = ["first": "prompt_refused"]
+        OfflineProtocol.state.viewReceiptSequences = ["first": 4]
         let retried = await Outbox.shared.retry("first", api: api)
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(OfflineProtocol.state.writes.count, 5)
         XCTAssertEqual(OfflineProtocol.state.writes.last, try XCTUnwrap(retried))
         let restart = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))
         XCTAssertNil(restart["conversation_id"], "The retry does not target the retired conversation")
+        XCTAssertNil(restart["reconciles_sequence"], "A row of the retired conversation is not named in the current one")
         XCTAssertEqual(restart["backend_key"] as? String, "codex", "It keeps the settings it was composed with")
     }
+    /// Risk: after a restart, or offline, the phone does not know where the refused row is. The
+    /// resend then names no row, and the server keeps the refused message beside its new copy.
+    func testResendAfterARestartNamesTheRefusedRowAndKeepsItsFirstChoice() async throws {
+        var (model, outbox) = chat()
+        model.deliveryMode = "queue"
+        OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
+        let refused = try await send("Later", from: model)
+        XCTAssertFalse(OfflineProtocol.state.requests.contains { $0.contains("/owner-sends/") }, "A first send asks nothing before it goes")
+        OfflineProtocol.state.messageAnswer = nil
+        store = LocalStore(url: storeURL)
+        (model, outbox) = chat()
+        model.deliveryMode = "steer"
+        OfflineProtocol.state.offline = true
+        await model.retry(refused)
+        for _ in 0..<500 where !OfflineProtocol.state.requests.contains(where: { $0.hasSuffix("/view/receipts") }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let resend = try XCTUnwrap(model.outgoing.first?.id)
+        XCTAssertNotEqual(resend, refused)
+        XCTAssertEqual(outbox.work(server, id: resend)?.state, .waiting)
+
+        // The server takes the message and its answer is lost. The next try is the same body.
+        OfflineProtocol.state.viewReceipts = [refused: "prompt_refused"]
+        OfflineProtocol.state.viewReceiptSequences = [refused: 7]
+        OfflineProtocol.state.loseResponseIDs = [resend]
+        OfflineProtocol.state.offline = false
+        await relaunch().drain(api: api)
+        OfflineProtocol.state.viewReceiptSequences = [refused: 8]
+        await relaunch().drain(api: api)
+        let bodies = OfflineProtocol.state.messageBodies.filter { $0.0 == resend }.map(\.1)
+        XCTAssertEqual(bodies.count, 2)
+        XCTAssertEqual(try json(bodies[0]), try json(bodies[1]), "The server refuses the same ID with other content")
+        XCTAssertEqual(try json(bodies[0])["reconciles_sequence"] as? Int, 7)
+        XCTAssertEqual(try json(bodies[0])["mode"] as? String, "queue", "The box uses Steer now, and the message keeps Queue")
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, [resend])
+    }
+
+    /// Risk: a message saved without a conversation, for example from Review to The Boss, is refused
+    /// later. Its resend asks nothing, so the refused message stays beside its new copy.
+    func testResendOfAFirstMessageNamesTheRefusedRow() async throws {
+        let current = try XCTUnwrap(APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket).conversationId)
+        OfflineProtocol.state.createdConversation = current
+        let outbox = Outbox(store: store)
+        try store.outgoing.enqueue(message("first", conversation: nil), server: server)
+        await outbox.drain(api: api)
+        XCTAssertTrue(try store.outgoing.reopenRefused(server: server, id: "first", note: "Not delivered"))
+        OfflineProtocol.state.viewReceipts = ["first": "prompt_refused"]
+        OfflineProtocol.state.viewReceiptSequences = ["first": 4]
+        let resend = await outbox.retry("first", api: api)
+        await outbox.drain(api: api)
+        let sent = try XCTUnwrap(OfflineProtocol.state.messageBodies.last)
+        XCTAssertEqual(sent.0, resend)
+        let body = try json(sent.1)
+        XCTAssertNil(body["conversation_id"])
+        XCTAssertEqual(body["reconciles_sequence"] as? Int, 4)
+    }
+
+    /// Risk: a restart of the home answers the question with a 502, and the phone forgets the
+    /// place for good. Or the question gets no answer, and the message waits for ever.
+    func testAResendWaitsForTheHomeButNotForAQuestionThatTimesOutTwice() async throws {
+        func refusedResend(_ id: String) async throws -> String {
+            try store.outgoing.enqueue(message(id), server: server)
+            OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
+            let outbox = Outbox(store: store)
+            await outbox.drain(api: api)
+            OfflineProtocol.state.messageAnswer = nil
+            OfflineProtocol.state.viewReceipts = [id: "prompt_refused"]
+            OfflineProtocol.state.viewReceiptSequences = [id: 7]
+            let next = await outbox.retry(id, api: api)
+            await outbox.drain(api: api)
+            return try XCTUnwrap(next)
+        }
+        func body(_ id: String) throws -> NSDictionary? {
+            try OfflineProtocol.state.messageBodies.last { $0.0 == id }.map { try json($0.1) }
+        }
+        OfflineProtocol.state.refusalQuestionStatus = 502
+        let restarted = try await refusedResend("restarted")
+        XCTAssertNil(try body(restarted))
+        XCTAssertEqual(try store.outgoing.work(server: server, id: restarted)?.state, .waiting)
+        OfflineProtocol.state.refusalQuestionStatus = 200
+        await relaunch().drain(api: api)
+        XCTAssertEqual(try body(restarted)?["reconciles_sequence"] as? Int, 7)
+
+        OfflineProtocol.state.refusalQuestionError = .timedOut
+        let silent = try await refusedResend("silent")
+        XCTAssertNil(try body(silent), "One timeout: the message waits")
+        let offline = relaunch()
+        offline.networkAvailable = false
+        await offline.drain(api: api)
+        XCTAssertNil(try body(silent), "A timeout without a connection does not count")
+        await relaunch().drain(api: api)
+        let sent = try XCTUnwrap(body(silent), "The second timeout, also after a restart of the app")
+        XCTAssertNil(sent["reconciles_sequence"])
+        XCTAssertEqual(try store.outgoing.work(server: server, id: silent)?.state, .sent)
+    }
+
+    /// Risk: the new fields stop an update from opening the store, and the waiting messages are lost.
+    func testMessagesWaitingInTheStoreOfAnOlderBuildStillGoOut() async throws {
+        let url = directory.appendingPathComponent("older.store")
+        func save() throws {
+            let container = try ModelContainer(for: Schema([LocalRecord.self, OlderBuild.OutgoingMetadata.self]),
+                configurations: [ModelConfiguration(url: url)])
+            let context = ModelContext(container)
+            var resend = message("resend", at: 2)
+            resend.priorMessageIDs = ["refused"]
+            for (index, work) in [message("plain"), resend].enumerated() {
+                let key = LocalStore.key(server, "outbox", work.id)
+                context.insert(LocalRecord(key: key, server: server, kind: "outbox", payload: try JSONEncoder().encode(work), updated: work.created))
+                context.insert(OlderBuild.OutgoingMetadata(key: key, server: server, work: work, sequence: Int64(index + 1)))
+            }
+            try context.save()
+        }
+        try save()
+        OfflineProtocol.state.viewReceipts = ["refused": "prompt_refused"]
+        OfflineProtocol.state.viewReceiptSequences = ["refused": 7]
+        let outbox = Outbox(store: LocalStore(url: url))
+        XCTAssertEqual(outbox.entries(server).map(\.state), [.waiting, .waiting])
+        await outbox.drain(api: api)
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["plain", "resend"])
+        let bodies = try OfflineProtocol.state.messageBodies.map { try json($0.1) }
+        XCTAssertNil(bodies.first?["reconciles_sequence"])
+        XCTAssertEqual(bodies.last?["reconciles_sequence"] as? Int, 7)
+    }
+
+    /// Risk: a conversation that lost its saved session refuses each copy, and the phone still
+    /// offers Try again or another model, or forgets the reason at a restart.
+    func testMissingSavedSessionStopsResendsAlsoAfterARestart() async throws {
+        let sentence = "original session ID is missing"
+        func refusal(_ sender: String, missing: Bool) -> [String: Any] {
+            var row = self.row("e7", 7, kind: "prompt_refused", sender: sender)
+            var value: [String: Any] = ["kind": "prompt_refused", "reason": "backend_did_not_start", "refusal_detail": sentence,
+                "content": [["piece": "text", "text": "Hello"]]]
+            if missing { value["saved_session_missing"] = true }
+            row["body"] = ["kind": "inline", "value": value]
+            return row
+        }
+        var (model, outbox) = chat()
+        let id = try await send("Hello", from: model)
+        OfflineProtocol.state.viewItems = [refusal(id, missing: false)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.first?.retryID, id, "Without the flag nothing changes")
+        XCTAssertEqual(model.rows.first?.savedSessionMissing, false)
+        OfflineProtocol.state.viewItems = [refusal(id, missing: true)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertNil(model.rows.first?.retryID)
+        XCTAssertEqual(model.rows.first?.savedSessionMissing, true)
+        XCTAssertEqual(model.rows.first?.note, "Not delivered · " + sentence)
+        XCTAssertFalse(ConversationItemPresentation.offersAnotherModel(reason: "backend_did_not_start", note: "", savedSessionMissing: true))
+        store = LocalStore(url: storeURL)
+        (model, outbox) = chat()
+        XCTAssertEqual(model.outgoing.first?.savedSessionMissing, true, "Saved with the message")
+        XCTAssertNil(model.rows.first?.retryID)
+
+        // A receipt does not say why. The full outcome stops the copy before it goes out.
+        OfflineProtocol.state.viewItems = []
+        model.removeFailed(id)
+        let other = try await send("Again", from: model)
+        OfflineProtocol.state.viewReceipts = [other: "prompt_refused"]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.first { $0.id == other }?.retryID, other)
+        OfflineProtocol.state.ownerOutcomes = [other: ["outcome": "refused", "refusal_reason": "backend_did_not_start", "reason": sentence, "saved_session_missing": true]]
+        let writes = OfflineProtocol.state.writes
+        await model.retry(other)
+        try await settle(model)
+        XCTAssertEqual(OfflineProtocol.state.writes, writes, "Nothing went out")
+        let stopped = try XCTUnwrap(model.outgoing.last)
+        XCTAssertTrue(stopped.savedSessionMissing)
+        XCTAssertFalse(stopped.retryable)
+        XCTAssertTrue(stopped.editable, "Edit still saves the words")
+        XCTAssertEqual(stopped.note, "Not delivered · " + sentence)
+        XCTAssertEqual(outbox.work(server, id: stopped.id)?.state, .failed)
+
+        // The row can come after a receipt that saved no reason.
+        let late = try await send("Once more", from: model)
+        OfflineProtocol.state.viewReceipts = [late: "prompt_refused"]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(outbox.work(server, id: late)?.note, "Not delivered")
+        OfflineProtocol.state.viewItems = [refusal(late, missing: true)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(relaunch().work(server, id: late)?.note, "Not delivered · " + sentence)
+
+        let turn = ConversationItemPresentation.turnFailure("rate limit", savedSessionMissing: true)
+        XCTAssertEqual(turn.reason, "The saved session is missing. Start a new conversation to go on.")
+        XCTAssertFalse(turn.offersAnotherModel)
+    }
+
     func testPhoto422RestoresDraftAndRetryClearsOnlyThatDraft() async throws {
         store.saveDraft("  Original words  ", server: server, id: "photo-draft")
         try store.put(server: server, kind: "attachments", id: "photo-draft", data: JSONEncoder().encode([tinyPhoto]))
@@ -2013,7 +2209,9 @@ import UserNotifications
     func testServerErrorsFailAMessageAfterTheBoundAndItsLaneMovesOn() async throws {
         var clock = Date.now
         let outbox = Outbox(store: store, now: { clock })
-        try store.outgoing.enqueue(message("first"), server: server)
+        var queued = message("first")
+        queued.message?.mode = "queue"
+        try store.outgoing.enqueue(queued, server: server)
         try store.outgoing.enqueue(message("second", at: 2), server: server)
         OfflineProtocol.state.messageStatus = 503
         for _ in 1..<Outbox.unsettledAttemptBound {
@@ -2035,6 +2233,7 @@ import UserNotifications
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "first")?.state, .sent)
         XCTAssertEqual(OfflineProtocol.state.writes, Array(repeating: "first", count: Outbox.unsettledAttemptBound) + ["second", "second", "first"])
+        XCTAssertEqual(try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))["mode"] as? String, "queue", "and its first choice")
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["first", "second"])
     }
 
@@ -2531,8 +2730,13 @@ private final class OfflineState: @unchecked Sendable {
         var configuration: String?
         /// Delivery receipts by sender message ID.
         var viewReceipts: [String: String] = [:]
+        /// The server's full outcome of a message by its sender message ID.
+        var ownerOutcomes: [String: [String: Any]] = [:]
         /// The source sequence of a receipt's row.
         var viewReceiptSequences: [String: Int] = [:]
+        /// How the questions about a refused message fail, before a resend.
+        var refusalQuestionStatus = 200
+        var refusalQuestionError: URLError.Code?
         var createdConversation: String?
         var requests: [String] = []
         var reads: [(String, Int)] = []
@@ -2582,6 +2786,9 @@ private final class OfflineState: @unchecked Sendable {
     var configuration: String? { get { value(\.configuration) } set { store(\.configuration, newValue) } }
     var viewReceipts: [String: String] { get { value(\.viewReceipts) } set { store(\.viewReceipts, newValue) } }
     var viewReceiptSequences: [String: Int] { get { value(\.viewReceiptSequences) } set { store(\.viewReceiptSequences, newValue) } }
+    var refusalQuestionStatus: Int { get { value(\.refusalQuestionStatus) } set { store(\.refusalQuestionStatus, newValue) } }
+    var refusalQuestionError: URLError.Code? { get { value(\.refusalQuestionError) } set { store(\.refusalQuestionError, newValue) } }
+    var ownerOutcomes: [String: [String: Any]] { get { value(\.ownerOutcomes) } set { store(\.ownerOutcomes, newValue) } }
     var createdConversation: String? { get { value(\.createdConversation) } set { store(\.createdConversation, newValue) } }
     var answerFate: String { get { value(\.answerFate) } set { store(\.answerFate, newValue) } }
     var answerReceipts: [String: String] { get { value(\.answerReceipts) } set { store(\.answerReceipts, newValue) } }
@@ -2634,6 +2841,8 @@ private final class OfflineState: @unchecked Sendable {
     func status(_ request: URLRequest) -> Int {
         lock.withLock {
             let path = request.url!.path
+            let refusalQuestion = path.hasSuffix("/view/receipts") || path.contains("/owner-sends/")
+            if refusalQuestion, values.refusalQuestionStatus != 200 { return values.refusalQuestionStatus }
             if path.contains("/owner-sends/") { return values.replyStatus }
             return path.hasSuffix("/send") ? values.messageStatus : Self.isAskAnswer(path) ? values.answerStatus : 200
         }
@@ -2713,7 +2922,11 @@ private final class OfflineState: @unchecked Sendable {
                 let receipt: Any = values.answerReceipts[operationID].map { ["operation_id": operationID, "fate": $0] } ?? NSNull()
                 return try JSONSerialization.data(withJSONObject: ["receipt": receipt])
             }
+            if let error = values.refusalQuestionError, path.hasSuffix("/view/receipts") || path.contains("/owner-sends/") { throw URLError(error) }
             if path.contains("/owner-sends/") {
+                if let outcome = values.ownerOutcomes[request.url!.lastPathComponent] {
+                    return try JSONSerialization.data(withJSONObject: ["outcome": outcome])
+                }
                 if values.pendingReads > 0 {
                     values.pendingReads -= 1
                     return Data(#"{"outcome":{"outcome":"pending"}}"#.utf8)
@@ -2803,6 +3016,47 @@ private final class OfflineProtocol: URLProtocol, @unchecked Sendable {
         client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
+}
+
+/// The table as it was before the fields for a refused message.
+enum OlderBuild {
+    @Model final class OutgoingMetadata {
+        #Index<OutgoingMetadata>([\.server, \.expiresAt], [\.audioFile], [\.server, \.state], [\.server, \.kind], [\.server, \.conversationID], [\.server, \.lane, \.sequence], [\.server, \.ownerKey], [\.server, \.draftID])
+        @Attribute(.unique) var key: String
+        var server: String
+        var identity: String
+        var ownerKey: String?
+        var conversationID: String?
+        var ownerReadThroughSequence: Int?
+        var ticketID: String?
+        var draftID: String?
+        var audioFile: String?
+        var expiresAt: Date?
+        var lane: String
+        var kind: String
+        var state: String
+        var note: String = ""
+        var omitCreationSettings: Bool = false
+        var omitModel: Bool = false
+        var omitEffort: Bool = false
+        var created: Date
+        var completed: Date?
+        var sequence: Int64
+        var attempted: Bool = false
+        var unsettledAttempts: Int = 0
+        var proposalField: String?
+        @Attribute(originalName: "proposalRevision") var proposalID: Int?
+        var proposalCreatedAt: Double?
+        var videoDelivery: Data? = nil
+        var askID: String?
+
+        init(key: String, server: String, work: PendingWork, sequence: Int64) {
+            let current = Panels.OutgoingMetadata(key: key, server: server, work: work, sequence: sequence)
+            self.key = key; self.server = server; self.sequence = sequence
+            identity = current.identity; ownerKey = current.ownerKey; conversationID = current.conversationID
+            lane = current.lane; kind = current.kind; state = current.state; created = current.created
+        }
+    }
 }
 
 /// Corrupt a durable fixture without giving production storage a way to edit frozen work.
