@@ -71,7 +71,7 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
   if(options.saved){knowledge.accept(options.saved);state={...state,publication:options.saved,effective:knowledge.loseRuntime()};}
   function emit(){for(const listener of listeners)listener(state);}
   function publication(value:ViewSnapshot):NavigationPublication {
-    return Object.freeze({publicationId:++publicationSequence,admissionToken:`view:${state.generation}:${publicationSequence}`,continuity:value.coverage,cursor:null,mode:value.mode,authority:value.authority,records:Object.freeze(value.content.records),view:Object.freeze({id:value.view_id,scopeGeneration:value.scope_generation,contentVersion:value.content_version,orderingGeneration:value.ordering_generation,windows:Object.freeze(value.content.windows),counts:Object.freeze(value.content.counts)})});
+    return Object.freeze({publicationId:++publicationSequence,admissionToken:`view:${state.generation}:${publicationSequence}`,continuity:value.coverage,cursor:null,mode:value.mode,authority:value.authority,records:Object.freeze(value.content.records),view:Object.freeze({id:value.view_id,scopeGeneration:value.scope_generation,contentVersion:value.content_version,orderingGeneration:value.ordering_generation,windows:Object.freeze(value.content.windows),counts:Object.freeze(value.content.counts),workingTickets:Object.freeze(value.content.working_tickets)})});
   }
   function rememberAuthority(authority:CurrentAuthority) {
     if(lastAuthority && lastAuthority.delivery_session_id!==authority.delivery_session_id) {
