@@ -4,8 +4,17 @@ import { MessageText, type MessageContent, type MessagePiece } from '../../messa
 const MAX_QUOTED_MESSAGE_CHARACTERS = 20_000;
 const MAX_QUOTE_CHARACTERS = 60_000;
 
+const before_a_cut = (count: number) => ({
+  before:
+    (count === 1
+      ? '1 message came just before the cut. You can have read it already.'
+      : `${count} messages came just before the cut. You can have read them already.`) +
+    ' Act only on what you did not read.',
+  after: 'End of the messages from before the cut.',
+});
 export function quote_messages(
   messages: readonly { sender_label: string; sent_at_ms: number; content: MessageContent }[],
+  words: { readonly before: string; readonly after: string } = before_a_cut(messages.length),
 ): MessagePiece[] {
   if (messages.length === 0) return [];
   let quote_characters_left = MAX_QUOTE_CHARACTERS;
@@ -36,14 +45,8 @@ export function quote_messages(
     ];
   });
   return [
-    new MessageText({
-      text:
-        (messages.length === 1
-          ? '\n\n1 message came just before the cut. You can have read it already.'
-          : `\n\n${messages.length} messages came just before the cut. You can have read them already.`) +
-        ' Act only on what you did not read.',
-    }),
+    new MessageText({ text: `\n\n${words.before}` }),
     ...quoted,
-    new MessageText({ text: '\n\nEnd of the messages from before the cut.' }),
+    new MessageText({ text: `\n\n${words.after}` }),
   ];
 }

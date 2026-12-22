@@ -52,7 +52,8 @@ export async function list_packages(services: AreaServices): Promise<PackageList
   let listed: ListedPackage[] = [];
   let list_error: string | null = null;
   try {
-    listed = await read_list(services.config.package_list_url);
+    if (services.config.package_list_url)
+      listed = await read_list(services.config.package_list_url);
   } catch (error) {
     if (!(error instanceof PlannerError)) throw error;
     list_error = error.message;
@@ -64,6 +65,7 @@ export async function list_packages(services: AreaServices): Promise<PackageList
       ...entry,
       ...here(entry.id),
     })),
+    list_enabled: Boolean(services.config.package_list_url),
     list_error,
   };
 }
@@ -149,7 +151,9 @@ async function add_one(
       'revision_conflict',
       'This package changed. Read it again before you add it.',
     );
-  const { fitted, reused } = database.read((sql) => fit_names(source, home_names(sql)));
+  const { fitted: renamed, reused } = database.read((sql) => fit_names(source, home_names(sql)));
+  // Renaming a reference can make two choices or column names identical.
+  const fitted = parse_package(renamed);
   validate_manager_title(fitted.title);
   const definitions = await Promise.all(
     fitted.ticket_types

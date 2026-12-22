@@ -54,7 +54,7 @@
   import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
-  import { isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
+  import { hasNoConversation, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
   import { messageUploads, requestContent } from "../../lib/conversation/sentMessages/parts";
   import { sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
@@ -88,6 +88,7 @@
   let {
     locale,
     machineId,
+    savedMachineName,
     conversationId = null,
     ownerLoading = false,
     persistenceKey,
@@ -121,6 +122,7 @@
     /** The conversation to show, or null for a caller that has not started one. */
     locale?: TicketLocale;
     machineId?: string;
+    savedMachineName?: string | null;
     conversationId?: string | null;
     /** The owner is still reading which conversation belongs here. */
     ownerLoading?: boolean;
@@ -179,7 +181,7 @@
   let pickerTicketId = $derived(uploadOwner?.kind === "ticket" ? uploadOwner.id : null);
   const destinationMachineId = $derived(view?.machine_id ?? machineId ?? startValues?.machine_id);
   const machines = createQuery(() => ({...queries.machines(), enabled: !!destinationMachineId}), () => queryClient);
-  const destinationName = $derived(machineName(locale, destinationMachineId, machines.data?.machines));
+  const destinationName = $derived(machineName(locale, destinationMachineId, machines.data?.machines, savedMachineName));
   let remote = $derived(locale === EXTERNAL_LOCALE);
   const healthQuery = createQuery(() => ({...queries.executorHealth(destinationMachineId ?? ""), enabled:remote && !!destinationMachineId}), () => queryClient);
   let activityUncertain = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
@@ -221,6 +223,7 @@
   let fateNoteIsTerminal = $state(false);
   let fateNoteMessageId = $state<string | null>(null);
   let visibleFateNote = $derived(fateNote);
+  let queueError = $state<string | null>(null);
   let errorNote = $state<string | null>(null);
   let askNote = $state<string | null>(null);
   let askNoteSaved = $state<"answer" | "decline" | null>(null);
@@ -240,6 +243,7 @@
 
   function selectConversation(id: string | null): void {
     openedId = id;
+    queueError = null;
     lens = conversationLensPreference(id);
   }
 
@@ -451,14 +455,19 @@
   const admittedMessageIds = $derived(new Set(reader?.pages.flatMap(page => page.items)
     .filter(item => item.kind === "row" && isMessageOutcomeRowKind(item.row_kind))
     .flatMap(item => item.kind === "row" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
+  const refusedRowIds = $derived(new Set(reader?.pages.flatMap(page => page.items)
+    .flatMap(item => item.kind === "row" && item.row_kind === "prompt_refused" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
   /** What the ledger holds for the conversation on screen, in the lens on screen. A send still
    *  in this tab, from this composer or Review, shows wherever the composer is, so it can be acted on. */
   const shownSentMessages = $derived(ledger.messages.filter(message => {
     if (message.fromServer && message.shownInLenses && !message.shownInLenses.includes(lens)) return false;
     if (!readOnly && !message.fromServer
       && (message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local))) return true;
-    return openedId !== null ? message.conversationId === openedId
-      : !message.fromServer && (message.conversationId === null || message.conversationId === awaitingConversation);
+    // Its row is on screen, so its copy waits here only for an answer from home.
+    if (admittedMessageIds.has(message.messageId) && (isKnownFromItsRowOnly(message) || hasNoConversation(message))) return false;
+    if (!readOnly && hasNoConversation(message)) return true;
+    if (openedId !== null) return message.conversationId === openedId;
+    return !message.fromServer && (message.conversationId === null || message.conversationId === awaitingConversation);
   }));
   // The ledger hears what the record says: the server's held and pending lists on each read
   // of the view, and which rows the transcript has drawn.
@@ -473,12 +482,17 @@
   });
   $effect(() => {
     const id = openedId;
-    const drawn = admittedMessageIds;
     const local = reader;
     const target = ledger;
+    const drawn = admittedMessageIds;
+    const refused = target.owner ? refusedRowIds : undefined;
     if (id === null || local === null || local.id !== id) return;
     const transcript = local.transcript;
-    untrack(() => void target.apply({ kind: "rows", conversationId: id, drawn, transcript }));
+    untrack(() => {
+      void target.apply({ kind: "rows", conversationId: id, drawn, refused, transcript });
+      const asking = target.messages.filter(message => drawn.has(message.messageId) && isKnownFromItsRowOnly(message));
+      if (asking.length) void target.check(asking.map(message => message.messageId));
+    });
   });
   // Messages the ledger sends by itself go out the way this page sends.
   $effect(() => ledger.useTransport(sendMessage));
@@ -487,7 +501,11 @@
     if (id === null) return;
     // The live queue revision covers sends to an open conversation.
     // A first message made the conversation. It stays on screen until the page opens it.
-    if (openedId === null && conversationId === null && message.request?.conversation_id === null) awaitingConversation = id;
+    if (openedId === null && conversationId === null && message.request?.conversation_id === null) {
+      awaitingConversation = id;
+      // Home can remove that conversation before the page opens it.
+      ledger.followUnread(id);
+    }
   }));
 
   // A queued note describes traffic that a turn ending settles. A refusal or uncertainty
@@ -551,6 +569,7 @@
     if (wanted === untrack(() => openedId)) return;
     if (wanted === null) {
       closeStream();
+      untrack(() => ledger.followUnread(openedId));
       selectConversation(null);
       opening = false;
       view = null;
@@ -565,6 +584,7 @@
     closeStream();
     selectConversation(id);
     awaitingConversation = null;
+    ledger.followUnread(null);
     // Reading back what this tab saved is part of opening. App recovery must not start
     // a second opening while it runs. A send does not wait for it: the ledger takes it.
     opening = true;
@@ -709,10 +729,14 @@
             // An acknowledgement can overtake this read.
             refreshed.owner_read_through_sequence = Math.max(refreshed.owner_read_through_sequence, readThrough);
             if (view === null) void refreshComposerCatalog(requestedId);
+            queueError = null;
             view = refreshed;
           }
         } catch (error) {
-          if (openedId === requestedId && view === null) reportOpenError(error);
+          if (openedId === requestedId && view === null) {
+            if (error instanceof ConversationWireError && (error.status === 404 || error.status === 0)) reportOpenError(error);
+            else queueError = sentenceFor(error);
+          }
         }
       }while(viewReadDirty&&openedId===requestedId);
     };
@@ -806,7 +830,8 @@
       const message = await target.checkBeforeSendingAgain(messageId);
       if (!message || readOnly || target !== ledger) return;
       if (message.fate.kind === "refused") {
-        const pinned = message.request?.conversation_id ?? null;
+        // A message without a conversation goes to the chat that is open now.
+        const pinned = message.conversationId === null ? currentDestination() : message.request?.conversation_id ?? null;
         if ((pinned !== null && pinned !== currentDestination()) || startingDestination !== currentDestination()) {
           errorNote = "This message belongs to an earlier conversation.";
           return;
@@ -1056,6 +1081,7 @@
     const onVisible = (): void => {
       if (document.visibilityState !== "visible") return;
       void ledger.check();
+      if (reader?.loading) void refreshView();
       // Coming back to the tab is the same read as opening it: what has happened since
       // the row this reader holds?
       readTheRecordAgain();
@@ -1089,7 +1115,7 @@
   transcriptLoading={ownerLoading || opening || (reader?.loading === true && reader.status === null)}
   bind:viewAnchor
   draftKey={persistenceKey}
-  uploadDestination={uploadOwner ? {...uploadOwner, expected_conversation_id: started ? openedId : null} : null}
+  uploadDestination={uploadOwner ? {...uploadOwner, expected_conversation_id: started || userInput ? openedId : null} : null}
   transcriptVisible={documentIsVisible}
   {rows}
   {visibleRows}
@@ -1118,7 +1144,7 @@
   {waitingOnPage}
   {answerShowsOnPage}
   fateNote={visibleFateNote}
-  errorNote={errorNote ?? pickerReadError}
+  errorNote={errorNote ?? queueError ?? pickerReadError}
   {connectionTrouble}
   {readOnly}
   {readOnlyNotice}

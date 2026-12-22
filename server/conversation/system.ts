@@ -587,9 +587,18 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     const state = this.conversation_state(conversation_id);
     return state === null || own_settlement(state, controls.force_stop(this, state, origin));
   }
+  async leave_removed_machine(
+    conversation_id: string,
+    { for_good }: { for_good: boolean },
+  ): Promise<void> {
+    const state = this.conversation_state(conversation_id);
+    if (state === null) return;
+    this.deferred_start_conversations.delete(conversation_id);
+    await own_settlement(state, controls.leave_removed_machine(this, state, for_good));
+  }
   end_move(conversation_id: string, { moved }: { moved: boolean }): void {
     const state = this.conversation_state(conversation_id);
-    if (state === null || !state.moving) return;
+    if (state === null) return;
     if (moved) state.restart_retired = true;
     state.moving = false;
     this.schedule_drain(state);

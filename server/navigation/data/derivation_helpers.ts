@@ -56,7 +56,7 @@ export function storedWorkflow(raw: string, context: DerivationContext): Workflo
       typeof stage.is_terminal !== 'boolean' ||
       (stage.gating_field !== null && typeof stage.gating_field !== 'string') ||
       (stage.ownership_mode !== null &&
-        !['worker', 'user', 'paired', 'command'].includes(stage.ownership_mode))
+        !['worker', 'user', 'command'].includes(stage.ownership_mode))
     )
       throw new Error('saved Ticket workflow stage is malformed');
   }
@@ -156,7 +156,6 @@ interface WaitingAsk {
   body: PendingAsk | null;
 }
 
-/** The open turn takes priority over an older key request. Only the body has a size limit. */
 export function pendingAsk(sql: ReadSql, id: string): WaitingAsk | null {
   const ask = openTurnAsk(sql, id) ?? pendingCredentialAsk(sql, id);
   if (ask && Buffer.byteLength(JSON.stringify(ask.body)) > PENDING_ASK_MAXIMUM_BYTES)

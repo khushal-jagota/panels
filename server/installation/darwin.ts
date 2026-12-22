@@ -1,4 +1,3 @@
-/** LaunchAgent descriptors and exact-label control for one new graphical home. */
 import { lstat, readlink, unlink } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -57,7 +56,6 @@ export function darwin_home_jobs(
     }),
   };
 }
-/** The home's own LaunchAgents, without the machine code job. */
 const darwin_home_labels = (service: string): string[] =>
   home_service_names(service).filter((name) => name !== service + MACHINE_SUFFIX);
 function launchctl_seconds(args: readonly string[], observation: boolean): number {
@@ -66,7 +64,6 @@ function launchctl_seconds(args: readonly string[], observation: boolean): numbe
     ? HOME_SERVICE_STOP_TIMEOUT_SECONDS
     : HOME_SERVICE_COMMAND_TIMEOUT_SECONDS;
 }
-/** `machine: false` plans the home without machine code, for a machine that already runs it. */
 export async function create_darwin_home_service(
   request: HomeInstallRequest,
   host: HomeInstallHost,

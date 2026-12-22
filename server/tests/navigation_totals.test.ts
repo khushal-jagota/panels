@@ -18,7 +18,6 @@ test('an event leaves the totals alone and an association change still recounts 
   });
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'view-epoch',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     for (const id of ['chief_conversation', 'ticket_conversation'])
       tx.run(
         `INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at)
@@ -26,7 +25,7 @@ test('an event leaves the totals alone and an association change still recounts 
         [id],
       );
     tx.run(
-      "INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','chief_conversation')",
+      "INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','chief_conversation')",
     );
   });
   const ticket = create(database);

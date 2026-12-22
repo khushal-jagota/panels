@@ -249,7 +249,6 @@ it('joins failing siblings once and retains all history across a failed native c
   expect(environment.shutdown).toHaveBeenCalledOnce();
   expect(provider_environment.shutdown).toHaveBeenCalledOnce();
   await expect(runtime.shutdown!(options)).rejects.toBe(actual);
-  // Shut-down catalogs answer without another native read.
   const probe_calls = [
     vi.mocked(codex_catalog.probe_codex_model_catalog).mock.calls.length,
     vi.mocked(claude_catalog.probe_claude_model_catalog).mock.calls.length,
@@ -257,7 +256,6 @@ it('joins failing siblings once and retains all history across a failed native c
   const after_shutdown = await Promise.all(
     [codex, claude].map((key) => runtime.backend_snapshots.snapshot(key, { refresh: true })),
   );
-  // A stopped catalog source refuses, and the card reports that its catalog did not answer.
   expect(
     after_shutdown.map((card) => ({
       complete: card.models_complete,

@@ -42,23 +42,23 @@ import { readSetupScript } from './server_setup';
 import { ServerSetupRun } from './server_setup_run';
 import { NewServerWatch, SETUP_SCRIPT_URL, terminalCommand } from './server_setup_terminal';
 import { ThisMacQuestion, type KeptQuestion, type OpenQuestion } from './this_mac/question';
-import { canJoinHome, ThisMacSetup } from './this_mac/setup';
+import { canJoinHome, SETUP_STOP_LIMIT_MS, ThisMacSetup } from './this_mac/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
-import { homeRequest, ownerAnswer, serverIdentity, sharedAddress } from './home_api';
+import { homeRequest, movedServer, ownerAnswer, serverIdentity, sharedAddress } from './home_api';
 import { readJson, writeJson } from './stored_json';
-import { changingServer, compareServer, countServerChange, liveServerAddress, moveToSharedAddress, serverLost, switchServer, type ServerChangeHost } from './server_change';
+import { changingServer, compareServer, countServerChange, liveServerAddress, moveToSharedAddress, renamedHome, saidRemovedAt, serverLost, switchServer, type ServerChangeHost } from './server_change';
 import { shareHome } from './home_sharing';
 import { macSharingSteps, pendingHomeSharing } from './home_sharing_mac';
 import { holdNotificationStream, onDeviceRemoved } from './notifications';
 import { eraseThisMac, homeRemovedThisMac } from './device_removal';
-import { checkServer, checkServerAddress, isLoopbackAddress, loadStoredServerAddress, localServerAddress, serverAddress } from './server_address';
+import { isLoopbackAddress, loadStoredServerAddress, localServerAddress, offersServer, serverAddress, serverScope } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { holdOfficePicture, showScreensAppearanceInSetup } from './held_picture';
 import { ConfirmedSave } from './updates/failures';
 import { SETUP_RUNNING, startShellUpdates } from './updates';
-import { updateStore } from './updates/store';
+import { forgetOtherUpdates, updateStore } from './updates/store';
 import { updateModal } from './updates/modal';
 import { desktopUpdateRun } from './updates/run';
 import { desktopUpdateServer } from './updates/server';
@@ -69,6 +69,7 @@ import { readTailscaleStatus, tailscaleIsOn, TAILSCALE_APP } from './tailscale';
 import { findTailscaleHomes } from './tailscale_homes';
 import { desktopIdentity } from './client_identity';
 import { isScreenEntryPath, routeLink, USER_ACTION_INPUTS, userJustActed, type LinkRoute } from './link_routing';
+import { pageMayUse } from './page_permissions';
 import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
 import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
@@ -109,6 +110,8 @@ let screenInterval: ReturnType<typeof setInterval> | undefined;
 // Set while setup shows its sharing steps for the home on this Mac, and kept for one run.
 let sharingPurpose: HomeSharingPurpose | null = null;
 let sharingRun: Promise<HomeSharingResult> | null = null;
+/** Setup asked about this Mac's new name. It opens by itself only once, so Cancel can show the last session. */
+let renameAsked = false;
 
 /** Setting up this Mac or a server, or sharing the home on this Mac. A restart or another page would stop it part way. */
 function setupRunning(): boolean {
@@ -143,7 +146,8 @@ function showSetup(channel: string, view: ThisMacSetupView | ServerSetupView): v
 // Setting up Regular Staff on this Mac. Setup shows each change of its state.
 const thisMac = new ThisMacSetup({
   localAddress: localServerAddress,
-  answers: async (address) => (await checkServerAddress(address)).ok,
+  answers: offersServer,
+  moved: movedServer,
   // Node's fetch hands back each redirect, so setup can keep every hop on HTTPS. Electron's refuses them.
   fetch: (url, init) => fetch(url, init),
   changed: (view) => showSetup(THIS_MAC_SETUP_CHANNEL, view),
@@ -154,7 +158,9 @@ let thisMacRun: Promise<ThisMacSetupView> | null = null;
 function setUpThisMac(): Promise<ThisMacSetupView> {
   thisMacRun ??= (async () => {
     const view = await thisMac.start();
-    if (view.phase !== 'done' || !view.address) return view;
+    // After a problem, setup looks again before it connects. This press already answers the text about Remove.
+    const connects = view.phase === 'done' || (view.phase === 'found' && saidRemovedAt(view.address));
+    if (!connects || !view.address) return view;
     if (updateRun.current())
       return { ...view, phase: 'failed' as const, problem: `Regular Staff runs at ${view.address}. Finish the update, then connect to it.` };
     const result = await switchServer(view.address, serverChangeHost);
@@ -209,7 +215,7 @@ const serverSetup = new ServerSetupRun({
   openPage: (address) => { void shell.openExternal(address); },
   openHome: async (origin, signal) => {
     // Tailscale gets the certificate at the first request, which can take longer than one check.
-    for (let tries = 0; tries < HOME_ANSWER_TRIES && !signal.aborted && !(await checkServer(origin)).ok; tries++)
+    for (let tries = 0; tries < HOME_ANSWER_TRIES && !signal.aborted && !await offersServer(origin); tries++)
       await delay(HOME_ANSWER_PAUSE_MS, undefined, { signal }).catch(() => undefined);
     if (signal.aborted) return 'The setup was canceled before the app opened it.';
     const result = await switchServer(origin, serverChangeHost);
@@ -222,7 +228,7 @@ const serverSetup = new ServerSetupRun({
 
 const newServer = new NewServerWatch({
   status: readTailscaleStatus,
-  answers: async (address) => (await checkServer(address)).ok,
+  answers: offersServer,
   owns: async (address) => await ownerAnswer(address) === 'owner',
 });
 
@@ -525,6 +531,8 @@ async function openingPage(screen: () => string): Promise<string> {
     sharingPurpose = pending.purpose;
     return ADDRESS_PAGE_URL;
   }
+  // The home has this Mac's old name, so no screen can reach it. Setup asks about the new one.
+  if (!renameAsked && await renamedHome()) return ADDRESS_PAGE_URL;
   // The question about this Mac waits for an answer, also after the app was closed.
   const open = question.open(stored);
   if (open) {
@@ -539,17 +547,20 @@ async function openingPage(screen: () => string): Promise<string> {
 /** How a change of server reaches the window and the other parts of the app. */
 const serverChangeHost: ServerChangeHost = {
   sharing: () => sharingRun !== null,
+  // The first counts from the moment when the app saves edits for an update.
+  updating: () => protecting || updateRun.current(),
   screensOpen: () => isScreensDocument(mainWindow?.webContents.getURL() ?? ''),
   leaveScreens: () => leaveScreens(),
   changeCounted: () => Menu.setApplicationMenu(applicationMenu()),
-  changed: () => {
+  changed: (followed) => {
     // The app has a home now. A later server is a new search.
     newServer.end();
     // An open question is about the home that was here before.
     question.close();
-    selectFailureLog();
+    selectFailureLog(followed);
     holdNotificationStream(openRoute);
     updateRun.stop();
+    forgetOtherUpdates(serverAddress());
     shellUpdates?.serverChanged();
   },
   reopen: () => { void openScreensWindow(lastScreenUrl, true); },
@@ -559,6 +570,8 @@ const serverChangeHost: ServerChangeHost = {
 async function shareHomeOnThisMac(purpose: HomeSharingPurpose, asked: boolean): Promise<HomeSharingResult> {
   const home = serverAddress();
   if (!home || !isLoopbackAddress(home)) return { kind: 'problem', problem: 'Regular Staff does not run on this Mac.' };
+  const moved = await movedServer(home);
+  if (moved) return moved.movedTo ? { kind: 'moved', address: moved.movedTo } : { kind: 'problem', problem: moved.problem };
   const result = await shareHome(macSharingSteps(home, purpose, (origin) => moveToSharedAddress(origin, serverChangeHost)), asked);
   if (result.kind === 'shared') sharingPurpose = null;
   return result;
@@ -630,15 +643,32 @@ function openLink(window: BrowserWindow, link: string): void {
  * A frame inside the page, such as an artifact, that navigates to a scheme the browser cannot
  * show asks Electron to open it outside, and Electron asks this permission first. The same
  * rule answers it, so a page script cannot open an app or a refused scheme that way either.
- * Every other permission keeps Electron's default, which grants it.
+ * page_permissions.ts answers every other permission. Electron grants what no handler refuses, and
+ * some features only check, so both handlers are necessary.
  */
 function answerPermissionRequests(): void {
+  const justActed = (contents: WebContents | null) =>
+    contents !== null && userJustActed(lastUserAction.get(contents) ?? 0, Date.now());
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    if (permission !== 'openExternal') return callback(true);
+    if (permission !== 'openExternal')
+      return callback(pageMayUse({
+        permission,
+        mainFrame: details.isMainFrame,
+        url: details.requestingUrl,
+        mediaTypes: ('mediaTypes' in details ? details.mediaTypes : undefined) ?? [],
+        userJustActed: justActed(contents),
+      }));
     const link = 'externalURL' in details ? details.externalURL : undefined;
     const route = link ? linkRoute(contents, link) : null;
     callback(route?.kind === 'browser' || route?.kind === 'app');
   });
+  session.defaultSession.setPermissionCheckHandler((contents, permission, origin, details) => pageMayUse({
+    permission,
+    mainFrame: details.isMainFrame,
+    url: details.requestingUrl ?? origin,
+    mediaTypes: details.mediaType ? [details.mediaType] : [],
+    userJustActed: justActed(contents),
+  }));
 }
 
 /** The click had no result the person could see, so say why. */
@@ -731,7 +761,7 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('findTailscaleHomes'), async (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can look for a home on Tailscale.');
-    return findTailscaleHomes(await readTailscaleStatus(), async (address) => (await checkServer(address)).ok);
+    return findTailscaleHomes(await readTailscaleStatus(), offersServer);
   });
   ipcMain.handle(bridgeChannel('openTailscaleApp'), async (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can open Tailscale.');
@@ -753,20 +783,25 @@ function answerBridgeCalls(): void {
     void event.sender.loadURL(ADDRESS_PAGE_URL);
     return true;
   });
-  ipcMain.handle(bridgeChannel('homeSharingStart'), (event) => {
+  ipcMain.handle(bridgeChannel('homeSharingStart'), async (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can read the sharing purpose.');
-    return sharingPurpose ? { purpose: sharingPurpose, resuming: pendingHomeSharing() !== null } : null;
+    if (sharingPurpose) return { purpose: sharingPurpose, resuming: pendingHomeSharing() !== null };
+    const rename = await renamedHome();
+    renameAsked ||= rename !== null;
+    return rename ? { purpose: 'rename', resuming: false, rename } : null;
   });
   ipcMain.handle(bridgeChannel('shareThisHome'), async (event, asked: unknown) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can share the home.');
     if (!sharingPurpose) throw new Error('Open sharing from Add iPhone or Add a machine.');
     if (updateRun.current()) throw new Error('Finish the update before sharing.');
     if (changingServer()) throw new Error('Wait for the change of server to finish.');
-    sharingRun ??= shareHomeOnThisMac(sharingPurpose, asked === true)
+    const purpose = sharingPurpose;
+    sharingRun ??= shareHomeOnThisMac(purpose, asked === true)
       .finally(() => { sharingRun = null; Menu.setApplicationMenu(applicationMenu()); });
     Menu.setApplicationMenu(applicationMenu());
     const result = await sharingRun;
-    if (result.kind === 'shared' && !event.sender.isDestroyed()) await openScreensWindow(lastScreenUrl, true);
+    // After a new name, setup first says what the other devices need.
+    if (result.kind === 'shared' && purpose !== 'rename' && !event.sender.isDestroyed()) await openScreensWindow(lastScreenUrl, true);
     return result;
   });
   ipcMain.handle(bridgeChannel('storedServerAddress'), (event) => {
@@ -981,6 +1016,7 @@ void app.whenReady().then(async () => {
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
+    scope: serverScope,
     canActivate: () => !modal && (startingFirstWindow || preparingScreens > 0 || (mainWindow !== null && (isScreensDocument(mainWindow.webContents.getURL()) || new URL(mainWindow.webContents.getURL() || ADDRESS_PAGE_URL).host === SCREEN_RECOVERY_HOST))),
     prepareActivation: () => prepareScreenReplacement(),
     cancelActivation: cancelScreenReplacement,
@@ -1037,11 +1073,16 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
+let setupStopped = false;
 app.on('before-quit', (event) => {
-  // The installer removes what it made before it exits. Quit after that.
-  if (thisMac.busy) {
+  // The installer removes what it made before it exits. If it hangs, quit anyway: it can finish
+  // alone, and its mark tells the next setup what is left.
+  if (thisMac.busy && !setupStopped) {
     event.preventDefault();
-    void thisMac.stop().finally(() => app.quit());
+    void Promise.race([thisMac.stop(), delay(SETUP_STOP_LIMIT_MS)]).finally(() => {
+      setupStopped = true;
+      app.quit();
+    });
     return;
   }
   if (shellUpdates?.interceptQuit()) {

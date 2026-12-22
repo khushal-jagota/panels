@@ -74,7 +74,7 @@
     commitReady?: boolean;
     ownAnswer?: string | null;
     ownAttachments?: UserInputAttachment[];
-    onQuestionDraftChange?: (questionId: string, text: string, attachments: UserInputAttachment[], preservePendingUploads?: boolean) => void;
+    onQuestionDraftChange?: (questionId: string, text: string, attachments: UserInputAttachment[], mode?: "fresh" | "saved" | "choice") => void;
     acceptsOwnAnswer?: boolean;
     activeQuestionId?: string | null;
     onOwnAnswerUsed?: (requestId: string, questions: readonly UserInputQuestion[], answers: UserInputAnswers) => void;
@@ -118,7 +118,7 @@
     releaseStandalone();
     standaloneDrafts = Object.fromEntries(request.questions.map((each) => [each.question_id, { images: [], files: [], uploads: ownAnswer === null ? openAttachmentDraft(`answer:${uploadDestination.id}:${request.requestId}:${each.question_id}`, restoredPendingUploads(attachmentDrafts[each.question_id] ?? [], uploadDestination)) : [], busy: false }]));
     const selected = request.questions[step];
-    if (saved && selected && ownAnswer !== null) untrack(() => onQuestionDraftChange?.(selected.question_id, draft.other[selected.question_id] ?? "", attachmentDrafts[selected.question_id] ?? [], true));
+    if (selected && ownAnswer !== null) untrack(() => onQuestionDraftChange?.(selected.question_id, draft.other[selected.question_id] ?? "", attachmentDrafts[selected.question_id] ?? [], saved ? "saved" : "fresh"));
   });
   let focusedOption = $state(-1);
   $effect(() => { step; request.requestId; focusedOption = -1; });
@@ -207,7 +207,7 @@
     };
     if (question.allow_other) {
       attachmentDrafts = { ...attachmentDrafts, [question.question_id]: [] };
-      if (composerAnswers) onQuestionDraftChange?.(question.question_id, "", []);
+      if (composerAnswers) onQuestionDraftChange?.(question.question_id, "", [], "choice");
     }
     void continueOrSubmit();
   }
@@ -216,7 +216,6 @@
     commitReady = question !== undefined && canContinue && !locked && !readingAttachments && answerAvailable;
   });
 
-  /** Goes on with the answers chosen so far (a several-answer question): the composer's send. */
   export function commit(): void { if (locked) return; captureCurrent(); void continueOrSubmit(); }
 
   let canDeclineNow = $derived(!locked && declineReady && answerAvailable);

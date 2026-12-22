@@ -1,4 +1,3 @@
-/** Literal manager arguments and the explicitly selected installer environment. */
 import { assert_installer_path } from './installer/configuration.ts';
 import { AppValidationError } from '../release/contracts.ts';
 import { installer_unit_environment } from '../../core/config.ts';

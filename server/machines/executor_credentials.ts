@@ -4,7 +4,8 @@ import { PlannerError } from '../core/contracts.ts';
 import { home_machine_id } from './home.ts';
 import { ORIGINAL_MAC_MACHINE_ID, valid_uuid } from '../execution_identity.ts';
 import type { MachineCredentialGrant } from './contracts.ts';
-import { validated_machine_name } from './data.ts';
+import { MACHINE_REMOVED_CODE } from './contracts.ts';
+import { machine_is_removed, validated_machine_name } from './data.ts';
 
 function forbidden(): PlannerError {
   return new PlannerError('agent_forbidden', 'Executor credential is required or invalid');
@@ -17,6 +18,11 @@ function matches(verifier: string | null, credential: string): boolean {
   const stored = Buffer.from(verifier ?? '');
   return stored.length === supplied.length && timingSafeEqual(stored, supplied);
 }
+/** Each request of a machine passes here, so this is the one place that refuses a removed one. */
+function refuse_removed_machine(sql: ReadSql, machine_id: string): void {
+  if (machine_is_removed(sql, machine_id))
+    throw new PlannerError(MACHINE_REMOVED_CODE, 'This machine was removed from Regular Staff.');
+}
 /** Trial authentication cannot enroll a machine or change its saved platform. */
 export function verify_enrolled_executor(
   sql: ReadSql,
@@ -28,6 +34,7 @@ export function verify_enrolled_executor(
     [machine_id],
   );
   if (!row || !matches(row.credential_sha256, credential)) throw forbidden();
+  refuse_removed_machine(sql, machine_id);
 }
 function require_platform(value: unknown): asserts value is 'darwin' | 'linux' {
   if (value !== 'darwin' && value !== 'linux')
@@ -40,7 +47,11 @@ export function authenticate_executor(
   credential: string | null,
   configured_original_id: string | null,
   authenticated_incarnation: string | null = null,
-  options: { authenticated_platform?: string | null } = {},
+  options: {
+    authenticated_platform?: string | null;
+    /** Only the report of the work that a removed machine kept sets this. */
+    also_removed?: boolean;
+  } = {},
 ): string {
   const machine_id =
     configured_original_id && claimed_id === configured_original_id
@@ -57,6 +68,7 @@ export function authenticate_executor(
   if (!row) throw forbidden();
   if (credential !== null) {
     if (!matches(row.credential_sha256, credential)) throw forbidden();
+    if (!options.also_removed) refuse_removed_machine(tx, machine_id);
     const platform = options.authenticated_platform ?? null;
     if (platform !== null) require_platform(platform);
     if (platform !== null && platform !== row.platform)
@@ -236,6 +248,8 @@ export function enroll_missing_home_machine(
 export function replace_credential(tx: TransactionSql, machine_id: string): MachineCredentialGrant {
   if (machine_id === home_machine_id(tx))
     return issue_home_machine_credential(tx, process.platform);
+  if (machine_is_removed(tx, machine_id))
+    throw new PlannerError('validation', 'This machine was removed. Add it again.');
   if (!tx.get('SELECT 1 FROM machine_executor_credentials WHERE machine_id=?', [machine_id]))
     throw new PlannerError('validation', 'Machine has no executor credential');
   return issue(tx, machine_id, null);

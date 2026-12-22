@@ -50,6 +50,7 @@ export interface PackageHere {
   author_manager_id: string | null;
 }
 export interface PackageListResponse {
+  list_enabled: boolean;
   packages: (ListedPackage & PackageHere)[];
   list_error: string | null;
 }
@@ -61,6 +62,7 @@ export interface PackageResponse extends PackageHere {
   package: Package;
 }
 export interface ManagerPackageResponse {
+  list_enabled: boolean;
   draft: Package | null;
   draft_revision: number;
   published: { id: string; revision: number; published_at: number } | null;

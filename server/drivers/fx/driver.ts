@@ -40,7 +40,7 @@ export const fx_driver: AgentDriver<null> = {
       native_update_command: ['fx', 'upgrade'],
       manual_only_detail: 'Update fx on the machine that runs it.',
     },
-    // Vercel AI Gateway is fx's device-code sign-in. fx has no logout command.
+    // fx has no logout command.
     sign_in: {
       kind: 'command',
       arguments: ['login', 'vercel'],

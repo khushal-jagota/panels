@@ -62,7 +62,6 @@ function setup(with_navigation = false) {
   if (with_navigation) {
     database.write((tx) => {
       tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'activity-test',0)");
-      tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     });
     producer = new SignalPublicationCoordinator({ database, require_runtime_ownership: () => {} });
     producer.bind_runtime(() => null);

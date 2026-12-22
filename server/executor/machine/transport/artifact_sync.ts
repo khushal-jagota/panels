@@ -11,6 +11,7 @@ import { observe_promise } from '../../../core/promise_observer.ts';
 import { FifoLock } from '../../../conversation/runtime/state.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
+import type { ExecutorPaths } from '../configuration.ts';
 import {
   FILE_MODIFIED_WINDOW_NS,
   MAX_ARTIFACT_UPLOADS,
@@ -54,7 +55,7 @@ function wire_path(scope: SyncedFileScope, relative_path: string): string {
 }
 
 /** The Boss has no synced folder. Its lock is all that an arrival needs here. */
-const CHIEF_OWNER = 'chief';
+export const CHIEF_OWNER = 'chief';
 export interface ArtifactSyncOptions {
   readonly scope: SyncedFileScope;
   readonly store: Pick<
@@ -92,6 +93,30 @@ export interface MoveFilesAnswer {
   readonly refused?: readonly string[];
 }
 /** `path` is null when a whole pass failed, and not one file. */
+/** Where the machine keeps the folders of Tickets or of Managers. */
+export function artifact_sync_folders(
+  paths: ExecutorPaths,
+  scope: SyncedFileScope,
+): Pick<
+  ArtifactSyncOptions,
+  | 'scope'
+  | 'owners_root'
+  | 'owner_for_folder'
+  | 'home_for_owner'
+  | 'inventory_owner'
+  | 'former_owners_root'
+> {
+  if (scope === 'ticket') return { scope, owners_root: paths.ticket_folders };
+  const { manager_workspaces } = paths;
+  return {
+    scope,
+    owners_root: paths.managers,
+    owner_for_folder: (folder) => manager_workspaces.owner_for_folder(folder),
+    home_for_owner: (owner) => paths.manager_home(owner),
+    inventory_owner: (owner) => manager_workspaces.existing_folder(owner) ?? owner,
+    former_owners_root: paths.former_manager_root,
+  };
+}
 interface SyncFailure {
   readonly path: string | null;
   readonly detail: string;
@@ -440,6 +465,23 @@ export class MachineArtifactSync {
       }
     }
     return { found, unsent, whole };
+  }
+  /** The files of this owner that the home did not confirm in their present version. */
+  async only_here(owner_id: string): Promise<string[]> {
+    const { scope, store, files } = this.options;
+    const inventory_owner = this.options.inventory_owner?.(owner_id) ?? owner_id;
+    const confirmed = new Map(
+      store.home_files(scope, inventory_owner).map((row) => [row.relative_path, row]),
+    );
+    const { found, unsent } = await this.scan(owner_id);
+    const only_here = [...unsent];
+    for (const file of found) {
+      const row = confirmed.get(wire_path(scope, file.relative_path));
+      if (row?.byte_count === file.byte_count && row.modified_ns === file.modified_ns) continue;
+      const same = row && (await files.file_digest(file.source))[0] === row.sha256;
+      if (!same) only_here.push(file.relative_path);
+    }
+    return only_here;
   }
   /** Returns false when a file changed under the pass, so another pass must follow. */
   private async pass(

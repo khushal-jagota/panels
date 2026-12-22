@@ -292,9 +292,13 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             defer { owns -= 1 }
             if animated && structural && !history && view.window != nil && layout.followsBottom() {
                 arrivalEnds = CACurrentMediaTime() + PanelsTiming.move.duration
+                var covers: [(UICollectionViewCell, UIView)] = []
                 UIView.animate(withDuration: PanelsTiming.move.duration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
                     self.dataSource.apply(snapshot, animatingDifferences: true)
                     place()
+                    covers = self.uncover(inserted)
+                } completion: { _ in
+                    for (cell, cover) in covers where cell.mask === cover { cell.mask = nil }
                 }
             } else {
                 UIView.performWithoutAnimation {
@@ -306,6 +310,38 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             if !isMoving { publishVisibleRows() }
         }
 
+        /// New rows above a row that stays, such as an answer above the Working line, come from behind
+        /// that row. Each shows only its part above the row, so no words are drawn over others. The
+        /// cover has the row's own motion, so its edge and the row are together in every frame.
+        private func uncover(_ inserted: Set<String>) -> [(UICollectionViewCell, UIView)] {
+            var covers: [(UICollectionViewCell, UIView)] = []
+            var first = 0
+            while first < order.count {
+                guard inserted.contains(order[first]) else { first += 1; continue }
+                let next = order[first...].firstIndex { !inserted.contains($0) } ?? order.count
+                if next < order.count, let top = layout.frame(of: order[first])?.minY, let end = layout.frame(of: order[next])?.minY,
+                   let below = view.cellForItem(at: IndexPath(item: next, section: 0))?.layer {
+                    let motion = (below.animationKeys() ?? []).compactMap { below.animation(forKey: $0) as? CABasicAnimation }
+                        .filter { $0.keyPath == "position" && $0.isAdditive }
+                    for item in first..<next where !motion.isEmpty {
+                        guard let row = layout.frame(of: order[item]),
+                              let cell = view.cellForItem(at: IndexPath(item: item, section: 0)) else { continue }
+                        let shown = UIView()
+                        shown.backgroundColor = .black
+                        UIView.performWithoutAnimation {
+                            // Taller than the motion, so only the lower edge covers.
+                            shown.frame = CGRect(x: 0, y: top - row.minY - (end - top), width: row.width, height: 2 * (end - top))
+                            cell.mask = shown
+                        }
+                        for (number, move) in motion.enumerated() { shown.layer.add(move, forKey: "cover\(number)") }
+                        covers.append((cell, shown))
+                    }
+                }
+                first = next
+            }
+            return covers
+        }
+
         private var arrivalEnds: CFTimeInterval = 0
 
         private var heightChanged: CFTimeInterval = 0
@@ -314,6 +350,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         /// closes by itself changes the height at each frame, and the thread takes each of those
         /// steps at once.
         func visibleHeightChanged() {
+            let cells = UIView.inheritedAnimationDuration > 0 ? view.visibleCells : []
+            defer { keepOnScreen(cells, for: UIView.inheritedAnimationDuration) }
             let now = CACurrentMediaTime()
             let runs = now - heightChanged < 0.05
             heightChanged = now
@@ -335,6 +373,29 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             view.contentOffset.y = shown
             UIView.animate(withDuration: remaining, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
                 self.layout.keepPlace()
+            }
+        }
+
+        /// The keyboard moves the thread in one animated step, and the list takes away the rows above
+        /// the new place before the motion starts. A picture of each such row leaves with the motion.
+        private func keepOnScreen(_ cells: [UICollectionViewCell], for duration: TimeInterval) {
+            let top = view.contentOffset.y
+            var pictures: [UIView] = []
+            for case let cell as ConversationThreadCell in cells {
+                guard let id = cell.shows?.id, let end = layout.frame(of: id), end.maxY <= top,
+                      let picture = cell.snapshotView(afterScreenUpdates: false) else { continue }
+                picture.isUserInteractionEnabled = false
+                UIView.performWithoutAnimation {
+                    picture.frame = cell.frame
+                    view.insertSubview(picture, at: 0)
+                }
+                picture.frame = end
+                pictures.append(picture)
+            }
+            guard !pictures.isEmpty else { return }
+            Task {
+                try? await Task.sleep(for: .seconds(duration))
+                pictures.forEach { $0.removeFromSuperview() }
             }
         }
 
@@ -557,6 +618,11 @@ final class ConversationThreadCollectionView: UICollectionView {
 final class ConversationThreadCell: UICollectionViewCell {
     struct Shows: Equatable { let id: String; let revision: Int }
     var shows: Shows?
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        mask = nil
+    }
 
     override func preferredLayoutAttributesFitting(_ attributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
         let fitted = attributes.copy() as! UICollectionViewLayoutAttributes

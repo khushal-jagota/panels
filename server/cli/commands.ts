@@ -1,5 +1,5 @@
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
-/** Native command declarations. Runtime handlers load only after selection. */
+/** Runtime handlers load only after selection. */
 import {
   CliCommand,
   argument,
@@ -16,10 +16,8 @@ import {
 import { TICKET_NEEDS } from '../tickets/contracts.ts';
 import { SEARCH_SENDER_KINDS, SEARCH_SORTS } from '../conversation/search/contracts.ts';
 
-/** `--json` means one thing on every command. */
 const json_output = (key = 'as_json') =>
   option(key, '--json', boolean, { default: false, description: 'Print the result as JSON.' });
-/** The JSON input rule: `--input-json FILE`, `-` for stdin, or stdin when the flag is absent. */
 const json_input = () =>
   option('input_json', '--input-json <FILE>', readable_file, {
     description: 'Read the JSON object from this file, or - for stdin. Default: stdin.',
@@ -28,7 +26,6 @@ const out_folder = () =>
   option('out', '--out <DIR>', text, {
     description: 'Save the images in this folder. Default: TMPDIR.',
   });
-/** The text input rule: the inline flag, `--body-file FILE`, or stdin when neither is given. */
 const text_input = (inline: 'message' | 'value' = 'message') => [
   inline === 'message'
     ? option('message', '--message <TEXT>', text, { description: 'Use this text.' })
@@ -58,7 +55,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   const by_path = new Map<string, CliCommand>([['', root]]);
   const group_audiences = new Map<string, Audience>();
-  /** A group: its leaves take the group's audience unless they state their own. */
   const group = (path: string, description: string, audience: Audience | null = null) => {
     const words = path.split(' ');
     const current = new CliCommand(words, description);
@@ -439,6 +435,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('everything', '--everything', boolean, { default: false }),
       json_output(),
     ],
+    { audience: 'supervisor' },
+  );
+  command(
+    'machine follow-move',
+    'Follow a recorded move or read its final result.',
+    [argument('operation_id', '<MOVE_ID>', text, {}), json_output()],
     { audience: 'supervisor' },
   );
   command(

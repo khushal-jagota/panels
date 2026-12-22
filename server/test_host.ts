@@ -2,7 +2,6 @@ import { read_dangerous_mode } from './dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from './execution_identity.ts';
 import { sourceTestArea } from './measure_sources/testing/routes.ts';
 import { notificationTestArea } from './notifications/testing.ts';
-/** Comparison composition. Each area appends its test-only route registration here. */
 import { moverTestArea } from './needs/testing.ts';
 import type { Area } from './core/authority/register.ts';
 import { startServer } from './core/start.ts';
@@ -44,7 +43,6 @@ await startServer({
     const snapshots = new TicketModelSnapshots();
     snapshots.model = 'sample-primary';
     snapshots.models = ['sample-primary'];
-    // A capture rig can list realistic models per backend; e2e keeps the single scripted model.
     const backend_models = process.env.PANELS_TEST_BACKEND_MODELS;
     if (backend_models) snapshots.backend_models = JSON.parse(backend_models);
     runtime.backend_snapshots = snapshots;

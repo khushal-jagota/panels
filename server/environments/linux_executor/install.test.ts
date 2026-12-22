@@ -1,4 +1,3 @@
-/** Admission and exclusive publication protect private state and foreign files. */
 import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +13,6 @@ import { LINUX_EXECUTOR_SERVICE_NAME } from './configuration.ts';
 import { install } from './install.ts';
 import { render_service } from './units.ts';
 
-// File-mode fixtures and assertions choose their own mask, independent of the runner.
 let inherited_mask: number;
 beforeEach(() => {
   inherited_mask = process.umask(0o022);
@@ -157,8 +155,7 @@ test('late unit collision preserves foreign files, restores empty data, and perm
   }
 });
 
-// Risk: a provider beside Node or in the release shadows the account's logged-in command.
-// Existing install tests check service writes, but do not resolve colliding executables.
+// Risk: A provider beside Node or in the release shadows the account's logged-in command.
 test('machine provider lookup prefers the account over Node and packaged commands', async () => {
   const value = await fixture();
   const account = join(value.root, '.local/bin');

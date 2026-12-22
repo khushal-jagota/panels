@@ -1,4 +1,3 @@
-/** Real spool rows and the real file worker. Only the two home requests are scripted. */
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -137,7 +136,6 @@ async function fixture(
     await store.stop(stop_options());
     rmSync(root, { recursive: true, force: true });
   });
-  /** A file old enough that its timestamp alone proves it unchanged. */
   const write = (path: string, text: string, age_seconds = 60, owner: string = scope) => {
     const file = join(scope === 'manager' ? former : tickets, owner, path);
     writeFileSync(file, text);
@@ -159,7 +157,6 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
   writeFileSync(join(f.root, 'foreign/secret'), 'outside the Ticket');
   symlinkSync(join(f.root, 'foreign'), join(f.ticket, 'artifacts/link'), 'dir');
 
-  // A restart resumes: the start pass finds the Ticket folder without any new item.
   f.sync.start();
   await f.sync.settled();
   expect([...f.uploads].sort()).toEqual([
@@ -694,7 +691,6 @@ test("a Manager's artifacts use its current identity after it binds its existing
   await f.sync.settled();
   expect(sent).toEqual(['manager:m_new page.md', 'manager:m_new deep/b.txt']);
 
-  // A Manager's activity, not a Ticket's, starts its pass.
   rmSync(join(f.ticket, 'artifacts/deep/b.txt'));
   f.store.note_ticket_activity('manager');
   await f.sync.settled();

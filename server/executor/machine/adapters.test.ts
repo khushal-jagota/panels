@@ -62,7 +62,7 @@ function mac_host(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform = 'd
     one_shot_children: {} as OwnedOneShotChildren,
     worker_supervision: {} as WorkerSupervisionRuntime,
     environment: { HOME: home, ...environment },
-    executable_path: () => null,
+    executable_path: (name) => '/synthetic/bin/' + name,
     platform,
   });
 }
@@ -95,7 +95,7 @@ test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishe
   }
 });
 
-test('an explicit Mac CLAUDE_CONFIG_DIR is passed through unchanged', () => {
+test('a CLAUDE_CONFIG_DIR that is set goes to Claude unchanged, except the default folder on Linux', () => {
   const configured = '/synthetic/configured-claude';
   const launch = claude_launch({
     CLAUDE_CONFIG_DIR: configured,
@@ -108,16 +108,13 @@ test('an explicit Mac CLAUDE_CONFIG_DIR is passed through unchanged', () => {
   expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(configured);
   expect(launch.host.environment.CLAUDE_CONFIG_DIR).toBe(configured);
   expect(launch.host.native_skill_home('claude').path).toBe(configured);
-});
-
-test('a Linux provider folder, and the default folder that a Mac names, keep CLAUDE_CONFIG_DIR', () => {
-  for (const [platform, configured] of [
-    ['linux', '/synthetic/configured-claude'],
+  for (const [platform, folder] of [
+    ['linux', configured],
     ['darwin', join(home, '.claude')],
   ] as const) {
-    const launch = claude_launch({ CLAUDE_CONFIG_DIR: configured }, platform);
-    expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(configured);
-    expect(launch.host.native_skill_home('claude').path).toBe(configured);
+    const other = claude_launch({ CLAUDE_CONFIG_DIR: folder }, platform);
+    expect(other.environment.get('CLAUDE_CONFIG_DIR')).toBe(folder);
+    expect(other.host.native_skill_home('claude').path).toBe(folder);
   }
 });
 
@@ -135,6 +132,27 @@ test('a backend this build has no driver for is refused, not launched as another
   expect(() => host.native_skill_home('hermes')).toThrow(
     'This machine cannot run the hermes backend.',
   );
+  let installed: string | null = null;
+  const empty = create_machine_adapter_host({
+    drivers,
+    panels_server_url: 'http://127.0.0.1:9',
+    child_processes: {} as OwnedChildProcesses,
+    one_shot_children: {} as OwnedOneShotChildren,
+    worker_supervision: {} as WorkerSupervisionRuntime,
+    environment: { HOME: home },
+    executable_path: (name) => (name === installed ? `/synthetic/bin/${name}` : null),
+  });
+  const refusal = () => {
+    try {
+      empty.factory({ backend_key: 'codex' } as ResolvedConversationStart);
+    } catch (error) {
+      return error;
+    }
+  };
+  const message = 'Codex is not installed on this machine. Install it in Settings, Backends.';
+  expect(refusal()).toMatchObject({ message, refusal_code: 'no_agent_installed' });
+  installed = 'claude';
+  expect(refusal()).toMatchObject({ message, refusal_code: 'agent_not_installed' });
 });
 
 // Risk: Antigravity on an executor omits GEMINI_HOME, leaks host Google credentials into agy acp,

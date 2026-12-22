@@ -1,3 +1,4 @@
+import type { QuotedMessage } from '../message_delivery/data/moved_messages.ts';
 import type { CancellationOrigin } from './cancellations.ts';
 import type { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { ConversationActivity } from './activity.ts';
@@ -229,6 +230,16 @@ export class PromptDeliveryQueued {
 export class PromptDeliveryInjected {
   declare private readonly _PromptDeliveryInjected: void;
 }
+/** Names a refusal that the person can correct, where its reason does not say how. */
+export const RefusalCode = {
+  /** The machine has another agent. */
+  agent_not_installed: 'agent_not_installed',
+  no_agent_installed: 'no_agent_installed',
+} as const;
+export type RefusalCode = (typeof RefusalCode)[keyof typeof RefusalCode];
+export function refusal_code(value: unknown): RefusalCode | null {
+  return Object.values(RefusalCode).find((code) => code === value) ?? null;
+}
 export class PromptDeliveryRefused {
   readonly refusal_reason: PromptDeliveryRefusalReason;
   constructor(values: { refusal_reason: PromptDeliveryRefusalReason }) {
@@ -309,7 +320,13 @@ export type PromptDeliveryFate =
   | PromptDeliveryUncertain
   | PromptDeliverySuppressed;
 export type HeldPromptPromotionFate = PromptDeliveryFate;
+/** The iPhone that sent this message as a reply to a notification, and the name on that alert. */
+export interface NotificationReplySource {
+  readonly device_id: string;
+  readonly name: string;
+}
 export interface NativeMessageOperation {
+  notification_reply?: NotificationReplySource;
   in_admission?: (
     transaction: TransactionSql,
     conversation_id: string,
@@ -350,6 +367,8 @@ export interface SendOptions {
   recording_receipt?: NativeMessageOperation | null;
   /** The decisions a Worker step opener carries; its prompt row records them. */
   step_decisions?: readonly StepDecision[];
+  /** What this first message of a move quotes. */
+  quoted_messages?: readonly QuotedMessage[];
 }
 export interface RecordMessageToOwnerOptions {
   sender_label: string;
@@ -453,6 +472,11 @@ export interface ConversationSystem {
    * this conversation. After a delete it also takes nothing more.
    */
   close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
+  /**
+   * The machine of this conversation was removed, so no process proves its end. Ends the turn and
+   * discards what waits.
+   */
+  leave_removed_machine(conversation_id: string, options: { for_good: boolean }): Promise<void>;
   /**
    * A stop for a move keeps the waiting messages and holds them. After a move, this conversation
    * takes nothing more. After a failed one, they go out here.

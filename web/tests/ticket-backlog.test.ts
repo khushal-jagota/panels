@@ -19,7 +19,7 @@ describe("the Ticket's menu", () => {
     expect([staffWorking(0), staffWorking(1), staffWorking(2)]).toEqual([
       "No Workers running", "1 Worker running", "2 Workers running"
     ]);
-    const away = { machine_id: "m1", name: "Mac", icon: "laptop" as const, color: "jade" as const, is_home: false, available: false, running_workers: 1, waiting_tickets: 1 };
+    const away = { machine_id: "m1", name: "Mac", icon: "laptop" as const, color: "jade" as const, is_home: false, available: false, running_workers: 1, joined: true, waiting_tickets: 1 };
     expect(machineStatus(away).rest).toBe("1 Worker running · 1 Worker waits");
     expect(machineStatus({ ...away, waiting_tickets: 2 }).rest).toBe("1 Worker running · 2 Workers waiting");
     expect(archivedText(1700000000, 1, new Date(1700000000 * 1000))).toContain("1 done Worker");

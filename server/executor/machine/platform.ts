@@ -1,5 +1,4 @@
 import { ExecutorValidationError } from '../protocol_errors.ts';
-/** The Mac executor's only bridge to operating-system-specific paths and libc calls. */
 import { constants, fstatSync } from 'node:fs';
 import { constants as os_constants, homedir } from 'node:os';
 import { getPriority, setPriority } from 'node:os';
@@ -508,7 +507,6 @@ export function open_directory_descriptor(
     throw error;
   }
 }
-/** Open one regular file; each lookup stays relative to its retained parent. */
 export function open_regular_descriptor(path: string): number {
   const parent = open_directory_descriptor(dirname(path));
   let descriptor: number;
@@ -516,6 +514,8 @@ export function open_regular_descriptor(path: string): number {
     descriptor = open_relative(
       parent,
       basename(path),
+      // Keep O_NONBLOCK, so that opening a FIFO cannot block the file worker before the
+      // regular-file check refuses it.
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
     );
   } catch (error) {
@@ -672,7 +672,6 @@ export function parse_agent_process_snapshot(text: string): AgentProcessSnapshot
   }
   return result;
 }
-/** Production probes use the invocation's existing command and child ownership. */
 export function mac_agent_process_platform(children: OwnedOneShotChildren): AgentProcessPlatform {
   if (native_platform() !== 'darwin' || backend_io_is_test())
     throw new Error('Native Mac agent process probes require a production Darwin host.');
@@ -762,7 +761,6 @@ const MAC_SUPERVISOR_NODE = 'supervisor/node/bin/node';
 const MAC_SUPERVISOR_BOOTSTRAP = 'supervisor/server/executor/mac/entrypoint.ts';
 const MAC_APP_NAME = 'Panels TypeScript.app';
 const MAC_BUNDLE_ID = 'com.panels.executor.typescript.app';
-/** The signed launcher app travels inside the runtime archive at this relative path. */
 export const MAC_RUNTIME_LAUNCHER_APP = `launcher/${MAC_APP_NAME}`;
 export function mac_installation_paths(home: string) {
   if (!isAbsolute(home) || home.includes('\0'))
@@ -826,11 +824,7 @@ export function plist(value: Record<string, PlistValue>): string {
   );
 }
 
-/**
- * The launcher app is the same for every account, so a release can sign it once.
- * It reads the account's home from the user database, never from the environment,
- * for executor and console commands. Worker mode retains its release's Node.
- */
+/** The launcher reads the account's home from the user database, never from the environment. */
 export function mac_launcher_bundle() {
   const info = plist({
     CFBundleIdentifier: MAC_BUNDLE_ID,
@@ -947,7 +941,6 @@ int main(int argc, char **argv) {
   return { bundle_id: MAC_BUNDLE_ID, info_plist: info, launcher_source: launcher };
 }
 
-/** The account-specific files of one installation. A join writes them on the machine. */
 export function mac_installation_assets(options: {
   home: string;
   revision: string;
@@ -1046,7 +1039,7 @@ export function darwin_worker_process_birth(pid: number): string | null {
   const sysctl = native(
     'int sysctl(const int *name, unsigned int namelen, void *oldp, size_t *oldlenp, const void *newp, size_t newlen)',
   );
-  const mib = new Int32Array([1, 14, 1, pid]); // CTL_KERN, KERN_PROC, KERN_PROC_PID.
+  const mib = new Int32Array([1, 14, 1, pid]);
   const length = new BigUint64Array([0n]);
   try {
     checked('sysctl KERN_PROC_PID size', () => sysctl(mib, mib.length, null, length, null, 0));
@@ -1187,7 +1180,6 @@ export function darwin_prepare_worker_session(): void {
     checked('setsid', () => native('int setsid(void)')());
 }
 
-/** Read-only Darwin observations share the existing libproc and libc bridges. */
 export function darwin_process_bytes(pid: number, flavor: number, size: number): Buffer {
   const bytes = Buffer.alloc(size);
   koffi.errno(0);

@@ -9,14 +9,11 @@
   import { saveFailureText } from "../../lib/settings/saveFailure";
   import type { ManagedSkill, ManagedSkillField } from "../../lib/types";
 
-  /* An agent's skill: its name, its description, and its instructions. Description and
-     instructions each open an editor with Save and Cancel. A failed save keeps the editor
-     open with the text and says why. The instructions are edited without the copies of
-     frontmatter some stored bodies begin with; those are written back as they were. */
+  /* Some stored skill bodies begin with copies of their frontmatter, which are stripped for
+   * editing and written back as they were. */
   let { skill, first = false, rowIdPrefix, descriptionAriaLabel, bodyAriaLabel, bodyPlaceholder, onSave }: {
     skill: ManagedSkill;
     first?: boolean;
-    /** `agents:<id>`; the description row is `<prefix>:description`. */
     rowIdPrefix: string;
     descriptionAriaLabel: string;
     bodyAriaLabel: string;

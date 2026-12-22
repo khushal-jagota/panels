@@ -1,4 +1,3 @@
-/** Launch authorization and durable custody wrap the caller's existing native owner. */
 import { accessSync, constants, statSync } from 'node:fs';
 import { lstat, mkdir, readdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -35,7 +34,6 @@ import { launch_step_summary } from '../platform_runtime/darwin/launchd/steps.ts
 
 /** A placeholder only. It is never reported as the reason a launch failed. */
 const PENDING_REASON = 'Launch pending';
-/** The executor's own log keeps every app-launcher failure with its last step and step times. */
 function app_launcher_failure(record: WorkerProcessRecord, reason: string): Error {
   const step = record.launch_failed_step
     ? `failed step: ${record.launch_failed_step}`
@@ -77,7 +75,6 @@ export class WorkerSupervisor {
     options: {
       runtime: WorkerSupervisionRuntime;
       conversation_id: string;
-      /** From `worker_ticket_id(resolved_start)`. Null keys the record by conversation. */
       worker_ticket_id: string | null;
     },
   ): Promise<WorkerSupervisor> {
@@ -88,7 +85,6 @@ export class WorkerSupervisor {
     const same_key = (record: WorkerProcessRecord): boolean =>
       record.ticket_id === ticket_id &&
       (worker_ticket_id !== null || record.conversation_id === conversation_id);
-    // Only a Worker launch speaks of its Ticket and of Worker custody.
     const words =
       worker_ticket_id === null
         ? {

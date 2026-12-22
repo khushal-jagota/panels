@@ -1,4 +1,3 @@
-/** Native plist conversion and exclusive writes share the retained directory bridge. */
 import {
   constants,
   fstatSync,

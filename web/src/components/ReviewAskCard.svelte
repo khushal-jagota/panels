@@ -51,9 +51,7 @@
     completeUserInputAnswers,
     declineLosesAnswer,
     filesRefusedNote,
-    followUpUploadDraftKey,
     pendingAnswerAttachments,
-    clearUserInputDraft,
     emptyUserInputDraft,
     finishUserInputDraft,
     recallUserInputDraft,
@@ -70,7 +68,6 @@
   let { item, onSkip, onResolved, onBusy, embedded = false, footer }: {
     item: ReviewAskItem;
     onSkip: () => void;
-    /** This card answered its ask. An ask answered elsewhere leaves when the queue drops it. */
     onResolved: () => void;
     onBusy?: (busy: boolean, conversationId: string) => void;
     embedded?: boolean;
@@ -192,8 +189,6 @@
       const { fate } = await answerPermissionAsk(conversationId, ask.ask_id, optionId);
       if (fate !== "refused") answered = ask.ask_id;
       note = sentence(fate, "The backend did not take that answer. Open the conversation to stop the turn.");
-      // The card leaves when the conversation is read again. Review waits for that only
-      // a short, limited time.
       if (fate === "refused") return;
       await withinScreenWait(load());
       resolveIfClosed();
@@ -211,7 +206,7 @@
     const files = [...Object.values(answerAttachments).flat(), ...Object.values(savedDraft?.attachmentsByQuestion ?? {}).flat(),
       ...savedAnswerFiles(key, conversationId, { requestId: request_id, questions })];
     return declineLosesAnswer(questions, draft, files,
-      { words: savedDraft?.inheritedText, files: recallDraftUploads(followUpUploadDraftKey(key, request_id)) });
+      { words: savedDraft?.inheritedText, files: recallDraftUploads(key) });
   }
   /** Refuses the whole question. The turn runs on: this is not Stop. */
   async function declineQuestion(): Promise<void> {
@@ -230,7 +225,8 @@
       if (fate !== "refused") answered = request.request_id;
       note = sentence(fate, "The backend did not take that decline. Answer the question or open the conversation to stop the turn.", true);
       if (fate === "refused") return;
-      clearUserInputDraft(conversationId, request.request_id);
+      finishUserInputDraft(conversationId, { requestId: request.request_id, questions: request.questions }, {},
+        messageDraftKey({ kind: item.owner_kind, id: item.owner_id }));
       releaseAttachments();
       await withinScreenWait(load());
       resolveIfClosed();
@@ -349,8 +345,6 @@
         {#if error}<ErrorLine {error} />{/if}
       </section>
     {:else if credentialRequest}
-      <!-- The form the conversation shows, with its own plane. Saving or declining it settles the
-           request, and the card leaves when the queue no longer holds it. -->
       <div class="ask-credential" data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
         <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} />
       </div>
@@ -365,11 +359,9 @@
 </div>
 
 <style>
-  /* The same card as a proposal: its plane, its line above, its prose, and its action row. */
   .ask { padding:var(--page-card-pad); background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
   .ask--alone { margin-top:var(--space-5); }
   .ask:not(.ask--alone), .ask-credential:not(.ask--alone) { margin-bottom:var(--space-3); }
-  /* Inside a Ticket's card the key request can follow the title directly. */
   .ask-credential:not(.ask--alone) { margin-top:var(--space-4); }
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }

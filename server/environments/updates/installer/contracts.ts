@@ -1,7 +1,6 @@
 import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type { ReleaseExecution } from '../../release/contracts.ts';
 
-/** Canonical preparation facts. Database and attempt storage are independent. */
 export interface InstallerRequest {
   readonly current_root: string;
   readonly database: string;
@@ -49,7 +48,6 @@ export interface InstallerEffects {
    */
   verify_snapshot(snapshot: string, deployed_revision: string): Promise<void>;
   restore(snapshot: string, lifetime_lock_fd?: number): Promise<void>;
-  /** After the swap and before start: the new app brings the stopped database to its head. */
   schema_steps(lifetime_lock_fd: number, backup_taken: boolean): Promise<void>;
   /**
    * After the swap and before start: the new app writes its own service files over the installed

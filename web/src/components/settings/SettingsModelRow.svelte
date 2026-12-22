@@ -5,9 +5,6 @@
   import SkeletonRegion from "../SkeletonRegion.svelte";
   import SettingsRow from "./SettingsRow.svelte";
 
-  /* The "Model" row of an agent or Worker type: the product's model and effort picker,
-     which saves the launch defaults as soon as a model is chosen. A failed save puts the
-     picker back and says so under the row. */
   let { description, rowId, value, door }: {
     description?: string;
     rowId: string;

@@ -3,10 +3,10 @@
   import { queries } from "../../lib/queryCatalogue";
   import { machineName, type TicketLocale } from "../../lib/ticketMachines";
   import MachineSymbol from "./MachineSymbol.svelte";
-  let { locale, machineId, accessible = true, showName = false }: { locale?: TicketLocale; machineId?: string; accessible?: boolean; showName?: boolean } = $props();
+  let { locale, machineId, savedName, accessible = true, showName = false }: { locale?: TicketLocale; machineId?: string; savedName?: string | null; accessible?: boolean; showName?: boolean } = $props();
   const machines = createQuery(() => queries.machines());
   const machine = $derived(machines.data?.machines.find(item => machineId && item.machine_id === machineId));
-  const name = $derived(machineName(locale, machineId, machines.data?.machines));
+  const name = $derived(machineName(locale, machineId, machines.data?.machines, savedName));
 </script>
 <span class="machine-identity" class:with-name={showName} data-ticket-locale={locale} data-machine-id={machineId} data-machine-color={machine?.color} role={accessible ? "img" : undefined} aria-label={accessible ? `Runs on ${name}` : undefined} title={`Runs on ${name}`} aria-hidden={accessible ? undefined : "true"}>
   <MachineSymbol icon={machine?.icon} />{#if showName}<span>{name}</span>{/if}

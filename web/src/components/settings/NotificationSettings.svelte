@@ -9,12 +9,10 @@
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsSwitchRow from "./SettingsSwitchRow.svelte";
   import { mutateJson } from "../../lib/mutate";
+  import { registerPushSubscription } from "../../lib/pushSubscription";
   import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
 
-  /* Notifications: this device's Web Push subscription, then one switch per notification
-     type of each subject. The server's preferences are the saved values; a press saves at
-     once and the page's read refreshes after it. */
   type DeviceState = "checking" | "desktop" | "unsupported" | "install" | "ready" | "blocked" | "enabled" | "working";
 
   const settings = createQuery(() => queries.notificationSettings());
@@ -41,15 +39,6 @@
     return ios && !standalone;
   }
 
-  async function registerWithPanels(subscription: PushSubscription): Promise<string> {
-    const json = subscription.toJSON();
-    const response = await mutateJson<{ subscription_id: string }>("/api/notifications/subscriptions", {
-      method: "POST",
-      body: { endpoint: subscription.endpoint, keys: { p256dh: json.keys?.p256dh, auth: json.keys?.auth } }
-    });
-    return response.subscription_id;
-  }
-
   async function reconcileDevice(): Promise<void> {
     // The desktop app serves the screens from its own scheme. Its native side shows the notifications.
     if (location.protocol === "panels:") {
@@ -70,7 +59,7 @@
       deviceState = "ready";
       return;
     }
-    subscriptionId = await registerWithPanels(subscription);
+    subscriptionId = await registerPushSubscription(subscription);
     deviceState = "enabled";
   }
 
@@ -98,7 +87,7 @@
           userVisibleOnly: true,
           applicationServerKey: base64UrlToBytes(settings.data?.vapid_public_key ?? "")
         }));
-      subscriptionId = await registerWithPanels(subscription);
+      subscriptionId = await registerPushSubscription(subscription);
       deviceState = "enabled";
     } catch (error) {
       deviceError = error;
@@ -112,7 +101,7 @@
     try {
       const registration = await navigator.serviceWorker.ready;
       const subscription = await registration.pushManager.getSubscription();
-      if (subscription && !subscriptionId) subscriptionId = await registerWithPanels(subscription);
+      if (subscription && !subscriptionId) subscriptionId = await registerPushSubscription(subscription);
       if (subscriptionId) {
         await mutateJson(`/api/notifications/subscriptions/${subscriptionId}`, { method: "DELETE" });
       }
@@ -170,6 +159,5 @@
 </SettingsPage>
 
 <style>
-  /* While this browser is checked, the description is one quiet line the height of its ink. */
   .notification-checking-line { display:block; width:60%; height:8px; margin:calc((1lh - 8px) / 2) 0; border-radius:var(--radius-sm); background:var(--skeleton-line); }
 </style>

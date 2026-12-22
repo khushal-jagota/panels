@@ -85,6 +85,8 @@ export interface OwnerSendBody {
   reconciles_sequence: number | null;
   /** The stage whose proposal the User was editing, for a message from the proposal editor. */
   proposal_stage?: ProposalStage;
+  /** The name on the alert that the User answered, for a reply from an iPhone notification. */
+  notification_name?: string;
   provided_fields: Set<string>;
 }
 export function named_choice(body: OwnerSendBody): NamedChoice {
@@ -304,6 +306,7 @@ export function parse_owner_send_body(
   const sender_message_id = text(raw, 'sender_message_id', [], true);
   const sent_at_unix_milliseconds = integer('sent_at_unix_milliseconds');
   const reconciles_sequence = integer('reconciles_sequence', 0);
+  const notification_name = text(raw, 'notification_name');
   const place = raw.proposal_stage;
   const proposal_stage = object(place) && {
     worker_type: text(place, 'worker_type', ['proposal_stage'], false, true)!,
@@ -326,6 +329,7 @@ export function parse_owner_send_body(
     sent_at_unix_milliseconds,
     reconciles_sequence,
     ...(proposal_stage && { proposal_stage }),
+    ...(notification_name && { notification_name }),
     provided_fields: new Set(Object.keys(raw)),
   };
 }

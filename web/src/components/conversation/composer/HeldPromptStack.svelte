@@ -15,6 +15,9 @@
   const machineWaitingReason = getContext<MachineWaitingReason | undefined>(MACHINE_WAITING_REASON);
   const waitingReason = $derived(machineWaitingReason?.() ?? null);
 
+  const isHeldAfterStop = (message: SentMessage) =>
+    message.fate.kind === "held" && message.fate.queueReason === "stop_unconfirmed";
+
   let actionInFlight = $state<string | null>(null);
   let openLine = $state<string | null>(null);
 
@@ -32,6 +35,11 @@
     {#if waitingReason}
       <li class="chat-qwait" role="status" data-conversation-machine-waiting>{waitingReason}</li>
     {/if}
+    {#if messages.some(isHeldAfterStop)}
+      <li class="chat-qwait" role="status" data-conversation-held-after-stop>
+        On hold: the agent did not confirm Stop before the move. Choose Send now for each message to send.
+      </li>
+    {/if}
     {#each messages as message (message.messageId)}
       {@const heldPromptId = message.fate.kind === "held" ? message.fate.heldPromptId : null}
       {@const upload = uploadPresentation(message)}
@@ -39,7 +47,7 @@
       {@const idle = actionInFlight === null}
       {@const actionable = heldPromptId !== null}
       <li class="chat-qrow" data-conversation-held-row={message.messageId} data-open={openLine === message.messageId || undefined}>
-        {#snippet words()}{#if from}<span class="chat-qrow-from">{from}{" · "}</span>{/if}{queuedMessageLabel(message.content)}{/snippet}
+        {#snippet words()}{#if from}<span class="chat-qrow-from">{from}{" · "}</span>{/if}{queuedMessageLabel(message.content)}{#if isHeldAfterStop(message)}<span class="chat-qrow-state">{" · On hold"}</span>{/if}{/snippet}
         {#if actionable}
           <button type="button" class="chat-qrow-txt" aria-expanded={openLine === message.messageId}
             onclick={() => (openLine = openLine === message.messageId ? null : message.messageId)}>{@render words()}</button>

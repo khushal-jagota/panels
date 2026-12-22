@@ -73,7 +73,7 @@ export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
     ],
   },
   {
-    key: 'chief_of_staff',
+    key: 'chief',
     label: 'The Boss',
     principal_kind: 'chief',
     notification_type_ids: ['awaiting_reply', 'awaiting_answer', 'errored'],

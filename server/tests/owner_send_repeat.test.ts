@@ -50,7 +50,6 @@ test('a repeated first message reaches each owner once and the repeat is answere
   const manager = database.write((tx) => {
     // The rows application bootstrap writes and the rules seed lacks.
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'repeat-view',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'repeat')");
     tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-manager','high')");
     return create_manager(tx, {
@@ -132,7 +131,17 @@ test('a repeated first message reaches each owner once and the repeat is answere
         method,
         headers: {
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-          ...(iosBuild === undefined ? {} : { 'x-panels-ios-build': String(iosBuild) }),
+          ...(iosBuild === undefined
+            ? {}
+            : {
+                'x-panels-ios-build': String(iosBuild),
+                'x-panels-client': JSON.stringify({
+                  kind: 'ios',
+                  device_id: 'phone',
+                  version: '1',
+                  build: iosBuild,
+                }),
+              }),
         },
         ...(body === undefined ? {} : { body }),
       });
@@ -164,12 +173,12 @@ test('a repeated first message reaches each owner once and the repeat is answere
       {
         kind: 'chief',
         id: 'chief',
-        base: '/chief/conversation',
+        base: '/managers/chief/conversation',
         link: () =>
           database.read(
             (sql) =>
               sql.get<{ conversation_id: string | null }>(
-                "SELECT conversation_id FROM agents WHERE agent_key='chief_of_staff'",
+                "SELECT conversation_id FROM agents WHERE agent_key='manager_chief'",
               )?.conversation_id,
           ),
       },
@@ -246,7 +255,11 @@ test('a repeated first message reaches each owner once and the repeat is answere
       });
       first_bodies.set(owner.kind, body);
       const send = () => call('POST', owner.base + '/send', body);
-      const concurrent = await Promise.all([send(), send()]);
+      // An offline phone can still send to the old address while the web retries.
+      const concurrent = await Promise.all([
+        owner.kind === 'chief' ? call('POST', '/chief/conversation/send', body) : send(),
+        send(),
+      ]);
       for (const reply of concurrent) expect(reply, owner.kind).toMatchObject({ status: 200 });
       const id = concurrent[0].body.conversation_id;
       expect(typeof id, owner.kind).toBe('string');
@@ -266,7 +279,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
         conversation_id: id,
         outcome: 'delivered',
         refusal_reason: null,
+        refusal_code: null,
         reason: null,
+        conversation_removed: false,
       });
       const later = await send();
       expect(later, owner.kind).toEqual({
@@ -545,7 +560,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     const chief = owners[0];
     const first = chief.link()!;
     expect((await call('POST', '/chief/conversation/reset')).status).toBe(200);
-    const repeated = await call('POST', chief.base + '/send', first_bodies.get('chief'));
+    const repeated = await call('POST', '/chief/conversation/send', first_bodies.get('chief'));
     expect(repeated).toEqual({ status: 200, body: { conversation_id: first, fate: 'started' } });
     expect(chief.link()).toBeNull();
     expect(prompts('repeat-chief')).toEqual([{ conversation_id: first, kind: 'prompt' }]);
@@ -556,7 +571,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
         conversation_id: first,
         outcome: 'delivered',
         refusal_reason: null,
+        refusal_code: null,
         reason: null,
+        conversation_removed: false,
       },
     });
     expect(
@@ -582,9 +599,16 @@ test('a repeated first message reaches each owner once and the repeat is answere
       sender_label: 'You',
       mode: 'queue',
       sender_message_id: queued_id,
+      notification_name: 'Wren',
     });
     const lookup = `/conversation/owner-sends/${queued_id}?owner_kind=manager&owner_id=${manager.id}`;
-    const queued = await call('POST', manager_owner.base + '/send', queued_body);
+    // A phone's reply to a notification keeps its mark through the restart.
+    const queued = await call(
+      'POST',
+      manager_owner.base + '/send',
+      queued_body,
+      MINIMUM_SUPPORTED_BUILD,
+    );
     expect(queued).toEqual({
       status: 200,
       body: { conversation_id: target, fate: 'accepted', message_id: queued_id },
@@ -595,7 +619,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
         conversation_id: target,
         outcome: 'pending',
         refusal_reason: null,
+        refusal_code: null,
         reason: null,
+        conversation_removed: false,
       },
     });
     // A real agent reports its session before a restart needs it.
@@ -609,9 +635,12 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // A held message has no final answer yet, so none is stored.
     expect(
       database.read((sql) =>
-        sql.get('SELECT outcome FROM messages WHERE message_id=?', [queued_id]),
+        sql.get(
+          "SELECT outcome,json_extract(payload,'$.notification_reply') AS notification_reply FROM messages WHERE message_id=?",
+          [queued_id],
+        ),
       ),
-    ).toEqual({ outcome: null });
+    ).toEqual({ outcome: null, notification_reply: '{"device_id":"phone","name":"Wren"}' });
     await server.close({ deadline: performance.now() / 1000 + 30 });
     server = undefined;
     server = await start();
@@ -692,6 +721,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(failed.body.outcome).toEqual({
       message_id: preflight_id,
       conversation_id: null,
+      refusal_code: null,
+      conversation_removed: false,
       outcome: 'refused',
       // The stored outcome names the cause, not a backend write.
       refusal_reason: 'refused_before_acceptance',

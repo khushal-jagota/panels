@@ -50,7 +50,6 @@ test('Stop holds queued and immediate messages until the original report complet
 });
 
 // A successful load proves neither process ownership nor that an external agent stopped.
-// Reopen the private record to check that losing the in-memory child cannot release work.
 test.each(['match', 'missing', 'mismatch', 'empty history'])(
   'Stop recovery with %s session evidence',
   async (evidence) => {

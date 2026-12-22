@@ -39,7 +39,7 @@ import {
   authenticate_launch_token,
   canonical_principal,
 } from '../agent_identity/data.ts';
-import { move_work, move_everything } from './service.ts';
+import { move_work } from './service.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { work_move_status, unfinished_work } from './data.ts';
 import { awaited_home_request, write_awaited_home, type AwaitedHome } from './homes_data.ts';
@@ -48,7 +48,10 @@ import {
   require_recipient_available,
 } from '../message_delivery/data/lifecycles.ts';
 import { routes } from './routes.ts';
-import { _unlink_give_back_the_claim_and_write_configuration } from '../tickets/worker_restart.ts';
+import {
+  _unlink_give_back_the_claim_and_write_configuration,
+  restart_worker,
+} from '../tickets/worker_restart.ts';
 import type { WorkMoveProof, WorkMoveSource } from './contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { awaited_ticket_files } from '../tickets/data/index.ts';
@@ -59,7 +62,7 @@ import {
   text_message_content,
 } from '../conversation/message_content.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
-import { accept_message } from '../message_delivery/data/messages.ts';
+import { accept_message, require_message_target_of } from '../message_delivery/data/messages.ts';
 import { OWNER, CHIEF, PlannerError } from '../core/contracts.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
@@ -282,6 +285,10 @@ test('source unavailability, unproven cleanup and unpublished work never change 
       machine_id: ORIGINAL_MAC_MACHINE_ID,
     }),
   ).toMatchObject({ moved: false, error: 'cleanup remains unknown' });
+  // Nobody proved this stop, so the Worker takes no message until a later move proves one.
+  expect(() =>
+    database.read((sql) => require_recipient_available(sql, { kind: 'ticket', id: ticket.id })),
+  ).toThrow('unfinished');
   expect(registry.work_move_source).not.toHaveBeenCalled();
   kill.mockRestore();
   registry.work_move_source.mockRejectedValueOnce(new Error('unpushed work'));
@@ -290,17 +297,18 @@ test('source unavailability, unproven cleanup and unpublished work never change 
       owner: { kind: 'ticket', id: ticket.id },
       machine_id: ORIGINAL_MAC_MACHINE_ID,
     }),
-  ).toMatchObject({ moved: false, error: 'unpushed work' });
+  ).toMatchObject({
+    moved: false,
+    error: expect.stringMatching(/^unpushed work\. The agent stopped/),
+  });
   expect(read(database, ticket.id)).toMatchObject({
     machine_id: HOME_MACHINE_ID,
     conversation_id: 'conv_source',
   });
   await expect_waiting_in('conv_source');
   const target = { kind: 'ticket' as const, id: ticket.id };
-  expect(() => database.read((sql) => require_recipient_available(sql, target))).toThrow(
-    expect.objectContaining({ code: 'validation' }),
-  );
-  // Failed cleanup remains fenced, but the same explicit move can prove cleanup and recover.
+  // The stop was proven, so the Worker takes messages where it is.
+  expect(() => database.read((sql) => require_recipient_available(sql, target))).not.toThrow();
   registry.work_move_source.mockResolvedValueOnce({
     published_branch: null,
     published_revision: null,
@@ -453,6 +461,47 @@ test('a move during a command run stops the run before the proof, and no run sta
     }),
   );
   expect(database.read((sql) => moved_files_request(sql, id)).move_id).not.toBe(move_id);
+  // A move that fails keeps a command stage closed, or the stopped command starts there again. The
+  // messages of its Worker wait too, and go out after a person runs the command again.
+  await start_ticket_conversation(
+    system,
+    database,
+    ticket,
+    worker_resolve(database, read(database, id)),
+    {
+      conversation_id: 'conv_worker',
+      now,
+    },
+  );
+  const target = { kind: 'ticket' as const, id };
+  database.write((tx) => {
+    tx.run('UPDATE command_runs SET ended_at_ms=2 WHERE ended_at_ms IS NULL');
+    accept_message(tx, 'conv_worker', {
+      content: text_message_content('Read this'),
+      sender_label: 'You',
+      sender: OWNER,
+      recipient: target,
+      sender_message_id: 'waits',
+      owner_read_through_sequence: null,
+      recovery_references: [],
+      selection_change: null,
+    } as never);
+  });
+  const usable = () =>
+    database.read((sql) => require_message_target_of(sql, 'conv_worker', 'waits'));
+  registry.work_move_source.mockImplementation(async () => {
+    throw new Error('unpushed work');
+  });
+  expect(await move_work(services, { owner: target, machine_id: HOME_MACHINE_ID })).toMatchObject({
+    moved: false,
+    error: 'unpushed work',
+  });
+  expect(await start()).toBe(false);
+  expect(usable).toThrow('lifecycle');
+  const end_move = vi.spyOn(system, 'end_move').mockClear();
+  await restart_worker(system, database, OWNER, id, { now: () => now, rerun_command: true });
+  expect(usable).not.toThrow();
+  expect(end_move).toHaveBeenCalledExactlyOnceWith('conv_worker', { moved: false });
 });
 
 test('Chief and Manager moves retain their own destination after reset and receive their own record', async () => {
@@ -472,7 +521,7 @@ test('Chief and Manager moves retain their own destination after reset and recei
     tx.run("UPDATE managers SET goal='Keep this goal' WHERE id=?", [id]);
   });
   for (const owner of [{ kind: 'manager' as const, id }, { kind: 'chief' as const }]) {
-    const key = owner.kind === 'chief' ? 'chief_of_staff' : `manager_${id}`;
+    const key = owner.kind === 'chief' ? 'manager_chief' : `manager_${id}`;
     const home_id = owner.kind === 'chief' ? 'chief' : id;
     const move = () => move_work(services, { owner, machine_id: ORIGINAL_MAC_MACHINE_ID });
     const waits = () => database.read((sql) => awaited_home_request(sql, home_id));
@@ -586,12 +635,13 @@ test('bulk moves require a completed server move and preserve individual refusal
   expect(database.read((sql) => agent_machine_id(sql, { kind: 'chief' }))).toBe(HOME_MACHINE_ID);
   database.write((tx) =>
     tx.run(
-      "INSERT INTO agents(agent_key,machine_id) VALUES('chief_of_staff',?) ON CONFLICT(agent_key) DO UPDATE SET machine_id=excluded.machine_id",
+      "INSERT INTO agents(agent_key,machine_id) VALUES('manager_chief',?) ON CONFLICT(agent_key) DO UPDATE SET machine_id=excluded.machine_id",
       [HOME_MACHINE_ID],
     ),
   );
   expect(database.read(work_move_status)).toEqual({ move_everything_machine_id: null });
-  await expect(move_everything(services, ORIGINAL_MAC_MACHINE_ID)).rejects.toThrow(
+  const { create_operation, read_operations, run_operation } = await import('./operations.ts');
+  expect(() => create_operation(services, ORIGINAL_MAC_MACHINE_ID)).toThrow(
     'after a successful server move',
   );
   database.write((tx) => {
@@ -606,25 +656,43 @@ test('bulk moves require a completed server move and preserve individual refusal
   expect(database.read(unfinished_work)).not.toContainEqual({ kind: 'ticket', id: done.id });
   expect(database.read(unfinished_work)).not.toContainEqual({ kind: 'manager', id: settled });
   registry.work_move_source.mockRejectedValue(new Error('Push source work first'));
-  const result = await move_everything(services, ORIGINAL_MAC_MACHINE_ID);
+  await run_operation(services, create_operation(services, ORIGINAL_MAC_MACHINE_ID));
   expect(
-    result.results.every(
-      (entry) => !entry.moved && entry.error?.startsWith('Push source work first'),
-    ),
+    database
+      .read(read_operations)[0]!
+      .items.every(
+        ({ result }) =>
+          result && !result.moved && result.error?.startsWith('Push source work first'),
+      ),
   ).toBe(true);
   expect(read(database, ticket.id).machine_id).toBe(HOME_MACHINE_ID);
   // Reuse this bulk fixture to prove partial background results persist independently.
-  const { create_operation, read_operations, run_operation } = await import('./operations.ts');
   registry.work_move_source.mockReset();
-  registry.work_move_source.mockRejectedValueOnce(new Error('Push source work first'));
+  registry.work_move_source.mockRejectedValueOnce(
+    new Error('unpushed work in private-folder\nprivate text'),
+  );
   registry.work_move_source.mockResolvedValue({ published_branch: null, published_revision: null });
   const operation = create_operation(services, ORIGINAL_MAC_MACHINE_ID);
-  await run_operation(services, operation);
-  const persisted = database.read(read_operations)[0]!;
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await run_operation(services, operation);
+    expect(log).toHaveBeenCalledTimes(1);
+    const line = log.mock.calls[0]!.join(' ');
+    expect(line).not.toMatch(/unpushed work|private|\n/);
+    expect(JSON.parse(line)).toMatchObject({
+      operation_id: operation.operation_id,
+      item: 0,
+      phase: 'verifying',
+      failure_code: 'Error',
+    });
+  } finally {
+    log.mockRestore();
+  }
+  const persisted = database.read((sql) => read_operations(sql, operation.operation_id))[0]!;
   expect(persisted.finished_at_ms).not.toBeNull();
   expect(persisted.items[0]!.result).toMatchObject({
     moved: false,
-    error: 'Push source work first',
+    error: expect.stringContaining('unpushed work in private-folder'),
   });
   expect(
     persisted.items.slice(1).every((item) => item.result?.error === null && item.result?.moved),
@@ -666,10 +734,20 @@ test('move authority follows a handoff, including work queued before it', async 
   try {
     const owner = { kind: 'ticket' as const, id: ticket.id };
     const payload = { owner, machine_id: ORIGINAL_MAC_MACHINE_ID };
-    const move = (url = '/work-moves') => app.inject({ method: 'POST', url, payload });
+    const move = async () => {
+      const accepted = await app.inject({ method: 'POST', url: '/work-moves/operations', payload });
+      expect(accepted.statusCode).toBe(202);
+      const { work_move_runtime } = await import('./operations.ts');
+      await work_move_runtime(database).settled();
+      return (
+        await app.inject('/work-moves/operations?operation_id=' + accepted.json().operation_id)
+      ).json().operations[0].items[0].result;
+    };
     const denied = async () => {
       for (const path of ['/work-moves', '/work-moves/operations'])
-        expect((await move(path)).json().error.code).toBe('agent_forbidden');
+        expect((await app.inject({ method: 'POST', url: path, payload })).json().error.code).toBe(
+          'agent_forbidden',
+        );
     };
     await denied();
     principal = first;
@@ -683,16 +761,16 @@ test('move authority follows a handoff, including work queued before it', async 
     expect(services.registry.work_move_source).not.toHaveBeenCalled();
     principal = next;
     expect((await app.inject('/work-moves/operations')).json().operations).toHaveLength(1);
-    expect((await move()).json()).toMatchObject({ moved: true, error: null });
+    expect(await move()).toMatchObject({ moved: true, error: null });
     database.write((tx) => apply(tx, 'files_arrived', ticket.id, { now }));
     for (principal of [CHIEF, OWNER]) {
-      expect((await move()).json()).toMatchObject({ moved: false, error: null });
+      expect(await move()).toMatchObject({ moved: false, error: null });
     }
     expect(
       (
         await app.inject({
           method: 'POST',
-          url: '/work-moves',
+          url: '/work-moves/operations',
           payload: { ...payload, override: true },
         })
       ).statusCode,
@@ -743,6 +821,11 @@ test('browser operation returns before the move, survives reread, rejects duplic
       owner: { kind: 'ticket', id: ticket.id },
       machine_id: ORIGINAL_MAC_MACHINE_ID,
     };
+    for (const url of ['/work-moves', '/work-moves/everything']) {
+      const old = await app.inject({ method: 'POST', url, payload });
+      expect(old.json().error.message).toContain('No move started');
+    }
+    expect(services.database.read(read_operations)).toEqual([]);
     const response = await app.inject({ method: 'POST', url: '/work-moves/operations', payload });
     expect(response.statusCode).toBe(202);
     const operation_id = response.json().operation_id;
@@ -754,9 +837,16 @@ test('browser operation returns before the move, survives reread, rejects duplic
       finished_at_ms: null,
       items: [{ phase: 'verifying', result: null }],
     });
-    expect(
-      (await app.inject({ method: 'POST', url: '/work-moves/operations', payload })).statusCode,
-    ).toBe(400);
+    const repeat = async (machine_id: string) =>
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/work-moves/operations',
+          payload: { ...payload, machine_id },
+        })
+      ).json().error.detail;
+    expect(await repeat(payload.machine_id)).toEqual({ operation_id });
+    expect(await repeat(HOME_MACHINE_ID)).toEqual({});
     expect(() =>
       create_operation(
         services,

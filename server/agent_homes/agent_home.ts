@@ -6,7 +6,7 @@ export const LOGS_DIRECTORY = 'logs';
 export const RULES_DIRECTORY = 'rules';
 export type AgentHomeRole = 'worker' | 'manager' | 'chief';
 
-function instruction_file_names(): string[] {
+export function instruction_file_names(): string[] {
   return [...new Set(BUILT_IN_DRIVERS.map((driver) => driver.home_instructions_file))];
 }
 function instruction_files(): string {

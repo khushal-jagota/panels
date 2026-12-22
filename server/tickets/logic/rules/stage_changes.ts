@@ -132,7 +132,7 @@ export function change_stages(
         problem(words(error));
       }
       const holder = named[stage.id];
-      if (holder && !eligible_holder(holder, supervisor.kind, supervisor.id))
+      if (holder && !eligible_holder(holder, supervisor.id))
         problem(
           `the Reviewer must be the User, this Ticket's supervisor (${JSON.stringify(supervisor)}) or null.`,
         );

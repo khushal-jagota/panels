@@ -20,7 +20,6 @@ export interface AreaServices {
   uploads?: AttachmentUploadService;
   chatPreviews?: ChatPreviews;
   signalAuthority?: NavigationAuthority;
-  /** Where each feed registers how the live socket opens it. */
   live_subscriptions?: LiveSubscriptions;
   allowsResourceKey?: (key: string) => boolean;
   database: Database;
@@ -28,7 +27,6 @@ export interface AreaServices {
   clock: Clock;
   identity: (request: FastifyRequest) => ReturnType<typeof requestContext>;
 }
-/** Background and test composition receives this only under database ownership. */
 export interface OwnedAreaContext extends Omit<AreaServices, 'identity'> {
   changes: ChangeSignal;
   assert_database_owned(): void;
@@ -38,7 +36,6 @@ export interface Area {
   routes: FastifyPluginAsync<AreaServices>;
   admission?: AdmissionDependencies;
 }
-/** Routes register inertly; their existing owner starts delivery after app readiness. */
 export interface PreparedAreaRoutes {
   readonly routes: FastifyPluginAsync<AreaServices>;
   start(): void | Promise<void>;

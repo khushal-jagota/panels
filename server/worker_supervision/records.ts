@@ -259,7 +259,7 @@ const lock_path = (path: string): string => path.slice(0, -5) + '.lock';
 export function is_missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
-/** Removes a record and its lock. The caller holds the record lock. */
+/** The caller holds the record lock. */
 export async function remove(path: string): Promise<void> {
   for (const file of [path, lock_path(path)])
     await unlink(file).catch((error: NodeJS.ErrnoException) => {

@@ -1,4 +1,3 @@
-/** Questions about live conversation state, and workspace activity. */
 import { open_message_ids } from '../../message_delivery/data/messages.ts';
 import { is_task_notice } from '../logic/held_line.ts';
 import { has_agent_program, same_turn, state_holds_work_in_flight } from './state.ts';

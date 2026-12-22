@@ -216,9 +216,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
   const ticket = create(db);
   const manager = db.write((tx) => {
     tx.run('DELETE FROM machine_backend_snapshots');
-    tx.run(
-      "UPDATE chief_settings SET employee_launch_model='',employee_launch_reasoning_effort=NULL",
-    );
+    tx.run("UPDATE managers SET manager_model='',manager_reasoning_effort=NULL WHERE id='chief'");
     tx.run(
       "UPDATE tickets SET employee_launch_model='',employee_launch_reasoning_effort=NULL WHERE id=?",
       [ticket.id],
@@ -270,7 +268,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
     const [table, column] = {
       ticket: ['tickets', 'employee_launch_model'],
       manager: ['managers', 'manager_model'],
-      chief: ['chief_settings', 'employee_launch_model'],
+      chief: ['managers', 'manager_model'],
     }[recipient.kind]!;
     const rows = db.read((sql) => sql.all<{ m: string }>(`SELECT ${column} m FROM ${table}`));
     expect(rows).toContainEqual({ m: recipient.kind === 'ticket' ? 'late' : 'new' });
@@ -332,7 +330,6 @@ test('backend news waits for the accepted prompt receipt and each finished reply
     f.database.read((sql) => sql.all('SELECT identity,turn_number FROM automatic_start_bindings')),
   ).toEqual([{ identity: 'sender', turn_number: 1 }]);
   expect(f.core.start_admission.snapshots()).toHaveLength(1);
-  // Admission remains visible before the prompt receipt reaches durable storage.
   expect(await f.core.sender_message_ids_awaiting_outcome('core')).toEqual(new Set(['sender']));
   expect(await f.core.sender_message_ids_awaiting_outcome('unknown')).toEqual(new Set());
   const release = await f.core.conversations.get('core')!.lock.acquire();
@@ -435,8 +432,7 @@ test('possible emission stays uncertain and a duplicate never writes again', asy
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// Inventory #35: a record failure after native acceptance retries storage, not the provider.
-// The same test exposes runtime prediction during commit and its rollback after rejection.
+// A record failure after native acceptance retries storage, not the provider.
 test('a failed save restores runtime and retains one accepted sender through storage retry', async () => {
   const rejected = new Deferred<void>();
   let first = true;
@@ -669,7 +665,6 @@ test('automatic capacity waits for exact agent activity and queued messages shar
 });
 
 // A pre-wire save departure must release the turn reservation and its unattempted binding.
-// Existing accepted-save retries start after native delivery and cannot prove this boundary.
 test('a failed admission save releases preparation before any provider starts', async () => {
   let now = 0;
   const f = setup({ core: { monotonic_now: () => now } });
@@ -981,7 +976,6 @@ test('a restart plan retires the child and writes once on a fresh one', async ()
     await f.start();
     const first = stub_selection_plan(f, { type: 'apply_on_next_turn' });
     expect(await f.send('one', 'one')).toBeInstanceOf(PromptDeliveryStarted);
-    // A fresh child is started on its target, so no plan is asked for.
     expect(first).not.toHaveBeenCalled();
     const child = await f.child;
     await child.finish();
@@ -1003,7 +997,6 @@ test('a restart plan retires the child and writes once on a fresh one', async ()
     await f.core.wait_until_quiescent();
     const restart = stub_selection_plan(f, { type: 'restart_session' });
     expect(await send('three', 'low')).toBeInstanceOf(PromptDeliveryStarted);
-    // The applied change is what the child now runs with.
     expect(restart.mock.calls.map(([input]) => [input.current, input.target])).toEqual([
       [
         { model: 'model', reasoning_effort: 'high' },
@@ -1012,7 +1005,6 @@ test('a restart plan retires the child and writes once on a fresh one', async ()
     ]);
     expect(f.children).toHaveLength(2);
     expect(f.core.conversations.get('core')!.child).toBe(f.children[1]);
-    // The retired child kept only its own two prompts.
     const retired = child.last_observation!.calls.map((call) => call.command);
     expect(retired.filter((command) => command === 'write_prompt')).toHaveLength(2);
     expect(retired.at(-1)).toBe('stop');
@@ -1052,7 +1044,6 @@ test('a rejected selection refuses the prompt, records why, and logs nothing', a
     ).toMatchObject([
       {
         sender_message_id: 'two',
-        // It started a turn, so it was not delivered as a steer. The sender's choice stays.
         mode: 'queue',
         requested_mode: 'steer',
         refusal_reason: 'backend_rejected_prompt',

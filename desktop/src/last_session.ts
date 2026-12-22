@@ -9,7 +9,8 @@ import { forgetNotifications } from './notifications';
 import { serverAddress, storeServerAddress } from './server_address';
 import { readJson, removeJson, writeJson } from './stored_json';
 
-type LastSession = { server: string; id?: string | null; hash: string };
+/** `move`: the highest move number that the server gave here. */
+type LastSession = { server: string; id?: string | null; move?: number; hash: string };
 
 // Read on first use: the data folder can change at start, before this is needed.
 let last: LastSession | null = null;
@@ -96,16 +97,21 @@ export async function keepLastSessionFor(server: string, id: string | null): Pro
  * The last session's own server answered at this address, with this identity. A full disk must not
  * stop the app here: until the next start the identity stays known without the file.
  */
-export function noteLastSessionServer(server: string, id: string | null): void {
+export function noteLastSessionServer(server: string, id: string | null, move = 0): void {
   const kept = lastSession();
-  if (kept.server === server && (kept.id ?? null) === id) return;
-  last = { ...kept, server, id };
+  if (kept.server === server && (kept.id ?? null) === id && (kept.move ?? 0) >= move) return;
+  last = { ...kept, server, id, ...(move > (kept.move ?? 0) && { move }) };
   try { writeJson('last_session.json', last); } catch { /* The next start compares again. */ }
 }
 
 /** The same server now answers at another address, so its session moves there whole. */
-export function moveLastSession(server: string): void {
-  storeLastSession({ ...lastSession(), server });
+export function moveLastSession(server: string, move?: number): void {
+  storeLastSession({ ...lastSession(), server, ...(move !== undefined && { move }) });
+}
+
+/** The highest move number of the last session's server that this Mac has seen. */
+export function lastSessionMove(): number {
+  return lastSession().move ?? 0;
 }
 
 /**
@@ -113,10 +119,10 @@ export function moveLastSession(server: string): void {
  * session belongs to it again, with the identity that it had: the next change clears, and a
  * restart keeps what the person wrote.
  */
-export function storeNextServer(address: string, previousId: string | null): void {
+export function storeNextServer(address: string, previousId: string | null, sameServer = false): void {
   const previous = serverAddress() ?? '';
   try {
-    storeServerAddress(address);
+    storeServerAddress(address, sameServer);
   } catch (error) {
     last = { ...lastSession(), server: previous, id: previousId };
     writeJson('last_session.json', last);

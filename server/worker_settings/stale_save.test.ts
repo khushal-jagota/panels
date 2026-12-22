@@ -108,7 +108,7 @@ test('preset saves keep independent model and workflow edits and reject competin
         (text: string) => ({ description: text }),
       ],
       ['PATCH', machine, 'machine', { machine_id, field: 'name' }, (name: string) => ({ name })],
-      ['PUT', '/api/workers/chief-of-staff/launch-defaults', 'model choice', {}, model],
+      ['PUT', '/api/managers/chief/launch-defaults', 'model choice', {}, model],
       ['PUT', '/api/managers/launch-defaults', 'model choice', {}, model],
     ] as const) {
       const send = (payload: object) => app.inject({ method, url: target, payload });
@@ -131,6 +131,11 @@ test('preset saves keep independent model and workflow edits and reject competin
       // The save from the current version works only if the refused save changed nothing.
       expect((await send({ ...make('next'), edited_from: make('newer') })).statusCode).toBe(200);
     }
+    const boss_settings = (await app.inject('/api/workers/chief-of-staff/settings')).json();
+    expect((await app.inject('/api/managers/chief/settings')).json()).toEqual(boss_settings);
+    expect((await app.inject('/api/managers/chief/launch-defaults')).json()).toEqual(
+      boss_settings.launch_defaults,
+    );
     // An old color does not stop a new name, and the name stays.
     for (const payload of [
       { color: 'sand', edited_from: { color: 'jade' } },

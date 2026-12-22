@@ -26,19 +26,16 @@
   import type { SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import type { SentMessage } from "../../lib/conversation/sentMessages/fate";
   import { SELECT_THE_FILE_AGAIN_NOTE } from "../../lib/conversation/sentMessages/ledger.svelte";
-  import { AttachmentTransfers, pendingUploadsAsPieces, releaseLocalPreview, restoredPendingUploads } from "../../lib/conversation/attachmentUploads/uploads";
+  import { attachmentTransfersFor, pendingUploadsAsPieces, liveAttachmentDrafts, openAttachmentDraft, publishAttachmentDraft, removeDraftUploads, restoredPendingUploads, sameUpload, withMissingUploads } from "../../lib/conversation/attachmentUploads/uploads";
   import { rememberSentAttachments } from "../../lib/conversation/localSentMedia";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
+  import { editUploads, importMessageFiles, resumeDraftUploads } from "../../lib/conversation/attachmentUploads/messageDraft";
   import { recallDraftUploads, rememberDraftUploads } from "../../lib/conversation/attachmentUploads/localSends";
 
   import { catalogEntriesForTrigger, catalogEntriesMatching } from "./composer/catalog";
   import Composer from "./Composer.svelte";
   import ComposerCatalogMenu from "./ComposerCatalogMenu.svelte";
   import SystemLine from "./SystemLine.svelte";
-  import {
-    orderedComposerAttachments,
-    type ComposerAttachmentReference
-  } from "./composer/attachments";
   import { byteSizeText } from "../../lib/byteSize";
   import ComposerRunControls from "./composer/ComposerRunControls.svelte";
   import PermissionAskCard from "./PermissionAskCard.svelte";
@@ -64,18 +61,9 @@
   } from "../../lib/conversation/runControls/contracts";
   import type { ConversationSendOutcome, RunSelection, RunValues } from "../../lib/conversation/composer";
   import { askShape } from "../../lib/conversation/composer";
-  import { filesNotInAnswer, pendingAnswerAttachments, followUpUploadDraftKey, userInputUploadDraftKey, withMissingUploads } from "../../lib/conversation/userInput";
+  import { userInputUploadDraftKey } from "../../lib/conversation/userInput";
   import { catalogTokenAtMessageStart } from "../../lib/conversation/composerCatalog";
   import { voiceNoteInBox } from "../../lib/conversation/voiceNotes.svelte";
-  import {
-    releasePendingImages,
-    restoredPendingImages,
-    type PendingConversationImage
-  } from "../../lib/conversation/pendingImages";
-  import {
-    restoredPendingFiles,
-    type PendingConversationFile
-  } from "../../lib/conversation/pendingFiles";
   import type {
     ComposerCatalogEntry,
     BackendModel,
@@ -136,7 +124,6 @@
     onSendHeldPromptAgain,
     onFieldChosen
   }: {
-    /** The current conversation, or none before the first message creates it. */
     conversationId?: string | null;
     draftKey: string;
     uploadDestination?: UploadDestination | null;
@@ -145,14 +132,11 @@
     sentMessages?: SentMessageLedger | null;
     /** A valid message left the draft. Opens a closed conversation before any upload settles. */
     preparePlacement?: (messageId: string) => () => void;
-    /** The backend this conversation runs on — or, before there is one, the backend a
-     *  message sent from here would create it on. */
     backendKey?: ConversationBackendKey | null;
     /** Whether there is a conversation yet. It is what fixes the backend: one that exists
      *  has a live process behind it and cannot be moved to another. */
     conversationExists?: boolean;
     running?: boolean;
-    /** Only an ask that arrives live in the visible pane earns an entrance. */
     animateAskEntrance?: boolean;
     ask?: {
       askId: string;
@@ -170,17 +154,12 @@
     permissionAvailable?: boolean;
     userInputAvailable?: boolean;
     current?: RunValues;
-    /** What this conversation's own backend offers. */
     readError?: string | null;
     onRetryModelChoices?: () => Promise<void>;
     onPreviewRunSelection?: (selection: RunSelection | null) => void;
     models?: readonly BackendModel[];
-    /** Every backend this machine reported, each with its own catalog. What the rail
-     *  chooses from before a conversation exists; empty is a caller that has not read
-     *  them, and then there is nothing to switch to. */
     backends?: readonly BackendSnapshot[];
     effortOptions?: readonly string[];
-    /** The typed text shortcuts this conversation offers in the composer. */
     composerCatalog?: readonly ComposerCatalogEntry[];
     /** What a conversation started from here would run on, before there is one: the
      *  owner's own values, resolved by the same code that will create it. They are what
@@ -193,14 +172,11 @@
     supportsSteer?: boolean;
     fateNote?: string | null;
     errorNote?: string | null;
-    /** Why the words in the field were not delivered: one system line under the box. */
     undeliveredReason?: string | null;
     placeholder?: string;
     disabled?: boolean;
     sendAvailable?: boolean;
-    /** False when an empty-state form owns the same start values on this screen. */
     showRunPicker?: boolean;
-    /** The messages waiting for the agent, drawn as a tray on the box's top edge. */
     queue?: Snippet;
     onSend: (
       content: SentMessagePiece[],
@@ -262,66 +238,44 @@
    *  here, so a person who has gone to read the thread is not writing a command and the
    *  menu is not floating over what they went to read. */
   let theCursorIsInTheBox = $state(false);
-  /** Escape, on a catalog token still being written. Forgotten after the cursor leaves. */
   let menuWasDismissed = $state(false);
   let activeCatalogEntryIndex = $state(0);
-  let pendingImages = $state<PendingConversationImage[]>([]);
-  let pendingFiles = $state<PendingConversationFile[]>([]);
-  let pendingUploads = $state.raw<PendingAttachment[]>(untrack(() => recallDraftUploads(draftKey)));
   let restoredSendContext: ComposerSendContext | null = null;
-  let nextUploadId = untrack(() => Math.max(1, ...pendingUploads.map((attachment) => attachment.id + 1)));
-  let localStorageKey = untrack(() => draftKey);
-  const transfers = new AttachmentTransfers(attachmentUploadAdapter, uploadsChanged);
-  function rememberCurrentUploadDraft(): void {
-    const asking = userInput !== null && activeQuestionId !== null && answeredRequestId !== userInput.requestId;
-    if (asking && followUp?.requestId === userInput!.requestId) {
-      // Under a question with listed answers only, the box's files are the held follow-up's.
-      keepFollowUpOnScreen(followUp, userInput!.questions);
-      // A held file can finish its upload while the question is open.
-      saveFollowUp(followUp);
-    }
-    const key = asking ? userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", userInput!.requestId, activeQuestionId!) : localStorageKey;
-    rememberDraftUploads(key, pendingUploads);
+  let destination = $derived(uploadDestination ?? { kind: "conversation" as const, id: conversationId ?? "", expected_conversation_id: conversationId });
+  let answerKey = $state<string | null>(null);
+  let fileKey = $derived(typingAnswer && answer?.requestId === userInput?.requestId && answerKey ? answerKey : draftKey);
+  let pendingUploads = $derived(liveAttachmentDrafts.get(fileKey) ?? untrack(() => openAttachmentDraft(fileKey)));
+  let transfers = $derived.by(() => {
+    const key = fileKey;
+    return untrack(() => attachmentTransfersFor(key, attachmentUploadAdapter));
+  });
+  function nextUploadId() {
+    return Math.max(0, ...pendingUploads.map(upload => upload.id)) + 1;
   }
-  function uploadsChanged(): void {
-    if (destroyed) return;
-    pendingUploads = [...pendingUploads];
-    rememberCurrentUploadDraft();
-    sentMessages?.touch();
-  }
-  async function restoreLocalState(): Promise<void> {
-    const restoringKey = localStorageKey;
-    if (userInput === null) pendingUploads = recallDraftUploads(localStorageKey);
-    nextUploadId = Math.max(1, ...pendingUploads.map(upload => upload.id + 1));
-    attachmentOrder = [...attachmentOrder.filter(item => item.kind !== "upload"), ...pendingUploads.map(upload => ({kind: "upload" as const, id: upload.id}))];
-    await sentMessages?.importLegacy({ composerKey: restoringKey });
-    if (destroyed || restoringKey !== localStorageKey) return;
-    // A sent message's files belong to the ledger, which keeps them going. Only the draft's are here.
-    transfers.restore(pendingUploads);
-    for (const upload of pendingUploads)
-      if (upload.uploadId && upload.phase === "validating") void transfers.validate(upload);
-    uploadsChanged();
-  }
-
-  let attachmentOrder = $state<ComposerAttachmentReference[]>([]);
-  let attachments = $derived(orderedComposerAttachments(attachmentOrder, pendingImages, pendingFiles, pendingUploads));
-  // Before the question's own effects, so another conversation's question never holds these files.
-  $effect.pre(() => {
+  let attachments = $derived(pendingUploads.map(value => ({ kind: "upload" as const, value })));
+  $effect(() => {
     const key = draftKey;
-    if (key === untrack(() => localStorageKey)) return;
+    const target = destination;
+    const id = key === "owner:chief" ? key : conversationId;
     untrack(() => {
-      rememberDraftUploads(localStorageKey, followUp?.apart ? followUp.uploads : pendingUploads);
-      if (followUp?.apart) { releasePendingImages(followUp.images); followUp = null; }
-      transfers.dispose();
-      releasePendingImages(pendingImages);
-      pendingImages = []; pendingFiles = []; pendingUploads = []; attachmentOrder = [];
-      restoredSendContext = null;
-      localStorageKey = key;
-      void restoreLocalState();
+      void sentMessages?.importLegacy({ composerKey: key });
+      if (id) void importMessageFiles(key, target, id).catch(error => {
+        if (!destroyed && key === draftKey) intakeError = error.message;
+      });
     });
   });
-  let nextImageId = 1;
-  let nextFileId = 1;
+  $effect.pre(() => {
+    draftKey;
+    restoredSendContext = null;
+  });
+  $effect(() => {
+    const files = pendingUploads;
+    const owner = transfers;
+    untrack(() => {
+      owner.restore(files);
+      for (const file of files) if (file.phase === "validating") void owner.validate(file);
+    });
+  });
   let intakeError = $state<string | null>(null);
   let intakeTail: Promise<void> = Promise.resolve();
   let attachmentIntakesInFlight = $state(0);
@@ -330,215 +284,77 @@
   let compositionRevision = 0;
   let destroyed = false;
 
-  // --- speaking instead of typing ----------------------------------------------------------
   const voice = voiceNoteInBox(() => draftKey, {
     get text() { return text; },
     set text(words) { void landSpokenWords(words); }
   });
 
   let takenOver = $derived(ask !== null || userInput !== null);
-  /** The asks that bring their own actions, so the box draws none of its own under them. */
-  // Every ask draws its own answers in its shell's footer, so the box's own foot gives way to it.
   let panelTakesTheBox = $derived(userInput !== null || ask !== null);
-  // v6: no waiting line above an ask: the ask card's own label is the one waiting label.
-  /** The question on screen, when it takes an own answer: the composer is then the one place
-   *  to write it, right under the question, and its send answers. */
   let questionPanel = $state<{ answerWith: (words: string, attached?: UserInputAttachment[]) => boolean; commit: () => void } | null>(null);
   /** v10 (4): asks have no confirm pill: each option row is the action. The free-text well
    *  keeps its own round send. Only a question that takes several answers waits for that
    *  send to go on once something is chosen (questionCommitReady). */
   let questionCommitReady = $state(false);
   let questionTakesOwnAnswer = $state(false);
-  $effect(() => { userInput?.requestId; activeQuestionId; pendingUploads; untrack(() => { if (userInput && activeQuestionId) rememberCurrentUploadDraft(); }); });
-  let questionAttachments = $derived(pendingAnswerAttachments(pendingImages, pendingFiles, pendingUploads));
+  let questionAttachments = $derived(pendingUploadsAsPieces(pendingUploads));
   // Only an answer waits for its files. A follow-up's file still on its way holds no listed answer.
   let questionUploadBusy = $derived(userInput !== null && questionTakesOwnAnswer && pendingUploads.some((attachment) => attachment.phase !== "ready"));
   let questionForbidsAttachments = $derived(userInput !== null && !questionTakesOwnAnswer);
 
-  /** Keep the follow-up files while a question borrows the composer. */
-  type HeldFollowUp = {
-    requestId: string; uploads: PendingAttachment[];
-    /** A question that takes words only never borrows the files. They wait here, out of the box. */
-    apart: boolean; images: PendingConversationImage[]; files: PendingConversationFile[];
-  };
-  let followUp: HeldFollowUp | null = null;
-  const followUpKey = (requestId: string) => followUpUploadDraftKey(localStorageKey, requestId);
-  function saveFollowUp(held: HeldFollowUp): void {
-    rememberDraftUploads(followUpKey(held.requestId), held.uploads);
-    if (held.apart) rememberDraftUploads(localStorageKey, held.uploads);
-  }
-  function forgetFollowUp(requestId: string): void {
-    rememberDraftUploads(followUpKey(requestId), []);
-  }
-  /** Write recalled message files back. Reading marks a ready file for a new check, so store it as ready again. */
-  function storeRecalled(files: PendingAttachment[]): void {
-    rememberDraftUploads(localStorageKey, files.map((file) => file.phase === "validating" ? { ...file, phase: "ready" as const } : file));
-  }
-  /** Files recalled from storage are checked again before they can go. */
-  function checkRecalled(uploads: PendingAttachment[]): PendingAttachment[] {
-    nextUploadId = Math.max(nextUploadId, ...uploads.map((attachment) => attachment.id + 1));
-    for (const attachment of uploads) if (attachment.uploadId && attachment.phase === "validating") void transfers.validate(attachment);
-    return uploads;
-  }
-  function followUpFor(requestId: string): HeldFollowUp | null {
-    if (followUp?.requestId === requestId) return followUp;
-    const apart = userInput?.requestId === requestId && userInput.questions.some((each) => each.text_only);
-    // A question that takes words only never borrows the files, so the message's own draft below is
-    // current. An earlier hold can lack a file that Edit restored, or list one that went out since.
-    const saved = apart ? [] : recallDraftUploads(followUpKey(requestId));
-    if (saved.length) {
-      followUp = { requestId, uploads: checkRecalled(saved), apart, images: [], files: [] };
-      return followUp;
-    }
-    if (userInput?.requestId !== requestId || answeredRequestId === requestId) return null;
-    // The question before this one can leave its follow-up here, still out of the box.
-    const before = followUp?.apart ? followUp : null;
-    if (before) forgetFollowUp(before.requestId);
-    const mine = before?.uploads ?? pendingUploads;
-    // The box's own saved files, when this box has not drawn them yet (it opened under the question).
-    const stored = recallDraftUploads(localStorageKey);
-    // Straight after a question that takes files, the box can still hold that question's answer.
-    const ownBox = apart && (followUp === null || followUp.apart);
-    const uploads = ownBox ? checkRecalled([...withMissingUploads(mine, stored)])
-      : [...mine, ...checkRecalled(stored.filter((each) => !mine.some((live) => live.id === each.id || (live.uploadId !== undefined && live.uploadId === each.uploadId))))];
-    followUp = { requestId, uploads, apart,
-      images: before?.images ?? (apart ? [...pendingImages] : []), files: before?.files ?? (apart ? [...pendingFiles] : []) };
-    saveFollowUp(followUp);
-    return followUp;
-  }
-  function heldFollowUp(): HeldFollowUp | null {
-    return userInput === null ? null : followUpFor(userInput.requestId);
-  }
-  $effect(() => {
-    const requestId = userInput?.requestId;
-    untrack(() => {
-      if (requestId === undefined) { returnFollowUp(); return; }
-      if (followUp?.requestId === requestId) return;
-      const held = heldFollowUp();
-      const first = userInput?.questions[0];
-      if (!held?.apart || !first) return;
-      // A fresh question. With typed answers the box is the answer's, so the files leave it.
-      activeQuestionId = first.question_id;
-      if (first.allow_other) showFiles([]);
-      else showFiles(held.uploads, held.images, held.files);
-      uploadsChanged();
-    });
-  });
-  /** The question left without an answer from here, such as after Stop. Its words and files go, and
-   *  the follow-up that waited out of the box comes back. */
-  function returnFollowUp(): void {
-    if (!followUp?.apart) return;
-    const held = followUp;
-    forgetFollowUp(held.requestId);
-    showFiles(held.uploads, held.images, held.files);
-    followUp = null;
-    uploadsChanged();
-  }
-  /** Replace the box's files. The held follow-up keeps its previews for when it comes back. */
-  function showFiles(uploads: PendingAttachment[], images: PendingConversationImage[] = [], files: PendingConversationFile[] = []): void {
-    const kept = [...images, ...(followUp?.images ?? [])];
-    releasePendingImages(pendingImages.filter((image) => !kept.includes(image)));
-    pendingImages = images; pendingFiles = files; pendingUploads = uploads;
-    attachmentOrder = [...images.map((image) => ({ kind: "image" as const, id: image.id })), ...files.map((file) => ({ kind: "file" as const, id: file.id })), ...uploadOrder(uploads)];
-  }
   function listedAnswersOnly(questions: readonly UserInputQuestion[], questionId: string | null): boolean {
-    return questions.find((each) => each.question_id === questionId)?.allow_other === false;
-  }
-  /** Under a question with listed answers only, the box is the follow-up: keep what it holds. */
-  function keepFollowUpOnScreen(held: HeldFollowUp | null, questions: readonly UserInputQuestion[]): void {
-    if (!held || !listedAnswersOnly(questions, activeQuestionId)) return;
-    held.uploads = pendingUploads;
-    if (held.apart) { held.images = [...pendingImages]; held.files = [...pendingFiles]; }
-    saveFollowUp(held);
-  }
-  function uploadOrder(uploads: readonly PendingAttachment[]): ComposerAttachmentReference[] {
-    return uploads.map((attachment) => ({ kind: "upload" as const, id: attachment.id }));
+    return questions.find(each => each.question_id === questionId)?.allow_other === false;
   }
 
-  function clearQuestionDraft(requestId: string, questions: readonly UserInputQuestion[], answers: UserInputAnswers): void {
-    for (const question of questions) rememberDraftUploads(userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", requestId, question.question_id), []);
-    if (destroyed) {
-      // This page closed. A newer one can hold the draft, so take only sent files out of the stored copy.
-      // A file that finished under the question is ready only in the held copy.
-      const finished = recallDraftUploads(followUpKey(requestId)).filter((file) => file.phase === "validating");
-      const stored = recallDraftUploads(localStorageKey);
-      const current = stored.map((file) => file.phase === "validating" ? file : finished.find((each) => each.fileKey !== undefined && each.fileKey === file.fileKey) ?? file);
-      const unsent = filesNotInAnswer(answers, [], [], current).uploads;
-      if (unsent.length !== stored.length || unsent.some((file) => !stored.includes(file))) storeRecalled(unsent);
-      forgetFollowUp(requestId);
-      return;
+  // An accepted answer clears these keys. Stop or an answer elsewhere leaves our files here.
+  let previousRequest: { messageKey: string; requestId: string; keys: string[] } | null = null;
+  $effect.pre(() => {
+    const key = draftKey;
+    const request = userInput;
+    const previous = previousRequest;
+    if (previous?.messageKey === key && previous.requestId !== request?.requestId) {
+      untrack(() => {
+        const files = previous.keys.flatMap(name => openAttachmentDraft(name));
+        if (!files.length) return;
+        const combined = withMissingUploads(openAttachmentDraft(key), files);
+        if (publishAttachmentDraft(key, combined))
+          for (const name of previous.keys) publishAttachmentDraft(name, []);
+      });
     }
-    if (userInput?.requestId !== requestId) { clearLateAnswer(requestId, answers); return; }
-    const ours = followUpFor(requestId);
-    keepFollowUpOnScreen(ours, questions);
+    const conversation = destination.expected_conversation_id ?? destination.id;
+    previousRequest = request && {
+      messageKey: key, requestId: request.requestId,
+      keys: request.questions.map(question => userInputUploadDraftKey(key, conversation, request.requestId, question.question_id))
+    };
+  });
+
+  function clearQuestionDraft(requestId: string): void {
+    if (destroyed || userInput?.requestId !== requestId) return;
     answeredRequestId = requestId;
-    forgetFollowUp(requestId);
     answer = null;
-    const backUploads = filesNotInAnswer(answers, [], [], ours?.uploads ?? []).uploads;
-    for (const attachment of pendingUploads) if (!backUploads.includes(attachment)) releaseLocalPreview(attachment);
-    showFiles(backUploads, ours?.images, ours?.files);
-    followUp = null;
-    rememberDraftUploads(localStorageKey, backUploads);
     cursorAt = messageDraft.text.length;
     recordDraftChange();
   }
 
-  /** The question left the screen before its reply came. The box holds the next draft or another
-   *  question by now, so only what the answer carried leaves it. */
-  function clearLateAnswer(requestId: string, answers: UserInputAnswers): void {
-    const left = filesNotInAnswer(answers, pendingImages, pendingFiles, pendingUploads);
-    if (userInput === null) {
-      answeredRequestId = requestId;
-      const held = followUpFor(requestId);
-      if (held && !held.apart) {
-        // A question that takes files keeps its follow-up until now. Give back what the box lacks.
-        const inBox = (file: PendingAttachment) => left.uploads.some((each) => each === file || (each.uploadId !== undefined && each.uploadId === file.uploadId));
-        left.uploads.push(...filesNotInAnswer(answers, [], [], held.uploads).uploads.filter((file) => !inBox(file)));
-        forgetFollowUp(requestId);
-        followUp = null;
-        // A message that is being saved now must not take these files with it.
-        recordDraftChange();
-      }
-    }
-    if (followUp) {
-      followUp.uploads = filesNotInAnswer(answers, [], [], followUp.uploads).uploads;
-      saveFollowUp(followUp);
-    }
-    for (const attachment of pendingUploads) if (!left.uploads.includes(attachment)) releaseLocalPreview(attachment);
-    showFiles(left.uploads, left.images, left.files);
-    uploadsChanged();
-  }
-
-  function restoreQuestionDraft(questionId: string, words: string, attached: UserInputAttachment[], preservePendingUploads = false): void {
-    // Only a question already on screen can have the follow-up in the box.
-    const wasOpen = followUp?.requestId === userInput?.requestId;
-    const held = heldFollowUp();
-    if (wasOpen) keepFollowUpOnScreen(held, userInput?.questions ?? []);
+  function restoreQuestionDraft(questionId: string, words: string, attached: UserInputAttachment[], mode?: "fresh" | "saved" | "choice"): void {
+    if (!userInput) return;
     activeQuestionId = questionId;
-    const heldUploads = held?.uploads ?? [];
-    if (!preservePendingUploads) for (const attachment of pendingUploads) if (!heldUploads.includes(attachment)) releaseLocalPreview(attachment);
-    if (held && listedAnswersOnly(userInput?.questions ?? [], questionId)) {
-      cursorAt = messageDraft.text.length;
-      showFiles(held.uploads, held.images, held.files);
-      uploadsChanged();
-      recordDraftChange();
-      return;
+    const question = userInput.questions.find(each => each.question_id === questionId);
+    if (!question?.allow_other) return;
+    const key = userInputUploadDraftKey(draftKey, destination.expected_conversation_id ?? destination.id, userInput.requestId, questionId);
+    if (mode === "choice") publishAttachmentDraft(key, []);
+    else if (!liveAttachmentDrafts.has(key)) {
+      const message = openAttachmentDraft(draftKey);
+      const saved = recallDraftUploads(key);
+      const initial = mode === "fresh" && !question.text_only ? [...message]
+        : restoredPendingUploads(attached, destination, saved).map(file => message.find(other => sameUpload(other, file)) ?? file);
+      publishAttachmentDraft(key, initial);
     }
-    const images = restoredPendingImages(attached, nextImageId);
-    const files = restoredPendingFiles(attached, nextFileId);
-    nextImageId = images.nextId; nextFileId = files.nextId;
-    const destination = uploadDestination ?? { kind: "conversation" as const, id: conversationId ?? "", expected_conversation_id: conversationId };
-    const interrupted = preservePendingUploads && userInput ? recallDraftUploads(userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", userInput.requestId, questionId)).filter((attachment) => attachment.destination.kind === destination.kind && attachment.destination.id === destination.id && attachment.destination.expected_conversation_id === destination.expected_conversation_id) : [];
-    showFiles(restoredPendingUploads(attached, destination, interrupted), images.images, files.files);
-    // The held follow-up's files keep their ids, so a new one never takes them.
-    nextUploadId = Math.max(1, ...[...pendingUploads, ...heldUploads].map((attachment) => attachment.id + 1));
-    for (const attachment of pendingUploads) if (attachment.phase === "validating") void transfers.validate(attachment);
-    uploadsChanged();
-    setText(words); cursorAt = words.length;
+    answerKey = key;
+    answer = { requestId: userInput.requestId, text: words };
+    cursorAt = words.length;
     recordDraftChange();
   }
-  /** A free-text question uses this draft, including files, as its answer. Other asks keep
-   *  their own actions. */
   let askWaiting = $derived<"answers" | "holds" | null>(
     !panelTakesTheBox
       ? null
@@ -571,7 +387,7 @@
     startsOnModel,
     startsOnReasoningEffort,
     inputDisabled: inputDisabled || questionUploadBusy,
-    hasSendableContent: sendAvailable && (text.trim() !== "" || pendingImages.length > 0 || pendingFiles.length > 0 || pendingUploads.length > 0),
+    hasSendableContent: sendAvailable && (text.trim() !== "" || pendingUploads.length > 0),
     sendsInFlight: saving ? 1 : 0,
     deliveryMode,
     supportsSteer,
@@ -583,7 +399,6 @@
     const selection = runControlsView.carriedRunSelection;
     if (onPreviewRunSelection) untrack(() => onPreviewRunSelection?.(selection));
   });
-  // --- the catalog token being written ----------------------------------------------------
   let catalogTokenUnderway = $derived(catalogTokenAtMessageStart(text, cursorAt));
   let typedCatalogText = $derived(catalogTokenUnderway?.typedSoFar ?? null);
   let catalogMenuIsOpen = $derived(
@@ -603,7 +418,6 @@
     )
   );
 
-  // A dismissal belongs to the active token. Leaving the token clears it.
   $effect(() => {
     if (typedCatalogText === null) menuWasDismissed = false;
   });
@@ -625,7 +439,6 @@
     return () => document.removeEventListener("mousemove", trackPointer, true);
   });
 
-  // A different list is a different highlight, and it starts at the top.
   $effect(() => {
     matchingCatalogEntries;
     activeCatalogEntryIndex = 0;
@@ -665,22 +478,25 @@
   function currentComposerDraft(): ComposerDraft {
     return {
       text,
-      pendingImages,
-      pendingFiles,
+      pendingImages: [],
+      pendingFiles: [],
       pendingUploads,
-      attachmentOrder,
       runSelection,
       compositionRevision
     };
   }
 
-  function applyComposerDraft(draft: ComposerDraft): void {
+  function restoreUploads(files: PendingAttachment[], messageId?: string): void {
+    publishAttachmentDraft(draftKey, files);
+    // Removing the message releases its progress listener before the draft takes over.
+    if (messageId) void sentMessages?.apply({ kind: "remove", messageId });
+    resumeDraftUploads(draftKey, files);
+  }
+
+  function applyComposerDraft(draft: ComposerDraft, pieces: readonly SentMessagePiece[], messageId?: string): void {
     setText(draft.text);
-    attachmentOrder = [...(draft.attachmentOrder ?? [])];
-    pendingImages = [...draft.pendingImages];
-    pendingFiles = [...draft.pendingFiles];
-    pendingUploads = [...(draft.pendingUploads ?? [])];
-    rememberDraftUploads(localStorageKey, pendingUploads);
+    const files = editUploads(draftKey, destination, pieces, [...(draft.pendingUploads ?? [])]);
+    restoreUploads(files, messageId);
     // A send stored in this tab before picks were whole has no run selection.
     runSelection = draft.runSelection ?? null;
     compositionRevision = draft.compositionRevision;
@@ -705,12 +521,11 @@
         return;
       }
       if (questionCommitReady) { questionPanel.commit(); return; }
-      // A pending question keeps this send on the answer path.
       return;
     }
     if (!sendAvailable) return;
     const trimmed = text.trim();
-    if ((!trimmed && pendingImages.length === 0 && pendingFiles.length === 0 && pendingUploads.length === 0) || inputDisabled) return;
+    if ((!trimmed && pendingUploads.length === 0) || inputDisabled) return;
     const mode = runControlsView.deliveryMode;
     const attempt = beginComposerSend(currentComposerDraft(), runControlsView.carriedRunSelection);
     const uploads = [...(attempt.draftBeforeSend.pendingUploads ?? [])];
@@ -730,37 +545,14 @@
       const result = await onSend([...attempt.content], mode, attempt.carriedRunSelection, context);
       if (result !== "accepted") return;
       rememberSentAttachments(context.messageId, uploads);
-      if (destroyed || key !== draftKey) {
-        textDraft(key).clearSubmitted(submitted);
-        const ids = new Set(uploads.map(upload => upload.fileKey ?? upload.id));
-        rememberDraftUploads(key, recallDraftUploads(key).filter(upload => !ids.has(upload.fileKey ?? upload.id)));
-        return;
-      }
+      removeDraftUploads(uploads);
+      textDraft(key).clearSubmitted(submitted);
+      if (destroyed || key !== draftKey) return;
       lastSubmitted = context.messageId;
       restoredSendContext = null;
-      const { pendingImages: sentImages, pendingFiles: sentFiles } = attempt.draftBeforeSend;
-      const unsentImages = (images: PendingConversationImage[]) => images.filter(image => !sentImages.some(item => item.id === image.id));
-      const unsentFiles = (files: PendingConversationFile[]) => files.filter(file => !sentFiles.some(item => item.id === file.id));
-      const sent = (file: PendingAttachment) => uploads.some(item => item === file || (item.fileKey && item.fileKey === file.fileKey));
-      // A held follow-up can wait for a late reply. It must not bring a sent file back.
-      if (followUp) {
-        followUp.uploads = followUp.uploads.filter(file => !sent(file));
-        followUp.images = unsentImages(followUp.images);
-        followUp.files = unsentFiles(followUp.files);
-        saveFollowUp(followUp);
-      }
-      if (!userInput && compositionRevision === attempt.draftBeforeSend.compositionRevision && text === submitted) {
-        applyComposerDraft(attempt.draftAfterSend);
-        releasePendingImages(attempt.draftBeforeSend.pendingImages);
+      if (!userInput && compositionRevision === attempt.draftBeforeSend.compositionRevision && !text) {
+        runSelection = null;
         cursorAt = 0;
-      } else {
-        // The draft changed or a question arrived during the save. Only what was sent leaves the box.
-        messageDraft.clearSubmitted(submitted);
-        releasePendingImages(sentImages);
-        pendingImages = unsentImages(pendingImages);
-        pendingFiles = unsentFiles(pendingFiles);
-        pendingUploads = pendingUploads.filter(file => !sent(file));
-        rememberDraftUploads(key, userInput && followUp ? followUp.uploads : pendingUploads);
       }
       intakeError = null;
       place?.();
@@ -774,7 +566,6 @@
     }
   }
 
-  // An immediate refusal can give back its own draft. A later one remains editable on its row.
   $effect(() => {
     const ledger = sentMessages;
     return ledger?.onFateMoved((message, before) => {
@@ -811,14 +602,12 @@
     const restoration = restoreRefusedComposerSend(
       currentComposerDraft(),
       attempt,
-      nextImageId,
-      nextFileId,
+      1,
+      1,
       attachmentIntakesInFlight
     );
     if (!restoration.restored) return false;
-    applyComposerDraft(restoration.draft);
-    nextImageId = restoration.nextImageId;
-    nextFileId = restoration.nextFileId;
+    applyComposerDraft(restoration.draft, attempt.content);
     const restoredText = restoration.draft.text;
     const restoredRevision = restoration.draft.compositionRevision;
     await tick();
@@ -844,9 +633,8 @@
     for (const file of Array.from(files ?? [])) {
       try {
         for (const previous of pendingUploads.filter((entry) => entry.fileName === file.name && (entry.phase === "interrupted" || (entry.phase === "failed" && !entry.file)))) removeUpload(previous);
-        const attachment = transfers.create(file, nextUploadId++, destination);
-        pendingUploads = [...pendingUploads, attachment];
-        attachmentOrder = [...attachmentOrder, { kind: "upload", id: attachment.id }];
+        const attachment = transfers.create(file, nextUploadId(), destination);
+        publishAttachmentDraft(fileKey, [...pendingUploads, attachment]);
         recordDraftChange();
         void transfers.start(attachment);
         void transfers.measure(attachment);
@@ -857,21 +645,9 @@
 
   function removeUpload(upload: PendingAttachment): void {
     transfers.remove(upload);
-    // A file taken out of the box is taken out of the held follow-up too.
-    if (followUp) {
-      const held = followUp;
-      held.uploads = held.uploads.filter((each) => each !== upload && !(upload.uploadId !== undefined && each.uploadId === upload.uploadId));
-      saveFollowUp(held);
-      // Under a question the message's own stored files can still list this one. Take out that exact file.
-      const stored = recallDraftUploads(localStorageKey);
-      const left = stored.filter((each) => !(upload.fileKey !== undefined && each.fileKey === upload.fileKey) && !(upload.uploadId !== undefined && each.uploadId === upload.uploadId));
-      if (left.length !== stored.length) storeRecalled(left);
-    }
-    pendingUploads = pendingUploads.filter(item => item !== upload);
-    attachmentOrder = attachmentOrder.filter(item => item.kind !== "upload" || item.id !== upload.id);
-    recordDraftChange(); uploadsChanged();
+    removeDraftUploads([upload]);
+    recordDraftChange();
   }
-  /** A send still in the tab and not on its way, from this composer or Review, which the person can act on. */
   function queuedSend(messageId: string): SentMessage | null {
     const message = sentMessages?.find(messageId);
     return message && !message.fromServer
@@ -908,69 +684,38 @@
       return false;
     }
     if (!attempt) return takeBackSentPieces(message);
-    const restored = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, nextImageId, nextFileId, attachmentIntakesInFlight);
+    const restored = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, 1, 1, attachmentIntakesInFlight);
     if (!restored.restored) return false;
-    // The files come back to this box: a ready one is checked, one still on its way starts
-    // again here, so this box hears its progress.
-    for (const upload of restored.draft.pendingUploads ?? []) {
-      if (upload.uploadId && upload.phase === "ready") {
-        upload.phase = "validating";
-        void transfers.validate(upload);
-      } else if (upload.phase !== "ready" && upload.file) void transfers.start(upload);
-    }
+    for (const upload of restored.draft.pendingUploads ?? [])
+      if (upload.uploadId && upload.phase === "ready") upload.phase = "validating";
     // Edit starts a new send and keeps the original destination for the retained upload tokens.
     const messageId = mintSentMessageId();
     const expectedConversationId = message.request?.conversation_id ?? message.conversationId;
     const original = messageUploads(message)[0]?.destination ?? uploadDestination;
     restoredSendContext = {messageId, expectedConversationId, destination: original ? {...original} : undefined};
     deliveryMode = message.mode;
-    applyComposerDraft(restored.draft);
-    nextImageId = restored.nextImageId;
-    nextFileId = restored.nextFileId;
-    nextUploadId = Math.max(nextUploadId, ...(restored.draft.pendingUploads ?? []).map(upload => upload.id + 1));
+    applyComposerDraft(restored.draft, attempt.content, message.messageId);
     if (restored.draft.pendingUploads?.some(upload => !upload.file && (upload.phase === "interrupted" || upload.phase === "failed")))
       intakeError = "Select the missing attachments again before sending.";
-    void sentMessages.apply({ kind: "remove", messageId: message.messageId });
     void tick().then(() => returnFocusToTheField());
     return true;
   }
   /** A message from another box, such as a Review reply, comes back here as its words and files.
    *  A file whose bytes are gone stays behind, and the box says which to select again. */
   function takeBackSentPieces(message: SentMessage): boolean {
-    if (!sentMessages || !takeBackUnsentMessage(message.content.filter(part => !part.transfer) as SentMessagePiece[])) return false;
+    if (!sentMessages) return false;
     const uploads = messageUploads(message);
     const kept = uploads.filter(upload => (upload.phase === "ready" && upload.uploadId) || upload.file);
     const missing = uploads.filter(upload => !kept.includes(upload));
-    // It leaves the ledger first, so this box hears its files from now on.
-    void sentMessages.apply({ kind: "remove", messageId: message.messageId });
-    for (const upload of kept) {
-      upload.id = nextUploadId++;
-      pendingUploads = [...pendingUploads, upload];
-      attachmentOrder = [...attachmentOrder, { kind: "upload", id: upload.id }];
-      if (upload.phase === "ready") { upload.phase = "validating"; void transfers.validate(upload); }
-      else void transfers.start(upload);
-    }
+    if (!takeBackUnsentMessage(message.content.filter(part => !part.transfer) as SentMessagePiece[], kept, message.messageId)) return false;
     if (missing.length) intakeError = `Select ${missing.map(upload => upload.fileName).join(", ")} again before sending.`;
-    recordDraftChange(); uploadsChanged();
+    recordDraftChange();
     return true;
   }
   function uploadProgress(upload: PendingAttachment): string {
     return upload.phase === "uploading" ? `Uploading ${Math.floor(upload.receivedBytes / Math.max(1, upload.byteCount) * 100)}%`
       : upload.phase === "validating" ? "Checking file…" : upload.phase === "ready" ? byteSizeText(upload.byteCount)
       : upload.error || "Select the file again.";
-  }
-
-  function removeImage(image: PendingConversationImage): void {
-    recordDraftChange();
-    pendingImages = pendingImages.filter((candidate) => candidate.id !== image.id);
-    attachmentOrder = attachmentOrder.filter((reference) => reference.kind !== "image" || reference.id !== image.id);
-    releasePendingImages([image]);
-  }
-
-  function removeFile(file: PendingConversationFile): void {
-    recordDraftChange();
-    pendingFiles = pendingFiles.filter((candidate) => candidate.id !== file.id);
-    attachmentOrder = attachmentOrder.filter((reference) => reference.kind !== "file" || reference.id !== file.id);
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -1017,7 +762,6 @@
     readWhereTheCursorIs();
   }
 
-  /** Replace the active token with the entry's exact insertion text. */
   async function takeTheCatalogEntry(entry: ComposerCatalogEntry): Promise<void> {
     const underway = catalogTokenUnderway;
     if (underway === null) return;
@@ -1089,33 +833,17 @@
       if (!destroyed && !inputDisabled && (active === null || active === document.body)) returnFocusToTheField();
     });
   });
-  export function takeBackUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[] = []): boolean {
+  export function takeBackUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[] = [], messageId?: string): boolean {
     if (saving || declining || text !== "" || attachmentIntakesInFlight > 0 || attachments.length > 0 || voice.state.phase !== "idle") return false;
     if (content.some(piece => piece.piece === "video_upload" || piece.piece === "attachment_upload")) return false;
-    const images = restoredPendingImages(content, nextImageId);
-    const files = restoredPendingFiles(content, nextFileId);
-    let imageIndex = 0;
-    let fileIndex = 0;
-    const order: ComposerAttachmentReference[] = [];
-    for (const piece of content) {
-      if (piece.piece === "image") order.push({kind: "image", id: images.images[imageIndex++]!.id});
-      if (piece.piece === "file") order.push({kind: "file", id: files.files[fileIndex++]!.id});
-    }
-    pendingImages = images.images;
-    pendingFiles = files.files;
-    nextImageId = images.nextId;
-    nextFileId = files.nextId;
-    const added = uploads.map(upload => ({ ...upload, id: nextUploadId++ }));
-    pendingUploads = [...pendingUploads, ...added];
-    attachmentOrder = [...order, ...uploadOrder(added)];
-    if (added.length) uploadsChanged();
+    const files = editUploads(draftKey, destination, content, [...uploads]);
+    restoreUploads(files, messageId);
     takeBackQueuedWords(content.flatMap(piece => piece.piece === "text" ? [piece.text] : []).join("\n\n"));
     return true;
   }
 
   let editing = false;
 
-  /** Resume only the operation this tab saved for this destination and conversation. */
   export async function editHeld(message?: SentMessage): Promise<void> {
     if (!conversationId || !onDiscardHeldPrompt || editing || saving || takenOver || disabled) return;
     const origin = conversationId;
@@ -1126,7 +854,8 @@
     try {
       const previous = pendingEdit(key);
       if (!previous && (!message || message.conversationId !== origin)) return;
-      const edit = previous ?? await secureEdit(key, message!, destination, transfers, () => nextUploadId++);
+      let id = nextUploadId();
+      const edit = previous ?? await secureEdit(key, message!, destination, transfers, () => id++);
       if (!current()) return;
       let withdrawn;
       try {
@@ -1143,16 +872,14 @@
       }
       if (withdrawn !== true || takenOver || saving) return;
       // Release the saved edit only after the destination draft can survive another reload.
-      for (const file of edit.files) file.id = nextUploadId++;
-      const combined = [...pendingUploads, ...edit.files];
-      if (!rememberDraftUploads(localStorageKey, combined) || !writeComposerDraft(draftKey, queuedWords(edit.words))) {
-        rememberDraftUploads(localStorageKey, pendingUploads);
+      const combined = withMissingUploads(pendingUploads, edit.files);
+      if (!rememberDraftUploads(draftKey, combined) || !writeComposerDraft(draftKey, queuedWords(edit.words))) {
+        rememberDraftUploads(draftKey, pendingUploads);
         throw new Error("The edit is saved. Free browser storage and reopen this conversation to restore it.");
       }
       runSelection ??= edit.runSelection ?? null;
       restoredSendContext = {messageId: mintSentMessageId(), expectedConversationId: origin, destination};
-      pendingUploads = combined;
-      attachmentOrder = [...attachmentOrder, ...uploadOrder(edit.files)];
+      publishAttachmentDraft(draftKey, combined);
       takeBackQueuedWords(edit.words);
       sessionStorage.removeItem(key);
       intakeError = null;
@@ -1198,12 +925,9 @@
     // A write the app update replaced came back: ask home about every send still unknown.
     const recoveredWrite = (): void => { void sentMessages?.check(); };
     window.addEventListener("panels:update-write-recovered", recoveredWrite);
-    void restoreLocalState();
     return () => {
       destroyed = true;
       window.removeEventListener("panels:update-write-recovered", recoveredWrite);
-      transfers.dispose();
-      releasePendingImages(pendingImages);
     };
   });
 </script>
@@ -1226,7 +950,7 @@
       attachmentsDisabled={questionForbidsAttachments}
       addHidden={questionForbidsAttachments}
       onFiles={(chosen) => void intakeFiles(chosen)}
-      onRemoveAttachment={(attachment) => attachment.kind === "image" ? removeImage(attachment.value) : attachment.kind === "upload" ? removeUpload(attachment.value) : removeFile(attachment.value)}
+      onRemoveAttachment={(attachment) => { if (attachment.kind === "upload") removeUpload(attachment.value); }}
       onRetryAttachment={(upload) => void transfers.start(upload)}
       {voice}
       onCommand={() => void startWritingACommand()}
@@ -1242,8 +966,6 @@
       askKey={userInput?.requestId ?? ask?.askId ?? null}
       animateAsk={animateAskEntrance}
     >
-      <!-- A waiting ask is the composer while it waits: the same frame takes the ask's title,
-           body and answers. Questions and permission asks keep a reply line. -->
       {#snippet askPanel()}
         {#if userInput}
           <UserInputQuestionPanel
@@ -1263,7 +985,7 @@
             canDecline={userInput.canDecline === true}
             onDecline={onDeclineUserInput ? declineQuestion : undefined}
             declineReady={voice.state.phase === "idle"}
-            borrowedFiles={() => followUp?.uploads ?? []}
+            borrowedFiles={() => openAttachmentDraft(draftKey)}
             busy={inputDisabled || questionUploadBusy}
             uploadDestination={uploadDestination ?? { kind: "conversation", id: conversationId ?? "", expected_conversation_id: conversationId }}
             answerAvailable={userInputAvailable}
@@ -1326,7 +1048,6 @@
 </section>
 
 <style>
-  /* --- the stack ----------------------------------------------------------------------------- */
   .c2-composer { display: grid; gap: var(--cv-s2); }
 
   .c2-fate {

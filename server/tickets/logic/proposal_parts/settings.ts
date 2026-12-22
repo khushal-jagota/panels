@@ -39,6 +39,8 @@ function read_parts(raw: unknown, where: string, inside_items: boolean, report: 
     // The same letters as a heading in the filed text.
     if (typeof part.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(part.id))
       report(at, 'needs an id of letters, digits, "_" and "-", for example "reason".');
+    else if (Object.hasOwn(Object.prototype, part.id))
+      report(at, 'this id is reserved. Choose another id.');
     else if (seen.has(part.id)) report(at, 'is there twice. Give each part its own id.');
     else seen.add(part.id);
     for (const key of ['label', 'guidance'])

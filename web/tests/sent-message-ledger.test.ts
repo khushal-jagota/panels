@@ -1,13 +1,10 @@
 /**
- * The sent-message ledger: one fate per message, moved by one reducer.
- *
- * Risk: a message shows the wrong state, shows twice, or disappears, because one of its
- * inputs moves it the wrong way. This replaces the tests of the copies the ledger removed
- * (the outgoing list, the transcript merge, the composer queue and Review's attempts).
+ * Risk: A message shows the wrong state, shows twice, or disappears, because one of its inputs
+ * moves it the wrong way.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  belongsInQueueTray, homeHasTheSend, reduceSentMessages, sentMessageNote,
+  belongsInQueueTray, hasNoConversation, homeHasTheSend, reduceSentMessages, sentMessageNote,
   type SentMessage, type SentMessageFate, type SentMessageInput, type SentMessageState
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
@@ -50,9 +47,9 @@ describe('one input moves one fate', () => {
     ['home has no record of a checked message', { kind: 'checking' }, { kind: 'owner_send', messageId: 'm', outcome: null }, { kind: 'no_answer', neverArrived: true }],
     ['home has no record of a send that had no answer', { kind: 'no_answer' }, { kind: 'owner_send', messageId: 'm', outcome: null }, { kind: 'no_answer', neverArrived: true }],
     ['home holds a message that had no answer', { kind: 'no_answer' },
-      { kind: 'owner_send', messageId: 'm', outcome: { message_id: 'm', conversation_id: 'c', outcome: 'pending', refusal_reason: null, reason: null } }, { kind: 'accepted' }],
+      { kind: 'owner_send', messageId: 'm', outcome: { message_id: 'm', conversation_id: 'c', outcome: 'pending', refusal_reason: null, refusal_code: null, reason: null, conversation_removed: false } }, { kind: 'accepted' }],
     ['home dropped a message on purpose', { kind: 'accepted' },
-      { kind: 'owner_send', messageId: 'm', outcome: { message_id: 'm', conversation_id: 'c', outcome: 'discarded', refusal_reason: null, reason: null } }, null],
+      { kind: 'owner_send', messageId: 'm', outcome: { message_id: 'm', conversation_id: 'c', outcome: 'discarded', refusal_reason: null, refusal_code: null, reason: null, conversation_removed: false } }, null],
     ['the record has its prompt', { kind: 'accepted' }, { kind: 'receipts', receipts: [{ sender_message_id: 'm', fate: 'prompt' }] }, { kind: 'delivered' }],
     ['the record discarded it', { kind: 'accepted' }, { kind: 'receipts', receipts: [{ sender_message_id: 'm', fate: 'prompt_discarded' }] }, null],
     ['its conversation\'s record was read', { kind: 'checking' }, { kind: 'record_read', conversationId: 'c' }, { kind: 'no_answer', neverArrived: true }],
@@ -65,6 +62,29 @@ describe('one input moves one fate', () => {
   ])('%s', (_case, start, input, expected) => {
     expect(fateAfter(start, input)).toEqual(expected);
   });
+});
+
+it('a message whose row says refused stays only when home says that its conversation is gone', () => {
+  // The first message made the conversation. The second one went into it, and home refused both.
+  const first = message({ kind: 'accepted' }, { messageId: 'first' });
+  const messages = [{ ...first, request: { ...first.request!, conversation_id: null } }, message({ kind: 'held', heldPromptId: null, position: 1, count: 1, queueReason: null }, { messageId: 'second' })];
+  const ids = new Set(['first', 'second']);
+  const rows = (state: SentMessageState) => reduceSentMessages(state, { kind: 'rows', conversationId: 'c', drawn: ids, refused: ids, transcript: true });
+  const answered = (conversation_removed: boolean | null, outcome: 'refused' | 'pending' = 'refused') => [...ids].reduce((state, id) =>
+    reduceSentMessages(state, { kind: 'owner_send', messageId: id, outcome: { message_id: id, conversation_id: 'c', outcome, conversation_removed,
+      refusal_reason: 'backend_did_not_start', refusal_code: 'no_agent_installed', reason: 'Codex is not installed on this machine.' } }), rows({ messages, settledIds: [] }));
+  const without = answered(true).messages.map(entry => [entry.messageId, entry.conversationId, entry.fate]);
+  const fate = { kind: 'refused', reason: 'Not delivered. Codex is not installed on this machine.', code: 'no_agent_installed' };
+  expect(without).toEqual([['first', null, fate], ['second', null, fate]]);
+  // The next chat of the recipient keeps them, and its own rows do not take them away.
+  const next = reduceSentMessages(answered(true), { kind: 'rows', conversationId: 'next', drawn: new Set(['third']), transcript: true });
+  expect(next.messages.every(hasNoConversation)).toBe(true);
+  // One that goes out again from there stays on screen too.
+  expect(hasNoConversation(message({ kind: 'sending' }, { conversationId: null }))).toBe(true);
+  // Home did not decide yet. The conversation stays and the row answers, or home holds the message again.
+  expect(rows(answered(null)).messages.map(entry => entry.messageId)).toEqual(['first', 'second']);
+  expect(answered(false).messages).toEqual([]);
+  expect(answered(false, 'pending').messages).toEqual([]);
 });
 
 describe('the server\'s held and pending lists', () => {
@@ -99,9 +119,7 @@ describe('the server\'s held and pending lists', () => {
     expect(messages.find(entry => entry.messageId === 'steer')).toMatchObject({ fromServer: true, senderLabel: 'Chief',
       content: [{ piece: 'text', text: 'pending words' }], fate: { kind: 'accepted' } });
     expect(messages.find(entry => entry.messageId === 'picture')).toMatchObject({ content: [{ piece: 'image', stored_file_id: 'f' }], sentAtUnixMilliseconds: 9 });
-    // Its own pending copy is this tab's message, not a second one.
     expect(view([message({ kind: 'sending' }, { messageId: 'steer' })], [], [{ sender_message_id: 'steer' }]).map(entry => entry.messageId)).toEqual(['steer']);
-    // A message whose row is drawn does not come back from a late list.
     expect(view([], [], [{ sender_message_id: 'steer' }], ['steer'])).toEqual([]);
   });
 
@@ -225,7 +243,7 @@ describe('the ledger', () => {
     // A receipt says a message was refused, not why. With no transcript row to say it, home is
     // asked, so Try again does not send a second copy that a missing saved session refuses too.
     const refusal = (id: string, missing: boolean): OwnerSendOutcome => ({ message_id: id, conversation_id: 'c', outcome: 'refused',
-      refusal_reason: 'backend_did_not_start', reason: `Reason for ${id}`, ...(missing ? { saved_session_missing: true as const } : {}) });
+      refusal_reason: 'backend_did_not_start', refusal_code: null, reason: `Reason for ${id}`, conversation_removed: false, ...(missing ? { saved_session_missing: true as const } : {}) });
     const receipts = (...ids: string[]) => ids.map(id => ({ sender_message_id: id, fate: 'prompt_refused' as const }));
     const owned = new SentMessageLedger('receipts', { kind: 'chief', id: 'chief' });
     for (const id of ['missing', 'ordinary', 'unread', 'arrived']) await owned.add(message({ kind: 'accepted' }, { messageId: id }));
@@ -235,7 +253,7 @@ describe('the ledger', () => {
       return refusal(id, id === 'missing');
     }).mockImplementationOnce(async (_owner, id) => {
       await new Promise<void>(resolve => { answerEarlyRead = resolve; });
-      return { message_id: id, conversation_id: 'c', outcome: 'pending', refusal_reason: null, reason: null };
+      return { message_id: id, conversation_id: 'c', outcome: 'pending', refusal_reason: null, refusal_code: null, reason: null, conversation_removed: false };
     });
     // This read leaves home before the refusal, and its answer comes after the receipt.
     void owned.check(['missing']);
@@ -279,7 +297,6 @@ describe('the ledger', () => {
     expect(reloaded?.fate).toMatchObject({ kind: 'refused', attachmentNotSupported: true });
   });
 
-  /** A file of a sent message, and an upload service whose transfers the test answers. */
   function upload(id: number, extra: Partial<PendingAttachment> = {}): PendingAttachment {
     return { id, fileName: `file-${id}.png`, byteCount: 4, mediaType: 'image/png', receivedBytes: 0, phase: 'uploading',
       destination: { kind: 'chief', id: 'chief', expected_conversation_id: 'c' }, file: new File(['abcd'], `file-${id}.png`), ...extra };
@@ -302,7 +319,6 @@ describe('the ledger', () => {
     const ledger = new SentMessageLedger('order', null, service);
     const posted = sending(ledger);
     await ledger.add(message({ kind: 'waiting', paused: 'Kept' }, { messageId: 'aside', sentAtUnixMilliseconds: 1 }));
-    // Its page went away mid-upload: the ledger starts the file again by itself.
     await ledger.add(message({ kind: 'waiting' }, { messageId: 'file', sentAtUnixMilliseconds: 2, uploads: [upload(1)] }));
     await ledger.add(message({ kind: 'waiting' }, { messageId: 'words', sentAtUnixMilliseconds: 3 }));
     await ledger.add(message({ kind: 'waiting' }, { messageId: 'reply', sentFrom: 'review', sentAtUnixMilliseconds: 4 }));
@@ -327,7 +343,6 @@ describe('the ledger', () => {
     expect(service.transfer).toHaveBeenCalledTimes(1 + UPLOAD_RETRY_WAITS_MILLISECONDS.length);
     await vi.waitFor(() => expect(posted).toEqual(['words']));
     expect(ledger.find('file')?.fate).toEqual({ kind: 'refused', reason: 'The file upload was interrupted.', local: true });
-    // Try Again starts the file now, with a fresh set of tries.
     expect(await ledger.retry('file')).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(service.transfer).toHaveBeenCalledTimes(2 + UPLOAD_RETRY_WAITS_MILLISECONDS.length);

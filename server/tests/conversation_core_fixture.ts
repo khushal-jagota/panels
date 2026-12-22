@@ -1,4 +1,3 @@
-/** Shared real-record and scripted-process fixture for the conversation core ports. */
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,7 +37,6 @@ export function setup(
     core?: Partial<ConversationCoreOptions>;
     database?: Parameters<typeof fixture>[0];
     role_actor?: string;
-    /** Reopen this database, as a server restart does. */
     restart_of?: Database;
     /** Report a session cursor on a fresh start, as each built-in driver does. */
     binds_session_cursor?: boolean;

@@ -18,7 +18,7 @@
   import type { ModelDoor } from "../../lib/settings/modelSetting.svelte";
   import { saveValue } from "../../lib/settings/saveEdit";
   import { saveSkillField } from "../../lib/skills";
-  import type { ChiefManagementSettings, EmployeeConfigurationSnapshot, WorkersResponse } from "../../lib/types";
+  import type { ChiefManagementSettings, EmployeeConfigurationSnapshot } from "../../lib/types";
 
   /* Staff: The Boss, the Manager role and the skill every Worker shares. The list shows each
      one's model; a detail page holds the model picker, then the skill. The
@@ -26,7 +26,7 @@
   let { detail }: { detail: string | null } = $props();
   let id = $derived(detail as SettingsAgentId | null);
 
-  const workers = createQuery(() => ({ ...queries.workers(), enabled: id === null || id === "chief-of-staff" }));
+  const boss = createQuery(() => ({ ...queries.chiefSettings(), enabled: id === null || id === "chief-of-staff" }));
   const skillsHome = createQuery(() => ({ ...queries.skillsHome(), enabled: id !== "chief-of-staff" }));
   const managerDefaults = createQuery(() => ({ ...queries.managerLaunchDefaults(), enabled: id === null || id === "manager" }));
   const backends = createQuery(() => ({ ...queries.backends(), enabled: id === null }));
@@ -49,7 +49,7 @@
   } as const;
 
   let skills = $derived(new Map((skillsHome.data?.skills ?? []).map((skill) => [skill.name, skill])));
-  let chief = $derived(workers.data?.chief_of_staff);
+  let chief = $derived(boss.data);
   let title = $derived(id === null ? "Managers and Workers" : id === "chief-of-staff" ? (chief?.label ?? "The Boss") : profiles[id].name);
 
   function model(value: EmployeeConfigurationSnapshot | undefined): { text: string; quiet?: string } {
@@ -60,8 +60,8 @@
 
   const bossModel: ModelDoor = {
     save: async (next, from) =>
-      (await saveValue<ChiefManagementSettings>("/api/workers/chief-of-staff/launch-defaults", next, from, queries.workers().queryKey)).launch_defaults,
-    read: async () => (await fetchJson<WorkersResponse>("/api/workers")).chief_of_staff.launch_defaults
+      (await saveValue<ChiefManagementSettings>("/api/managers/chief/launch-defaults", next, from, queries.chiefSettings().queryKey)).launch_defaults,
+    read: async () => (await fetchJson<ChiefManagementSettings>("/api/managers/chief/settings")).launch_defaults
   };
   const managerModel: ModelDoor = {
     save: (next, from) => saveValue("/api/managers/launch-defaults", next, from, queries.managerLaunchDefaults().queryKey),
@@ -75,8 +75,8 @@
 
 <SettingsPage {title} parent={id === null ? undefined : { label: "Managers and Workers", href: settingsHref("agents") }}>
   {#if id === null}
-    {@const staff = resourceStateForQueries(workers, skillsHome)}
-    <SettingsRead error={staff.error} hasData={staff.hasData} onRetry={() => Promise.all([workers.refetch(), skillsHome.refetch()])} loadingText="Loading Managers and Workers…">
+    {@const staff = resourceStateForQueries(boss, skillsHome)}
+    <SettingsRead error={staff.error} hasData={staff.hasData} onRetry={() => Promise.all([boss.refetch(), skillsHome.refetch()])} loadingText="Loading Managers and Workers…">
       {#if chief}
         <SettingsSection first>
           <SettingsRow label={chief.label} href={settingsHref("agents", "chief-of-staff")} value={model(chief.launch_defaults)} rowId="agents:chief-of-staff">
@@ -105,7 +105,7 @@
       </SettingsSection>
     </SettingsRead>
   {:else if id === "chief-of-staff"}
-    <SettingsRead error={workers.error} hasData={workers.data !== undefined} onRetry={() => workers.refetch()} loadingText="Loading Managers and Workers…">
+    <SettingsRead error={boss.error} hasData={boss.data !== undefined} onRetry={() => boss.refetch()} loadingText="Loading Managers and Workers…">
       {#if chief}
         <SettingsSection first>
           <SettingsModelRow rowId="agents:chief-of-staff:model" value={chief.launch_defaults} door={bossModel} />
