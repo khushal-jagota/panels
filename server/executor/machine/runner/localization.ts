@@ -123,7 +123,7 @@ async function mapped_workspace(
   }
 }
 type LocalizationOptions = MachineNativeChildrenOptions &
-  Pick<WorkspaceOptions, 'defer_clone' | 'on_fresh_copy'>;
+  Pick<WorkspaceOptions, 'defer_clone' | 'on_fresh_copy' | 'on_default_branch'>;
 interface LocalizedFolder {
   readonly workspace_folder: string;
   readonly role_text: string;
@@ -155,6 +155,8 @@ async function localize_ticket_folder(
       workspace = await prepare_workspace(folder, ticket_id, repository, {
         ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
         on_fresh_copy: options.on_fresh_copy,
+        on_default_branch: options.on_default_branch,
+        after_move: input.bring_ticket_files === true,
         git_execution: options.workspace_git,
         mirror_root: join(options.paths.root, 'cache', 'git-mirrors'),
       });
@@ -170,7 +172,7 @@ async function localize_ticket_folder(
     ? `\n\nPanels starts you in the Ticket folder at ${folder}. ` +
       'Panels owns this Ticket workspace. ' +
       `Use the supplied worktree at ${workspace}. ` +
-      'Do not create or remove worktrees. Keep scratch and dependencies inside it. ' +
+      'Do not create or remove worktrees. Keep dependencies inside it, and use TMPDIR for files that you can lose. ' +
       `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
       open_file +
       'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +

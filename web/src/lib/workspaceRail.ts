@@ -64,6 +64,16 @@ export function workspaceAttentionGroups(cards: readonly WorkItemTicketFacts[]):
   });
 }
 
+export function firstRailRows(rail: WorkspaceRail, count: number): WorkspaceRail {
+  let left = count;
+  const cut = (groups: WorkspaceTicketGroup[]) => groups.flatMap((group) => {
+    const cards = group.cards.slice(0, left);
+    left -= cards.length;
+    return cards.length ? [{...group, cards}] : [];
+  });
+  return {...rail, chiefGroups: cut(rail.chiefGroups), items: rail.items.map((item) => ({...item, groups: cut(item.groups)}))};
+}
+
 /** Keep survivors in their presented order, then append arrivals and re-entries. */
 export function stabilizeRailGroups(next: WorkspaceTicketGroup[], previous: WorkspaceTicketGroup[]): WorkspaceTicketGroup[] {
   return next.map((group) => {
@@ -127,6 +137,7 @@ export function workspaceWorkerStage(ticket: WorkItemTicketFacts): { current: st
   else if (ticket.group === "backlog") current = `Backlogged at ${stage}`;
   else if (ticket.group === "assigned") current = `Paired on ${stage}`;
   else if (ticket.conversation_signal?.working) current = `${ticket.stage_ownership === "paired" ? "Working with the User on" : "Working on"} ${stage}`;
+  else if (ticket.conversation_signal?.running_command) current = `Running the command of ${stage}`;
   else if (ticket.worker_setup) current = `At ${stage}`;
   else current = `At ${stage} · Worker idle`;
   return { current, approval };

@@ -1,4 +1,3 @@
-// Small JSON files in the app's own data folder.
 import { app } from 'electron';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

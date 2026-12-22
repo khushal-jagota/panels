@@ -96,6 +96,13 @@ export interface PendingTicketProposal {
   body: string;
   proposed_by: string;
   created_at: number;
+  /** A command stage's proposal: its run record, and whether the checkout changed during it. */
+  command_run?: ProposalCommandRun;
+}
+export interface ProposalCommandRun {
+  /** Relative to the Ticket's artifacts folder. */
+  run_record: string;
+  checkout_changed: boolean;
 }
 export type EmployeeLaunchConfiguration = LaunchConfiguration<string, string | null>;
 export interface ResolvedTicketCreationContext {
@@ -137,6 +144,16 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   is_backlogged: boolean;
   proposal_id: number;
 }
+/** A file that a Worker sent with its proposal, before Panels keeps a copy. */
+export interface SentFile {
+  readonly media_type: string;
+  readonly byte_count: number;
+  text(): string;
+  /** Keep a copy under this ID, which its row then names. */
+  keep(stored_file_id: string, name: string): void;
+}
+/** By the path that the text gives, for example `artifacts/screen.png`. */
+export type SentFiles = ReadonlyMap<string, SentFile>;
 export interface TicketEdit {
   stage_reviewers?: StageReviewers;
   expected_stage_reviewers?: StageReviewers;
@@ -150,8 +167,13 @@ export interface TicketEdit {
   field_values?: TicketFieldValues;
   /** For each edited field, the settled text the edit replaces. */
   replaced_field_values?: TicketFieldValues;
+  /** The same for a settled result with parts. The text does not hold its HTML parts. */
+  filed_texts?: TicketFieldValues;
+  replaced_filed_texts?: TicketFieldValues;
   ceiling?: string;
   ceiling_holder?: Principal;
+  /** What the User asks the new Reviewer of the waiting proposal to check. */
+  review_note?: string;
 }
 export interface TicketDeletionPreview {
   title: string;

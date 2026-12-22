@@ -1,4 +1,3 @@
-/** Fresh-home-only entry. Seed and bootstrap code come from this admitted application. */
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { createDatabaseFromSeed, checkpointDatabase } from '../core/database/index.ts';
@@ -37,7 +36,6 @@ try {
       const machine_root = process.argv[3];
       if (!isAbsolute(machine_root) || machine_root.includes('\0'))
         throw new Error('Expected an absolute machine state path');
-      // The first machine is the server's own machine, so it takes the home identity.
       const grant = database.write((tx) => issue_home_machine_credential(tx, process.platform));
       await write_credential(credential_path(machine_root), grant.credential);
       writeFileSync(

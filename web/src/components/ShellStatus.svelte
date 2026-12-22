@@ -76,25 +76,16 @@
   let closing = $state(false);
   let slot = $state<HTMLDivElement | null>(null);
 
-  // The slot's height has one lifecycle and one rule: every handover starts from the
-  // size on screen. The 0fr to 1fr row carries an entrance and an exit on its own, but
-  // it cannot carry a swap between two open occupants, and it cannot be handed a
-  // different starting size part way through one. So three moments take the height
-  // here — a swap, a collapse, and a return during that collapse — and each reads the
-  // rendered size first. Opposite directions share the rule, so neither can expose a
-  // size the user was not already looking at.
-  //
-  // A new handover starts from the size on screen.
+  // A row from 0fr to 1fr cannot carry a swap between two open occupants, and cannot take a
+  // different starting size part way through one.
   function animateHeight(from: number, to: number, delay = 0): void {
     if (!slot) return;
     if (Math.abs(to - from) <= 0.5) { dropResize(); return; }
     move(slot, { height: to }, "move", { from: { height: from }, delay });
   }
 
-  // The endpoint is always the card's own height. The slot is not a reliable endpoint:
-  // its row can still be entering or reopening, so measuring it targets an intermediate
-  // size, and the height snaps to the full card when the effect ends. The card does not
-  // move with the row, because the row clips it rather than sizing it.
+  // Target the card's own height, not the slot's: the slot's row can still be entering or
+  // reopening, which makes the height snap.
   function cardHeight(): number | null {
     const card = slot?.querySelector<HTMLElement>(".status-card");
     if (!card) return null;
@@ -102,18 +93,14 @@
       + (parseFloat(window.getComputedStyle(card).marginBottom) || 0);
   }
 
-  // One contract for a handoff that keeps the card: leave from the size on screen, land
-  // on the card's own height. A swap and a return during the collapse both use it.
   function takeHeight(previous: number): void {
     const target = cardHeight();
     if (target === null) { dropResize(); return; }
     animateHeight(previous, target);
   }
 
-  // The collapse leaves from the size on screen. Cancelling the swap first would put
-  // the slot back at the taller intrinsic height for the row transition to start from,
-  // which reads as a jump up before the fall. The row still collapses underneath on the
-  // same schedule, so both land on zero together.
+  // Collapse from the size on screen: cancelling the swap first puts the slot back at its taller
+  // intrinsic height, which reads as a jump.
   function collapseHeight(): void {
     if (!slot || !isMoving(slot)) { dropResize(); return; }
     animateHeight(slot.getBoundingClientRect().height, 0, TIMINGS.state.duration * 1000);
@@ -132,11 +119,8 @@
     let frame: number | undefined;
     let timer: number | undefined;
     if (next) {
-      // A swap between two open occupants owns its own distance. An entrance does not:
-      // the row glide already carries it.
       const replacing = untrack(() => open && displayed && displayed.id !== next.id);
       const previousHeight = replacing && slot ? slot.getBoundingClientRect().height : null;
-      // A return during the collapse keeps the size the collapse had reached.
       const returningHeight = untrack(() =>
         !replacing && !open && slot && isMoving(slot) ? slot.getBoundingClientRect().height : null);
       const applyWord = async () => {
@@ -195,15 +179,17 @@
       {@const action = press(card)}
       {@const phase = checking && card.statusAction === "reconnect" ? "running" : card.phase ?? "rest"}
       {@const done = phase === "done"}
-      {@const copy = done && card.done ? card.done : card}
+      {@const copy = (done || phase === "sending") && card.done ? card.done : card}
       {@const slim = card.size === "slim"}
-      {@const picture = done && card.done?.picture || card.picture}
+      {@const picture = copy.picture || card.picture}
       {#snippet pill()}
         {#if phase === "running"}
           <span class="card-action"><span class="spin"></span>{card.running}</span>
+        {:else if done && card.done?.action}
+          <span class="card-action">{card.done.action}</span>
         {:else if done && !slim}
           <span class="card-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>
-        {:else if !done && action}
+        {:else if !done && phase !== "sending" && action}
           <span class="card-action">{card.action}<svg viewBox="0 0 24 24" aria-hidden="true">
             <path d={card.statusAction === "reconnect"
               ? "M19.25 12A7.25 7.25 0 0 1 6.6 16.85M4.75 12A7.25 7.25 0 0 1 17.4 7.15M17.75 3.75v3.6h-3.6M6.25 20.25v-3.6h3.6"
@@ -214,7 +200,7 @@
       <div class="status-card" data-size={card.size} data-phase={phase} data-picture={picture}
         data-kind={card.kind} data-status-state={card.id} data-navigation-health={card.health}
         data-connection-status={card.health ? undefined : ""} data-connection-state={connectionState}>
-        <button type="button" class="card-button" disabled={phase !== "rest" || !action}
+        <button type="button" class="card-button" disabled={!action || !(phase === "rest" || (done && card.done?.action))}
           aria-label={copy.title} data-status-action={card.statusAction} onclick={action}>
           {#if card.picture}
             {#key card.picture}
@@ -234,8 +220,8 @@
           {#if !slim}{@render pill()}{/if}
           {#if phase === "running" && card.kind === "version"}<span class="track"></span>{/if}
         </button>
-        {#if isStep(card) && !done}
-          <button type="button" class="dismiss" aria-label={`Dismiss ${card.title}`} onclick={() => ondismiss(card)}>
+        {#if card.close || (isStep(card) && !done)}
+          <button type="button" class="dismiss" aria-label={`Dismiss ${copy.title}`} onclick={card.close ?? (() => ondismiss(card))}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
           </button>
         {/if}
@@ -274,8 +260,6 @@
   .reach-spinner { width: var(--button-icon); height: var(--button-icon); border: var(--border-hairline) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
   @media (prefers-reduced-motion: reduce) { .reach-spinner { animation: none; } }
 
-  /* The slot opens on the move timing. The card arrives on the move timing once the slot has
-     begun to open, and leaves on the state timing. */
   .status-slot { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--timing-move-duration) var(--timing-ease); }
   .status-slot > div { min-height: 0; overflow: hidden; }
   .status-slot[data-open] { grid-template-rows: 1fr; }
@@ -299,7 +283,7 @@
   /* The felt room: words on its empty wall, by day or, for a problem, by night. The scene has its
      own light, so its colours are the same in both themes. */
   [data-picture="cant-reach"] { --wall: var(--sidebar-card-night-wall); --ink: var(--sidebar-card-light-ink); --soft-ink: var(--sidebar-card-night-soft-ink); }
-  [data-kind="problem"] { --action: var(--final-square-5); --action-ink: var(--sidebar-card-problem-action-ink); }
+  [data-kind="problem"]:not([data-phase="done"]) { --action: var(--final-square-5); --action-ink: var(--sidebar-card-problem-action-ink); }
   [data-size="slim"] { --ink: var(--tone-strong); }
   /* The app's one focus ring reads these. The slot clips anything outside the card, so the ring
      stands inside it, in the card's own ink. */
@@ -333,8 +317,8 @@
   [data-open] .scene { animation: rise var(--timing-move-duration) var(--timing-ease) var(--timing-make-room) backwards; }
   @keyframes rise { from { transform: translateX(18px) scale(1.04); opacity: 0; } }
   .scene-done { opacity: 0; }
-  [data-phase="done"] .scene-done { opacity: 1; }
-  [data-phase="done"] .scene:has(+ .scene-done) { opacity: 0; }
+  :is([data-phase="done"], [data-phase="sending"]) .scene-done { opacity: 1; }
+  :is([data-phase="done"], [data-phase="sending"]) .scene:has(+ .scene-done) { opacity: 0; }
   /* The computer stands far left in this scene. It moves right, and the wall fades in beside it. */
   [data-picture="update"] .scene { right: -44px; mask-image: linear-gradient(90deg, transparent, black 35%); }
   [data-phase="done"] .card-action svg { color: var(--tick); }
@@ -378,7 +362,7 @@
   @media (hover: hover) {
     .card-button:enabled:hover .card-action { transform: translateX(3px); }
     .card-button:enabled:hover .scene { transform: scale(1.05); }
-    [data-size="slim"] .card-button:enabled:hover { background: color-mix(in srgb, var(--surface-rail), rgb(var(--lift-rgb)) 7%); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { [data-size="slim"] .card-button:enabled:hover { background: color-mix(in srgb, var(--surface-rail), rgb(var(--lift-rgb)) 7%); } }
     .card-button:enabled:hover .tile { transform: scale(1.06) rotate(-3deg); }
   }
   @media (prefers-reduced-motion: reduce) {

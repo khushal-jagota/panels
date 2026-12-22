@@ -11,7 +11,6 @@ import { safe_reason } from '../../failure_records/reason.ts';
 export { MAX_CLIENT_EVENTS_PER_BATCH } from '../../failure_records/configuration.ts';
 import type { StreamCloseRecord } from '../../core/http/live_streams/records.ts';
 
-/** Version 1 of what a client reports. Only `at` and `kind` are required. */
 export const CLIENT_EVENTS_VERSION = 1;
 export const CLIENT_EVENT_KINDS = [
   'stream_ended',
@@ -34,7 +33,6 @@ export const CLIENT_EVENT_FIELDS = {
   power: 'string',
 } as const;
 
-/** One device may send this many batches each minute. */
 export const CLIENT_EVENT_BATCHES_PER_MINUTE = 12;
 
 export interface ClientEventRecord {
@@ -43,7 +41,6 @@ export interface ClientEventRecord {
   [field: string]: unknown;
 }
 export interface ConnectionRecordQuery {
-  /** Epoch milliseconds, since inclusive and until exclusive. */
   since: number;
   until: number;
   device_id: string | null;
@@ -58,7 +55,6 @@ export interface ConnectionRecords {
   >;
 }
 
-/** A fixed one-minute window for each device. Only the server's own memory holds it. */
 export class DeviceRateLimit {
   readonly #windows = new Map<string, { start: number; count: number }>();
   readonly limit: number;
@@ -81,7 +77,6 @@ export class DeviceRateLimit {
   }
 }
 
-/** Returns the events that pass, or the reason for the whole batch to fail with 422. */
 export function parse_client_events(
   body: unknown,
   source?: 'desktop' | 'machine',

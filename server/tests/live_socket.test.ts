@@ -5,7 +5,9 @@ import WebSocket from 'ws';
 import { requestOrigin } from '../core/http/origin.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import { requestContext } from '../core/authority/identity.ts';
-import { fixture } from './ticket_fixture.ts';
+import { create, fixture, now } from './ticket_fixture.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { OWNER } from '../core/contracts.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
 import { registerArea } from '../core/authority/register.ts';
@@ -14,6 +16,7 @@ import { loadConfig } from '../core/config.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import type { StreamCloseRecord } from '../core/http/live_streams/records.ts';
 import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
+import { create_manager } from '../managers/data.ts';
 import { LiveSubscriptions } from '../live_updates/registry.ts';
 import { install_live_socket } from '../live_updates/socket.ts';
 import type { LiveEnvelope } from '../live_updates/contracts.ts';
@@ -175,6 +178,7 @@ test('the upgrade needs an allowed origin on every home and the login on a hoste
   // Without Tailscale, the address of the server is the Host. A raw upgrade skips the request
   // hooks, so the HTTP write test does not cover it.
   config.trusted_ingress_provider = null;
+  expect(await refusal({ Host: 'other.example.test' })).toBe(403);
   for (const origin of ['https://other.example.test', 'null'])
     expect(await refusal({ Origin: origin })).toBe(403);
   for (const origin of [address.replace('ws:', 'http:'), 'panels://app', undefined]) {
@@ -260,6 +264,38 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   const snapshot = await client.next(1);
   expect(snapshot).toMatchObject({ seq: 2, sub: 'nav', kind: 'snapshot' });
   expect(snapshot.data).toEqual(old);
+
+  // The iPhone app cannot read a Manager with a null project.
+  const manager = database.write((tx) => {
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    return create_manager(tx, { title: 'Garden', project_id: null, clock: buildClock(config) }).id;
+  });
+  const selected = JSON.stringify({
+    ...JSON.parse(view),
+    selected: { kind: 'manager', id: manager },
+  });
+  for (const [identity, project_id] of [
+    [browser, null],
+    [{ kind: 'ios', device_id: 'phone', version: '1', build: MINIMUM_SUPPORTED_BUILD }, ''],
+  ] as const) {
+    const app_client = connect(headers(), identity);
+    await app_client.hello();
+    await app_client.next(0);
+    app_client.socket.send(
+      JSON.stringify({
+        op: 'subscribe',
+        id: 'one',
+        kind: 'navigation',
+        params: { view: selected },
+      }),
+    );
+    const { data } = (await app_client.next(1)) as { data: CurrentViewSnapshot };
+    expect(data.content.records.find((row) => row.kind === 'manager')!.value).toMatchObject({
+      project_id,
+    });
+    app_client.socket.close();
+    await app_client.closed;
+  }
 
   client.socket.send(
     JSON.stringify({ op: 'subscribe', id: 'bad', kind: 'navigation', params: {} }),
@@ -377,9 +413,72 @@ test('a scope change on an open navigation subscription answers with a rescope, 
   expect(repeat).toMatchObject({ windows: [], upserts: [] });
   expect(repeat.window_order).toHaveLength(1);
 
+  const blocker = create(database, { title: 'Blocker' });
+  const free = create(database, { title: 'Free' });
+  // 520 more Tickets go past the 512 records of a page read.
+  database.write((tx) => {
+    for (const table of ['records', 'view_index', 'view_memberships']) {
+      const columns = tx
+        .all<{ name: string }>('SELECT name FROM pragma_table_info(?)', [`navigation_${table}`])
+        .map(({ name }) => (name === 'id' ? "'quiet_'||n" : name));
+      tx.run(
+        `WITH RECURSIVE copies(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM copies WHERE n<520)
+        INSERT INTO navigation_${table} SELECT ${columns.join(',')}
+        FROM navigation_${table}, copies WHERE kind='ticket' AND id=?`,
+        [free.id],
+      );
+    }
+  });
+  type Rows = {
+    scope_generation: number;
+    upserts: Array<{ kind: string; id: string; value: { group?: string } }>;
+    windows: CurrentViewSnapshot['content']['windows'];
+  };
+  let read = 3;
+  let scope = 3;
+  /** The next frame of the asked scope that holds rows, past change signals and checkpoints. */
+  const rows = async (): Promise<Rows> => {
+    for (;;) {
+      const { kind, data } = await client.next(++read);
+      if ((kind === 'patch' || kind === 'rescope') && (data as Rows).scope_generation === scope)
+        return data as Rows;
+    }
+  };
+  const sidebar = {
+    ...JSON.parse(next),
+    windows: [{ ...JSON.parse(next).windows[0], section: 'active_tickets', limit: 0 }],
+  };
+  const ask = (selected: object | null) =>
+    client.socket.send(
+      JSON.stringify({
+        op: 'rescope',
+        id: 'nav',
+        params: { view: JSON.stringify({ ...sidebar, selected, scope_generation: ++scope }) },
+      }),
+    );
+  ask(null);
+  const whole = await rows();
+  expect(whole.windows[0]).toMatchObject({ total: 522, next: null, previous: null });
+  expect(whole.windows[0].members).toHaveLength(522);
+  expect(whole.upserts.filter((row) => row.kind === 'ticket')).toHaveLength(522);
+  ask({ kind: 'ticket', id: free.id });
+  expect(await rows()).toMatchObject({ upserts: [], windows: [] });
+  ask(null);
+  await rows();
+  const listed = (sent: Rows) => sent.windows[0].members.some((row) => row.id === free.id);
+  database.write((tx) => apply(tx, 'block', blocker.id, free.id, now));
+  changes.emit();
+  expect(listed(await rows())).toBe(false);
+  database.write((tx) => apply(tx, 'unblock', blocker.id, free.id, now));
+  changes.emit();
+  const freed = await rows();
+  expect(listed(freed)).toBe(true);
+  expect(freed.upserts.map((row) => [row.id, row.value.group])).toContainEqual([free.id, 'agent']);
+
   // A refused scope ends only that subscription, with the status a subscribe would get.
   client.socket.send(JSON.stringify({ op: 'rescope', id: 'nav', params: {} }));
-  expect(await client.next(4)).toMatchObject({ sub: 'nav', kind: 'ended', data: { status: 422 } });
+  while ((await client.next(++read)).kind !== 'ended');
+  expect(await client.next(read)).toMatchObject({ sub: 'nav', data: { status: 422 } });
   changes.emit();
-  expect(await client.next(5)).toMatchObject({ sub: null, kind: 'change' });
+  expect(await client.next(++read)).toMatchObject({ sub: null, kind: 'change' });
 });

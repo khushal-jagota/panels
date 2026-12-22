@@ -60,21 +60,14 @@ const EDITABLE_CARET_GUARD = "\u200b";
 const SOURCE_UNSET = Symbol("source-unset");
 let nextChartIdentity = 0;
 
-/** Whether Markdown drawn in `host` presents its code blocks (a header with the language and
- *  Copy, and syntax colour). Only the conversation's transcript does: artifacts, file
- *  previews and pages are out of the conversation's design and keep their own code. */
 export function presentsCodeBlocks(host: Pick<Element, "closest">): boolean {
   return host.closest(".chat-thread") !== null;
 }
 
-/** Whether Markdown drawn in `host` is an agent's words in the conversation, read as its writer
- *  laid it out (see markdown/agentText). A person's messages, pages and artifacts are not. */
 export function presentsAgentText(host: Pick<Element, "closest">): boolean {
   return host.closest(".chat-thread .chat-a") !== null;
 }
 
-/** The source as it is drawn in `host`: agent text as written, and text still arriving as it
- *  will look once whole. */
 export function presentedSource(host: Pick<Element, "closest">, source: string): string {
   if (!presentsAgentText(host)) return source;
   const agent = prepareAgentText(source);
@@ -98,7 +91,6 @@ export function createManagedMarkdownSurface(
   const mode = options.mode;
   const previews = new Map<HTMLElement, MountedPreview>();
   const imageObservers = new Map<HTMLImageElement, () => void>();
-  /** Code blocks given a header and colour, and how to take each off again. */
   const codeBlocks = new Map<HTMLElement, () => void>();
   let destroyed = false;
   let observer: MutationObserver | null = null;
@@ -188,8 +180,6 @@ export function createManagedMarkdownSurface(
       rendered();
       return;
     }
-    // A source refresh keeps its painted document while the replacement parses.
-    // New targets mount a new surface and use the ordinary cold placeholder.
     const painted = Boolean(host.querySelector(".markdown-block"));
     renderGeneration += 1;
     parsing?.abort();
@@ -222,8 +212,6 @@ export function createManagedMarkdownSurface(
       if (destroyed || controller.signal.aborted || generation !== renderGeneration) return;
       parsing = null;
       options.presentation?.failed();
-      // Keep available text on a failed refresh. The error remains visible and
-      // causes a later viewport departure to release this failed view for retry.
       const message = globalThis.document.createElement("div");
       message.className = "quiet-line";
       message.dataset.visibleContentFailed = "";
@@ -246,6 +234,11 @@ export function createManagedMarkdownSurface(
   function setEmptyState(raw: string): void {
     if (raw.trim()) host.removeAttribute("data-empty");
     else host.setAttribute("data-empty", "true");
+  }
+
+  function holdsNothing(): boolean {
+    return !(host.textContent ?? "").replaceAll(EDITABLE_CARET_GUARD, "").trim()
+      && host.querySelector("img, hr, input, [data-markdown-atomic-slot]") === null;
   }
 
   function caretGuard(position: "before" | "after"): HTMLSpanElement {
@@ -317,8 +310,6 @@ export function createManagedMarkdownSurface(
           })
         });
       }
-      // What is left is code. In the conversation each block gets its language, a copy
-      // button and colour; an artifact or a page renders its code exactly as it always has.
       if (presentsCodeBlocks(host)) for (const pre of Array.from(root.querySelectorAll<HTMLElement>("pre"))) {
         const { frame, stop } = presentCodeBlock(pre);
         codeBlocks.set(frame, stop);
@@ -340,14 +331,11 @@ export function createManagedMarkdownSurface(
       const resolvedHref = resolveMarkdownHref(href, baseHref);
       if (!isImage && resolvedHref !== href) renderedTarget.setAttribute("href", resolvedHref);
       const target = targetFromHref(resolvedHref, label);
-      // Inside an artifact, an unknown format opens the viewer's download view. The
-      // original anchor keeps its written label instead of becoming a direct download.
       if (baseHref && !isImage && isManagedFile(target)
         && resolvePreview(target).kind === "download") {
         renderedTarget.setAttribute("href", previewHashHref(target));
         continue;
       }
-      // The row brings the type with it. Reserve the frame before any bytes arrive.
       let mediaSize: MediaSize | null = null;
       if (target.kind === "conversation-file" && presentsCodeBlocks(host)) {
         const path = new URL(target.href, window.location.href).pathname;
@@ -355,7 +343,6 @@ export function createManagedMarkdownSurface(
         target.mediaKind = media?.kind ?? null;
         if (media) mediaSize = mediaSizeOf(media);
       }
-      // Keep images inside a link with their original anchor.
       const claimed = isImage
         ? !withinLink(renderedTarget, root) && (resolvePreview(target).kind === "image" || target.kind === "conversation-file")
         : target.kind !== "external-link";
@@ -363,8 +350,6 @@ export function createManagedMarkdownSurface(
         if (renderedTarget instanceof HTMLImageElement) {
           const image = renderedTarget;
           image.removeAttribute("src"); image.loading = "eager";
-          // An extensionless image or a picture inside a link stays a native
-          // image. Give it the same box as a preview, even if the request fails.
           if (chatMedia) {
             const frame = mediaFrame(mediaSize);
             image.classList.add("chat-image-frame");
@@ -398,7 +383,6 @@ export function createManagedMarkdownSurface(
         slot,
         component: mount(FilePreview, {
           target: slot,
-          // A bare URL's text is the URL itself, so only written words are kept.
           props: { target, depth, visited: [...visited], mediaSize,
             chatMedia,
             linkText: label !== href ? label : undefined }
@@ -504,7 +488,8 @@ export function createManagedMarkdownSurface(
     read(): string {
       if (destroyed) return "";
       const markdownBlock = directMarkdownBlock(host);
-      const raw = serializeMarkdownDomToSource(markdownBlock || host);
+      // A list, a heading or a quote with no words left is empty, and its sign is not text.
+      const raw = holdsNothing() ? "" : serializeMarkdownDomToSource(markdownBlock || host);
       setEmptyState(raw);
       return raw;
     },
@@ -532,8 +517,6 @@ function sameReadOnlyInput(
   );
 }
 
-/** Pictures and videos written next to each other, with only space or a line break
- * between them, are drawn together as a grid. The grid holds the same slots. */
 function groupAdjacentMedia(root: HTMLElement): void {
   const isMedia = (node: Node | null): node is HTMLElement =>
     node instanceof HTMLElement && node.dataset.mediaSlot !== undefined;

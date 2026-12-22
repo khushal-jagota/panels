@@ -1,6 +1,6 @@
 import { supervisor_agent_state, type TicketPresentation } from '../../../../server/tickets/logic/status_presentation';
 import { EXTERNAL_LOCALE } from "../ticketMachines";
-import type { TicketValue, WorkerSetup, TicketRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewContentReference, ViewSettledManagerRecord } from './contracts';
+import type { TicketValue, WorkerSetup, TicketRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewWorkingTicket, ViewContentReference, ViewSettledManagerRecord } from './contracts';
 import type { EffectiveNavigationView, KnownFact, ConversationKnowledge } from './knowledge';
 import type { AgentState } from '../types';
 import type { WorkspaceTicket, WorkspaceManager, WorkspaceSettledManager, WorkspaceChief } from '../workspaceRail';
@@ -21,9 +21,11 @@ function signal(knowledge: ConversationKnowledge | undefined): Partial<Conversat
   const working=value(knowledge?.working), message=value(knowledge?.message_for_owner);
   return {...(working === null ? {} : {working}),...(message === null ? {} : {message_for_owner:message})};
 }
-/** A Ticket's conversation facts, with the server's word that its Worker is being set up. */
+/** A Ticket's conversation facts, with the server's word that its Worker is being set up or that
+ *  its stage's command runs. */
 function ticketSignal(knowledge: ConversationKnowledge | undefined, presentation: TicketPresentation): Partial<ConversationSignal> {
-  return presentation.agent_state === 'setting_up' ? {...signal(knowledge),setting_up:true} : signal(knowledge);
+  const state=presentation.agent_state;
+  return state === 'setting_up' || state === 'running_command' ? {...signal(knowledge),[state]:true} : signal(knowledge);
 }
 /** A Manager's state, from its conversation's activity as the server decides it. Unknown
  *  runtime never becomes an idle fact. */
@@ -101,8 +103,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const raw=rawTicketsById.get(ticket.id)!.value;
     const parent=raw.manager_id===null ? undefined : rawManagersById.get(raw.manager_id);
     if(raw.manager_id!==null && !parent) continue;
-    const projectId=raw.manager_id===null ? raw.project_id : parent!.value.project_id;
-    if(projectId!==null && !rawProjectsById.has(projectId)) continue;
+    if(raw.project_id!==null && !rawProjectsById.has(raw.project_id)) continue;
     ticketMastheadsById.set(ticket.id,{id:ticket.id,machine_id:ticket.machine_id,locale:ticket.locale ?? "vps",title:raw.title,worker_type:raw.worker_type,workflow_label:'workflow_label' in raw ? raw.workflow_label : undefined,
       manager:parent ? parent.value.title : chiefRecord?.value.label ?? 'The Boss',
       managerOwner:parent ? {kind:'manager',id:parent.id} : {kind:'chief'},
@@ -113,7 +114,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const row=record.value;
     const knowledge=row.conversation_id === null ? undefined : view.conversations.get(row.conversation_id);
     return {id:record.id,title:row.title,created_at:row.created_at,updated_at:row.updated_at,
-      settled:row.settled,archived_at:row.archived_at ?? null,project_id:row.project_id,project:projects.get(row.project_id)?.name,
+      settled:row.settled,archived_at:row.archived_at ?? null,project_id:row.project_id,project:row.project_id===null ? null : projects.get(row.project_id)?.name,
       recap:row.recap,recap_updated_at:row.recap_updated_at,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,conversation_id:row.conversation_id,
       conversation_signal:signal(knowledge),tickets:ticketsByParent.get(`manager:${record.id}`) ?? [],
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
@@ -168,7 +169,8 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     ticketsById:byTicket,managersById:new Map(managers.map(item=>[item.id,item])),
     ticketsByParent,ticketMastheadsById,addressesByConversation,
     unreadConversationIdsByWindow,
-    viewWindows:view.publication.view?.windows ?? [],globalCounts:view.publication.view?.counts ?? null};
+    viewWindows:view.publication.view?.windows ?? [],globalCounts:view.publication.view?.counts ?? null,
+    workingTickets:view.runtimeCurrent ? view.publication.view?.workingTickets ?? null : null};
 }
 
 function compareIdentity(a:string,b:string):number { return a<b ? -1 : a>b ? 1 : 0; }
@@ -244,6 +246,8 @@ export type NavigationPresentationIndexes = {
 export type NavigationPresentation = NavigationWorkspacePresentation & NavigationPresentationIndexes & {
   readonly viewWindows:readonly ViewWindow[];
   readonly globalCounts:ViewCounts | null;
+  /** Null while the page has no current word from the server. Unknown is not idle. */
+  readonly workingTickets:readonly ViewWorkingTicket[] | null;
 };
 
 /** Provider lifetime owns this cache; a knowledge-only change has a different key. */

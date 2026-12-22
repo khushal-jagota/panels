@@ -5,7 +5,6 @@ import { configured_worker_type_registry } from '../worker_types/configuration.t
 import { Mover } from './mover.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 
-/** One mover pass on demand, for test hosts that run without the production loops. */
 export function moverTestArea(context: OwnedAreaContext, getStopOptions: () => StopOptions): Area {
   let mover: Mover | undefined;
   const passes = new ConversationLinkLock();

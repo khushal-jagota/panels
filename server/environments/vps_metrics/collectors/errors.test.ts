@@ -20,7 +20,6 @@ it('stays silent for ended processes, summarizes denied reads hourly, and logs r
   expect(warn).toHaveBeenCalledTimes(2);
   expect(String(warn.mock.calls[1]![0])).toContain('5 reads');
 
-  // Without the per-process flag, EACCES is a real failure and logs its text.
   ended_source_error(fail('EACCES', '/sys/fs/cgroup/x/cpu.stat'), ['EIO']);
   expect(warn).toHaveBeenCalledTimes(3);
   expect(String(warn.mock.calls[2]![1])).toContain('/sys/fs/cgroup/x/cpu.stat');

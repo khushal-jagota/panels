@@ -1,6 +1,9 @@
-import { BackgroundTaskStarted, BackgroundTaskEnded } from '../conversation/backends/contracts.ts';
+import {
+  BackgroundTaskStarted,
+  BackgroundTaskEnded,
+  VendorSessionCursorRebound,
+} from '../conversation/backends/contracts.ts';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
-import { model_name } from '../conversation/logic/model_name.ts';
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
 import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -92,28 +95,30 @@ test('a repeated first message reaches each owner once and the repeat is answere
             environment: new RecordingBackendProbeEnvironment(),
           }),
         createConversationCore(context) {
-          return new SqliteProcessConversationSystem({
-            store: context.record.store,
-            execution_refusal: (id) =>
-              context.database.read((sql) =>
-                conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
-              ),
-            delivery_model_refusal: (backend, model, ticket_id) =>
-              new BackendStateStore(context.database).delivery_model_refusal(
-                backend,
-                model,
-                ticket_id,
-              ),
-            backend_registry: registry.registry,
-            message_files: new ConversationMessageFiles(context.config.db_path),
-            require_runtime_ownership: context.require_runtime_ownership,
-            require_signal_current: () => context.publication.current_read(),
-            save_attempt: context.publication.save_attempt,
-            publish_event: (event) => context.record.live_tail.publish_event(event),
-            publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
-            publish_status_changed: (id) =>
-              context.record.live_tail.views.publish_status_changed(id),
-          });
+          return registry.attach_core(
+            new SqliteProcessConversationSystem({
+              store: context.record.store,
+              execution_refusal: (id) =>
+                context.database.read((sql) =>
+                  conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
+                ),
+              delivery_model_refusal: (backend, model, ticket_id) =>
+                new BackendStateStore(context.database).delivery_model_refusal(
+                  backend,
+                  model,
+                  ticket_id,
+                ),
+              backend_registry: registry.registry,
+              message_files: new ConversationMessageFiles(context.config.db_path),
+              require_runtime_ownership: context.require_runtime_ownership,
+              require_signal_current: () => context.publication.current_read(),
+              save_attempt: context.publication.save_attempt,
+              publish_event: (event) => context.record.live_tail.publish_event(event),
+              publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
+              publish_status_changed: (id) =>
+                context.record.live_tail.views.publish_status_changed(id),
+            }),
+          );
         },
       });
     server = await start();
@@ -287,8 +292,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
       expect(children, owner.kind).toHaveLength(1);
     }
     expect(snapshot).not.toHaveBeenCalled();
-    // A catalog update can retire the saved model after the conversation already exists.
-    // Observe both HTTP acceptance and the persisted receipt for each owner route.
+    // A list can lose a model that still runs, as Claude's did after an account switch. Each
+    // owner route must still deliver to an agent on that model.
     for (const owner of owners) {
       const child = registry.child(owner.link()!);
       await child.finish();
@@ -316,26 +321,17 @@ test('a repeated first message reaches each owner once and the repeat is answere
         content: [{ piece: 'text', text }],
         sender_label: 'You',
         mode: 'queue',
-        sender_message_id: `retired-${owner.kind}-model`,
+        sender_message_id: `unlisted-${owner.kind}-model`,
       };
       const response = await call('POST', owner.base + '/send', JSON.stringify(submission));
       const result = await settled(owner.kind, owner.id, submission.sender_message_id);
-      const saved_model = JSON.parse(first_bodies.get(owner.kind)!).model;
-      const reason = `Model "${model_name(saved_model)}" is not offered by codex on Home. Choose one of: Available Model.`;
-      expect.soft({ response, result }, owner.kind).toMatchObject({
-        response: { status: 400, body: { error: { message: reason } } },
-        result: { outcome: 'refused', refusal_reason: 'refused_before_acceptance', reason },
+      expect({ response, result }, owner.kind).toMatchObject({
+        response: { status: 200, body: { conversation_id, fate: 'accepted' } },
+        result: { outcome: 'delivered', refusal_reason: null },
       });
-      expect
-        .soft(
-          database.read((sql) =>
-            sql.get('SELECT 1 FROM recipient_deliveries WHERE submission_id=?', [
-              `${conversation_id}:${submission.sender_message_id}`,
-            ]),
-          ),
-          owner.kind,
-        )
-        .toBeUndefined();
+      const unlisted = registry.child(conversation_id);
+      await unlisted.finish();
+      await unlisted.flush_events();
       const retry_id = `retry-${owner.kind}-model`;
       const body = JSON.stringify({
         ...submission,
@@ -602,6 +598,14 @@ test('a repeated first message reaches each owner once and the repeat is answere
         reason: null,
       },
     });
+    // A real agent reports its session before a restart needs it.
+    const holder = registry.child(target);
+    await holder.emit(
+      new VendorSessionCursorRebound({ vendor_session_cursor: 'manager-session' }),
+      null,
+    );
+    await holder.flush_events();
+    await registry.machine.core!.wait_until_quiescent();
     // A held message has no final answer yet, so none is stored.
     expect(
       database.read((sql) =>

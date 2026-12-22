@@ -1,8 +1,3 @@
-/** What a backend offers for sign-in, who it is signed in as on each machine, and how a settled
- * sign-in is reported. A sign-in is only offered where Regular Staff can run one, so every other
- * backend keeps the command-line text rather than a button that cannot work.
- */
-
 import { describe, expect, it } from "vitest";
 
 import {
@@ -69,12 +64,9 @@ describe("backendCanBeSignedIn", () => {
 });
 
 describe("signInOutcome", () => {
-  it("says nothing while a sign-in is pending", () => {
+  it("says nothing while a sign-in is pending, and names the account a confirmed one landed on", () => {
     expect(signInOutcome(signIn(), "Codex")).toBeNull();
     expect(signInOutcome(signIn({ state: "awaiting_return_url", user_code: null }), "Codex")).toBeNull();
-  });
-
-  it("names the account a confirmed sign-in landed on", () => {
     expect(
       signInOutcome(
         signIn({ state: "confirmed", account_label: "owner@example.com", user_code: null }),
@@ -94,6 +86,10 @@ describe("signInOutcome", () => {
 
     expect(outcome).toContain("still holds the credential");
     expect(outcome).not.toContain("Signed in");
+    // With no detail from the backend, plain words name it.
+    expect(signInOutcome(signIn({ state: "unconfirmed" }), "Scripted Agent")).toBe(
+      "Scripted Agent reported a sign-in and Regular Staff could not confirm a usable credential."
+    );
   });
 
   it("reports an ended sign-in with the reason it was given", () => {

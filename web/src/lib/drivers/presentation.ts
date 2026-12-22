@@ -1,10 +1,3 @@
-/** How a backend key is named and drawn, from the server's driver list.
- *
- * The apps hold no backend names of their own. A key the list names gets that driver's
- * label and icon. A key it does not name still gets something honest: its own name,
- * capitalised, and a mark made of its initials. While the list has not arrived, a mark
- * is an empty box of the same size, so nothing moves when it does.
- */
 import type { DriverPresentation } from "./contracts";
 
 export type BackendMarkPresentation =
@@ -12,7 +5,6 @@ export type BackendMarkPresentation =
   | Readonly<{ kind: "initials"; text: string }>
   | Readonly<{ kind: "pending" }>;
 
-/** A default backend instance's id is its driver kind, so a key finds its driver directly. */
 export function driverFor(
   key: string,
   drivers: readonly DriverPresentation[] | undefined
@@ -24,7 +16,6 @@ export function backendLabel(key: string, drivers: readonly DriverPresentation[]
   return driverFor(key, drivers)?.label ?? (key === "" ? "" : key[0].toUpperCase() + key.slice(1));
 }
 
-/** "antigravity" gives "A"; "open-code" gives "OC". */
 export function backendInitials(key: string): string {
   return key
     .split(/[-_]/)

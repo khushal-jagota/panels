@@ -1,4 +1,3 @@
-/** A single report owns a read-only snapshot. Its history and sort stay off the HTTP thread. */
 import { parentPort, workerData } from 'node:worker_threads';
 import { PlannerError } from '../core/contracts.ts';
 import { createReadAccess } from '../core/database/index.ts';

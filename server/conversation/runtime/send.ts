@@ -4,10 +4,12 @@ import {
   admit_recipient_delivery,
   finish_recipient_delivery,
 } from '../../message_delivery/data/recipient_deliveries.ts';
+import { conversation_waits_for_deletion } from '../../message_delivery/data/lifecycles.ts';
 import { release_admission_leases } from '../../runtime/admission_locks.ts';
 import { save_held_prompt } from '../record/held_prompts.ts';
 /** Sends, held prompts, and the drain that delivers them. */
 import { ConversationState, own_settlement, set_phase } from './state.ts';
+import { admit_messages, brings_user_decision, register_held_automatic } from './start.ts';
 import {
   HeldPromptsChangedFrame,
   MessageToAgentEventPayload,
@@ -40,11 +42,7 @@ import { ConversationRecord } from '../record/contracts.ts';
 import { read_next_run_choice } from '../record/data/run_choice.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { randomUUID } from 'node:crypto';
-import {
-  leading_run_that_can_share_a_turn,
-  user_queue_position,
-  is_task_notice,
-} from '../logic/held_line.ts';
+import { leading_run_that_can_share_a_turn, user_queue_position } from '../logic/held_line.ts';
 import { contention_only_write } from './synchronization.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { conversation_event_payload_from_canonical_json } from '../record/codec.ts';
@@ -200,7 +198,6 @@ async function send_owned(
     host.publish_held_prompts_changed(state);
     release_admission_leases();
     host.start_admission.handoff(message.sender_message_id);
-    await host.ensure_local_custody(state);
     // No turn can run while the machine is away, so any mode waits in order for its return.
     const fate =
       host.execution_refusal(state.record.conversation_id) !== null
@@ -390,7 +387,7 @@ export async function queue(
       state.late_steers.size > 0
     )
       return host.hold_prompt(state, message);
-    if (!host.start_admission.begin_queued([message.sender_message_id])) {
+    if (!admit_messages(host, state, [message])) {
       const fate = host.hold_prompt(state, message);
       host.defer_start_drain(state);
       return fate;
@@ -448,6 +445,9 @@ export function hold_prompt(
     state.held_prompts.map((held) => held.held_prompt_id),
   );
   host.start_admission.queue(message.sender_message_id);
+  // The line must know a decision before it asks, because only a few conversations ask at once.
+  if (brings_user_decision(message))
+    host.start_admission.user_decided(message.sender_message_id, { waited_for_machine: false });
   state.held_prompts.splice(position, 0, held);
   host.mark_eligible_held(state);
   host.publish_held_prompts_changed(state);
@@ -563,11 +563,13 @@ export async function drain_held_prompts(
   state: ConversationState,
 ): Promise<void> {
   if (host.shutting_down || state.restart_retired) return;
-  await host.ensure_local_custody(state);
-  if (host.options.store.blocked_local_conversations.has(state.record.conversation_id)) return;
   host.require_runtime_ownership();
   if (host.execution_refusal(state.record.conversation_id) !== null) {
     deprioritize_held(host, state);
+    return;
+  }
+  if (conversation_waits_for_deletion(state.record.conversation_id)) {
+    if (state.held_prompts.length) host.defer_start_drain(state);
     return;
   }
   const taken = await state.lock.run(() => {
@@ -595,6 +597,14 @@ export async function drain_held_prompts(
         deprioritize_held(host, state);
         return null;
       }
+      if (
+        state.held_prompts.length &&
+        conversation_waits_for_deletion(state.record.conversation_id)
+      ) {
+        set_phase(state, 'idle');
+        host.defer_start_drain(state);
+        return null;
+      }
       if (state.being_killed || state.dispatch_blocked || state.held_prompts.length === 0) {
         set_phase(state, 'idle');
         host.mark_eligible_held(state);
@@ -602,17 +612,9 @@ export async function drain_held_prompts(
       }
       const batch = leading_run_that_can_share_a_turn(state.held_prompts);
       // Task notices enter the held line at event commit, also after a restart.
-      for (const message of batch) {
-        const id = message.sender_message_id;
-        if (id && is_task_notice(message) && !host.start_admission.has_requests([id])) {
-          host.start_admission.register_queued(
-            host.options.store.automatic_start_request(id, state.record.conversation_id),
-          );
-          host.start_admission.handoff(id);
-        }
-      }
+      register_held_automatic(host, state, batch);
       host.mark_eligible_held(state);
-      if (!host.start_admission.begin_queued(batch.map((message) => message.sender_message_id))) {
+      if (!admit_messages(host, state, batch)) {
         set_phase(state, 'idle');
         host.defer_start_drain(state);
         return null;

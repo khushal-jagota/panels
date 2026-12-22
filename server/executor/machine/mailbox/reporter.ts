@@ -1,4 +1,3 @@
-/** Report worker-selected canonical bytes. Fairness and inventories stay off main. */
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import { LEASE_INTERVAL_SECONDS, OUTBOX_RETRY_INITIAL_SECONDS } from '../configuration.ts';
 import { mailbox_failure as failure_name } from './diagnostics.ts';
@@ -35,8 +34,6 @@ export class MachineResultReporter {
       try {
         return await journal.report_feedback(selected.selection, ids);
       } finally {
-        // Owned cleanup is admitted behind the ordinary chain. An admitted worker
-        // failure releases its selection too; a broken worker retains shutdown custody.
         feedback_finished = true;
       }
     };

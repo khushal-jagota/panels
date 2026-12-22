@@ -12,13 +12,24 @@ import {
   npm_dependency_cache_root,
 } from '../ticket_workspaces/npm_dependency_cache.ts';
 import { shell_quote } from './worker_unit/logic.ts';
+import { SCRATCH_ROOT_NAME } from '../worker_supervision/config.ts';
+import { scratch_is_held } from '../worker_supervision/records.ts';
 
 function ticket_name(ticket_id: string): RegExp {
   if (!/^[A-Za-z0-9_-]+$/.test(ticket_id)) throw new Error('Invalid owner identity for scratch');
   return new RegExp(`^${ticket_id}-[0-9a-f]{6}$`);
 }
+/** A Ticket's command runs keep their own folder, so a Worker's start never removes a live one. */
+export function command_run_scratch_owner(ticket_id: string): string {
+  return `${ticket_id}_run`;
+}
+/** Every scratch folder of a Ticket: its Worker's and its command runs'. */
+function all_ticket_names(ticket_id: string): RegExp {
+  const patterns = [ticket_name(ticket_id), ticket_name(command_run_scratch_owner(ticket_id))];
+  return new RegExp(patterns.map((pattern) => pattern.source).join('|'));
+}
 async function prepare_root(home: string): Promise<string> {
-  const root = join(home, '.pw');
+  const root = join(home, SCRATCH_ROOT_NAME);
   await mkdir(root, { recursive: true, mode: 0o700 });
   const info = await lstat(root);
   if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & 0o077)
@@ -104,6 +115,8 @@ async function remaining_entries(directory: string): Promise<string[]> {
 /** Disposable storage never fails its caller. A folder that remains stays for the next start or
  * retirement of its Ticket, with one warning that names what remained. */
 async function remove_scratch(directory: string, limit: AbortSignal): Promise<boolean> {
+  // A killed process that hangs keeps its folder until cleanup proves its end.
+  if (await scratch_is_held(directory)) return false;
   while (true) {
     try {
       await rm(directory, { recursive: true });
@@ -126,7 +139,7 @@ async function remove_scratch(directory: string, limit: AbortSignal): Promise<bo
 }
 async function root_exists(home: string): Promise<boolean> {
   try {
-    await lstat(join(home, '.pw'));
+    await lstat(join(home, SCRATCH_ROOT_NAME));
     return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
@@ -161,7 +174,7 @@ export async function snapshot_ticket_scratch(
   ticket_id: string,
   home = homedir(),
 ): Promise<string[]> {
-  const pattern = ticket_name(ticket_id);
+  const pattern = all_ticket_names(ticket_id);
   if (!(await root_exists(home))) return [];
   return (await readdir(await prepare_root(home))).filter((name) => pattern.test(name)).sort();
 }
@@ -170,7 +183,7 @@ export async function prune_ticket_scratch(
   names: readonly string[],
   home = homedir(),
 ): Promise<boolean> {
-  const pattern = ticket_name(ticket_id);
+  const pattern = all_ticket_names(ticket_id);
   if (names.some((name) => !pattern.test(name))) return false;
   if (!(await root_exists(home))) return true;
   return prune(await prepare_root(home), pattern, names);

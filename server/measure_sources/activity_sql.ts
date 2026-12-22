@@ -1,7 +1,3 @@
-import { TICKET_PROJECT_ID } from '../tickets/data/project.ts';
-
-// Use role identity for retained past sessions. Canonical associations also cover legacy
-// conversations that predate role markers, and project assignment comes from current records.
 export function activity_roles(scope: 'all' | 'starts') {
   return `
   identities AS MATERIALIZED (
@@ -24,16 +20,16 @@ export function activity_roles(scope: 'all' | 'starts') {
     SELECT c.conversation_id, c.backend_key, c.worker,
       CASE WHEN worker IS NOT NULL THEN 'worker:'||worker
            WHEN manager IS NOT NULL THEN 'manager:'||manager ELSE 'chief' END AS agent,
-      CASE WHEN worker IS NOT NULL THEN ${TICKET_PROJECT_ID} ELSE supervisor.project_id END AS project_id
+      CASE WHEN worker IS NOT NULL THEN t.project_id ELSE supervisor.project_id END AS project_id
     FROM ownership c
     LEFT JOIN tickets t ON t.id=c.worker
-    LEFT JOIN managers m ON m.id=t.manager_id
     LEFT JOIN managers supervisor ON supervisor.id=c.manager
     WHERE worker IS NOT NULL OR manager IS NOT NULL OR role='chief' OR current_agent='chief_of_staff'
   )`;
 }
 
-// Extra prompts in one accepted batch are adjacent records with the same timestamp.
+// Extra prompts in one accepted batch are adjacent records with the same timestamp, so only the
+// first counts as a start.
 export const PROMPT_START = `e.kind='prompt' AND coalesce(json_extract(e.payload,'$.mode'),'')<>'steer'
           AND NOT EXISTS (
             SELECT 1 FROM conversation_events p

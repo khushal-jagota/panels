@@ -2,7 +2,6 @@ import { APP_CARD_READ_LIMIT_SECONDS } from '../../../conversation/snapshot/conf
 import { failure_reason } from '../runner/logic/failure_reason.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { snapshot_for_wire } from '../../backend_snapshot.ts';
-/** Own optional reads, canonical worker custody, and actual source cleanup. */
 import { Worker } from 'node:worker_threads';
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
@@ -29,7 +28,6 @@ import type {
   CatalogReaderDescriptor,
 } from './contracts.ts';
 export type { MachineCatalogDependencies } from './contracts.ts';
-/** The answer for a backend this machine does not run: a card that says so. */
 function cannot_run_snapshot(backend_key: string): BackendSnapshot {
   return {
     backend_key: parse_backend_instance_id(backend_key),
@@ -131,7 +129,6 @@ class Result implements CanonicalCatalogResult {
     return this.closing;
   }
 }
-/** The catalog keeps the original provider error private for cleanup retries. */
 export class ModelProbeUnavailable extends Error {}
 function optional_failure(error: unknown): boolean {
   return (
@@ -172,7 +169,6 @@ export class MachineCatalog {
     this.dependencies = dependencies;
     void this.actual.catch(() => {});
   }
-  /** A fault in shared catalog resources closes every read. Probe failures stay local. */
   resource_failure(error: unknown): ServerLifecycleError {
     remember_model_catalog_failure(this.failures, error);
     if (!this.failure) {

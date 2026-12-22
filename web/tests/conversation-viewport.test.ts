@@ -26,19 +26,30 @@ describe("where a placed thread belongs", () => {
   it("holds the first line of a tall send until a reply arrives", () => {
     const thread = new ThreadController(() => true);
     thread.send("question");
-    thread.measureQuestion(true, 890, 650, 0, false);
+    thread.measureQuestion(true, 890, 650, 0, "none");
     thread.startGesture("either", 0);
     thread.scroll(0, 100, false);
     thread.settled(thread.question!);
-    thread.measureQuestion(true, 890, 650, 0, false);
+    thread.measureQuestion(true, 890, 650, 0, "presenting");
     expect(thread.layout(false)).toBe("question");
-    thread.measureQuestion(true, 890, 650, 0, true);
+    thread.measureQuestion(true, 890, 650, 0, "ready");
     expect(thread.layout(false)).toBe("newest");
+  });
+  it("keeps following when a steer goes into a reply that already fills the view", () => {
+    const thread = new ThreadController(() => false);
+    thread.send("steer");
+    thread.measureQuestion(false, 90, 650, 0, "presenting");
+    expect(thread.question).toBeNull();
+    expect(thread.layout(false)).toBe("newest");
+    thread.open(true);
+    thread.send("steer from history");
+    thread.measureQuestion(false, 90, 650, 0, "presenting");
+    expect(thread.question?.phase).toBe("sliding");
   });
   it("restores only a deliberate history position after a view switch", () => {
     const thread = new ThreadController(() => false);
     thread.send("question");
-    thread.measureQuestion(false, 90, 500, 42, false);
+    thread.measureQuestion(false, 90, 500, 42, "none");
     thread.settled(thread.question!);
     expect(thread.layout(false)).toBe("question");
     thread.open(thread.history);
@@ -60,7 +71,6 @@ describe("where a placed thread belongs", () => {
 describe("the hidden transcript", () => {
   const unplaced = { placementReady: false, entryPhase: "idle", newOutgoing: false, history: true };
   it("hides an unplaced thread, even when a new send is in it", () => {
-    // The send from a dock that was never opened: the thread would show at its top.
     expect(transcriptHidden({ ...unplaced, newOutgoing: true })).toBe(true);
   });
   it("shows the first send of a conversation with no history at once", () => {

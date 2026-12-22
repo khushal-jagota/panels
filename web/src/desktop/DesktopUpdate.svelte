@@ -11,8 +11,6 @@
   let native = $state.raw<DesktopUpdateView>();
   let restored = $state(false);
   let error = $state<string | null>(null);
-  // The screen the person pressed Update on. The confirm stands over it, so nothing changes
-  // on screen before the press.
   let backdrop = $state<string | null>(null);
   let picture = $state<HTMLImageElement>();
   let version = $state<string | null>(null);
@@ -21,7 +19,6 @@
   async function action(name: Parameters<typeof bridge.desktopUpdate>[0]): Promise<void> {
     try {
       const next = await bridge.desktopUpdate(name);
-      // Dismissal closes the modal or returns from the standalone recovery page.
       if (name === "dismiss") return;
       if (name === "open") restored = next.phase === "running" || next.phase === "late" || next.phase === "failed";
       native = next;

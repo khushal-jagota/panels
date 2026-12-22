@@ -20,7 +20,6 @@ export class CliFailure extends Error {
     this.refusal = options?.refusal;
   }
 }
-/** Command shapes that the generated shape cannot say, such as text on stdin. */
 const recovery: Record<string, string> = {
   'send-message':
     'panels send-message --owner|--chief|--ticket TICKET_ID|--manager MANAGER_ID < MESSAGE_FILE',
@@ -42,6 +41,8 @@ const recovery: Record<string, string> = {
   'page edit': 'panels page schema',
   'page show': 'panels page show --manager MANAGER_ID|--chief',
   'skill edit': 'panels skill edit NAME --description TEXT < SKILL_FILE',
+  'structure preview': 'panels structure schema',
+  'structure save': 'panels structure schema',
   'worker-type save': 'panels worker-type save < RECORD_FILE',
   'worker-type skill': 'panels worker-type skill WORKER_TYPE --description TEXT < SKILL_FILE',
 };

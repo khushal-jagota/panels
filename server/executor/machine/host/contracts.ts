@@ -35,6 +35,8 @@ export interface MachineInvocation {
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
   readonly worker_supervision: WorkerSupervisionRuntime;
+  /** Set before the catalog, which answers the home's requests with it. */
+  readonly github?: import('../../../github/machine.ts').GitHubMachine;
 }
 export interface MachineHostContext extends MachineInvocation {
   readonly identity: import('../../../execution_identity.ts').ExecutorIdentity;
@@ -52,7 +54,6 @@ export interface MachineHostContext extends MachineInvocation {
   request_exit(code: number): void;
   on_failure(error: Error): void;
 }
-/** Constructors stay inert. The host starts the resulting loops after journal replay. */
 export interface MachineHostBindings {
   adapters(invocation: MachineInvocation): MachineAdapterHost;
   catalog(
@@ -62,6 +63,8 @@ export interface MachineHostBindings {
     client: MachineHttpClient,
   ): MachineCatalog;
   updates(context: MachineHostContext): MachineHostUpdates;
+  /** The host wants its program to end. A process that hangs can hold its orderly end forever. */
+  exiting?(code: number): void;
   client?(
     server_url: string,
     executor_id: string,

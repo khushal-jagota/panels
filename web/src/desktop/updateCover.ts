@@ -2,18 +2,16 @@ import type { DesktopUpdateView } from "../../../desktop/src/updates/contracts";
 import { stepWhileAway, type UpdateCoverView } from "../lib/updates/cover";
 import { updateWords } from "../lib/updates/logic/presentation";
 
-/** The controller knows the step before the server supplies its copy. */
 export function desktopUpdateCover(native: DesktopUpdateView | undefined, error: string | null, version: string | null = null): UpdateCoverView | null {
   const words = updateWords(native?.status ?? undefined);
   switch (native?.phase) {
-    // Nothing covers the screen before the confirm.
     case undefined:
     case "offer":
       return null;
     case "running":
     case "late": {
-      // Just after the confirm the status can still hold the earlier attempt, and an older server
-      // names no step: the update starts with the backup, and an install restarts the server.
+      // Just after confirm the status can hold the earlier attempt, and older servers name no
+      // step, so the update starts with the backup.
       const attempt = native.status?.attempt;
       const named = attempt?.step ?? (attempt?.state === "installing" ? "restarting" : "backup");
       const step = native.step !== "server" ? native.step : native.serverAnswers ? named : stepWhileAway(named);

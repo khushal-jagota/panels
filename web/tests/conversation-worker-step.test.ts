@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import ConversationTranscript from "../src/components/conversation/ConversationTranscript.svelte";
 import ProjectedMessage from "../src/components/conversation/view/ProjectedMessage.svelte";
 import { rowForBody } from "../src/lib/conversation/view/presentation";
-import { MAY_RECEIVE_TWICE, workerErrorWords } from "../src/lib/workerError";
+import { commandErrorWords, MAY_RECEIVE_TWICE, workerErrorWords } from "../src/lib/workerError";
 import type { UnresolvedDecisionFeedback } from "../src/lib/ticketWorkspace/contracts";
 
 vi.mock("@tanstack/svelte-query", async (actual) => ({ ...(await actual<object>()), createQuery: () => ({ data: undefined }) }));
@@ -78,10 +78,38 @@ describe("a Worker step opener", () => {
     expect(workerErrorWords("could not start (backend_did_not_start)", [bossApproval("refused")], "Mac 1")).toEqual({
       line: "The Worker could not start.",
       body: ["Mac 1 did not start the Worker.", "The Boss's approval of Brief did not reach it."],
+      warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
+    });
+    // A cause that the person can cure takes the line, and names the machine and the cure.
+    const cause = (reason: string) => workerErrorWords(`could not start (${reason}`, [], "Mac 1");
+    expect(cause("git_missing): Git is missing on Studio server.")).toMatchObject({
+      line: "Git is missing on Studio server.",
+      body: ["The Worker could not start. Install Git there, then press Restart and retry."],
       warn: null,
+    });
+    expect(cause("github_not_connected): GitHub is not connected on Mac no. 2. The Worker could not get acorn-books/shop.")).toMatchObject({
+      line: "GitHub is not connected on Mac no. 2.",
+      body: ["The Worker could not get acorn-books/shop."],
+      action: { kind: "connect_github", words: "Connect GitHub" },
+    });
+    expect(cause("github_other_account): Git on Studio server cannot open acorn-books/shop. Git there uses the account sam, not mira.")).toMatchObject({
+      line: "Git on Studio server cannot open acorn-books/shop.",
+      body: ["Git there uses the account sam."],
+      action: { kind: "use_for_git", words: "Use mira instead" },
+    });
+    // Any other text of the machine stays in the record.
+    expect(cause("backend_did_not_start): spawn claude EACCES")).toMatchObject({
+      line: "The Worker could not start.", body: ["Mac 1 did not start the Worker."],
     });
     const uncertain = workerErrorWords("delivery uncertain", [bossApproval("uncertain")], "Mac 1");
     expect(uncertain.line).toBe("The Boss's approval of Brief may not have reached the Worker.");
     expect(uncertain.warn).toBe(MAY_RECEIVE_TWICE);
+    // A command's reason carries its last lines and one served path. The page links the path.
+    const log = "/files/tickets/t_1/artifacts/command-runs/7/log.txt";
+    expect(commandErrorWords(`the command exited with status 3. Its log ends:\nE: no space. Stop\nLog: ${log}`)).toEqual({
+      line: "The command failed.", body: ["The command exited with status 3."], warn: null,
+      retry: { label: "Rerun", busyLabel: "Rerunning…", request: { rerun_command: true } },
+      ends: "E: no space. Stop", link: { label: "Log", href: log },
+    });
   });
 });

@@ -29,6 +29,23 @@ function held_payload(message: Message): string {
   });
 }
 
+/** Runs before every waiting message, because its model change must reach them too. */
+export function save_model_notice(
+  tx: TransactionSql,
+  conversation_id: string,
+  notice: Message,
+): boolean {
+  if (!hold_task_notice_delivery(tx, conversation_id, notice, false)) return false;
+  tx.run('UPDATE conversation_held_prompts SET position=position+1 WHERE conversation_id=?', [
+    conversation_id,
+  ]);
+  tx.run(
+    'INSERT INTO conversation_held_prompts(held_prompt_id,conversation_id,position,payload) VALUES(?,?,0,?)',
+    [notice.held_prompt_id, conversation_id, held_payload(notice)],
+  );
+  return true;
+}
+
 /** The task ending, held line and recovery journal must commit together. */
 export function save_task_notice(
   tx: TransactionSql,
@@ -89,11 +106,25 @@ export function save_held_prompt(
   );
 }
 
+/**
+ * The line that a home start continues. A message that perhaps arrived is not in it, because it is
+ * never sent again. One that stopped before its command was placed keeps its position, and
+ * recipient recovery releases it.
+ */
 export function read_held_prompts(database: Database, conversation_id: string): readonly Message[] {
   return database.read((sql) => {
     return sql
       .all<{ payload: string; dispatching: number }>(
-        'SELECT payload,dispatching FROM conversation_held_prompts WHERE conversation_id=? ORDER BY position',
+        `SELECT h.payload,h.dispatching FROM conversation_held_prompts h WHERE h.conversation_id=?
+        AND CASE h.dispatching WHEN 0 THEN NOT COALESCE(json_extract(h.payload,'$.delivery_uncertain'),0)
+        ELSE EXISTS (
+          SELECT 1 FROM recipient_deliveries r
+          WHERE r.submission_id=h.conversation_id||':'||json_extract(h.payload,'$.sender_message_id')
+          AND r.state='dispatching' AND r.native_transport='mailbox' AND NOT EXISTS (
+            SELECT 1 FROM recipient_delivery_commands d JOIN executor_commands c USING(command_id)
+            WHERE d.submission_id=r.submission_id AND d.attempt_id=r.attempt_id
+            AND c.operation IN ('write_prompt','steer'))) END
+        ORDER BY h.position`,
         [conversation_id],
       )
       .map((row) => {
@@ -108,7 +139,7 @@ export function read_held_prompts(database: Database, conversation_id: string): 
           recovery_references:
             'recovery_references' in canonical ? canonical.recovery_references : [],
           recording_receipt: null,
-          delivery_uncertain: stored.delivery_uncertain || Boolean(row.dispatching),
+          delivery_uncertain: Boolean(row.dispatching),
         } as Message;
       });
   });

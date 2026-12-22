@@ -1,4 +1,3 @@
-/** Mac Claude launches keep the owner's default Keychain login unless a folder is configured. */
 import { expect, test, vi } from 'vitest';
 import { join } from 'node:path';
 import {
@@ -127,8 +126,8 @@ test('a backend this build has no driver for is refused, not launched as another
   );
 });
 
-// Risk: Antigravity on an executor omits GEMINI_HOME or leaks host Google credentials into agy acp,
-// or fails to wire catalog probes and shutdown through ExecutorCatalogCustody.
+// Risk: Antigravity on an executor omits GEMINI_HOME, leaks host Google credentials into agy acp,
+// or fails to wire catalog probes and shutdown.
 test('Antigravity runs on Mac and Linux executor hosts without leaking host Google credentials', async () => {
   antigravity_flavors.length = 0;
   let executable = '/synthetic/bin/agy';
@@ -177,7 +176,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
   );
   expect(child_env).toMatchObject({
     HOME: home,
-    PATH: '/synthetic/bin',
+    PATH: '/synthetic/bin:/synthetic/owner/.local/share/panels/backends/gh/current/bin',
     GEMINI_HOME: join(home, '.gemini'),
     BROWSER: 'false',
     PLAN_SERVER_URL: 'http://127.0.0.1:9',
@@ -215,8 +214,8 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
         refresh: true,
         now: new Date(),
       });
-    // ACP auth_required on this executor is authoritative. A successful read in
-    // the same session restores the picker even if a different login cannot read credentials.
+    // ACP auth_required on this executor is authoritative, and a successful read in the same
+    // session restores the picker.
     const card = await probe();
     expect(card.available_models).toEqual([]);
     read.mockResolvedValue({
@@ -233,7 +232,6 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
       ],
       after_selecting: new Map(),
     });
-    // An update can replace the selected binary while the catalog stays open.
     executable = '/synthetic/new/agy';
     host.factory(start);
     expect(antigravity_flavors[1]!.options.executable).toBe(executable);

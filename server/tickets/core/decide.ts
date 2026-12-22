@@ -1,4 +1,3 @@
-/** Durable Review outcomes share the canonical Ticket transaction. */
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { requireAbove } from '../../core/authority/service.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -26,7 +25,6 @@ import {
 import { HttpError } from '../../core/http/errors.ts';
 import type { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { check_expected_reviews } from '../logic/rules/review_plan.ts';
-import { approval_keeps_holder } from '../logic/rules/review.ts';
 import { has_revision_attachments, validate_revision_guidance } from '../logic/admission.ts';
 
 const business_refusals = new Set([
@@ -68,7 +66,6 @@ function with_plain_sizes(piece: unknown): unknown {
   }
   return plain;
 }
-/** Pictures and files that travel with a decision, in the same pieces a conversation message uses. */
 function attachments(value: unknown): void {
   if (!Array.isArray(value)) throw validation('attachments must be a list of pictures and files');
   const sent: SentPiece[] = value.map((piece: unknown) => {
@@ -187,14 +184,6 @@ function transition(
   if (command.decision === 'approve') {
     const next_holder = holder(command.next_holder);
     check_expected_reviews(ticket.stage_reviewers, command.expected_stage_reviewers);
-    if (
-      command.next_ceiling != null &&
-      next_holder === null &&
-      !approval_keeps_holder(ticket.stage, ticket.workflow)
-    )
-      throw new PlannerError('scope_missing', 'approval requires next_holder', {
-        missing: ['next_holder'],
-      });
     result = data.accept_proposal(tx, ticket.id, command.field, {
       principal: actor,
       now,
@@ -211,7 +200,7 @@ function transition(
     result = data.reject_proposal(tx, ticket.id, {
       principal: actor,
       now,
-      // Preserve the submitted command for retries. An empty note adds no words to the prompt.
+      // Preserve the submitted command for retries.
       message: command.message || null,
       has_attachments: has_revision_attachments(command),
       proposal_id: command.proposal_id,
@@ -226,9 +215,7 @@ function transition(
     proposal_id: result.proposal_id,
   };
 }
-/** Responses of decisions that this call made, as opposed to a replay of a saved receipt. */
 const decided_now = new WeakMap<DecisionOperationResponse, DecisionCommand>();
-/** The response comes from a decision made in this call, not from a replayed receipt. */
 export function decided_in_this_call(
   result: DecisionOperationResponse,
 ): DecisionCommand | undefined {

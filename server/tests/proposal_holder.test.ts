@@ -1,5 +1,3 @@
-// Ports the 10 existing Python holder cases. Transaction snapshots preserve rollback
-// checks. SQL wrappers replace Python-only authorizer and monkeypatch facilities.
 import { expect, test, vi, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
 import { OWNER, CHIEF, type Principal } from '../core/contracts.ts';
@@ -25,10 +23,6 @@ import {
   worker,
 } from './ticket_fixture.ts';
 afterEach(() => vi.restoreAllMocks());
-/**
- * Approve at the writer, below the decide command. The decide command refuses a Ticket holder
- * earlier, by shape, and keeps a receipt. These cases prove the writer's own rule.
- */
 function accept_at_writer(db: Database, t: Ticket, next_holder: Principal, time: number): Ticket {
   return db.write((tx) =>
     data.accept_proposal(tx, t.id, {
@@ -72,7 +66,6 @@ function under(db: Database, id: string): Ticket {
     11,
   );
 }
-// Review admits a proposal by the navigation rule. These cases feed it the stored Ticket facts.
 function review(db: Database): string[] {
   return db.read((sql) =>
     sql
@@ -135,7 +128,6 @@ test('rejection_rolls_back_feedback_proposal_and_attempt_together', () => {
   db.write((tx) =>
     tx.run("UPDATE tickets SET conversation_id='c_atomic_rejection' WHERE id=?", [t.id]),
   );
-  // The attention observer fails inside the decision's transaction, so nothing of it stays.
   expect(() =>
     db.write((tx) => {
       tx.run('ALTER TABLE notification_attention_state RENAME TO attention_state_unavailable');
@@ -226,7 +218,6 @@ test('a_move_puts_a_stranded_proposal_back_in_the_user_review', () => {
     ).toBe(1);
     expect(review(db)).toEqual([t.id]);
     expect(guidanceDigest(db, t.id)).toBe(before);
-    // The owner keeps the review on the return trip.
     expect(edit(db, moved, { manager_id: t.manager_id }).proposal_id).toBe(moved.proposal_id);
   }
 });
@@ -255,14 +246,14 @@ test('invalid_holder_edits_refuse_before_or_after_a_manager_move', () => {
   }
 });
 test('historical_invalid_holders_remain_editable_and_repairable', () => {
-  for (const repair of ['edit', 'accept']) {
+  for (const repair of ['edit', 'accept', 'done']) {
     const db = fixture(),
       t = park(db, OWNER),
       stranger: Principal = { kind: 'manager', id: manager(db, 'Unrelated Manager') };
     db.write((tx) =>
       tx.run(
-        "UPDATE tickets SET ceiling_holder=?,stage_reviewers=json_set(stage_reviewers,'$.needs_what_changes',json(?)) WHERE id=?",
-        [JSON.stringify(stranger), JSON.stringify(stranger), t.id],
+        "UPDATE tickets SET ceiling_holder=?,stage_reviewers=json_set(stage_reviewers,'$.needs_what_changes',json(?),'$.needs_implementation',json(?)) WHERE id=?",
+        [...Array(3).fill(JSON.stringify(stranger)), t.id],
       ),
     );
     const historical = read(db, t.id);
@@ -278,10 +269,18 @@ test('historical_invalid_holders_remain_editable_and_repairable', () => {
       'must be the User or',
     );
     expect(dump(db)).toEqual(before);
+    // An approval that names no Reviewer cannot keep one who can no longer review the Ticket.
+    if (repair === 'edit')
+      expect(() => accept(db, t, 'what_changes', 'needs_implementation', null, 22)).toThrow(
+        '--holder owner or --holder chief',
+      );
     const repaired =
       repair === 'edit'
         ? edit(db, t, { ceiling_holder: OWNER }, OWNER, 23)
-        : accept(db, t, 'what_changes', 'needs_implementation', OWNER, 23);
+        : repair === 'accept'
+          ? accept(db, t, 'what_changes', 'needs_implementation', OWNER, 23)
+          : // Done has no Reviewer, so nobody has to name one.
+            accept(db, t, 'what_changes', 'done', null, 23);
     if (repair === 'edit') expect(repaired.pending_proposal).toEqual(t.pending_proposal);
     else {
       expect(repaired.field_values.what_changes).toBe('Success proposal');
@@ -352,12 +351,10 @@ test('creation checks the default holder and limits Worker handoffs to the curre
   expect(t.manager_id).toBe(id);
   expect(t.ceiling_holder).toEqual(m);
 
-  // The holder alone cannot tell whether the creator works under this Manager.
   const handoff = { principal: worker(t.id), manager_id: id, settle_kickoff: false };
   for (const stated_holder of [m, OWNER]) {
     const child = create(db, { ...handoff, stated_holder, stated_ceiling: 'brief' });
     expect(child.ceiling_holder).toEqual(stated_holder);
-    // No automatic step is due, but a message can also start a turn.
     const contact = () =>
       db.read((sql) => data.refuse_message_the_ticket_would_drop(sql, child.id, handoff.principal));
     expect(contact).toThrow('decision on the Brief');

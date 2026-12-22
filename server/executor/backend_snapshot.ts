@@ -1,4 +1,3 @@
-/** Provider snapshots become plain JSON before they enter the native executor contract. */
 import type { BackendSnapshot } from '../conversation/snapshot/contracts.ts';
 import { decode_json } from './protocol.ts';
 import { ExecutorValidationError } from './protocol_errors.ts';

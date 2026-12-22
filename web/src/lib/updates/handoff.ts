@@ -1,3 +1,4 @@
+import { PRIVATE_PLACES } from '../privatePlaces';
 import { get, writable } from 'svelte/store';
 import { clientIdentityHeaders, isSignInWrite, randomClientId } from '../clientIdentity';
 import { signalWithLimit } from '../requestLimit/limit';
@@ -93,7 +94,6 @@ export function dismissRecoveredDraft(id: string): void {
     return next;
   });
 }
-/** New screens own recovery. Existing callers keep their live promises and resume themselves. */
 export function recoverUpdateWrites(appSha: string): Promise<void> {
   if (isUpdateScreenReplacement()) return Promise.resolve();
   if (recovering) return recovering;
@@ -158,11 +158,11 @@ function locator(element: HTMLElement): string {
   }
   return `${current?.id === 'app' ? '#app' : 'body'} > ${segments.join(' > ')}`;
 }
-/** Keep a readable copy through replacement. Never synthesize input/change: some fields save on change. */
+/** Never synthesize input or change events: some fields save on change. */
 export function startUpdateHandoff(): () => void {
   const edits = new Map<HTMLElement, { id: string; route: string; selector: string; label: string }>();
   const retained = readFields();
-  try { for (const value of JSON.parse(sessionStorage.getItem(recoveryKey()) ?? '[]') as RecoveredDraft[]) addRecovery(value); } catch { /* Existing entered text remains in its original storage. */ }
+  try { for (const value of JSON.parse(sessionStorage.getItem(recoveryKey()) ?? '[]') as RecoveredDraft[]) addRecovery(value); } catch {}
   for (const field of retained) addRecovery(field);
   const snapshot = (): void => {
     const fields = new Map(readFields().map(field => [field.id, field]));
@@ -178,7 +178,7 @@ export function startUpdateHandoff(): () => void {
   };
   const save = (event: Event): void => {
     const element = event.target;
-    if (!(element instanceof HTMLElement) || element.closest('[data-update-recovered-drafts], [data-composer-draft], [data-credential-request], [data-backend-sign-in-return], .private-input')) return;
+    if (!(element instanceof HTMLElement) || element.closest('[data-update-recovered-drafts], [data-composer-draft], ' + PRIVATE_PLACES)) return;
     if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || element.isContentEditable)) return;
     if (element instanceof HTMLInputElement && ['password', 'file', 'hidden'].includes(element.type)) return;
     const selector = locator(element);
@@ -194,12 +194,14 @@ export function startUpdateHandoff(): () => void {
   };
   return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; delete window.__panelsPrepareScreenReplacement; delete window.__panelsCancelScreenReplacement; };
 }
-/** `restart`: the Mac app restarts next, and session storage does not survive that. */
+/** The Mac app restarts next, and session storage does not survive that. */
 export async function prepareUpdateScreenReplacement(restart = false): Promise<void> {
   replacingScreens.set(true);
   noteUpdateRefusal('screens_outdated');
   try {
     capture?.();
+    const { keepVoiceNotesForReload } = await import('../conversation/voiceNotes.svelte');
+    await keepVoiceNotesForReload();
     const { prepareAttachmentUpdateHandoff } = await import('../conversation/attachmentUploads/updateHandoff');
     await prepareAttachmentUpdateHandoff();
     await writes;
@@ -209,7 +211,6 @@ export async function prepareUpdateScreenReplacement(restart = false): Promise<v
 
 /** Restore files before their composer mounts; admission reconciliation runs later. */
 export async function restoreUpdateHandoff(): Promise<void> {
-  // A Mac app restart left its session's edits here. They return before anything reads them.
   if (typeof indexedDB !== 'undefined')
     await restoreAfterRestart(sessionStorage, indexedRestartCopies, serverScope()).catch(error =>
       console.warn('Panels could not restore edits after the restart', error));

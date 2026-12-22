@@ -128,13 +128,14 @@ async function recordServerChange(desktop: DesktopApp, oldServer: string): Promi
 }
 const NOTHING_KEPT = { session: [], local: [], databases: [], caches: [] };
 
-/** Keep one decision in each place that holds one: waiting, refused, put back, and its files. The refused
- *  and put back places are not in this build yet. Returns what each place then holds. */
+/** Keep one decision in each place that holds one: waiting, refused, put back, and its files. Returns
+ *  what each place then holds. */
 async function keepDecision(page: Page, ticketId: string): Promise<string[]> {
   return page.evaluate(async (id) => {
     const identity = JSON.stringify([id, 7]);
     const saved = JSON.stringify({ version: 1, ticketId: id, operationId: 'old-decision',
-      command: { decision: 'approve', field: 'brief', proposal_id: 7 } });
+      command: { decision: 'approve', field: 'brief', proposal_id: 7 },
+      reason: { code: 'validation', message: 'The visible proposal changed.' } });
     const places = [`panels:decision-operation:v1:${identity}`, `panels:decision-returned:v1:${identity}`];
     for (const place of places) localStorage.setItem(place, saved);
     const putBack = `panels:decision-put-back:${identity}`;
@@ -244,6 +245,21 @@ test('the screens reach the server through the app, and links leave it', async (
     await expect(title).toHaveText('Desktop ticket before the change', { timeout: WAIT_MS });
     await captureSuccess(page, 'desktop-ticket.png');
 
+    // The hidden sidebar preview stays open, and a backdrop is as large as the window. If either one is
+    // `no-drag`, a Mac window cannot be moved by its top strip. Only a menu on screen can be.
+    await test.step('only a menu on screen stops the window drag', async () => {
+      const popovers = () => page.evaluate(() => [...document.querySelectorAll('.popover-panel:popover-open')].map((panel) => [
+        panel.getAttribute('role') ?? 'preview',
+        ...[undefined, '::backdrop'].map((part) => getComputedStyle(panel, part).getPropertyValue('-webkit-app-region')),
+      ]));
+      await expect.poll(popovers).toEqual([['preview', 'none', 'none']]);
+      const actions = page.locator('[data-page-actions]').first();
+      await actions.click();
+      await expect.poll(popovers).toEqual(expect.arrayContaining([['menu', 'no-drag', 'none'], ['preview', 'none', 'none']]));
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[data-page-actions-menu]')).toHaveCount(0);
+    });
+
     // Live: a change made elsewhere reaches the open screen without a reload.
     await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Desktop ticket after the change' });
     await expect(title).toHaveText('Desktop ticket after the change', { timeout: WAIT_MS });
@@ -352,6 +368,47 @@ test('the screens reach the server through the app, and links leave it', async (
     // The explicit authorization error proves refusal before validation, storage and navigation.
     expect(await page.evaluate(() => (window as unknown as { panels: { storedServerAddress(): Promise<string> } }).panels.storedServerAddress())).toBe(server.base);
     expect(await pageUrl(page)).toMatch(/^panels:\/\/app\//);
+
+    await test.step('only the app itself, and no artifact, sets the address of the home', async () => {
+      const settings = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
+      const config = server.environment.PLAN_CONFIG_PATH!;
+      const before = readFileSync(config, 'utf8');
+      const post = async ({ url, body }: { url: string; body: unknown }) => {
+        const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        return (await response.json() as { error?: { message: string } }).error?.message;
+      };
+      const artifact = page.frame({ name: 'artifact' })!;
+      // Each spelling is the same path to the server. The request after them skips the app's forward.
+      for (const path of ['/api/machines/home-address', '/api/machines/%68ome-address', '/api/machines\\home-address'])
+        expect(await artifact.evaluate(post, { url: path, body: settings })).toBe('Only the Mac app itself can set the home address');
+      await artifact.evaluate(([url, body]) => fetch(url!, { method: 'POST', mode: 'no-cors', body }).then(() => undefined, () => undefined),
+        [`${server.base}/api/machines/home-address`, JSON.stringify(settings)]);
+      const browser = await (await newContext()).newPage();
+      await browser.goto(`${server.base}/files/tickets/${ticketId}/artifacts/bridge.html`);
+      await expect(browser.getByRole('heading', { name: 'Artifact' })).toBeVisible({ timeout: WAIT_MS });
+      expect(await browser.evaluate(post, { url: '/api/machines/home-address', body: settings })).toBe('A page cannot set the address of this home');
+      await browser.close();
+      expect(readFileSync(config, 'utf8')).toBe(before);
+
+      // The app's own call works on a new home, and on one that took the same address before.
+      const shared = await serverFactory({ appRoot, environment: {
+        PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+        PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: settings.login,
+        PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: settings.origin,
+      } });
+      for (const home of [server.base, shared.base]) {
+        const answer = await desktop.app.evaluate(async ({ app }, [address, plan]) => {
+          const load = process.getBuiltinModule('node:module').createRequire(`${app.getAppPath()}/build/main.js`);
+          return load('./home_sharing_mac.js').macSharingSteps(address, 'iphone', async () => {}).setHome(plan);
+        }, [home, settings] as const);
+        expect(answer).toEqual({ kind: 'taken' });
+      }
+      expect(readFileSync(config, 'utf8')).toContain(settings.origin);
+      // The home received the artifact's direct write and the app's own call, and nothing from the forward.
+      const sent = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? []);
+      expect(sent.filter(({ path, method }) => method === 'POST' && decodeURIComponent(path) === '/api/machines/home-address').map(({ origin }) => origin))
+        .toEqual(['panels://app', null]);
+    });
 
     await test.step('closed page streams release native upstream requests', async () => {
       const started = performance.now();
@@ -465,7 +522,9 @@ test('the screens reach the server through the app, and links leave it', async (
     });
 
     await test.step('forwarded requests share identity and the server retains it', async () => {
-      const forwarded = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? []);
+      const forwarded = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? [])
+        // The artifact step above sent its write to the server directly.
+        .then((requests) => requests.filter(({ path }) => path !== '/api/machines/home-address'));
       for (const path of ['/api/meta', '/api/tickets', '/files/missing-client-identity-proof', '/api/notifications/desktop'])
         expect(forwarded.some((request) => request.path === path)).toBe(true);
       const identities = forwarded.map((request) => {
@@ -474,7 +533,7 @@ test('the screens reach the server through the app, and links leave it', async (
         return JSON.parse(request.identity!);
       });
       const nativeIdentity = identities[0];
-      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 3, device_id: expect.any(String) });
+      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 7, device_id: expect.any(String) });
       for (const identity of identities) expect(identity).toEqual(nativeIdentity);
       // The bridge hands the page the same address and identity, for its own WebSocket.
       expect(await page.evaluate(() => (window as unknown as { panels: { liveConnection(): Promise<unknown> } }).panels.liveConnection()))

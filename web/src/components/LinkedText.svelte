@@ -4,7 +4,6 @@
   import { managedFileTargetFromLinkHref } from "../lib/artifactStrip";
   import { resolvePreview } from "../lib/filePreview";
 
-  // A hover card or Settings row has no enclosing page viewer.
   let { text, standalone = false }: { text: string; standalone?: boolean } = $props();
 
   function destination(href: string) {

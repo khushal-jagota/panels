@@ -28,7 +28,6 @@ vi.mock('./configuration.ts', async (original) => ({
   ...(await original<typeof import('./configuration.ts')>()),
   CHILD_OUTPUT_LINE_LIMIT_BYTES: 8,
 }));
-// Every launch is supervised. Tests of launcher mechanics take a synthetic supervisor.
 beforeEach(() => {
   vi.mocked(WorkerSupervisor.create).mockImplementation(
     async () => worker_supervision_fixture().supervisor as never,
@@ -200,8 +199,7 @@ test('a failed stderr reader retains complete lines and logs once while cleanup 
   expect(errors).toHaveLength(1);
 });
 
-// Risk: a non-Worker launch escapes custody or takes the Worker settings. A real record and a
-// real supervised child prove what the Chief's custody row will name.
+// Risk: a non-Worker launch escapes custody or takes the Worker settings.
 test('a Chief launch carrying a Ticket is supervised by its conversation, without Worker settings', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'acp-chief-'));
   const child_processes = new ChildProcesses();

@@ -20,17 +20,18 @@ import type {
   RetainedBackendRun,
   TurnToken,
   BackendEventValue,
-  BackendEventSink,
 } from '../backends/contracts.ts';
 import {
   DeliveryCancelled,
   PromptWriteRefused,
   BackendPromptRejected,
   BackendSpawnFailed,
+  SavedSessionMissing,
   SessionContinuityFailed,
   SessionLoadFailed,
   NeedsRebind,
 } from '../backends/contracts.ts';
+import { read_held_prompts } from '../record/held_prompts.ts';
 import type { ReservedTurn } from './contracts.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { field_mutation } from './save_attempt.ts';
@@ -72,7 +73,12 @@ import {
 } from './state.ts';
 import { session_ended_with_child } from './maintenance.ts';
 import { acquire_after_steers, contention_only_write } from './synchronization.ts';
-import { child_dangerous_mode, write_replayed_prompt } from './delivery.ts';
+import { settle_cancelled_steers } from './interrupted_steers.ts';
+import {
+  child_dangerous_mode,
+  write_replayed_prompt,
+  missing_saved_session_identifier,
+} from './delivery.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import { take_backend_event_with_receipt } from './backend_events.ts';
 
@@ -187,6 +193,8 @@ export async function reconcile_remote_command(
     !same_reference(command.child, outcome.child)
   )
     return;
+  if (command.operation === 'cancel_running_turn')
+    return settle_cancelled_steers(host, command, outcome);
   if (command.operation === 'steer') await reconcile_recipient_native_result(host, command);
   const failed_prompt =
     command.operation === 'write_prompt' &&
@@ -315,7 +323,6 @@ export function restore_retained_run(
   if (retained === undefined) return;
   state.delivery_uncertain = retained.delivery_uncertain;
   state.retained_child_reference = retained.retirement_confirmed ? null : retained.reference;
-  state.has_delivered_prompt = true;
   state.last_ended_turn_token =
     admitted_runs(factory, listed).find(
       (run) => run.reference.conversation_id === state.record.conversation_id,
@@ -342,18 +349,15 @@ export function initialize_retained_runs(
       .filter((run) => !run.stop_requested && !run.retirement_confirmed)
       .map((run) => [run.reference.conversation_id, run]),
   );
+  host.options.store.start_admission_database.read((sql) =>
+    host.start_admission.restore_open_starts(sql),
+  );
   const adopted = new Set<string>();
   for (const record of host.options.store.read_conversation_records(
     retained.map((run) => run.reference.conversation_id),
   )) {
     const state = new ConversationState(record),
       run = open.get(record.conversation_id);
-    for (const retained_run of retained.filter(
-      (entry) => entry.reference.conversation_id === record.conversation_id,
-    ))
-      host.options.store.start_admission_database.read((sql) =>
-        host.start_admission.restore_bindings(sql, retained_run.turn),
-      );
     const factory = child_factory_for(host, record.backend_key);
     restore_retained_run(host, state, factory === undefined ? undefined : listed.get(factory));
     if (run !== undefined) {
@@ -410,7 +414,10 @@ export function initialize_retained_runs(
       // Without a recovered child the prompt settles as uncertain and is never sent again.
       if (pending) resume_pending_admission(host, state, run, state.child);
     }
-    restore_cancellation(host, state, true);
+    state.held_prompts.push(
+      ...read_held_prompts(host.options.store.start_admission_database, record.conversation_id),
+    );
+    restore_cancellation(host, state);
     host.conversations.set(record.conversation_id, state);
   }
   return adopted;
@@ -809,7 +816,7 @@ async function confirm_termination(
     );
     if (state.running_turn !== null)
       await host.end_turn(state, state.running_turn, 'interrupted', null);
-    if (state.child?.stop_outside_lock) await state.child.detach();
+    await state.child?.detach();
     state.child = null;
     state.child_event_sink = null;
     state.retained_child_reference = null;
@@ -831,7 +838,10 @@ export async function confirm_remote_child_termination(
   reference: ChildReference,
 ): Promise<void> {
   const state = host.conversation_state(reference.conversation_id);
-  if (state !== null) await own_settlement(state, confirm_termination(host, state, reference));
+  if (state === null) return;
+  const ended = await own_settlement(state, confirm_termination(host, state, reference));
+  // Messages to a restored Manager wait for the end of its old process.
+  if (ended && state.held_prompts.length && !host.shutting_down) host.schedule_drain(state);
 }
 async function interrupt_rewritten(
   host: SqliteProcessConversationSystem,
@@ -841,12 +851,13 @@ async function interrupt_rewritten(
 ): Promise<void> {
   const failure =
     error instanceof SessionContinuityFailed ? recorded_failure_detail(error.message) : null;
+  const session_missing = error instanceof SavedSessionMissing;
   const interrupted = await state.lock.run(async () => {
     if (host.shutting_down || state.running_turn !== running || running.ended) return false;
     await host.end_turn(state, running, failure ? 'failed' : 'interrupted', failure);
     if (failure) {
-      if (state.held_prompts.length) state.stop_hold = 'load_failed';
-      if (state.child) await host.discard_child(state, state.child);
+      if (state.held_prompts.length && !session_missing) state.stop_hold = 'load_failed';
+      if (state.child) host.discard_child(state, state.child);
     }
     set_phase(state, state.running_turn === null ? 'idle' : 'running');
     return true;
@@ -858,6 +869,8 @@ async function interrupt_rewritten(
         running.token.turn_number,
         failure ?? 'The turn ended before its message was written again.',
       );
+    // The drain meets the missing identifier too. It holds the queue and tells why.
+    if (session_missing && !host.shutting_down) host.schedule_drain(state);
     return;
   }
   await recovery(host).recover(state.record.conversation_id);
@@ -869,8 +882,9 @@ async function deliver_rewritten(
   running: RunningTurn,
   prompt: UndeliveredTurnPrompt,
 ): Promise<void> {
+  let saved: boolean;
   try {
-    await write_replayed_prompt(host, state, running.token, prompt, () => {
+    saved = await write_replayed_prompt(host, state, running, prompt, () => {
       if (host.shutting_down || state.running_turn !== running || running.ended)
         throw new DeliveryCancelled();
     });
@@ -895,7 +909,9 @@ async function deliver_rewritten(
   await recovery(host).close_rewritten(
     state.record.conversation_id,
     prompt.turn_number,
-    'Its message was written again to a fresh agent.',
+    saved
+      ? 'Its message was written again to a fresh agent.'
+      : 'A fresh agent took its message, but the home could not save that.',
   );
 }
 export async function resume_undelivered_prompt(
@@ -933,6 +949,9 @@ export async function resume_undelivered_prompt(
           host.options.backend_registry.require_live(state.record.backend_key).capabilities.sessions
             .requiresVerifiedResume;
         if (start_needed) {
+          // A start without the identifier would lose the history, as in `ensure_child`.
+          if (missing_saved_session_identifier(host.options.store, state.record))
+            throw new SavedSessionMissing();
           const previous = state.record.resolved_start();
           const { ResolvedConversationStart } = await import('../contracts.ts');
           const resolved = new ResolvedConversationStart({
@@ -992,7 +1011,7 @@ export async function retire_replaced_remote_child(
                 ? ' (It also carried attachments, which are not repeated here.)'
                 : ''),
           );
-          if (state.child?.stop_outside_lock) await state.child.detach();
+          await state.child?.detach();
           state.child = null;
           state.child_event_sink = null;
           state.retained_child_reference = null;
@@ -1037,8 +1056,6 @@ export async function stop_interrupted_remote_child(
         throw new TypeError('Pending retirement belongs to another child');
       return;
     }
-    if (!child.stop_outside_lock)
-      throw new TypeError('Retained child must allow callbacks during stop');
     state.child = child;
     schedule_child_retirement(host, state, child);
   });
@@ -1061,7 +1078,7 @@ export async function kill_initial_delivery(
       child ??= factory?.recover(state.retained_child_reference) ?? null;
       state.child = child;
       await discard();
-      if (child?.stop_outside_lock) schedule_child_retirement(host, state, child);
+      if (child !== null) schedule_child_retirement(host, state, child);
       return true;
     }
     if (reservation.shutdown_owned && reservation.shutdown_fate != null) {
@@ -1070,7 +1087,6 @@ export async function kill_initial_delivery(
         await host.end_turn(state, state.running_turn, 'interrupted', null);
       return true;
     }
-    if (child !== null && !child.stop_outside_lock) return false;
     if (child === null) {
       if (factory === null) return false;
       if (state.retained_child_reference !== null) {
@@ -1078,14 +1094,13 @@ export async function kill_initial_delivery(
         state.child = child;
       }
     }
-    if (!reservation.shutdown_owned && child?.stop_outside_lock && reservation.prompt_accepted)
-      return false;
+    if (!reservation.shutdown_owned && child !== null && reservation.prompt_accepted) return false;
     const cancellation = await begin_cancellation(
       host,
       state,
       reservation.token,
       child,
-      child?.stop_outside_lock ? 'stop' : 'withdraw',
+      child === null ? 'withdraw' : 'stop',
       origin,
     );
     reservation.shutdown_owned = true;
@@ -1155,7 +1170,7 @@ export async function kill_initial_delivery(
     state.reserved_turn = null;
     set_phase(state, 'idle');
     reservation.resolved.resolve();
-    if (child?.stop_outside_lock) schedule_child_retirement(host, state, child, true, cancellation);
+    if (child !== null) schedule_child_retirement(host, state, child, true, cancellation);
     else
       await host.persist(state, () =>
         settle_cancellation(host, cancellation, suppressed ? 'succeeded' : 'uncertain'),
@@ -1172,7 +1187,6 @@ export function take_wire_backend_event(
     in_commit?: RecordCommitParticipant<WireValue<'JsonObject'>>;
     conversation_id?: string;
     retry_later_at?: number;
-    expected_sink?: BackendEventSink;
     refused_prompt_child?: ChildReference;
   } = {},
 ): Promise<AcceptedRecordEvent<WireValue<'JsonObject'>>> {

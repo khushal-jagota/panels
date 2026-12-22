@@ -1,4 +1,3 @@
-/** Driver kinds and backend instance ids: one slug grammar, two brands. (T3 providerInstance.ts) */
 import { PlannerError } from '../../core/contracts.ts';
 
 export const DRIVER_SLUG_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
@@ -28,11 +27,10 @@ export function parse_backend_instance_id(value: unknown): BackendInstanceId {
     });
   return value as BackendInstanceId;
 }
-/** Driver-kind ids keep stored selections routable without migration. (T3 :106) */
+/** Driver-kind ids keep saved selections routable without migration. */
 export function default_instance_id_for_driver(kind: DriverKind): BackendInstanceId {
   return kind as string as BackendInstanceId;
 }
-/** Drivers decode their own config. Unknown-driver envelopes round-trip unchanged. */
 export interface BackendInstanceConfig {
   readonly driver: DriverKind;
   readonly config?: unknown;

@@ -9,12 +9,12 @@ Three tabs: Limits, Tokens, and Cost.
 - **Limits** is allowance: how much each provider says is left.
 - **Tokens and Cost** are recorded spend: what the agents have used.
 
-The two numbers come from different places and do not mix. Recorded usage comes from every machine. Each machine scans its own transcripts and sends the server only its totals, so raw transcripts never leave the machine. The browser reads each machine's summary and merges them into one set of totals and charts.
+The two numbers come from different places and do not mix. Recorded usage comes from every machine. Each machine scans its own transcripts and sends the server only its totals, so raw transcripts never leave the machine. The server merges the summaries into one set of totals, and the page draws it.
 
 ```
  provider login ──► Limits (saved observation, refreshed on request)
  home transcripts ──► home summary ───────────────┐
- joined machine transcripts ─► machine summary ───┴─► browser merge ─► totals and charts
+ joined machine transcripts ─► machine summary ───┴─► server merge ─► totals and charts
 ```
 
 ## Allowance and spend
@@ -23,9 +23,11 @@ Limits belong to the provider account, not the machine. One server reading, `GET
 
 Tokens and Cost are totalled from the transcripts of Codex, Claude, Antigravity and Grok Build on each machine, including sessions never started in Regular Staff, with prices refreshed separately. Each backend's driver names where its transcripts live and the parser that reads them, so each machine reads them without running an agent. Antigravity reads model names from its local session databases. A numeric code without a consistent name stays unpriced. That path never asks a provider for allowance. Historical Grok usage keeps its own source key and color, separate from the Grok Build conversation driver. See [Conversations](conversations.md).
 
-Tokens and Cost read a summary when the selected window first opens. Refresh reads it again. Background changes do not trigger transcript scans. Provider filters use the loaded summary.
+Only two actions scan transcripts: a page that opens a window, and Refresh. A page that opens a window again within five minutes gets the totals that the server holds, and only a machine whose last read failed is asked again. A background change starts no scan. Provider filters use the loaded summary.
 
-The home summary is read on the server. A joined machine's summary comes through that machine's controls, as a limits refresh does, and the machine prices its own records. The merge follows T3 Code: a transcript folder that two machines report with the same host, path and volume counts once. A machine that is offline, slow, or on older machine code does not hold the page. Its totals are left out, and a notice names it. The Sources list names the machine of each folder when more than one machine contributes.
+The server asks every machine at the same time, and a page never waits for a slow one. `GET /api/conversation/usage/recorded` gives the merged totals so far and one row for each machine. The home totals show first. The change signal tells open screens to read again when another machine answers. A joined machine's summary comes through that machine's controls, as a limits refresh does, and the machine prices its own records. The merge follows T3 Code: a transcript folder that two machines report with the same host, path and volume counts once, for the first machine in the order of machine IDs.
+
+The page names each machine that its totals leave out. The machine is still being read, or it could not answer, and the server gives the reason. If a machine fails on Refresh, its last totals for that window stay, and the notice says so. The home follows the same rules. The Sources list names the machine of each folder when more than one machine contributes. The server holds the totals in memory. After a restart, an open page keeps its totals until Refresh. The iPhone still reads the home's own totals, from `GET /api/conversation/usage/summary`.
 
 Costs use each request’s token counts and model prices before the server combines totals. Long prompts use the applicable higher rates. A model missing from the price table shows as unpriced. Claude cache writes use their reported cache duration.
 
@@ -45,6 +47,6 @@ Usage is a section of Settings, at `#/settings/usage`, with its Tokens, Cost and
 
 ## Code
 
-`server/conversation/usage/`, `server/conversation/backend_usage/accounts.ts` (the account reading) and `refresh_run.ts` (the one refresh), and `web/src/components/settings/UsageSettings.svelte` with `web/src/components/usage/UsageLedger.svelte`; the sidebar's card is `web/src/components/usage/UsageCard.svelte`. The iPhone screen is `ios/Panels/Features/More/Usage/`. Settings and sign-in are `web/src/components/settings/BackendSettings.svelte` and `web/src/components/conversation/BackendSignInBlock.svelte`, with the session in `web/src/lib/conversation/backendSignInSession.ts`.
+`server/conversation/usage/` (`recorded_windows.ts` holds the merged totals and `usageMerge.ts` merges them), `server/conversation/backend_usage/accounts.ts` (the account reading) and `refresh_run.ts` (the refresh run that both use), and `web/src/components/settings/UsageSettings.svelte` with `web/src/components/usage/UsageLedger.svelte`; the sidebar's card is `web/src/components/usage/UsageCard.svelte`. The iPhone screen is `ios/Panels/Features/More/Usage/`. Settings and sign-in are `web/src/components/settings/BackendSettings.svelte` and `web/src/components/settings/BackendSignInSheet.svelte`, with the run across machines in `web/src/lib/conversation/backendSignInSheet.ts`.
 
 _Last verified: 2026-12-22._

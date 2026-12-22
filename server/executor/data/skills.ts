@@ -1,4 +1,3 @@
-/** Read canonical sources in the caller's database scope, without bootstrap writes. */
 import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
@@ -10,7 +9,6 @@ import { workflow_from_row } from '../../worker_types/store.ts';
 import { ROLE_SKILL_NAMES, validate_skill_snapshot } from '../skills.ts';
 import type { CanonicalSkillSnapshot } from '../wire.generated.ts';
 import type { ChildOwner } from './runs.ts';
-/** Read the canonical rows in the caller's read or transaction scope, without seeding. */
 export function read_canonical_skill_snapshot(
   sql: ReadSql,
   owner: ChildOwner,

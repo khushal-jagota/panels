@@ -1,4 +1,3 @@
-/** Existing VPS/Mac update wire channel. */
 import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type { MachineUpdateOperations } from '../contracts.ts';
 import type { PresenceJudgement, PresenceRecord } from '../../../executor/contracts.ts';
@@ -33,7 +32,8 @@ export interface MachineUpdateHealthRead {
 }
 export interface MachineUpdateCompositionContext {
   readonly root: string;
-  readonly machine_id?: string;
+  /** The machine whose update records lie directly in `root`. */
+  readonly machine_id: string;
   readonly archive_root?: string;
   readonly platform?: string;
   readonly platform_for?: (machine_id: string) => string;

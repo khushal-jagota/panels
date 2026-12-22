@@ -9,7 +9,13 @@
  * turn that started ahead of the opener, such as a person's message, leaves the attempt alone.
  * The opener's own turn, the live turn that takes it as a steer, and any later turn follow it.
  *
+ * A completed turn proves that the agent read the opener that a turn took. If a Stop left no such
+ * proof, the step opens again after that turn.
+ *
  * A compaction of the working context during the attempt's turn is `conversation_compacted`.
+ *
+ * A turn that failed because its tool dropped the model leaves the attempt waiting when the same
+ * write holds the prompt that continues it on a newer model.
  *
  * A turn that ends `interrupted` or `unavailable` after a stop that someone asked for leaves the
  * attempt waiting, as a turn that ended without a proposal does. A turn cut off any other way,
@@ -21,8 +27,9 @@
  */
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type { LifecycleFact, LifecycleTransition } from '../conversation/record/lifecycle.ts';
+import { model_notice_is_held } from '../conversation/record/data/model_notice.ts';
 import { PROMPT_OUTCOMES } from '../conversation/record/data/sender.ts';
-import { is_paired_stage } from './data/step_attempts.ts';
+import { has_unread_notes, is_paired_stage } from './data/step_attempts.ts';
 import { apply } from './core/apply.ts';
 import { record_resume_attempt } from '../conversation/deploy_interruptions/resume_attempt.ts';
 
@@ -34,7 +41,6 @@ interface OpenAttempt {
   readonly opener_message_id: string | null;
 }
 
-/** Only a Worker can follow the turn. Match the sender index, then require actual delivery. */
 function opener_reached(
   tx: TransactionSql,
   conversation_id: string,
@@ -50,7 +56,6 @@ function opener_reached(
   );
 }
 
-/** Someone asked the turn to stop: a cancel of that turn is on record. */
 function stop_was_asked(tx: TransactionSql, conversation_id: string, turn_number: number): boolean {
   return (
     tx.get(
@@ -60,7 +65,6 @@ function stop_was_asked(tx: TransactionSql, conversation_id: string, turn_number
   );
 }
 
-/** The working-turn compaction that this write recorded, if it recorded one. */
 function compacted_in(tx: TransactionSql, transition: LifecycleTransition): number | null {
   const sequence = tx.get<{ sequence: number }>(
     'SELECT working_turn_compacted_through_sequence AS sequence FROM conversations WHERE conversation_id=?',
@@ -71,7 +75,13 @@ function compacted_in(tx: TransactionSql, transition: LifecycleTransition): numb
     : null;
 }
 
-/** The reason a failed turn gives: the error summary of its ending. */
+function continues_on_newer_model(tx: TransactionSql, conversation_id: string): boolean {
+  return Boolean(
+    tx.get<{ held: number }>(`SELECT ${model_notice_is_held('?')} AS held`, [conversation_id])!
+      .held,
+  );
+}
+
 function failure_reason(tx: TransactionSql, conversation_id: string): string {
   const row = tx.get<{ summary: string | null }>(
     "SELECT json_extract(payload,'$.error_summary') AS summary FROM conversation_events WHERE conversation_id=? AND kind='turn_ended' ORDER BY sequence DESC LIMIT 1",
@@ -129,10 +139,15 @@ export function report_ticket_turns(
       return;
     }
     case 'completed':
+      if (has_unread_notes(tx, attempt_id)) apply(tx, 'notes_after_turn', attempt_id, now);
       if (follows) apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
       return;
     case 'failed':
-      if (follows)
+      if (!follows) return;
+      // The next turn does this turn's work on a newer model, so the attempt waits for it.
+      if (continues_on_newer_model(tx, transition.conversation_id))
+        apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
+      else
         apply(
           tx,
           'attempt_failed',

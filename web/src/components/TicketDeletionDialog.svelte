@@ -87,7 +87,6 @@
     const { stop_required, confirmation } = view.preview;
     view = { kind: "pending", label: stop_required ? "Stopping Worker and deleting Ticket…" : "Deleting Ticket…" };
     const query = new URLSearchParams({ confirmation });
-    if (stop_required) query.set("force", "true");
     try {
       const result = await mutateJson<TicketDeletion & { ok: true }>(path() + "?" + query, {
         method: "DELETE", transport: "http", limitMs: WORKER_CLEANUP_RECHECK_LIMIT_MS
@@ -100,7 +99,7 @@
         return present({ kind: "error", message: refusal(error) });
       }
     }
-    // A lost response might hide a committed delete. Only a read can follow it.
+    // A lost delete response might hide a committed delete, so only a read may follow it.
     await read("check");
   }
 </script>

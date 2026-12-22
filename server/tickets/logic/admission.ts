@@ -1,3 +1,4 @@
+import { numeric_kind, numeric_value } from '../../core/http/numeric_json.ts';
 import { legacyActor, PlannerError, type Principal } from '../../core/contracts.ts';
 import {
   BRIEF_FIELD_ID,
@@ -21,8 +22,6 @@ export function validate_creation_ceiling(ceiling: string): void {
       'A new Ticket cannot use Done as its ceiling. Choose an earlier stage.',
     );
 }
-// A Brief from a different Ticket needs its source. A later proposal by the
-// new Ticket's own Worker still uses the ordinary 'worker' label.
 const SOURCE_TICKET = 'ticket:';
 export function brief_author(creator: Principal): string {
   return creator.kind === 'ticket' ? SOURCE_TICKET + creator.id : legacyActor(creator);
@@ -98,6 +97,14 @@ export function has_revision_attachments(command: DecisionCommand): boolean {
   return (
     command.decision === 'send_back' && command.field !== 'brief' && !!command.attachments?.length
   );
+}
+/** The note that a proposal names. A missing field stays missing, because it marks an older CLI. */
+export function read_note_of(body: Record<string, unknown>): number | null | undefined {
+  const sent = body.read_note;
+  if (sent === undefined || sent === null) return sent;
+  if (numeric_kind(sent) !== 'integer')
+    throw new PlannerError('validation', 'read_note must be the number of a proposal');
+  return numeric_value(sent);
 }
 export function validate_revision_guidance(message: string): void {
   validate_body(message, 'revision guidance');

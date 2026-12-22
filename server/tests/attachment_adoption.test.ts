@@ -130,7 +130,7 @@ test('one streamed upload path accepts unrestricted files under its limits with 
     },
   });
   const destination = { kind: 'chief' as const, id: 'chief', expected_conversation_id: null };
-  for (const filename of ['proof.bin', 'page.html', 'icon.svg', 'invalid.mp4']) {
+  for (const filename of ['proof.bin', 'page.html', 'icon.svg', 'settings.yaml', 'invalid.mp4']) {
     const bytes = Buffer.from('<script>arbitrary bytes</script>');
     const upload = service.reserve(OWNER, { destination, filename, byte_count: bytes.length });
     const status = await service.transfer(
@@ -366,5 +366,11 @@ test('an upload reserved before its conversation was known joins the conversatio
   const elsewhere = await ready('conv_before');
   expect(() => service.preflight(OWNER, elsewhere, sent_to, 'message_elsewhere')).toThrow(
     'The conversation changed',
+  );
+  // A decision can wait for hours on a device. Its refusal then names the file that is gone.
+  const gone = await ready(null);
+  service.cancel(gone);
+  expect(() => service.preflight(OWNER, gone, sent_to, 'message_gone')).toThrow(
+    '"image.png" is no longer available. Attach it again.',
   );
 });

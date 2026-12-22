@@ -1,4 +1,3 @@
-/** Durable message bytes beside the conversation record, with stable file identities. */
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -27,7 +26,7 @@ export function sha256(bytes: Uint8Array | string): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-/** Python json.dumps(ensure_ascii=True, separators=(',', ':')). */
+/** Matches Python json.dumps(ensure_ascii=True, separators=(',', ':')) output. */
 function ascii_identity(values: readonly (string | number)[]): string {
   return JSON.stringify(values).replace(
     /[\u007f-\uffff]/g,

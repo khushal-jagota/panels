@@ -5,7 +5,7 @@
 #   curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
 #
 # It does what ops/mac-home/installation.md asks of a person: a `panels` user, the home
-# install, Tailscale and its sign-in, the trusted ingress settings, and Tailscale Serve.
+# install, git, Tailscale and its sign-in, the trusted ingress settings, and Tailscale Serve.
 # It looks at the server first, and changes nothing if a home or something in its way is there.
 # A setup that did not finish leaves a note about the home that it made. The next run continues
 # only if that note still fits the home.
@@ -44,8 +44,8 @@ PACKAGES_SECONDS=900
 STOP_SECONDS=1200
 JOB_SECONDS=7200
 
-# The whole script is one function, so that the shell reads all of it before it starts.
-# A command below then cannot read the rest of a piped script as its input.
+# The whole script is one function, so the shell reads all of it before any command can consume
+# the piped script.
 main() {
   exec </dev/null
   mode=terminal
@@ -114,7 +114,6 @@ main() {
   [ -d /run/systemd/system ] || fail unsupported "This server does not run systemd."
   command -v curl >/dev/null || fail unsupported "This server has no curl. Install it first."
   command -v python3 >/dev/null || fail unsupported "This server has no python3. Install it first."
-  # Debian 13 and Ubuntu 24.04 ship a Python that the installer accepts.
   python=$(command -v python3)
 
   home_dir=$(getent passwd "$HOME_USER" | cut -d: -f6)
@@ -401,7 +400,7 @@ with socket.socket() as listener:
   # Give the person the address in a log, once. The address must not reach the job's own log.
   show_address() {
     # Tailscale puts the address on the line after "To authenticate, visit:" or "To enable,
-    # visit:". Other addresses in its output, such as Serve's own, are not for the person.
+    # visit:"; other addresses are not for the person.
     address=$(awk '/visit:/ { seen = 1; next }
       seen && match($0, /https?:\/\/[^[:space:]]+/) { print substr($0, RSTART, RLENGTH); exit }' "$2")
     if [ -z "$address" ] || [ "$address" = "$shown_address" ]; then return; fi
@@ -445,7 +444,7 @@ with socket.socket() as listener:
   }
 
   cd /
-  # The account that runs the home. Lingering keeps its services up without a login.
+  # Lingering keeps the home account's services up without a login.
   if ! id "$HOME_USER" >/dev/null 2>&1; then
     echo "Make the $HOME_USER user."
     useradd --create-home --home-dir "$home_dir" --shell /bin/bash "$HOME_USER"
@@ -462,8 +461,8 @@ with socket.socket() as listener:
       PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="/run/user/$home_uid" \
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$home_uid/bus" "$@"
   }
-  # Work on disk, in the home account. Debian 13 keeps /tmp in memory, at half the RAM, and the
-  # release download alone needs about 2 GB.
+  # Debian 13 keeps /tmp in memory, at half the RAM, and the release download alone needs about 2
+  # GB.
   work=$(as_home mktemp -d "$home_dir/.panels-setup.XXXXXX")
 
   report step installing
@@ -500,12 +499,13 @@ sys.exit("Regular Staff setup refused: The install did not end in time.")
     installing=''
   fi
 
-  report step tailscale
   # Ends when no package tool holds a lock. A new server updates itself for some minutes.
+  first_updates_ended=''
   wait_for_packages() {
-    if command -v cloud-init >/dev/null; then
+    if [ -z "$first_updates_ended" ] && command -v cloud-init >/dev/null; then
       timeout "$PACKAGES_SECONDS" cloud-init status --wait >/dev/null 2>&1 || true
     fi
+    first_updates_ended=1
     "$python" -c '
 import fcntl, sys, time
 deadline = time.monotonic() + int(sys.argv[1])
@@ -525,6 +525,48 @@ while any([held(path) for path in sys.argv[2:]]):
 ' "$PACKAGES_SECONDS" /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock \
       /var/lib/apt/lists/lock /var/cache/apt/archives/lock
   }
+  # Usage: install_packages RESULT WHAT COMMAND...  The caller checks what the command installed.
+  install_packages() {
+    result=$1; what=$2; shift 2
+    echo "DPkg::Lock::Timeout \"$PACKAGES_SECONDS\";" >"$root_work/apt.conf"
+    for attempt in 1 2; do
+      wait_for_packages \
+        || fail "$result" "This server is still updating itself."
+      # A stop must not break a package install in the middle, so it waits for the end. After a
+      # power loss in the middle, apt refuses all work until dpkg finishes what it started.
+      if (
+        trap '' HUP INT TERM
+        export APT_CONFIG="$root_work/apt.conf" DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+        "$python" -c '
+import subprocess, sys
+sys.exit(subprocess.call(sys.argv[2:], timeout=int(sys.argv[1])))
+' "$PACKAGES_SECONDS" sh -c 'dpkg --force-confold --configure -a || true; exec "$@"' sh "$@"
+      ); then break; fi
+      echo "$what failed on try $attempt."
+    done
+  }
+
+  # A Ticket with a repository needs git. The home's account and its service's PATH decide,
+  # not root's. A git that is there but does not run counts as missing.
+  service_path=$(as_home systemctl --user show --property=Environment --value "$HOME_SERVICE" \
+    | tr ' ' '\n' | sed -n 's/^PATH=//p')
+  service_path=${service_path:-/usr/local/bin:/usr/bin:/bin}
+  git_runs() {
+    as_home env PATH="$service_path" git --version >/dev/null 2>&1
+  }
+  if ! git_runs; then
+    echo "Install git."
+    # An empty server has no package lists yet. --reinstall also repairs a git that does not run.
+    # "|| exit" keeps this shell as the parent, so that the time limit never kills apt itself.
+    install_packages git-not-installed "The install of git" \
+      sh -c 'apt-get update --quiet; apt-get install --yes --quiet --reinstall git || exit 1'
+    if ! git_runs; then
+      broken_git=$(as_home env PATH="$service_path" sh -c 'command -v git' || true)
+      fail git-not-installed "The packages of this server did not give a git that runs.${broken_git:+ The git in $broken_git does not run.}"
+    fi
+  fi
+
+  report step tailscale
   if ! command -v tailscale >/dev/null; then
     echo "Install Tailscale with Tailscale's own script."
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
@@ -532,20 +574,8 @@ while any([held(path) for path in sys.argv[2:]]):
       || fail tailscale-not-installed "Tailscale's own install script did not download."
     [ -s "$root_work/tailscale.sh" ] && sh -n "$root_work/tailscale.sh" \
       || fail tailscale-not-installed "Tailscale's own install script did not download completely."
-    echo "DPkg::Lock::Timeout \"$PACKAGES_SECONDS\";" >"$root_work/apt.conf"
-    for attempt in 1 2; do
-      wait_for_packages \
-        || fail tailscale-not-installed "This server is still updating itself."
-      # A stop must not break a package install in the middle, so it waits for the end.
-      if (
-        trap '' HUP INT TERM
-        APT_CONFIG="$root_work/apt.conf" DEBIAN_FRONTEND=noninteractive "$python" -c '
-import subprocess, sys
-sys.exit(subprocess.call(sys.argv[2:], timeout=int(sys.argv[1])))
-' "$PACKAGES_SECONDS" sh "$root_work/tailscale.sh"
-      ); then break; fi
-      echo "Tailscale's own install script failed on try $attempt."
-    done
+    install_packages tailscale-not-installed "Tailscale's own install script" \
+      sh "$root_work/tailscale.sh"
     command -v tailscale >/dev/null \
       || fail tailscale-not-installed "Tailscale's own install script failed."
   fi
@@ -580,8 +610,6 @@ sys.exit(subprocess.call(sys.argv[2:], timeout=int(sys.argv[1])))
   fi
   require_right_account
   require_free_serve
-  # The login that approved this server becomes the home's owner, and the server's name is
-  # its address. From now on only that Tailscale login is the owner, also on loopback.
   # The status arrives on stdin, so root writes nothing into the panels user's folders.
   settings_program=$(cat <<'EOF'
 import hashlib, json, os, sys

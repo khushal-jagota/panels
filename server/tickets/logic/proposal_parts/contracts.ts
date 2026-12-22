@@ -1,0 +1,94 @@
+/** What a stage says about its proposal, and what one filed proposal holds. */
+interface PartBase {
+  readonly id: string;
+  /** What the reader sees above the part. */
+  readonly label: string;
+  /** One or two sentences for the agent. */
+  readonly guidance: string;
+  readonly optional?: boolean;
+}
+export type SimplePart = PartBase &
+  (
+    | { readonly kind: 'text'; readonly max_characters?: number }
+    | { readonly kind: 'number'; readonly unit?: string }
+    | { readonly kind: 'choice'; readonly options: readonly string[] }
+    | { readonly kind: 'table'; readonly columns: readonly string[] }
+    | { readonly kind: 'images'; readonly min?: number; readonly max?: number }
+    | { readonly kind: 'file' | 'html' }
+  );
+export type ItemsPart = PartBase & {
+  readonly kind: 'items';
+  readonly min?: number;
+  readonly max?: number;
+  readonly parts: readonly SimplePart[];
+};
+export type ProposalPart = SimplePart | ItemsPart;
+export type ProposalStructure = readonly ProposalPart[];
+
+export type PartValue =
+  | string
+  | readonly { readonly caption: string; readonly path: string }[]
+  | readonly (readonly string[])[]
+  | readonly PartValues[];
+export interface PartValues {
+  readonly [part_id: string]: PartValue;
+}
+
+/** One HTML part of a filed text. The text names it, and Panels keeps the HTML beside the text. */
+export interface FiledHtml {
+  readonly path: string;
+  readonly sha256: string;
+  readonly byte_count: number;
+}
+/** One image or file of a filed text. Panels keeps its own copy. */
+export interface FiledFile {
+  readonly path: string;
+  readonly stored_file_id: string;
+  readonly media_type: string;
+  readonly byte_count: number;
+}
+/** What the last filing changed, by part. */
+export interface FiledParts {
+  readonly changed: readonly string[];
+  readonly removed: readonly string[];
+  readonly kept: readonly string[];
+}
+export const HTML_PART_LIMIT_BYTES = 1024 * 1024;
+
+/** One part in a layout: its id, or its id with another arrangement or label. */
+export type LayoutPart =
+  | string
+  | {
+      readonly part: string;
+      readonly as?: 'strip' | 'grid' | 'stack';
+      /** False hides the label. */
+      readonly label?: string | false;
+    };
+export type LayoutItem =
+  | LayoutPart
+  | { readonly columns: readonly (LayoutPart | readonly LayoutPart[])[] }
+  | { readonly fold: string; readonly parts: readonly LayoutPart[] };
+/** How the card looks. A saved stage names the HTML of its design by its SHA-256. */
+export type StageDesign = { readonly layout: readonly LayoutItem[] } | { readonly html: string };
+export const DESIGN_LIMIT_BYTES = 100 * 1024;
+
+/** A value on the card. Files and HTML have the address that opens them. */
+export type CardValue =
+  | string
+  | readonly { readonly caption: string; readonly address: string }[]
+  | readonly (readonly string[])[]
+  | { readonly address: string }
+  | { readonly address: string; readonly name: string; readonly byte_count: number }
+  | readonly CardValues[];
+export interface CardValues {
+  readonly [part_id: string]: CardValue;
+}
+/** All that a card draws, on web and phone. The HTML itself comes from its address. */
+export interface ProposalCard {
+  readonly structure: ProposalStructure;
+  /** Null for the standard look. `html` is an address. */
+  readonly design: StageDesign | null;
+  readonly values: CardValues;
+  /** After an edit, the HTML parts are from before it. */
+  readonly edited_at: number | null;
+}

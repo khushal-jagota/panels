@@ -44,6 +44,11 @@ export function skill_yaml_string(value: string): string {
     (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
   );
 }
+/** Every save, also of the description only, gives the body a blank first line and a final newline. */
+export function saved_body(body: string): string {
+  if (!body) return body;
+  return (body.startsWith('\n') ? '' : '\n') + body + (body.endsWith('\n') ? '' : '\n');
+}
 export function render_skill_from_existing_frontmatter(
   existing: string,
   values: { expected_skill_name: string; description: string; markdown_body: string },
@@ -81,9 +86,7 @@ export function render_skill_from_existing_frontmatter(
   }
   for (const key of ['name', 'description']) if (!spans.has(key)) result.push(replacement[key]);
   result.push('---\n');
-  if (values.markdown_body && !values.markdown_body.startsWith('\n')) result.push('\n');
-  result.push(values.markdown_body);
-  if (values.markdown_body && !values.markdown_body.endsWith('\n')) result.push('\n');
+  result.push(saved_body(values.markdown_body));
   return result.join('');
 }
 export function render_new_skill(name: string, description: string, markdown_body: string): string {
@@ -92,10 +95,6 @@ export function render_new_skill(name: string, description: string, markdown_bod
     description,
     markdown_body,
   });
-}
-/** The rule for the name of a new skill. A saved skill can have an older name that breaks it. */
-export function is_new_skill_name(name: string): boolean {
-  return /^[a-z0-9][a-z0-9_-]*$/.test(name);
 }
 export function require_skill_name(name: string): void {
   if (!name || name.startsWith('.') || /[/\\\0]/.test(name))

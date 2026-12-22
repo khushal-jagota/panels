@@ -8,6 +8,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';
 import * as data from '../data/index.ts';
 import { blocker_summary } from '../data/blocks.ts';
+import { filed_card, filed_text_sha256 } from '../data/filed_texts.ts';
 import { broken_ticket, blocker_summary_json, ticket_json } from '../views.ts';
 import * as step_attempts from '../data/step_attempts.ts';
 import { actor_name } from '../../agent_identity/data.ts';
@@ -39,18 +40,24 @@ function decision_of(sql: ReadSql, ticket: Ticket, operation_id: string) {
   };
 }
 
-export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTicket {
+export function workspace_ticket(
+  sql: ReadSql,
+  ticket_id: string,
+  reader: Principal,
+): WorkspaceTicket {
   const broken = broken_ticket(sql, ticket_id);
   if (broken) return broken as unknown as WorkspaceTicket;
   const ticket = data.read_ticket(sql, ticket_id),
     definition = ticket.workflow,
     gate = definition.stages.find((s) => s.id === ticket.stage)?.gating_field;
   const detail = ticket_json(ticket),
+    pending = detail.pending_proposal as Record<string, unknown> | null,
     workflow = detail.workflow as { guidance?: string; stages: Record<string, unknown>[] };
   delete workflow.guidance;
   workflow.stages = workflow.stages.map(
-    ({ instructions: _instructions, review_questions: _questions, ...s }) => s,
+    ({ instructions: _instructions, review_questions: _questions, structure: _parts, ...s }) => s,
   );
+  const card = pending && read_card(sql, ticket, ticket.pending_proposal!.field, reader);
   const summary = blocker_summary(sql, ticket_id);
   return {
     ...detail,
@@ -60,6 +67,7 @@ export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTick
       [ticket_id],
     )!.recap_requested_at,
     workflow,
+    pending_proposal: card ? { ...pending, card: card.card } : pending,
     field_values: gate ? { [gate]: ticket.field_values[gate] ?? '' } : {},
     field_summaries: Object.fromEntries(
       sql
@@ -72,12 +80,19 @@ export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTick
     record_sha256: data.ticket_record_sha256(sql, ticket_id),
     blocked: summary.blocked,
     blocker_summary: blocker_summary_json(summary),
-    ...reviewChoices(ticket),
+    ...reviewChoices(ticket, reader),
     employee_configuration_editable: data.employee_configuration_editable(ticket),
     unresolved_decision_feedback: step_attempts
       .unresolved_notes(sql, ticket_id)
       .map((note) => ({ ...note, ...decision_of(sql, ticket, note.decision_id) })),
   } as unknown as WorkspaceTicket;
+}
+/** A Worker reads the parts of its card, and not how the card looks. */
+function read_card(sql: ReadSql, ticket: Ticket, field: string, reader: Principal) {
+  const filed = filed_card(sql, ticket, field);
+  return filed && reader.kind === 'ticket'
+    ? { ...filed, card: { ...filed.card, design: null } }
+    : filed;
 }
 export function field_revision(sql: ReadSql, ticket_id: string, field: string): string {
   const row = sql.get<{ workflow_json: string }>('SELECT workflow_json FROM tickets WHERE id=?', [
@@ -93,22 +108,31 @@ export function field_revision(sql: ReadSql, ticket_id: string, field: string): 
     ])
   )
     throw new PlannerError('not_found', 'Ticket field not found', { field });
-  return String(
+  const { revision = 0 } =
     sql.get<{ revision: number }>(
       'SELECT revision FROM ticket_workspace_fields WHERE ticket_id=? AND field=?',
       [ticket_id, field],
-    )?.revision ?? 0,
-  );
+    ) ?? {};
+  // The parts can change when the plain text does not: 1250 and 1,250 read the same.
+  const parts = filed_text_sha256(sql, ticket_id, field);
+  return parts ? `${revision}-${parts}` : String(revision);
 }
 export function workspace_field(
   sql: ReadSql,
   ticket_id: string,
   field: string,
+  reader: Principal,
 ): WorkspaceFieldBody {
   const revision = field_revision(sql, ticket_id, field);
   const row = sql.get<{ value: string }>(
     'SELECT value FROM tickets,json_each(tickets.field_values) WHERE tickets.id=? AND key=?',
     [ticket_id, field],
   );
-  return { ticket_id, field, revision, value: row?.value ?? '' };
+  // The field can be one that the workflow no longer has. Only a result with parts needs its Ticket.
+  const has_parts = sql.get('SELECT 1 FROM ticket_filed_texts WHERE ticket_id=? AND field=?', [
+    ticket_id,
+    field,
+  ]);
+  const card = has_parts && read_card(sql, data.read_ticket(sql, ticket_id), field, reader);
+  return { ticket_id, field, revision, value: row?.value ?? '', ...(card || {}) };
 }

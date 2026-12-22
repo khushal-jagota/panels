@@ -1,4 +1,3 @@
-/** Private supervision inputs. The journal owner retains storage and wire encoding. */
 import type { ChildReference, WorkerCleanupUncertainty } from '../wire.generated.ts';
 import type { AgentProcessIdentity, AgentProcessPlatform } from './platform.ts';
 import type { RuntimeRecordIO } from './runtime/records.ts';
@@ -9,10 +8,8 @@ export interface CleanupCommandEvidence {
   readonly result_json: string | Uint8Array | null;
 }
 
-/** Each item preserves raw field presence before schema defaults are applied. */
 export type ReadCleanupCommands = () => AsyncIterable<CleanupCommandEvidence>;
 
-/** False proves absence or a reused PID. Errors retain uncertainty. */
 export type InspectLegacyProcess = (
   identity: AgentProcessIdentity,
   deadline: number,
@@ -47,6 +44,6 @@ export interface ExecutorCleanupSnapshot {
 export interface CleanupSnapshotOptions {
   readonly ticket_id?: string;
   readonly revoke_pending?: boolean;
-  readonly healthy_sources?: readonly ChildReference[];
-  readonly preparing_sources?: readonly ChildReference[];
+  /** The children of this machine code. Read at each record, because one can start meanwhile. */
+  readonly live_sources?: () => readonly ChildReference[];
 }

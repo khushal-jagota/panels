@@ -42,6 +42,7 @@ import { OutboxStore } from '../storage/outbox.ts';
 import { open_command_journal } from '../storage/journal.ts';
 import type { AsyncCommandJournal } from '../storage/journal_contracts.ts';
 import { MachineRunner } from '../runner/index.ts';
+import { MachineCleanupLoop } from '../runner/cleanup_loop.ts';
 import { MachineMailbox } from '../mailbox/index.ts';
 import { MachineServerLink } from '../../../server_link/machine.ts';
 import { MachineHttpClient } from '../transport/http.ts';
@@ -54,9 +55,11 @@ import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
 import { GatewayOutbox } from '../ipc/outbox.ts';
 import { MachinePreviews } from '../../../previews/machine.ts';
+import { DeletedManagerFolders } from '../runner/deleted_manager_folders.ts';
 import { work_folders_are_served } from '../server_folders.ts';
 import { production_server_move } from '../server_move/production.ts';
 import type { MachineServerMove } from '../server_move/runner.ts';
+import { GitHubMachine } from '../../../github/machine.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
 import { failure_detail } from '../failure_detail.ts';
 import type {
@@ -95,9 +98,11 @@ export class MachineHostService {
   readonly transfer: MachineFileTransport;
   readonly presence: MachinePresence;
   readonly runner: MachineRunner;
+  readonly cleanup_loop: MachineCleanupLoop;
   readonly mailbox: MachineMailbox;
   readonly gateway: AgentGateway;
   readonly gateway_outbox: GatewayOutbox;
+  readonly github: GitHubMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
   readonly live: MachineLiveSender;
@@ -169,11 +174,19 @@ export class MachineHostService {
     this.transfer = new MachineFileTransport(this.client, this.files);
     this.live = new MachineLiveSender(this.client);
     const adapters = bindings.adapters(this);
+    this.github = new GitHubMachine({
+      environment: adapters.environment,
+      executable_path: (name) => adapters.executable_path(name),
+      child_processes: this.child_processes,
+      one_shot_children: this.one_shot_children,
+    });
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
     let warming: { url: string; done: Promise<void> } | undefined;
     const workspace_git = {
       children: this.one_shot_children,
       environment: adapters.environment,
+      explain_refused_clone: (url: string, stderr: string) =>
+        this.github.explain_refused_clone(url, stderr),
       pending_mirror: (url: string) => (warming?.url === url ? warming.done : undefined),
     };
     const simulators =
@@ -207,6 +220,11 @@ export class MachineHostService {
       workspace_git,
       register_workspace: (child, workspace) => this.client.register_workspace(child, workspace),
       report_worker_setup: (child, step) => this.client.report_worker_setup(child, step),
+      // Served folders are the home's own copy, so nothing travels.
+      ticket_files_unsent: async (ticket_id) =>
+        this.work_folders_are_served()
+          ? { problem: null }
+          : this.ticket_file_sync.send_before_move(ticket_id),
       check_workspace: async (state) => {
         const { states } = await this.client.workspace_states(
           [state.ticket_id],
@@ -220,6 +238,7 @@ export class MachineHostService {
         );
       },
       retire_workspace: (state, workspace) => this.client.retire_workspace(state, workspace),
+      child_processes: this.child_processes,
       cleanup: {
         runtime: this.worker_supervision,
         read_commands: read_cleanup_commands(journal),
@@ -234,12 +253,17 @@ export class MachineHostService {
         workspace_home: expand_executor_path('~', adapters.environment),
         factory: (start, launch) => adapters.factory(start, launch),
         native_skill_home: (backend) => adapters.native_skill_home(backend),
+        bring_ticket_files: (ticket_id, move, signal) =>
+          this.ticket_file_sync.bring_before_start(ticket_id, move, signal, {
+            served: this.work_folders_are_served(),
+          }),
         files: this.files,
         skills: this.skills,
         message_files: new ConversationMessageFiles(configuration.paths.message_files_anchor),
         on_failure,
       },
     });
+    this.cleanup_loop = new MachineCleanupLoop(this.runner);
     if (replay_pending) this.runner.begin_planned_replay();
     this.mailbox = new MachineMailbox({
       report_failure: this.reports.report,
@@ -340,6 +364,7 @@ export class MachineHostService {
       http: configuration.http,
       client: this.client,
       files: this.files,
+      saved_folders: configuration.paths.server_folders,
       child_processes: this.child_processes,
     });
     this.lease = new MachineLeaseLoop({
@@ -350,6 +375,13 @@ export class MachineHostService {
       outbox,
       journal,
       runner: this.runner,
+      deleted_manager_folders: new DeletedManagerFolders({
+        paths: configuration.paths,
+        folders_are_served: () => this.work_folders_are_served(),
+        client: this.client,
+        children: () => this.runner.native_children.retained_children(),
+        warn: console.warn,
+      }),
       updates: this.updates,
       server_move: this.server_move,
       after_lease: () => this.follow_file_sync(),
@@ -519,6 +551,7 @@ export class MachineHostService {
         this.sender.start();
         this.follow_file_sync();
         this.server_move.start();
+        this.cleanup_loop.start();
         // Load the skill publisher before the first launch. Each start still installs its snapshot.
         this.skills.start();
         this.lease.start();
@@ -534,6 +567,7 @@ export class MachineHostService {
   }
   request_exit(code: number): void {
     if (code !== 0 && this.exit_code === 0) this.exit_code = code;
+    this.bindings.exiting?.(this.exit_code);
     void this.stop(
       this.options ?? { deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS },
     ).catch((error: unknown) => console.error('Mac host stop failed:', failure_detail(error)));
@@ -586,6 +620,7 @@ export class MachineHostService {
         this.manager_file_sync,
         this.live,
         this.catalog,
+        this.cleanup_loop,
         this.runner,
         this.client,
       ])

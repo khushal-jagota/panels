@@ -1,10 +1,13 @@
 import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
+import { readProject } from '../projects/data/index.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
-/** Manager readers and launch writer used by Ticket message delivery. */
 import { apply } from '../tickets/core/apply.ts';
 import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { ID_PREFIXES, newId } from '../core/ids.ts';
 import { validate_launch_configuration } from './launch_settings.ts';
+import { tickets_reviewed_from_outside } from '../tickets/data/index.ts';
+import { manager_deletion_blocks } from '../tickets/data/blocks.ts';
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
@@ -16,12 +19,18 @@ import {
 } from '../notifications/attention.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { hand_over_sources } from '../measure_sources/responsibility.ts';
+import { revoke_agents } from '../executor/data/agent_revocation.ts';
+import {
+  begin_recipient_lifecycle,
+  finish_recipient_lifecycle,
+} from '../message_delivery/data/lifecycles.ts';
 import { drop_notices_to_manager } from '../needs/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { new_manager_default_avatar } from './avatars.ts';
 import type { Avatar, ManagerColour } from './logic/avatar.ts';
 import type {
   Manager,
+  ManagerDeletionPreview,
   ManagerLaunchConfiguration,
   ManagerRead,
   ManagerPageDocument,
@@ -35,8 +44,8 @@ interface ManagerRow {
   goal: string;
   recap: string;
   recap_updated_at: number | null;
-  project_id: string;
-  project_name: string;
+  project_id: string | null;
+  project_name: string | null;
   manager_backend: string;
   manager_model: string;
   manager_reasoning_effort: string | null;
@@ -54,7 +63,7 @@ export function manager_agent_key(id: string): string {
 export function read_manager(sql: ReadSql, id: string): ManagerRead {
   const row = sql.get<ManagerRow>(
     'SELECT managers.*, projects.name AS project_name FROM managers ' +
-      'JOIN projects ON projects.id=managers.project_id WHERE managers.id=?',
+      'LEFT JOIN projects ON projects.id=managers.project_id WHERE managers.id=?',
     [id],
   );
   if (!row) throw new PlannerError('not_found', 'manager not found', { id });
@@ -116,6 +125,24 @@ export function update_manager_launch_configuration(
   return read_manager(tx, id).item;
 }
 
+/** The tool cannot use the saved model any more. */
+export function replace_manager_model(
+  tx: TransactionSql,
+  agent_key: string,
+  previous_model: string,
+  next: { readonly model: string; readonly reasoning_effort: string | null },
+  now: number,
+): void {
+  const manager = tx
+    .all<{ id: string }>('SELECT id FROM managers WHERE manager_model=?', [previous_model])
+    .find(({ id }) => manager_agent_key(id) === agent_key);
+  if (manager)
+    tx.run(
+      'UPDATE managers SET manager_model=?,manager_reasoning_effort=?,updated_at=? WHERE id=?',
+      [next.model, next.reasoning_effort, now, manager.id],
+    );
+}
+
 export function read_launch_defaults(sql: ReadSql): ManagerLaunchConfiguration {
   const row = sql.get<ManagerLaunchConfiguration>(
     'SELECT employee_backend, employee_launch_model, employee_launch_reasoning_effort ' +
@@ -141,14 +168,12 @@ export function update_launch_defaults(
 }
 export function create_manager(
   tx: TransactionSql,
-  options: { title: string; project_id: string; goal?: string; clock: Clock },
+  options: { title: string; project_id: string | null; goal?: string; clock: Clock },
 ): Manager {
   if (!options.title) throw new PlannerError('validation', 'item title is required', {});
   const id = newId(ID_PREFIXES.manager);
   const now = options.clock.nowUnix();
-  if (!tx.get('SELECT 1 FROM projects WHERE id=?', [options.project_id])) {
-    throw new PlannerError('validation', 'invalid project_id', { project_id: options.project_id });
-  }
+  if (options.project_id !== null) readProject(tx, options.project_id);
   tx.run('INSERT INTO agents(agent_key, conversation_id) VALUES (?, NULL)', [
     manager_agent_key(id),
   ]);
@@ -179,9 +204,7 @@ export function update_manager(
   options: {
     edits: Record<string, string | null>;
     clock: Clock;
-    /** This write empties the recap because a fresh one was asked for. */
     recap_requested?: boolean;
-    /** The owner's avatar choice; null clears it, so the stored default shows. */
     avatar?: Avatar | null;
     colour?: ManagerColour | null;
   },
@@ -194,16 +217,9 @@ export function update_manager(
     throw new PlannerError('validation', 'field is not an editable item field', {
       field: invalid[0],
     });
-  read_manager(tx, id);
-  if (
-    'project_id' in options.edits &&
-    (options.edits.project_id === null ||
-      !tx.get('SELECT 1 FROM projects WHERE id=?', [options.edits.project_id!]))
-  ) {
-    throw new PlannerError('validation', 'invalid project_id', {
-      project_id: options.edits.project_id,
-    });
-  }
+  const { project_id: from } = read_manager(tx, id).item;
+  const to = 'project_id' in options.edits ? options.edits.project_id! : from;
+  if (to !== null) readProject(tx, to);
   const fields = Object.keys(options.edits);
   const now = options.clock.nowUnix();
   const values: (string | number | null)[] = fields.map((field) => options.edits[field]!);
@@ -229,11 +245,10 @@ export function update_manager(
       `UPDATE managers SET ${fields.map((field) => `${field}=?`).join(', ')}, updated_at=? WHERE id=?`,
       [...values, now, id],
     );
-    if ('project_id' in options.edits) apply(tx, 'manager_project_changed', id, now);
+    if (to !== null && to !== from) apply(tx, 'manager_project_changed', id, { from, to, now });
   }
   return read_manager(tx, id).item;
 }
-/** A Manager's Tickets that are not done. Backlogged Tickets count: their work can resume. */
 export function open_ticket_ids(sql: ReadSql, manager_id: string): string[] {
   return sql
     .all<{ id: string }>(
@@ -243,15 +258,32 @@ export function open_ticket_ids(sql: ReadSql, manager_id: string): string[] {
     .map((row) => row.id);
 }
 export function manager_ticket_ids(sql: ReadSql, manager_id: string): string[] {
-  // Blocked Tickets are usually newer than their blockers. Newest first keeps a delete of all of
-  // them from releasing a Ticket that it deletes next.
   return sql
-    .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY created_at DESC,id', [
-      manager_id,
-    ])
+    .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [manager_id])
     .map((row) => row.id);
 }
-/** The holder that takes a Manager's Tickets must be The Boss or another Manager in use. */
+/** One read holds every number that the question shows, and the code that agrees to them. */
+export function preview_manager_deletion(sql: ReadSql, id: string): ManagerDeletionPreview {
+  const { title } = read_manager(sql, id).item;
+  const tickets = sql.all<{ id: string; done: number }>(
+    "SELECT id,stage='done' AS done FROM tickets WHERE manager_id=? ORDER BY id",
+    [id],
+  );
+  const blocks = manager_deletion_blocks(sql, id);
+  const done = tickets.filter((ticket) => ticket.done).length;
+  const agreed = [
+    id,
+    tickets.map((ticket) => [ticket.id, ticket.done]),
+    blocks.map((ticket) => ticket.id),
+  ];
+  return {
+    title,
+    open: tickets.length - done,
+    done,
+    blocks,
+    confirmation: createHash('sha256').update(JSON.stringify(agreed)).digest('hex'),
+  };
+}
 function require_ticket_destination(sql: ReadSql, manager_id: string, to: TicketHolder): void {
   if (to.kind === 'chief') return;
   if (to.id === manager_id)
@@ -295,7 +327,7 @@ export function require_manager_can_archive(
     });
   if (to !== null) require_ticket_destination(sql, id, to);
   const open = open_ticket_ids(sql, id);
-  require_tickets_can_move(sql, open);
+  require_tickets_can_move(sql, [...open, ...tickets_reviewed_from_outside(sql, id)]);
   if (to === null && open.length)
     throw new PlannerError(
       'validation',
@@ -312,6 +344,7 @@ export function require_manager_can_delete(
   const item = read_manager(sql, id).item;
   if (tickets?.kind === 'move') require_ticket_destination(sql, id, tickets.to);
   if (tickets?.kind === 'move') require_tickets_can_move(sql, manager_ticket_ids(sql, id));
+  require_tickets_can_move(sql, tickets_reviewed_from_outside(sql, id));
   if (tickets !== null) return item;
   if (
     sql.get(
@@ -333,7 +366,6 @@ export function require_manager_can_delete(
     );
   return item;
 }
-/** Another holder takes this Manager's Tickets, the reviews it held on them, and its sources. */
 export function hand_over_manager_work(
   tx: TransactionSql,
   id: string,
@@ -344,6 +376,15 @@ export function hand_over_manager_work(
   apply(tx, 'manager_tickets_handed_over', ticket_ids, o);
   hand_over_sources(tx, { kind: 'manager', id }, o.to, o.now);
   return ticket_ids;
+}
+/** The Manager goes, so it reviews nothing: also not a Ticket of another holder, from old data. */
+export function return_outside_reviews(
+  tx: TransactionSql,
+  id: string,
+  o: { principal: Principal; now: number },
+): void {
+  const ticket_ids = tickets_reviewed_from_outside(tx, id);
+  if (ticket_ids.length) apply(tx, 'outside_reviews_returned', ticket_ids, { ...o, from: id });
 }
 /** The caller stopped the agent. Open Tickets and sources move in the same write. */
 export function archive_manager_rows(
@@ -357,12 +398,13 @@ export function archive_manager_rows(
     principal,
     now,
   });
+  return_outside_reviews(tx, id, { principal, now });
   pause_schedules(tx, id, 'archived');
   drop_notices_to_manager(tx, id);
+  end_manager_agent(tx, id, now);
   tx.run('UPDATE managers SET settled=1, archived_at=?, updated_at=? WHERE id=?', [now, now, id]);
   return { manager: read_manager(tx, id).item, moved_ticket_ids };
 }
-/** Back to its old sidebar place, active, with the conversation it had. */
 export function restore_manager(
   tx: TransactionSql,
   id: string,
@@ -381,22 +423,31 @@ export function restore_manager(
   resume_schedules(tx, id, options.now, 'archived');
   return read_manager(tx, id).item;
 }
+/**
+ * A Manager process that did not stop yet can do nothing more in Panels. A reset or a move that
+ * still waits for its stop finds a newer lifecycle and writes nothing.
+ */
+function end_manager_agent(tx: TransactionSql, id: string, now: number): void {
+  const manager = { kind: 'manager' as const, id };
+  revoke_agents(tx, { ...manager, conversation_id: manager_conversation_id(tx, id) }, now);
+  finish_recipient_lifecycle(tx, manager, begin_recipient_lifecycle(tx, manager));
+}
+export function manager_conversation_id(sql: ReadSql, id: string): string | null {
+  return (
+    sql.get<{ conversation_id: string | null }>(
+      'SELECT conversation_id FROM agents WHERE agent_key=?',
+      [manager_agent_key(id)],
+    )?.conversation_id ?? null
+  );
+}
 export function delete_manager_rows(
   tx: TransactionSql,
   id: string,
+  now: number,
 ): { manager_id: string; title: string } {
   const item = require_manager_can_delete(tx, id);
-  const held = tx.get<{ id: string }>(
-    "SELECT id FROM tickets WHERE json_extract(ceiling_holder, '$.kind')='manager' AND json_extract(ceiling_holder, '$.id')=? ORDER BY id LIMIT 1",
-    [id],
-  );
-  if (held)
-    throw new PlannerError(
-      'validation',
-      'Manager cannot be deleted while it holds a Ticket ceiling',
-      { manager_id: id, held_ticket_id: held.id },
-    );
   remove_schedules(tx, id);
+  end_manager_agent(tx, id, now);
   tx.run('DELETE FROM managers WHERE id=?', [id]);
   tx.run('DELETE FROM agents WHERE agent_key=?', [item.manager_agent_key]);
   drop_notices_to_manager(tx, id);
@@ -424,7 +475,6 @@ export function set_manager_settled(
     now,
     id,
   ]);
-  // The parent changes whether its current conversations need an answer, even without a new event.
   if (manager.settled !== options.settled) {
     if (options.settled) pause_schedules(tx, id, 'settled');
     else resume_schedules(tx, id, now, 'settled');

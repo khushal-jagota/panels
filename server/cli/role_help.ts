@@ -3,7 +3,10 @@ import { find_command, type CliCommand } from './declarations.ts';
 
 type Card = readonly (readonly [job: string, paths: readonly string[]])[];
 const WORKER_CARD: Card = [
-  ['Your Ticket', ['ticket show', 'ticket propose', 'conversation search', 'recap']],
+  [
+    'Your Ticket',
+    ['ticket show', 'ticket propose', 'ticket rerun', 'conversation search', 'recap'],
+  ],
   ['Create a Ticket', ['ticket schema', 'ticket create']],
   ['Talk', ['send-message', 'message status', 'file get']],
   ['Look around', ['agent list', 'ticket list', 'ticket history', 'manager list', 'manager show']],
@@ -15,6 +18,7 @@ const READS: Card[number] = [
     'agent list',
     'ticket list',
     'ticket show',
+    'ticket preview',
     'ticket history',
     'conversation search',
     'manager list',
@@ -22,6 +26,10 @@ const READS: Card[number] = [
   ],
 ];
 const DECIDE: Card[number] = ['Decide', ['ticket approve', 'ticket send-back']];
+const STRUCTURES: Card[number] = [
+  'Proposals with parts',
+  ['structure schema', 'structure preview', 'structure save'],
+];
 const STEER = [
   'ticket schema',
   'ticket create',
@@ -34,6 +42,7 @@ const STEER = [
   'ticket resume',
   'ticket delete',
   'ticket restart-worker',
+  'ticket rerun',
   'ticket request-recap',
 ];
 /** A Manager acts on its own record and on the Tickets assigned to it. */
@@ -42,7 +51,9 @@ const MANAGER_CARD: Card = [
   READS,
   DECIDE,
   ['Create and steer', STEER],
+  STRUCTURES,
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
+  ['Turn yourself into a package', ['package guide', 'package draft']],
   ['Talk', ['send-message', 'message status', 'file get']],
 ];
 /** The Chief also creates, asks, archives, and deletes Managers. */
@@ -67,6 +78,7 @@ const CHIEF_CARD: Card = [
       'manager delete',
     ],
   ],
+  STRUCTURES,
   ['Your own record', ['recap', 'page show', 'page edit']],
   [
     'Publish a Ticket preview',

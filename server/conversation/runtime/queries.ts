@@ -1,6 +1,8 @@
 /** Questions about live conversation state, and workspace activity. */
 import { is_task_notice } from '../logic/held_line.ts';
-import { state_holds_work_in_flight } from './state.ts';
+import { has_agent_program, same_turn, state_holds_work_in_flight } from './state.ts';
+import type { TurnToken } from '../backends/contracts.ts';
+import { open_start_command } from '../start_admission/index.ts';
 import type { RunningTurn } from '../record/contracts.ts';
 import { backend_supports_active_steering, HeldPrompt } from '../contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
@@ -29,34 +31,6 @@ export async function pending_user_input_request_ids(
   const state = host.conversation_state(conversation_id);
   host.options.require_signal_current?.();
   return new Set(state?.running_turn?.pending_user_input_questions.keys() ?? []);
-}
-
-export async function run_if_idle(
-  host: SqliteProcessConversationSystem,
-  conversation_id: string,
-  operation: () => void,
-): Promise<boolean> {
-  const state = host.conversation_state(conversation_id);
-  if (!state) {
-    operation();
-    return true;
-  }
-  if (state.lock.locked) return false;
-  return state.lock.run(() => {
-    if (
-      state.phase !== 'idle' ||
-      state.reserved_turn ||
-      state.running_turn ||
-      state.held_prompts.length ||
-      state.admitted_sender_messages.size ||
-      state.sender_messages_being_delivered.size ||
-      state.steer_settlements.size ||
-      state.settlement_tasks.size
-    )
-      return false;
-    operation();
-    return true;
-  });
 }
 
 export async function held_prompts(
@@ -92,6 +66,29 @@ export async function sender_message_ids_awaiting_outcome(
     ...state.admitted_sender_messages.keys(),
     ...state.sender_messages_being_delivered.keys(),
   ]);
+}
+
+/**
+ * No reserved or running turn of its conversation is this one any more, and no program starts for
+ * it. After a home restart, a start command can still wait for its machine without its turn.
+ */
+export function turn_is_over(host: SqliteProcessConversationSystem, turn: TurnToken): boolean {
+  const state = host.conversations.get(turn.conversation_id);
+  return (
+    !same_turn(state?.reserved_turn?.token ?? null, turn) &&
+    !same_turn(state?.running_turn?.token ?? null, turn) &&
+    host.options.store.start_admission_database.read((sql) =>
+      open_start_command(sql, turn.conversation_id),
+    ) === null
+  );
+}
+
+export async function agent_program_runs(
+  host: SqliteProcessConversationSystem,
+  conversation_id: string,
+): Promise<boolean> {
+  const state = host.conversations.get(conversation_id);
+  return state !== undefined && (state.running_turn !== null || has_agent_program(state));
 }
 
 export async function is_running(
@@ -134,12 +131,7 @@ export async function has_pending_user_input(
 export function workspace_activity(
   host: SqliteProcessConversationSystem,
 ): 'idle' | 'busy' | 'unknown' {
-  if (
-    host.shutting_down ||
-    host.write_admission.sealed ||
-    host.options.store.blocked_local_conversations.size
-  )
-    return 'unknown';
+  if (host.shutting_down || host.write_admission.sealed) return 'unknown';
   if (host.write_admission.active) return 'busy';
   for (const state of host.conversations.values())
     if (state_holds_work_in_flight(state)) return 'busy';

@@ -18,10 +18,10 @@ export type FetchOptions = {
   body?: unknown;
   signal?: AbortSignal;
   headers?: Record<string, string>;
-  /** A request that is slow for a known reason names its own time limit. */
   limitMs?: number;
   transport?: RequestTransport;
-  /** Optional response evidence. Domain results and error behavior stay unchanged. */
+  /** The request goes on when its page closes. Its body can be 64 KB at most. */
+  keepalive?: boolean;
   responseMetadata?: { decodedBytes?: number };
 };
 
@@ -47,7 +47,7 @@ function makePlannerError(envelope: JsonObject, status: number): PlannerFetchErr
   });
 }
 
-/** No answer is not a refusal. A write that got no answer can still be saved. */
+/** No answer is not a refusal: a write that got no answer can still be saved. */
 function noAnswer(method: string): PlannerFetchError {
   return new PlannerFetchError(
     ["GET", "HEAD", "OPTIONS"].includes(method)
@@ -67,7 +67,8 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
     method: options.method || "GET",
     headers,
     cache: options.cache,
-    signal: options.signal
+    signal: options.signal,
+    keepalive: options.keepalive
   };
   if (options.body !== undefined && options.body !== null) {
     init.body = JSON.stringify(options.body);
@@ -112,7 +113,6 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
   ) {
     throw makePlannerError(parsed.error as JsonObject, response.status);
   }
-  // A route that answers with a `detail` sentence meant that sentence as its whole message.
   const detail = parsed && typeof parsed === "object" && "detail" in parsed ? parsed.detail : undefined;
   throw new PlannerFetchError(
     typeof detail === "string" && detail !== "" ? detail : `HTTP ${response.status}`,

@@ -225,6 +225,7 @@ strong {
 .shell-content { flex:1; min-width:0; min-height:0; padding:0; }
 .sheet-item svg { width:18px; height:18px; flex:none; }
 .count-badge { position:absolute; top:-2px; right:-2px; min-width:18px; height:18px; padding:0 5px; border-radius:var(--radius-pill); background:var(--accent-bright); color:var(--surface-ink); box-shadow:0 0 0 2px var(--surface-1); font-size:var(--type-small); font-weight:var(--weight-needs-you); line-height:18px; text-align:center; font-variant-numeric:tabular-nums; }
+:root[data-theme="light"] .count-badge { color:var(--paper-card); }
 .count-badge.hidden { display:none; }
 .focus-switch { position:relative; flex:none; display:block; width:66px; height:32px; margin:0 0 0 auto; padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; touch-action:none; user-select:none; }
 .focus-switch:hover { background:var(--wash-hover); }
@@ -503,7 +504,7 @@ strong {
 
 /* A link in text is pink with a soft pink underline; on hover it becomes a cobalt block with
  * white words (DESIGN.md, "Character in the frame"). The needs-you accent stays out of links. */
-.markdown a:not(.pv-act, .pv-name) {
+.markdown a:not(.pv-act) {
   color: var(--link-ink);
   text-decoration: underline;
   text-decoration-color: var(--link-underline);
@@ -518,7 +519,7 @@ strong {
     background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
 }
 
-.markdown a:not(.pv-act, .pv-name):hover {
+.markdown a:not(.pv-act):hover {
   color: var(--link-hover-ink);
   text-decoration-color: transparent;
   background-color: var(--link-hover-block);
@@ -793,15 +794,6 @@ strong {
 }
 
 
-.file-preview-frame {
-  display: block;
-  width: 100%;
-  min-height: 18rem;
-  background: var(--surface-1);
-  border: 0;
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-}
-
 .file-preview--full {
   max-width: 72rem;
 }
@@ -828,28 +820,9 @@ strong {
 }
 
 /* Embedded file previews follow the card and media design. Full documents retain their own presentation. */
-.file-preview-card { position:relative; background:var(--surface-2); border-radius:var(--radius-xl); overflow:hidden; }
-.file-preview-content { background:var(--surface-recessed); min-width:0; }
-.file-preview-clip { max-height:var(--file-preview-markdown-max-height); padding:var(--space-6) var(--space-7) 0; overflow:hidden; }
-.file-preview-clip--cut { mask-image:linear-gradient(to bottom,#000 40%,transparent 98%); }
-.file-preview-clip--loading { padding:0; }
-.file-preview--embedded .conversation-text-preview { margin:0; color:var(--text-default); font-family:var(--font-mono); font-size:var(--type-xs); white-space:pre-wrap; overflow-wrap:anywhere; }
-.file-preview-band { display:flex; align-items:center; gap:var(--space-4); padding:var(--space-5); background:var(--surface-2); }
-.file-preview-card:hover .file-preview-content, .file-preview-card:hover .file-preview-band { background-image:var(--interaction-hover); }
-.file-preview-card:focus-within { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(var(--space-1) / 2); }
-.file-preview-card:has(.pv-act:focus-visible) { outline:0; }
-.file-preview-tile { display:grid; place-items:center; flex:none; width:var(--space-7); height:var(--space-7); border-radius:var(--radius-lg); background:var(--surface-recessed); color:var(--text-faint); }
-.file-preview-tile svg { width:calc(var(--space-5) - var(--border-strong)); height:calc(var(--space-5) - var(--border-strong)); }
-.file-preview-identity { flex:1; min-width:0; }
-.pv-name { display:block; color:var(--tone-primary); font-size:var(--type-page-section); font-weight:var(--weight-title); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-decoration:none; }
-a.pv-name::after { content:""; position:absolute; inset:0; }
-a.pv-name:focus-visible { outline:0; }
-.file-preview-card--live .file-preview-band { position:relative; }
-.file-preview-kind { display:block; color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .pv-act { position:relative; z-index:1; flex:none; display:inline-flex; align-items:center; height:var(--button-height); color:var(--tone-secondary); font-size:var(--type-button); font-weight:var(--weight-button); white-space:nowrap; text-decoration:none; padding:0 var(--button-pad-x); border-radius:var(--button-radius); }
-.pv-act:hover { background:var(--button-ghost-fill-hover); color:var(--tone-strong); }
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .pv-act:hover { background:var(--button-ghost-fill-hover); color:var(--tone-strong); } }
 .pv-act:focus-visible, .file-preview-play:focus-visible, .file-preview-seek:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(var(--space-1) / 2); }
-.file-preview--embedded .file-preview-frame { background:var(--surface-recessed); border-radius:0; }
 .file-preview--embedded .file-preview-name-link { display:block; margin-block-end:var(--space-1); }
 .file-preview-media-download { display:inline-block; margin-block-end:var(--space-1); }
 .file-preview-play { display:grid; place-items:center; flex:none; width:var(--space-7); height:var(--space-7); padding:0; border:0; border-radius:var(--radius-pill); background:var(--text-strong); color:var(--surface-ink); cursor:pointer; }
@@ -862,9 +835,6 @@ a.pv-name:focus-visible { outline:0; }
 .file-preview-time { flex:none; font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); font-variant-numeric:tabular-nums; }
 .file-preview-failed-name { color:var(--tone-strong); font-weight:var(--weight-title); }
 @media (max-width:40rem) {
-  .file-preview-clip { padding:var(--space-5) var(--space-5) 0; }
-  .file-preview-clip--loading { padding:0; }
-  .file-preview-band { padding:var(--space-4); }
   .file-preview-transport { flex-wrap:wrap; }
 }
 
@@ -925,11 +895,13 @@ a.pv-name:focus-visible { outline:0; }
   color: var(--tone-primary);
 }
 
-.button--secondary:hover:not(:disabled),
-.button--quiet:hover:not(:disabled),
-.button--outline:hover:not(:disabled) {
-  background: var(--button-secondary-fill-hover);
-  color: var(--tone-strong);
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) {
+  .button--secondary:hover:not(:disabled),
+  .button--quiet:hover:not(:disabled),
+  .button--outline:hover:not(:disabled) {
+    background: var(--button-secondary-fill-hover);
+    color: var(--tone-strong);
+  }
 }
 
 .button--ghost,
@@ -938,10 +910,12 @@ a.pv-name:focus-visible { outline:0; }
   color: var(--tone-secondary);
 }
 
-.button--ghost:hover:not(:disabled),
-.button--pill:hover:not(:disabled) {
-  background: var(--button-ghost-fill-hover);
-  color: var(--tone-strong);
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) {
+  .button--ghost:hover:not(:disabled),
+  .button--pill:hover:not(:disabled) {
+    background: var(--button-ghost-fill-hover);
+    color: var(--tone-strong);
+  }
 }
 
 .button:disabled {
@@ -1048,9 +1022,11 @@ a.pv-name:focus-visible { outline:0; }
 
 /* One hover affordance for every interactive row (static div rows get none). The
  * element qualifier keeps these winning over per-screen resting colors. */
-a.list-row:hover,
-button.list-row:hover {
-  background-image: var(--interaction-hover);
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) {
+  a.list-row:hover,
+  button.list-row:hover {
+    background-image: var(--interaction-hover);
+  }
 }
 
 a.list-row:hover .list-row-title,
@@ -1791,11 +1767,11 @@ select {
 }
 
 /* Disclosure rows: every row that opens and closes content below it carries `disclosure-row`,
- * and this rule alone lights one. At rest the row looks the same, open or closed: no rule lights
- * a row because its content is open. Only hover adds the fill. Keyboard focus keeps its outline.
- * The row's component sets its lit ink. `:root` lifts the rule over each row's own rest fill. */
+ * and it is a key (the end of this file). At rest the row looks the same, open or closed: no rule
+ * lights a row because its content is open. Keyboard focus keeps its outline. The phone layout with
+ * a pointer keeps a flat fill. `:root` lifts that rule over each row's own rest fill. */
 @media (hover: hover) {
-  :root .disclosure-row:hover { background-color: var(--cv-control); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :root .disclosure-row:hover { background-color: var(--cv-control); } }
 }
 :root .disclosure-row:is(:focus-visible, :has(> button:focus-visible)) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
 
@@ -2083,7 +2059,7 @@ select {
   align-items: center;
   font-size: var(--type-xs);
   color: var(--text-muted);
-  background: var(--surface-2);
+  background: var(--surface-chip);
   border-radius: var(--radius-sm);
   padding: var(--space-1) var(--space-2);
   cursor: pointer;
@@ -2262,8 +2238,10 @@ select {
   stroke-linejoin: round;
 }
 
-.ticket-artifact-step:hover:not(:disabled) {
-  background-image: var(--interaction-hover);
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) {
+  .ticket-artifact-step:hover:not(:disabled) {
+    background-image: var(--interaction-hover);
+  }
 }
 
 .ticket-artifact-step:focus-visible {
@@ -2720,7 +2698,7 @@ a.artifact-chip:hover,
   min-width: 0;
   max-width: 100%;
   padding: 2px 5px 2px var(--space-2);
-  background: var(--surface-2);
+  background: var(--surface-chip);
   border-radius: var(--radius-sm);
 }
 
@@ -3323,7 +3301,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .skeleton-region--inline > .skeleton{display:flex;align-items:center;mask-image:none;-webkit-mask-image:none}
 .skeleton-region--inline .skeleton-inline{width:72px}
 .skeleton-status{position:absolute;top:0;left:0;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-.skeleton-rows-head{height:35px;background:var(--surface-2);border-radius:var(--radius-md)}
+.skeleton-rows-head{height:35px;background:var(--surface-chip);border-radius:var(--radius-md)}
 .skeleton-rows-body{padding:var(--space-1) 0}
 .skeleton-list-row{height:38px;display:flex;align-items:center;gap:var(--space-3);padding:7px var(--space-3);box-sizing:border-box}
 .skeleton-list-row > .skeleton-row{flex:1}
@@ -3342,14 +3320,13 @@ details:not([open]) > summary > .manager-workspace-chevron {
 
 /* One moving decoration per scroller keeps selection distinct from the rail content. */
 .approved-rail :is(.active-work-scroll, .settled-body) { position:relative; isolation:isolate; }
-/* One quiet fill marks the open item and a fainter one follows the pointer, each on the row's
-   own box with the row's own radius. Nothing else is lit: the Manager you are inside has no
-   mark of its own (owner). */
+/* One quiet fill marks the open item, on the row's own box with the row's own radius. Nothing else
+   is lit: the Manager you are inside has no mark of its own (owner). A row under the pointer is a
+   key (the end of this file). */
 .rail-wash { position:absolute; pointer-events:none; z-index:0; border-radius:var(--radius-md); }
 .rail-wash[hidden] { display:none; }
 .rail-wash--item { background:var(--wash-selected); }
-
-.rail-wash--hover { background:var(--wash-hover); }
+@media (hover:hover) and (max-width:720px) { .approved-rail :is(.identity, .worker-row, .settled-row):hover:not([aria-current], :has(> [aria-current])) { background:var(--wash-hover); } }
 /* The one focus ring, drawn the way the composer's is (an outline, so the two render at one
    weight): the accent line --focus-offset clear of the control, its radius the control's plus that. */
 .rail-wash--focus { z-index:4; outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
@@ -3455,6 +3432,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border: var(--border-hairline) solid var(--page-card-edge);
   border-radius: var(--page-card-radius);
   background: var(--page-card-fill);
+  box-shadow: var(--page-card-lift);
   padding: var(--page-card-pad);
 }
 
@@ -3618,10 +3596,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
   height: var(--cv-s4);
   stroke-width: 1.5;
 }
-[data-conversation-pane] .cv-icon-button:hover:not(:disabled),
-[data-conversation-pane] .cv-icon-button[aria-expanded="true"] {
-  color: var(--cv-ink);
-  background: var(--cv-surface-edge);
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) {
+  [data-conversation-pane] .cv-icon-button:hover:not(:disabled),
+  [data-conversation-pane] .cv-icon-button[aria-expanded="true"] {
+    color: var(--cv-ink);
+    background: var(--cv-surface-edge);
+  }
 }
 /* Drawn glyphs keep their stroke width at any size. */
 [data-conversation-pane] :is(button, a, [role="img"], [aria-hidden="true"]) > svg:not(.recharts-surface) :is(path, circle, rect, line, polyline, polygon) {
@@ -3710,8 +3690,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
   font: var(--cv-weight-body) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font);
   text-align: left;
 }
-.chat-overflow-item:hover,
 .chat-overflow-item:focus-visible { color: var(--cv-t1); background: var(--cv-control); outline: none; }
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-overflow-item:hover { color: var(--cv-t1); background: var(--cv-control); outline: none; } }
 .chat-overflow-item--confirm,
 .chat-overflow-item--confirm:hover { color: var(--cv-danger); }
 .chat-overflow-section {
@@ -3783,7 +3763,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   transition: color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out);
 }
 .cv-jump svg { width: var(--cv-s4); height: var(--cv-s4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.cv-jump:hover { background: var(--cv-control-edge); color: var(--cv-ink); }
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-jump:hover { background: var(--cv-control-edge); color: var(--cv-ink); } }
 .cv-jump:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
 @keyframes cv-fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .cv-jump { animation: none; } }
@@ -3816,12 +3796,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .cv-button--primary { border-radius: 18px; padding-inline: var(--cv-s4); background: var(--cv-send-fill); color: var(--cv-send-ink); }
 .cv-button--primary:hover:not(:disabled) { background: var(--cv-send-fill-hover); }
 .cv-button--secondary { background: var(--cv-control); color: var(--cv-t1); }
-.cv-button--secondary:hover:not(:disabled) { background: var(--cv-control-hover); }
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-button--secondary:hover:not(:disabled) { background: var(--cv-control-hover); } }
 .cv-button--ghost { color: var(--cv-t2); }
-.cv-button--ghost:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-t1); }
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-button--ghost:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-t1); } }
 /* Outline: a refusal (Deny, Decline). A full button by its edge, a step below a filled one. */
 .cv-button--outline { color: var(--cv-t1); box-shadow: inset 0 0 0 1px var(--cv-line-strong); }
-.cv-button--outline:hover:not(:disabled) { background: var(--cv-control); }
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-button--outline:hover:not(:disabled) { background: var(--cv-control); } }
 .cv-button--danger { color: var(--cv-danger); }
 /* Stop turn's mark: the same filled square the composer's stop button draws. */
 .cv-button svg.cv-stop-glyph { width: 12px; height: 12px; fill: currentColor; stroke: none; }
@@ -3851,7 +3831,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   white-space: nowrap;
   transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
 }
-.chat-qrow-act:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-t1); }
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-qrow-act:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-t1); } }
 .chat-qrow-act:disabled { color: var(--cv-t3); cursor: default; }
 
 /* --- The transcript: layout and rhythm ---------------------------------------------------
@@ -4348,7 +4328,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   min-width: 0;
   border: var(--border-hairline) solid var(--border-color);
   border-radius: var(--radius-md);
-  background: var(--surface-2);
+  background: var(--surface-chip);
 }
 .chat-att.img { width: 96px; }
 .chat-att.img img {
@@ -4361,7 +4341,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .chat-att-kind {
   flex: none; display: grid; place-items: center; width: 32px; height: 32px;
-  border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-faint);
+  border-radius: var(--radius-sm); background: var(--surface-chip); color: var(--text-faint);
   font-family: var(--font-ui); font-size: var(--type-xs);
 }
 .chat-att-words { min-width: 0; display: grid; gap: 1px; }
@@ -4381,10 +4361,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
   position: absolute; top: -5px; right: -5px; width: 18px; height: 18px;
   display: grid; place-items: center; padding: 0;
   border: var(--border-hairline) solid var(--border-color); border-radius: var(--radius-pill);
-  background: var(--surface-2); color: var(--text-strong); cursor: pointer;
+  background: var(--surface-chip); color: var(--text-strong); cursor: pointer;
   font-size: var(--type-md); line-height: 1;
 }
-.chat-att-x:hover { background-image: var(--interaction-hover); }
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-att-x:hover { background-image: var(--interaction-hover); } }
 .chat-att-x:disabled { opacity: 0.5; cursor: default; }
 /* The drop face's place and when it shows; its look is ConversationComposer's own. */
 .chat-drop-label {
@@ -4450,8 +4430,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
   cursor: pointer;
   transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
 }
-.chat-image:hover:not(:disabled),
-.chat-image[aria-expanded="true"] { color: var(--cv-ink); background: var(--cv-control); }
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) {
+  .chat-image:hover:not(:disabled),
+  .chat-image[aria-expanded="true"] { color: var(--cv-ink); background: var(--cv-control); }
+}
 .chat-image:disabled { color: var(--cv-t3); cursor: default; }
 .chat-image svg {
   display: block;
@@ -4466,7 +4448,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-image-input { display: none; }
 /* The run chips (the model and its effort; the delivery mode): 32px pills on a quiet fill,
  * the label alone is the control. Hover lifts them; an open chip is filled one step lighter
- * and stands above its own menu, so the menu's shadow does not darken it. */
+ * and stands above its own menu, so the menu's shadow does not darken it. On desktop they are keys. */
 [data-conversation-composer] .chat-foot .listbox-picker-trigger {
   height: 32px;
   min-height: 32px;
@@ -4483,16 +4465,16 @@ details:not([open]) > summary > .manager-workspace-chevron {
   transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
 }
 [data-conversation-composer] .chat-foot [data-conversation-send-mode] > .listbox-picker-trigger { gap: var(--cv-s1); }
-[data-conversation-composer] .chat-foot .listbox-picker-trigger:hover:not(:disabled) {
-  background: var(--cv-control);
-  color: var(--cv-t1);
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) {
+  [data-conversation-composer] .chat-foot .listbox-picker-trigger:hover:not(:disabled) {
+    background: var(--cv-control);
+    color: var(--cv-t1);
+  }
 }
-[data-conversation-composer] .chat-foot .listbox-picker-trigger.is-open,
-[data-conversation-composer] .chat-foot .listbox-picker-trigger.is-open:hover:not(:disabled) {
-  position: relative;
-  z-index: 41;
-  background: var(--cv-control-edge);
-  color: var(--cv-t1);
+[data-conversation-composer] .chat-foot .listbox-picker-trigger.is-open { position: relative; z-index: 41; }
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) {
+  [data-conversation-composer] .chat-foot .listbox-picker-trigger.is-open,
+  [data-conversation-composer] .chat-foot .listbox-picker-trigger.is-open:hover:not(:disabled) { background: var(--cv-control-edge); color: var(--cv-t1); }
 }
 [data-conversation-composer] .chat-foot .listbox-picker-trigger:disabled { opacity: 1; }
 [data-conversation-composer] .chat-foot [data-conversation-model-picker] > .listbox-picker-trigger:disabled { background: transparent; color: var(--cv-t3); }
@@ -4738,7 +4720,11 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* A Ticket's or a Manager's reading area starts under the line, so its open conversation can still
    * reach the top; anything else in the panel (a destination, a loading or failed page) starts under it. */
   :is(.ticket-reading, .manager-reading) { margin-top: var(--stage-card-height); }
-  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, [data-review-artifact])) { padding-top: var(--stage-card-height); }
+  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, [data-review-root])) { padding-top: var(--stage-card-height); }
+  /* A Review card is a whole page under a clear line: it draws its own (ReviewTopLine). */
+  .board-workspace-right:has([data-review-root]) > .stage-top-line { background: none; pointer-events: none; }
+  .board-workspace-right:has([data-review-root]) > .stage-top-line::after { display: none; }
+  .board-workspace-right:has([data-review-root]) > .stage-top-line .page-line-controls { pointer-events: auto; }
   .destination-pane--document { padding-top: 0; }
   /* The line above each title has moved onto the top line, so the title is the page's first line. */
   :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
@@ -4750,7 +4736,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* Put the viewer's own toolbar in the top row. The document underneath keeps
      its scroll area and the sidebar button keeps its place beside the toolbar. */
   .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting])):not(:has([data-conversation-dock-state="opened"])) > .stage-top-line { visibility: hidden; }
-  [data-review-root]:has([data-review-artifact]) > [data-deck-scroll] { margin-top: var(--stage-card-height); }
   :is(.ticket-reading, .manager-reading) > .ticket-artifact { top: calc(-1 * var(--stage-card-height)); }
   .ticket-artifact-bar {
     flex: none;
@@ -4776,3 +4761,184 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* A provider's one-colour mark is drawn light, for the dark ground. On paper it turns dark and keeps
    its hue. */
 :root[data-theme="light"] img[data-mono-mark] { filter: invert(1) hue-rotate(180deg); }
+
+/* === Popovers: the one desktop container and the one row =====================
+ * Every popover on desktop carries `popover-panel`, and takes its fill, corner, shadow and rows from
+ * here. The values are the --popover-* tokens (tokens.css). lib/floatingPanel.ts places it and
+ * lib/motion/popover.ts opens and closes it. A look that a component gives its own popover is for the
+ * phone layout alone. A row is found by its role, so a new menu needs no list here.
+ *
+ * `:is(#popover, …)` matches no element by that id. The id gives this section more weight than any
+ * component's style. "The key" below comes after it and raises the row under the pointer. */
+@media (hover:hover) and (pointer:fine) and (min-width:721px) {
+  :is(#popover, .popover-panel) { animation:none; border:0; border-radius:var(--popover-radius); background:var(--popover-fill); box-shadow:var(--popover-shadow);
+    --rail-preview-well:var(--popover-well); --cv-well:var(--popover-well); }
+  /* In the desktop app these take their own clicks over the strip that drags the window. They exist only
+     while they are open. A hover preview stays open while it is hidden, and a chart pop-up stays in its
+     page, so neither has this: a hidden one would stop the whole strip from dragging. */
+  :is(#popover, .popover-panel):is([role="menu"], [role="dialog"], .listbox-picker-panel) { -webkit-app-region:no-drag; }
+  /* The backdrop is as large as the window, and it would take that from its popover. */
+  :is(#popover, .popover-panel)::backdrop { -webkit-app-region:initial; }
+  :is(#popover, .popover-panel):is([role="menu"], .compact) { padding:var(--popover-pad); }
+  :is(#popover, .popover-panel).rail :is(.listbox-picker-list, .picker-rail) { padding:var(--popover-pad); }
+  :is(#popover, .popover-panel).compact .listbox-picker-list { padding:0; }
+  :is(#popover, .popover-panel) :is(.picker-rail, .model-picker-tools) { background:none; border-color:var(--popover-line); }
+  :is(#popover, .popover-panel) hr { height:0; margin:var(--space-1) var(--popover-row-inset); border:0; border-top:var(--border-hairline) solid var(--popover-line); background:none; }
+  /* A field in a menu stands in the same recessed color as the recap in a preview. */
+  :is(#popover, .popover-panel) :is(form input, .model-picker-foot) { background:var(--popover-well); }
+  :is(#popover, .popover-panel) .recap .action:not(.waiting):hover { background:var(--surface-input-hover); }
+  :is(#popover, .popover-panel).chat-menu { bottom:calc(100% + var(--popover-gap)); }
+
+  /* The row. */
+  :is(#popover, .popover-panel) :is([role^="menuitem"]:not(input), [role="option"], .picker-rail-row, label:has(> [type="checkbox"])) { display:flex; align-items:center; box-sizing:border-box; width:100%; min-height:32px; margin:0; padding:6px var(--popover-row-inset); border-radius:var(--popover-row-radius); background:none; outline:0; font-weight:var(--weight-small); font-size:var(--type-small); line-height:20px; text-align:start; }
+  :is(#popover, .popover-panel) :is([role^="menuitem"]:not(input), label:has(> [type="checkbox"])) { font-family:var(--font-ui); }
+  :is(#popover, .popover-panel) :is([role^="menuitem"]:not(input, :disabled), label:has(> [type="checkbox"])) { color:var(--tone-primary); }
+  /* One red for every row that deletes. */
+  :is(#popover, .popover-panel) :is(.is-danger, .destructive, .destructive .label):not(:disabled, :disabled *) { color:var(--cv-danger); }
+  /* The chosen row is held down. It does not rise. */
+  :is(#popover, .popover-panel) :is(.listbox-picker-option.on, .picker-rail-row.on, [role="menuitemradio"][aria-checked="true"]) { background:var(--key-held); box-shadow:var(--key-held-shadow); color:var(--tone-strong); }
+  /* One row is raised at a time: the one that the keyboard is on, or the one under the pointer
+     (`data-keys`, lib/floatingPanel.ts). Commands have one cursor for both. */
+  :is(#popover, .popover-panel)[data-keys] :is([role^="menuitem"]:not(input), [role="option"], .picker-rail-row, label:has(> [type="checkbox"])):hover:not(:focus, .cursor, :focus-within) { box-shadow:none; translate:none; }
+  :is(#popover, .popover-panel)[data-keys] :is(.listbox-picker-option, .picker-rail-row).on:hover { box-shadow:var(--key-held-shadow); }
+  :is(#popover, .popover-panel)[data-keys] :is(:is([role^="menuitem"]:not(input), [role="option"], .picker-rail-row, label:has(> [type="checkbox"])):is(:focus, :focus-within), .listbox-picker-list:focus > .cursor):not(.on, [aria-checked="true"]),
+  :is(#popover, .popover-panel) .chat-menu-item.on { background:none; box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow); color:var(--tone-strong); }
+  :is(#popover, .popover-panel)[data-keys] :is(:is(.listbox-picker-option, .picker-rail-row).on:focus, [role="menuitemradio"][aria-checked="true"]:focus, .listbox-picker-list:focus > .cursor.on) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:-2px; }
+  /* The row is the mark of the focus, so a check box in it draws no second one. */
+  :is(#popover, .popover-panel)[data-keys] label > [type="checkbox"]:focus-visible { outline:0; }
+  /* A quiet word on a raised row is one step stronger, so that it stays readable. */
+  :is(#popover, .popover-panel) :is([role^="menuitem"]:not(input), [role="option"], .picker-rail-row, label:has(> [type="checkbox"])):is(:hover, :focus, .cursor, .on) :is(.value, .c2-catalog-argument, .chat-menu-desc, .picker-rail-row-detail, .holder-detail) { color:var(--tone-secondary); }
+}
+
+/* === The key: the one desktop hover ======================================
+ * A thing that gets a fill under the pointer rises like a key, on its own box and with its own
+ * corner. A press pushes it in. A selected thing, or one with its menu open, is held down: flat,
+ * quieter, and still. The values are the --key-* tokens (tokens.css).
+ *
+ * A new thing with a hover fill goes in a list here. It does not paint its own. A fill in a
+ * component is for the phone layout alone, in the opposite media query. web/tests/desktop-keys.test.ts
+ * holds both lists to this, and names what stays as it is (toggles, switches, tables, images).
+ *
+ * `:is(#key, …)` matches no element by that id. The id gives this section more weight than any
+ * component's resting style, so nothing here depends on how deep that style's selector is. */
+@media (hover:hover) and (pointer:fine) and (min-width:721px) {
+  /* Everything that can move: not disabled, not selected, and with no menu open. A thing that a
+     press selects stays a key until it comes up (lib/keyPress.ts, which has the same list). */
+  :where([data-key="down"], :not(:disabled, [aria-disabled="true"], .locked, .dim, .is-selected, [aria-current], :has(> [aria-current]), [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]:not(.command-row), [aria-haspopup][aria-expanded="true"], .is-open, .stage-place[aria-expanded="true"])) {
+    /* The gray keys. */
+    :is(#key,
+      /* proposal card */
+      .sp-full, .sp-close,
+      /* setup */
+      button.join, button.home,
+      /* sidebar */
+      .identity, .worker-row, .settled-row, .settings-sections-item, [data-size="slim"] > .card-button, .action[data-request-recap-action]:not(.popover-panel *),
+      /* pages */
+      .disclosure-row, a.page-line, a.list-row, button.list-row, .settings-row--link, .machine-swatches button, .sign-in-machine, .github-code button, .settings-model-control .listbox-picker-trigger, .file-wait-again, .pick, button.tile, .stage-path-item, .question-remove, .usage-card-refresh, .clear[data-clear],
+      .page-actions-trigger, .request-recap-action, .pv-act, .ticket-artifact-step, .media-viewer-button, .avatar-editor-tool, .avatar-editor-pick, .avatar-editor .swatch,
+      .button:is(.button--secondary, .button--quiet, .button--outline, .button--ghost, .button--pill):not([data-accept], [data-send-back], [data-review-move-save]),
+      /* conversation */
+      a.cv-item-row, .cv-item-copy, .markdown-code-copy, .message-action, .cv-message-menu-more, .cv-icon-button, .cv-jump, .chat-head-collapse, .cv-ask-row, .cv-ask-stop,
+      .cv-file-preview, .cv-file-download, .c2-failed-copy, .c2-failed-next > button, .c2-undelivered-act, .k-reveal, .k-btn.second,
+      .cv-button:is(.cv-button--secondary, .cv-button--ghost, .cv-button--outline), .cv-btn:is(.cv-btn--secondary, .cv-btn--ghost),
+      .chat-add-btn, .chat-voice-mic:not(.has-ask.is-compact *), .chat-foot .listbox-picker-trigger, .chat-att-x, .chat-qrow-act, .chat-qrow-more, .chat-qrow-x,
+      /* menus */
+      .popover-panel :is([role^="menuitem"]:not(input, .chat-menu-item), [role="option"], .picker-rail-row, label:has(> [type="checkbox"])), .provider-filter-key, .chat-overflow-item, .command-row.current
+    )& {
+      transition:var(--key-motion);
+      &:hover { box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow), inset 0 0 0 99px transparent; translate:0 var(--key-lift); }
+      /* A key that rises leaves the pointer at its lower edge, and one that sinks leaves it at its upper
+         edge. The reach of the key covers both, so the hover is steady and a slow press still clicks. */
+      &:hover::after { content:""; position:absolute; inset:-1px 0 -3px; z-index:-1; border-radius:inherit; background:none; }
+      &:is(:active, [data-key]):hover::after { top:var(--key-press-reach); border-radius:0; }
+      /* Words that carry a meaning, or that stand on a picture, keep their color. */
+      &:hover:not(.c2-failed-line, .file-wait-again, .is-danger, .chat-overflow-item--confirm, .chat-att-x, .media-viewer-button) { color:var(--tone-strong); }
+      &:is(:active, [data-key="down"]) { box-shadow:inset 0 0 0 99px var(--key-step-press), var(--key-press-shadow), inset 0 0 0 99px var(--key-press-fill); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
+    }
+    /* These have a bright color of their own under the pointer. They keep it. */
+    :is(#key, .stage-review, .stage-place, .stage-sidebar-button, .stage-reviewer :is(.listbox-picker-trigger, .reviewer-key), .c2-rest-control, .chat-send:is(.on, .stop):not(.chat-ask-send),
+      .button:is(.button--primary, [data-accept], [data-send-back], [data-review-move-save]), .cv-button--primary, .cv-btn--primary)& {
+      transition:var(--key-motion);
+      &:hover { box-shadow:var(--key-bright-shadow); translate:0 var(--key-lift); }
+      &:hover::after { content:""; position:absolute; inset:-1px 0 -3px; z-index:-1; border-radius:inherit; background:none; }
+      &:is(:active, [data-key]):hover::after { top:var(--key-press-reach); border-radius:0; }
+      &:is(:active, [data-key="down"]) { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
+    }
+  }
+
+  /* On a raised surface, or over a fill of its own, the step is smaller. */
+  :is(#key, .chat-overflow-item, .command-row,
+    .button--secondary, .button--quiet, .button--outline, .cv-button--secondary, .cv-btn--secondary, .chat-foot .listbox-picker-trigger, .cv-ask-stop, .k-btn.second, .c2-failed-next > button) { --key-step:var(--key-step-raised); --key-step-press:var(--key-step-raised-press); }
+  /* These stand on a picture, so they are the same in both themes. */
+  :is(#key, .chat-att-x, .media-viewer-button) { --key-step:rgb(255 255 255 / 8%); --key-step-press:rgb(255 255 255 / 4%); --key-press-fill:transparent; }
+  /* The keyboard's mark steps aside for the key while the pointer is on the same line. */
+  :is(#key, .command-row.current):hover { background:none; }
+
+  /* Selected, or its menu is open: held down. */
+  :is(#key, .settings-sections-item[aria-current], :is(.chat-foot, .settings-model-control) .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], button.home[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
+    .button[aria-haspopup][aria-expanded="true"], .stage-reviewer [data-reviewer-heading][aria-expanded="true"], :is(.stage-place, .chat-add-btn, .cv-icon-button, .cv-message-menu-more, .chat-qrow-more, .provider-filter-key)[aria-expanded="true"]):not([data-key="down"]) {
+    background:var(--key-held); box-shadow:var(--key-held-shadow); color:var(--tone-strong); transition:var(--key-motion);
+  }
+  :is(#key, .stage-reviewer [data-reviewer-heading][aria-expanded="true"]:not([data-key="down"])) .label { color:var(--tone-secondary); }
+  .rail-wash--item, :is(#key, .stage-path-mark) { background:var(--key-held); box-shadow:var(--key-held-shadow); }
+
+  /* A key comes up more softly than it goes down. */
+  :is(#key, [data-key="up"]), :is(#key, [data-key="up"])::before { transition-duration:var(--timing-move-duration); }
+
+  /* A sidebar row that travels between groups is moved by the rail alone. */
+  :is(#key, .worker-row.rail-moving) { transition:none; }
+
+  /* A Manager rises edge to edge. As a picture card its picture covers the fill, so the edge, the
+     press and the held look are drawn on the picture. */
+  :is(#key, .identity) { transition:var(--key-motion), margin-bottom var(--timing-move-duration) var(--timing-ease); }
+  .identity:hover:not(:has(> [aria-current])) { overflow:visible; }
+  .identity:has(.dye) { --key-step:rgb(255 255 255 / 0%); --key-shadow:var(--key-card-shadow); }
+  .identity:has(.dye):is(:hover, [data-key="down"]):not(:has(> [aria-current])) { background:var(--key-card-fill); }
+  .identity :is(.item-head, .dye) { overflow:clip; border-radius:inherit; }
+  .identity .dye::after { content:""; position:absolute; inset:0; border-radius:inherit; transition:box-shadow var(--timing-state-duration) var(--timing-ease); }
+  .identity:hover .dye::after { box-shadow:var(--key-bright-shadow); }
+  .identity:has(> [aria-current]) .dye::after { box-shadow:var(--key-card-held-shadow); }
+  .identity:is(:active:not(:has(> [aria-current])), [data-key="down"]) .dye::after { box-shadow:var(--key-card-press-shadow); transition-duration:var(--motion-fast); }
+  .identity[data-key="up"] .dye::after { transition-duration:var(--timing-move-duration); }
+  /* The shadow of a row falls on the next card, not under it. */
+  .manager-card:has(.identity:hover, .worker-row:hover) { z-index:2; }
+
+  /* "To review" is a whole card, and its fill is a layer under the words. */
+  :is(#key, .stage-review)::before { transition:var(--key-motion); }
+  :is(#key, .stage-review):hover:not([aria-current]) { overflow:visible; }
+  :is(#key, .stage-review):hover:not([aria-current])::before { box-shadow:var(--key-bright-shadow); }
+  :is(#key, .stage-review):is(:active:not([aria-current]), [data-key="down"])::before { box-shadow:var(--key-bright-press-shadow); transition-duration:var(--motion-fast); }
+  :is(#key, .stage-review[aria-current]:not([data-key="down"]))::before { background:var(--key-held-card); box-shadow:var(--key-held-shadow); }
+  /* The places also fade after the drawer moves. */
+  :is(#key, .stage-place) { transition:var(--key-motion), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
+
+  /* The whole line opens the conversation, so the whole line makes Open rise. */
+  :is(#key, .c2-rest:hover:not(:has(.c2-rest-lens:hover)), [data-conversation-dock-hover]:not([data-conversation-dock-state="opened"])) .c2-rest-control { box-shadow:var(--key-bright-shadow); translate:0 var(--key-lift); }
+  :is(#key, .c2-rest):is(:active, [data-key="down"]):not(:has(.c2-rest-lens:hover)) .c2-rest-control { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
+  .c2-rest[data-key="up"] .c2-rest-control { transition-duration:var(--timing-move-duration); }
+
+  /* A layer, because the card clips its rows. An archived Manager's row is lit by the link that covers it. */
+  :is(#key, .settings-row--link):is(:hover, :active, [data-key]) { box-shadow:none; }
+  .settings-row:is(.settings-row--link, .settings-row--open) { isolation:isolate; }
+  .settings-row--open { transition:var(--key-motion); }
+  .settings-row--open:has(> .settings-row-open:hover) { translate:0 var(--key-lift); }
+  .settings-row--open:has(> .settings-row-open:is(:active, [data-key="down"])) { translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
+  .settings-row-open:hover::before { content:""; position:absolute; inset:-1px 0 -3px; }
+  .settings-row-open:is(:active, [data-key]):hover::before { top:var(--key-press-reach); }
+  .settings-row:is(.settings-row--link, .settings-row--open)::before { content:""; position:absolute; z-index:-1; inset:2px var(--space-1); border-radius:var(--radius-md); pointer-events:none; transition:var(--key-motion); }
+  :is(#key, .settings-row--link:hover, .settings-row--open:has(> .settings-row-open:hover))::before { box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow), inset 0 0 0 99px transparent; }
+  :is(#key, .settings-row--link:is(:active, [data-key="down"]), .settings-row--open:has(> .settings-row-open:is(:active, [data-key="down"])))::before { box-shadow:inset 0 0 0 99px var(--key-step-press), var(--key-press-shadow), inset 0 0 0 99px var(--key-press-fill); transition-duration:var(--motion-fast); }
+  .settings-item::before { transition:opacity var(--timing-state-duration) var(--timing-ease); }
+  .settings-item:is(:has(> .settings-row--link:hover, > .settings-row--open > .settings-row-open:hover), :has(> .settings-row--link:hover, > .settings-row--open > .settings-row-open:hover) + *)::before { opacity:0; }
+
+  /* The checklist's button fills its header, and the header is the key, so the button has the reach. */
+  .checklist-header:hover > .header-toggle::after { content:""; position:absolute; inset:-1px 0 -3px; }
+  .checklist-header:is(:active, [data-key]):hover > .header-toggle::after { top:var(--key-press-reach); }
+
+  /* An open list does not cut the shadow of its last line, nor a slot or a card the key inside it. */
+  .page-fold.open:has(.page-line:hover), .status-slot[data-open] > div:has([data-size="slim"] > .card-button:enabled:hover) { overflow:visible; }
+  :is([data-size="slim"] > .card-button:enabled, .action[data-request-recap-action]:not([aria-disabled="true"])):hover { overflow:visible; }
+
+  /* A link in a message takes its hover color, so its words stay readable on the cobalt block. */
+  :is(#key, .markdown a:not(.pv-act, .cv-ticket-ref)):hover { color:var(--link-hover-ink); }
+}

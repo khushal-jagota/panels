@@ -1,4 +1,3 @@
-/** Transaction-owned finalization. Existing SQLite triggers supply every dirty source. */
 import { randomUUID } from 'node:crypto';
 import { SCHEMA_VERSION, SUPPORTED_SEMANTICS } from '../contracts.ts';
 import type { TransactionSql, ReadSql } from '../../core/database/contracts.ts';
@@ -126,13 +125,10 @@ export function createNavigationRegistry(): NavigationRegistry {
       const roots = new Map<string, NavigationKey>();
       const add = (root: NavigationKey) => roots.set(key(root), root);
       for (const changed of dirty) {
-        // Tickets inherit the Manager's project. Addresses depend on its existence.
-        // Settlement affects the view, which compares its own previous value below.
         if (
           changed.kind === 'managers' &&
           tx.get(
-            "SELECT 1 FROM managers m JOIN navigation_records r ON r.kind='manager' AND r.id=m.id " +
-              "WHERE m.id=? AND m.project_id IS json_extract(r.value,'$.project_id')",
+            "SELECT 1 FROM managers m JOIN navigation_records r ON r.kind='manager' AND r.id=m.id WHERE m.id=?",
             [changed.id],
           )
         ) {
@@ -148,8 +144,8 @@ export function createNavigationRegistry(): NavigationRegistry {
       }
       const context = newDerivationContext(),
         prepared = new Map<string, DerivedRoot>();
-      // Capture old and new address parents before replacement, so reparenting fixes
-      // both counts even when the old canonical association already disappeared.
+      // Capture old and new address parents before replacing rows, since the old association may
+      // already be gone.
       const addAddressTotals = (value: Record<string, unknown>) => {
         const parent = value.parent_kind
           ? [value.parent_kind, value.parent_id]
@@ -157,8 +153,6 @@ export function createNavigationRegistry(): NavigationRegistry {
         if (parent[0] === 'chief' || parent[0] === 'manager')
           add(['totals', parent.map(String).join(':')]);
       };
-      // Totals count addresses. Most conversation changes are new events, which leave the
-      // addresses as they were, so the totals are recounted only when the addresses change.
       for (const root of [...roots.values()])
         if (root[0] === 'conversation') {
           const stored = tx.all<{ id: string; value: string }>(

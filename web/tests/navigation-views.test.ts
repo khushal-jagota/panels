@@ -15,7 +15,7 @@ function snapshot(request:ViewRequest,revision='0',name='one'):CurrentViewSnapsh
   return {event:'snapshot',wire_version:3,projection_version:8,view_id:`view-${request.scope_generation}`,
     scope_generation:request.scope_generation,ordering_generation:'fixture',coverage:{...continuity,revision},
     content_version:name,mode:'current',authority:authority(),
-    content:{records:[{kind:'project',id:'p',value:{name}},{kind:'conversation',id:'c',value:{first_unread_owner_message_at:source.value.first_unread_owner_message_at,attention:source.value.attention,owner_read_through_sequence:0}}],windows:[],counts:{running_conversations:1,out_claims:0,review:0,unread:0,settled:0}}};
+    content:{records:[{kind:'project',id:'p',value:{name}},{kind:'conversation',id:'c',value:{first_unread_owner_message_at:source.value.first_unread_owner_message_at,attention:source.value.attention,owner_read_through_sequence:0}}],windows:[],counts:{running_conversations:1,out_claims:0,review:0,unread:0,settled:0},working_tickets:[]}};
 }
 function fixture(options:{reconnectDelayMs?:number}={reconnectDelayMs:100000}) {
   const connections:{request:ViewRequest;send:(frame:ViewFrame)=>void;error:()=>void;dropped:()=>void;signal:AbortSignal;closed:boolean}[]=[];
@@ -64,6 +64,9 @@ describe('bounded navigation owner',()=>{
       source.send(initial);await started;
       const count=()=>navigationWorkingAgentCount(owner.getState().effective);
       expect(count()).toBe(7);
+      // A lost server must not empty the crews: unknown is not idle.
+      const crew=()=>createNavigationPresentationCache()(owner.getState().effective!).workingTickets;
+      const atWork={id:'t',parent_kind:'manager' as const,parent_id:'m',machine_id:'here',locale:'local'};
       let revision=0;
       for(const total of [9,0,6]) {
         const previous=owner.getState().publication!;
@@ -71,12 +74,15 @@ describe('bounded navigation owner',()=>{
           scope_generation:initial.scope_generation,ordering_generation:initial.ordering_generation,authority:initial.authority,
           coverage:{...continuity,revision:String(++revision)},previous_coverage:previous.continuity,
           content_version:`count-${revision}`,previous_content_version:previous.view!.contentVersion,
-          upserts:[],evictions:[],windows:[],counts:{...initial.content.counts,running_conversations:total}});
+          upserts:[],evictions:[],windows:[],counts:{...initial.content.counts,running_conversations:total},...(total===9 ? {working_tickets:[atWork]} : total===6 ? {working_tickets:[]} : {})});
         expect(count()).toBe(total);
+        // A patch without the list leaves it as it was.
+        expect(crew()).toEqual(total===6 ? [] : [atWork]);
         expect(owner.getState().publication!.records).toEqual(initial.content.records);
       }
       source.error();
       expect(count()).toBeNull();
+      expect(crew()).toBeNull();
       expect(owner.getState().effective!.runtimeCurrent).toBe(false);
       expect(owner.getState().publication!.view!.counts.running_conversations).toBe(6);
       const recovering=owner.recover();
@@ -87,8 +93,8 @@ describe('bounded navigation owner',()=>{
       expect(count()).toBe(12);
     } finally {owner.dispose();}
   });
-  // Distinct risk: a dropped socket is the connection card's to report. Navigation must not show
-  // its own warning for it, and must subscribe again at once with no timer.
+  // Risk: Navigation must not show its own warning for a dropped socket, and must subscribe again
+  // at once.
   it('subscribes again at once after a dropped socket, without a navigation warning',async()=>{
     const {owner,connections}=fixture();
     try{
@@ -109,7 +115,7 @@ describe('bounded navigation owner',()=>{
       const checkpoint={...initial,event:'checkpoint' as const,previous_coverage:initial.coverage,coverage:{...continuity,revision:'1'}};
       source.send(checkpoint);
       expect(notifications).toBe(before);expect(owner.getState().publication!.continuity.revision).toBe('1');
-      source.send({...checkpoint,event:'patch',previous_coverage:checkpoint.coverage,coverage:{...continuity,revision:'2'},content_version:'two',previous_content_version:'one',upserts:[{kind:'project',id:'p',value:{name:'two'}}],evictions:[],windows:[],counts:initial.content.counts});
+      source.send({...checkpoint,event:'patch',previous_coverage:checkpoint.coverage,coverage:{...continuity,revision:'2'},content_version:'two',previous_content_version:'one',upserts:[{kind:'project',id:'p',value:{name:'two'}}],evictions:[],windows:[],counts:initial.content.counts,working_tickets:[]});
       expect(owner.getState().publication!.continuity.revision).toBe('2');
     }finally{stop();owner.dispose();}
   });
@@ -136,7 +142,7 @@ describe('bounded navigation owner',()=>{
       expect(owner.getState().effective!.runtimeCurrent).toBe(true);
       expect(owner.getState().effective!.conversations.get('c')!.working).toMatchObject({state:'fresh',value:true});
       connections[1].send(snapshot(connections[1].request,'0'));
-      expect(owner.getState()).toBe(original); // Pending source coverage is behind the active view.
+      expect(owner.getState()).toBe(original);
       owner.setDemand('selected',{selected:{kind:'ticket',id:'newest'},windows:[]});await flush();
       expect(connections[1].closed).toBe(true);
       connections[1].send(snapshot(connections[1].request,'9','obsolete'));
@@ -148,8 +154,6 @@ describe('bounded navigation owner',()=>{
 
     }finally{owner.dispose();}
   });
-  // Distinct gap: the scope change on the same stream. A patch of the old scope can still arrive
-  // before the rescope answer, and the answer keeps the rows that the page already holds.
   it('changes scope on the active stream and keeps the rows it holds',async()=>{
     const updates:ViewRequest[]=[];const connections:{request:ViewRequest;send:(frame:ViewFrame)=>void}[]=[];
     const transport:ViewTransport={snapshot:async(request)=>snapshot(request),
@@ -162,7 +166,7 @@ describe('bounded navigation owner',()=>{
       owner.setDemand('selected',{selected:{kind:'ticket',id:'next'},windows:[]});await flush();
       expect(connections).toHaveLength(1);expect(updates).toHaveLength(1);
       const base={wire_version:3 as const,projection_version:8 as const,ordering_generation:initial.ordering_generation,authority:initial.authority,
-        windows:[],window_order:['held'],counts:initial.content.counts,evictions:[]};
+        windows:[],window_order:['held'],counts:initial.content.counts,working_tickets:[],evictions:[]};
       connections[0].send({...base,event:'patch',view_id:initial.view_id,scope_generation:initial.scope_generation,
         coverage:{...continuity,revision:'2'},previous_coverage:initial.coverage,content_version:'old-scope',previous_content_version:initial.content_version,
         upserts:[{kind:'project',id:'p',value:{name:'renamed'}}]});
@@ -198,7 +202,7 @@ describe('bounded navigation owner',()=>{
       const patch:ViewFrame={event:'patch',wire_version:3,projection_version:8,view_id:initial.view_id,
         scope_generation:initial.scope_generation,ordering_generation:initial.ordering_generation,authority:initial.authority,
         coverage:{...continuity,revision:'1'},previous_coverage:initial.coverage,content_version:'full',previous_content_version:initial.content_version,
-        upserts:[full],evictions:[],windows:[],counts:initial.content.counts};
+        upserts:[full],evictions:[],windows:[],counts:initial.content.counts,working_tickets:[]};
       connections[0].send(patch);
       const promoted=presentationFor(owner.getState().effective!);
       expect(promoted.rawManagersById.get('settled')?.value.recap).toBe('Retained for selection');
@@ -224,20 +228,18 @@ describe('bounded navigation owner',()=>{
   it('bounds combined open surfaces without mutating demand or shrinking sidebar headers',()=>{
     const {owner}=fixture();
     try{
-      const windows=[viewWindow('settled',null,{limit:60}),...['active','backlogged','done'].map(child_filter=>viewWindow('children',{kind:'chief',id:'chief'},{child_filter:child_filter as 'active'|'backlogged'|'done',limit:30})),...Array.from({length:8},(_,i)=>viewWindow('rail_tickets',{kind:'manager',id:`o${i}`},{limit:60}))];
+      const windows=[viewWindow('settled',null,{limit:60}),...['active','backlogged','done'].map(child_filter=>viewWindow('children',{kind:'chief',id:'chief'},{child_filter:child_filter as 'active'|'backlogged'|'done',limit:30}))];
       const before=JSON.stringify(windows);owner.setDemand('rail',{windows});const request=owner.getRequest();
       expect(request.windows.reduce((total,row)=>total+row.limit,0)).toBeLessThanOrEqual(256);
       expect(request.windows.filter(row=>row.section==='children').every(row=>row.limit>0)).toBe(true);
       expect(JSON.stringify(windows)).toBe(before);expect(defaultViewRequest().windows).toHaveLength(3);
       owner.setDemand('rail',undefined);
       const ordinary={kind:'manager' as const,id:'ordinary'};
-      const full=[viewWindow('children',ordinary,{child_filter:'active',limit:0}),...WORK_ITEM_TICKET_GROUPS.map(g=>viewWindow('children',ordinary,{child_filter:'active',group:g.key,limit:60})),...(['backlogged','done'] as const).map(child_filter=>viewWindow('children',ordinary,{child_filter,limit:60})),...Array.from({length:60},(_,i)=>viewWindow('rail_tickets',{kind:'manager',id:`parent${i}`},{limit:60})),viewWindow('settled',null,{limit:60}),...Array.from({length:60},(_,i)=>viewWindow('unread',{kind:'manager',id:`settled${i}`},{limit:60}))];
+      const full=[viewWindow('children',ordinary,{child_filter:'active',limit:0}),...WORK_ITEM_TICKET_GROUPS.map(g=>viewWindow('children',ordinary,{child_filter:'active',group:g.key,limit:60})),...(['backlogged','done'] as const).map(child_filter=>viewWindow('children',ordinary,{child_filter,limit:60})),viewWindow('settled',null,{limit:60}),...Array.from({length:140},(_,i)=>viewWindow('unread',{kind:'manager',id:`settled${i}`},{limit:60}))];
       owner.setDemand('full',{windows:full});
       expect(owner.getRequest().windows).toHaveLength(full.length + defaultViewRequest().windows.length);
       expect(owner.getRequest().windows.reduce((n,w)=>n+w.limit,0)).toBeLessThanOrEqual(256);
       expect(owner.getRequest().windows.filter(w=>['rail_parents','settled'].includes(w.section)).map(w=>w.limit)).toEqual([60,60]);
-      // Additional Chief count/page scopes exercise pressure beyond the ordinary
-      // document. The count-only surface remains present and explicit intent admits it.
       owner.setDemand('chief',{windows:windows.filter(w=>w.section==='children')});
       const withheld=owner.getRequest().windows.find(w=>w.section==='unread'&&w.owner&&w.limit===0)!;
       expect(withheld).toBeDefined();owner.prioritizeWindow(withheld);
@@ -249,26 +251,26 @@ describe('bounded navigation owner',()=>{
   });
 });
 
-// A page switch and open-group demand used to take every row from Manager cards.
-it('keeps sidebar pages under heavy Chief demand and admits only the rows closed groups can show',()=>{
+it('asks for the same whole sidebar on every page and admits only the rows closed groups can show',()=>{
   const {owner}=fixture();
   try{
     const chief={kind:'chief' as const,id:'chief'};
     const managers=['wren','proposals'].map(id=>({kind:'manager' as const,id}));
-    owner.setDemand('rail',{windows:managers.map((manager,index)=>
-      viewWindow('rail_tickets',manager,{limit:60,anchor:`sidebar-${index}`,direction:'before'}))});
-    const sidebar=()=>owner.getRequest().windows.filter(w=>w.section==='rail_tickets');
+    owner.setDemand('rail',{windows:[viewWindow('rail_parents',null,{limit:60})]});
+    const sidebar=()=>owner.getRequest().windows.filter(w=>['rail_parents','rail_tickets','active_tickets'].includes(w.section));
+    const original=sidebar();
+    expect(original).toEqual([viewWindow('rail_parents',null,{limit:60}),viewWindow('active_tickets',null,{limit:0})]);
     const managerPage=viewWindow('children',managers[0],{child_filter:'active',group:'assigned',limit:60});
     owner.setDemand('page',{selected:managers[0],windows:[managerPage]});
-    const originalSidebar=sidebar();
-    expect(originalSidebar.filter(w=>w.owner?.kind==='manager').every(w=>w.limit>=3)).toBe(true);
+    expect(sidebar()).toEqual(original);
+    expect(owner.getRequest().windows).toContainEqual(managerPage);
 
     const chiefWindow=(key:typeof WORK_ITEM_TICKET_GROUPS[number]['key'],open:boolean,anchor:string|null=null)=>
       ticketsCardWindow(chief,key,key==='assigned'?2:95,open,{anchor,direction:'after'});
     const closed=WORK_ITEM_TICKET_GROUPS.map(({key})=>chiefWindow(key,key==='assigned','old-page'));
     owner.setDemand('page',{selected:chief,windows:closed});
     const windows=owner.getRequest().windows;
-    expect(sidebar()).toEqual(originalSidebar);
+    expect(sidebar()).toEqual(original);
     expect(windows.filter(w=>w.section==='children'&&w.limit>0).map(w=>[w.group,w.anchor]))
       .toEqual([['assigned','old-page']]);
     expect(windows.find(w=>w.group==='assigned')!.limit).toBe(2);
@@ -277,17 +279,16 @@ it('keeps sidebar pages under heavy Chief demand and admits only the rows closed
     owner.setDemand('page',{selected:chief,windows:open});
     owner.prioritizeWindow(open.find(w=>w.group==='agent'));
     const heavy=owner.getRequest().windows;
-    expect(sidebar()).toEqual(originalSidebar);
-    expect(heavy.filter(w=>w.owner?.kind==='chief'&&w.section!=='rail_tickets').every(w=>w.limit>0)).toBe(true);
+    expect(sidebar()).toEqual(original);
+    expect(heavy.filter(w=>w.owner?.kind==='chief').every(w=>w.limit>0)).toBe(true);
     expect(heavy.find(w=>w.group==='agent')).toMatchObject({anchor:'next-page',direction:'after'});
     expect(heavy.reduce((sum,w)=>sum+w.limit,0)).toBe(256);
 
     owner.setDemand('page',{selected:managers[0],windows:[managerPage]});
-    expect(sidebar()).toEqual(originalSidebar);
+    expect(sidebar()).toEqual(original);
   }finally{owner.dispose();}
 });
 
-// Page previews answer scope changes from HTTP snapshots. A frame the page refuses leaves the Tickets box empty.
 describe('rescope from two snapshots',()=>{
   it('moves the page to the new view and holds exactly the new rows',()=>{
     const before=snapshot({scope_generation:1} as ViewRequest,'3','one');
@@ -298,7 +299,6 @@ describe('rescope from two snapshots',()=>{
   });
 });
 
-// The final page needs both counts: a total alone cannot distinguish new and skipped work.
 describe('final review summary',()=>{
   it('distinguishes the five approved summary states',()=>{
     expect(reviewFinalStatus({new:1,skipped:2})).toEqual(['3 to review.','1 new, 2 skipped.']);
@@ -314,8 +314,6 @@ describe('final review summary',()=>{
   });
 });
 
-// A silent scope can outlive a healthy socket. These cases cover the deadline and handoff,
-// which the stream-only fixture above cannot establish.
 describe('navigation scope deadlines',()=>{
   it('uses a snapshot after a silent in-place rescope and ignores the retired stream',async()=>{
     vi.useFakeTimers();
@@ -362,7 +360,7 @@ describe('navigation scope deadlines',()=>{
       owner.setDemand('selected',{selected:{kind:'ticket',id:'old'},windows:[]});await flush();
       const oldScope=owner.getRequest();const old=owner.recover();const rejected=expect(old).rejects.toThrow('Obsolete');
       await vi.advanceTimersByTimeAsync(15000);
-      expect(owner.recover()).toBe(old); // A second caller shares the in-flight snapshot.
+      expect(owner.recover()).toBe(old);
       owner.setDemand('selected',{selected:{kind:'ticket',id:'new'},windows:[]});await flush();
       const next=owner.recover();connections.at(-1)!.send(snapshot(owner.getRequest(),'2','new'));await next;
       finish(snapshot(oldScope,'99','late'));await rejected;
@@ -375,7 +373,6 @@ describe('navigation scope deadlines',()=>{
     try {
       const started=owner.start();await vi.advanceTimersByTimeAsync(15000);await started;
       expect(owner.getState().effective!.runtimeCurrent).toBe(true);
-      // The fixture has no in-place update, so this opens a second pending stream.
       owner.setDemand('selected',{selected:{kind:'ticket',id:'next'},windows:[]});await flush();
       const recovery=owner.recover();await vi.advanceTimersByTimeAsync(15000);await recovery;
       expect(owner.getState().publication!.view!.scopeGeneration).toBe(owner.getRequest().scope_generation);

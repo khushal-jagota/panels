@@ -44,6 +44,8 @@ export class PublicationGroup {
           group.held.push({ entry, hold: null, destination: null });
           continue;
         }
+        // A hard crash can leave this .hold- file, or .tmp- files, behind; no startup sweeper
+        // removes them.
         const hold = '.hold-' + randomUUID().replaceAll('-', '');
         await link_at(entry.target.parent, entry.target.leaf, hold);
         // Register cleanup immediately, including if the next metadata check fails.
@@ -66,7 +68,6 @@ export class PublicationGroup {
       throw error;
     }
   }
-  /** The caller performs authority checks first, inside its synchronous writer callback. */
   publish(): readonly FileVersion[] {
     const installed: FileVersion[] = [];
     for (const { entry, destination } of this.held) {
@@ -79,6 +80,7 @@ export class PublicationGroup {
           : current === null || current[0] !== destination[0] || current[1] !== destination[1]
       )
         throw artifact_changed();
+      // A same-user destination swap between the check and this rename goes undetected.
       rename_at_sync(
         entry.source.parent,
         entry.source.leaf,

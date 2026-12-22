@@ -1,11 +1,12 @@
 import { counter } from '../logic/counters.ts';
-/** The mailbox's three run-custody participants. The caller owns their transaction. */
+/** The caller owns their transaction. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { ChildReference } from '../../conversation/backends/contracts.ts';
 import type { WireValue } from '../contracts.ts';
 import { ExecutorValidationError } from '../protocol.ts';
 import { canonical_principal } from '../../agent_identity/data.ts';
 import { PlannerError } from '../../core/contracts.ts';
+import { is_revoked } from './agent_revocation.ts';
 
 export function open_child_assignment(
   sql: ReadSql,
@@ -18,16 +19,22 @@ export function open_child_assignment(
   );
   return row ? [row.principal_kind, row.principal_id] : null;
 }
+/** Who the child can still act for: nobody after a delete or an archive, also while it runs. */
+export function acting_child_owner(
+  sql: ReadSql,
+  child: ChildReference,
+): readonly [string, string] | null {
+  return is_revoked(sql, child) ? null : open_child_assignment(sql, child);
+}
 /**
- * The owner that an agent request acts for. A local agent's launch token is revoked when its
- * owner moves to a new conversation. So a child acts for its owner only while the child's
- * conversation is still that owner's current conversation.
+ * A local agent's launch token is revoked when its owner changes conversation, so a child acts
+ * only while its conversation is still current.
  */
 export function current_agent_owner(
   sql: ReadSql,
   child: ChildReference,
 ): { readonly kind: string; readonly id: string } {
-  const assignment = open_child_assignment(sql, child);
+  const assignment = acting_child_owner(sql, child);
   if (assignment === null)
     throw new PlannerError('agent_forbidden', 'child has no open assignment');
   const [kind, id] = assignment;
@@ -43,7 +50,6 @@ export function current_agent_owner(
     );
   return { kind, id };
 }
-/** An accepted native turn becomes the run that restart recovery retains. */
 export function record_agent_turn_in_transaction(
   tx: TransactionSql,
   child: ChildReference,
@@ -78,6 +84,7 @@ export function prepare_command_in_transaction(
   if (command.operation === 'start' || command.operation === 'write_prompt') {
     if (
       row.stop_state !== 'open' ||
+      is_revoked(tx, child) ||
       (command.turn !== null && command.turn.turn_number < counter(row.turn_number))
     )
       throw new ExecutorValidationError('Machine run cannot accept a stale or stopped delivery');

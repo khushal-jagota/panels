@@ -368,7 +368,7 @@ test('a refused effort rolls back the model or requires a fresh child', async ()
 test('Hermes requires exact session provenance before it can select a model', async () => {
   const loaded = (id: string) => ({
     _meta: { hermes: { sessionProvenance: { acpSessionId: SESSION, currentHermesSessionId: id } } },
-    models: { currentModelId: 'plain', availableModels: [{ modelId: 'family', name: 'Family' }] },
+    models: { currentModelId: 'plain', availableModels: [{ modelId: 'other', name: 'Other' }] },
   });
   for (const id of [null, 'other', SESSION]) {
     const peer = scripted({ session_models }, (method) =>

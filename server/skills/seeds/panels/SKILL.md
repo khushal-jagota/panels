@@ -5,10 +5,9 @@ description: "Orientation to the Panels system \u2014 its pieces, the daily cycl
 
 ## Retired Worker catalog
 
-The supported catalog excludes `personal`, `planning-day`, `planning-midday-check`, and
-`planning-sprint`. Do not create, retype, restore, or schedule work with those types.
-Use the supported Worker catalog when new work needs a Ticket. Do not recreate planning
-routines or replacement recurring reviews.
+The supported catalog excludes `personal`. Do not create, retype, restore, or schedule
+work with that type.
+Do not recreate planning routines or replacement recurring reviews.
 
 Existing personal Tickets keep their identity, records, proposals, and ordinary Stage
 gates. Their removal from the catalog does not cancel them, complete them, grant agent
@@ -36,12 +35,7 @@ A measure source and its outputs follow their saved owner. A Worker building a s
 Day records and date-range Sprints are removed, including their screens and read commands.
 Managers retain their Item identities and supervisors. Do not recreate calendar planning or replacement recurring reviews.
 
-Each Ticket owns its stages, fields, ownership, and guidance. Worker types are reusable presets for new Tickets. Worker types include
-`coding` (product or repo work), `new_worker` (creating a new kind of worker),
-`exploration` (a worker for exploring something undefined and making it clearer),
-and `initiative_planning` (working out the shared top-level how for a confirmed
-direction before creating its downstream Tickets). New Worker types are added here
-as they ship.
+Each Ticket owns its stages, fields, ownership, and guidance. A Worker type is a preset of stages and guidance for a new Ticket. Run `panels worker-type list` to see the types in this Panels. There can be none. A Ticket can also have a custom workflow.
 
 Ticket workers follow the stages saved on their Ticket. Each non-terminal stage fills one canonical field. Every Ticket receives its own complete guide at kickoff, and its Worker follows that guide.
 

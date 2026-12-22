@@ -11,6 +11,7 @@ import { randomClientId } from "../../clientIdentity";
 import { completeMessage, messageUploads, type MessagePart } from "./parts";
 import type { SentMessage, SentMessageFate } from "./fate";
 import type { RunSelection } from "../composer";
+import type { VoiceRecording } from "../voiceCapture";
 
 const LEDGER_PREFIX = "panels.sent-messages.";
 /** Review drafts keep their attachments in this store too, under their own keys. */
@@ -28,7 +29,8 @@ export type DurableStore = {
 
 let database: Promise<IDBDatabase> | null = null;
 function openDatabase(): Promise<IDBDatabase> {
-  database ??= new Promise((resolve, reject) => {
+  if (database) return database;
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE, 1);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE);
@@ -36,7 +38,10 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("IndexedDB open failed"));
   });
-  return database;
+  database = opening;
+  // A failed open is not kept, so the next use opens the database again.
+  opening.catch(() => { if (database === opening) database = null; });
+  return opening;
 }
 function done<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -45,7 +50,11 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 async function transact(mode: IDBTransactionMode, act: (store: IDBObjectStore) => IDBRequest): Promise<unknown> {
-  const transaction = (await openDatabase()).transaction(STORE, mode);
+  const opened = await openDatabase();
+  let transaction: IDBTransaction;
+  // The browser can close an open database. The next use opens it again.
+  try { transaction = opened.transaction(STORE, mode); }
+  catch (error) { database = null; throw error; }
   const completed = new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(transaction.error ?? new Error("IndexedDB transaction aborted"));
@@ -144,18 +153,25 @@ export function saveSentMessages(key: string, messages: readonly SentMessage[] |
   return next.finally(() => { if (tails.get(key) === next) tails.delete(key); });
 }
 
+/** What is saved under a key. It throws when the saved file could not be read: that is not an
+ *  empty list, and a save made from an empty list would delete the file. */
 async function readStored(sessionKey: string): Promise<unknown[]> {
   const stored = readSession(sessionKey);
   const pointer = pointerFrom(stored);
-  try {
-    const value = pointer ? await fileStore.read(pointer.store_key) : stored === null ? [] : JSON.parse(stored);
-    return Array.isArray(value) ? value : [];
-  } catch { return []; }
+  let value: unknown = [];
+  if (pointer) {
+    try { value = await fileStore.read(pointer.store_key); }
+    catch { throw new Error("The files saved in this browser could not be read. Try again."); }
+  } else if (stored !== null) {
+    try { value = JSON.parse(stored); } catch { /* Words nobody can make sense of. */ }
+  }
+  return Array.isArray(value) ? value : [];
 }
 
 /** What this tab saved under a ledger key. A request in flight when the page went away comes
  *  back as `checking`: home is asked what became of it. A send that never went takes its place
- *  in the line again, and its files start again from the bytes this tab kept. */
+ *  in the line again, and its files start again from the bytes this tab kept. Throws when the
+ *  saved list could not be read. */
 export async function recallSentMessages(key: string): Promise<SentMessage[]> {
   await tails.get(key);
   return (await readStored(LEDGER_PREFIX + key)).flatMap(entry => {
@@ -309,9 +325,53 @@ export function saveDraftPieces(key: string, pieces: readonly SentMessagePiece[]
   return next.finally(() => { if (tails.get(sessionKey) === next) tails.delete(sessionKey); });
 }
 
+/** Throws when the saved draft could not be read. */
 export async function readDraftPieces(key: string): Promise<SentMessagePiece[]> {
   await tails.get(DRAFT_PREFIX + key);
   const [first] = await readStored(DRAFT_PREFIX + key);
   const content = (first as { content?: unknown } | undefined)?.content;
   return Array.isArray(content) ? content.flatMap(piece => { const read = sentMessagePieceFrom(piece); return read ? [read] : []; }) : [];
+}
+
+// --- Voice recordings that wait for their words ----------------------------------------------
+
+const voiceKey = (draftKey: string) => `${DRAFT_PREFIX}voice:${draftKey}`;
+
+/** Only one tab shows a recording. A duplicated tab copies the pointer, and it waits here until
+ *  the tab that recorded has gone. */
+function holdInThisTab(storeKey: string): Promise<void> {
+  if (typeof navigator === "undefined" || !navigator.locks) return Promise.resolve();
+  return new Promise(held => {
+    void navigator.locks.request(storeKey, () => { held(); return new Promise<never>(() => {}); }).catch(() => held());
+  });
+}
+
+/** Keep a draft's recording for this tab. The answer says whether it held. */
+export async function saveVoiceRecording(draftKey: string, recording: VoiceRecording): Promise<boolean> {
+  const storeKey = `voice:${draftKey}:${randomClientId()}`;
+  try {
+    void holdInThisTab(storeKey);
+    await fileStore.write(storeKey, recording);
+    const pointer: Pointer = { storage: "indexed_db", store_key: storeKey, reservations: [] };
+    window.sessionStorage.setItem(voiceKey(draftKey), JSON.stringify(pointer));
+    return true;
+  } catch {
+    await fileStore.remove(storeKey).catch(() => undefined);
+    return false;
+  }
+}
+
+export async function forgetVoiceRecording(draftKey: string): Promise<void> {
+  const pointer = pointerFrom(readSession(voiceKey(draftKey)));
+  if (!pointer) return;
+  window.sessionStorage.removeItem(voiceKey(draftKey));
+  await fileStore.remove(pointer.store_key).catch(() => undefined);
+}
+
+/** The recording that a reload of this tab left behind. */
+export async function recallVoiceRecording(draftKey: string): Promise<VoiceRecording | null> {
+  const pointer = pointerFrom(readSession(voiceKey(draftKey)));
+  if (!pointer) return null;
+  await holdInThisTab(pointer.store_key);
+  return await fileStore.read(pointer.store_key).catch(() => null) as VoiceRecording | undefined ?? null;
 }

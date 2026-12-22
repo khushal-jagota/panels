@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { floatingPanel, type FloatingPanelPlacement } from "../../lib/floatingPanel";
-  import { arrive, leave, POP_AWAY } from "../../lib/motion/presence";
+  import { POP_AWAY } from "../../lib/motion/presence";
+  import { popoverIn, popoverOut } from "../../lib/motion/popover";
 
   export type ListboxPickerItem = {
     value: string;
@@ -15,8 +16,6 @@
   };
 
   export type ListboxPickerController = {
-    /** `returnFocus` is where focus goes when the panel closes: an element, or null for the
-     *  page. Without it, focus goes back to the trigger. */
     open: (options?: { returnFocus?: HTMLElement | null }) => void;
     readonly expanded: boolean;
     readonly controls: string | undefined;
@@ -31,7 +30,6 @@
     selectedValue,
     disabled = false,
     selectionDisabled = disabled,
-    keepOpenWhenDisabled = false,
     label,
     listLabel = label,
     kind = "compact",
@@ -61,23 +59,14 @@
     selectedValue: string | null;
     disabled?: boolean;
     selectionDisabled?: boolean;
-    keepOpenWhenDisabled?: boolean;
     label: string;
     listLabel?: string;
     kind?: "rail" | "compact";
-    /** How the trigger's chevron is drawn. A typed caret is sized by the font rather
-     *  than by its box, so it reads small beside stroked icons. The conversation's
-     *  composer asks for the drawn one; every other caller keeps what it had. */
     chevron?: "typed" | "drawn" | "none";
-    /** The composer's own menus (Steer) draw their check; every other picker keeps its ✓. */
     drawnTick?: boolean;
     hideTrigger?: boolean;
-    /** Open below the trigger when it fits. Otherwise the panel prefers above. Either way it
-     *  takes the other side when its own does not fit (lib/floatingPanel). */
     below?: boolean;
-    /** Which trigger edge the panel lines up with. */
     align?: "left" | "right";
-    /** Optional second entry point for the same picker; keeps one panel and draft. */
     anchor?: HTMLElement | null;
     attributes?: Record<string, string | undefined>;
     triggerAttributes?: Record<string, string | undefined>;
@@ -90,10 +79,8 @@
     panelBusy?: boolean;
     controller?: ListboxPickerController;
     onOpen?: () => void;
-    /** Every close, dismissal or not. A picker with a draft discards it here. */
     onClose?: () => void;
     onChoose: (value: string) => void;
-    /** Optional explanatory preview only; activation still belongs to onChoose. */
     onActiveChange?: (value: string | null) => void;
     triggerContent: Snippet<[boolean]>;
     beforeList?: Snippet;
@@ -169,7 +156,7 @@
 
   // Hold focus on the picker until its disabled trigger can receive it again.
   $effect.pre(() => {
-    if (disabled && open && !keepOpenWhenDisabled) {
+    if (disabled && open) {
       open = false;
       returnFocusWhenEnabled = true;
       root?.focus();
@@ -183,11 +170,8 @@
     if (focusRemainsInside) trigger?.focus();
   });
 
-  /* A panel that mounts or reflows under a still pointer receives a mouse move at the
-   * pointer's resting place. The browser is reporting geometry there, not a person
-   * choosing a row, and acting on it takes the active option away from the keyboard.
-   * This capture listener runs on the same event, just before the option's own handler,
-   * so the handler can tell the two apart by whether the pointer changed place. */
+  /* Browsers fire mousemove when a panel reflows under a still pointer, so the capture listener
+   * must run first and check whether the pointer moved. */
   $effect(() => {
     function trackPointer(event: MouseEvent): void {
       pointerReallyMoved =
@@ -198,10 +182,16 @@
     return () => document.removeEventListener("mousemove", trackPointer, true);
   });
 
+  /** The press is on the button that it stands at, which closes it with its own click. Safari gives a
+   *  pressed button no focus, so there the focus only leaves the list, and that must not close it first. */
+  let openerPressed = false;
   $effect(() => {
     if (!open) return;
+    openerPressed = false;
     function closeOutside(event: PointerEvent): void {
-      if (event.target instanceof Node && root !== null && !root.contains(event.target)) close(false);
+      if (!(event.target instanceof Node) || root === null) return;
+      openerPressed = Boolean(trigger?.contains(event.target) || anchor?.contains(event.target));
+      if (!openerPressed && !root.contains(event.target)) close(false);
     }
     document.addEventListener("pointerdown", closeOutside, true);
     return () => document.removeEventListener("pointerdown", closeOutside, true);
@@ -312,8 +302,8 @@
     if (!(target instanceof HTMLButtonElement) || !target.hasAttribute("data-listbox-picker-action")) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      // A rail action can remove its own button (Models does). Keep focus inside
-      // the surviving list before that removal, so focusout cannot close the picker.
+      // Move focus into the surviving list before a rail action removes its own button, or
+      // focusout closes the picker.
       list?.focus();
       target.click();
       return;
@@ -371,17 +361,18 @@
 
   {#if open}
     <div
-      class="listbox-picker-panel"
+      class="listbox-picker-panel popover-panel"
       class:rail={kind === "rail"}
       class:compact={kind === "compact"}
       popover="manual"
       {@attach floatingPanel(anchor ?? trigger, placement, revealActive)}
-      in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}
+      in:popoverIn={{ phone: { from: POP_AWAY, timing: "state" } }} out:popoverOut={{ phone: POP_AWAY }}
       aria-busy={panelBusy}
       role="presentation"
       onkeydown={onPanelKeydown}
       onfocusout={(event) => {
-        if (!(event.relatedTarget instanceof Node) || !root?.contains(event.relatedTarget)) close(false);
+        if (openerPressed) return;
+        if (!(event.relatedTarget instanceof Node) || !root?.contains(event.relatedTarget) && !anchor?.contains(event.relatedTarget)) close(false);
       }}
       {...panelAttributes}
     >
@@ -455,8 +446,6 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  /* A popover in the top layer, placed by lib/floatingPanel. When the window is short, the
-     panel is capped to the room on its side and its list scrolls inside it. */
   .listbox-picker-panel {
     background: var(--surface-2); border: var(--border-hairline) solid var(--border-color);
     border-radius: var(--radius-lg); overflow: hidden;
@@ -480,16 +469,13 @@
     cursor: pointer; font: inherit; font-size: var(--type-sm); padding: var(--space-2) var(--space-3);
     text-align: left;
   }
-  .listbox-picker-option:hover { background-image: var(--interaction-hover); color: var(--text-strong); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .listbox-picker-option:hover { background-image: var(--interaction-hover); color: var(--text-strong); } }
   .listbox-picker-option.cursor { background: var(--surface-recessed); color: var(--text-strong); }
   .listbox-picker-option.on { color: var(--text-strong); }
   .listbox-picker-tick { flex: none; font-family: var(--font-mono); font-size: var(--type-xs); }
   .listbox-picker-tick:has(svg) { display: grid; place-items: center; width: 14px; min-height: 1em; }
   .listbox-picker-tick svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* In the conversation composer the delivery menu (the one compact list there) is a Surface
-     floating with the float shadow; its rows are quiet buttons, 32 tall pills, labels only,
-     the chosen row marked by a drawn check at its right. */
   :global([data-conversation-composer]) .listbox-picker-panel.compact {
     padding: 6px;
     background: var(--cv-surface);
@@ -508,7 +494,7 @@
     font-weight: var(--cv-weight-label);
     line-height: var(--cv-leading-control);
   }
-  :global([data-conversation-composer]) .compact .listbox-picker-option:hover { background: var(--cv-control); background-image: none; color: var(--cv-ink); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :global([data-conversation-composer]) .compact .listbox-picker-option:hover { background: var(--cv-control); background-image: none; color: var(--cv-ink); } }
   :global([data-conversation-composer]) .compact .listbox-picker-option.cursor { background: var(--cv-control); color: var(--cv-ink); }
   :global([data-conversation-composer]) .compact .listbox-picker-option.on { color: var(--cv-ink); }
   :global([data-conversation-composer]) .compact .listbox-picker-list:focus-visible .listbox-picker-option.cursor {
@@ -516,8 +502,6 @@
   }
   :global([data-conversation-composer]) .compact .listbox-picker-tick { color: var(--cv-ink); width: 16px; }
   :global([data-conversation-composer]) .compact .listbox-picker-tick svg { width: 16px; height: 16px; stroke-width: 1.5; }
-  /* The model picker is only as wide as its content: the rail fits the longest
-     backend name, the list the longest model or effort name, plus row padding. */
   .listbox-picker-panel.rail[data-conversation-picker-panel] {
     grid-template-columns: max-content minmax(0, 1fr);
     width: max-content;

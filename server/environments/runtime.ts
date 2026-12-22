@@ -1,10 +1,10 @@
-/** Per-server composition. External release and executor operations remain explicit. */
 import { dirname, join } from 'node:path';
 import { list_machines } from '../machines/data.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { now_ms } from '../executor/clock.ts';
 import { executor_platform } from '../machines/executor_credentials.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { with_installer_lock } from './write_admission.ts';
 import { notify_update_failure } from './updates/failure_notice.ts';
 import type { UpdateAttempt } from './updates/contracts.ts';
@@ -38,7 +38,6 @@ import type { ServerPackageSource } from '../server_move/packages/cache.ts';
 export interface EnvironmentOperations {
   app_root: string;
   service_unit: string | null;
-  /** Called only for an installed release that runs in its own service unit. */
   provider(): UpdateProvider | null;
   ensure_home_machine?(root: string, unit: string, revision: string): Promise<void>;
   staging: ReleaseStaging;
@@ -46,10 +45,8 @@ export interface EnvironmentOperations {
   create_machine(context: MachineUpdateCompositionContext): MachineUpdateComposition;
   collector: CollectorFactory | null;
   collect_status(config: Config, options: StatusOptions): Promise<VpsStatusSnapshot>;
-  /** The release host for another platform's server package, when one is configured. */
   server_packages?(): ServerPackageSource | null;
 }
-/** The concrete composition exposes its existing Mac service for executor routes. */
 export interface ComposedEnvironmentRuntime extends EnvironmentRuntime {
   readonly machine_updates: MachineUpdateServiceContract;
 }
@@ -104,6 +101,8 @@ export async function createEnvironmentRuntime(
   let updates: UpdateService;
   const machine_updates = operations.create_machine({
     root: join(data_directory, 'mac-updates'),
+    // After a failed update, the previous version reads the records of Mac 1 at this place.
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
     platform_for: (machine_id) =>
       context.database.read((sql) => executor_platform(sql, machine_id)),
     machines: () =>
@@ -120,6 +119,7 @@ export async function createEnvironmentRuntime(
             const presence = read_presence(sql, machine.machine_id);
             return {
               machine_id: machine.machine_id,
+              is_home: machine.is_home,
               name: machine.name,
               platform: executor_platform(sql, machine.machine_id),
               present: judge_presence(presence, now_ms()).presence === 'present',
@@ -170,7 +170,6 @@ export async function createEnvironmentRuntime(
   let actual_stop: Promise<void> | undefined;
   return {
     machine_updates: machine_updates.service,
-    /** Reopen writes that an update marker holds after its attempt ended without its installer. */
     async recover_update_pause() {
       if (!write_admission.writes_closed || write_admission.reason !== 'update') return;
       const generation = write_admission.generation;

@@ -1,4 +1,3 @@
-/** Production bindings use the invocation's existing stores and process owners. */
 import { MachineServerLink } from '../../../server_link/machine.ts';
 import { backend_executable_path } from '../../../conversation/snapshot/environment.ts';
 import { SHUTDOWN_GRACE_SECONDS, SHUTDOWN_HARD_SECONDS } from '../../../lifecycle/configuration.ts';
@@ -69,7 +68,6 @@ export function production_bindings(
   };
 }
 
-/** This machine's own transcripts, scanned here. Its scan cache lives beside the machine's state. */
 function machine_recorded_usage(
   configuration: MachineHostOptions,
   transcript_sources: readonly UsageTranscriptSource[],
@@ -102,28 +100,36 @@ export async function run_machine_service(
   const sigint = () => interrupt(130),
     sigterm = () => interrupt(143);
   const options = () => ({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-  // The fixed supervisor swaps runtimes only on the update exit code. Once the swap is
-  // saved, failed or unfinished cleanup of this runtime cannot keep it. The next runtime
-  // stops leftover Workers by their launchd job or cgroup.
-  let forced: ReturnType<typeof setTimeout> | undefined;
+  // The fixed supervisor swaps runtimes only on the update exit code. Once the swap is saved,
+  // failed or unfinished cleanup of this runtime cannot keep it.
+  let replaced = false;
   const replacing = () => {
-    forced ??= setTimeout(
-      () => process.exit(MACHINE_RUNTIME_UPDATE_EXIT_CODE),
-      SHUTDOWN_HARD_SECONDS * 1000,
-    );
+    replaced = true;
+  };
+  // A killed agent that hangs never lets this program finish. Without an end, all agents here stay
+  // stopped, and no new machine code starts. The next one reads the kill from the record.
+  let forced: ReturnType<typeof setTimeout> | undefined;
+  const exiting = (code: number) => {
+    forced ??= setTimeout(() => {
+      console.error('Machine code ends before its cleanup finished.');
+      process.exit(replaced ? MACHINE_RUNTIME_UPDATE_EXIT_CODE : code);
+    }, SHUTDOWN_HARD_SECONDS * 1000);
   };
   process.on('SIGINT', sigint);
   process.on('SIGTERM', sigterm);
   try {
     service = await MachineHostService.open(
       configuration,
-      production_bindings(
-        configuration,
-        environment,
-        await load_executor_drivers(BUILT_IN_DRIVERS, configuration.executor_id),
-        replacing,
-        await driver_transcript_sources(BUILT_IN_DRIVERS, environment),
-      ),
+      {
+        ...production_bindings(
+          configuration,
+          environment,
+          await load_executor_drivers(BUILT_IN_DRIVERS, configuration.executor_id),
+          replacing,
+          await driver_transcript_sources(BUILT_IN_DRIVERS, environment),
+        ),
+        exiting,
+      },
       options(),
     );
     if (interrupted !== undefined) {
@@ -134,7 +140,7 @@ export async function run_machine_service(
     return await service.run();
   } catch (error) {
     if (!service && interrupted === undefined) note_failed_start(configuration.paths.root);
-    if (forced === undefined) throw error;
+    if (!replaced) throw error;
     console.error('Executor cleanup failed before its replacement:', failure_detail(error));
     return MACHINE_RUNTIME_UPDATE_EXIT_CODE;
   } finally {
@@ -147,7 +153,7 @@ export async function run_machine_service(
         }
       }
     } catch (error) {
-      if (forced === undefined) throw error;
+      if (!replaced) throw error;
     } finally {
       // A handle that outlives this return still cannot hold the exit.
       forced?.unref();

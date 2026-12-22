@@ -1,15 +1,13 @@
 import type { ExecutorHealth, TicketLocale } from "./ticketMachines";
-import { ORIGINAL_MAC_MACHINE_ID } from "./machines/contracts";
 import { MACHINE_HEALTH_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
 import { serverMoveActive } from "./machines/logic/serverMove";
 import { machineUpdateInProgress } from "./machines/machineUpdateStatus";
 import { queryOptions } from "@tanstack/svelte-query";
 import { fetchJson, PlannerFetchError } from "./api";
-import { resourceQuery } from "./resourceVersions/query";
-import { USAGE_SCAN_LIMIT_MS } from "./requestLimit/config";
+import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query";
 import type { ConversationStartValues } from "./conversation/wire";
 import { backendQuery } from "./conversation/backendQuery";
-import { usageSummaryPath, type UsageSummaryInput, type UsageSummary } from "./conversation/recordedUsageWire";
+import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
 import { readDrivers } from "./drivers/read";
 import type { DriversResponse } from "./drivers/contracts";
 import type { WorkerTypesResponse } from "./lifecycle";
@@ -86,7 +84,7 @@ export const queries = {
   // itself and so cannot answer inside the revision check's read. It needs no timer: presence
   // moves announce a change (server/executor/home_presence.ts), and the change check reads it
   // again then. Only a Mac update in progress reports its phases without one, so it polls then.
-  executorHealth: (machineId = ORIGINAL_MAC_MACHINE_ID) => ({
+  executorHealth: (machineId: string) => ({
     ...jsonQuery<ExecutorHealth>(["executor-health", machineId],
       `/api/executor/health?machine_id=${encodeURIComponent(machineId)}`),
     refetchInterval: (state: {state: {data?: {body: ExecutorHealth}}}) =>
@@ -107,14 +105,12 @@ export const queries = {
     ...versionedJsonQuery<import("./usage/usageAccounts").UsageAccounts>(["usage-accounts"], "/api/conversation/usage/accounts"),
     retry: false
   }),
-  recordedUsage: (input: UsageSummaryInput, machineId?: string) => ({
-    ...resourceQuery<UsageSummary>(["recorded-usage", input, machineId ?? null], usageSummaryPath(input, machineId), false, USAGE_SCAN_LIMIT_MS),
-    // Transcript scans follow explicit window changes and Refresh, not database commits.
-    meta: { resourceBody: true, followsChangeStream: false },
-    retry: false,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false
+  // Recorded usage of one window. Its revision moves as each machine answers. A page opens the
+  // window first: only that and Refresh start transcript scans, never this read.
+  recordedUsage: (input: UsageSummaryInput) => ({
+    ...versionedJsonQuery<RecordedUsage>(["recorded-usage", input], recordedUsagePath(input)),
+    select: (result: ResourceQueryData<RecordedUsage>): RecordedUsageRead => ({ ...result.body, window: input }),
+    retry: false
   }),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
   avatars: () => versionedJsonQuery<import("../../../server/managers/contracts").AvatarsResponse>(["avatars"], "/api/avatars"),

@@ -32,10 +32,7 @@ function destinations(sql: ReadSql): Map<string, Destination> {
     title: string;
     project_id: string | null;
     manager_id: string | null;
-  }>(
-    `SELECT t.id,t.title,CASE WHEN t.manager_kind='manager' THEN m.project_id ELSE t.project_id END project_id,t.manager_id
-    FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id`,
-  ))
+  }>('SELECT id,title,project_id,manager_id FROM tickets'))
     add(
       destination('ticket', row.id, row.title, `/#/workspace/${row.id}`, {
         project_id: row.project_id,
@@ -165,9 +162,7 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
     let kind = 'activity';
     const sender = payload.sender;
     if (row.kind === 'user_input_answered' || row.kind === 'permission_answered') {
-      // Both answer routes require the owner. Answers have no prompt sender.
       if (item.kind !== 'ticket') continue;
-      // Dangerous mode answered without him.
       if (payload.answered_by_dangerous_mode === true) continue;
       kind = 'owner_answer';
     } else if (row.kind === 'prompt') {

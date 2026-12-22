@@ -1,18 +1,20 @@
 // The preload script. It runs in the sandbox, where `require` reaches only Electron's
 // own modules, so it imports nothing from this package but types.
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopWindowState, PanelsBridge } from './bridge';
+import type { DesktopWindowState, PanelsBridge, ThisMacSetupView } from './bridge';
 
 // The same name as `WINDOW_STATE_CHANNEL` in bridge.ts, which the sandbox cannot load.
 const WINDOW_STATE_CHANNEL = 'panels:window-state';
 const RESUME_CHANNEL = 'panels:resume';
+const THIS_MAC_SETUP_CHANNEL = 'panels:this-mac-setup';
+const SCROLL_END_CHANNEL = 'panels:scroll-end';
 
 // The same channel rule as `bridgeChannel` in bridge.ts, which the sandbox cannot load.
-function call<Method extends Exclude<keyof PanelsBridge, 'onResume'>>(
+function call<Method extends Exclude<keyof PanelsBridge, 'onResume' | 'onThisMacSetup' | 'onScrollEnd'>>(
   method: Method,
-  ...args: Parameters<PanelsBridge[Method]>
-): ReturnType<PanelsBridge[Method]> {
-  return ipcRenderer.invoke(`panels:${method}`, ...args) as ReturnType<PanelsBridge[Method]>;
+  ...args: Parameters<NonNullable<PanelsBridge[Method]>>
+): ReturnType<NonNullable<PanelsBridge[Method]>> {
+  return ipcRenderer.invoke(`panels:${method}`, ...args) as ReturnType<NonNullable<PanelsBridge[Method]>>;
 }
 
 const bridge: PanelsBridge = {
@@ -31,8 +33,28 @@ const bridge: PanelsBridge = {
     ipcRenderer.on(RESUME_CHANNEL, receive);
     return () => { ipcRenderer.removeListener(RESUME_CHANNEL, receive); };
   },
+  tailscaleIsOn: () => call('tailscaleIsOn'),
+  findTailscaleHomes: () => call('findTailscaleHomes'),
+  openTailscaleApp: () => call('openTailscaleApp'),
+  openHomeSharing: (purpose) => call('openHomeSharing', purpose),
+  homeSharingStart: () => call('homeSharingStart'),
+  shareThisHome: (asked) => call('shareThisHome', asked),
+  swipeBetweenPages: () => call('swipeBetweenPages'),
+  onScrollEnd: (listener) => {
+    const receive = () => listener();
+    ipcRenderer.on(SCROLL_END_CHANNEL, receive);
+    return () => { ipcRenderer.removeListener(SCROLL_END_CHANNEL, receive); };
+  },
   checkDeviceRemoved: () => call('checkDeviceRemoved'),
-  useServerAddress: (address) => call('useServerAddress', address),
+  useServerAddress: (address, continueSharing) => call('useServerAddress', address, continueSharing),
+  shareLink: () => call('shareLink'),
+  setUpThisMac: () => call('setUpThisMac'),
+  thisMacSetup: () => call('thisMacSetup'),
+  onThisMacSetup: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, view: ThisMacSetupView) => listener(view);
+    ipcRenderer.on(THIS_MAC_SETUP_CHANNEL, receive);
+    return () => { ipcRenderer.removeListener(THIS_MAC_SETUP_CHANNEL, receive); };
+  },
 };
 
 contextBridge.exposeInMainWorld('panels', bridge);

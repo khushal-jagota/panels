@@ -1,4 +1,3 @@
-/** Run the released Mac file worker and HTTP transfer code with the package's Node. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';

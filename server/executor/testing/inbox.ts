@@ -1,10 +1,10 @@
-/** Continuation of the staged-file proof through canonical publication and receipts. */
 import { readFileSync, readdirSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { createDatabase } from '../../core/database/index.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { InboxStore, MissingFiles } from '../data/inbox.ts';
 import { FileStaging } from '../home_files.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { decode_value, parse_identity, ExecutorValidationError } from '../protocol.ts';
 import type { WireValue } from '../contracts.ts';
 const spec = JSON.parse(readFileSync(0, 'utf8')) as unknown as {
@@ -22,14 +22,12 @@ const spec = JSON.parse(readFileSync(0, 'utf8')) as unknown as {
   }[];
 };
 const database = createDatabase(spec.path),
-  store = new InboxStore(database, new FileStaging(spec.path));
-// This store comparison starts after ingress admission; retain shape validation.
+  store = new InboxStore(database, new FileStaging(spec.path, ORIGINAL_MAC_MACHINE_ID));
 const identity = parse_identity(spec.identity, { check_versions: false }),
   envelope = decode_value(spec.envelope, 'QueuedEnvelope');
 try {
   const published = await store.publish_file_dependencies(envelope, identity);
   try {
-    // JSON object order cannot change the manifest that publication admitted.
     const reordered = {
       ...envelope,
       file_dependencies: (envelope.file_dependencies ?? []).map((manifest) =>

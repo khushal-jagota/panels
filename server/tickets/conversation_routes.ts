@@ -1,9 +1,9 @@
 import { delete_ticket, preview_deletion } from './deletion.ts';
 import { discover_model, require_usable_model } from '../conversation/backend_state.ts';
-/** Ticket and Chief conversation routes. Runtime helpers own associations and execution. */
 import { apply } from './core/apply.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { requestContext } from '../core/authority/identity.ts';
 import { CHIEF, PlannerError } from '../core/contracts.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
@@ -102,7 +102,9 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     const ticket = services.database.write((tx) =>
       apply(tx, 'employee_configuration', request.params.ticket_id, { ...resolved, now }),
     );
-    return services.database.read((sql) => ticket_detail(sql, ticket.id, now));
+    return services.database.read((sql) =>
+      ticket_detail(sql, ticket.id, now, requestContext(request, sql).principal),
+    );
   });
   app.post<{
     Params: {
@@ -118,6 +120,9 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         'a launch configuration needs both a backend and a model',
       );
     }
+    const rerun_command = request.body.rerun_command === true;
+    if (rerun_command && backend !== null)
+      throw new PlannerError('validation', 'a rerun of a command takes no launch configuration');
     const effort = body_opt_str(request.body, 'employee_launch_reasoning_effort');
     const resolved =
       backend !== null && model !== null
@@ -130,6 +135,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       request.params.ticket_id,
       {
         now: () => services.clock.nowUnix(),
+        rerun_command,
         write_employee_configuration:
           resolved === null
             ? null
@@ -158,26 +164,8 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     Params: {
       ticket_id: string;
     };
-  }>('/tickets/:ticket_id', async (request, reply) => {
+  }>('/tickets/:ticket_id', async (request) => {
     const query = new URL(request.url, 'http://panels.invalid').searchParams;
-    const raw_force = query.getAll('force').at(-1);
-    let force = false;
-    if (raw_force !== undefined) {
-      if (['true', 't', 'yes', 'y', 'on', '1'].includes(raw_force.toLowerCase())) force = true;
-      else if (!['false', 'f', 'no', 'n', 'off', '0'].includes(raw_force.toLowerCase())) {
-        reply.code(422).send({
-          detail: [
-            {
-              type: 'bool_parsing',
-              loc: ['query', 'force'],
-              msg: 'Input should be a valid boolean, unable to interpret input',
-              input: raw_force,
-            },
-          ],
-        });
-        return;
-      }
-    }
     const deleted = await delete_ticket(
       {
         database: services.database,
@@ -185,7 +173,6 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         principal: services.identity(request).principal,
         id: request.params.ticket_id,
       },
-      force,
       query.get('confirmation'),
       () => services.clock.nowUnix(),
     );

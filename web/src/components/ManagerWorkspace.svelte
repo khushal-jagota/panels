@@ -18,6 +18,7 @@
 
 
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import {
     type BackendSnapshot,
     type DeliveredMessage,
@@ -83,9 +84,6 @@
   let workspace=$derived({data:publicItem && content.data ? {...publicItem,...content.data} : undefined,
     error:fullRecap.error ?? content.error,isLoading:content.isLoading || !publicItem});
   let headerElement=$state<HTMLElement | null>(null);
-  // The page draws its line and title at once from what the sidebar holds. The rest waits for what
-  // the page reads (lib/pageReads) and comes in one piece: at once when the reads were done before
-  // the page drew, or with a short fade when they come after it.
   const body = createPageBody(readPage({ openManagerId: untrack(() => itemId), markedTicketId: null, chiefMarked: false }, navigation), () => workspace.data !== undefined);
   const bodyComesLate = body.comesLate;
   let whole = $derived(body.whole);
@@ -97,7 +95,7 @@
   let historyOwner=$derived({kind:'manager' as const,id:itemId});
   $effect(()=>navigation.owner.setDemand('manager',{selected:historyOwner,selected_conversation_id:selectedPastConversationId,windows:[]}));
   onDestroy(()=>navigation.owner.setDemand('manager',undefined));
-  let conversationState = $state<ConversationState>("rest");
+  let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
   let requestedConversationApplied: string | null | undefined;
   $effect(() => {
     if (!workspace.data || requestedConversationApplied === requestedConversationId) return;
@@ -106,7 +104,6 @@
     if (requestedConversationId) conversationState = "opened";
   });
   const backendCards = createQuery(() => queries.backends());
-  // Starts from the cache, so a composer whose backends are known names its model in its first frame.
   let backends = $state<readonly BackendSnapshot[]>(untrack(() => backendCards.data ?? []));
 
   let observedPointer=$state<string | null>(null);
@@ -120,7 +117,6 @@
     }
   });
 
-  // The cards follow the change signal, so a usage refresh in progress ends on screen too.
   $effect(() => { if (backendCards.data) backends = backendCards.data; });
 
   async function sendMessage(body: OwnerSendBody): Promise<DeliveredMessage> {
@@ -146,6 +142,7 @@
   bind:conversationState
   data-manager-workspace={itemId}
   data-manager-view={itemId}
+  data-page-body-waiting={body.waiting}
 >
     <ResourceState shape="document"
       error={workspace.error}
@@ -213,9 +210,7 @@
 </ManagerFrame>
 
 <style>
-  /* The page's own text stands above the bands, so they wait for it the same way. */
   .manager-bands.page-waiting { visibility:hidden; }
-  /* Holds the conversation in the layer's flex column, so it can fade in with the page's body. */
   .manager-conversation { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; }
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }

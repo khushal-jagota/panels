@@ -1,4 +1,3 @@
-/** Test hosts: make a conversation the Ticket's current one, through `apply()`, as a start does. */
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import { apply } from '../core/apply.ts';
 

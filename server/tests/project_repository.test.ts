@@ -1,6 +1,3 @@
-// Gap: lower workspace and wire tests do not prove Project repository storage, home conversation
-// workspace preparation from Project records, or remote MachineRuns StartRun repository propagation.
-// Reuses ticket_fixture and a temporary bare Git remote without launching a provider process.
 import { dirname } from 'node:path';
 import { expect, test } from 'vitest';
 import { configure_conversation_start, worker_resolve } from '../runtime/conversation_start.ts';
@@ -10,16 +7,26 @@ import {
   projectsRevision,
   updateProject,
 } from '../projects/data/index.ts';
+import { create_chosen_projects } from '../github/projects.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { MachinePresenceService } from '../executor/home_presence.ts';
 import { SqliteCommandMailbox } from '../executor/home_mailbox.ts';
 import { MachineRuns } from '../executor/home_runs.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
-import { create, fixture, fixture_path, now } from './ticket_fixture.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { TestClock } from '../core/clock.ts';
+import { create_manager, update_manager } from '../managers/data.ts';
+import { save as save_schedule, schedule } from '../schedules/data.ts';
+import { schedule_clock } from '../schedules/clock.ts';
+import { apply } from '../tickets/core/apply.ts';
+import type { Ticket } from '../tickets/contracts.ts';
+import { read_ticket } from '../tickets/data/index.ts';
+import { create, edit, fixture, fixture_path, now, start_step } from './ticket_fixture.ts';
 
-test('Project stores repository_url and default_branch with branch-requires-url validation, and renames refresh chart labels', () => {
+const clock = new TestClock(new Date(now * 1000).toISOString());
+
+test('Project stores repository_url and default_branch with branch-requires-url validation, renames refresh chart labels, and a Ticket keeps its Project or follows its Manager', () => {
   const database = fixture();
   expect(() =>
     database.write((tx) =>
@@ -48,14 +55,145 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   expect(cleared.repository_url).toBeNull();
   expect(cleared.default_branch).toBeNull();
 
-  // The project revision must catch a rename in the same second as the previous edit.
+  const chosen = [
+    { full_name: 'Khushal-Jagota/Panels', default_branch: 'staging' },
+    { full_name: 'acorn-books/shop', default_branch: 'main' },
+    { full_name: 'mira/shop', default_branch: 'trunk' },
+  ];
+  database.write((tx) =>
+    updateProject(tx, created.id, { repository_url: 'git@github.com:khushal-jagota/panels' }, now),
+  );
+  const made = database.write((tx) => create_chosen_projects(tx, chosen, now));
+  expect(made).toMatchObject([
+    { name: 'shop', repository_url: 'https://github.com/acorn-books/shop.git' },
+    {
+      name: 'mira/shop',
+      repository_url: 'https://github.com/mira/shop.git',
+      default_branch: 'trunk',
+    },
+  ]);
+  expect(database.write((tx) => create_chosen_projects(tx, chosen, now))).toEqual([]);
+
   expect(cleared).not.toHaveProperty('colour');
   const before = database.read(projectsRevision);
   database.write((tx) => updateProject(tx, created.id, { name: 'Renamed' }, now + 1));
   expect(database.read(projectsRevision)).not.toBe(before);
+
+  database.write((tx) => {
+    const { repository_url } = readProject(tx, created.id);
+    updateProject(tx, 'project_vylo', { repository_url }, now);
+    updateProject(
+      tx,
+      'project_other',
+      { repository_url: 'https://github.com/example/other.git' },
+      now,
+    );
+  });
+  database.write((tx) =>
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+  );
+  const holder = (title: string, project_id: string | null) =>
+    database.write((tx) => create_manager(tx, { title, project_id, clock }).id);
+  const garden = holder('Garden', 'project_vylo');
+  const open = holder('Open', null);
+  const other = holder('Other', 'project_other');
+  const set = (id: string, project_id: string | null) =>
+    database.write((tx) => update_manager(tx, id, { edits: { project_id }, clock }));
+  const project = (ticket: { id: string }) =>
+    database.read((sql) => read_ticket(sql, ticket.id).project_id);
+  const started = (ticket: Ticket) => {
+    start_step(database, ticket.id);
+    return ticket;
+  };
+  const waits = create(database, { manager_id: garden });
+  const runs = started(create(database, { manager_id: garden }));
+  const named = create(database, { manager_id: open, project_id: created.id });
+  const none = create(database, { manager_id: open });
+  const bare = started(create(database, { manager_id: open }));
+  const all = () => [waits, runs, named, none, bare].map(project);
+  expect(all()).toEqual(['project_vylo', 'project_vylo', created.id, null, null]);
+  expect(() => create(database, { manager_id: garden, project_id: created.id })).toThrow(
+    'does not match manager',
+  );
+  expect(() => edit(database, named, { project_id: 'missing' })).toThrow('invalid project_id');
+
+  // A Manager gets another project, then its first one.
+  set(garden, 'project_other');
+  set(open, 'project_other');
+  expect(all()).toEqual(['project_other', 'project_vylo', created.id, 'project_other', null]);
+  // A Ticket that kept its project still takes other edits.
+  expect(edit(database, runs, { title: 'Runs on' }).project_id).toBe('project_vylo');
+
+  // A scheduled Ticket is a new Ticket at each run.
+  database.write((tx) =>
+    save_schedule(
+      tx,
+      { kind: 'manager', id: garden },
+      'Water',
+      {
+        zone: 'UTC',
+        times: ['12:00'],
+        daily: true,
+        ticket: { title: 'Water the beds', worker_type: 'coding' },
+      },
+      now,
+      false,
+    ),
+  );
+  set(garden, null);
+  set(open, null);
+  expect(all()).toEqual(['project_other', 'project_vylo', created.id, 'project_other', null]);
+
+  // A move between Managers follows the same rule.
+  set(garden, 'project_vylo');
+  schedule_clock.poll(database, new TestClock(new Date((now + 86400) * 1000).toISOString()));
+  const run = database.read((sql) => schedule(sql, { kind: 'manager', id: garden }, 'Water'));
+  expect(run).toMatchObject({ result: 'created' });
+  expect(project({ id: run.last_ticket_id! })).toBe('project_vylo');
+  const planted = create(database, { manager_id: garden });
+  edit(database, planted, { manager: { kind: 'manager', id: open } });
+  expect(project(planted)).toBe('project_vylo');
+  const moved = create(database, { manager_id: garden });
+  for (const ticket of [moved, runs, bare])
+    edit(database, ticket, { manager: { kind: 'manager', id: other } });
+  expect([moved, runs, bare].map(project)).toEqual(['project_other', 'project_vylo', null]);
+
+  // An opener that never left started nothing. A start that was taken back can leave a checkout.
+  const unsent = started(create(database, { manager_id: garden }));
+  const checkout = create(database, { manager_id: garden });
+  database.write((tx) => {
+    apply(tx, 'opener_not_sent', read_ticket(tx, unsent.id).step_attempt!.attempt_id, now);
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at,machine_id) VALUES('taken_back','codex','/','full',?,?)",
+      [now, HOME_MACHINE_ID],
+    );
+    const conversation = { conversation_id: 'taken_back', now };
+    apply(tx, 'conversation_started', checkout.id, {
+      ...conversation,
+      backend: 'codex',
+      model: 'sample-primary',
+      reasoning_effort: null,
+    });
+    tx.run("INSERT INTO ticket_workspace_conversations VALUES('taken_back',?,?,'folder')", [
+      checkout.id,
+      HOME_MACHINE_ID,
+    ]);
+    apply(tx, 'conversation_start_removed', checkout.id, conversation);
+  });
+  set(garden, 'project_other');
+  expect([unsent, checkout].map(project)).toEqual(['project_other', 'project_vylo']);
+
+  // By hand, a started Ticket changes only to a project with the same repository.
+  for (const ticket of [runs, bare])
+    edit(database, ticket, { manager: { kind: 'manager', id: open } });
+  expect(() => edit(database, runs, { project_id: 'project_other' })).toThrow('same repository');
+  expect(edit(database, runs, { project_id: created.id }).project_id).toBe(created.id);
+  expect(edit(database, named, { project_id: null }).project_id).toBe(null);
+  // The Manager has a project again, so its Tickets cannot name another one.
+  expect(() => edit(database, waits, { project_id: null })).toThrow('does not match manager');
 });
 
-test('MachineRuns populates StartRun.workspace_repository from the Ticket effective Project', async () => {
+test('MachineRuns populates StartRun.workspace_repository from the own Project of a Ticket', async () => {
   const database = fixture();
   const db_path = fixture_path(database);
   configure_conversation_start(database, { db_path, workspace_root: dirname(db_path) });
@@ -71,12 +209,9 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
       now,
     ),
   );
-  const manager_id = 'si_remote_mgr';
-  database.write((tx) => {
-    tx.run(
-      "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,?,?,'codex','sample-primary',?,?)",
-      [manager_id, 'Manager', project.id, now, now],
-    );
+  const manager_id = database.write((tx) => {
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    return create_manager(tx, { title: 'Manager', project_id: null, clock }).id;
   });
   expect(database.read((sql) => readProject(sql, project.id)).repository_url).toBe(
     'https://github.com/khushal-jagota/Wren.git',
@@ -111,7 +246,6 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
   };
   await presence.accept_lease(lease);
   try {
-    // A mirror hint only wakes a local poll. It must leave the real start command untouched.
     const identity = presence.current_identity()!;
     const local = mailbox.poll(identity, 0, 2, { local: true });
     const joined = mailbox.poll(identity, 0, 0.05);
@@ -119,7 +253,6 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
     mailbox.warm_repository(project.repository_url!);
     expect(await local).toEqual({ commands: [], warm_repository: project.repository_url });
     expect(await joined).toEqual({ commands: [] });
-    // A replacement while a local poll is held must fence even an empty cache hint.
     const retired = mailbox.poll(identity, 0, 2, { local: true });
     await new Promise<void>((resolve) => setImmediate(resolve));
     await presence.accept_lease({
@@ -131,7 +264,7 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
     const ticket = create(database, {
       machine_id: ORIGINAL_MAC_MACHINE_ID,
       manager_id,
-      project_id: null,
+      project_id: project.id,
       starting_branch: 'feature/shared',
     });
     const values = worker_resolve(database, ticket);

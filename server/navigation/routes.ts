@@ -22,6 +22,10 @@ import { install_request_lifetime } from '../core/http/lifetime.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { workingAgents } from './views/read.ts';
 import { snapshot } from './data/read.ts';
+import { declared_client } from '../client_versions/identity.ts';
+import type { ClientIdentity } from '../client_versions/contracts.ts';
+
+const caller = (request: FastifyRequest) => declared_client(request.headers['x-panels-client']);
 function query(values: Record<string, string>, names: string[]): Record<string, string> {
   const absent = names.filter((name) => values[name] === undefined);
   if (absent.length)
@@ -59,9 +63,9 @@ function expectedSnapshotFailure(error: unknown): boolean {
 }
 type NavigationRead<T> = (sql: ReadSql, token: CurrentAuthority) => T;
 const scopedSnapshot =
-  (value: ViewRequest): NavigationRead<CurrentViewSnapshot> =>
+  (value: ViewRequest, client: ClientIdentity | null): NavigationRead<CurrentViewSnapshot> =>
   (sql, token) =>
-    snapshot(sql, value, token);
+    snapshot(sql, value, token, client);
 function capture<T>(
   authority: NavigationAuthority,
   services: AreaServices,
@@ -129,7 +133,11 @@ export function createRoutes(): PreparedAreaRoutes {
     };
     app.get('/working-agents', (request, reply) => sendSnapshot(request, reply, workingAgents));
     app.get('/snapshot', async (request, reply) =>
-      sendSnapshot(request, reply, scopedSnapshot(view(request.query as Record<string, unknown>))),
+      sendSnapshot(
+        request,
+        reply,
+        scopedSnapshot(view(request.query as Record<string, unknown>), caller(request)),
+      ),
     );
     app.post(
       '/snapshot',
@@ -141,10 +149,10 @@ export function createRoutes(): PreparedAreaRoutes {
         } catch (error) {
           throw new HttpError(400, (error as Error).message);
         }
-        return sendSnapshot(request, reply, scopedSnapshot(value));
+        return sendSnapshot(request, reply, scopedSnapshot(value, caller(request)));
       },
     );
-    /** Authority comes first, before any stream header. A failure is the old route's answer. */
+    /** Authority comes first, before any stream header. */
     const begin_events = () => {
       const authority: NavigationAuthority | undefined = services.signalAuthority;
       if (!authority) throw new HttpError(503, 'navigation view is unavailable');
@@ -162,29 +170,35 @@ export function createRoutes(): PreparedAreaRoutes {
       { authority, token }: ReturnType<typeof begin_events>,
       sink: LiveSink,
       windowDeltas: boolean,
+      client: ClientIdentity,
     ) =>
-      // As in Python, only authority is captured before stream headers. The initial
-      // scoped read is lazy. An invalid durable view then closes the started stream.
       delivery.open(
         sink,
         authority,
         token,
         value,
-        () => capture(authority, services, scopedSnapshot(value), token).current,
+        () => capture(authority, services, scopedSnapshot(value, client), token).current,
         windowDeltas,
       );
     services.live_subscriptions?.register('navigation', (request, sink) => {
       const value = view(request.params);
       const begun = begin_events();
-      const stream = open_events(value, begun, sink, request.params.window_deltas === 'true');
+      const stream = open_events(
+        value,
+        begun,
+        sink,
+        request.params.window_deltas === 'true',
+        request.client,
+      );
       return {
         close: () => stream.close(),
-        // A scope change keeps the subscription. Its answer holds only the rows the client lacks.
         rescope: (params: Record<string, string>) => {
           const next = view(params);
           stream.rescope(
             next,
-            () => capture(begun.authority, services, scopedSnapshot(next), begun.token).current,
+            () =>
+              capture(begun.authority, services, scopedSnapshot(next, request.client), begun.token)
+                .current,
           );
         },
       };
@@ -210,7 +224,6 @@ export function createRoutes(): PreparedAreaRoutes {
       const body = String((JSON.parse(row.value) as { recap: string }).recap);
       if (createHash('sha256').update(body).digest('hex') !== value.version)
         return reply.code(409).send({ detail: 'recap source changed' });
-      // Python slices Unicode scalars, with four-byte characters bounded by the chunk budget.
       function* chunks(): Generator<string> {
         let chunk = '',
           count = 0;

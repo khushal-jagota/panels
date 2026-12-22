@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { waitingWords, type DockStatus } from "../../lib/conversation/dockPresentation";
+  import { FIRST_COPY, waitingWords, type DockStatus } from "../../lib/conversation/dockPresentation";
   import type { ConversationLens } from "../../lib/conversation/lens";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
   import SystemLine from "./SystemLine.svelte";
@@ -26,8 +26,8 @@
     onToggle: () => void;
   } = $props();
 
-  const LABELS = { "setting-up": "Setting up", working: "Working", idle: "Idle", offline: "Machine offline" } as const;
-  let live = $derived(status.kind === "setting-up" || status.kind === "working");
+  const LABELS = { "first-copy": FIRST_COPY, "setting-up": "Setting up", "running-command": "Running command", working: "Working", idle: "Idle", offline: "Machine offline" } as const;
+  let live = $derived(status.kind === "setting-up" || status.kind === "first-copy" || status.kind === "running-command" || status.kind === "working");
   /** Whether the press began on the open row. A press on the closed dock also reaches the
    *  dock (layout/dock.ts), which opens the conversation before this row hears the click; the
    *  row must not take that same click as one that closes it. */

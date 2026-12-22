@@ -10,4 +10,3 @@ export interface LocalHostBootIdentity {
   readonly host: string;
   readonly boot: string;
 }
-export type RecordedSourceSettlement = 'retired' | 'undelivered';

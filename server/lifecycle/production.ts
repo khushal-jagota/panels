@@ -1,4 +1,3 @@
-/** Final production switches, with one fresh composition closure for EVERY invocation. */
 import { startServer } from '../core/start.ts';
 import type { ConversationCompositionContext, StartedServer } from '../core/start.ts';
 import { read_dangerous_mode } from '../dangerous_mode/data.ts';
@@ -19,7 +18,7 @@ import type {
   ProductionEnvironmentDependencies,
 } from '../environments/production_contracts.ts';
 import { production_notification_delivery, production_stall_checker } from './background.ts';
-import { remember_ticket_choice } from '../runtime/conversation_start.ts';
+import { remember_ticket_choice, replace_saved_model } from '../runtime/conversation_start.ts';
 import { WAITS } from '../stalls/registry.ts';
 import {
   compose_production_backends,
@@ -106,7 +105,6 @@ export async function start_production_server(
   });
 }
 
-/** The production core and its executor recovery callbacks share one invocation. */
 export function create_production_conversation_core(
   context: ConversationCompositionContext,
   current: ReturnType<typeof compose_production_backends>,
@@ -138,6 +136,14 @@ export function create_production_conversation_core(
         { model, reasoning_effort },
         context.clock.nowUnix(),
       ),
+    on_model_replaced: (conversation_id, previous_model, selection) =>
+      replace_saved_model(
+        context.database,
+        conversation_id,
+        previous_model,
+        selection,
+        context.clock.nowUnix(),
+      ),
     publish_event: (event) => context.record.live_tail.publish_event(event),
     publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
     publish_status_changed: (id) => context.record.live_tail.views.publish_status_changed(id),
@@ -147,7 +153,6 @@ export function create_production_conversation_core(
   return system;
 }
 
-/** Shared by the real core constructor and scriptable invocation hosts. */
 export function executor_remote_recovery(
   database: Database,
   system: () => SqliteProcessConversationSystem,

@@ -1,4 +1,3 @@
-/** Pure file proof fixtures. Importing this module never starts its CLI. */
 import { createHash } from 'node:crypto';
 import { readFileSync, existsSync, readdirSync, readlinkSync } from 'node:fs';
 import {
@@ -32,10 +31,11 @@ import * as files from '../files.ts';
 import { ExecutorValidationError, parse_identity, decode_value } from '../protocol.ts';
 import { FILE_CHUNK_BYTES, FILE_TRANSFER_STALL_SECONDS } from '../configuration.ts';
 import { is_shutdown_business_cancellation } from '../../conversation/shutdown.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 
 export function file_fixture(database: Database, path: string) {
-  const staging = new FileStaging(path),
-    mailbox = new SqliteCommandMailbox(database);
+  const staging = new FileStaging(path, ORIGINAL_MAC_MACHINE_ID),
+    mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   const media = new AbortController();
   const authority = (child: WireTypes['ChildReference']): Principal => {
     const row = database.read((sql) =>
@@ -239,7 +239,7 @@ type Spec = {
 };
 async function main(raw: Spec): Promise<void> {
   if (raw.scope_only) {
-    const original = new FileStaging(raw.path),
+    const original = new FileStaging(raw.path, ORIGINAL_MAC_MACHINE_ID),
       other = new FileStaging(raw.path, raw.other_machine);
     process.stdout.write(
       JSON.stringify(
@@ -350,7 +350,7 @@ async function main(raw: Spec): Promise<void> {
       const alternate_input = await alternate.input_file(spec.identity, 'prompt', spec.ids[0]!);
       result.filename_roots = [
         alternate.staging === join(physical, 'executor-uploads') &&
-          new FileStaging(filename_alias).staging === alternate.staging,
+          new FileStaging(filename_alias, ORIGINAL_MAC_MACHINE_ID).staging === alternate.staging,
         alternate_input.sha256 ===
           (
             await files.file_digest(
@@ -415,7 +415,6 @@ async function main(raw: Spec): Promise<void> {
     (result.missing as unknown[]).push(await outcome(() => input('withdrawn')));
     const steer = await input('steer');
     await steer.close();
-    // One large distinct-block round trip, metering actual positional reads and writes.
     const large_path = new ConversationMessageFiles(spec.path).path_of('c', spec.ids[0]!);
     const status = await files.file_digest(large_path);
     const large = {
@@ -488,7 +487,6 @@ async function main(raw: Spec): Promise<void> {
       let premature: unknown;
       try {
         for await (const _piece of truncated.chunks) {
-          /* consume */
         }
       } catch (error) {
         premature = error;
@@ -510,7 +508,6 @@ async function main(raw: Spec): Promise<void> {
       clearImmediate(heartbeat);
     }
     result.performance = { elapsed_ms: performance.now() - start, max_gap_ms };
-    // Incoming cleanup retains its acquired parent even after the inbox moves that pathname.
     const original_store = inbox.store_upload;
     inbox.store_upload = async () => {
       await rename(staging.staging, staging.staging + '-held');
@@ -535,7 +532,6 @@ async function main(raw: Spec): Promise<void> {
       await unlink(staging.staging);
       await rename(staging.staging + '-held', staging.staging);
     }
-    // A never-consumed capability stays owned until the supplied invocation cutoff.
     const capability = await input('steer');
     const request = new AbortController();
     const held = held_upload(Buffer.from('resul'));

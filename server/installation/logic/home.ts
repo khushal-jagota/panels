@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { is_record } from '../../core/records.ts';
 import { timezone } from '../../measures/logic/dates.ts';
 import type { HomeInstallHost, HomeInstallRequest, HomeInstallSubmission } from '../contracts.ts';
@@ -49,6 +51,8 @@ export function home_install_request(value: unknown): HomeInstallSubmission {
     throw new Error('isolated_providers must be a boolean');
   if (value.skip_command_link !== undefined && typeof value.skip_command_link !== 'boolean')
     throw new Error('skip_command_link must be a boolean');
+  if (value.remove_unfinished !== undefined && typeof value.remove_unfinished !== 'boolean')
+    throw new Error('remove_unfinished must be a boolean');
   const owner_time_zone = timezone(
     value.owner_time_zone === undefined
       ? Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -59,6 +63,7 @@ export function home_install_request(value: unknown): HomeInstallSubmission {
     owner_time_zone,
     skip_command_link: value.skip_command_link ?? false,
     isolated_providers: value.isolated_providers,
+    ...(value.remove_unfinished === true && { remove_unfinished: true }),
   };
   if (value.update_token === undefined) return request;
   // Earlier bootstraps supplied a credential. The message never repeats it.
@@ -78,4 +83,9 @@ export function validate_home_host(
     throw new Error('Use an Apple Silicon Mac or a Linux x86_64 machine');
   if (host.system === 'darwin' && !/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(request.service))
     throw new Error('Use a valid launchd label');
+}
+/** A wrapper, not a link: the app's own bin/panels finds its app from its own path. */
+export function home_command_wrapper(root_path: string): string {
+  // It names the app folder, so it follows each update that swaps that folder.
+  return `#!/bin/sh\nexec ${shell_quote(join(root_path, 'app/bin/panels'))} "$@"\n`;
 }

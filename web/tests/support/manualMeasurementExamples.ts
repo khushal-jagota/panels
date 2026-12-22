@@ -2,7 +2,6 @@ import { PlannerFetchError } from '../../src/lib/api';
 import type { ChartBlock, ManualMeasureState, ManualWriteBody, ManualWriteResult, MeasureValue, Observation } from '../../src/lib/pageKit/contracts';
 import type { ManualMeasurementAdapter } from '../../src/lib/pageKit/manualMeasurements';
 
-// These adapters are local sample state. They do not call any measurement API.
 export const manualSampleDate = '2026-10-28';
 const dates = ['2026-10-22', '2026-10-23', '2026-10-24', '2026-10-25', '2026-10-26', '2026-10-27', manualSampleDate];
 

@@ -102,7 +102,7 @@ export async function clientFetch(input: string, init: RequestInit = {}, limitMs
 /** A sign-out, a sign-in start or the code pasted for one. Each belongs to the open sheet only: sent
  *  later, it would sign a machine out or in with nobody there. A cancel names its session and can wait. */
 export function isSignInWrite(method: string, path: string): boolean {
-  return method !== "GET" && /^\/api\/conversation\/backends\/[^/]+\/sign-in(\/[^/]+\/return-url)?$/.test(path.split("?")[0]);
+  return method !== "GET" && /^\/api\/(conversation\/backends\/[^/]+|github)\/sign-in(\/[^/]+\/return-url)?$/.test(path.split("?")[0]);
 }
 
 /** Fetch and progress uploads share one admission boundary. */
@@ -130,7 +130,9 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
     code: "update_in_progress", message: "Wait for the update to finish, then try again."
   } }, { status: 503 });
   // A credential write waits in memory only. Its secret never goes to storage, also across a restart.
-  const keepable = !path.startsWith("/api/credentials/");
+  // A decision waits in memory too: `review/decision.ts` keeps it and is the only one that sends it.
+  // So does a voice recording: `voiceNotes` keeps it, and words sent for later would reach no draft.
+  const keepable = !path.startsWith("/api/credentials/") && path !== "/api/conversation/voice-transcriptions" && !/^\/api\/tickets\/[^/]+\/decision-operations\//.test(path);
   let retained: string | null = null;
   try {
     for (;;) {

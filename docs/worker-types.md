@@ -4,8 +4,8 @@ A Worker type is a way of paying attention. Coding, research, debugging, and des
 
 ## What a type declares
 
-- **The ladder.** Every new or revised preset must put the Brief Stage and its result first. The shipped types end with Consequences, then Done. A new type can omit Consequences. Consequences covers the merge, follow-up Tickets, records and a report. The final decision authorizes this follow-through. The Reviewer for Consequences receives the report unless the choice is None. Deployment stays a separate User action. The type defines the stages between Brief and Consequences.
-- **Stage ownership.** A Worker stage is the Worker's to draft. On a **Paired** stage, the Worker opens the discussion once. The User and Worker continue in the same conversation until they share enough context for a proposal. Ownership does not decide whether a proposal waits. The [Reviewer choice](tickets.md) does.
+- **The ladder.** Every new or revised preset must put the Brief Stage and its result first. Done comes last. The type defines the stages between them, in any order. In the shipped types the last of these is Consequences, which covers the merge, follow-up Tickets, records and a report. Panels treats it like each other stage. Deployment stays a separate User action.
+- **Stage ownership.** A Worker stage is the Worker's to draft. On a **Paired** stage, the Worker opens the discussion once. The User and Worker continue in the same conversation until they share enough context for a proposal. A **command** stage is one shell command that Regular Staff runs on the Ticket's machine, and its output is the proposal. It declares the command text, a time limit, the names of any saved keys it uses, and whether an interrupted run can start again by itself. The text calls a repository script or a ready command, because nobody can change it once the Ticket exists. See [Worker steps](worker-steps.md#command-stages). Ownership does not decide whether a proposal waits. The [Reviewer choice](tickets.md) does.
 - **A specialist skill**, the instructions this kind of Worker reads on top of the shared Worker skill. See [Skills](skills.md).
 - **Launch defaults**: the backend, model, and reasoning a new Ticket copies as its starting setup. Shipped types use the tool’s model and effort defaults. The User can save a specific choice in Settings. A change affects future Tickets only.
 
@@ -30,9 +30,18 @@ A few retired types remain readable on old Tickets. They cannot be used for new 
 
 ## Changing a type
 
-The database rows are the registry. A file shipped with the code seeds an empty database and is not read again. The server and the browser both read the rows, and the browser renders whatever ladder it is sent, with no special case per type.
+The database rows are the registry. When a Panels is created, one step (`seed_shipped_worker_types`) saves the shipped types and their skills. A restart does not bring back types that a person deleted. A Panels can have no types. Then a Ticket needs its own stages, a backend and a model. The server and the browser both read the rows, and the browser renders whatever ladder it is sent, with no special case per type.
 
-Settings and the command both require the original version for edits. Only a new preset can omit it. The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the second must reload, even if they edited different stages. A conflict leaves the entire preset and its generated guidance unchanged.
+Settings and the command both require the original version for edits. Only a new preset can omit it. The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the server refuses the second save, even if they edited different stages. A refusal leaves the entire preset and its generated guidance unchanged.
+
+On the page of a Worker type in Settings, each change saves by itself. The page sends one save at a time, on the record that the last answer returned, so quick changes do not conflict with each other. After a refusal, the page reads the stored record and compares only the part that the person edited:
+
+- If that part did not change there, the edit goes on the new record, and the person sees nothing.
+- If the same text changed there, the typed text stays, with **Show saved** and **Save mine**. Only Save mine replaces the newer text.
+- If a choice changed there, the page shows the stored choice and says so.
+- If the stage was removed there, the typed text stays on the page until the person removes it.
+
+Text that did not save stays until the app reloads, also when the person leaves the page. When the window closes, the page sends the last edits in one request that can outlive it. A request that is too large for that is not lost without a word: the browser asks before it closes. A save with no clear answer can be stored, so the page reads the stored record before it sends again.
 
 A type cannot take the name of a skill that already exists. Panels refuses the save and changes nothing. This protects the skills of other types, shared skills, and leftover skills. A skill is left over when its type is deleted or moves to a new skill name. To use the name of a leftover skill, delete that skill first, even if the type had that name before.
 
@@ -44,7 +53,19 @@ Removing a type stops new Tickets of it. Existing Tickets keep running on their 
 
 Each stage can have instructions for the Worker and review questions for a Manager or The Boss. The same editor and rules apply to both. The Worker’s guide and specialist skill include only the instructions. A creator can add questions after the preset’s questions for one Ticket. Its skill and launch defaults stay intact.
 
-The New worker type is how new types are made. Changes to an existing type go to the Chief. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
+A saved stage can also hold the structure of its proposal and the design of its card. The Worker reads the structure with its workflow guide and at the start of the stage. A custom workflow for one Ticket can set both, and so can a saved Worker type. Regular Staff keeps the HTML of a design while a Ticket, a schedule or a Worker type uses it. A change reaches new Tickets only.
+
+An author works with commands, so a new card needs no release:
+
+1. `panels structure schema` prints how to write both.
+2. `panels structure preview` checks the file, draws the card on web and on a phone, and prints the text that the Worker will read.
+3. `panels structure save` puts the file on one stage of a saved Worker type. A file without a design removes the design that the stage had, and the answer says so.
+
+A Manager can save a whole Worker type, not only the parts and the card of a stage: also its stages, instructions, models and the skill that comes from them. The Manager must first get the User's yes to the exact change. The server does not check that yes. Only the User and The Boss can delete a Worker type.
+
+`panels worker-type show NAME --out DIR` writes a complete copy: the record, and one HTML file for each design. `panels worker-type save` takes that copy, also in another Regular Staff. It refuses a record whose HTML file is missing.
+
+A [package](managers.md#packages) carries types to another home and saves them through this same path. It refuses a type with a structure, a design or a command stage. Copy such a type with `worker-type show --out` and `worker-type save`. The official Coding package has Coder, Debugger, Designer, Explorer, Planner and Initiative reviewer. They are separate from the shipped types and have their own names. The New worker type is how new types are made. Changes to an existing type go to the Chief or to a Manager. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 
 ## Decisions that shape it
 
@@ -59,5 +80,6 @@ The New worker type is how new types are made. Changes to an existing type go to
 - `server/worker_types/`: workflow definitions, preset registry, guidance assembly, and storage.
 - `server/worker_types/shipped_worker_types.json`: the seed, read by `server/worker_types/shipped.ts`.
 - `web/src/components/settings/WorkerSettings.svelte`: Settings → Workers, the types and their defaults.
+- `web/src/components/settings/workerType/`: the page of one type, its path of stages and the open stage. `web/src/lib/settings/workflowSaves.svelte.ts` holds its line of saves.
 
 _Last verified: 2026-12-22._

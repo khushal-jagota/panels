@@ -1,5 +1,4 @@
 import {
-  HOME_MACHINE_ID,
   ORIGINAL_MAC_MACHINE_ID,
   same_machine_build,
   valid_uuid,
@@ -7,7 +6,6 @@ import {
 import type { ExecutorIdentity } from '../../../execution_identity.ts';
 import { counter } from '../../../executor/logic/counters.ts';
 import { same_identity } from '../../../executor/home_presence_store.ts';
-/** Pinned Mac bytes and reports survive publication expiry and later VPS failures. */
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fsyncSync, openSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readdir, rename, rm, unlink } from 'node:fs/promises';
@@ -19,6 +17,7 @@ import {
   MacArchiveInspectionError,
   MacArchiveInspectionUnsettled,
   AppValidationError,
+  package_system,
 } from '../../release/contracts.ts';
 import { atomic_write_json, missing, UpdateConflict } from '../attempts.ts';
 import { attempt_to_dict, is_object, parse_attempt } from '../codec.ts';
@@ -103,15 +102,14 @@ function json(path: string): unknown {
 function fullmatch(pattern: RegExp, value: unknown): boolean {
   return typeof value === 'string' && pattern.exec(value)?.[0] === value;
 }
-/** A format failure is not a filesystem permission or read failure. */
 function archive_failure(error: unknown): never {
   if (error instanceof Error && 'errno' in error && typeof error.errno === 'number') throw error;
-  throw new InvalidMacArchive('The Mac runtime archive is invalid.', { cause: error });
+  throw new InvalidMacArchive('The machine runtime archive is invalid.', { cause: error });
 }
-/** Main-branch signing adds its proof next to the runtime and its publication record. */
 async function zip_runtime_size(
   path: string,
   signal: AbortSignal,
+  platform: string,
   archive_name: string,
   proof_name: string,
   signing_proof_name: string | null,
@@ -181,7 +179,9 @@ async function zip_runtime_size(
       });
       archive.once('end', () => {
         if (duplicate || size === undefined || [...names].some((name) => !allowed.includes(name)))
-          reject(new UpdateConflict('The Mac runtime artifact is invalid.'));
+          reject(
+            new UpdateConflict(`The ${package_system(platform)} runtime artifact is invalid.`),
+          );
         else resolve(signing_proof_size === undefined ? { size } : { size, signing_proof_size });
       });
       if (signal.aborted) abort();
@@ -252,7 +252,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
   constructor(context: MachineUpdateCompositionContext) {
     this.context = context;
     this.root = context.root;
-    this.machine_id = context.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
+    this.machine_id = context.machine_id;
     this.archive_root = context.archive_root ?? context.root;
     this.platform = context.platform ?? 'darwin';
     this.attempts = context.attempts;
@@ -267,8 +267,8 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     this.restore_legacy_trial();
     const attempt = this.attempt();
     this.retain_applied(attempt);
-    // Start the retained Linux archive check during trial startup. The target
-    // stays inactive until commit, and stays hidden until validation finishes.
+    // The retained Linux archive check starts during trial startup; the target stays inactive
+    // until commit and hidden until validation finishes.
     if (
       context.platform === undefined &&
       attempt?.state === 'installing' &&
@@ -308,7 +308,6 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     return (this.linux_archive_owner ??= new MachineUpdateService({
       ...this.context,
       root: join(this.root, 'linux'),
-      machine_id: ORIGINAL_MAC_MACHINE_ID,
       archive_root: join(this.root, 'linux'),
       platform: 'linux',
     }));
@@ -325,6 +324,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     } catch (error) {
       if (!missing(error)) throw error;
     }
+    // The previous version numbers the request of Mac 1 without its ID, and an update can start there.
     const request_id =
       is_object(retry) &&
       retry.attempt_id === attempt.attempt_id &&
@@ -486,6 +486,9 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
   private artifact(release: PublishedUpdate) {
     return this.platform === 'linux' ? (release.linux_executor ?? null) : release.mac;
   }
+  private get system(): string {
+    return package_system(this.platform);
+  }
   private get archive_name(): string {
     return this.platform === 'linux' ? LINUX_RUNTIME_ARCHIVE_NAME : MAC_RUNTIME_ARCHIVE_NAME;
   }
@@ -503,7 +506,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       !(mac.archive_size > 0 && mac.archive_size <= MAX_MAC_RUNTIME_ARCHIVE_BYTES) ||
       !fullmatch(/[0-9a-f]{40}/, release.manifest.app_sha)
     )
-      throw new UpdateConflict('The Mac publication identity is invalid.');
+      throw new UpdateConflict(`The ${this.system} publication identity is invalid.`);
     return join(this.archive_root, 'archives', mac.archive_sha256 + '.tar.gz');
   }
   private async validate_archive(path: string, release: PublishedUpdate): Promise<void> {
@@ -543,7 +546,9 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       (linux && manifest.role !== 'executor') ||
       !native
     )
-      throw new UpdateConflict('The Mac runtime does not match its source and platform.');
+      throw new UpdateConflict(
+        `The ${this.system} runtime does not match its source and platform.`,
+      );
   }
   private read_applied(): UpdateAttempt | null {
     let source: Buffer;
@@ -559,7 +564,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     } catch (error) {
       console.warn('The applied update attempt record is invalid', this.applied_path, error);
       return null;
-    } // Source tolerates legacy request/invalid attempt JSON here only.
+    }
   }
   private retain_applied(attempt: UpdateAttempt | null): void {
     if (
@@ -596,10 +601,10 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     };
     await drain(this);
   }
-  /** Wait for this home's required package while other machines download independently. */
   async prepare_home(release: PublishedUpdate): Promise<void> {
-    if (!this.context.machines().some((machine) => machine.machine_id === HOME_MACHINE_ID)) return;
-    const local = this.for_machine(HOME_MACHINE_ID) as MachineUpdateService;
+    const home = this.context.machines().find((machine) => machine.is_home);
+    if (home === undefined) return;
+    const local = this.for_machine(home.machine_id) as MachineUpdateService;
     if (local.unchanged(release)) return;
     if (!local.artifact(release))
       throw new UpdateConflict('The release has no package for this home machine.');
@@ -716,7 +721,6 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
         await unlink(join(this.archive_root, 'archives', name));
     }
   }
-  /** Every preparation path for either platform comes through here. */
   private async prepare_once(release: PublishedUpdate): Promise<void> {
     if (!(await this.prepare_archive(release))) return;
     this.signal.throwIfAborted();
@@ -738,7 +742,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
         return true;
       }
       if (this.provider === null)
-        throw new UpdateConflict('The Mac runtime provider is unavailable.');
+        throw new UpdateConflict(`The ${this.system} runtime provider is unavailable.`);
       const parent = join(this.archive_root, 'archives');
       await mkdir(parent, { recursive: true, mode: 0o700 });
       this.signal.throwIfAborted();
@@ -752,12 +756,13 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
           const contents = await zip_runtime_size(
             downloaded,
             this.signal,
+            this.platform,
             this.archive_name,
             this.proof_name,
             this.platform === 'linux' ? null : MAC_SIGNING_PROOF_NAME,
           );
           if (contents.size !== mac.archive_size)
-            throw new UpdateConflict('The Mac runtime artifact size differs.');
+            throw new UpdateConflict(`The ${this.system} runtime artifact size differs.`);
           if (contents.signing_proof_size !== undefined)
             await check_signing_proof(
               downloaded,
@@ -829,11 +834,15 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     } catch (error) {
       if (error instanceof MacArchiveInspectionError)
         throw new UpdateConflict(
-          error.kind === 'archive' ? 'The Mac runtime archive is invalid.' : error.message,
+          error.kind === 'archive'
+            ? `The ${this.system} runtime archive is invalid.`
+            : error.message,
           { cause: error },
         );
       if (error instanceof InvalidMacArchive)
-        throw new UpdateConflict('The Mac runtime archive is invalid.', { cause: error });
+        throw new UpdateConflict(`The ${this.system} runtime archive is invalid.`, {
+          cause: error,
+        });
       throw error;
     }
   }
@@ -866,7 +875,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       request_id,
       application_revision: attempt.to_sha,
       ...this.build_identity(attempt.release),
-      // Installed machines require this field. None reads it.
+      // Installed machines require this field, although nothing in this code reads it.
       mode: 'now',
       activate: attempt.state === 'done' && attempt.to_sha === this.current_app_sha,
       archive_sha256: mac.archive_sha256,
@@ -1078,10 +1087,10 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       throw error;
     }
     if (!is_object(value) || !is_object(value.status))
-      throw new TypeError('invalid Mac status record');
+      throw new TypeError('invalid machine status record');
     const status = value.status;
     for (const key of ['request_id', 'target_revision', 'phase'])
-      if (!Object.hasOwn(status, key)) throw new TypeError(`missing Mac status field: ${key}`);
+      if (!Object.hasOwn(status, key)) throw new TypeError(`missing machine status field: ${key}`);
     // An adjacent release can save fields this one does not know.
     return {
       status: {
@@ -1157,13 +1166,15 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
           identity.application_revision !== saved.identity?.application_revision ||
           identity.build_id !== saved.identity?.build_id)
       )
-        throw new UpdateConflict('The target Mac runtime is not the present, leased one.');
+        throw new UpdateConflict(
+          `The target ${this.system} runtime is not the present, leased one.`,
+        );
       return saved.status;
     }
 
     const target = trial?.target ?? this.target();
     if (target === null || !matches_request(target, report))
-      throw new UpdateConflict('The Mac update report does not match its target.');
+      throw new UpdateConflict(`The ${this.system} update report does not match its target.`);
 
     if (report.phase === 'current' || report.phase === 'ready_to_restart') {
       if (
@@ -1176,7 +1187,9 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
           : report.phase === 'ready_to_restart' || !reports_target_build(target, identity)) ||
         (trial !== null && report.phase === 'current' && saved?.status.phase !== 'ready_to_restart')
       )
-        throw new UpdateConflict('The target Mac runtime is not the present, leased one.');
+        throw new UpdateConflict(
+          `The target ${this.system} runtime is not the present, leased one.`,
+        );
     }
 
     if (trial !== null) {
@@ -1245,12 +1258,12 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
         const path = this.archive_path(attempt.release);
         if (file(path)) return path;
       }
-    throw new UpdateConflict('The requested Mac runtime is not an update target.');
+    throw new UpdateConflict(`The requested ${this.system} runtime is not an update target.`);
   }
   prefetch_archive(archive_sha256: string): string {
     const release = this.prefetch_release();
     if (release === null || this.artifact(release)?.archive_sha256 !== archive_sha256)
-      throw new UpdateConflict('The requested Mac runtime is not the ready release.');
+      throw new UpdateConflict(`The requested ${this.system} runtime is not the ready release.`);
     return this.archive_path(release);
   }
 }

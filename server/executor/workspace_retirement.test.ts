@@ -88,9 +88,6 @@ test('machine code retires an adopted workspace only after its old process recor
       tx.run(
         "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('resumed','codex','/','full',0)",
       );
-      tx.run(
-        "INSERT INTO conversation_child_custody(conversation_id,generation,state) VALUES('resumed','supervised-before-switch','started')",
-      );
       tx.run('INSERT INTO ticket_workspace_conversations VALUES(?,?,?,?)', [
         'resumed',
         ticket.id,
@@ -110,14 +107,6 @@ test('machine code retires an adopted workspace only after its old process recor
         .simulator_public_key,
     ).toBeUndefined();
     const state = database.read((sql) => read_workspace_states_for_tickets(sql, [ticket.id]))[0]!;
-    expect(await endpoint.retire_workspace(identity, state, workspace)).toEqual({
-      authorized: false,
-    });
-    database.write((tx) =>
-      tx.run(
-        "UPDATE conversation_child_custody SET state='retired' WHERE conversation_id='resumed'",
-      ),
-    );
     database.write((tx) =>
       tx.run("INSERT INTO conversation_background_tasks VALUES('resumed','job','Work')"),
     );
@@ -133,7 +122,12 @@ test('machine code retires an adopted workspace only after its old process recor
     // The next process must recover the original key, even after the Worker has stopped.
     const restarted = { ...identity, executor_incarnation: crypto.randomUUID() };
     database.write((tx) =>
-      accept_lease_in_transaction(tx, { ...lease, identity: restarted }, now * 1000),
+      accept_lease_in_transaction(
+        tx,
+        { ...lease, identity: restarted },
+        now * 1000,
+        ORIGINAL_MAC_MACHINE_ID,
+      ),
     );
     expect((await endpoint.workspace_states(restarted, query)).simulator_public_key).toBe(
       fallback.simulator_public_key,
@@ -159,9 +153,6 @@ test('the seven-day removal is authorized after clearing the checkout changed th
       tx.run('UPDATE tickets SET done_at=0 WHERE id=?', [ticket.id]);
       tx.run(
         "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('worker','codex','/','full',0)",
-      );
-      tx.run(
-        "INSERT INTO conversation_child_custody(conversation_id,generation,state) VALUES('worker','first','retired')",
       );
       register_workspace(tx, ticket.id, 'worker', registered);
     });
@@ -193,20 +184,6 @@ test('the seven-day removal is authorized after clearing the checkout changed th
     const cleared = read_workspace_identity(folder);
     expect(cleared.machine_id).toBe(registered.machine_id);
     expect(cleared.workspace_id).not.toBe(registered.workspace_id);
-    // A process of the folder's earlier checkout still holds back the whole folder.
-    database.write((tx) =>
-      tx.run(
-        "UPDATE conversation_child_custody SET state='started' WHERE conversation_id='worker'",
-      ),
-    );
-    expect(await endpoint.retire_workspace(identity, state, cleared)).toEqual({
-      authorized: false,
-    });
-    database.write((tx) =>
-      tx.run(
-        "UPDATE conversation_child_custody SET state='retired' WHERE conversation_id='worker'",
-      ),
-    );
     expect(await endpoint.retire_workspace(identity, state, cleared)).toEqual({
       authorized: true,
     });
@@ -238,10 +215,6 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
       ] as const) {
         tx.run(
           "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES(?,'codex','/','full',0)",
-          [conversation_id],
-        );
-        tx.run(
-          "INSERT INTO conversation_child_custody(conversation_id,generation,state) VALUES(?,'first','retired')",
           [conversation_id],
         );
         register_workspace(tx, ticket_id, conversation_id, { machine_id: data_tree, workspace_id });

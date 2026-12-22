@@ -4,11 +4,18 @@ import { read_machine } from '../machines/data.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import type { ExecutorRefusal } from '../executor/contracts.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { MACHINE_UNAVAILABLE } from '../conversation/contracts.ts';
+/** How soon a Ticket label is tried again: after a closed write gate, and after a failure. */
+export const HOME_LABEL_CLOSED_RETRY_MS = 1_000;
+export const HOME_LABEL_RETRY_MS = 600_000;
 export function machine_is_present(sql: ReadSql, now_ms: number, machine_id: string): boolean {
   return judge_presence(read_presence(sql, machine_id), now_ms).presence === 'present';
+}
+/** Work that is older than the machine's present stay waited for the machine to come back. */
+export function machine_was_away_since(sql: ReadSql, at_ms: number, machine_id: string): boolean {
+  return (read_presence(sql, machine_id)?.continuous_since_ms ?? -Infinity) > at_ms;
 }
 function render_refusal(name: string, refusal: ExecutorRefusal): string {
   const server = refusal.server_identity;
@@ -47,7 +54,7 @@ export function can_execute_machine(machine_id: string, connection: ReadSql): bo
  * legacy authority still open. A replaced credential is not this: its join is pending.
  */
 export function machine_can_never_join(machine_id: string, sql: ReadSql): boolean {
-  if (machine_id === HOME_MACHINE_ID) return false;
+  if (machine_id === home_machine_id(sql)) return false;
   const row = sql.get<{ credential_sha256: string | null; legacy_closed_at_ms: number | null }>(
     'SELECT credential_sha256,legacy_closed_at_ms FROM machine_executor_credentials WHERE machine_id=?',
     [machine_id],
@@ -76,4 +83,16 @@ export function machine_unavailable_reason(machine_id: string, connection: ReadS
   const name = read_machine(connection, machine_id).name;
   const refusal = read_presence(connection, machine_id)?.refusal;
   return refusal ? render_refusal(name, refusal) : `Waiting for ${name}`;
+}
+/**
+ * Why the machine's code cannot take a command run now, or null. Machine code from before command
+ * runs says nothing. Machine code that stops or updates would hand the run straight back.
+ */
+export function command_run_blocker(sql: ReadSql, machine_id: string): string | null {
+  const lease = read_presence(sql, machine_id)?.lease;
+  if (lease?.command_runs !== true)
+    return `the machine ${read_machine(sql, machine_id).name} needs an update before it runs commands`;
+  if (lease.admission_stopped)
+    return `the machine ${read_machine(sql, machine_id).name} is stopping or updating`;
+  return null;
 }

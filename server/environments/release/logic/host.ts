@@ -1,4 +1,3 @@
-/** Source host policy over observations. Collecting those observations stays in admission. */
 import type { RuntimeContract, NodeRuntimeContract } from '../contracts.ts';
 import { AppValidationError } from '../contracts.ts';
 
@@ -55,6 +54,8 @@ export function require_minimum_node(version: string, contract: NodeRuntimeContr
     );
   const found = match.slice(1).map(Number),
     minimum = contract.minimum_node_version.split('.').map(Number);
+  // Node is held to major 22 because native modules use that ABI, and a newer major can load them
+  // incorrectly.
   if (found[0] !== contract.node_major || !at_least(found, minimum))
     throw new AppValidationError(
       `runtime requires Node ${contract.minimum_node_version} or a later Node ${contract.node_major}`,
@@ -65,7 +66,6 @@ export function require_host_node(version: string, contract: RuntimeContract): v
     throw new AppValidationError(`runtime requires Node ${contract.node_major}`);
   if (contract.version === 2) require_minimum_node(version.replace(/^v/, ''), contract);
 }
-/** Read os-release fields without evaluating quotes or shell escapes. */
 export function os_release_values(text: string): Record<string, string> {
   const values: Record<string, string> = {};
   for (const line of text.split(/\r?\n/)) {

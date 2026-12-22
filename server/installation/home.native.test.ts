@@ -334,7 +334,9 @@ test.skipIf(!admitted)(
                 scope,
                 deps.node_executable,
               );
-            // The Linux mini app has no SQLite use. Its database initialization is injected.
+            // The Linux mini app has no SQLite use. Its database initialization is injected, and
+            // leaves the file that the installer records and renames.
+            else await writeFile(path, 'injected database', { flag: 'wx', mode: 0o600 });
             record.database_initialization =
               system === 'darwin' ? 'real candidate child' : 'injected mini-app boundary';
           },

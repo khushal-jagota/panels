@@ -12,7 +12,6 @@ import {LIVE_FEED_RETRY_MS} from '../../liveSocket';
 const SCOPE_RESPONSE_TIMEOUT_MS=15_000;
 const VIEW_ROW_BUDGET=256;
 
-/** Give each window one row before a second round, up to its requested limit. */
 function allocateRows(windows:ViewWindowRequest[],budget:number):number {
   const desired=windows.map(window=>window.limit);
   for(const window of windows)window.limit=0;
@@ -41,13 +40,11 @@ export function windowIdentity(window:ViewWindowRequest):string {
 export function defaultViewRequest(locale='en-US'):ViewRequest {
   return {projection_version:VIEW_PROJECTION_VERSION,scope_generation:0,locale,selected:null,selected_conversation_id:null,windows:[
     viewWindow('rail_parents',null,{limit:60}),
-    viewWindow('rail_tickets',{kind:'chief',id:'chief'}),
+    viewWindow('active_tickets',null,{limit:0}),
     viewWindow('unread',null,{limit:20}),
   ]};
 }
 
-/** One raw immutable bounded view owns source admission. No global replica lives beside it. */
-/** `saved` is a view from an earlier launch. It shows as retained until the server's first view replaces it. */
 export function createScopedNavigationOwner(options:{transport?:ViewTransport;request?:ViewRequest;reconnectDelayMs?:number;saved?:NavigationPublication}={}) {
   const transport=options.transport ?? createViewTransport();
   const knowledge=createNavigationKnowledge();
@@ -63,7 +60,6 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
   let started=false,disposed=false;
   let controller=new AbortController();
   let closeStream:ViewConnection|undefined;
-  /** Scope changes sent on the active stream and not yet answered, oldest first. */
   let sentScopes:{scope:ViewRequest;resolve:()=>void;reject:(error:Error)=>void}[]=[];
   let reconnect:ReturnType<typeof setTimeout>|undefined;
   let demandScheduled=false;
@@ -75,7 +71,7 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
   if(options.saved){knowledge.accept(options.saved);state={...state,publication:options.saved,effective:knowledge.loseRuntime()};}
   function emit(){for(const listener of listeners)listener(state);}
   function publication(value:ViewSnapshot):NavigationPublication {
-    return Object.freeze({publicationId:++publicationSequence,admissionToken:`view:${state.generation}:${publicationSequence}`,continuity:value.coverage,cursor:null,mode:value.mode,authority:value.authority,records:Object.freeze(value.content.records),view:Object.freeze({id:value.view_id,scopeGeneration:value.scope_generation,contentVersion:value.content_version,orderingGeneration:value.ordering_generation,windows:Object.freeze(value.content.windows),counts:Object.freeze(value.content.counts)})});
+    return Object.freeze({publicationId:++publicationSequence,admissionToken:`view:${state.generation}:${publicationSequence}`,continuity:value.coverage,cursor:null,mode:value.mode,authority:value.authority,records:Object.freeze(value.content.records),view:Object.freeze({id:value.view_id,scopeGeneration:value.scope_generation,contentVersion:value.content_version,orderingGeneration:value.ordering_generation,windows:Object.freeze(value.content.windows),counts:Object.freeze(value.content.counts),workingTickets:Object.freeze(value.content.working_tickets)})});
   }
   function rememberAuthority(authority:CurrentAuthority) {
     if(lastAuthority && lastAuthority.delivery_session_id!==authority.delivery_session_id) {
@@ -101,7 +97,6 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     const health:NavigationHealth=(value.event==='snapshot'||value.event==='rescope') && scope.scope_generation===request.scope_generation ? null : state.health;
     const healthChanged=health!==state.health;
     if(value.event==='checkpoint' || unchanged) {
-      // Coverage changes do not create a new selector/DOM generation or rebuild knowledge.
       state={...state,publication:admitted,health};
       if(healthChanged)emit();
       return admitted;
@@ -110,7 +105,6 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     emit();
     return admitted;
   }
-  /** Frames of the active stream. A rescope answers the oldest sent scope change it covers. */
   function admitActive(frame:ViewFrame,generation:number):NavigationPublication|undefined {
     if(frame.event!=='rescope' || disposed || generation!==state.generation)return admit(frame,generation,activeRequest);
     const index=sentScopes.findIndex(entry=>entry.scope.scope_generation===frame.scope_generation);
@@ -139,7 +133,6 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     const next=lose('reconnecting');
     reconnect=setTimeout(()=>{if(!disposed&&state.generation===next)void startStream().catch(()=>undefined);},options.reconnectDelayMs ?? LIVE_FEED_RETRY_MS);
   }
-  /** The socket dropped. The connection card reports it, so no warning: subscribe again at once, and the socket sends it when it is live. */
   function dropped(generation:number) {
     if(disposed||generation!==state.generation)return;
     lose('reconnecting');
@@ -168,7 +161,6 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
   function replaceScopeRaw():Promise<void> {
     if(!state.effective?.runtimeCurrent || state.connection!=='subscribed')return startStreamRaw();
     cancelPending();clearTimeout(reconnect);
-    // The active stream takes the new scope in place, and the server sends only the rows this page lacks.
     const next=request;
     if(closeStream?.update?.(next))return new Promise<void>((resolve,reject)=>{sentScopes.push({scope:next,resolve,reject});});
     const token=scopeToken,scope=request,nextController=new AbortController();
@@ -199,7 +191,6 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
           buffered=applyFrame(buffered,frame);
           if(retiredSessions.has(buffered.authority.delivery_session_id))throw new Error('Retired navigation authority');
           if(lastAuthority?.delivery_session_id===buffered.authority.delivery_session_id && compareRevision(buffered.authority.availability.generation,lastAuthority.availability.generation)<0)throw new Error('Obsolete navigation authority');
-          // Active scope remains authoritative while this bounded pending stream catches up.
           if(current && sameDomain(buffered.coverage,current.coverage) && compareRevision(buffered.coverage.revision,current.coverage.revision)<0)return;
           const sameContent=current?.view_id===buffered.view_id && current.content_version===buffered.content_version && sameAuthority(current.authority,buffered.authority);
           dropSentScopes();controller.abort();closeStream?.();controller=nextController;closeStream=pendingClose;
@@ -209,11 +200,9 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
           admit(buffered,activeGeneration,scope);buffered=undefined;if(scopeOperation?.scope===scope.scope_generation)scopeOperation=undefined;if(sameContent&&hadError&&previousHealth===state.health)emit();resolve();
         }catch(error){failed(error instanceof Error?error:new Error('Invalid navigation scope'));}
       },error(){failed(new Error('Navigation scope unavailable'));},
-      // The active stream dropped with the same socket, and its restart takes the latest scope.
       dropped(){if(disposed||nextController.signal.aborted)return;if(activeGeneration!==undefined){reject(new Error('Navigation scope dropped'));dropped(activeGeneration);}}},nextController.signal);
     });
   }
-  // Bound the response for this scope independently of the shared socket's heartbeat.
   function scopeRead(start:()=>Promise<void>):Promise<void> {
     const scope=request;
     if(scopeOperation?.scope===scope.scope_generation)return scopeOperation.promise;
@@ -223,7 +212,6 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     const promise=Promise.race([response,deadline]).catch(async error=>{
       if(error.message!=='Navigation scope timed out')throw error;
       if(disposed || request.scope_generation!==scope.scope_generation)throw new Error('Obsolete navigation scope');
-      // Retire only the navigation subscription. Other feeds retain their socket.
       const generation=lose('snapshot',true);
       const signal=controller.signal;
       let snapshotTimer:ReturnType<typeof setTimeout>;
@@ -263,18 +251,13 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
       for(const window of entry.windows)windows.set(windowIdentity(window),{...window});
     }
     base.windows=[...windows.values()];
-    // Parent windows decide which sidebar cards get Ticket windows. Keep both
-    // independent of the selected page, so a rescope keeps the same rail rows.
+    // A page change must not alter these windows, or cards leave the sidebar.
     const parents=base.windows.filter(window=>window.section==='rail_parents'||window.section==='settled');
-    const sidebar=base.windows.filter(window=>window.section==='rail_tickets');
     const page=base.windows.filter(window=>window.section==='children'||window.section==='unread');
     const priority=(a:ViewWindowRequest,b:ViewWindowRequest)=>
       Number(windowIdentity(b)===priorityWindow)-Number(windowIdentity(a)===priorityWindow);
-    const remaining=VIEW_ROW_BUDGET-allocateRows(parents,VIEW_ROW_BUDGET);
-    const sidebarRows=allocateRows(sidebar,Math.ceil(remaining/2));
-    allocateRows(page.sort(priority),remaining-sidebarRows);
+    allocateRows(page.sort(priority),VIEW_ROW_BUDGET-allocateRows(parents,VIEW_ROW_BUDGET));
     if(priorityWindow)base.windows.sort(priority);
-    // Demand is metadata only. Pages never accumulate when a surface replaces its window.
     if(JSON.stringify({...base,scope_generation:0})===JSON.stringify({...request,scope_generation:0}))return;
     const next={...base,scope_generation:request.scope_generation+1};
     if(new TextEncoder().encode(JSON.stringify(next)).byteLength>128*1024)throw new Error('Navigation view request is too large');

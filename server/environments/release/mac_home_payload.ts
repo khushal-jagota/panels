@@ -1,4 +1,3 @@
-/** Host-independent file composition. Native inspection starts after this phase. */
 import { cp, mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { MAC_STATIC_FILES } from '../../executor/machine/packaging/configuration.ts';
@@ -50,8 +49,8 @@ export async function compose_mac_home_payload(
       verbatimSymlinks: true,
       errorOnExist: true,
       force: false,
-      // better-sqlite3 13.1.1 selects darwin-arm64 in its default loader.
-      // Its unused x64 prebuild cannot enter this arm64-only Mach-O closure.
+      // better-sqlite3 13.1.1 selects darwin-arm64 in its default loader, and its unused x64
+      // prebuild cannot enter this arm64-only Mach-O closure.
       filter: (path) => path !== join(modules, 'better-sqlite3/prebuilds/darwin-x64.node'),
     });
   };
@@ -76,7 +75,6 @@ export async function compose_mac_home_payload(
   await copy(web, join(app, 'web/dist'));
   await copy(join(exported, 'assets'), join(app, 'assets'));
   for (const name of HOME_WEB_SOURCE_FILES) await copy(join(exported, name), join(app, name));
-  // The server tree above already carries the static files under server/.
   for (const name of MAC_STATIC_FILES)
     if (!name.startsWith('server/')) await copy(join(exported, name), join(app, name));
   for (const name of await readdir(exported))

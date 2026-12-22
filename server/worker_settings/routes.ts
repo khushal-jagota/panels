@@ -1,6 +1,6 @@
 import { discover_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import { dirname, resolve } from 'node:path';
@@ -16,7 +16,8 @@ import {
 import * as skills from '../skills/service.ts';
 import { stale_references } from '../skills/staleness.ts';
 import * as service from './service.ts';
-import { parse_avatar_choice, parse_colour, set_chief_avatar } from '../managers/avatars.ts';
+import { set_chief_avatar } from '../managers/avatars.ts';
+import { parse_avatar_choice, parse_colour } from '../managers/logic/avatar_choice.ts';
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
   const options = () => ({
@@ -77,7 +78,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   });
   app.put('/workers/chief-of-staff/launch-defaults', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    const next = service.validate_launch_defaults(request.body);
+    const { edited_from, ...raw } = request.body;
+    const next = service.validate_launch_defaults(raw);
     const machine = database.read((sql) => agent_machine_id(sql, { kind: 'chief' }));
     await discover_model(
       database,
@@ -88,12 +90,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     return service.update_chief_launch_defaults(
       database,
       database.read((sql) =>
-        service.resolve_launch_defaults(
-          sql,
-          request.body,
-          agent_machine_id(sql, { kind: 'chief' }),
-        ),
+        service.resolve_launch_defaults(sql, raw, agent_machine_id(sql, { kind: 'chief' })),
       ),
+      edited_from,
     );
   });
   for (const method of ['PUT', 'PATCH'] as const) {
@@ -127,7 +126,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       const next = service.validate_launch_defaults(raw);
       await discover_model(
         database,
-        HOME_MACHINE_ID,
+        database.read(home_machine_id),
         require_conversation_backend_key(next.employee_backend),
         next.employee_launch_model,
       );
@@ -156,7 +155,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.post('/worker-types', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const { skill = null, edited_from = null, ...record } = request.body;
-    const definition = definition_from_json(JSON.stringify(record));
+    const definition = definition_from_json(JSON.stringify(record), false);
     if (edited_from !== null && (typeof edited_from !== 'object' || Array.isArray(edited_from)))
       throw new PlannerError('validation', 'edited_from must be a Worker type record', {});
     if (skill !== null && (typeof skill !== 'object' || Array.isArray(skill)))
@@ -164,7 +163,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const profile = definition.worker_profile;
     await discover_model(
       database,
-      HOME_MACHINE_ID,
+      database.read(home_machine_id),
       require_conversation_backend_key(profile.default_backend),
       profile.default_model,
     );

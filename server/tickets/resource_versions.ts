@@ -5,8 +5,8 @@ import { content_snapshot } from '../resource_versions/content.ts';
 import { worker_workspace } from '../runtime/conversation_start.ts';
 import { ticket_run_choice } from './data/index.ts';
 import type { EmployeeLaunchConfiguration } from './contracts.ts';
+import { requestContext } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { TICKET_PROJECT_ID } from './data/project.ts';
 import { field_revision, workspace_field, workspace_ticket } from './workspace/views.ts';
 import * as step_attempts from './data/step_attempts.ts';
 import { list_ticket_summaries_by_flags } from './views.ts';
@@ -41,18 +41,20 @@ export function ticket_start_resources(database: Database): ResourceProvider {
 }
 
 export class TicketWorkspaceResources implements ResourceProvider {
-  capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
+  capture(sql: ReadSql, request: FastifyRequest, key: string): ResourceSnapshot | null {
     const match = /^\/api\/tickets\/([^/?]+)\/workspace(?:\/fields\/([^/?]+))?$/.exec(key);
     if (!match) return null;
     const ticket_id = decodeURIComponent(match[1]);
     if (match[2] !== undefined) {
       const field = decodeURIComponent(match[2]),
         revision = field_revision(sql, ticket_id, field);
-      return { revision, read: () => workspace_field(sql, ticket_id, field) };
+      return {
+        revision,
+        read: () => workspace_field(sql, ticket_id, field, requestContext(request, sql).principal),
+      };
     }
     const row = sql.get<{ manager_id: string | null; project_id: string | null }>(
-      `SELECT t.manager_id, ${TICKET_PROJECT_ID} AS project_id
-       FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id WHERE t.id=?`,
+      'SELECT manager_id, project_id FROM tickets WHERE id=?',
       [ticket_id],
     );
     if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id });
@@ -80,7 +82,10 @@ export class TicketWorkspaceResources implements ResourceProvider {
       ]),
       step_attempts.unresolved_notes(sql, ticket_id).map((row) => [row.decision_id, row.status]),
     ]);
-    return { revision, read: () => workspace_ticket(sql, ticket_id) };
+    return {
+      revision,
+      read: () => workspace_ticket(sql, ticket_id, requestContext(request, sql).principal),
+    };
   }
 }
 

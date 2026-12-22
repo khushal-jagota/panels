@@ -11,11 +11,8 @@ Use separate absolute paths for the server's state and its workspace. Create the
 workspace before startup. Select an available local port. Start from a shell without
 inherited Regular Staff settings.
 
-`PLAN_WORKSPACE_ROOT` (YAML key `workspace_root`; the environment value wins) must be
-an existing absolute directory. An absent value or YAML null keeps the usual workspace
-default. An empty value, a relative path, a missing directory, a file, or a failed
-path resolution stops startup. Paths can use `~` and resolve to their canonical
-directory.
+`PLAN_WORKSPACE_ROOT` (YAML key `workspace_root`, the environment value wins) sets the
+default workspace.
 
 ## 2. Start the server
 
@@ -31,24 +28,11 @@ PLAN_WORKSPACE_ROOT=/absolute/path/to/isolated-workspace \
 PLAN_PORT=8877 PLAN_DISPATCH_ENABLED=false panels serve
 ```
 
-## 3. If startup refuses the workspace
+## 3. Existing conversations
 
-Startup adds `<workspace>/.agents/skills` as a symlink to `<database-parent>/skills`.
-It creates `.agents` only when absent, and that parent must be a real directory. An
-existing `skills` symlink must resolve to the same managed directory. Any other entry
-stops startup, including a real skills directory, a dangling link, or a link to
-another source. The error names the conflict and the expected target. Startup never
-replaces or removes existing entries. Select a clean workspace or arrange its
-contents, then start again. The accepted link remains after shutdown and exposes later
-managed skill updates.
+Existing conversations keep their recorded workspace through resume. After a
+configuration change, reset a conversation to use the new root on its next message.
 
-## 4. Existing conversations
-
-An explicit conversation workspace and a Worker's usable Project directory still take
-precedence. Existing conversations keep their recorded workspace through resume.
-After a configuration change, reset a conversation to use the new root on its next
-message.
-
-## 5. Stop
+## 4. Stop
 
 Stop the server when the work that needed it is finished.

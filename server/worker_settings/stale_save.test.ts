@@ -1,22 +1,28 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { create, fixture, fixture_path, read } from '../tests/ticket_fixture.ts';
 import { render_new_skill } from '../skills/logic.ts';
 import { definition_from_json, write_definition } from '../worker_types/store.ts';
+import { routes as manager_routes } from '../managers/routes.ts';
 import { routes } from './routes.ts';
 import { ChiefResources } from './resource_versions.ts';
+import { read_design_files, write_design_files } from '../cli/stage_designs.ts';
+import type { Invocation } from '../cli/contracts.ts';
+import { read_stage_design } from '../worker_types/stage_designs.ts';
 import type { FastifyRequest } from 'fastify';
-// The picker and full saves use different HTTP payloads but write the same preset.
-// The phone reads the Worker list and skills as versioned resources: after the saves, each
-// version provider must still build the body that its route serves.
 test('preset saves keep independent model and workflow edits and reject competing or unversioned writes and foreign skill names', async () => {
   const database = fixture();
   const config = loadConfig(undefined, {
     PLAN_DB_PATH: fixture_path(database),
     PLAN_TEST_MODE: '1',
   });
-  const app = await createApp(config, { database, areas: [{ prefix: '/api', routes }] });
+  const app = await createApp(config, {
+    database,
+    areas: [routes, manager_routes].map((area) => ({ prefix: '/api', routes: area })),
+  });
   try {
     const ticket = create(database, { worker_type: 'research' });
     const url = '/api/worker-types/research';
@@ -58,13 +64,73 @@ test('preset saves keep independent model and workflow edits and reject competin
     expect((await app.inject({ url })).json()).toEqual(first.json());
     expect((await settings()).specialist_skill.markdown_body).toBe(guidance);
     expect(read(database, ticket.id).workflow).toEqual(ticket.workflow);
-    // A later edit to guidance must keep saved questions and leave the old Ticket alone.
     const saved = first.json();
     expect(
       (await save({ ...saved, guidance: 'Updated guidance.', edited_from: saved })).statusCode,
     ).toBe(200);
     expect((await app.inject({ url })).json().stages[0].review_questions).toEqual([question]);
     expect(read(database, ticket.id).workflow.stages[0]).not.toHaveProperty('review_questions');
+    // Skills and the models of the Chief and new Managers follow the same rule. An agent or a
+    // command sends no `edited_from`, and its save must still work.
+    database.write((tx) =>
+      tx.run('INSERT INTO manager_launch_defaults VALUES (1,?,?,?)', [
+        defaults.employee_backend,
+        defaults.employee_launch_model,
+        defaults.employee_launch_reasoning_effort,
+      ]),
+    );
+    const model = (name: string) => ({ ...defaults, employee_launch_model: name });
+    for (const [method, target, thing, detail, make] of [
+      [
+        'PATCH',
+        '/api/skills/panels-manager',
+        'skill',
+        { skill_name: 'panels-manager', field: 'markdown_body' },
+        (text: string) => ({ markdown_body: `\n${text}\n` }),
+      ],
+      [
+        'PATCH',
+        '/api/skills/panels-manager',
+        'skill',
+        { skill_name: 'panels-manager', field: 'description' },
+        (text: string) => ({ description: text }),
+      ],
+      ['PUT', '/api/workers/chief-of-staff/launch-defaults', 'model choice', {}, model],
+      ['PUT', '/api/managers/launch-defaults', 'model choice', {}, model],
+    ] as const) {
+      const send = (payload: object) => app.inject({ method, url: target, payload });
+      expect((await send(make('opened'))).statusCode, target).toBe(200);
+      // The second send repeats a save whose answer was lost.
+      for (const _ of [1, 2])
+        expect((await send({ ...make('newer'), edited_from: make('opened') })).statusCode).toBe(
+          200,
+        );
+      const late = await send({ ...make('late'), edited_from: make('opened') });
+      expect(late.statusCode, target).toBe(409);
+      // The web and the iPhone read this exact refusal.
+      expect(late.json()).toEqual({
+        error: {
+          code: 'revision_conflict',
+          message: `This ${thing} changed since you opened it. Reload it to see the saved version, then make your edit again.`,
+          detail,
+        },
+      });
+      // The save from the current version works only if the refused save changed nothing.
+      expect((await send({ ...make('next'), edited_from: make('newer') })).statusCode).toBe(200);
+    }
+    // A save of the description adds the outer blank lines to the body. That is not another edit.
+    const source_text = '---\nname: panels-manager\ndescription: Old\n---\nBody';
+    const skills = [{ name: 'panels-manager', source_text }];
+    await app.inject({ method: 'POST', url: '/api/skills/apply', payload: { skills } });
+    for (const payload of [
+      { description: 'New', edited_from: { description: 'Old' } },
+      { markdown_body: 'New', edited_from: { markdown_body: 'Body' } },
+    ])
+      expect(
+        (await app.inject({ method: 'PATCH', url: '/api/skills/panels-manager', payload }))
+          .statusCode,
+      ).toBe(200);
+
     for (const key of ['/api/workers', '/api/skills']) {
       const body = database.read((sql) =>
         new ChiefResources().capture(sql, {} as FastifyRequest, key)!.read(),
@@ -114,6 +180,61 @@ test('preset saves keep independent model and workflow edits and reject competin
     expect((await stored('/api/skills/invented-skill')).markdown_body).toContain(
       'Edited guidance.',
     );
+
+    // Risk: the files of a Worker type lose its parts or its look on the way to another Panels, a
+    // later save drops them, or a record without its HTML gives cards that nobody can draw.
+    const drawn = '<h1>{{answer}}</h1>';
+    const with_card = async () => {
+      const now = await stored('/api/worker-types/invented');
+      return { now, card: now.stages[1] as { structure: object[]; design: { html: string } } };
+    };
+    const { now: bare } = await with_card();
+    const structure = [{ id: 'answer', kind: 'text', label: 'Answer', guidance: 'One line.' }];
+    const put = (record: any, change: object, edited_from: object | null = record) =>
+      save({
+        ...record,
+        stages: record.stages.map((s: object, i: number) => (i === 1 ? { ...s, ...change } : s)),
+        ...(edited_from && { edited_from }),
+      });
+    expect((await put(bare, { structure, design: { html: drawn } })).statusCode).toBe(200);
+    const { now: carded, card } = await with_card();
+    expect(card.structure).toEqual(structure);
+    expect(card.design.html).toMatch(/^[0-9a-f]{64}$/);
+    const other_part = await put(carded, { structure: [{ ...structure[0], id: 'other' }] });
+    expect(other_part.json().error.message).toContain('{{answer}} is not a name');
+    await app.inject({
+      method: 'PUT',
+      url: '/api/workers/invented/launch-defaults',
+      payload: next,
+    });
+    expect((await with_card()).card).toEqual(card);
+    const folder = join(dirname(fixture_path(database)), 'copy');
+    const write_copy = (record: Record<string, any>) =>
+      write_design_files(
+        record,
+        folder,
+        async (sha256) => database.read((sql) => read_stage_design(sql, sha256)!),
+        (message) => {
+          throw new Error(message);
+        },
+      );
+    const { now: kept_type } = await with_card();
+    await expect(
+      write_copy({ ...kept_type, stages: [{ id: '../x', design: card.design }] }),
+    ).rejects.toThrow('cannot be the name of a file');
+    const [file] = await write_copy(kept_type);
+    const copy = JSON.parse(readFileSync(file!, 'utf8'));
+    expect(copy.stages[1].design).toEqual({ html: `@${copy.stages[1].id}.html` });
+    await app.inject({ method: 'DELETE', url: '/api/worker-types/invented' });
+    await app.inject({ method: 'DELETE', url: '/api/skills/invented-skill' });
+    database.write((tx) => tx.run('DELETE FROM stage_designs'));
+    expect((await put(copy, { design: card.design }, null)).json().error.message).toContain(
+      'Send its HTML file too',
+    );
+    await read_design_files({ values: { input_json: file } } as unknown as Invocation, copy.stages);
+    expect((await save(copy)).statusCode).toBe(200);
+    expect((await with_card()).card).toEqual(card);
+    expect(database.read((sql) => read_stage_design(sql, card.design.html))).toBe(drawn);
 
     // Homes can hold a name from before the rule.
     const old_record = { ...invented('Old-Skill'), worker_type: 'old' };

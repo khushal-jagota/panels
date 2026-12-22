@@ -1,4 +1,3 @@
-/** A server without its executor has no native execution route. */
 import { expect, test, vi } from 'vitest';
 import { fixture } from './ticket_fixture.ts';
 import { loadConfig } from '../core/config.ts';
@@ -13,8 +12,8 @@ import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { BackendSpawnFailed } from '../conversation/backends/contracts.ts';
 import { LocaleBackendChildFactory } from '../executor/routing.ts';
 
-// Risk: server startup used driver.create(), which created native agent and provider owners
-// even though recorded conversations were routed to machines.
+// Risk: server startup used driver.create(), which created native agent and provider owners even
+// though recorded conversations were routed to machines.
 test('missing machine execution refuses every server factory without constructing a native driver', () => {
   const database = fixture();
   const bindings = create_production_backend_bindings();

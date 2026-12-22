@@ -12,7 +12,6 @@ import { assert_installer_path } from '../environments/updates/installer/configu
 import { assert_release_execution } from '../environments/release/process.ts';
 import {
   close_native_descriptor,
-  directory_open_flags,
   open_relative,
   rename_relative,
 } from '../executor/machine/platform.ts';
@@ -27,13 +26,14 @@ import {
   canonical_root,
   check_home_port,
   current_directory,
-  home_command_wrapper,
   home_settings,
   same_inode,
   write_service_files,
+  write_start_links,
 } from './home.ts';
 import type { InstallationAttempt } from './home.ts';
-import { validate_home_host } from './logic/home.ts';
+import { remove_root } from './unfinished.ts';
+import { home_command_wrapper, validate_home_host } from './logic/home.ts';
 import {
   MOVED_HOME_ENTRIES,
   move_install_request,
@@ -182,6 +182,7 @@ export async function install_moved_home(
       deps.execution,
     );
     await write_service_files(service, files, deps);
+    await write_start_links(service, files);
     // The machine's join may have written the command already. It is never replaced.
     if (!(await exists(command_link)))
       await files.file(command_link, home_command_wrapper(root_path), 0o755);
@@ -247,16 +248,5 @@ export async function remove_moved_home(
     if (!absent(error)) throw error;
   }
   if (!root.exists) return;
-  const files = new InstallationFiles(deps.execution);
-  try {
-    const parent = files.directory(dirname(root.path));
-    current_directory(parent);
-    const fd = open_relative(parent.fd, basename(root.path), directory_open_flags);
-    const proof = { path: root.path, fd, info: fstatSync(fd), parent };
-    files.directories.set(root.path, proof);
-    current_directory(proof);
-    files.remove_tree(proof, deps.execution);
-  } finally {
-    files.close();
-  }
+  remove_root(root.path, deps.execution);
 }

@@ -145,7 +145,7 @@ systemctl --user show panels-live.service -p ActiveState -p Delegate -p KillMode
 Expect `ActiveState=active`, `Delegate=yes`, and `KillMode=control-group`. If the normal
 update already supplies that exact restart, create the drop-in and reload before it.
 Do not restart twice. Do not migrate active Workers between groups. The existing
-service stop covers the entire subtree, including old Workers. After that restart,
+service stop covers the entire subtree. After that restart,
 new supervised processes use delegated groups. Generated executor units receive the same setting
 at installation. Restart them through their ordinary update route. This ticket does
 not apply either change to a live service.
@@ -173,22 +173,10 @@ and login probes retain their separate lifetime.
 ### Operator installation
 
 Install the home service through the ordinary release route. Workers must not reload
-or restart the live service. Existing unit-backed custody remains readable until
-exact retirement proves cleanup. Do not erase old process records to clear a fence.
-
-After old Worker units retire, the operator can remove the obsolete slice files from
-the user service directory. New Worker launches need neither slice. Keep the home's
-existing OOM protection and service properties. No root OOM or memory configuration
-change is part of Worker supervision.
-
-At release, stop installing `panels.slice` and `panels-workers.slice` from this folder
-into `~/.config/systemd/user/`. Remove their old copy, enable, and start steps from
-local installation instructions. Do not create per-Worker transient services or add
-Worker slice assignments. These services had no static Worker template to remove.
-Retain exact-unit evidence until old unit-backed custody retires. Then remove the
-obsolete slice files and perform any user-manager reload through the operator's
-release procedure. Keep `panels-live.service` and the backup, maintenance, watchdog,
-and deployment-runner units. This repository change performs no live unit operation.
+or restart the live service. Workers have no unit or slice of their own. If a home still
+has `panels.slice` or `panels-workers.slice` in `~/.config/systemd/user/`, the operator
+can remove the files and reload the user manager through the release procedure. Do not
+create per-Worker transient services or add Worker slice assignments.
 
 On a disposable Linux home, verify that the home retains its configured OOM score,
 that each Worker uses at least 0, and that its tools inherit the Worker score. Check

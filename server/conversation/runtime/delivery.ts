@@ -3,6 +3,7 @@ import { start_session } from '../backends/session.ts';
 import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
   recipient_attempts_for,
+  recipient_messages_for_turn,
   mark_recipient_attempt,
   with_recipient_attempts,
 } from '../../message_delivery/data/recipient_deliveries.ts';
@@ -16,6 +17,7 @@ import {
   NeedsRebind,
   PromptWriteRefused,
   PromptWriteFailed,
+  SavedSessionMissing,
   SessionContinuityFailed,
   SessionLoadFailed,
   BackendAdapterError,
@@ -40,7 +42,13 @@ import {
 import { one_prompt_from } from '../logic/held_line.ts';
 import { selection_change_from_wire } from '../logic/run_choice.ts';
 import type { BackendSelection } from '../../drivers/core/selection.ts';
-import { prefix_message_content_text, text_message_content } from '../message_content.ts';
+import {
+  joined_runs_of_text,
+  MessageText,
+  prefix_message_content_text,
+  text_message_content,
+} from '../message_content.ts';
+import { MessageFileMissing } from '../record/message_files.ts';
 import { error_text, log_backend_failure } from '../backends/failure_summary.ts';
 import { recorded_failure_detail } from '../logic/backend_events.ts';
 import type { MessageContent } from '../message_content.ts';
@@ -61,6 +69,7 @@ import type { RunningTurn, StoredConversationEvent } from '../record/contracts.t
 import type { PromptDeliveryFate } from '../contracts.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import { uncertain_row, refused_row, prompt_row } from './messages.ts';
+import { tell_missing_session_once } from './cancellations.ts';
 import { field_mutation } from './save_attempt.ts';
 import { ConversationRecord } from '../record/contracts.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
@@ -92,24 +101,14 @@ function owned(host: DeliveryServices, state: ConversationState, reservation: Re
     throw new DeliveryCancelled();
   }
 }
-/**
- * A process that the server started before the switch to machine code can still hold the
- * conversation's vendor session. A Ticket's cleanup recheck guards a Worker. Any other
- * conversation starts no child until that process record is proven retired.
- */
-function waits_for_recorded_source(state: ConversationState): boolean {
-  return !state.local_child_retirement_proven && !state.local_preparation_cancelled;
-}
-/** Before a new turn opens, retire an idle recorded process, as a kill does. */
-async function retire_recorded_source(
-  host: SqliteProcessConversationSystem,
-  state: ConversationState,
-): Promise<void> {
-  if (state.child !== null) return;
-  await host.ensure_local_custody(state);
-  if (state.child_is_quarantined || !waits_for_recorded_source(state)) return;
-  if (await host.options.store.retire_idle_recorded_source(state.record.conversation_id))
-    state.local_child_retirement_proven = true;
+/** An earlier prompt was delivered, so a start without the identifier would lose that history. */
+export function missing_saved_session_identifier(
+  store: { has_delivered_prompt(conversation_id: string): boolean },
+  record: { vendor_session_cursor: string | null; conversation_id: string },
+): boolean {
+  return (
+    record.vendor_session_cursor === null && store.has_delivered_prompt(record.conversation_id)
+  );
 }
 async function ensure_child(
   host: DeliveryServices,
@@ -117,7 +116,6 @@ async function ensure_child(
   reservation: ReservedTurn,
   message: Message,
 ): Promise<BackendChild> {
-  await host.ensure_local_custody(state);
   if (state.dispatch_blocked)
     throw new BackendSpawnFailed(
       'The backend stopped after an earlier failure and was not replaced yet.',
@@ -131,12 +129,10 @@ async function ensure_child(
       throw new SessionLoadFailed('The previous backend process is still present.');
     return state.child;
   }
-  if (waits_for_recorded_source(state))
-    throw new BackendSpawnFailed(
-      'An agent process that the server started earlier is not proven ended. Select Stop to end it, then send your message again.',
-    );
   if (state.interrupted_session && !state.record.vendor_session_cursor)
     throw new SessionLoadFailed('The original session identifier is missing.');
+  if (missing_saved_session_identifier(host.options.store, state.record))
+    throw new SavedSessionMissing();
   const previous = state.record.resolved_start();
   const resolved = new ResolvedConversationStart({
     ...previous,
@@ -152,22 +148,18 @@ async function ensure_child(
     message_files: host.options.message_files,
   });
   child_dangerous_mode.set(child, resolved.dangerous_mode);
-  if (child.confirm_cli_compatible)
-    await host.native_operation(() => child.confirm_cli_compatible!());
-  if (child.stop_outside_lock) {
-    const retained = host.retained_run(state);
-    if (retained === null) throw new BackendSpawnFailed('Backend did not retain its run identity');
-    state.retained_child_reference = retained.reference;
-    state.delivery_uncertain = false;
-    state.child = child;
-    await host.persist(state, () =>
-      host.start_admission.bind_child(
-        host.options.store.start_admission_database,
-        reservation.token,
-        retained.reference,
-      ),
-    );
-  }
+  const retained = host.retained_run(state);
+  if (retained === null) throw new BackendSpawnFailed('Backend did not retain its run identity');
+  state.retained_child_reference = retained.reference;
+  state.delivery_uncertain = false;
+  state.child = child;
+  await host.persist(state, () =>
+    host.start_admission.bind_child(
+      host.options.store.start_admission_database,
+      reservation.token,
+      retained.reference,
+    ),
+  );
   // A machine normally accepts a prompt command before the start result arrives.
   const require_session_load =
     !resolved.model ||
@@ -191,17 +183,17 @@ async function ensure_child(
         'Regular Staff cannot confirm that the old turn stopped in this workspace and session.',
       );
   } catch (error) {
-    if (!child.stop_outside_lock || require_session_load) {
+    if (require_session_load) {
       state.child = child;
       state.child_is_quarantined = true;
-      await host.discard_child(state, child);
+      host.discard_child(state, child);
     }
     throw error;
   } finally {
     if (state.preparing_child === child) state.preparing_child = null;
   }
   if (host.shutting_down || state.reserved_turn !== reservation) {
-    if (!host.shutting_down || !child.stop_outside_lock) await host.discard_child(state, child);
+    if (!host.shutting_down) host.discard_child(state, child);
     throw new DeliveryCancelled();
   }
   state.child = child;
@@ -238,6 +230,32 @@ async function compose(
     return content;
   }
   return prefix_message_content_text(content, role, ROLE_TEXT_PROMPT_SEPARATOR);
+}
+/** The machine refuses a whole prompt that names a file it cannot get. */
+function with_notice_in_front(
+  host: DeliveryServices,
+  state: ConversationState,
+  notice: MessageContent,
+  content: MessageContent,
+): MessageContent {
+  const pieces = joined_runs_of_text(
+    notice.map((piece) => {
+      if (piece instanceof MessageText) return piece;
+      try {
+        host.options.message_files.path_of(state.record.conversation_id, piece.stored_file_id);
+        return piece;
+      } catch (error) {
+        if (!(error instanceof MessageFileMissing)) throw error;
+        return new MessageText({
+          text: `\n[${piece.file_name === null ? 'An image' : `The file "${piece.file_name}"`} came with this message. It is missing now.]`,
+        });
+      }
+    }),
+  );
+  const last = pieces.at(-1);
+  return last instanceof MessageText
+    ? [...pieces.slice(0, -1), ...prefix_message_content_text(content, last.text, '\n\n')]
+    : [...pieces, ...content];
 }
 export async function deliver_prompt(
   host: DeliveryServices,
@@ -329,8 +347,8 @@ export async function deliver_prompt(
   const had_child = state.child !== null;
   if (reservation.automatic_compaction && !had_child)
     return result({ suppression_reason: 'automatic_compaction_child_stopped' });
-  // A local child implies a live instance. A remote child's backend may have none on this
-  // home; its driver still says how a running child takes the change.
+  // The child's backend may have no live instance on this home. Its driver still says how a
+  // running child takes the change.
   const entry = host.options.backend_registry.get(state.record.backend_key);
   const planner = entry?.kind === 'live' ? entry.instance : (entry?.driver ?? null);
   // A normal refusal settles the queue rows. Preserve them on an unverified reload.
@@ -371,7 +389,7 @@ export async function deliver_prompt(
   let { decisions, interruption_notice } = await decide(recovery_turn_number);
   let survivors = batch.filter((_message, index) => decisions[index].suppression_reason === null);
   if (survivors.length === 0) {
-    await host.discard_child(state, child);
+    host.discard_child(state, child);
     return result({
       suppression_reason:
         decisions.find((decision) => decision.suppression_reason)?.suppression_reason ?? null,
@@ -402,7 +420,7 @@ export async function deliver_prompt(
         ),
       );
       if (refusal) {
-        await host.discard_child(state, target);
+        host.discard_child(state, target);
         return result({
           refusal_reason: R.model_resolution_failed,
           refusal_detail: refusal,
@@ -411,7 +429,7 @@ export async function deliver_prompt(
       }
     }
     const reference = state.retained_child_reference;
-    if (target.stop_outside_lock && reference !== null)
+    if (reference !== null)
       await host.persist(state, () =>
         host.start_admission.bind_child(
           host.options.store.start_admission_database,
@@ -456,7 +474,7 @@ export async function deliver_prompt(
     const sender_content = one_prompt_from(survivors);
     let wire_content = await compose(host, state, sender_content);
     if (interruption_notice !== null)
-      wire_content = prefix_message_content_text(wire_content, interruption_notice, '\n\n');
+      wire_content = with_notice_in_front(host, state, interruption_notice, wire_content);
     owned(host, state, reservation);
     await host.persist(state, () =>
       note_pending_owner_sends(
@@ -476,7 +494,6 @@ export async function deliver_prompt(
       state.record.conversation_id,
       survivors,
       reservation.token.turn_number,
-      target.reference ? 'mailbox' : 'local',
     );
     const accepted = await with_recipient_attempts(recipient_attempts, () =>
       host.native_operation(() =>
@@ -548,6 +565,7 @@ export async function deliver_prompt(
     }
     reservation.prompt_write_attempted = false;
     host.start_admission.bind_source(reservation.token, null);
+    host.start_admission.count_replaced_program(reservation.token);
     rebound = true;
     await state.lock.run(() => {
       owned(host, state, reservation);
@@ -584,7 +602,7 @@ export async function deliver_prompt(
       ({ decisions, interruption_notice } = await decide(recovery_turn_number));
       survivors = batch.filter((_message, index) => decisions[index].suppression_reason === null);
       if (survivors.length === 0) {
-        await host.discard_child(state, child);
+        host.discard_child(state, child);
         return result({
           suppression_reason:
             decisions.find((decision) => decision.suppression_reason)?.suppression_reason ?? null,
@@ -600,8 +618,11 @@ export async function deliver_prompt(
       return await write(child);
     } catch (next) {
       if (next instanceof NeedsRebind) reservation.prompt_write_attempted = false;
+      // No agent started, so nothing recovered and there is no replacement to discard.
+      const session_missing = next instanceof SavedSessionMissing;
+      if (session_missing) state.recovered_failed_child = false;
       if (next instanceof PromptWriteFailed || hold_on_load_failure(next)) throw next;
-      await host.discard_child(state, child);
+      if (!session_missing) host.discard_child(state, child);
       if (next instanceof NeedsRebind)
         // A failed first child was logged above, so the log line names only the fresh one.
         return backend_refusal(
@@ -617,7 +638,7 @@ export async function deliver_prompt(
     } finally {
       if (rebound && !same_turn(state.reserved_turn?.token ?? null, reservation.token)) {
         // The replacement belongs only to this exact admitted delivery.
-        await host.discard_child(state, child);
+        host.discard_child(state, child);
       }
     }
   }
@@ -650,6 +671,7 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
     return {
       ...backend_refusal(state, R.backend_did_not_start, error, true),
       continuity_failed: true,
+      saved_session_missing: error instanceof SavedSessionMissing,
     };
   if (error instanceof BackendSpawnFailed)
     return backend_refusal(state, R.backend_did_not_start, error, true);
@@ -664,17 +686,108 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
   throw error;
 }
 
-/** A durable never-ran prompt already has its row. Repeat bytes on its original turn only. */
-export async function write_replayed_prompt(
+/** An agent accepted this prompt. Save its rows and its running turn together. */
+async function save_started_turn(
   host: DeliveryServices,
   state: ConversationState,
-  token: import('../backends/contracts.ts').TurnToken,
+  running: RunningTurn,
+  messages: readonly Message[],
+  options: {
+    mode: PromptDeliveryMode;
+    composed_content_delivered: boolean;
+    owner_read_through_sequence: number | null;
+  },
+): Promise<ModelChangedEventPayload | null> {
+  const [first, ...rest] = messages;
+  const selected =
+    first.selection_change ?? (!state.record.model ? state.child_selection?.selection : null);
+  const change = selected?.model
+    ? new ModelChangedEventPayload({
+        model: selected.model,
+        reasoning_effort: selected.reasoning_effort,
+      })
+    : null;
+  const boundary = options.owner_read_through_sequence;
+  const written = await host.persist(
+    state,
+    () =>
+      host.options.store.append_delivered_prompt(state.record.conversation_id, {
+        prompt: prompt_row(first, options.mode),
+        extra_prompts: rest.map((message) => prompt_row(message, options.mode)),
+        model_change: change,
+        lifecycle: [
+          turn_fact(running.token, S.running),
+          ...open_prompt_fact(host, running.token, S.started),
+        ],
+        composed_content_delivered: options.composed_content_delivered,
+        recording_receipt: first.recording_receipt,
+        extra_recording_receipts: rest.flatMap((message) =>
+          message.recording_receipt ? [message.recording_receipt] : [],
+        ),
+        owner_read_through_sequence: boundary,
+      }),
+    [field_mutation(state, 'running_turn', running)],
+  );
+  host.note_written(state, written);
+  const owner_rows = written.filter(
+    (row) => row.payload.kind === 'prompt' && row.payload.sender?.kind === 'owner',
+  );
+  if (owner_rows.length > 0)
+    state.record = new ConversationRecord({
+      ...state.record,
+      owner_read_through_sequence: Math.max(
+        state.record.owner_read_through_sequence,
+        boundary ?? Math.max(...owner_rows.map((row) => row.sequence)),
+      ),
+    });
+  state.has_delivered_prompt = true;
+  state.delivery_uncertain = false;
+  // A Stop can wait for its result while a replay is accepted. It stays the owner of the ending.
+  if (state.phase !== 'ending') set_phase(state, 'running');
+  return change;
+}
+/** The sender of a queued or replayed message is gone, so its choice is remembered here. */
+async function announce_started_turn(
+  host: DeliveryServices,
+  state: ConversationState,
+  change_to_remember: ModelChangedEventPayload | null,
+): Promise<void> {
+  if (host.shutting_down) return;
+  host.options.emit_change?.();
+  if (change_to_remember)
+    await host.options.on_held_model_change?.(
+      state.record.conversation_id,
+      change_to_remember.model,
+      change_to_remember.reasoning_effort,
+    );
+}
+/** The agent has this prompt, but no receipt says so. No sender sends it again. */
+function receipt_not_saved(state: ConversationState, error: unknown): string | null {
+  if (error instanceof Error && error.name === 'AbortError') throw error;
+  console.error(
+    `conversation ${state.record.conversation_id} delivered a prompt but could not save its receipt`,
+    error,
+  );
+  return recorded_failure_detail(`Receipt save failed: ${error_text(error)}`);
+}
+
+/**
+ * Write a prompt that never ran again, on its original turn only. False means that the agent took
+ * it, but the home could not save that.
+ */
+export async function write_replayed_prompt(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  running: RunningTurn,
   prompt: import('../record/contracts.ts').UndeliveredTurnPrompt,
   check_owner: () => void,
-): Promise<void> {
+): Promise<boolean> {
+  const { token } = running;
+  const start_recorded = new Deferred<void>();
   const reservation: ReservedTurn = {
     token,
     resolved: new Deferred<void>(),
+    start_recorded,
     automatic_compaction: prompt.automatic_compaction,
     automatic_notice: false,
     memory_notice_only: false,
@@ -689,38 +802,36 @@ export async function write_replayed_prompt(
   try {
     check_owner();
     state.reserved_turn = reservation;
-    // Its original prompt is already durable, so callbacks need no receipt barrier.
+    // A stop must not wait for this write. The events of the turn wait for `start_recorded`.
     reservation.resolved.resolve();
   } finally {
     release();
   }
   let child = state.child;
   const selection_change = selection_change_from_wire(prompt, state.record);
+  const message: Message = {
+    held_prompt_id: '',
+    content: prompt.sender_content,
+    sender_label: prompt.sender_label,
+    sender: null,
+    recipient: null,
+    sender_message_id: null,
+    sent_at_unix_milliseconds: null,
+    snapshot_sent_at_unix_milliseconds: 0,
+    selection_change,
+    owner_read_through_sequence: null,
+    acknowledge_owner_on_failure: false,
+    recovery_references: [],
+    recording_receipt: null,
+    queue_reason: 'requested',
+    delivery_uncertain: false,
+    system_generated: true,
+  };
   try {
-    if (child === null) {
-      const message: Message = {
-        held_prompt_id: '',
-        content: prompt.sender_content,
-        sender_label: prompt.sender_label,
-        sender: null,
-        recipient: null,
-        sender_message_id: null,
-        sent_at_unix_milliseconds: null,
-        snapshot_sent_at_unix_milliseconds: 0,
-        selection_change,
-        owner_read_through_sequence: null,
-        acknowledge_owner_on_failure: false,
-        recovery_references: [],
-        recording_receipt: null,
-        queue_reason: 'requested',
-        delivery_uncertain: false,
-        system_generated: true,
-      };
-      child = await ensure_child(host, state, reservation, message);
-    }
+    child ??= await ensure_child(host, state, reservation, message);
     check_owner();
     const reference = state.retained_child_reference;
-    if (child.stop_outside_lock && reference !== null)
+    if (reference !== null)
       await host.persist(state, () =>
         host.start_admission.bind_child(
           host.options.store.start_admission_database,
@@ -739,19 +850,50 @@ export async function write_replayed_prompt(
         automatic_compaction: prompt.automatic_compaction,
       }),
     );
+    const { store } = host.options;
+    const linked = recipient_messages_for_turn(store.start_admission_database, token);
+    const messages = linked.length ? linked : [message];
+    let not_saved: { detail: string | null } | null = null;
+    await state.lock.run(async () => {
+      check_owner();
+      const id = state.record.conversation_id;
+      if (!store.is_at_intent(id, K.turn, String(token.turn_number))) return;
+      const bounds = messages.flatMap((sent) => sent.owner_read_through_sequence ?? []);
+      let change: ModelChangedEventPayload | null;
+      try {
+        change = await save_started_turn(host, state, running, messages, {
+          mode: prompt.mode,
+          composed_content_delivered: accepted.composed_content_delivered,
+          owner_read_through_sequence: bounds.length ? Math.max(...bounds) : null,
+        });
+      } catch (error) {
+        not_saved = { detail: receipt_not_saved(state, error) };
+        // As after a normal start, the turn is unknown to the home, and its agent is replaced.
+        state.running_turn = null;
+        return;
+      }
+      await announce_started_turn(host, state, change);
+    });
+    if (not_saved !== null) {
+      const { detail } = not_saved as { detail: string | null };
+      await record_uncertainty_or_log(host, state, reservation, messages, messages, detail);
+      return false;
+    }
     if (accepted.agent_acceptance_proven && state.child === child)
       await host.accept_automatic_start(state, token);
     check_owner();
+    return true;
   } catch (error) {
     if (error instanceof NeedsRebind) {
       host.start_admission.bind_source(token, null);
-      if (child !== null) await host.discard_child(state, child);
+      if (child !== null) host.discard_child(state, child);
     }
     check_owner();
     throw error;
   } finally {
     if (state.reserved_turn === reservation) state.reserved_turn = null;
     reservation.resolved.resolve();
+    start_recorded.resolve();
   }
 }
 
@@ -775,6 +917,18 @@ function prompt_fact(token: TurnToken, status: LifecycleFact['status']): Lifecyc
     status,
     provider_identity: null,
   };
+}
+
+/** A restart can settle the prompt fact before a replay. A settled fact stays as it is. */
+function open_prompt_fact(
+  host: DeliveryServices,
+  token: TurnToken,
+  status: LifecycleFact['status'],
+): readonly LifecycleFact[] {
+  const fact = prompt_fact(token, status);
+  return host.options.store.is_at_intent(token.conversation_id, fact.kind, fact.identity)
+    ? [fact]
+    : [];
 }
 
 export function new_running_turn(
@@ -806,7 +960,6 @@ export async function reserve_turn(
   automatic_compaction = false,
   sender_message_ids: readonly (string | null)[] = [],
 ): Promise<ReservedTurn> {
-  await retire_recorded_source(host, state);
   const requests = host.start_admission.requests_for(sender_message_ids);
   let number: number;
   try {
@@ -968,8 +1121,16 @@ async function deliver_and_record(
       !reservation.prompt_write_attempted
     ) {
       return state.lock.run(async () => {
-        state.stop_hold = 'load_failed';
-        host.abandon_reservation(state, reservation, 'idle');
+        const session_missing = error instanceof SavedSessionMissing;
+        // The identifier can return before this lock. Then nothing else releases the queue.
+        const session_returned = session_missing && state.record.vendor_session_cursor !== null;
+        state.stop_hold = session_returned
+          ? null
+          : session_missing
+            ? 'session_missing'
+            : 'load_failed';
+        const drain_continues = session_returned && queued && !promoted;
+        host.abandon_reservation(state, reservation, drain_continues ? 'draining' : 'idle');
         host.finish_held_deliveries(state, batch);
         const lifecycle = [
           turn_fact(reservation.token, S.unavailable),
@@ -988,11 +1149,17 @@ async function deliver_and_record(
                   (detail ? ' ' + detail : ''),
               });
         const rows = await host.persist(state, () =>
-          host.options.store.append_events(state.record.conversation_id, [notice], { lifecycle }),
+          host.options.store.append_events(
+            state.record.conversation_id,
+            session_missing ? [] : [notice],
+            { lifecycle },
+          ),
         );
         host.note_written(state, rows);
+        if (session_missing && !session_returned) await tell_missing_session_once(host, state);
         for (const message of [...batch].reverse())
           if (!message.dispatch_memory_note) host.hold_prompt(state, message, 0);
+        if (session_returned && !drain_continues) host.schedule_drain(state);
         return new PromptDeliveryQueued({ queue_position: 1 });
       });
     }
@@ -1074,7 +1241,12 @@ async function deliver_and_record(
     try {
       if (delivery.refusal_reason !== null) {
         // A message can arrive while the check runs. Retirement must not drain it past the failure.
-        if (delivery.continuity_failed && state.held_prompts.length)
+        // With a missing identifier, the drain meets the same check and holds the queue itself.
+        if (
+          delivery.continuity_failed &&
+          !delivery.saved_session_missing &&
+          state.held_prompts.length
+        )
           state.stop_hold = 'load_failed';
         const lifecycle = [
           turn_fact(reservation.token, S.unavailable),
@@ -1137,14 +1309,6 @@ async function deliver_and_record(
         return new PromptDeliveryRefused({ refusal_reason: delivery.refusal_reason });
       }
       const first = survivors[0];
-      const selected =
-        first.selection_change ?? (!state.record.model ? state.child_selection?.selection : null);
-      const change = selected?.model
-        ? new ModelChangedEventPayload({
-            model: selected.model,
-            reasoning_effort: selected.reasoning_effort,
-          })
-        : null;
       const owner_bounds = survivors
         .filter((message) => message.owner_read_through_sequence !== null)
         .map((message) => message.owner_read_through_sequence!);
@@ -1154,68 +1318,20 @@ async function deliver_and_record(
           : null
         : first.owner_read_through_sequence;
       const running = new_running_turn(reservation);
-      let written: readonly StoredConversationEvent[];
+      let change: ModelChangedEventPayload | null;
       try {
-        written = await host.persist(
-          state,
-          () =>
-            host.options.store.append_delivered_prompt(state.record.conversation_id, {
-              prompt: prompt_row(first, reservation.mode),
-              extra_prompts: survivors
-                .slice(1)
-                .map((message) => prompt_row(message, reservation.mode)),
-              model_change: change,
-              lifecycle: [
-                turn_fact(reservation.token, S.running),
-                prompt_fact(reservation.token, S.started),
-              ],
-              composed_content_delivered: delivery.composed_content_delivered,
-              recording_receipt: first.recording_receipt,
-              extra_recording_receipts: survivors
-                .slice(1)
-                .flatMap((message) =>
-                  message.recording_receipt ? [message.recording_receipt] : [],
-                ),
-              owner_read_through_sequence: boundary,
-            }),
-          [field_mutation(state, 'running_turn', running)],
-        );
+        change = await save_started_turn(host, state, running, survivors, {
+          mode: reservation.mode,
+          composed_content_delivered: delivery.composed_content_delivered,
+          owner_read_through_sequence: boundary,
+        });
       } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') throw error;
+        receipt_save_detail = receipt_not_saved(state, error);
         receipt_save_gave_up = true;
-        receipt_save_detail = recorded_failure_detail(`Receipt save failed: ${error_text(error)}`);
-        console.error(
-          `conversation ${state.record.conversation_id} delivered a prompt but could not save its receipt`,
-          error,
-        );
         return new PromptDeliveryUncertain();
       }
-      host.note_written(state, written);
-      const owner_rows = written.filter(
-        (row) => row.payload.kind === 'prompt' && row.payload.sender?.kind === 'owner',
-      );
-      if (owner_rows.length > 0)
-        state.record = new ConversationRecord({
-          ...state.record,
-          owner_read_through_sequence: Math.max(
-            state.record.owner_read_through_sequence,
-            boundary ?? Math.max(...owner_rows.map((row) => row.sequence)),
-          ),
-        });
-      state.has_delivered_prompt = true;
-      state.delivery_uncertain = false;
-      set_phase(state, 'running');
       host.finish_held_deliveries(state, reservation.messages);
-      if (!host.shutting_down) {
-        host.options.emit_change?.();
-        if (change && queued) {
-          await host.options.on_held_model_change?.(
-            state.record.conversation_id,
-            change.model,
-            change.reasoning_effort,
-          );
-        }
-      }
+      await announce_started_turn(host, state, queued ? change : null);
       return new PromptDeliveryStarted();
     } finally {
       if (state.phase !== 'starting') {
@@ -1227,18 +1343,13 @@ async function deliver_and_record(
   if (receipt_save_gave_up) {
     // The agent has this prompt, but its receipt save gave up. Record it as possibly
     // delivered, so no sender resends it.
-    await record_delivery_uncertainty(
+    await record_uncertainty_or_log(
       host,
       state,
       reservation,
       survivors,
       batch,
       receipt_save_detail,
-    ).catch((failure: unknown) =>
-      console.error(
-        `conversation ${state.record.conversation_id} could not record an uncertain delivery`,
-        failure,
-      ),
     );
     await state.lock.run(() => host.abandon_reservation(state, reservation, 'idle'));
   }
@@ -1258,6 +1369,17 @@ export function abandon_reservation(
   reservation.resolved.resolve();
 }
 
+async function record_uncertainty_or_log(
+  ...values: Parameters<typeof record_delivery_uncertainty>
+): Promise<void> {
+  const [, state] = values;
+  await record_delivery_uncertainty(...values).catch((failure: unknown) =>
+    console.error(
+      `conversation ${state.record.conversation_id} could not record an uncertain delivery`,
+      failure,
+    ),
+  );
+}
 async function record_delivery_uncertainty(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -1278,7 +1400,7 @@ async function record_delivery_uncertainty(
           state.record.conversation_id,
           [uncertain_row(message, reservation.mode, failure_detail)],
           {
-            lifecycle: [prompt_fact(reservation.token, S.unknown)],
+            lifecycle: open_prompt_fact(host, reservation.token, S.unknown),
             recording_receipt: message.recording_receipt,
           },
         ),
@@ -1304,12 +1426,9 @@ export async function wait_for_reservation(
   token: TurnToken | null,
   retry_later_at?: number,
 ): Promise<void> {
-  while (
-    state.reserved_turn &&
-    !state.reserved_turn.resolved.settled &&
-    same_turn(state.reserved_turn.token, token)
-  ) {
-    if (host.shutting_down) return;
-    await wait_for_item(state.reserved_turn.resolved.promise, retry_later_at);
+  while (state.reserved_turn && same_turn(state.reserved_turn.token, token)) {
+    const recorded = state.reserved_turn.start_recorded ?? state.reserved_turn.resolved;
+    if (recorded.settled || host.shutting_down) return;
+    await wait_for_item(recorded.promise, retry_later_at);
   }
 }

@@ -19,6 +19,13 @@ export const MAX_LIVE_EVENTS_PER_BATCH = 64;
 export const MAX_MACHINE_UPDATE_RESPONSE_BYTES = 64 * 1024;
 export const EXECUTOR_HANDOVER_CLOSE_PATH = '/api/executor/credential/handover/close';
 export const FILE_TRANSFER_STALL_SECONDS = 60;
+/** A list of a Ticket's files says that it is alive while the home hashes a large file. The machine
+ * ends a silent list after `FILE_TRANSFER_STALL_SECONDS`. */
+export const TICKET_FILE_LIST_SIGN_SECONDS = 15;
+/** Before the second try of a read that a disk failed. */
+export const READ_AGAIN_SECONDS = 1;
+/** The longest time that a move waits while the old machine still sends the Ticket's files. */
+export const WORK_MOVE_FILES_LIMIT_SECONDS = 1800;
 export const LEASE_INTERVAL_SECONDS = 10;
 export const LEASE_CONTINUITY_SECONDS = 25;
 export const CONTACT_FLUSH_INTERVAL_SECONDS = 10;
@@ -26,6 +33,8 @@ export const HELD_POLL_EVIDENCE_MS = LEASE_INTERVAL_SECONDS * 1500;
 export const MAX_MAILBOX_POLL_COMMANDS = 32;
 export const MAX_MAILBOX_POLL_BYTES = 4 * 1024 * 1024;
 export const STEER_DELIVERY_LIMIT_SECONDS = 10;
+/** A stop that failed is repeated after this time, while its machine is present. */
+export const STOP_REPEAT_SECONDS = 60;
 export const CLEANUP_RECHECK_TIMEOUT_SECONDS = 30;
 export const DRAIN_RETRY_INITIAL_SECONDS = 1;
 export const DRAIN_RETRY_MAX_SECONDS = 60;
@@ -35,7 +44,7 @@ export const BACKEND_CONTROL_LIMIT_SECONDS = 60;
 /** The Ticket's machine fetches the request, finds the listener and opens the relay. This
  * stays under the CLI's 30-second limits, so the Chief hears the outcome. */
 export const PREVIEW_REGISTRATION_LIMIT_SECONDS = 20;
-/** A machine's first transcript scan builds its cache. It stays within the browser's 120 s scan limit. */
+/** A machine's first transcript scan builds its cache. A page does not wait for it. */
 export const USAGE_SUMMARY_LIMIT_SECONDS = 110;
 export const CATALOG_CLEANUP_SECONDS = 2;
 export const MAC_AGENT_PROCESS_PROBE_TIMEOUT_SECONDS = 10;

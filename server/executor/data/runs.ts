@@ -1,31 +1,28 @@
 import { counter } from '../logic/counters.ts';
-/** Durable run and exact child-assignment custody. All writes use the invocation door. */
 import { BackendSpawnFailed, RetainedBackendRun } from '../../conversation/backends/contracts.ts';
 import type { ChildReference } from '../../conversation/backends/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { machine_unavailable_reason } from '../../tickets/locale_configuration.ts';
 import { current_incarnation, require_incarnation_owner } from '../home_presence_store.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { ExecutorValidationError, decode_json } from '../protocol.ts';
 import type { WireValue } from '../contracts.ts';
 import {
+  acting_child_owner,
   open_child_assignment,
   prepare_command_in_transaction,
   record_prompt_outcome_in_transaction,
 } from './child_custody.ts';
 
-/** Who a machine code child works for. A conversation without an agent identity owns itself. */
 export interface ChildOwner {
   readonly kind: 'ticket' | 'chief' | 'manager' | 'conversation';
-  /** The Ticket id, the Chief principal's id, the Manager id, or the conversation id. */
   readonly id: string;
 }
 
 export class ExecutorStore {
   readonly database: Database;
   readonly machine_id: string;
-  constructor(database: Database, machine_id: string = ORIGINAL_MAC_MACHINE_ID) {
+  constructor(database: Database, machine_id: string) {
     this.database = database;
     this.machine_id = machine_id;
   }
@@ -148,14 +145,17 @@ export class ExecutorStore {
           this.machine_id,
         ],
       );
-      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL)', [
-        child.executor_incarnation,
-        child.child_id,
-        child.conversation_id,
-        principal_kind,
-        principal_id,
-        now_ms,
-      ]);
+      tx.run(
+        'INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES (?,?,?,?,?,?)',
+        [
+          child.executor_incarnation,
+          child.child_id,
+          child.conversation_id,
+          principal_kind,
+          principal_id,
+          now_ms,
+        ],
+      );
     });
   }
   has_closed_child_assignment(child: ChildReference): boolean {
@@ -166,6 +166,13 @@ export class ExecutorStore {
   }
   child_assignment(child: ChildReference): readonly [string, string] | null {
     return this.database.read((sql) => this.open_child_assignment(sql, child));
+  }
+  /** Null when the child is closed or revoked: it acts for nobody. */
+  acting_owner(child: ChildReference): readonly [string, string] | null {
+    return this.database.read((sql) => {
+      require_incarnation_owner(sql, child.executor_incarnation, this.machine_id);
+      return acting_child_owner(sql, child);
+    });
   }
   open_child_assignment(sql: ReadSql, child: ChildReference): readonly [string, string] | null {
     require_incarnation_owner(sql, child.executor_incarnation, this.machine_id);

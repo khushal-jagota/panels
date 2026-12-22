@@ -1,49 +1,20 @@
-/**
- * `panels page preview` renders the owner's view of one page in a headless Chromium.
- *
- * Agents cannot open the web app, so the browser loads `web/dist` from this installation, and
- * every API read goes through the CLI read path as this agent. Writes are refused, so the render
- * changes nothing. The live socket is answered here: navigation subscriptions get the HTTP
- * snapshot of the same view, and other feeds stay quiet.
- */
-import { mkdir, readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Page, Route, WebSocketRoute } from 'playwright-core';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, send } from '../../cli/http.ts';
 import { CliFailure } from '../../cli/errors.ts';
-import { indexHtml } from '../../core/http/static.ts';
+import { open_web_preview, PREVIEW_ORIGIN, type WebPreview } from '../../cli/web_preview.ts';
 import { executor_client_settings } from '../../core/config.ts';
 import type { CurrentViewSnapshot } from '../../../web/src/lib/navigation/contracts.ts';
 import { rescopeFromSnapshots } from '../../../web/src/lib/navigation/views/rescopeFrame.ts';
 
-const ORIGIN = 'https://panels.preview';
 const WIDTHS = [
   { name: 'desktop', width: 1440, height: 900, scale: 1, mobile: false },
   { name: 'phone', width: 390, height: 844, scale: 2, mobile: true },
 ] as const;
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
-  '.ttf': 'font/ttf',
-  '.ico': 'image/vnd.microsoft.icon',
-  '.webmanifest': 'application/manifest+json',
-};
-/** The longest wait for the page to settle after its last read. */
 const SETTLE_MS = 30_000;
-/** The page counts as settled when no read is open for this long. */
 const QUIET_MS = 800;
-/** Owner-only reads of the app shell. They refuse every agent and never draw page content. */
 const OWNER_SHELL_READS = new Set(['/api/updates', '/api/work-moves/operations']);
-/** The tallest image, so one runaway page cannot make a huge file. */
 const MAX_HEIGHT = 12_000;
 
 function target_hash(values: Invocation['values']): { hash: string; label: string } {
@@ -55,7 +26,6 @@ function target_hash(values: Invocation['values']): { hash: string; label: strin
   };
 }
 
-/** The relay returns a JSON array as `{data}` and other text as `{text}`. */
 function relayed_body(invocation: Invocation, value: unknown): { body: string; type: string } {
   if (executor_client_settings(invocation.environment).root && value && typeof value === 'object') {
     const keys = Object.keys(value);
@@ -68,7 +38,6 @@ function relayed_body(invocation: Invocation, value: unknown): { body: string; t
   return { body: JSON.stringify(value), type: 'application/json' };
 }
 
-/** The reason a relayed read failed, from the error that `send` throws. */
 function failure_message(error: unknown): string {
   if (!(error instanceof CliFailure)) return error instanceof Error ? error.message : String(error);
   const text = (error.result.stderr || error.result.stdout).trim();
@@ -79,7 +48,6 @@ function failure_message(error: unknown): string {
   }
 }
 
-/** Every API read of the page, so the command knows when the page settled and what failed. */
 class Reads {
   open = 0;
   last = Date.now();
@@ -88,7 +56,6 @@ class Reads {
   constructor(invocation: Invocation) {
     this.invocation = invocation;
   }
-  /** One GET through the CLI read path. A refused read only leaves part of the page empty. */
   async get(path: string): Promise<{ value: unknown } | { failure: string }> {
     this.open++;
     try {
@@ -118,14 +85,13 @@ class Reads {
 
 async function serve(
   invocation: Invocation,
-  root: string,
-  index: string,
+  preview: WebPreview,
   reads: Reads,
   route: Route,
 ): Promise<void> {
   const request = route.request();
   const url = new URL(request.url());
-  if (url.origin !== ORIGIN) return route.abort();
+  if (url.origin !== PREVIEW_ORIGIN) return route.abort();
   if (url.pathname.startsWith('/api/')) {
     if (request.method() !== 'GET')
       return route.fulfill({
@@ -145,38 +111,13 @@ async function serve(
     const { body, type } = relayed_body(invocation, answer.value);
     return route.fulfill({ status: 200, contentType: type, body });
   }
-  for (const [prefix, folder] of [
-    ['/_app/', 'web/dist'],
-    ['/assets/', 'assets'],
-    ['/static/', 'static'],
-  ] as const) {
-    if (!url.pathname.startsWith(prefix)) continue;
-    const file = resolve(
-      root,
-      folder,
-      '.' + decodeURIComponent(url.pathname.slice(prefix.length - 1)),
-    );
-    if (!file.startsWith(resolve(root, folder) + '/') || !existsSync(file))
-      return route.fulfill({ status: 404, body: '' });
-    const extension = file.slice(file.lastIndexOf('.'));
-    return route.fulfill({
-      status: 200,
-      contentType: MIME[extension] ?? 'application/octet-stream',
-      body: await readFile(file),
-    });
-  }
-  if (request.resourceType() === 'document')
-    return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: index });
-  return route.fulfill({ status: 404, body: '' });
+  return preview.serve_app(route);
 }
 
-/** Answers the live socket: `ready`, then a snapshot for each navigation subscription. */
 function answer_live(reads: Reads, socket: WebSocketRoute): void {
   let seq = 0;
   const send_frame = (sub: string | null, kind: string, data?: unknown) =>
     socket.send(JSON.stringify({ seq: ++seq, sub, kind, data }));
-  // The page holds the last snapshot of each subscription. A scope change gets a `rescope`
-  // frame against it: every held row leaves, and every row of the new snapshot arrives.
   const held = new Map<string, CurrentViewSnapshot>();
   const snapshot = async (id: string, params: Record<string, string> | undefined) => {
     const query = new URLSearchParams(params ?? {}).toString();
@@ -203,7 +144,6 @@ function answer_live(reads: Reads, socket: WebSocketRoute): void {
   });
 }
 
-/** The app scrolls inside its own panes. Grow the window until the tallest pane fits. */
 async function fit_height(page: Page, width: number, height: number): Promise<void> {
   const needed = await page.evaluate(() => {
     let extra = 0;
@@ -225,33 +165,12 @@ export async function run_page_preview(invocation: Invocation): Promise<CommandR
     fail_validation(invocation, 'Use exactly one of --manager ID or --chief.', {
       recovery: 'panels page preview --help',
     });
-  const root =
-    invocation.environment.PLAN_APP_ROOT?.trim() || resolve(import.meta.dirname, '../../..');
-  if (!existsSync(join(root, 'web/dist/index.html')))
-    fail_validation(
-      invocation,
-      `This installation has no built web app at ${join(root, 'web/dist')}.`,
-    );
-  const out = resolve(values.out ?? (invocation.environment.TMPDIR?.trim() || tmpdir()));
-  await mkdir(out, { recursive: true });
-  const { chromium } = await import('playwright-core');
-  let browser;
-  try {
-    browser = await chromium.launch({ headless: true });
-  } catch (error) {
-    fail_validation(
-      invocation,
-      'No Chromium for page previews on this machine. Install it once with: ' +
-        `npx --prefix ${join(root, 'server')} playwright-core install chromium-headless-shell`,
-      { cause: error },
-    );
-  }
-  const index = await indexHtml(root, invocation.environment.PLAN_APP_SHA ?? null);
+  const preview = await open_web_preview(invocation);
   const files: string[] = [];
   const failed = new Map<string, string>();
   try {
     for (const size of WIDTHS) {
-      const context = await browser!.newContext({
+      const context = await preview.browser.newContext({
         viewport: { width: size.width, height: size.height },
         deviceScaleFactor: size.scale,
         isMobile: size.mobile,
@@ -260,21 +179,24 @@ export async function run_page_preview(invocation: Invocation): Promise<CommandR
         colorScheme: 'light',
       });
       const reads = new Reads(invocation);
-      await context.route('**/*', (route) => serve(invocation, root, index, reads, route));
+      await context.route('**/*', (route) => serve(invocation, preview, reads, route));
       await context.routeWebSocket(/\/api\/live/, (socket) => answer_live(reads, socket));
       const page = await context.newPage();
-      await page.goto(`${ORIGIN}/${hash}`);
+      await page.goto(`${PREVIEW_ORIGIN}/${hash}`);
       await reads.settled(page);
       await fit_height(page, size.width, size.height);
       await reads.settled(page);
-      const file = join(out, `page-${label.replace(/[^A-Za-z0-9_-]/g, '_')}-${size.name}.png`);
+      const file = join(
+        preview.out,
+        `page-${label.replace(/[^A-Za-z0-9_-]/g, '_')}-${size.name}.png`,
+      );
       await page.screenshot({ path: file });
       files.push(file);
       for (const [path, failure] of reads.failed) failed.set(path, failure);
       await context.close();
     }
   } finally {
-    await browser!.close();
+    await preview.browser.close();
   }
   const failed_reads = [...failed].map(([path, failure]) => ({ path, failure }));
   const note = failed_reads.length

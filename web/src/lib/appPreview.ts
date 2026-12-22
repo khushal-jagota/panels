@@ -1,19 +1,28 @@
 import { desktopBridge } from "../desktop/bridge";
 import { TICKET_ID_PATTERN } from "./ticketId";
 
-/** A published app stays at its server address, even in the desktop app. */
 export type AppPreview = { kind: "app-preview"; href: string };
 
 let desktopOrigin: string | null = null;
 
-/** Resolve the same address for clicks and restored workspace links. Desktop
- * screens without a release SHA do not carry the server address in their HTML. */
+/** Desktop screens without a release SHA do not carry the server address in their HTML. */
 export async function readPreviewOrigin(): Promise<void> {
   if (location.protocol === "panels:") desktopOrigin = await desktopBridge().storedServerAddress();
 }
 
 export function panelsOrigin(): string {
   return desktopOrigin ?? (typeof location === "undefined" ? "" : location.origin);
+}
+
+/** The one rule for a link to a page of the app: the hash it opens (empty for the app's
+ * front page), or null for any other link. `page` is the window that the app runs in, and
+ * `server` is the Panels server, whose address the Mac app's window does not have. */
+export function appPageHash(url: URL, page: { protocol: string; host: string }, server: string): string | null {
+  const here = url.protocol === page.protocol && url.host === page.host;
+  const atServer = url.origin !== "null" && url.origin === server;
+  if (!(here || atServer) || (url.pathname !== "/" && url.pathname !== "")) return null;
+  if (!url.href.includes("#")) return "";
+  return url.hash.startsWith("#/") ? url.hash : null;
 }
 
 const PREVIEW_PATH = new RegExp(`^/dev/tickets/${TICKET_ID_PATTERN}/[a-f0-9]{32}/`);

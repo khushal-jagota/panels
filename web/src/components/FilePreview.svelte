@@ -7,7 +7,6 @@
   import { observeVisibleContent, resetVisibleContentHeight } from "../lib/visibleContent";
   import type { FilePreviewTarget } from "../lib/filePreview";
   import {
-    boundedConversationTextPreview,
     markdownExpansionFor,
     resolvePreview
   } from "../lib/filePreview";
@@ -23,7 +22,6 @@
     mode = "embedded",
     depth = 0,
     visited = [],
-    knownSizeLabel,
     download,
     linkText,
     mediaSize = null,
@@ -34,14 +32,9 @@
     mode?: "embedded" | "full";
     depth?: number;
     visited?: string[];
-    knownSizeLabel?: string;
     download?: { href: string; fileName: string };
-    /** The words the author wrote for this link, which read as part of the sentence. */
     linkText?: string;
-    /** An embedded picture's or video's recorded size. Without one, a conversation fits it
-     *  into a fixed frame. Either way its box is drawn before it loads. */
     mediaSize?: MediaSize | null;
-    /** This browser's own copy of a picture or video it sent, drawn under the stored one. */
     backdrop?: string;
     chatMedia?: boolean;
   } = $props();
@@ -57,6 +50,11 @@
   }
 
   let text = $state<string | null>(null);
+  /**
+   * The server sends an SVG from chat only as a download, so the app builds the picture. It is a
+   * data address because a script in it can never run on the Panels origin.
+   */
+  let svgPicture = $state<string | null>(null);
   let error = $state("");
   const original = $derived(resolvePreview(target));
   const linked = $derived(target.kind === "conversation-file" && target.fileName === undefined);
@@ -66,59 +64,39 @@
     : original);
 
   $effect(() => {
-    // Only standalone Markdown lacks a conversation row with the file types.
     if (!linked || target.kind !== "conversation-file" || target.mediaKind !== undefined || !visible) return;
     const href = original.href;
     const controller = new AbortController();
     void readLinkedMedia(href, controller.signal).then(hint => {
       if (hint && !controller.signal.aborted) media = { href, ...hint };
-    }).catch(() => { /* Keep the original link if the server cannot identify the file. */ });
+    }).catch(() => {});
     return () => controller.abort();
   });
+  let chatSvg = $derived(target.kind === "conversation-file" && !target.href.startsWith("data:")
+    && resolved.kind === "image" && /\.svg$/i.test(target.fileName ?? ""));
+  let pictureHref = $derived(chatSvg ? svgPicture : resolved.href);
   let expansion = $derived(markdownExpansionFor(resolved, depth, visited));
-  // Embedded, an HTML or Markdown artifact is a link in its sentence. The full preview
-  // is one press away, so nothing is fetched or framed here.
-  // Drawn in a line of text. The template puts nothing between its tags, so the link adds no
-  // space of its own: "open the design." keeps its full stop against the link.
-  let artifactLink = $derived(mode === "embedded" && (resolved.kind === "html" || resolved.kind === "markdown"));
-  let shouldFetchText = $derived(
-    (resolved.kind === "markdown" && expansion.expandable && !artifactLink)
-      || resolved.kind === "text"
-  );
+  let artifactLink = $derived(mode === "embedded" && ["html", "markdown", "text", "table", "pdf"].includes(resolved.kind));
+  let shouldFetchText = $derived(resolved.kind === "markdown" && expansion.expandable && !artifactLink);
   let showsMedia = $derived(
     (resolved.kind === "image" || resolved.kind === "video" || resolved.kind === "audio") &&
       !error
   );
-  let showsDocument = $derived((shouldFetchText || resolved.kind === "pdf") && !error);
+  let showsDocument = $derived(shouldFetchText && !error);
   /** A picture, video or sound that did not load. The box keeps its size and says so. The
    *  small player of a sound in a text says it in its own line (EmbeddedMediaPreview). */
   let failedMedia = $derived(Boolean(error) && (resolved.kind === "image" || resolved.kind === "video" || resolved.kind === "audio"));
   let inline = $derived(!showsMedia && !showsDocument && !failedMedia);
 
-  let isCard = $derived(mode === "embedded" && showsDocument);
-  /** An embedded picture or video: its box is drawn at once, and the media inside it once
-   *  it comes into view. */
   let embeddedMedia = $derived(mode === "embedded" && showsMedia && (resolved.kind === "image" || resolved.kind === "video"));
   let frame = $derived(mediaFrame(mediaSize ?? (media?.href === original.href ? mediaSizeOf(media) : null)));
-  function clipping(element: HTMLElement) {
-    const inner = element.firstElementChild;
-    const measure = () => element.classList.toggle("file-preview-clip--cut",
-      text !== null && element.scrollHeight > element.clientHeight);
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    if (inner) observer.observe(inner);
-    measure();
-    return { destroy: () => observer.disconnect() };
-  }
-
-  /** The video's length, for the address it was read from. */
   let measuredDuration = $state<{ href: string; seconds: number } | null>(null);
   let duration = $derived(measuredDuration?.href === resolved.href ? measuredDuration.seconds : 0);
   function clock(seconds: number) {
     return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
   }
   function openViewer(event: MouseEvent, kind: "image" | "video") {
-    openMediaViewer({ href: resolved.href, label: resolved.label, kind,
+    openMediaViewer({ href: pictureHref ?? resolved.href, label: resolved.label, kind,
       downloadName: download?.fileName ?? resolved.label }, event.currentTarget as HTMLElement);
   }
 
@@ -137,16 +115,14 @@
     const current = resolved;
     text = null;
     error = "";
-    if (!visible || !shouldFetchText) return;
+    svgPicture = null;
+    if (!visible || !(shouldFetchText || chatSvg)) return;
     const controller = new AbortController();
     readManagedFile(current.href, controller.signal)
       .then((body) => {
-        // Shared reads abort when the last visible reader leaves.
         if (controller.signal.aborted) return;
-        text = (current.kind === "text" || current.kind === "markdown")
-              && current.target.kind === "conversation-file"
-            ? boundedConversationTextPreview(body)
-            : body;
+        if (chatSvg) svgPicture = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(body)}`;
+        else text = body;
       })
       .catch((err) => {
         if (!controller.signal.aborted) error = err instanceof Error ? err.message : String(err);
@@ -157,9 +133,6 @@
 </script>
 
 {#snippet openLink(href: string | undefined)}
-  <!-- Opened here rather than in a new tab. One thing at a time is easier to follow and
-       easier to leave — back is always the way out — and it is the same on a phone, where
-       a second tab is a place you have to go and find. -->
   <a class="file-preview-link" {href} rel="noopener noreferrer">Open {resolved.label}</a>
 {/snippet}
 
@@ -168,7 +141,6 @@
   <FileWait name={resolved.label} load={`${resolved.href}\n${attempt}`} waiting={waitsForPlayer} onAgain={again} />
 {/snippet}
 
-<!-- Media retains its name above the transport. -->
 {#snippet nameLink(href: string | undefined)}
   <a class="file-preview-link file-preview-name-link" {href} rel="noopener noreferrer">
     Open {resolved.label}
@@ -186,33 +158,6 @@
     {@render nameLink(resolved.previewHref ?? resolved.href)}
     {#if download}<a class="pv-act file-preview-media-download" href={download.href} download={download.fileName}>Download</a>{/if}
   {/if}{#if artifactLink}<a class="file-preview-artifact-link" href={resolved.previewHref ?? resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>{#if download}{" "}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
-  {:else if isCard}
-    <article class="file-preview-card" class:file-preview-card--live={resolved.kind === "pdf"}>
-      <div class="file-preview-content">
-        {#if resolved.kind === "pdf"}
-          {#if visible}<iframe class="file-preview-frame file-preview-frame--pdf" src={resolved.href} title={resolved.label}></iframe>{/if}
-        {:else}
-          <div class="file-preview-clip" class:file-preview-clip--loading={text === null} use:clipping>
-            <div class="file-preview-natural" inert>
-              <SkeletonRegion shape="document" loading={text === null} loadingText="Loading preview...">
-                {#if text !== null}<pre class="conversation-text-preview">{text}</pre>{/if}
-              </SkeletonRegion>
-            </div>
-          </div>
-        {/if}
-      </div>
-      <div class="file-preview-band">
-        <span class="file-preview-tile" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none">
-          {#if resolved.kind === "pdf"}<path d="M5 3h7l3 3v11H5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M12 3v3h3" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M7.6 14v-3.4h1.3a1.1 1.1 0 0 1 0 2.2H7.6M11.6 14v-3.4h1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-          {:else}<path d="M4.5 5h11M4.5 8.5h11M4.5 12h8M4.5 15.5h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>{/if}
-        </svg></span>
-        <span class="file-preview-identity">
-          <a class="pv-name" href={resolved.previewHref ?? resolved.href}>{resolved.label}</a>
-          <span class="file-preview-kind">{resolved.kind === "pdf" ? "PDF" : "Text"}{knownSizeLabel ? ` · ${knownSizeLabel}` : ""}</span>
-        </span>
-        {#if download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
-      </div>
-    </article>
   {:else if failedMedia}
     <div class:file-preview-media={mode === "embedded"} class="failed-media"
       data-media-frame={frame.kind} style={frame.style} data-file-media-failed>
@@ -227,8 +172,8 @@
       data-media-frame={frame.kind} style={frame.style}
       aria-label={`Open ${resolved.label}`} onclick={event => openViewer(event, "image")}>
       {#if backdrop}<img class="file-preview-backdrop" src={backdrop} alt="" aria-hidden="true" />{/if}
-      {#if visible}
-        <ChatMediaImage href={resolved.href} kind="image" alt={resolved.label}
+      {#if visible && pictureHref}
+        <ChatMediaImage href={pictureHref} kind="image" alt={resolved.label}
           preview={chatMedia} {inView} hasBackdrop={Boolean(backdrop)} onerror={onMediaError} />
       {/if}
     </button>
@@ -285,12 +230,6 @@
   {:else if error && !linked}
     <FileUnavailable name={resolved.label} />
     {#if mode === "embedded" && download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
-  {:else if resolved.kind === "pdf"}
-    <iframe
-      class="file-preview-frame file-preview-frame--pdf"
-      src={resolved.href}
-      title={resolved.label}
-    ></iframe>
   {:else if resolved.kind === "markdown" && expansion.expandable}
     <article class="file-preview-document">
       <div class="file-preview-document-header">
@@ -304,15 +243,6 @@
     </article>
   {:else if resolved.kind === "markdown"}
     {@render openLink(resolved.previewHref ?? resolved.href)}
-  {:else if resolved.kind === "text"}
-    <article class="file-preview-document">
-      <div class="file-preview-document-header">
-        {@render openLink(resolved.previewHref ?? resolved.href)}
-      </div>
-      <SkeletonRegion shape="document" loading={text === null} loadingText="Loading preview...">
-        {#if text !== null}<pre class="conversation-text-preview">{text}</pre>{/if}
-      </SkeletonRegion>
-    </article>
   {:else if linked}
     <a class="file-preview-artifact-link" href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>
   {:else if resolved.kind === "download"}
@@ -324,16 +254,4 @@
 
 <style>
   .failed-media.file-preview-media { cursor:default; }
-  .file-preview-frame--pdf { min-height: min(32rem, 60vh); }
-  :global(.file-preview--full) .conversation-text-preview {
-    max-height: min(24rem, 50vh);
-    margin: 0;
-    padding: var(--space-3);
-    overflow: auto;
-    color: var(--text-default);
-    font-family: var(--font-mono);
-    font-size: var(--type-xs);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
 </style>

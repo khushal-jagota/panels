@@ -282,7 +282,10 @@ test('a refused remote take restores runtime before the global finalizer and pub
       payload: {},
       file_dependencies: [],
     };
-    const inbox = new InboxStore(f.database, new FileStaging(f.database_path));
+    const inbox = new InboxStore(
+      f.database,
+      new FileStaging(f.database_path, ORIGINAL_MAC_MACHINE_ID),
+    );
     const result = await f.core.take_backend_event(
       running.token,
       new TurnEnded({ ending: 'completed' }),
@@ -384,7 +387,6 @@ test('kill during replay ends its turn and asks before a late successful reply',
     await f.core.wait_until_quiescent();
     const before_reused_turn = f.store.read_conversation('core')!.latest_sequence;
     state.retained_child_reference = reference;
-    Object.defineProperty(child, 'stop_outside_lock', { value: true });
     Object.defineProperty(child, 'reference', { value: reference });
     expect(
       f.core.start_admission.try_start(
@@ -556,7 +558,6 @@ test('a retained remote child takes prompts and steers without a live instance h
       executor_incarnation: 'remote',
       child_id: 'retained',
     };
-    Object.defineProperty(child, 'stop_outside_lock', { value: true });
     const registry = f.core.options.backend_registry;
     vi.spyOn(registry, 'get').mockImplementation((id) => ({
       kind: 'unavailable',
@@ -613,7 +614,10 @@ test('remote transient frames publish once after their durable receipt without t
     // Admission announces the accepted message; count only the transient frames below.
     publish_frame.mockClear();
     const token = f.core.runtime_turn('core')!.token;
-    const inbox = new InboxStore(f.database, new FileStaging(f.database_path));
+    const inbox = new InboxStore(
+      f.database,
+      new FileStaging(f.database_path, ORIGINAL_MAC_MACHINE_ID),
+    );
     const before = f.database.read((sql) => sql.all('SELECT * FROM conversation_events'));
     const events = [
       new AgentMessageDelta({ text_delta: 'offline output' }),

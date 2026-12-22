@@ -17,8 +17,8 @@ const complete_page = (count: number) => ({
   next_offset: null,
 });
 
-// The CLI transport retains wire numbers as exact markers. A search result must still print
-// a usable UTC time and sequence, and the next page must use the same search options.
+// The CLI transport keeps wire numbers as exact markers, but a search result must still print a
+// usable UTC time.
 test('conversation search prints a usable message reference and continuation', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue(
     parse_numeric_json(
@@ -76,7 +76,6 @@ test('conversation search prints a usable message reference and continuation', a
 });
 
 // Risk: the list sends a removed filter or the wrong scope, or hides what it left out.
-// Freezing the clock also proves the recap age boundary and the stage-changed marker.
 test('ticket list sends scope, needs, and Manager kind and says what it did not show', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-07-04T12:00:02Z'));
@@ -156,7 +155,6 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
   }
 });
 
-// Scalar-only checks miss facade exception conversion and Python.get pagination behavior.
 test('CLI validates missing native values and skips an absent optional page continuation', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({});
   try {
@@ -232,8 +230,6 @@ test('CLI validates missing native values and skips an absent optional page cont
   }
 });
 
-// Gap: HTTP comparisons cannot prove CLI option merging or the credential output policy.
-// Reuse the wire stub and stdin seam. No server or external credential store participates.
 test('machine commands print the credential once and merge ticket destination inputs', async () => {
   const remote = 'ad1f66de-bcaa-45b7-918a-8d0e7a018ae1';
   const grant = { machine_id: remote, credential: 'synthetic-secret', issued_at_ms: 100 };
@@ -281,7 +277,6 @@ test('machine commands print the credential once and merge ticket destination in
       stage: 'needs_brief',
       supervision_receipt: 'Owner review',
     });
-    // The JSON input rule: stdin when --input-json is absent.
     const args = ['ticket', 'create', '--machine-id', remote];
     const created = await run(args, SERVER, async () => Buffer.from('{"title":"Remote"}'));
     expect(created.exit_code).toBe(0);
@@ -335,8 +330,7 @@ test('text input takes --message, --body-file, or stdin, and refuses two sources
   }
 });
 
-// Risk: the CLI loses the ID that names an accepted message, or misprints an older home's
-// answer. Gap: no test read send-message output. The mocked transport is the plain-HTTP path.
+// Risk: the CLI loses the ID that names an accepted message, or misprints an older home's answer.
 test('send-message names its message and prints acceptance and older answers', async () => {
   const request = vi.spyOn(http, 'send');
   const sent = async (answer: Record<string, unknown>, extra: string[] = []) => {
@@ -404,22 +398,23 @@ test('recap writes the caller record for each role and refuses without an identi
 });
 
 // A separate title edit would survive a refused Brief approval.
-// A Chief can approve a Manager's Ticket without being eligible to hold its next review.
+// An approval that names no Reviewer must leave the choice to the server.
 const APPLIED = { receipt_contract: 1, receipt: { outcome: 'applied', error: null } };
 test('ticket show and approve respect the review assignment, and send-back sends its guidance', async () => {
   const request = vi.spyOn(http, 'send');
   const assigned = { kind: 'manager', id: 'si_me' };
   const chief = { ...SERVER, PLAN_ACTOR: 'chief' };
   const question = 'Do the columns match?';
-  const detail = (field: string, supervisor = assigned) => ({
+  const detail = (field: string) => ({
     id: 't_cli',
     recap: '',
     needs: 'agent_approval',
     stage: 'needs_' + field,
-    manager: supervisor,
-    manager_id: supervisor.kind === 'manager' ? supervisor.id : null,
+    manager: assigned,
+    manager_id: assigned.id,
     ceiling_holder: assigned,
     pending_proposal: { field, proposal_id: 2 },
+    review_note: 'Is the total right?',
     workflow: {
       fields: [],
       stages: [
@@ -487,12 +482,6 @@ test('ticket show and approve respect the review assignment, and send-back sends
       '--kickoff-title',
       'New title',
     ];
-    request.mockResolvedValueOnce(detail('brief'));
-    const missing = await run(onward, chief);
-    expect(missing.exit_code).toBe(1);
-    expect(missing.stderr).toContain('--holder owner or --holder si_me');
-    expect(request.mock.lastCall?.[1]).toBe('GET');
-    // No further review has no new assignee, even on a Manager's Ticket.
     request
       .mockResolvedValueOnce(detail('brief'))
       .mockResolvedValueOnce(APPLIED)
@@ -501,27 +490,26 @@ test('ticket show and approve respect the review assignment, and send-back sends
       0,
     );
     expect(post()[3]?.json_body).toMatchObject({ next_ceiling: 'done' });
-    for (const [caller, supervisor] of [
-      [manager, assigned],
-      [chief, { kind: 'chief', id: 'chief' }],
+    // Without --holder, the server picks the Reviewer. The caller never replaces it.
+    for (const [holder, sent] of [
+      [[], {}],
+      [['--holder', 'si_me'], { next_holder: assigned }],
     ] as const) {
       request
-        .mockResolvedValueOnce({
-          ...detail('brief', supervisor),
-          ceiling_holder: { kind: 'owner', id: 'owner' },
-        })
+        .mockResolvedValueOnce(detail('brief'))
         .mockResolvedValueOnce(APPLIED)
         .mockResolvedValueOnce({ id: 't_cli' });
-      expect((await run(onward, caller)).exit_code).toBe(0);
-      expect(post()[3]?.json_body).toMatchObject({
+      expect((await run([...onward, ...holder], manager)).exit_code).toBe(0);
+      expect(post()[3]?.json_body).toEqual({
+        decision: 'approve',
+        field: 'brief',
+        proposal_id: 2,
         kickoff_title: 'New title',
-        next_holder: supervisor,
+        next_ceiling: 'needs_implementation',
+        ...sent,
       });
     }
     expect(request.mock.calls.some((call) => call[1] === 'PATCH')).toBe(false);
-    request.mockResolvedValueOnce(detail('brief'));
-    const worker = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_me' };
-    expect((await run(onward, worker)).exit_code).toBe(1);
     request
       .mockResolvedValueOnce(detail('consequences'))
       .mockResolvedValueOnce(APPLIED)
@@ -555,31 +543,80 @@ test('ticket show and approve respect the review assignment, and send-back sends
       },
     });
 
-    // A Ticket read carries the full workflow. The Reviewer sees just the current questions.
-    const pending = detail('implementation');
+    // The supervisor's own note reaches no agent. A CLI that can name a note always says so.
+    request
+      .mockResolvedValueOnce(detail('consequences'))
+      .mockResolvedValueOnce(APPLIED)
+      .mockResolvedValueOnce({ id: 't_cli' });
+    expect((await run(['ticket', 'approve', 't_cli', '--note', 'Good.'], manager)).stdout).toBe(
+      't_cli approved consequences. The Ticket is Done. No agent receives your note. It stays in the Ticket: panels ticket show t_cli --decision\n',
+    );
+    const own = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_cli' };
+    for (const [args, read_note] of [
+      [[], null],
+      [['--read-note', '2'], 2],
+    ] as const) {
+      request.mockResolvedValueOnce({ id: 't_cli', filed_stage: 'needs_brief' });
+      const filed = await run(['ticket', 'propose', '--message', 'Done.', ...args], own);
+      expect(filed.exit_code, filed.stderr).toBe(0);
+      expect(post()[3]?.json_body).toEqual({ body: 'Done.', read_note });
+    }
+    const old_option = await run(['ticket', 'show', '--send-back'], own);
+    expect(old_option).toMatchObject({
+      exit_code: 2,
+      stderr: expect.stringContaining('--decision'),
+    });
+
+    const pending: Record<string, unknown> = detail('implementation');
     request.mockResolvedValue(pending);
+    for (const [decision, line] of [
+      [null, 'none yet'],
+      [
+        { decision: 'accepted_automatically', field_label: 'Brief', proposal_id: null },
+        'Panels accepted the Brief without a review.',
+      ],
+      [
+        {
+          decision: 'send_back',
+          actor_label: 'The Boss',
+          field_label: 'Brief',
+          proposal_id: 4,
+          delivery: 'read',
+        },
+        'The Boss sent back the Brief proposal #4, with a note. Read it: panels ticket show t_cli --decision',
+      ],
+    ] as const) {
+      pending.decision = decision;
+      expect((await run(['ticket', 'show', 't_cli'], manager)).stdout).toContain(
+        `\n  decision: ${line}\n`,
+      );
+    }
     const show = ['ticket', 'show'];
     const summary = await run([...show, 't_cli'], manager);
     expect(summary.exit_code, summary.stderr).toBe(0);
-    expect(summary.stdout).toMatch(/\n\nReview questions\n1. Do the columns match\?\n$/);
+    expect(summary.stdout).toMatch(
+      /\n\nReview questions\n1. Do the columns match\?\n2. Is the total right\? \(from the User\)\n$/,
+    );
     const result = await run([...show, 't_cli', 'proposal', '--json'], manager);
     const projection = JSON.parse(result.stdout);
-    expect(projection.review_questions).toEqual([question]);
+    expect(projection.review_questions).toEqual([question, 'Is the total right? (from the User)']);
     expect(projection.parts.proposal.value).toEqual(pending.pending_proposal);
     expect((await run([...show, 't_cli'], chief)).stdout).not.toContain(question);
-    const ownWorker = { ...worker, PLAN_TICKET_ID: 't_cli' };
+    const ownWorker = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_cli' };
     for (const args of [['workflow'], ['t_cli', 'workflow', 'proposal', '--json']]) {
       const own = (await run([...show, ...args], ownWorker)).stdout;
       expect(own).toContain('Export the report.');
-      expect(own).not.toMatch(/review_questions|Review questions|Do the columns|Other stage/);
+      expect(own).not.toMatch(
+        /review_questions|Review questions|Do the columns|Other stage|review_note|Is the total/,
+      );
     }
   } finally {
     request.mockRestore();
   }
 });
 
-// Risk: manager show names the wrong page commands, or reads the caller's own Manager
-// when an id is given.
+// Risk: manager show names the wrong page commands, or reads the caller's own Manager when an id
+// is given.
 test('manager show defaults to the caller and names its page commands', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({
     id: 'si_me',
@@ -608,8 +645,8 @@ test('manager show defaults to the caller and names its page commands', async ()
   }
 });
 
-// Risk: during an install this CLI reaches the release before it, which ignores scope and
-// omits the need fields. A list would then silently include backlog with no need column.
+// Risk: during an install this CLI reaches the release before it, so a list silently includes
+// backlog with no need column.
 test('each new read refuses an old-server response instead of printing it', async () => {
   const old_page = complete_page(1);
   const cases: [string[], unknown][] = [
@@ -642,8 +679,7 @@ test('each new read refuses an old-server response instead of printing it', asyn
   }
 });
 
-// Distinct risk: ambiguous selectors must not turn an individual move into a bulk move.
-// The stubbed HTTP boundary also preserves partial failure in JSON and process exit status.
+// Ambiguous selectors must not turn an individual move into a bulk move.
 test('machine move-work sends an explicit owner and reports partial failures', async () => {
   const result = {
     owner: { kind: 'chief' },
@@ -689,7 +725,6 @@ test('machine move-work sends an explicit owner and reports partial failures', a
 });
 
 // Risk: a reset command posts to the wrong conversation, or to a live one other than its target.
-// No existing CLI test covers the new commands, and server tests cover only the routes.
 test('manager reset and chief reset post to the app reset routes', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({ conversation_id: null });
   try {
@@ -707,8 +742,6 @@ test('manager reset and chief reset post to the app reset routes', async () => {
   }
 });
 
-// Gap: the new command must send one relative move and print the returned global order.
-// This parser/transport seam needs no server, identity token or browser.
 test('manager order validates direction and sends the relative move', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({
     managers: [
@@ -738,8 +771,6 @@ test('manager order validates direction and sends the relative move', async () =
   }
 });
 
-// Gap: no CLI test proved model options reach the Manager routes or reject partial choices.
-// Reuse the transport stub to cover argument validation and the exact HTTP payloads.
 test('manager create and configure send complete launch choices and reject partial choices', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({ id: 'si_created', startup: null });
   try {

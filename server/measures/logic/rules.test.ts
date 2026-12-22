@@ -250,7 +250,6 @@ describe('ported Python measure rules', () => {
     expect(evaluate([{ measure_id: 'week', date: day }], defs, rows, NOW)[0]!.status).toBe(
       'missing_input',
     );
-    // Native addition loses the small contribution between canceling large values.
     const values = [1e16, 1, -1e16, 0, 0, 0, 0];
     const dates = expression_references(weekly.formula!, day, 'UTC', NOW);
     for (const [index, pair] of dates.entries())

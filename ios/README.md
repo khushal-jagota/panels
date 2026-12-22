@@ -1,9 +1,24 @@
 # Regular Staff for iOS
 
 Regular Staff for iPhone requires iOS 18 or later. Connect your device to Tailscale.
-On first launch, enter your home's HTTPS address from Tailscale Serve.
-The app keeps that address for later launches.
-To change the address, open Settings from the Sidebar.
+On first launch, the app opens on its own scanner. On the Mac, Settings → Add iPhone
+shows one code: a link to `https://regularstaff.com/connect` with the home's Tailscale
+Serve address after `#`. The iPhone's Camera opens that link in the app through the
+associated domain `regularstaff.com`. Without the app, the page sends the person to
+TestFlight, and the new app scans the same code. "Type an address instead", under the
+scanner, takes a typed HTTPS address. Both doors read the link with `ConnectLink`.
+Every scanned code or opened link for a new home asks "Connect to <host>?" first, in its
+own window above the "can't reach" cover, because anyone's link can reach the app.
+The app saves the address only after the home answers `/api/meta` (`HomeCheck`). Until then
+it waits and says why: Tailscale is off, the iPhone is offline, the home refused the Tailscale
+account, or the home does not answer. "Edit the address" corrects a typing mistake. It checks again every three seconds and carries on by itself. The
+home being tried stays on disk apart from the saved address, so the step resumes after
+iOS ends the app. The app keeps the saved address for later launches.
+To change the address, open Settings from the Sidebar. A scanned code, a link and a typed
+address all change the home through `AppStore.changeHome`: the new home answers first, and the
+old one stays if it does not. The address becomes the new home at one point in `configure`.
+Unsent messages and drafts stay on the iPhone for each home. If the new home removed this
+iPhone before, the app takes a new device ID there and erases nothing.
 If your earlier app used a built-in address, enter that same address to reconnect.
 
 `scripts/app-icons/make_app_icons.py` makes the app icon, with dark and tinted
@@ -215,12 +230,58 @@ xcrun simctl io "$PANELS_DEVICE" recordVideo "$PANELS_PROOF/walkthrough.mp4"
 xcrun simctl terminate "$PANELS_DEVICE" com.khushaljagota.panels
 ```
 
-Do not open Simulator.app or take over the user's screen. If the assigned simulator
-is shut down, run `xcrun simctl boot "$PANELS_DEVICE"` before `bootstatus`.
+Do not open Simulator.app or take over the user's screen.
 
-For a shared Mac, reuse your assigned simulator. To reset it, terminate your app.
-Shut down only your assigned device, erase it with `xcrun simctl erase "$PANELS_DEVICE"`,
-and boot it headless again. Use the exact UDID for every operation.
+### One simulator start for each job
+
+A start runs all of iOS. It costs minutes of processor time and slows other work on the
+Mac. Give your job one start, and run all its test groups inside it:
+
+```sh
+ios/scripts/with-simulator.sh "$PANELS_DEVICE" ./all-my-test-groups.sh
+```
+
+The script starts the simulator and shuts it down at the end, also after a failure. If the
+simulator is already booted, the script uses it and leaves it booted. The one that starts a
+simulator shuts it down. Nothing can shut it down after `kill -9`.
+
+Between test groups, remove the app and clear the keychain. The keychain stays after the
+app is gone. Use the exact UDID for every operation:
+
+```sh
+xcrun simctl uninstall "$PANELS_DEVICE" "$BUNDLE_ID"
+xcrun simctl keychain "$PANELS_DEVICE" reset
+```
+
+If a group changed one of these settings, put it back:
+
+```sh
+xcrun simctl ui "$PANELS_DEVICE" appearance light
+xcrun simctl ui "$PANELS_DEVICE" content_size large
+xcrun simctl ui "$PANELS_DEVICE" increase_contrast disabled
+xcrun simctl spawn "$PANELS_DEVICE" defaults write com.apple.Accessibility ReduceMotionEnabled -bool false
+xcrun simctl status_bar "$PANELS_DEVICE" clear
+```
+
+Keep your simulator and use it again. Do not make a new one or erase it for each job. The
+first start after an erase takes more than two times the processor time. Erase it only if
+the run needs the first start of a new iPhone.
+
+These runs need their own simulator, because the commands above do not undo what they change:
+
+- the share walk, and any run that adds photos or videos to the library
+- a run that changes the language of the system
+- a run for another iPhone size or iOS version
+
+Put a walk that needs the notification permission question last in the job. iOS can start
+its notification service minutes after the simulator starts, and until then it does not
+answer. Check it first with a push to Reminders, which shows nothing:
+
+```sh
+echo '{"aps":{"alert":"Ready?"}}' | xcrun simctl push "$PANELS_DEVICE" com.apple.reminders -
+```
+
+If the command does not return in 15 seconds, iOS is not ready. Stop it and try again.
 
 For the conversation and offline proof scripts, set the matching
 `PANELS_CONVERSATION_DEVICE` or `PANELS_OFFLINE_DEVICE` to your simulator's UDID.
@@ -288,7 +349,7 @@ Use one-off Simulator reviews for appearance and visual polish.
 | `ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation` | Reach Chief and Review through the Sidebar, reply, and follow the conversation route. |
 | `ReviewMessagesTests/testSplitCardsSkipAndReturn` | Act on a Review item and return to skipped work. |
 | `OfflineOperationTests/testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses` | Send, approve, send back and mark read through dropped connections and lost replies; each lands once while transient failures stay quiet. Try again resends a refused message once. |
-| `ServerReachabilityTests/testUnreachableServerShowsCoverAndRecovers` | A short loss stays quiet; sustained loss covers an open sheet. Continue offline retains saved work, and recovery clears the cover and sends queued work once. |
+| `ServerReachabilityTests/testConnectionReasonsCoverBannerAndRecover` | A short loss stays quiet. With Tailscale faked off, the cover rises above an open sheet; Continue offline restores it, leaves a banner and survives a background return. The can’t-reach and offline banners leave screens usable, "is back" follows Tell me, and saved work lands once. |
 
 Discover the native tests before a release run. Discovery must find all five
 methods. A selection that executes zero tests fails, even if Xcode returns success.
@@ -433,8 +494,8 @@ Settings reads agent launch defaults, role skills, schedules and notification
 preferences. Notification switches change the same server preferences as the web.
 A failed save retains the confirmed value and offers Retry. Other configuration
 remains read-only; management stays on the web.
-The Server sheet changes only this app's stored HTTPS address. Its save closure
-can be replaced by a stub. Native notification permission, APNs token handling and tap routing are implemented.
+The Server sheet changes only this app's stored HTTPS address, after the new home answers.
+Its save closure returns why it did not, and a stub can replace it. Native notification permission, APNs token handling and tap routing are implemented.
 Server delivery remains disabled until the APNs endpoint and Apple signing are
 configured; see [the notification handoff](NOTIFICATIONS.md).
 

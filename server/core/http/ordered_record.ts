@@ -1,4 +1,3 @@
-/** Preserve public field order and make new record fields visible instead of dropping them. */
 import { testModeFromEnvironment } from '../config.ts';
 export function ordered_record<T extends object>(
   record: T,

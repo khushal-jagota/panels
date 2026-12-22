@@ -1,4 +1,3 @@
-/** Startup recovery uses the same send door and immutable sender identities as ordinary work. */
 import { setTimeout as pause } from 'node:timers/promises';
 import {
   DEPLOY_RECOVERY_FIRST_RETRY_SECONDS,
@@ -18,7 +17,6 @@ import { PromptDeliveryUncertainEventPayload } from '../events.ts';
 import { recovery_blocker, select_recoveries } from './data.ts';
 import { recovery_message_identity } from './identity.ts';
 import { configured_conversation_execution_refusal } from '../../runtime/conversation_start.ts';
-// A conversation whose machine is away waits. Its machine's return runs the recovery again.
 function execution_refusal(database: Database, id: string) {
   return database.read((sql) => configured_conversation_execution_refusal(database, sql, id));
 }
@@ -78,7 +76,10 @@ export async function recover_conversations(
       starts?.finish_unbound(identity);
       return true;
     }
-    if (starts && request && !starts.try_start(request)) return false;
+    if (starts && request) {
+      if (await system.agent_program_runs(conversation_id)) starts.register_queued(request);
+      else if (!starts.try_start(request)) return false;
+    }
     let offered = false;
     try {
       const fate = await system.send(conversation_id, text_message_content(RECOVERY_PROMPT), {
@@ -102,7 +103,6 @@ export async function recover_conversations(
     return true;
   }
   while (pending.length) {
-    // Only a pass owns admission. A denied pass leaves canonical recovery rows untouched.
     const pass = admission?.lease('send');
     try {
       if (pass && !pass.admitted) {
@@ -160,7 +160,10 @@ export async function recover_conversations(
     }
     if (pending.length) {
       try {
-        await pause(delay * 1000, undefined, { signal: options.signal });
+        // A recovery that waits for a start place keeps its turn only while it still asks.
+        await pause((system.start_admission?.poll_delay(delay) ?? delay) * 1000, undefined, {
+          signal: options.signal,
+        });
       } catch (error) {
         if (options.signal?.aborted)
           throw new DOMException('The operation was aborted', 'AbortError');

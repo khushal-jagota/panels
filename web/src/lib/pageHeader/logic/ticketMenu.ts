@@ -1,6 +1,5 @@
 import type { PageMenuEntry } from "../contracts";
 
-/** The Ticket's menu. A done or cancelled Ticket keeps what it can still do. */
 export function ticketMenuGroups(ticket: {
   terminal: boolean;
   backlogged: boolean;

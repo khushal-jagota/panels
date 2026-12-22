@@ -1,8 +1,7 @@
-/** Risk: queued recovery must remain pending until a committed delivery receipt exists.
- * Existing move tests finish synchronous sends and cannot prove later success or refusal.
- * Reuse the SQLite fixture and real record writer; no new browser/backend host. */
+/** Risk: Queued recovery must remain pending until a committed delivery receipt exists. */
 import { expect, test } from 'vitest';
-import { fixture } from '../tests/ticket_fixture.ts';
+import { create, fixture } from '../tests/ticket_fixture.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import {
@@ -43,6 +42,24 @@ test('queued moves finish only on committed recovery delivery, including later r
       }),
     );
   }
+  // The files arrived, but no Worker started yet. The note ends with the first accepted message.
+  const ticket = create(database);
+  const moved = (note: string) =>
+    database.write((tx) => {
+      apply(tx, 'move', ticket.id, {
+        machine_id: ORIGINAL_MAC_MACHINE_ID,
+        proof: { published_branch: null, published_revision: null },
+        note,
+        now: 1,
+      });
+      apply(tx, 'files_arrived', ticket.id, { now: 1 });
+      tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', ['move-manager', ticket.id]);
+    });
+  const move_note = () =>
+    database.read((sql) => sql.get('SELECT move_note FROM tickets WHERE id=?', [ticket.id]));
+  moved('Branch old is gone.');
+  moved('Look on Garden Mac.');
+  expect(move_note()).toEqual({ move_note: 'Branch old is gone.\n\nLook on Garden Mac.' });
   const operation: WorkMoveOperation = {
     operation_id: 'batch',
     machine_id: ORIGINAL_MAC_MACHINE_ID,
@@ -102,4 +119,9 @@ test('queued moves finish only on committed recovery delivery, including later r
     result: { moved: true, error: expect.stringContaining('new conversation refused') },
   });
   expect(read().finished_at_ms).toBe(10000);
+  expect(move_note()).toEqual({ move_note: expect.stringContaining('Branch old is gone.') });
+  store.append_events('move-manager', [
+    new PromptEventPayload({ ...prompt, sender_message_id: 'ordinary-later' }),
+  ]);
+  expect(move_note()).toEqual({ move_note: null });
 });

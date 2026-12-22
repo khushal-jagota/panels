@@ -3,7 +3,6 @@ import { refreshScreen } from '../resourceVersions/refresh';
 import type { ManualMeasureState, ManualWriteBody, ManualWriteResult } from './contracts';
 import type { ManualWriteCommand, RequestSession } from './requestSessions';
 
-/** The production editor and the explicitly local development samples share this boundary. */
 export interface ManualMeasurementAdapter {
   read(date?: string): Promise<ManualMeasureState>;
   write(body: ManualWriteBody): Promise<ManualWriteResult>;
@@ -29,7 +28,7 @@ export function manualMeasurementHttp(measureId: string): ManualMeasurementAdapt
     read: date => fetchJson<ManualMeasureState>(`${path}/manual-state${date ? `?date=${encodeURIComponent(date)}` : ''}`),
     async write(body) {
       const result = await fetchJson<ManualWriteResult>(`${path}/manual-writes`, { method: 'POST', body });
-      // The refresh is started and not waited for, so it cannot fail an accepted write.
+      // Do not await the refresh: a failing refresh would report an accepted write as failed.
       void refreshScreen();
       return result;
     },

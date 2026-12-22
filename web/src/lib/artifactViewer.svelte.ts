@@ -12,10 +12,13 @@
  * piece that touches a frame is `watchArtifactFrame`.
  */
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "./compactLayout";
+import { pageSwipeWheel } from "./pageSwipe/pageSwipe";
 import { isChord, isMacPlatform } from "./keyboard/shortcuts";
 import { flushSync } from "svelte";
 import { TIMINGS, cssTiming } from "./motion/timings";
 import { isPlainLinkClick, type LinkClick } from "./linkClick";
+import { appPageHash, panelsOrigin } from "./appPreview";
+import { watchFrameDocuments } from "./framePage";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
 
 /* --- The fade ---------------------------------------------------------------------------
@@ -26,7 +29,8 @@ import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelt
  *
  * A phone and reduced motion have no fade: the viewer appears and goes at once. */
 
-/** How long an opening waits for its file before the viewer comes without it. */
+/** How long an opening waits for its file before the viewer comes without it. Of an HTML
+ *  page it waits only for the frame, so that the page is asked for before the fade starts. */
 export const VIEWER_OPEN_WAIT_MS = 240;
 /** How long Back, Forward, Refresh or a link keep the old file while the next one loads. */
 export const VIEWER_SWITCH_WAIT_MS = 1000;
@@ -83,10 +87,11 @@ export function fadeOpacity(from: number, to: number, progress: number | null | 
 }
 
 /** Call `ready` once the file drawn in `content` can be seen: an HTML page once it is
- *  ready or failed (ManagedHtmlDocument), Markdown once it is drawn, and a file that cannot be read once it says so.
+ *  ready or failed (ManagedHtmlDocument), or for an opening once its frame asks for it: the fade
+ *  runs while the page loads. Markdown once it is drawn, and a file that cannot be read once it says so.
  *  The browser draws anything else as it comes, so it is ready at once. Returns the way to
  *  stop. */
-export function watchFileReady(content: HTMLElement, kind: string, ready: () => void): () => void {
+export function watchFileReady(content: HTMLElement, kind: string, opening: boolean, ready: () => void): () => void {
   let done = false;
   function loaded(): void {
     done = true;
@@ -96,11 +101,11 @@ export function watchFileReady(content: HTMLElement, kind: string, ready: () => 
   function look(): void {
     if (done) return;
     if (content.querySelector("[data-file-unavailable], [data-visible-content-failed]")) return loaded();
-    if (kind === "markdown") {
-      if (content.querySelector("[data-file-preview-markdown]")) loaded();
+    if (kind === "markdown" || kind === "text" || kind === "table") {
+      if (content.querySelector("[data-file-preview-markdown], [data-file-text]")) loaded();
       return;
     }
-    if (kind !== "html" || content.querySelector("[data-file-ready]")) loaded();
+    if (kind !== "html" || content.querySelector(opening ? "[data-file-preview-html]" : "[data-file-ready]")) loaded();
   }
   const watcher = new MutationObserver(look);
   watcher.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-file-ready", "data-visible-content-failed"] });
@@ -162,6 +167,9 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   }, () => undefined);
   return transition.finished.then(() => undefined, () => undefined).finally(() => {
     release();
+    // It holds its end on a picture that every fade names alike: after a close, the page under
+    // the next opening would start invisible.
+    fade.animation?.cancel();
     if (runningFade !== fade) return;
     runningFade = null;
     root.removeAttribute("data-artifact-viewer-fade");
@@ -179,6 +187,8 @@ export type FrameLink = { url: URL; target: string; isDownload: boolean };
  *   (`slack:`, `vscode:`) goes the same way, so the app opens it.
  * - `inside`: a Panels file asked to leave the frame, for the whole window or (on desktop)
  *   for a new window. It loads in the frame instead, where Back returns from it.
+ * - `app`: a link to a page of the app. The app opens it, as for a link in a conversation,
+ *   so it never loads in the frame. A press for a new tab or window stays the browser's.
  *
  * A plain press on a Panels file is the browser's: it loads in the frame, as in a browser.
  */
@@ -186,13 +196,15 @@ export function frameLinkAction(
   link: FrameLink,
   press: LinkClick,
   page: { protocol: string; host: string },
-  desktop: boolean
-): "outside" | "inside" | null {
+  desktop: boolean,
+  server = ""
+): "outside" | "inside" | "app" | null {
   if (link.isDownload || (press.button !== undefined && press.button !== 0)) return null;
   const modified = Boolean(press.metaKey || press.ctrlKey || press.shiftKey || press.altKey);
   const target = link.target.toLowerCase();
   const leavesFrame = target === "_top" || target === "_parent";
   const replacesFrame = !modified && (target === "" || target === "_self" || leavesFrame);
+  if (replacesFrame && appPageHash(link.url, page, server) !== null) return "app";
   if (link.url.protocol === page.protocol && link.url.host === page.host) {
     if (leavesFrame && !modified) return "inside";
     if (!/^\/files\//.test(link.url.pathname)) return null;
@@ -322,7 +334,7 @@ export function watchArtifactFrame(
   handlers: {
     changed: (state: FrameState) => void;
     openPreview?: (url: URL) => boolean;
-    link: (action: "outside" | "inside", url: URL) => void;
+    link: (action: "outside" | "inside" | "app", url: URL) => void;
     key: (action: "page" | "back" | "forward", event: KeyboardEvent) => void;
     desktop: boolean;
   }
@@ -338,7 +350,8 @@ export function watchArtifactFrame(
     const anchor = (event.target as Element | null)?.closest?.("a[href], area[href]") as HTMLAnchorElement | null;
     if (!anchor) return;
     let url: URL;
-    try { url = new URL(anchor.href); } catch { return; }
+    // The attribute, because an SVG link's `href` property is not a string.
+    try { url = new URL(anchor.getAttribute("href")!, anchor.baseURI); } catch { return; }
     const isDownload = anchor.hasAttribute("download");
     if (!isDownload && isPlainLinkClick({ href: url.href }, event) && handlers.openPreview?.(url)) {
       event.preventDefault();
@@ -348,7 +361,8 @@ export function watchArtifactFrame(
       { url, target: anchor.getAttribute("target") ?? anchor.ownerDocument.querySelector("base[target]")?.getAttribute("target") ?? "", isDownload },
       event,
       window.location,
-      handlers.desktop
+      handlers.desktop,
+      panelsOrigin()
     );
     if (!action) return;
     event.preventDefault();
@@ -374,10 +388,11 @@ export function watchArtifactFrame(
     }
     if (!inside) return;
     const navigation = navigationOf(frame);
-    // Registered after the page's own listeners, so a page that answers the press or the
+    // At the page's load it is registered again, after the page's own listeners, so a page that answers the press or the
     // key itself (a lightbox closing on Escape) keeps it.
     inside.addEventListener("click", click);
     inside.addEventListener("keydown", keydown);
+    if (handlers.desktop) inside.addEventListener("wheel", pageSwipeWheel, { passive: true });
     navigation?.addEventListener("currententrychange", report);
     // The link pop-up for links inside the artifact, placed over the frame's content.
     const stopHover = linkHoverAvailable() ? watchLinkHover(inside, "every", () => {
@@ -392,15 +407,15 @@ export function watchArtifactFrame(
       try {
         page.removeEventListener("click", click);
         page.removeEventListener("keydown", keydown);
+        page.removeEventListener("wheel", pageSwipeWheel);
         navigation?.removeEventListener("currententrychange", report);
         stopHover?.();
       } catch { /* nothing left to remove */ }
     };
   }
-  frame.addEventListener("load", attach);
-  attach();
+  const stopWatching = watchFrameDocuments(frame, attach);
   return () => {
-    frame.removeEventListener("load", attach);
+    stopWatching();
     detach?.();
     detach = null;
   };

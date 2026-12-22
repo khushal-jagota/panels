@@ -1,14 +1,12 @@
 import { expect, test } from 'vitest';
 import { create, edit, fixture, manager, now } from './ticket_fixture.ts';
 import { OWNER } from '../core/contracts.ts';
+import { TestClock } from '../core/clock.ts';
+import { update_manager } from '../managers/data.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
 
-// Distinct gap: the navigation step recounts totals only when a conversation's
-// addresses change. This checks that an event leaves them alone, and that a Ticket that
-// gains and loses a conversation is still counted. Reuses the Ticket
-// fixture and the real producer and navigation commit steps. No server or browser.
 test('an event leaves the totals alone and an association change still recounts them', () => {
   let producer: SignalPublicationCoordinator | undefined;
   let navigation: ReturnType<typeof createSignalNavigationRuntime> | undefined;
@@ -32,8 +30,6 @@ test('an event leaves the totals alone and an association change still recounts 
     );
   });
   const ticket = create(database);
-  // Stored navigation is a cache. A release must replace an old status word before
-  // any list reads it, without rewriting the authoritative worker-step claim.
   database.write((tx) => {
     tx.run("UPDATE ticket_step_attempts SET state='active' WHERE ticket_id=? AND state!='closed'", [
       ticket.id,
@@ -90,7 +86,6 @@ test('an event leaves the totals alone and an association change still recounts 
   });
   expect(conversations('chief:chief')).toBe(2);
 
-  // The Ticket moves to a new conversation and keeps the old one in its history.
   database.write((tx) => {
     tx.run(
       `INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at)
@@ -116,8 +111,6 @@ test('an event leaves the totals alone and an association change still recounts 
     }),
   );
   expect(conversations('chief:chief')).toBe(2);
-  // The conversation marks above can mask a missed Ticket recount. Move a Ticket
-  // with no conversation, then change its inherited project and settlement.
   const parent = manager(database, 'Planning');
   const unlinked = create(database);
   const counts = () =>
@@ -143,10 +136,19 @@ test('an event leaves the totals alone and an association change still recounts 
       ),
     );
   expect(child()).toEqual({ project_id: 'project_vylo', visible: 1 });
-  database.write((tx) =>
-    tx.run("UPDATE managers SET project_id='project_other' WHERE id=?", [parent]),
-  );
-  expect(child()).toEqual({ project_id: 'project_other', visible: 1 });
+  const clock = new TestClock(new Date(now * 1000).toISOString());
+  for (const project_id of ['project_other', null]) {
+    database.write((tx) => update_manager(tx, parent, { edits: { project_id }, clock }));
+    expect(child()).toEqual({ project_id: 'project_other', visible: 1 });
+    expect(
+      database.read((sql) =>
+        sql.get(
+          "SELECT json_extract(value,'$.project_id') AS project_id FROM navigation_records WHERE kind='manager' AND id=?",
+          [parent],
+        ),
+      ),
+    ).toEqual({ project_id });
+  }
   database.write((tx) => tx.run('UPDATE managers SET settled=1 WHERE id=?', [parent]));
   expect(child()).toEqual({ project_id: 'project_other', visible: 0 });
   database.write((tx) => apply(tx, 'delete', unlinked.id, { principal: OWNER, now }));

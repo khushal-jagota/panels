@@ -133,7 +133,6 @@ def inventory(package):
     with zipfile.ZipFile(package) as archive, archive.open("panels-mac-runtime.tar.gz") as stream:
         with tarfile.open(fileobj=stream, mode="r|gz") as tar:
             for entry in tar:
-                # Git's POSIX relative paths agree across archive producers.
                 name = entry.name.removeprefix("./").rstrip("/")
                 assert name not in records, name
                 content = None

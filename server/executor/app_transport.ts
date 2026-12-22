@@ -47,6 +47,7 @@ import type { WireInput, WireRootName, WireTypes } from './protocol.ts';
 import type { InputFile } from './contracts.ts';
 import {
   FILE_TRANSFER_STALL_SECONDS,
+  TICKET_FILE_LIST_SIGN_SECONDS,
   TRANSFER_CHUNK_BYTES,
   MAX_ENVELOPE_BYTES,
   MAX_WORKSPACE_STATES_BYTES,
@@ -71,11 +72,8 @@ const SINGLETON = new Set([
   PROTOCOL,
   CREDENTIAL,
 ]);
-import {
-  HOME_MACHINE_ID,
-  ORIGINAL_MAC_MACHINE_ID,
-  validate_identity,
-} from '../execution_identity.ts';
+import { ORIGINAL_MAC_MACHINE_ID, validate_identity } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import type { HomeUpdateTrial } from '../environments/updates/home_trial.ts';
 
 export interface ExecutorHttpServices {
@@ -297,13 +295,20 @@ async function send_chunk(response: ServerResponse, chunk: Uint8Array | null): P
     }
   });
 }
+/** A streamed answer keeps the reply's own headers. A machine refuses one without the server's
+ * identity. */
+function open_stream(reply: FastifyReply, headers: Record<string, string>): ServerResponse {
+  const response = reply.raw;
+  for (const [name, value] of Object.entries(reply.getHeaders()))
+    if (value !== undefined) response.setHeader(name, value);
+  response.writeHead(200, headers);
+  return response;
+}
 async function input_response(reply: FastifyReply, file: InputFile): Promise<void> {
   reply.hijack();
   const response = reply.raw;
   try {
-    for (const [name, value] of Object.entries(reply.getHeaders()))
-      if (value !== undefined) response.setHeader(name, value);
-    response.writeHead(200, {
+    open_stream(reply, {
       'content-type': 'application/octet-stream',
       'content-length': String(file.byte_count),
       'x-panels-file-sha256': file.sha256,
@@ -470,7 +475,10 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
             claimed === services.config.executor_id ? ORIGINAL_MAC_MACHINE_ID : claimed;
           const credential = header_map(request.raw).get(CREDENTIAL)?.[0];
           if (!credential) throw new PlannerError('agent_forbidden', 'Machine credential required');
-          services.database.read((sql) => verify_enrolled_executor(sql, machine, credential));
+          const home = services.database.read((sql) => {
+            verify_enrolled_executor(sql, machine, credential);
+            return home_machine_id(sql);
+          });
           const lease = decode(
             await body(request, MAX_ENVELOPE_BYTES),
             'LeaseRequest',
@@ -478,7 +486,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           );
           validate_identity(lease.identity);
           const incarnation = lease.identity.executor_incarnation;
-          if (machine === HOME_MACHINE_ID && is_executor_link_connection(request.raw.socket)) {
+          if (machine === home && is_executor_link_connection(request.raw.socket)) {
             trial.observed(incarnation);
             reply.raw.once('finish', () => trial.replied(incarnation));
           }
@@ -715,6 +723,60 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         return reply.code(204).send();
       }),
     );
+    // One JSON line for each file. An empty line says that the home still reads a large one.
+    app.get(
+      '/api/executor/tickets/:ticket_id/files',
+      { config: { uncompressed: true } },
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request),
+          { ticket_id } = request.params as { ticket_id: string };
+        const files = endpoint.ticket_files(identity, ticket_id);
+        reply.hijack();
+        const line = (value: WireInput<'TicketFileListLine'>) =>
+          Buffer.concat([encode_bounded(value, 'TicketFileListLine'), Buffer.from('\n')]);
+        let sign: ReturnType<typeof setInterval> | undefined;
+        try {
+          const response = open_stream(reply, { 'content-type': 'application/x-ndjson' });
+          sign = setInterval(() => {
+            if (!response.destroyed) response.write(line({}));
+          }, TICKET_FILE_LIST_SIGN_SECONDS * 1000);
+          for await (const file of files) await send_chunk(response, line(file));
+          clearInterval(sign);
+          await send_chunk(response, null);
+        } catch (error) {
+          // A list that breaks off is never complete at the machine.
+          reply.raw.destroy(error instanceof Error ? error : new Error(String(error)));
+        } finally {
+          clearInterval(sign);
+        }
+        return reply;
+      }),
+    );
+    app.post(
+      '/api/executor/tickets/:ticket_id/files/arrived',
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request);
+        await endpoint.ticket_files_arrived(
+          identity,
+          (request.params as { ticket_id: string }).ticket_id,
+        );
+        return reply.code(204).send();
+      }),
+    );
+    app.get(
+      '/api/executor/ticket-files/:sha256',
+      { config: { uncompressed: true } },
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request);
+        const manifest = decode(
+          description(String(request.headers[DESCRIPTION] ?? '')),
+          'FileManifest',
+          MAX_ENVELOPE_BYTES,
+        );
+        await input_response(reply, await endpoint.ticket_file(identity, manifest));
+        return reply;
+      }),
+    );
     app.get(
       '/api/executor/commands/:command_id/files/:stored_file_id',
       { config: { uncompressed: true } },
@@ -726,6 +788,22 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           await endpoint.input_file(identity, params.command_id, params.stored_file_id),
         );
         return reply;
+      }),
+    );
+    app.post(
+      '/api/executor/command-runs/credential',
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request);
+        const value = await endpoint.command_run_credential(
+          identity,
+          decode(
+            await body(request, MAX_ENVELOPE_BYTES),
+            'CommandRunCredentialRead',
+            MAX_ENVELOPE_BYTES,
+          ),
+          services.config.credential_key_path,
+        );
+        return typed_reply(reply, value, 'CommandRunCredentialValue');
       }),
     );
     app.post(

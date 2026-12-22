@@ -1,9 +1,11 @@
-/** Fresh application prerequisites, without runtime Signal installation or a copied database. */
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
-import { seed_packaged_skills } from '../skills/data.ts';
-import { seed_shipped_worker_types, seed_chief_settings } from '../worker_types/shipped.ts';
+import {
+  seed_chief_settings,
+  seed_shared_skills,
+  seed_shipped_worker_types,
+} from '../worker_types/shipped.ts';
 import {
   initialize_notifications,
   seed_shipped_notification_preferences,
@@ -50,7 +52,7 @@ export function bootstrap_application(
   seed_shipped_notification_preferences(tx);
   const navigation = createNavigationRegistry();
   navigation.rebuild(tx);
-  seed_packaged_skills(tx);
+  seed_shared_skills(tx);
   seed_shipped_worker_types(tx);
   seed_chief_settings(tx);
   initialize_notifications(tx, 0);

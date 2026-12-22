@@ -1,9 +1,3 @@
-/** The artifact viewer as a small browser: which presses and keys inside the artifact are the
- *  viewer's and what its bar names.
- *
- * The frame wiring needs a real browser. These are the decisions it makes, each of which can
- * send a reader to the wrong place: an outside page into the frame, a screenshot into Chrome,
- * or a Back key into a text field. */
 import { describe, expect, it } from "vitest";
 import {
   EMPTY_FRAME_STATE,
@@ -55,7 +49,21 @@ describe("a press on a link inside the artifact", () => {
     expect(frameLinkAction(link("https://github.com/a"), { button: 1 }, web, false)).toBeNull();
     expect(frameLinkAction(link("javascript:void(0)"), plain, app, true)).toBeNull();
     expect(frameLinkAction(link("https://panels.test/not-found", "_top"), plain, web, false)).toBe("inside");
-    expect(frameLinkAction(link("https://panels.test/#/workspace", "_parent"), plain, web, false)).toBe("inside");
+  });
+
+  it("opens a page of the app in the app, and leaves a new tab to the browser", () => {
+    const ticket = "https://panels.test/#/workspace/t_abc12345";
+    expect(frameLinkAction(link(ticket), plain, web, false, "https://panels.test")).toBe("app");
+    expect(frameLinkAction(link(ticket, "_top"), plain, web, false)).toBe("app");
+    expect(frameLinkAction(link("https://panels.test/"), plain, web, false)).toBe("app");
+    expect(frameLinkAction(link("panels://screens/#/review"), plain, app, true)).toBe("app");
+    // A full server address, inside the Mac app.
+    expect(frameLinkAction(link(ticket), plain, app, true, "https://panels.test")).toBe("app");
+    expect(frameLinkAction(link(ticket, "_blank"), plain, web, false)).toBeNull();
+    expect(frameLinkAction(link(ticket), { metaKey: true }, app, true, "https://panels.test")).toBeNull();
+    // A place in the artifact's own page.
+    expect(frameLinkAction(link("https://panels.test/files/tickets/t_1/a.html#/workspace"), plain, web, false)).toBeNull();
+    expect(frameLinkAction(link("https://panels.test/#end"), plain, web, false)).toBeNull();
   });
 });
 
@@ -77,8 +85,7 @@ describe("a key pressed while the viewer is open", () => {
     expect(viewerKeyAction(key("ArrowLeft", { metaKey: true, shiftKey: true }), false, true)).toBeNull();
   });
 
-  // Distinct risk: a key pressed inside the frame never reaches the page, so without this
-  // ⌘↩ in an artifact's own field, or ⌘K anywhere in it, does nothing.
+  // A key pressed inside the frame never reaches the page.
   it("hands the app's ⌘ keys to the page, also from a text field, in the browser and the app", () => {
     expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, true, true)).toBe("page");
     expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, false, true)).toBe("page");

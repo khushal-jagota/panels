@@ -2,13 +2,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
 
-// The one setup that every Worker, Manager and Chief home shares. Ticket workspace
-// preparation adds the checkout and artifacts/ after this.
 export const LOGS_DIRECTORY = 'logs';
 export const RULES_DIRECTORY = 'rules';
 export type AgentHomeRole = 'worker' | 'manager' | 'chief';
 
-// Each driver names its own instructions file. Generic code reads the names from the drivers.
 function instruction_file_names(): string[] {
   return [...new Set(BUILT_IN_DRIVERS.map((driver) => driver.home_instructions_file))];
 }
@@ -25,11 +22,9 @@ export function agent_home_text(role: AgentHomeRole, mac?: boolean): string {
 interface SupervisorParts {
   who: string;
   served_files: string;
-  // The Manager's page section lives in its skill, so only the Chief's router has one.
   page_section: string;
   rules_lines: string;
 }
-// The parts in which a Manager's and the Chief's routers differ. Neither names an install.
 const SUPERVISOR_PARTS: Record<'manager' | 'chief', SupervisorParts> = {
   manager: {
     who: `- You are a Manager. Your job is in the \`panels-manager\` skill.`,
@@ -45,7 +40,7 @@ const SUPERVISOR_PARTS: Record<'manager' | 'chief', SupervisorParts> = {
     served_files: '',
     page_section: `## Your page
 
-The User sees the page for The Boss. It shows your recap, your Tickets and a page document that you keep: text, checklists, tables, charts and layouts. Edit it with \`panels page show --chief\` and \`panels page edit --chief\`. A chart can read a measure or a dataset that updates itself, fed by a measure source that you own (\`panels measure-source\`). Do not paste numbers into it. The full rules are in \`panels page schema\`, \`panels measure-source schema\` and \`docs/measures.md\`.
+The User sees the page for The Boss. It shows your recap, your Tickets and a page document that you keep: text, checklists, tables, charts and layouts. Edit it with \`panels page show --chief\` and \`panels page edit --chief\`. A chart can read a measure or a dataset that updates itself, fed by a measure source that you own (\`panels measure-source\`). Do not paste numbers into it. The full rules are in \`panels page schema\`, \`panels measure-source schema\`, and in \`docs/measures.md\` in the Panels repository.
 
 `,
     rules_lines: `- \`rules/\`: how you work. The rules come from the User or from your own lessons. Add a rule when a lesson holds beyond one case.
@@ -53,7 +48,6 @@ The User sees the page for The Boss. It shows your recap, your Tickets and a pag
   },
 };
 
-// A router: it loads in every session, so it points at files and holds no rules.
 function supervisor_home_text(parts: SupervisorParts): string {
   return `# This folder
 

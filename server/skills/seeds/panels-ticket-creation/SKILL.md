@@ -5,10 +5,9 @@ description: "The shared Panels model for creating a coherent Ticket."
 
 ## Retired Worker catalog
 
-The supported catalog excludes `personal`, `planning-day`, `planning-midday-check`, and
-`planning-sprint`. Do not create, retype, restore, or schedule work with those types.
-Use the supported Worker catalog when new work needs a Ticket. Do not recreate planning
-routines or replacement recurring reviews.
+The supported catalog excludes `personal`. Do not create, retype, restore, or schedule
+work with that type.
+Do not recreate planning routines or replacement recurring reviews.
 
 Existing personal Tickets keep their identity, records, proposals, and ordinary Stage
 gates. Their removal from the catalog does not cancel them, complete them, grant agent
@@ -22,7 +21,7 @@ lifecycle. A Manager is the broader outcome that can own several Tickets. An ide
 is a loose thought that is not committed work. The Chief keeps it as a file in its
 home folder, not as a Panels record. Choose a preset whose workflow fits the job, or define a custom workflow. A preset supplies stages, specialist guidance, and launch defaults. Each new Ticket owns its stages.
 
-For custom work, specify each stage’s name, owner, result field, and instructions. Put the stages in order and review the whole workflow. Include any guidance that applies across stages. An adapted preset keeps its initial launch choices unless you change them. Pure custom work must name its backend and model. Custom guidance reaches the Worker as one complete guide at kickoff. No new Worker type is necessary. End each workflow with Done. Consequences is optional. If present, it is the final worker-owned stage before Done. Put decisions and required owner-only actions before Consequences. Consequences records verified follow-through for review. Consequences can be a ceiling. Without it, approval of the final stage completes the Ticket. A workflow from `panels ticket show <id> workflow` can be copied into creation when its derived values match the new Ticket. `panels ticket schema create` lists the keys that the create object accepts.
+For custom work, specify each stage’s name, owner, result field, and instructions. Put the stages in order and review the whole workflow. Include any guidance that applies across stages. An adapted preset keeps its initial launch choices unless you change them. Pure custom work must name its backend and model. Custom guidance reaches the Worker as one complete guide at kickoff. No new Worker type is necessary. End each workflow with Done. Approval of the stage before Done completes the Ticket. A workflow from `panels ticket show <id> workflow` can be copied into creation when its derived values match the new Ticket. `panels ticket schema create` lists the keys that the create object accepts.
 
 If creation supplies Brief text, the first stage must gate the `brief` field. The server refuses the text otherwise. A custom workflow can omit Brief if creation supplies no Brief text.
 
@@ -60,8 +59,8 @@ holder is whoever supervises it: you, the owner, or a Manager. Existing Project 
 
 Today and live Sprint placement are retired. Creation does not create a Day or Day
 membership. Workers continue through normal rules without Today. Do not use settlement
-as a replacement activation gate, and do not create the retired planning Worker types
-or replacement recurring reviews.
+as a replacement activation gate, and do not create
+replacement recurring reviews.
 
 ## Execution destination
 
