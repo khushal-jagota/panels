@@ -299,8 +299,9 @@ import UniformTypeIdentifiers
         let waiting = ["Needs User permission", "Needs User answer"]
         XCTAssertEqual(try labels(json), waiting)
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs User answer"])
-        XCTAssertEqual(try labels(json.replacingOccurrences(of: "current", with: "stale")), neutral)
         XCTAssertEqual(try labels(json), waiting)
+        // The question stays usable through a lost connection, so its row still says that it waits, as on the web.
+        XCTAssertEqual(try labels(json.replacingOccurrences(of: "current", with: "stale")), waiting)
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "true", with: "false")), neutral)
     }
 
