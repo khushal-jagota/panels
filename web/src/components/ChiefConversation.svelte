@@ -13,6 +13,7 @@
   import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import PageTickets from "./pageKit/PageTickets.svelte";
   import BossFirstWords from "./homeSetup/BossFirstWords.svelte";
+  import { setupJustFinished } from "../lib/homeSetup/justFinished.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import { mutateJson } from "../lib/mutate";
   import { queries } from "../lib/queryCatalogue";
@@ -57,7 +58,11 @@
   const first = $derived(firstTask.data?.first_task ?? null);
   // After the setup, the page opens on what The Boss says.
   const hasFirst = $derived(first !== null);
-  $effect(() => { if (hasFirst) conversationState = "opened"; });
+  $effect(() => {
+    if (!hasFirst && !setupJustFinished.here) return;
+    setupJustFinished.here = false;
+    conversationState = "opened";
+  });
 
   $effect(() => {
     if (!chief) return;

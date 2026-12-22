@@ -1,4 +1,4 @@
-import { TICKET_GROUPS, USER_REVIEW, MANAGER_REVIEW, USER_ANSWER, WORKER_STATUS_LABEL, type TicketGroup } from "../../../server/tickets/logic/status_presentation";
+import { TICKET_GROUPS, USER_REVIEW, MANAGER_REVIEW, USER_ANSWER, ERRORED, WORKER_STATUS_LABEL, type TicketGroup } from "../../../server/tickets/logic/status_presentation";
 import type { WorkAttention } from "./types";
 
 export type WorkItemAttentionFacts = Omit<WorkAttention, 'awaiting_reply' | 'awaiting_answer' | 'agent_state'> & {
@@ -9,6 +9,7 @@ export type WorkItemAttentionFacts = Omit<WorkAttention, 'awaiting_reply' | 'awa
 
 export type WorkItemTicketFacts = WorkItemAttentionFacts & {
   group: TicketGroup;
+  stage_display?: import("./navigation/contracts").ViewTicketValue["stage_display"];
   integrity_error?: {reason:string};
   machine_id?: string;
   locale?: import("./ticketMachines").TicketLocale;
@@ -49,7 +50,7 @@ const groupDetails = {
   awaiting_approval: { label: USER_REVIEW, quiet: false, attention: true },
   awaiting_answer: { label: USER_ANSWER, quiet: false, attention: true },
   assigned: { label: "Paired", quiet: false, attention: true },
-  errored: { label: "Errored", quiet: false, attention: true },
+  errored: { label: ERRORED, quiet: false, attention: true },
   backlog: { label: "Backlogged", quiet: false, attention: false },
   agent: { label: WORKER_STATUS_LABEL, quiet: false, attention: false },
   status_awaiting_approval: { label: MANAGER_REVIEW, quiet: true, attention: false },
