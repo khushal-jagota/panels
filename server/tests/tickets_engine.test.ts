@@ -127,18 +127,30 @@ test('a saved workflow without Brief stays readable but cannot start a new Ticke
 test('a proposal for a Stage the Ticket has left is refused and files nothing', () => {
   const db = fixture();
   const t = create(db);
-  const file = (expected_stage: string | null) =>
+  const file = (expected_stage: string | null, id = t.id) =>
     db.write((tx) =>
-      data.file_proposal_with_stage(tx, t.id, {
+      data.file_proposal_with_stage(tx, id, {
         body: 'Text',
-        principal: worker(t.id),
+        principal: worker(id),
         now,
         expected_stage,
       }),
     );
   expect(() => file('needs_consequences')).toThrow(/Ticket is at Stage .*not needs_consequences/);
+  expect(() => file('consequences')).toThrow(/Ticket is at Stage .*not consequences/);
   expect(read(db, t.id).pending_proposal).toBeNull();
   expect(file(t.stage).filed_stage).toBe(t.stage);
+  const current = read(db, t.id);
+  const field = current.workflow.stages.find((stage) => stage.id === current.stage)!.gating_field;
+  expect(file(field).filed_stage).toBe(current.stage);
+  // This field has the ID of the Stage before it, so the name means the Stage the Ticket has left.
+  const workflow = JSON.parse(
+    JSON.stringify(t.workflow).replaceAll('"what_changes"', '"needs_brief"'),
+  );
+  const custom = create(db, { workflow: { ...workflow, specialist_skill: null } });
+  expect(custom.stage).toBe('needs_what_changes');
+  expect(() => file('needs_brief', custom.id)).toThrow(/not needs_brief/);
+  expect(read(db, custom.id).pending_proposal).toBeNull();
 });
 
 test('only an accepted Brief changes the title supplied with approval, even on replay', () => {
