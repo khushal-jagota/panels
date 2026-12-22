@@ -139,7 +139,6 @@ final class TextSelectionTests: XCTestCase {
         capture(app, "review-message-copied-and-pasted")
         clear(reply, expected: "First unread message", in: app)
         dismissKeyboard(in: app)
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "The keyboard must not cover the attachments")
 
         // A missing image settles. The file and photograph open inside the app.
         XCTAssertTrue(app.buttons["Image unavailable"].firstMatch.waitForExistence(timeout: 8))
@@ -246,10 +245,9 @@ final class TextSelectionTests: XCTestCase {
         let paste = systemAction("Paste", in: app)
         XCTAssertTrue(paste.waitForExistence(timeout: 3), "Paste must consume the app's own system Copy result")
         paste.tap()
-        let exact = NSPredicate(format: "value == %@", text)
-        expectation(for: exact, evaluatedWith: field)
-        // One read of this field took 7.6 seconds on a busy Mac.
-        waitForExpectations(timeout: 15)
+        // The text is in the field when the menu closes, so read it once.
+        XCTAssertTrue(paste.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(field.value as? String, text)
     }
 
     @MainActor private func clear(_ field: XCUIElement, expected text: String, in app: XCUIApplication) {
@@ -264,10 +262,11 @@ final class TextSelectionTests: XCTestCase {
         expectation(for: NSPredicate { _, _ in
             MainActor.assumeIsolated { keyboard.exists && keyboard.frame.maxY <= app.frame.maxY }
         }, evaluatedWith: nil)
-        waitForExpectations(timeout: 15)
+        waitForExpectations(timeout: 5)
         // The keyboard follows a finger that goes down into it. A shorter swipe leaves it up.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "A drag into the keyboard must dismiss it")
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
