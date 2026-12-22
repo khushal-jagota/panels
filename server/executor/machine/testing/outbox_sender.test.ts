@@ -1,7 +1,8 @@
 import { test, expect, vi, afterEach } from 'vitest';
 import { EventEmitter, once } from 'node:events';
 import { setImmediate } from 'node:timers/promises';
-import { OUTBOX_ITEM_DELIVERY_SECONDS } from '../configuration.ts';
+import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
+import { MachinePresence } from '../transport/presence.ts';
 import { MachineOutboxSender } from '../transport/outbox.ts';
 import type { OutboxSenderOptions } from '../transport/outbox.ts';
 import { ExecutorHttpError } from '../transport/errors.ts';
@@ -38,11 +39,21 @@ function accepted(batch: ItemBatch): ItemBatchReply {
     stop: null,
   };
 }
-function fixture(post: OutboxSenderOptions['client']['post_items']) {
-  const rows: ItemRow[] = [],
+/** `previous` restarts the sender over the same saved rows and used contact time. */
+function fixture(
+  post: OutboxSenderOptions['client']['post_items'],
+  previous?: { rows: ItemRow[]; used: Map<string, number> },
+) {
+  const rows: ItemRow[] = previous?.rows ?? [],
     events = new EventEmitter(),
-    starts = new Map<string, number>(),
+    used = previous?.used ?? new Map<string, number>(),
     warnings: string[] = [];
+  const presence = new MachinePresence({
+    application_revision: 'test',
+    executor_incarnation: 'incarnation',
+    protocol_version: PROTOCOL_VERSION,
+    spool_format_version: 5,
+  });
   const receipts: { id: string; result: unknown }[] = [];
   const pending = (id?: string) =>
     rows.filter((r) => r.receipt_json === null && (id === undefined || r.conversation_id === id));
@@ -56,9 +67,9 @@ function fixture(post: OutboxSenderOptions['client']['post_items']) {
         [...new Set(pending().map((r) => r.conversation_id))].map(
           (id) => [id, pending(id)[0]!.sequence] as const,
         ),
-      delivery_started(id) {
-        if (!starts.has(id)) starts.set(id, Date.now());
-        return starts.get(id)!;
+      spend_delivery_contact(id, contact_ms) {
+        used.set(id, (used.get(id) ?? 0) + contact_ms);
+        return used.get(id)!;
       },
       async fail_delivery(id, receipt, _reason, done) {
         rows.find((r) => r.submission_id === id)!.receipt_json = receipt;
@@ -70,6 +81,7 @@ function fixture(post: OutboxSenderOptions['client']['post_items']) {
       },
     },
     client: { post_items: post },
+    contact_ms: () => presence.contact_ms,
     notify_confirmed(receipt) {
       receipts.push({ id: receipt.submission_id, result: receipt.result });
       events.emit('confirmed');
@@ -84,7 +96,8 @@ function fixture(post: OutboxSenderOptions['client']['post_items']) {
   });
   return {
     rows,
-    starts,
+    used,
+    presence,
     sender,
     warnings,
     receipts,
@@ -98,16 +111,16 @@ async function flush() {
   await setImmediate();
 }
 function fake_time() {
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] });
   vi.setSystemTime(1_000_000);
-  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
-    const controller = new AbortController();
-    setTimeout(
-      () => controller.abort(new DOMException('Delivery deadline elapsed', 'TimeoutError')),
-      ms,
-    );
-    return controller.signal;
-  });
+}
+/** Time passes. In contact, the real lease rule accepts one lease every ten seconds. */
+async function pass(f: ReturnType<typeof fixture>, seconds: number, contact: boolean) {
+  for (let second = 0; second < seconds; second++) {
+    if (contact && second % 10 === 0) f.presence.accepted();
+    await vi.advanceTimersByTimeAsync(1000);
+    await flush();
+  }
 }
 afterEach(() => {
   vi.restoreAllMocks();
@@ -198,25 +211,50 @@ test('transient HTTP and retry_later failures keep bounded backoff and real diag
   await f.stop();
 });
 
-test('an expired persisted start survives restart without another delivery attempt', async () => {
+// Gap: the old cases put one bad CLI write alone in its batch, so they missed that a bad event
+// expired every good event sent with it.
+test('a permanently bad item is set aside after seven minutes of contact, and later items arrive in order', async () => {
   fake_time();
-  const sent: string[] = [];
-  const f = fixture(async (_, batch) => {
-    sent.push(...batch.items.map((item) => item.envelope.submission_id));
+  const delivered: string[] = [],
+    reported: string[] = [];
+  const post: OutboxSenderOptions['client']['post_items'] = async (_, batch) => {
+    const [first] = batch.items;
+    if (first!.sender_refusal != null) {
+      reported.push(first!.envelope.submission_id);
+      const reply = accepted(batch);
+      // The home saved `held` before, so it answers with that first receipt.
+      if (first!.envelope.submission_id === 'bad') reply.receipts[0]!.disposition = 'refused';
+      return reply;
+    }
+    if (batch.items.some(({ envelope }) => ['bad', 'held'].includes(envelope.submission_id)))
+      throw new ExecutorHttpError(500, 'broken', 'cannot save this item');
+    delivered.push(...batch.items.map(({ envelope }) => envelope.submission_id));
     return accepted(batch);
-  });
-  const old = row('old', 1);
-  old.kind = 'cli_write';
-  f.rows.push(old, row('turn_end', 2));
-  f.starts.set('old', Date.now() - OUTBOX_ITEM_DELIVERY_SECONDS * 1000 - 1);
+  };
+  const before = fixture(post);
+  before.rows.push(row('good', 1), row('bad', 2), row('message', 3), row('turn_end', 4));
+  before.rows.push(row('held', 5, 'other'));
+  before.sender.start();
+  await flush();
+  await pass(before, 200, true);
+  await before.stop();
+  // A restart keeps the used time. Only the time since the last try, at most a minute, is lost.
+  const f = fixture(post, before);
   f.sender.start();
   await flush();
-  expect(sent).toEqual(['turn_end']);
-  expect(f.receipts[0]).toMatchObject({
-    id: 'old',
-    result: { local_delivery_failure: true, delivery_outcome: 'unconfirmed' },
+  await pass(f, 210, true);
+  expect(delivered).toEqual(['good']);
+  expect(reported).toEqual([]);
+  await pass(f, 130, true);
+  expect(reported.sort()).toEqual(['bad', 'held']);
+  expect(delivered).toEqual(['good', 'message', 'turn_end']);
+  expect(f.pending()).toEqual([]);
+  expect(f.receipts.find((receipt) => receipt.id === 'bad')!.result).toMatchObject({
+    local_delivery_failure: true,
+    delivery_outcome: 'refused',
+    error: { message: expect.stringContaining('HTTP 500 broken: cannot save this item') },
   });
-  expect(f.warnings[0]).toContain('sequence=1');
+  expect(f.receipts.find((receipt) => receipt.id === 'held')!.result).toEqual({});
   await f.stop();
 });
 
@@ -254,41 +292,33 @@ test('four active senders rotate after one batch before a busy conversation gets
   await f.stop();
 });
 
-test('network retries survive a five-minute pause and expire after the recovery allowance', async () => {
+test('a machine that was away for an hour delivers everything in order', async () => {
   fake_time();
+  let away = false,
+    recovered = false;
+  const delivered: string[] = [];
   const f = fixture(async (_, batch) => {
-    if (batch.items[0]!.envelope.submission_id === 'offline')
-      throw new ExecutorHttpError(503, 'unavailable', 'home unavailable');
+    if (away) throw new Error('offline');
+    // The returned home refuses one try, so the sender must count the contact time again.
+    if (!recovered) {
+      recovered = true;
+      throw new ExecutorHttpError(503, 'unavailable', 'home is starting');
+    }
+    for (const { envelope, sender_refusal } of batch.items)
+      delivered.push(sender_refusal == null ? envelope.submission_id : 'set aside');
     return accepted(batch);
   });
-  const first = row('offline', 1);
-  first.kind = 'cli_write';
-  f.rows.push(first, row('turn_end', 2));
   f.sender.start();
-  await flush();
-  await vi.advanceTimersByTimeAsync(300_000);
-  await flush();
-  expect(f.pending().map((item) => item.submission_id)).toEqual(['offline', 'turn_end']);
-  expect(f.receipts).toEqual([]);
-  await vi.advanceTimersByTimeAsync(OUTBOX_ITEM_DELIVERY_SECONDS * 1000 - 300_000 - 1);
-  await flush();
-  expect(f.receipts).toEqual([]);
-  await vi.advanceTimersByTimeAsync(1);
-  await flush();
-  expect(f.pending()).toEqual([]);
-  const delays = f.warnings.flatMap((message) => {
-    const match = /retry_in=(\d+)s/.exec(message);
-    return match ? [Number(match[1])] : [];
-  });
-  expect(Math.max(...delays)).toBe(60);
-  expect(f.receipts[0]).toMatchObject({
-    id: 'offline',
-    result: {
-      delivery_outcome: 'unconfirmed',
-      error: { message: expect.stringContaining('HTTP 503 unavailable: home unavailable') },
-    },
-  });
-  expect(f.receipts[1]!.id).toBe('turn_end');
+  await pass(f, 30, true);
+  away = true;
+  f.rows.push(row('message', 1), row('answer', 2), row('turn_end', 3));
+  f.events.emit('pending');
+  await pass(f, 3600, false);
+  expect(f.pending()).toHaveLength(3);
+  away = false;
+  await pass(f, 121, true);
+  expect(delivered).toEqual(['message', 'answer', 'turn_end']);
+  expect(f.receipts.map((receipt) => receipt.result)).toEqual([{}, {}, {}]);
   await f.stop();
 });
 
@@ -312,11 +342,10 @@ test('a receipted prefix cannot expire its newer successor while the home defers
     return accepted(batch);
   });
   f.rows.push(row('earlier', 1), row('newer', 2));
-  f.starts.set('earlier', Date.now() - 299_000);
+  f.used.set('earlier', 419_000);
   f.sender.start();
   await flush();
-  await vi.advanceTimersByTimeAsync(4000);
-  await flush();
+  await pass(f, 4, true);
   expect(f.pending()).toEqual([]);
   expect(f.receipts.map((receipt) => receipt.id)).toEqual(['earlier', 'newer']);
   expect(

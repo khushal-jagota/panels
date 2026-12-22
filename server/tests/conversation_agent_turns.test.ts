@@ -228,8 +228,8 @@ test('a native start receipt installs its turn and a repeated receipt cannot all
   }
 });
 
-// Prior coverage keeps only prompt-issued run tokens. Reuse the existing record host and real native inbox.
-test('an accepted native agent turn survives startup reconciliation with its receipt', async () => {
+/** The real native inbox over the real record host. `register` makes its machine and child current. */
+async function native_inbox() {
   const { MachineInbox } = await import('../executor/home_inbox.ts');
   const { InboxStore } = await import('../executor/data/inbox.ts');
   const { ExecutorStore } = await import('../executor/data/runs.ts');
@@ -239,8 +239,6 @@ test('an accepted native agent turn survives startup reconciliation with its rec
   const { OWNER } = await import('../core/contracts.ts');
   const { ORIGINAL_MAC_MACHINE_ID } = await import('../execution_identity.ts');
   const { PROTOCOL_VERSION } = await import('../execution_configuration.ts');
-  const { retained_open_runs } = await import('../conversation/runtime/remote.ts');
-  const { adopted_running_turn } = await import('../conversation/logic/retained_turn.ts');
   const f = setup();
   const identity = {
     executor_incarnation: 'native',
@@ -257,15 +255,7 @@ test('an accepted native agent turn survives startup reconciliation with its rec
     { authority: () => OWNER, validate_stop() {}, async accept_stop_receipt() {} },
   );
   inbox.conversations = f.core;
-  try {
-    await f.start();
-    await f.send();
-    const state = f.core.conversations.get('core')!;
-    await f.core.take_local_backend_event(
-      state,
-      state.running_turn!.token,
-      new TurnEnded({ ending: 'completed' }),
-    );
+  const register = () => {
     f.database.write((tx) => {
       tx.run(
         'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
@@ -277,6 +267,25 @@ test('an accepted native agent turn survives startup reconciliation with its rec
       ]);
     });
     store.register_child(reference, 'conversation', 'core', 0);
+  };
+  return { f, identity, reference, store, inbox, register };
+}
+
+// Prior coverage keeps only prompt-issued run tokens. Reuse the existing record host and real native inbox.
+test('an accepted native agent turn survives startup reconciliation with its receipt', async () => {
+  const { retained_open_runs } = await import('../conversation/runtime/remote.ts');
+  const { adopted_running_turn } = await import('../conversation/logic/retained_turn.ts');
+  const { f, identity, reference, store, inbox, register } = await native_inbox();
+  try {
+    await f.start();
+    await f.send();
+    const state = f.core.conversations.get('core')!;
+    await f.core.take_local_backend_event(
+      state,
+      state.running_turn!.token,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    register();
     expect(store.retained_runs()[0]!.turn.turn_number).toBe(1);
     const envelope = {
       conversation_id: 'core',
@@ -317,6 +326,62 @@ test('an accepted native agent turn survives startup reconciliation with its rec
         executor_process_current: true,
       })!.token.turn_number,
     ).toBe(2);
+  } finally {
+    await inbox.stop({ deadline: performance.now() / 1000 + 10 });
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
+// Gap: no case proves what the conversation shows for output that a machine gave up on.
+test('output that a machine gave up on leaves a notice, and a lost turn end ends its turn', async () => {
+  const { f, identity, reference, inbox, register } = await native_inbox();
+  try {
+    await f.start();
+    await f.send();
+    register();
+    const state = f.core.conversations.get('core')!;
+    const turn = { ...state.running_turn!.token };
+    const item = (sequence: number, method: string, args: object) => ({
+      conversation_id: 'core',
+      sender_id: 'native-sender',
+      sequence,
+      submission_id: `item-${sequence}`,
+      kind: 'backend_event' as const,
+      payload: { child: reference, turn, method, arguments: { ...args } },
+      file_dependencies: [],
+    });
+    const give_up = async (envelope: ReturnType<typeof item>) =>
+      (
+        await inbox.accept_batch(
+          'core',
+          { sender_id: 'native-sender', items: [{ envelope, sender_refusal: 'No receipt' }] },
+          identity,
+        )
+      ).receipts[0]!.disposition;
+    const shown = () =>
+      f.store
+        .read_events_after('core', 0)
+        .filter((row) => row.kind !== 'prompt')
+        .map((row) => row.kind);
+    // The home already saved this one. Only its receipt was lost, so nothing is missing.
+    const saved = item(1, 'agent_message_completed', { content: [{ text: 'Saved' }] });
+    await inbox.accept(saved, identity);
+    expect(await give_up(saved)).toBe('accepted');
+    // The finished message replaces live typing.
+    expect(await give_up(item(2, 'agent_message_delta', { text: 'typing' }))).toBe('refused');
+    expect(shown()).toEqual(['agent_message']);
+    const lost = item(3, 'agent_message_completed', { content: [{ text: 'Lost' }] });
+    expect(await give_up(lost)).toBe('refused');
+    expect(await give_up(lost)).toBe('refused');
+    expect(shown()).toEqual(['agent_message', 'system_notice']);
+    expect(state.phase).toBe('running');
+    expect(await give_up(item(4, 'turn_ended', { ending: 'completed' }))).toBe('refused');
+    expect(shown()).toEqual(['agent_message', 'system_notice', 'turn_ended']);
+    expect(f.store.read_events_after('core', 0).at(-1)!.payload).toMatchObject({
+      ending: 'failed',
+      error_summary: expect.stringContaining('did not arrive'),
+    });
+    expect(state.phase).toBe('idle');
   } finally {
     await inbox.stop({ deadline: performance.now() / 1000 + 10 });
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
