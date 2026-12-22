@@ -128,8 +128,8 @@ async function recordServerChange(desktop: DesktopApp, oldServer: string): Promi
 }
 const NOTHING_KEPT = { session: [], local: [], databases: [], caches: [] };
 
-/** Keep one decision in each place that holds one: waiting, refused, and its files. The refused place is
- *  not in this build yet. Returns what each place then holds. */
+/** Keep one decision in each place that holds one: waiting, refused, put back, and its files. The refused
+ *  and put back places are not in this build yet. Returns what each place then holds. */
 async function keepDecision(page: Page, ticketId: string): Promise<string[]> {
   return page.evaluate(async (id) => {
     const identity = JSON.stringify([id, 7]);
@@ -137,6 +137,8 @@ async function keepDecision(page: Page, ticketId: string): Promise<string[]> {
       command: { decision: 'approve', field: 'brief', proposal_id: 7 } });
     const places = [`panels:decision-operation:v1:${identity}`, `panels:decision-returned:v1:${identity}`];
     for (const place of places) localStorage.setItem(place, saved);
+    const putBack = `panels:decision-put-back:${identity}`;
+    sessionStorage.setItem(putBack, saved);
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('panels-conversation-outgoing', 1);
       request.onupgradeneeded = () => request.result.createObjectStore('messages');
@@ -155,7 +157,8 @@ async function keepDecision(page: Page, ticketId: string): Promise<string[]> {
       read.onsuccess = () => resolve(read.result);
     });
     database.close();
-    return [...places.filter((place) => localStorage.getItem(place)), ...keys.map(String).filter((key) => key === files)];
+    return [...places.filter((place) => localStorage.getItem(place)),
+      ...[putBack].filter((place) => sessionStorage.getItem(place)), ...keys.map(String).filter((key) => key === files)];
   }, ticketId);
 }
 
@@ -763,7 +766,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     // The old Chief's draft and waiting message came along, so they are there to be dropped.
     await expect.poll(sessionText(page), { timeout: WAIT_MS }).toContain('Waiting for the old Chief');
     expect(await sessionText(page)()).toContain('Draft for the old Chief');
-    expect(await keepDecision(page, ticketId)).toHaveLength(3);
+    expect(await keepDecision(page, ticketId)).toHaveLength(4);
     const oldFailures = keepFailureLog(third, server.base);
 
     await page.getByRole('button', { name: "Can't reach Regular Staff" }).click();
@@ -834,7 +837,7 @@ test('the app reopens with the last session, marks it until the server replaces 
 
     // Remove on this Mac: the open page writes as it leaves, and that goes too.
     await words.fill('Draft before Remove');
-    expect(await keepDecision(page, ticketId)).toHaveLength(3);
+    expect(await keepDecision(page, ticketId)).toHaveLength(4);
     keepFailureLog(third, other.base);
     await page.evaluate(() => addEventListener('pagehide', () => {
       sessionStorage.setItem('written-on-leave', 'x');
