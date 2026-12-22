@@ -365,7 +365,7 @@
   .inline-link:hover { text-decoration: underline; }
   .lead code { font-family: var(--font-mono); font-size: .92em; color: var(--tone-primary); }
   .join { display: flex; align-items: center; gap: var(--space-3); width: 100%; margin-top: var(--space-3); padding: var(--space-4) var(--space-5); border: 0; border-radius: var(--radius-lg); background: none; box-shadow: inset 0 0 0 var(--border-hairline) var(--surface-2); color: var(--tone-primary); font: inherit; font-size: var(--type-row); text-align: left; cursor: pointer; transition: background-color var(--motion-fast) var(--motion-ease); }
-  .join:hover { background: var(--surface-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .join:hover { background: var(--surface-hover); } }
   .join span { flex: 1; }
   .join svg { width: 16px; height: 16px; flex: none; color: var(--tone-tertiary); }
   .disclose { margin-left: calc(-1 * var(--button-pad-x)); margin-top: var(--space-3); }

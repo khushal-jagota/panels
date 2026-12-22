@@ -133,7 +133,8 @@
   .homes { display: grid; gap: var(--space-2); margin-top: var(--space-5); }
   .home { display: flex; align-items: center; gap: var(--space-3); width: 100%; margin-top: var(--space-5); padding: var(--space-4); border: 0; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--tone-strong); font: inherit; text-align: left; }
   .homes .home { margin-top: 0; cursor: pointer; transition: background-color var(--motion-fast) var(--motion-ease); }
-  .homes .home:hover { background: var(--surface-hover); }
+  .home:not([aria-checked="true"], :hover, :active, [data-key]) { box-shadow: var(--page-card-lift); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .homes .home:hover { background: var(--surface-hover); } }
   .homes .home[aria-checked="true"] { background: var(--surface-selected); }
   .glyph { width: 28px; height: 28px; flex: none; color: var(--tone-strong); }
   .name { display: flex; flex-direction: column; font-weight: var(--weight-page-section); overflow-wrap: anywhere; }
