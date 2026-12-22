@@ -49,7 +49,6 @@ export function verifyPayload(value: unknown, digest: string): { manifest: Scree
   return { manifest: checked, files };
 }
 
-/** One selected server owns the pointers. Other servers never inherit its screens. */
 export class ScreenStore {
   private state: ScreenState;
   constructor(readonly folder: string, readonly baseline: string) {

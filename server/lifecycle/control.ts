@@ -185,8 +185,7 @@ export async function open_control_server(
         server.close((error) => (error ? reject(error) : resolve())),
       );
       await Promise.allSettled([...flights]);
-      // libuv unlinks the pathname as it closes this bound server. The supervisor
-      // retains its lease through this entire operation, before a successor binds.
+      // libuv unlinks the socket pathname as it closes a bound server.
     },
   };
 }

@@ -1,4 +1,3 @@
-/** Native Mac observations retain the shared sample, rate, and storage contracts. */
 import { cpus, loadavg } from 'node:os';
 import {
   darwin_process_bytes,
@@ -210,7 +209,6 @@ export class DarwinCollector implements Collector {
     try {
       boot = reader.boot_id();
     } catch (error) {
-      // Logged once when the boot identity becomes unavailable, not on every sample.
       if (this.#boot !== 'unavailable')
         console.warn('VPS metrics boot identity is unavailable', error);
       boot = 'unavailable';

@@ -26,9 +26,8 @@ export function sectionKey(
   return compact([section, owner, group, childFilter]);
 }
 /**
- * A record as the view sends it. Pending asks travel only on `GET /api/review/queue`, so
- * navigation views never spend their record budget on them. The change digest keeps them so a
- * changed ask still updates the navigation projection.
+ * Pending asks travel only on `GET /api/review/queue` to spare view record budgets, but the
+ * change digest keeps them so changes still update.
  */
 export function project(
   record: NavigationRecord,
@@ -71,7 +70,6 @@ export function project(
   }
   return { kind, id, value } as ViewRecord;
 }
-/** Inline recap or preview + content reference when a recap exceeds the inline budget. */
 export function projectRecap(
   kind: 'ticket' | 'manager',
   id: string,
@@ -91,7 +89,6 @@ export function projectRecap(
   }
   return { recap, recap_reference: null };
 }
-/** The server's decision about a Ticket, with the one word for what it needs next. */
 export type TicketPresentation = SharedTicketPresentation & {
   needs: TicketNeed;
   awaiting_reply: boolean;
@@ -111,10 +108,6 @@ const NEED_BY_GROUP: Record<TicketGroup, TicketNeed> = {
   backlog: 'backlog',
   done: 'done',
 };
-/**
- * The one word for what a Ticket needs next. Unlike a list group, it names an unread message.
- * Backlog and done win over every waiting word, so a caller may pass null for those Tickets.
- */
 export function ticket_need(value: Fact, attention: Fact | null): TicketNeed {
   return ticket_presentation(value, attention).needs;
 }

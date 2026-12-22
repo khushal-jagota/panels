@@ -45,6 +45,9 @@ import SwiftData
     private var outgoingRevisions: [String: Int] = [:]
     func outgoingRevision(_ server: String) -> Int { outgoingRevisions[server, default: 0] }
     var saveError: String?
+    /// The saves that failed and did not work since, with the reason. Another save that works
+    /// leaves them, so the warning stays while something is not saved.
+    @ObservationIgnored private var failedSaves: [String: String] = [:]
     /// True from the start of an erase after Remove until Start again. A screen that leaves
     /// during the erase can try to save on its way out; nothing new is kept then.
     private(set) var refusesWrites = false
@@ -61,7 +64,7 @@ import SwiftData
     init(url: URL? = nil, cacheWrite: (@Sendable () throws -> Void)? = nil, beforeSave: (() throws -> Void)? = nil, onPayloadDecode: (() -> Void)? = nil) {
         self.beforeSave = beforeSave
         self.onPayloadDecode = onPayloadDecode
-        let location = url ?? Self.directory.appendingPathComponent("phone.store")
+        let location = url ?? Self.file
         self.location = location
         do {
             if url == nil { Self.removeRetiredStore() }
@@ -108,6 +111,7 @@ import SwiftData
         if let path = ProcessInfo.processInfo.environment["PANELS_STORE_DIRECTORY"] { return URL(fileURLWithPath: path) }
         return URL.applicationSupportDirectory.appendingPathComponent("PanelsPhoneStore", isDirectory: true)
     }
+    nonisolated static var file: URL { directory.appendingPathComponent("phone.store") }
     /// Earlier builds kept a migrated store and its recordings here. This build starts
     /// fresh: their drafts, unsent work and recordings are dropped once.
     nonisolated static let retiredDirectory = URL.applicationSupportDirectory.appendingPathComponent("PanelsPhone", isDirectory: true)
@@ -171,7 +175,7 @@ import SwiftData
     private func outgoingChanged(_ server: String) {
         outgoingRevisions[server, default: 0] += 1
         workRevision += 1
-        if saveError == outgoingError { saveError = nil }
+        if saveError == outgoingError { saveError = failedSaves.values.first }
         outgoingError = nil
     }
 
@@ -260,8 +264,15 @@ import SwiftData
             // A plain draft save is read back only by its own composer. Waking every
             // saved-work observer on each key press made typing lag.
             if (kind != "cache" && kind != "draft") || draft != nil { workRevision += 1 }
-            saveError = nil
-        } catch { saveError = "Couldn’t save on this phone: \(error.localizedDescription)"; throw error }
+            failedSaves[Self.key(server, kind, id)] = nil
+            if let draft { failedSaves[Self.key(server, "draft", draft.0)] = nil }
+            if failedSaves.isEmpty { saveError = nil }
+        } catch {
+            let reason = "Couldn’t save on this phone: \(error.localizedDescription)"
+            failedSaves[Self.key(server, kind, id)] = reason
+            saveError = reason
+            throw error
+        }
     }
     func remove(server: String, kind: String, id: String) throws {
         try remove(server: server, kind: kind, ids: [id])
@@ -279,6 +290,9 @@ import SwiftData
             try context.save()
         }
         if kind != "cache" { workRevision += 1 }
+        guard !failedSaves.isEmpty else { return }
+        for id in ids { failedSaves[Self.key(server, kind, id)] = nil }
+        if failedSaves.isEmpty { saveError = nil }
     }
     /// False when the store could not open. Its files can then be deleted from disk.
     var isOpen: Bool { container != nil }
@@ -301,7 +315,7 @@ import SwiftData
             do { try manager.removeItem(at: file) }
             catch CocoaError.fileNoSuchFile {}
         }
-        saveError = nil; outgoingError = nil; cacheErrors = [:]
+        saveError = nil; outgoingError = nil; cacheErrors = [:]; failedSaves = [:]
         for server in outgoingRevisions.keys { outgoingRevisions[server, default: 0] += 1 }
         workRevision += 1
     }

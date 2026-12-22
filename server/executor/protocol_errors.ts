@@ -1,4 +1,3 @@
-/** Expected failures at the executor's JSON and schema boundary. */
 import type { ErrorObject } from 'ajv';
 
 export class ExecutorValidationError extends Error {

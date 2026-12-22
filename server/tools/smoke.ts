@@ -1,4 +1,3 @@
-/** Run the real production entry against one explicitly prepared private fixture. */
 import assert from 'node:assert/strict';
 import { execFileSync, type ChildProcess } from 'node:child_process';
 import { mkdir, open, readFile, readdir, realpath, writeFile } from 'node:fs/promises';

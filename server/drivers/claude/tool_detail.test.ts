@@ -1,7 +1,4 @@
-/**
- * Risk: moving the legacy-image-block rule out of conversation/tool_detail.ts loses it or lets it
- * reach another backend. Gap: no TypeScript test covered tool_detail. Layer: pure unit.
- */
+/** Risk: the legacy image block rule is lost, or reaches another backend. */
 import { describe, expect, it } from 'vitest';
 import { readable_tool_call_detail } from '../../conversation/tool_detail.ts';
 import { parse_backend_instance_id } from '../core/identity.ts';

@@ -1,4 +1,3 @@
-/** Ordered Mac intake: each effect and its receipt share the canonical write transaction. */
 import type { Clock } from '../core/clock.ts';
 import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -41,6 +40,8 @@ import { now_ms } from './clock.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { is_record as is_json_object } from './../core/records.ts';
 import { MACHINE_ITEM_RETRY_LATER_SECONDS, MAX_ITEM_BATCH_ITEMS } from './configuration.ts';
+import { CommandRunReceiverSlot, end_command_run } from '../command_runs/home.ts';
+import { command_run_stream } from '../command_runs/contracts.ts';
 
 export { InboxStore, MissingFiles, PublishedFiles } from './data/inbox.ts';
 export type PublishFiles = () => Promise<PublishedFiles | null>;
@@ -48,7 +49,6 @@ type Json = WireValue<'JsonObject'>;
 type Receipt = WireValue<'AcceptanceReceipt'>;
 type Envelope = WireValue<'QueuedEnvelope'>;
 type Participant = RecordCommitParticipant<Json>;
-/** Source-shaped core admission. The real core binds these methods in the retained-run slice. */
 export interface MachineInboxConversations {
   take_backend_event(
     turn: WireValue<'TurnToken'> | null,
@@ -121,7 +121,6 @@ function missing_output(method: BackendEventMethod | undefined) {
 }
 function storage_error(error: unknown): boolean {
   if (is_os_error(error)) return true;
-  // sqlite3.OperationalError excludes integrity/programming/data exceptions.
   if (!is_sqlite_error(error)) return false;
   return !/^SQLITE_(CONSTRAINT|MISMATCH|MISUSE|RANGE|TOOBIG)(_|$)/.test(
     (error as { code: string }).code,
@@ -158,6 +157,8 @@ export class MachineInbox {
   readonly clock: Clock;
   readonly runs: InboxRuns;
   readonly agent_writes: AgentWrites;
+  /** The registry shares one receiver slot with every machine's inbox. */
+  command_runs: CommandRunReceiverSlot = new CommandRunReceiverSlot();
   conversations!: MachineInboxConversations;
   private readonly conversation_locks = new Map<string, FifoLock>();
   private readonly publication_guards = new Map<string, FifoLock>();
@@ -297,12 +298,12 @@ export class MachineInbox {
     return this.own(
       (async () => {
         this.store.require_envelope(envelope, identity);
-        // A committed receipt is readable while its original task still owns cleanup.
-        // Stop receipts retain their required post-commit run consequence below.
+        // A committed receipt is readable while its original task still owns cleanup, but stop
+        // receipts must still run their post-commit run consequence.
         if (envelope.kind !== 'child_stopped') {
           const previous = this.store.preflight(envelope, { identity });
-          // A dispatch reservation is not a terminal result while its producer runs.
-          // Retrying HTTP callers must wait through answer_item's existing owner.
+          // A dispatch reservation is not a terminal result while its producer runs, so retrying
+          // HTTP callers must wait through answer_item's existing owner.
           const active =
             this.still_settling.has(envelope.conversation_id) ||
             this.conversation_locks.get(envelope.conversation_id)?.locked;
@@ -528,6 +529,8 @@ export class MachineInbox {
               return await this.agent_writes.accept(envelope, identity, publish);
             case 'child_stopped':
               return await this.apply_stop(envelope, identity, publish);
+            case 'command_run_ended':
+              return this.apply_command_run(envelope, identity);
             default:
               throw new ExecutorValidationError(envelope.kind);
           }
@@ -570,7 +573,6 @@ export class MachineInbox {
         return await this.record_refusal(envelope, identity, refusal);
       }
     } finally {
-      // A partially prepared group retains cleanup in its own owner. A successful set belongs here.
       await close_published();
     }
   }
@@ -645,6 +647,18 @@ export class MachineInbox {
       ...refused_prompt(event),
     });
     return decode_value(accepted.result, 'AcceptanceReceipt');
+  }
+  /** The first result of a run reaches the receiver in the receipt's own transaction. */
+  private apply_command_run(envelope: Envelope, identity: ExecutorIdentity): Receipt {
+    const result = decode_value(envelope.payload, 'CommandRunEnded');
+    if (envelope.conversation_id !== command_run_stream(result.attempt_id))
+      throw new ExecutorValidationError('command run result conflicts with its stream');
+    return this.store.accept(
+      envelope,
+      (tx) => end_command_run(tx, this.machine_id, result, this.command_runs),
+      now_ms(),
+      { identity },
+    );
   }
   private async apply_stop(
     envelope: Envelope,

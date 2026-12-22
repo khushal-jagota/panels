@@ -61,6 +61,5 @@ it('gives a second compared series its own hue, not a dimmer step of the first',
   const { comparisonColor } = await import('../src/lib/charts/components/bar-chart');
   expect(comparisonColor({ name: 'Second', points: [] }, 1, 'composition')).toBe('var(--chart-series-orange)');
   expect(comparisonColor({ name: 'Third', points: [] }, 2, 'composition')).toBe('var(--chart-series-teal)');
-  // An authored colour still wins.
   expect(comparisonColor({ name: 'Named', points: [], color: 'blue' }, 1, 'composition')).toBe('var(--chart-series-blue)');
 });

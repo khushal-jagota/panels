@@ -1,4 +1,3 @@
-/** Shared synthetic package for archive and update-controller checks. */
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { Header } from 'tar';

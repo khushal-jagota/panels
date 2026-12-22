@@ -1,4 +1,3 @@
-/** Test-only trusted codec injection. Production never imports this factory. */
 import * as protocol from '../../../protocol.ts';
 import type { StopOptions } from '../../../../lifecycle/contracts.ts';
 import type {

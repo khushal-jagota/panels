@@ -28,12 +28,12 @@ r = json.load(open(record))
 r["deadline_at"] = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=15)).isoformat()
 json.dump(r, open(record, "w"), indent=1)
 wall["record_written"] = time.time()
-time.sleep(15)  # let the open page read the update state
+time.sleep(15)
 wall["stop_start"] = time.time()
 stop = json.loads(subprocess.run(["python3", "-I", f"{scripts}/stop_copy.py", root, port, f"{os.path.dirname(out)}/stop-for-deadline-restart.json"],
                                  capture_output=True, text=True, check=True).stdout)
 wall["stopped"] = time.time()
-time.sleep(4)  # about the measured catch-up
+time.sleep(4)
 wall["relaunch"] = time.time()
 subprocess.run([f"{scripts}/launch_copy.sh", root, app, port], check=True, capture_output=True)
 ready_seconds = ready()

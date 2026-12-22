@@ -6,13 +6,13 @@ const KEY = "panels.rail-focus";
 export const RAIL_FOCUS_CHOICES = ["Managers only", "Focus", "All"] as const;
 export type RailFocusSetting = 0 | 1 | 2;
 
-// Saved numbers still mean All (0), Focus (1), Managers only (2).
+// Saved numbers still mean All (0), Focus (1) and Managers only (2).
 function stored(): RailFocusSetting {
   try {
     const value = localStorage.getItem(KEY);
     if (value === "1") return 1;
     if (value === "2") return 0;
-  } catch { /* The saved choice is unavailable. */ }
+  } catch {}
   return 2;
 }
 
@@ -30,7 +30,7 @@ export function setRailFocus(setting: RailFocusSetting): void {
   } finally {
     changingSetting = false;
   }
-  try { localStorage.setItem(KEY, String(2 - setting)); } catch { /* The choice still works this visit. */ }
+  try { localStorage.setItem(KEY, String(2 - setting)); } catch {}
 }
 
 export function cycleRailFocus(): void {
@@ -38,12 +38,9 @@ export function cycleRailFocus(): void {
   setRailFocus(next[railFocus.setting]);
 }
 
-/** The Ticket groups Focus takes out of the sidebar. */
 export const FOCUS_HIDDEN_GROUPS: ReadonlySet<string> = new Set(["agent", "status_awaiting_approval"]);
 
 type FocusRow = { group?: string; conversation_signal?: { message_for_owner?: boolean } | null };
-/** Focus hides each row of those groups that has no message for the owner. Managers only hides
- *  every row. The card's own mark groups decide only the order. */
 export function focusVisibleGroups<T extends { key: string; cards: FocusRow[] }>(groups: T[], setting: RailFocusSetting): T[] {
   if (setting === 2) return groups;
   if (setting === 0) return [];
@@ -54,7 +51,6 @@ export function focusVisibleGroups<T extends { key: string; cards: FocusRow[] }>
   });
 }
 
-/** Data updates keep the rail's own motion. */
 export function focusSlideMs(): number {
   return changingSetting && !matchMedia("(prefers-reduced-motion: reduce)").matches ? timingProgress("move").duration : 0;
 }

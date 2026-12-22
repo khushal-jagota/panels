@@ -1,69 +1,115 @@
 import SwiftUI
 
 @main struct PanelsApp: App {
-    @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
     @UIApplicationDelegateAdaptor(PanelsNotificationDelegate.self) private var notificationDelegate
-    @State private var notifications = NotificationController.shared
-    // An erase that a kill interrupted finishes before anything reaches a home.
-    @State private var store = DeviceErase.pending ? nil : AppStore.configuredBaseURL.map { AppStore(baseURL: $0) }
+    @State private var start = OpenedApp.start
     @Environment(\.scenePhase) private var scenePhase
     @State private var dictation = DictationAwake()
-    /// The first connection, the open home, or the removed screen.
-    @State private var entry = AppEntry(home: AppStore.configuredBaseURL, erasePending: DeviceErase.pending, effects: .init(
-        saved: { SettingsServerAddress.saved() },
-        save: { SettingsServerAddress.save($0) },
-        erase: { await DeviceErase.run() },
-        keepsWrites: { DeviceErase.keepsWrites($0) },
-        firstConnection: { FirstConnection(resume: $0) }))
     /// Conversation composers read whether the keyboard is up from their first frame.
     init() { _ = ConversationKeyboard.shared; ConnectionTestHooks.start() }
     var body: some Scene {
         WindowGroup {
             Group {
-#if DEBUG
-                if let store, ProcessInfo.processInfo.arguments.contains("--conversation-smoke") {
-                    ConversationSmokeView().environment(store)
+                if let app = start.opened {
+                    OpenedAppView(app: app)
                 } else {
-                    home
+                    // iOS can draw the app before the first unlock. Nothing saved is readable then.
+                    PanelsTheme.surface.ignoresSafeArea()
+                        // The tap on a link that unlocked the phone can arrive before the app opens.
+                        .onOpenURL { url in start.whenOpen { $0.heldLink = url } }
                 }
-#else
-                home
-#endif
             }
-                .environment(notifications)
-                .preferredColorScheme(appearance.scheme)
-                .onChange(of: appearance, initial: true) { _, choice in choice.publish() }
-                .tint(PanelsTheme.accent)
-                .onChange(of: scenePhase, initial: true) { _, phase in KeepAwake.shared.foreground = phase == .active }
-                // The share sheet reads the home address that this app last used.
-                .onChange(of: store?.baseURL, initial: true) { _, url in
-                    if let url { SharedServerAddress.publish(url); entry.switched(to: url) }
-                }
-                .task(id: notifications.leftHomeStillNotifies) {
-                    guard let left = notifications.leftHomeStillNotifies else { return }
-                    await ConnectQuestion.tell("Notifications from \(HomeCheck.name(left)) can still arrive",
-                        "\(HomeCheck.name(left)) did not answer, so this iPhone could not stop its notifications. It tries again each time you open the app. If \(HomeCheck.name(left)) is an old address of the Regular Staff that you use now, there is nothing to do.")
-                    if !Task.isCancelled { notifications.toldAboutLeftHome() }
-                }
-                // The home refused this iPhone. Any request or the live socket can learn it.
-                .onReceive(NotificationCenter.default.publisher(for: DeviceRemoval.notification).receive(on: RunLoop.main)) { note in
-                    // Only the saved home's refusal erases, not a late answer from a home this app left.
-                    guard let home = note.object as? URL, entry.refused(by: home) else { return }
-                    store?.retire()
-                    store = nil
-                }
-                // An erase that a kill interrupted runs again before anything else.
-                .task { if entry.removal == .erasing { await entry.erase() } }
-                .onOpenURL { url in
-                    // The removed screen takes no link until the person chooses Start again.
-                    guard entry.acceptsLinks else { return }
-                    if let home = ConnectLink.homeAddress(from: url) { opened(home); return }
-                    // The Lock Screen card and the Island link here. Open Review itself.
-                    guard url == ReviewActivityAttributes.reviewURL,
-                          let server = AppStore.configuredBaseURL.flatMap({ NotificationRouting.origin($0.absoluteString) }) else { return }
-                    notifications.receivedTap(NotificationOpen(id: UUID(), serverURL: server, destination: .review(ticketID: nil)))
-                }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                KeepAwake.shared.foreground = phase == .active
+                // An app in use never waits, also when the store stays refused.
+                start.openIfReadable(unlocked: phase == .active || UIApplication.shared.isProtectedDataAvailable)
+            }
         }
+    }
+}
+
+/// What the app makes from its saved data: the open home's store, the entry that picks the
+/// screen, and the notifications. `start` makes it once, when iOS lets the app read that data.
+@MainActor @Observable final class OpenedApp {
+    static let start = AppStart(canRead: { SavedDataAccess.canRead(LocalStore.file) },
+                                restoreSettings: { SavedDataAccess.restoreSettings() },
+                                open: { OpenedApp() })
+
+    let notifications = NotificationController.shared
+    // An erase that a kill interrupted finishes before anything reaches a home.
+    var store = DeviceErase.pending ? nil : AppStore.configuredBaseURL.map { AppStore(baseURL: $0) }
+    /// The first connection, the open home, or the removed screen.
+    let entry = AppEntry(home: AppStore.configuredBaseURL, erasePending: DeviceErase.pending, effects: .init(
+        saved: { SettingsServerAddress.saved() },
+        save: { SettingsServerAddress.save($0) },
+        erase: { await DeviceErase.run() },
+        keepsWrites: { DeviceErase.keepsWrites($0) },
+        firstConnection: { FirstConnection(resume: $0) }))
+    /// A link that arrived while the app waited for the first unlock.
+    var heldLink: URL?
+}
+
+private struct OpenedAppView: View {
+    let app: OpenedApp
+    @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
+    private var notifications: NotificationController { app.notifications }
+    private var entry: AppEntry { app.entry }
+    private var store: AppStore? {
+        get { app.store }
+        nonmutating set { app.store = newValue }
+    }
+
+    var body: some View {
+        Group {
+#if DEBUG
+            if let store, ProcessInfo.processInfo.arguments.contains("--conversation-smoke") {
+                ConversationSmokeView().environment(store)
+            } else {
+                home
+            }
+#else
+            home
+#endif
+        }
+            .environment(notifications)
+            .preferredColorScheme(appearance.scheme)
+            .onChange(of: appearance, initial: true) { _, choice in choice.publish() }
+            .tint(PanelsTheme.accent)
+            // The share sheet reads the home address that this app last used.
+            .onChange(of: store?.baseURL, initial: true) { _, url in
+                if let url { SharedServerAddress.publish(url); entry.switched(to: url) }
+            }
+            .task(id: notifications.leftHomeStillNotifies) {
+                guard let left = notifications.leftHomeStillNotifies else { return }
+                await ConnectQuestion.tell("Notifications from \(HomeCheck.name(left)) can still arrive",
+                    "\(HomeCheck.name(left)) did not answer, so this iPhone could not stop its notifications. It tries again each time you open the app. If \(HomeCheck.name(left)) is an old address of the Regular Staff that you use now, there is nothing to do.")
+                if !Task.isCancelled { notifications.toldAboutLeftHome() }
+            }
+            // The home refused this iPhone. Any request or the live socket can learn it.
+            .onReceive(NotificationCenter.default.publisher(for: DeviceRemoval.notification).receive(on: RunLoop.main)) { note in
+                // Only the saved home's refusal erases, not a late answer from a home this app left.
+                guard let home = note.object as? URL, entry.refused(by: home) else { return }
+                store?.retire()
+                store = nil
+            }
+            // An erase that a kill interrupted runs again before anything else.
+            .task { if entry.removal == .erasing { await entry.erase() } }
+            .onOpenURL(perform: followLink)
+            .onChange(of: app.heldLink, initial: true) { _, url in
+                guard let url else { return }
+                app.heldLink = nil
+                followLink(url)
+            }
+    }
+
+    private func followLink(_ url: URL) {
+        // The removed screen takes no link until the person chooses Start again.
+        guard entry.acceptsLinks else { return }
+        if let home = ConnectLink.homeAddress(from: url) { opened(home); return }
+        // The Lock Screen card and the Island link here. Open Review itself.
+        guard url == ReviewActivityAttributes.reviewURL,
+              let server = AppStore.configuredBaseURL.flatMap({ NotificationRouting.origin($0.absoluteString) }) else { return }
+        notifications.receivedTap(NotificationOpen(id: UUID(), serverURL: server, destination: .review(ticketID: nil)))
     }
 
     /// A connect link from the Camera or a code from the scanner. A new home asks first, with

@@ -10,7 +10,6 @@
     checking = false
   }: {
     windows: readonly BackendUsageWindow[];
-    /** A refresh is asking for this account: the ring shows only its track until it answers. */
     checking?: boolean;
     modelId?: string | null;
     label?: string;
@@ -18,9 +17,6 @@
   } = $props();
 
   let week = $derived(usageWindow(windows, "seven_day", modelId));
-  /* A compact ring stands beside a name in a list, where a dashed empty circle for "nothing
-   * reported" reads as a spinner that never finishes. There it is left out, and the row
-   * says nothing about usage; the full rings keep the dash and its "—". */
   let values = $derived(
     [{ kind: "seven_day", label: "week", window: week }].filter((value) => !compact || value.window !== null)
   );
@@ -102,8 +98,6 @@
 {/if}
 
 <style>
-  /* The track is a quiet but visible circle on the raised plane; the remaining arc is the
-   * secondary tone over it (6.4:1). */
   .usage-rings { display: inline-flex; gap: var(--space-2); --usage-ring-track: color-mix(in srgb, var(--tone-secondary) 28%, transparent); }
   .usage-rings.compact { gap: var(--space-2); }
   .usage-ring { display: grid; justify-items: center; gap: var(--space-1); }
@@ -119,13 +113,11 @@
   .usage-ring-label { color: var(--text-faintest); font-family: var(--font-mono); font-size: var(--type-xs); line-height: 1; }
   .usage-ring.absent .usage-ring-percent { color: var(--text-faintest); }
   .usage-ring.spent .usage-ring-percent { color: var(--accent-error); }
-  /* An answer draws the arc once at its value. While checked, the track breathes. */
   .usage-ring-arc { animation: usage-ring-appear var(--timing-move-duration) var(--timing-ease); }
   @keyframes usage-ring-appear { from { opacity: 0; } }
   .usage-ring.checking circle { animation: usage-ring-pulse 1.2s ease-in-out infinite; }
   @keyframes usage-ring-pulse { 50% { opacity: .45; } }
   @media (prefers-reduced-motion: reduce) { .usage-ring-arc, .usage-ring.checking circle { animation: none; } }
-  /* In the composer's picker: the conversation's tones, and numbers in the interface face. */
   :global([data-conversation-composer]) .usage-rings { --usage-ring-track: rgb(var(--lift-rgb) / 14%); }
   :global([data-conversation-composer]) .usage-ring-percent,
   :global([data-conversation-composer]) .usage-ring-label {

@@ -1,4 +1,3 @@
-/** Browser-local text addresses. These types never cross the conversation wire. */
 export type MarkdownContentIdentity = Readonly<{
   algorithm: 'sha256';
   digest: string;
@@ -25,5 +24,4 @@ export interface MarkdownPresentation {
   demand(location: MarkdownTextLocation): MarkdownTargetDemand;
   measure(location: MarkdownTextLocation): MarkdownTargetState;
 }
-/** A direct message piece explicitly registers its own surface. Previews do not. */
 export type RegisterMarkdownPresentation = (host: HTMLElement, presentation: MarkdownPresentation) => () => void;

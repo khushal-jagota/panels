@@ -66,7 +66,6 @@
   }
   $effect(() => {
       void bytes;
-      // Read the first body at once, then coalesce appends during fast streams.
       untrack(() => {
           if (firstTextPending && !loading && timer === null) void update();
           else schedule();

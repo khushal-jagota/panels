@@ -3,7 +3,6 @@ import { count_rows, timed_task } from './slow_tasks.ts';
 
 afterEach(() => vi.restoreAllMocks());
 
-// The task clock is stubbed, so a "slow" task advances it instead of holding the CPU.
 let now = 0;
 function busy(ms: number): void {
   now += ms;

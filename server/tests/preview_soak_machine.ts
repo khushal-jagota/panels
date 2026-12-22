@@ -1,4 +1,3 @@
-/** Private preview soak companion. Run from a rehearsal copy on VPS 1 or Mac 1. */
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';

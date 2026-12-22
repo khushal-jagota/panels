@@ -1,14 +1,9 @@
-/**
- * Conversation helpers shared by the conversation signal, Ticket conversation and video
- * upload browser tests.
- */
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { cli } from './api.ts';
 import { bindConversation } from './agents.ts';
 import { WAIT_MS, type JsonObject, type ServerHandle } from './server.ts';
 import { openPage } from './fixtures.ts';
 
-/** The same Ticket can sit under different CSS and mark rules in the sidebar and page. */
 export async function expectSameTicketMark(sidebarRow: Locator, pageRow: Locator) {
   const read = (row: Locator) => row.locator('.rail-mark').evaluate((mark) => {
     const image = mark.querySelector('[role="img"]');
@@ -29,7 +24,6 @@ export async function expectSameTicketMark(sidebarRow: Locator, pageRow: Locator
   await expect.poll(() => read(pageRow), { timeout: WAIT_MS }).toEqual(expected);
 }
 
-/** Where each lens's stop sits on the 66 px switch, left to right. */
 const LENS_STOP_X = { focus: 10, team: 33, full: 56 } as const;
 
 /** Press a conversation's lens switch on the stop for this lens, as a person does. A press on
@@ -45,7 +39,6 @@ export async function chooseLens(
   await expect(control).toHaveAttribute('data-conversation-lens-switch', lens);
 }
 
-/** POST JSON (an empty object by default) and require a 2xx answer. */
 export async function post(server: ServerHandle, path: string, body: unknown = {}): Promise<JsonObject> {
   const response = await fetch(server.base + path, {
     method: 'POST',
@@ -57,7 +50,6 @@ export async function post(server: ServerHandle, path: string, body: unknown = {
   return JSON.parse(text) as JsonObject;
 }
 
-/** GET and decode JSON without a status check, as a bare `httpx.get(...).json()` does. */
 export async function getJson(server: ServerHandle, path: string): Promise<any> {
   const response = await fetch(server.base + path);
   return response.json();
@@ -77,7 +69,6 @@ export async function createConversationTicket(server: ServerHandle, title: stri
   ).id;
 }
 
-/** Create a Ticket with a settled Brief, start a scripted conversation and bind it. */
 export async function createTicketConversation(
   server: ServerHandle,
   options: { conversationId: string; title: string },

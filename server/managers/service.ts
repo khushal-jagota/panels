@@ -27,7 +27,6 @@ import {
   restore_quarantined_files,
   purge_quarantined_files,
 } from '../files/lifecycle.ts';
-/** Serialize Manager lifecycle operations across asynchronous conversation calls. */
 class LifecycleLock {
   private tail: Promise<void> = Promise.resolve();
   async run<T>(operation: () => Promise<T>): Promise<T> {
@@ -103,7 +102,6 @@ export function delete_manager(
   options: {
     principal: Principal;
     now: () => number;
-    /** Without a choice, a Manager that has Tickets or measure sources stays. */
     tickets?: ManagerTicketFate | null;
   },
 ): Promise<{
@@ -153,7 +151,7 @@ export function delete_manager(
         if (!tx.get('SELECT 1 FROM tickets WHERE id=? AND manager_id=?', [ticket_id, id])) continue;
         conversation_ids.push(read_deletion_subject(tx, ticket_id).conversation_id);
         hand_over_sources(tx, { kind: 'ticket', id: ticket_id }, CHIEF, o.now);
-        apply(tx, 'delete', ticket_id, { ...o, even_while_running: true });
+        apply(tx, 'delete', ticket_id, o);
         deleted_ticket_ids.push(ticket_id);
       }
       // A Ticket that arrived after the agreement was not agreed to. It moves to The Boss.

@@ -1,4 +1,3 @@
-/** Retain daily attention through the ordinary trusted source contract. */
 import { isAbsolute } from 'node:path';
 import { createReadAccess } from '../core/database/index.ts';
 import { calendar_date, local_date } from '../measures/logic/dates.ts';

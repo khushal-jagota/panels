@@ -46,8 +46,8 @@ test('the native requester re-entry runs once and respects an unfinished predece
         PANELS_MACHINE_REQUESTER_PID: String(process.ppid),
       },
     });
-    // The fixed supervisor forwards its normal exit to launchd. A known unrecoverable
-    // journal must stop the machine without starting Workers or restarting it on failure.
+    // The fixed supervisor forwards its normal exit to launchd; an unrecoverable journal must
+    // stop without starting Workers or restarting on failure.
     const updates = join(invocation.environment.PLAN_EXECUTOR_ROOT, 'updates');
     await mkdir(updates, { recursive: true });
     await writeFile(

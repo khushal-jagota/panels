@@ -12,8 +12,8 @@ describe('conversation placement causes', () => {
     expect(streamTravelFits(240, arrival)).toBe(false);
     expect(streamTravelFits(24, streamArrivalBudget(false, true, 1000, 1240))).toBe(false);
     expect(streamTravelFits(24, streamArrivalBudget(true, false, 1000, 1072))).toBe(false);
-    // The scroll writer ignores subpixel residuals. Re-admission must not spin
-    // reconciliation forever when no browser movement can consume the budget.
+    // The scroll writer ignores subpixel residuals, so re-admission must not spin reconciliation
+    // forever when no browser movement can consume the budget.
     expect(streamTravelFits(.25, arrival)).toBe(false);
   });
   it('does not admit a stale reader or a canceled placement after deferred rendering', () => {
@@ -47,7 +47,6 @@ it('copies an anchor from reactive proxies without retaining mutable address fie
 
 });
 
-// These cases protect browser range support, which placement identity tests do not cover.
 describe('reply tail retirement range', () => {
   it('drains upward travel and reply growth without adding downward range', () => {
     const first = retirementGeometry(1839, 500, 2031, 408, -8)!;
@@ -75,14 +74,13 @@ describe('reply tail retirement range', () => {
     expect(Math.round(2023.125 + result.tail) - 500).toBeGreaterThanOrEqual(result.top);
     expect(Math.round(2023.125 + result.tail) - 500 - result.top).toBeLessThan(1);
     expect(retirementGeometry(1523.25, 500, 2023.125, 0.125)).toBeNull();
-    // The rounded real range already supports this fractional offset without a tail.
     expect(retirementGeometry(1523.5, 500, 2023.75, 0)?.tail).toBe(0);
   });
   it('defers unsafe inset normalization at history top and current maximum', () => {
     expect(retirementGeometry(4, 500, 2031, 408, -8)?.insetDelta).toBe(0);
     expect(retirementGeometry(1939, 500, 2031, 408, -8)?.insetDelta).toBe(0);
     expect(retirementGeometry(1839, 500, 2031, 408, -8)?.insetDelta).toBe(-8);
-    // Resize or content shrink invalidates a retirement pass. It cannot grow the budget.
+    // A resize or content shrink invalidates a retirement pass and cannot grow the budget.
     expect(retirementGeometry(1831, 600, 2023, 308)).toBeNull();
     expect(retirementGeometry(1831, 500, 1923, 308)).toBeNull();
   });

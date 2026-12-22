@@ -1,4 +1,3 @@
-/** A retained reason is reported when it first appears or changes. */
 export class RetainedWorkspaceReporter {
   private reported = new Set<string>();
   report(skipped: readonly { path: string; reason: string }[]): void {

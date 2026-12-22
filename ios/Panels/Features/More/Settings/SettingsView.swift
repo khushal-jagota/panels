@@ -288,7 +288,7 @@ struct ServerAddressSheet: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { saving?.cancel(); dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
                         if saving != nil { ProgressView() } else { Button("Save") {
-                            guard let url = SettingsServerAddress.validated(address) else {
+                            guard let url = SettingsServerAddress.typed(address) else {
                                 error = "Enter an HTTPS server address without a path."; Haptics.play(.error); return
                             }
                             error = nil

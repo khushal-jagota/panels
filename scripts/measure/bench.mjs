@@ -8,7 +8,6 @@ const dates = await import(ROOT + '/server/measures/logic/dates.ts');
 const live = JSON.parse(fs.readFileSync(C.file('readings.json'), 'utf8'));
 const page = JSON.parse(fs.readFileSync(C.file('chiefpage.json'), 'utf8'));
 const blocks = []; (function w(v) { if (Array.isArray(v)) v.forEach(w); else if (v && typeof v === 'object') { if (v.type === 'chart') blocks.push(v); Object.values(v).forEach(w); } })(page);
-// one reading per dataset, rebuilt from the results that the live answer carries
 const readings = new Map();
 for (const b of blocks) { const id = b.binding.dataset_id; const out = live.charts[b.id]; if (!out?.dataset_results?.length) continue; const prev = readings.get(id); if (!prev || prev.results.length < out.dataset_results.length) { const r = out.dataset_results; const labels = []; for (const s of out.ranges.at(-1).series) { const m = /^category:"(.*)"$/.exec(s.key); if (m) labels.push({ dataset_id: id, dimension: b.binding.group_by, code: m[1], label: s.label }); }
   readings.set(id, { datasets: [{ id, name: id, timezone: out.timezone, dimensions: r[0].output?.dimensions, fields: r[0].output?.fields }], results: r, labels, missing: [], truncated: false, first_date: '0001-01-01', last_date: '9999-12-31', sources: [] }); } }

@@ -64,7 +64,6 @@ export interface RunFailure {
   date: string | null;
   exception_type: string | null;
   source_line: number | null;
-  /** Start of the text of a non-2xx reply, with credential values removed. */
   response_body: string | null;
 }
 export interface RunMetrics {

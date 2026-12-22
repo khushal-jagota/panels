@@ -1,4 +1,3 @@
-/** Attention reads and retained-collection setup remain ordinary HTTP clients. */
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { send, fail_validation } from '../../cli/http.ts';
 import { emit } from '../../cli/measure_io.ts';

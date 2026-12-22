@@ -1,4 +1,3 @@
-/** Bind the actual uploaded ZIPs and inner sealed Linux payload before publication. */
 import { createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -89,7 +88,6 @@ function digest(value: unknown): string {
 async function json_file(path: string): Promise<Record<string, unknown>> {
   return record(await publication_json_file(path));
 }
-/** The executor artifact uses the same source, byte and native proof gate as Python. */
 export async function validate_linux_executor_publication(
   directory: string,
   requested: string,

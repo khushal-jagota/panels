@@ -1,4 +1,3 @@
-/** The native roundtrip covers ownership. This seam isolates close races during awaited proof. */
 import { expect, test, vi } from 'vitest';
 import net from 'node:net';
 import { Duplex, PassThrough } from 'node:stream';
@@ -77,7 +76,6 @@ test('a browser close during admission retires only its connection and permits t
   const proof = vi.spyOn(access.inspector, 'connected').mockResolvedValue();
   const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
   try {
-    // Initial inspection has no socket yet. Later phases already own one.
     for (const phase of [
       'initial inspection',
       'TCP connect',
@@ -121,13 +119,11 @@ test('a browser close during admission retires only its connection and permits t
       expect(entry.ended, phase).toBe(false);
       expect(close_preview, phase).not.toHaveBeenCalled();
     }
-    // A temporary process-inspection failure also belongs to one browser attempt.
     check.mockRejectedValueOnce(new Error('inspection is busy'));
     await expect(access.connect(entry, new PassThrough())).rejects.toThrow('inspection is busy');
     expect(entry.ended).toBe(false);
     expect(close_preview).not.toHaveBeenCalled();
 
-    // A replacement can pass its own proof while an older browser proof is still pending.
     const previous_identity = entry.process;
     const entered = new Deferred<void>(),
       release = new Deferred<void>();

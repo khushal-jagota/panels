@@ -42,7 +42,6 @@ export interface PushTargets {
   subscriptions: readonly PushSubscription[];
   apns_devices: readonly APNsDevice[];
 }
-/** Every device the owner enabled, for a Panels alarm that has no attention edge. */
 export function read_push_targets(sql: ReadSql): PushTargets {
   const web_push_identity =
     sql.get<WebPushIdentity>(
@@ -100,7 +99,6 @@ export async function send_push(
     apns: APNsAdapter | null;
     origin: string | null;
     now_s: number;
-    /** Names another Panels push in its log lines and its native delivery. */
     source?: { label: string; subject_id: string; notification_type: string };
   },
 ): Promise<number> {

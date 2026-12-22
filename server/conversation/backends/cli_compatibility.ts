@@ -1,4 +1,3 @@
-/** The selected executable must supply the native features that Panels consumes. */
 import { driver_environment } from '../../drivers/core/environment.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import { realpath, stat } from 'node:fs/promises';
@@ -7,7 +6,6 @@ import { OneShotChildren, stop_one_shot_child } from '../../lifecycle/one_shot_c
 
 const VERSION_TIMEOUT_SECONDS = 10;
 
-/** The kind's floor and label from the manifest door, or null when the kind has no floor. */
 function requirement(kind: string) {
   const driver = BUILT_IN_MANIFESTS.find((candidate) => candidate.driver_kind === kind);
   const floor = driver?.manifest.cli_floor;
@@ -21,7 +19,14 @@ function required(kind: string) {
   return found;
 }
 
-export class BackendCliIncompatible extends Error {}
+export class BackendCliIncompatible extends Error {
+  /** The same without the file's path, for a copy that an install made and removed again. */
+  readonly without_path: string;
+  constructor(message: string, options?: ErrorOptions & { readonly path?: string }) {
+    super(message, options);
+    this.without_path = options?.path ? message.replace(` at ${options.path}`, '') : message;
+  }
+}
 
 function repair(backend: string): string {
   const { name, floor } = required(backend);
@@ -31,6 +36,7 @@ function repair(backend: string): string {
 function too_old(backend: string, executable: string, version: string): BackendCliIncompatible {
   return new BackendCliIncompatible(
     `${required(backend).name} ${version} at ${executable} is too old. ${repair(backend)}`,
+    { path: executable },
   );
 }
 
@@ -41,10 +47,10 @@ export function cli_version_error(
 ): BackendCliIncompatible {
   return new BackendCliIncompatible(
     `Cannot ${kind} the ${required(backend).name} version at ${executable}. ${repair(backend)}`,
+    { path: executable },
   );
 }
 
-/** PEP 440 normalization and comparison against a stable feature floor. */
 function version(
   value: string,
 ): { normalized: string; release: bigint[]; epoch: bigint; before: boolean; post: boolean } | null {
@@ -80,10 +86,8 @@ function version(
   };
 }
 
-/** A definite floor verdict: null meets the floor, a string is the normalized too-old version. */
 type CliVerdict = string | null;
 
-/** Compare one reported version with the floor. Undefined means the text is not a version. */
 function floor_verdict(backend: string, reported: string): CliVerdict | undefined {
   const parsed = version(reported);
   if (parsed === null) return undefined;
@@ -139,15 +143,11 @@ async function executable_key(backend: string, executable: string): Promise<stri
     const file = await stat(path, { bigint: true });
     return [backend, path, file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join('\0');
   } catch {
-    // An unreadable file is a miss. The spawned check reports its usual error.
     return null;
   }
 }
 
-/**
- * Identify the executable before its `--version` output is read, then keep the definite
- * verdict that output gives. Unreadable output keeps nothing and throws nothing.
- */
+/** Identify the executable before reading its --version output, or the kept verdict is stale. */
 export async function cli_version_recorder(
   backend: string,
   executable: string,
@@ -166,10 +166,6 @@ export async function cli_version_recorder(
   };
 }
 
-/**
- * Enforce the floor on a version the running CLI reported in its handshake. A version below
- * the floor replaces the kept verdict and throws. A missing or unreadable version passes.
- */
 export async function confirm_reported_cli_version(
   backend: string,
   executable: string,
@@ -183,7 +179,6 @@ export async function confirm_reported_cli_version(
   throw too_old(backend, executable, verdict);
 }
 
-/** A kept verdict for the same executable file answers with only a stat. A miss runs `--version`. */
 export async function ensure_cli_compatible(
   backend: string,
   executable: string,
@@ -260,7 +255,7 @@ export async function ensure_cli_compatible(
     if (key !== null) verdicts.set(key, verdict);
     if (verdict !== null) throw too_old(backend, executable, verdict);
   } finally {
-    // Abort cancels the outcome, not actual ownership. Core/APP observes its own deadline.
+    // Abort cancels the outcome, not actual ownership of the child.
     await closed;
     if (!options.children) {
       children.seal();

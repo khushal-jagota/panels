@@ -7,8 +7,8 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 function stagedRelease(head, base) {
   if (process.env.GITHUB_BASE_REF !== 'main' || !head) return false;
 
-  // A release either points directly at staging or merges main into the pin
-  // with -s ours. A topic commit merged into staging is not itself a pin.
+  // A release points directly at staging or merges main into the pin with -s ours; a topic commit
+  // merged into staging is not itself a pin.
   const parents = git('show', '-s', '--format=%P', head).split(' ');
   const candidates = [head];
   if (parents.length === 2 && parents[1] === base) candidates.push(parents[0]);

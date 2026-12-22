@@ -2,7 +2,6 @@
 import { lstat, mkdir, readdir, realpath, statfs } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-/** The backup directory is too small. Its message is a plain sentence for the owner. */
 export class SnapshotSpaceShortage extends Error {}
 export async function require_snapshot_space(
   database: string,
@@ -16,7 +15,7 @@ export async function require_snapshot_space(
   const block = space.bsize;
   if (block <= 0n) throw new Error('Cannot determine available backup space');
   const allocation = (bytes: bigint) => (1n + bytes / block) * block;
-  let needed = 3n * block; // Snapshot directory and metadata.
+  let needed = 3n * block;
   const add_entry = async (path: string): Promise<void> => {
     const entry = await lstat(path, { bigint: true });
     needed += allocation(entry.size);

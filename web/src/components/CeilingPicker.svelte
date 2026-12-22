@@ -5,6 +5,7 @@
     type ListboxPickerController,
     type ListboxPickerItem
   } from "./conversation/ListboxPicker.svelte";
+  import ReviewerName from "./ReviewerName.svelte";
   import PickerRail from "./conversation/PickerRail.svelte";
   import PickerRailRow from "./conversation/PickerRailRow.svelte";
   import { ceilingPickerChoices, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
@@ -13,7 +14,6 @@
   import { ceilingLabelFor } from "../lib/ceilingPresentation";
   import type { Principal } from "../lib/types";
 
-  // Approve starts at the next saved review. A handoff can change only the Reviewer.
   let {
     newStage,
     lifecycle = null,
@@ -36,24 +36,19 @@
     reviewers?: Record<string,Principal|null>;
     externalTrigger?: boolean;
     document?: boolean;
-    /** `returnFocus` is where focus goes when the panel closes: an element, or null for the page. */
-    controller?: { openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; readonly expanded: boolean; readonly controls: string | undefined };
+    controller?: { openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; close: () => void; readonly expanded: boolean; readonly controls: string | undefined };
     holderLabel?: ((holder: Principal | null) => string) | null;
     lifecycle?: Lifecycle | null;
     ceiling?: string | null;
     holder?: Principal | null;
     manager?: { id: string; title: string } | null;
     stageLocked?: boolean;
-    /** Prefer opening downward. The panel flips when that side does not fit. */
     below?: boolean;
-    /** Only the halves the user set. A reviewer chosen on its own carries no ceiling. */
     onComplete?: (change: { ceiling?: string; holder: Principal | null; approval?: boolean }) => void;
   } = $props();
 
-  // Everything the reader is part-way through is a draft. Nothing reaches the bound
-  // values or `onComplete` until both halves are answered, so a dismissed panel leaves
-  // the Ticket exactly as it found it and the closed trigger never shows an unsaved
-  // choice.
+  // Nothing reaches the bound values until both halves are answered, so a dismissed panel leaves
+  // the Ticket exactly as it found it.
   let requestedApproval = false;
   let intent = $state<PendingCeilingIntent>("scope");
   let approvalAnchor = $state<HTMLElement | null>(null);
@@ -64,6 +59,7 @@
       requestedApproval = true;
       picker.open(returnFocus === undefined ? undefined : { returnFocus });
     },
+    close: () => picker.close(),
     get expanded() { return picker?.expanded ?? false; },
     get controls() { return picker?.controls; }
   };
@@ -80,7 +76,6 @@
   let rows = $derived((showing === "ceiling" ? ceilingOptions : holders) as readonly ListboxPickerItem[]);
   let draftHolderValue = $derived(holderValue(draftHolder ?? holder));
   let selectedValue = $derived(showing === "ceiling" ? draftCeiling : draftHolderValue);
-  // The trigger reports the saved ceiling, never a draft.
   let ceilingName = $derived(ceilingLabelFor(lifecycle,ceiling));
   let holderName = $derived(holderLabel ? holderLabel(holder) : holderLabelFor(manager, holder));
   let draftCeilingName = $derived(ceilingLabelFor(lifecycle,draftCeiling));
@@ -93,7 +88,6 @@
     return ceiling ?? preferredScopeCeilingFor(lifecycle, newStage);
   }
 
-  // Drafts start and end with the panel, so a dismissal discards them.
   function reset(): void {
     if (!requestedApproval) approvalAnchor = null;
     intent = requestedApproval ? "approve" : "scope";
@@ -112,10 +106,8 @@
     void tick().then(() => picker.setActiveValue(part === "ceiling" ? draftCeiling : draftHolderValue));
   }
 
-  // The one place a draft is published. A host that saves owns the value: it is told
-  // once and the control reads back whatever the Ticket then has, so a refused save
-  // cannot leave this trigger claiming a ceiling the Ticket never took. A host that only
-  // binds, like the approve row, has nowhere else to keep it, so it is written here.
+  // A host that saves owns the value, so a refused save cannot leave this trigger claiming a
+  // ceiling the Ticket never took.
   function commit(): void {
     const nextHolder = draftHolder ?? holder;
     const nextCeiling = ceilingTouched ? draftCeiling : null;
@@ -130,7 +122,6 @@
     picker.close();
   }
 
-  // ←→ and Tab move between the two lists, How far and Reviewer.
   function switchList(event: KeyboardEvent): void {
     if (!(event.target instanceof Element) || event.target.getAttribute("role") !== "listbox") return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -152,9 +143,6 @@
     }
     draftHolder = holderFromValue(value);
     holderTouched = true;
-    // The approve row starts with no ceiling at all and cannot approve without one, so
-    // the unanswered half is asked for rather than guessed. A held stage cannot be
-    // asked for, so there the reviewer alone completes the choice.
     if (!ceilingTouched && (ceiling === null || intent==="approve") && !stageLocked) return show("ceiling");
     commit();
   }
@@ -178,6 +166,7 @@
   onClose={() => { requestedApproval = false; reset(); }}
   onChoose={choose}
   optionAttributes={(choice) => ({
+    title: showing === "holder" && choice.value === manager?.id ? linkLabels(manager.title) : undefined,
     "data-ceiling-picker-choice": choice.value,
     "data-scope-holder": showing === "holder" ? choice.value : undefined
   })}
@@ -189,8 +178,6 @@
   {/snippet}
   {#snippet beforeList()}
     <PickerRail label="Review settings" attributes={{ "data-ceiling-rail": "" }}>
-      <!-- Each rail row keeps its current choice visible while the other half's list
-           is open. The active half is also ticked in the list. -->
       <PickerRailRow
         on={showing === "ceiling"}
         dim={reviewerOnly}
@@ -220,7 +207,7 @@
   {#snippet optionContent(choice)}
     {#if showing === "holder"}
       {@const option = holders.find((item) => item.value === choice.value)}
-      <span>{linkLabels(pendingStage ? choice.name : holderOptionsFor(manager,holder).find((item) => item.value === choice.value)?.label ?? choice.name)}</span>
+      <ReviewerName value={choice.value} name={linkLabels(pendingStage ? choice.name : holderOptionsFor(manager,holder).find((item) => item.value === choice.value)?.label ?? choice.name)} />
       {#if option?.detail}<small class="holder-detail">{linkLabels(option.detail)}</small>{/if}
     {:else}<span>{linkLabels(choice.name)}</span>{/if}
   {/snippet}

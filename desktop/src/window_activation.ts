@@ -47,7 +47,6 @@ export function focusWindow(app: App, window: BrowserWindow): void {
   app.focus({ steal: true });
 }
 
-/** Reuse the current document, including any draft or update in progress. */
 export function handleWindowActivation(app: App, current: () => BrowserWindow | null, reopen: () => void): void {
   app.on('activate', () => {
     if (!current()) reopen();

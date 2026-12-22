@@ -14,7 +14,6 @@ export function parse_local_time(
   };
 }
 
-/** Resolve local calendar occurrences through the host's timezone, including DST. */
 export function latest_due_slot(local_time: string, now: Date): Date | null {
   const parsed = parse_local_time(local_time);
   if ('error' in parsed) return null;

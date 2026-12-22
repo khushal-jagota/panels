@@ -63,6 +63,26 @@ import UniformTypeIdentifiers
         XCTAssertNil(decision.error)
     }
 
+    /// Risk: the card takes a bad certificate for a lost connection. The banner stays away, so
+    /// nothing says why the read does not work.
+    func testABadCertificateSaysWhyOnTheTicketCard() async throws {
+        let (decision, api, item) = try await setupDecision()
+        ReviewStub.state.failNextTicketRead(.serverCertificateUntrusted)
+        await decision.load(item: item, api: api)
+        XCTAssertEqual(decision.error, URLError(.serverCertificateUntrusted).localizedDescription)
+        XCTAssertTrue(decision.ready, "The loaded proposal stays")
+        await decision.load(item: item, api: api)
+        XCTAssertNil(decision.error)
+
+        // The card with no proposal shows the reason at once, not only after another answer.
+        let unread = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field,
+                                title: item.title, waitingSince: item.waitingSince + 1)
+        let empty = ReviewDecision()
+        ReviewStub.state.failNextTicketRead(.serverCertificateUntrusted)
+        await empty.load(item: unread, api: api)
+        XCTAssertEqual(empty.error, URLError(.serverCertificateUntrusted).localizedDescription)
+    }
+
     /// A first read that fails says so, but only after the home answers something else.
     func testFailedFirstReadIsReportedOnlyOnceTheHomeAnswers() async throws {
         let (_, api, item) = try await setupDecision()

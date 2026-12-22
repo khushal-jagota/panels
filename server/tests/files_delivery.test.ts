@@ -11,9 +11,8 @@ import { mountStatic } from '../core/http/static.ts';
 import { routes } from '../files/routes.ts';
 import { ChatPreviews } from '../files/chat_previews.ts';
 import { OneShotChildren } from '../lifecycle/owned_processes.ts';
-// Direct agent filesystem writes bypass database revisions. HTTP injection proves
-// validators describe delivered bytes and HTML reads respect real symlink targets.
-// The existing video browser test separately proves the browser's media stack.
+// Agents write files directly, bypassing database revisions, so validators must come from the
+// delivered bytes.
 test('inline managed files retain byte validators and their owner boundary', async () => {
   const database = fixture(),
     ticket = create(database),
@@ -156,8 +155,6 @@ test('managed and static files revalidate the negotiated representation', async 
   }
 });
 
-// The original delivery cases above do not prove that cached derivatives follow file versions
-// or repeat the original authorization check. Exercise both through the existing HTTP fixture.
 test('a chat preview follows the published file version and remains private', async () => {
   const database = fixture();
   const db = fixture_path(database);

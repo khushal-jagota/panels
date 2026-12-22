@@ -11,7 +11,6 @@ interface Command {
   output_bytes?: () => Promise<number>;
 }
 
-/** Owned by one Worker driver. Only a native ending can settle a task. */
 export class BackgroundCommands {
   private readonly commands = new Map<string, Command>();
   private turn_active = false;

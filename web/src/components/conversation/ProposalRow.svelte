@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** A proposal this agent filed, or a decision it made on one: "Proposed What Changes",
-   *  "Approved Brief" or "Sent back Plan", then the Ticket's title. One item that opens the
-   *  Ticket. The title is the one the Ticket had then. */
   import { workspaceAddress } from "../../lib/workspaceAddress";
   import ConversationItem from "./items/ConversationItem.svelte";
 
@@ -9,7 +6,6 @@
     ticketId: string;
     ticketTitle: string;
     fieldLabel: string;
-    /** Null for a filed proposal. */
     decision?: "approve" | "send_back" | null;
   } = $props();
   const action = $derived(decision === null ? "Proposed" : decision === "approve" ? "Approved" : "Sent back");

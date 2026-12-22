@@ -1,4 +1,3 @@
-/** Client-only collection setup. The collector retains database access in collection.ts. */
 import { isAbsolute } from 'node:path';
 export const ATTENTION_SOURCE_ACCOUNT = 'panels-attention-history';
 export const COLLECTION_LOCAL_TIME = '00:05';

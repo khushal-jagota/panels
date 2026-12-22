@@ -1,4 +1,3 @@
-/** A replaced run and its recovery evidence commit together through one invocation writer. */
 import type { ChildReference } from '../conversation/backends/contracts.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { import_captured_turns } from '../conversation/deploy_interruptions/data.ts';

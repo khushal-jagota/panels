@@ -269,8 +269,9 @@ struct ReviewFailedRead: Equatable {
             // has, and its decision is saved and sent when the server answers. A card with
             // no proposal says why once the server answers something else.
             guard !Task.isCancelled else { return }
-            if error is URLError || (error as? APIError)?.homeDidNotAnswer == true { failedRead = ReviewFailedRead(error, contact: contact); return }
-            self.error = error.localizedDescription
+            let failure = ServerReadFailure(error)
+            guard failure.cannotReach else { self.error = failure.message; return }
+            failedRead = ReviewFailedRead(error, contact: contact)
         }
     }
 
