@@ -152,7 +152,9 @@ body. A failed reload retains the previous document and image.
 ## Photo messages
 
 The native composer prepares each photo off the main actor when it joins the draft.
-Its attachment shows “Preparing photo…” and Send stays disabled until preparation finishes.
+Its attachment shows “Preparing photo…” and Send stays disabled until preparation finishes. A
+file from Files shows “Preparing file…”. A file belongs to its draft from the pick on: each open
+page of the draft shows it, it follows a note to a new reviewer, and no send leaves without it.
 Accepted photos reuse their prepared bytes; only a combined size above 3 MiB triggers another reduction.
 Restored raw drafts also prepare off the main actor before send. Newer draft edits cancel that send capture.
 HEIC becomes
@@ -718,7 +720,8 @@ adds no caption to a message or Worker step and leaves Focus and Latest alone.
 Staff messages keep their sender without a claim that the message arrived.
 System and other-agent prompts retain their sender labels in the thread and latest
 line; only owner prompts are attributed to You. Conversation pages share one refresh
-error inside the composer; a read that cannot reach the server shows none. Speech errors, attachments and retry controls also stay
+error inside the composer; a read that cannot reach the server shows none. A reason of the
+composer itself, such as a file that is too large, stays until the next action in the composer. Speech errors, attachments and retry controls also stay
 inside its border. Parent refresh failures never add a footer between the
 input and keyboard.
 
@@ -741,8 +744,9 @@ See [the Latest review](ConversationLatest.md) for the diagnosis and focused pro
 The foreground surface subscribes to the existing Focus/Full tail and applies its
 snapshot and change frames directly, without re-reading the transcript. A frame
 reads only changed live text and receipts for unsent messages; the configuration
-is read once per connection and again when the owner's latest message or the
-turn's running state changes. A gap or reset reopens the tail for a fresh
+is read once per connection and again when the owner's latest message, the turn's running
+state or the server's count of waiting-message changes moves. A message that the server
+accepted and has not recorded yet shows in the thread from that read, with its own sender. A gap or reset reopens the tail for a fresh
 snapshot. Full subscribes
 to live output and reads its versioned text body. Streaming and recorded replies
 share a visual identity. The server selects the same Focus rows for iPhone and web.
