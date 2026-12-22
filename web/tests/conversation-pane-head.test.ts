@@ -55,7 +55,7 @@ describe("the opened pane's top bar", () => {
     expect(conversationState({ ...all, activity: "background", failure: "not_delivered" }).state).toBe("undelivered");
     expect(conversationState({ ...all, activity: "working", failure: null }).state).toBe("working");
     expect(conversationState({ ...all, activity: "idle", failure: null }).state).toBe("setting-up");
-    expect(conversationState({ ...all, activity: "idle", failure: null, workerSetup: false })).toMatchObject({ state: "interrupted", text: "Interrupted", mark: "stop" });
+    expect(conversationState({ ...all, activity: "idle", failure: null, workerSetup: false })).toMatchObject({ state: "interrupted", text: "Stopped", mark: "stop" });
     expect(conversationState(quiet)).toMatchObject({ state: "idle", text: "", mark: null });
   });
 

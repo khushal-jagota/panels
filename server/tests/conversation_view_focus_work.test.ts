@@ -956,6 +956,14 @@ test('decisions split from their Worker brief, keep through storage, and every t
       { ...opener([decision(chief, null)]), refusal_reason: 'backend_did_not_start' },
     ],
     ['prompt_delivery_uncertain', opener([decision(chief, null)])],
+    [
+      'prompt_delivery_refused',
+      {
+        ...opener([decision(chief, null)]),
+        requested_mode: 'send_now',
+        refusal_reason: 'backend_did_not_start',
+      },
+    ],
   ]).read((sql) => {
     const rows = read_page(sql, 'c', 'focus').items.flatMap((item) =>
       item.kind === 'row' && item.body.kind === 'inline' ? [item.body.value] : [],
@@ -963,7 +971,10 @@ test('decisions split from their Worker brief, keep through storage, and every t
     expect(rows).toMatchObject([
       { kind: 'prompt_refused', worker_step: { decisions: [{ decided_by: chief, note: null }] } },
       { kind: 'prompt_uncertain', worker_step: { decisions: [{ decided_by: chief, note: null }] } },
+      { kind: 'prompt_refused', requested_mode: 'send_now' },
     ]);
+    // A refusal saved before the choice was kept does not claim one.
+    expect(rows[0]).not.toHaveProperty('requested_mode');
   });
   every_drawn_row_has_its_turn_line();
 });
