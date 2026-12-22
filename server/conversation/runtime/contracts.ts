@@ -1,3 +1,4 @@
+import type { ToldStages } from '../record/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { AutomaticStartAdmission } from '../start_admission/index.ts';
 /** Process-local state and injected effects for the local conversation core. */
@@ -40,7 +41,9 @@ export interface Message {
   readonly delivery_uncertain: boolean;
   readonly system_generated: boolean;
   readonly internal_task_notice?: true;
-  readonly dispatch_memory_note?: boolean;
+  /** Panels adds this note at delivery, so a message that goes again does not bring the old one. */
+  readonly dispatch_note?: boolean;
+  readonly told_stages?: ToldStages;
   /** The earlier row this message resends; carried onto its prompt row. */
   readonly reconciles_sequence?: number | null;
   /** The decisions a Worker step opener carries; carried onto its prompt row. */

@@ -59,7 +59,7 @@ Each result names the conversation and event sequence. For example, read sequenc
 
 **Decisions pin what was read.** `ticket approve` keeps the plan. The optional `--ceiling` and `--holder` shortcut sets the [next review](tickets.md#reviewers-and-assignment). The legacy `none` ceiling selects the next stage. Use `done` for No further review. Only Brief approval accepts `--kickoff-title`. The approval and rename take effect together. `ticket approve --note TEXT` and `ticket send-back --message TEXT` carry instructions into the next Worker prompt. Both commands use the proposal ID from their own read or from `--proposal-id`.
 
-`ticket edit` passes its JSON unchanged. To change a settled field, the JSON must also carry `replaced_field_values`, the text that the edit replaces. Without it, or if that text changed since, the edit is refused.
+`ticket edit` passes its JSON unchanged, except that it puts the HTML file of a new stage's design into it. `add_stages` and `remove_stages` [change the stages ahead](tickets.md#change-the-stages-ahead). The answer shows the stages before and after, and a refusal names each wrong stage. To change a settled field, the JSON must also carry `replaced_field_values`, the text that the edit replaces. Without it, or if that text changed since, the edit is refused.
 
 `panels ticket show --send-back` reads the current reason, actor, proposal, and delivery status even after a conversation change. The proposal gate requires a prompt receipt. If an old decision has no delivery evidence, the supervisor can restart the Worker to recover it.
 

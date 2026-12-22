@@ -14,6 +14,9 @@ import * as data from './data/index.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_send_back } from './data/step_attempts.ts';
 import { filed_texts_for_agents } from './data/filed_texts.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { stage_line } from './logic/rules/stage_changes.ts';
+import { stage_owner_label } from '../worker_types/guidance.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
@@ -123,19 +126,50 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     updated_at: ticket.updated_at,
   };
 }
+function reviewer_name(p: Principal | null | undefined, ticket: Ticket): string {
+  if (!p) return 'None';
+  return p.kind === 'chief'
+    ? 'The Boss'
+    : p.kind === 'manager'
+      ? `Manager ${ticket.manager_title}`
+      : 'User';
+}
+/** What an edit did to the stages ahead, for the agent that made it. */
+export function stage_change_receipt(before: Ticket, after: Ticket): string {
+  const had = new Map(before.workflow.stages.map((s) => [s.id, s]));
+  const has = new Set(after.workflow.stages.map((s) => s.id));
+  const reviewer = (id: string) => reviewer_name(after.stage_reviewers[id], after);
+  const lines = [
+    `Before: ${stage_line(before.workflow, before.stage)}`,
+    `After: ${stage_line(after.workflow, after.stage)}`,
+  ];
+  for (const s of after.workflow.stages) {
+    const old = had.get(s.id);
+    if (!old || !isDeepStrictEqual(old, s))
+      lines.push(
+        `${old ? 'Changed' : 'Added'}: ${s.label} (${s.id}). ${stage_owner_label(s.ownership_mode)}. Reviewer: ${reviewer(s.id)}.`,
+      );
+    else if (!isDeepStrictEqual(before.stage_reviewers[s.id], after.stage_reviewers[s.id]))
+      lines.push(
+        `Reviewer of ${s.label}: ${reviewer(s.id)}. Before: ${reviewer_name(before.stage_reviewers[s.id], before)}.`,
+      );
+  }
+  for (const s of had.values()) if (!has.has(s.id)) lines.push(`Removed: ${s.label} (${s.id}).`);
+  if (after.conversation_id)
+    lines.push('The Worker gets the change with the message that starts its next turn.');
+  return lines.join('\n');
+}
 export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number): Json {
   const stages = ticket.workflow.stages.filter((s) => Object.hasOwn(ticket.stage_reviewers, s.id));
   const parts: string[] = [];
   if (ticket.ceiling === 'done') parts.push('No further review.');
   for (const s of stages) {
     const p = ticket.stage_reviewers[s.id];
-    const label =
-      p?.kind === 'chief'
-        ? 'The Boss'
-        : p?.kind === 'manager'
-          ? `Manager ${ticket.manager_title}`
-          : 'User';
-    parts.push(p ? `Review at ${s.label}. Reviewer ${label}.` : `${s.label} · Reviewer None.`);
+    parts.push(
+      p
+        ? `Review at ${s.label}. Reviewer ${reviewer_name(p, ticket)}.`
+        : `${s.label} · Reviewer None.`,
+    );
     if (s.ownership_mode === 'user') parts.push(`${s.label} is a Paired stage.`);
   }
   if (ticket.manager_kind === 'manager' && ticket.project_id === null)

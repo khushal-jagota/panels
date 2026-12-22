@@ -28,7 +28,13 @@ import {
   workflow_from_row,
   workflow_to_json,
 } from '../../worker_types/store.ts';
-import type { TicketWorkflowDefinition } from '../../worker_types/contracts.ts';
+import type {
+  StageDefinition,
+  TicketWorkflowDefinition,
+  WorkflowDefinition,
+} from '../../worker_types/contracts.ts';
+import { worker_stage } from '../../worker_types/guidance.ts';
+import { keep_stage_designs } from '../../worker_types/stage_designs.ts';
 import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
 import * as decision_messages from './decision_messages.ts';
@@ -43,7 +49,13 @@ import {
 } from './filed_texts.ts';
 import type { FiledParts } from '../logic/proposal_parts/contracts.ts';
 import * as admission from '../logic/admission.ts';
-import { edit_reviews, initial_reviews, review_plan } from '../logic/rules/review_plan.ts';
+import {
+  check_expected_reviews,
+  edit_reviews,
+  initial_reviews,
+  review_plan,
+} from '../logic/rules/review_plan.ts';
+import { change_stages } from '../logic/rules/stage_changes.ts';
 import * as review from '../logic/rules/review.ts';
 import { stage_ownership_mode } from '../logic/rules/stages.ts';
 import * as turns from '../logic/rules/turns.ts';
@@ -874,6 +886,35 @@ export function set_ticket_backlog(
 function workflow_after_review(t: Ticket, note = ''): string {
   return workflow_to_json(with_review_note(t.workflow, t.stage, note));
 }
+/** What a Worker gets of the stages, as its conversation remembers them. */
+export const stages_for_worker = (workflow: WorkflowDefinition): string =>
+  compact(workflow.stages.map(worker_stage));
+/** The Ticket with its new stages and their Reviewers, and the rest of the edit. */
+function with_changed_stages(
+  tx: TransactionSql,
+  t: Ticket,
+  edit: TicketEdit,
+  supervisor: Principal,
+): { planned: Ticket; rest: TicketEdit } {
+  check_expected_reviews(t.stage_reviewers, edit.expected_stage_reviewers);
+  const changed = change_stages(t, edit, supervisor);
+  const workflow = keep_stage_designs(tx, changed.workflow);
+  const { expected_stage_reviewers: _checked, stage_reviewers, ...rest } = edit;
+  // The review of a removed stage already moved, so a Reviewer for that stage has no effect.
+  const removed = (stage: string) =>
+    t.workflow.stages.some((s) => s.id === stage) && !workflow.stages.some((s) => s.id === stage);
+  return {
+    planned: { ...t, workflow, ...review_plan(workflow, t.stage, changed.stage_reviewers) },
+    rest: {
+      ...rest,
+      ...(stage_reviewers && {
+        stage_reviewers: Object.fromEntries(
+          Object.entries(stage_reviewers).filter(([stage]) => !removed(stage)),
+        ),
+      }),
+    },
+  };
+}
 function write_ticket_edit(
   tx: TransactionSql,
   t: Ticket,
@@ -887,7 +928,16 @@ function write_ticket_edit(
   if (manager_kind !== t.manager_kind) changes.manager_kind = manager_kind;
   if (manager_id !== t.manager_id) changes.manager_id = manager_id;
 
-  const plan = edit_reviews(t, edit, manager_kind, manager_id);
+  const { planned, rest } =
+    edit.add_stages || edit.remove_stages
+      ? with_changed_stages(
+          tx,
+          t,
+          edit,
+          manager_kind === 'manager' ? { kind: 'manager', id: manager_id! } : CHIEF,
+        )
+      : { planned: t, rest: edit };
+  const plan = edit_reviews(planned, rest, manager_kind, manager_id);
   if (edit.ceiling_holder) review_holder(tx, edit.ceiling_holder, t.id, manager_kind, manager_id);
   for (const [stage, p] of Object.entries(plan.stage_reviewers))
     if (
@@ -904,7 +954,8 @@ function write_ticket_edit(
       'validation',
       'A review note goes with a move of a waiting review to The Boss or a Manager.',
     );
-  if (review_moved) changes.workflow_json = workflow_after_review(t, edit.review_note);
+  if (review_moved) changes.workflow_json = workflow_after_review(planned, edit.review_note);
+  else if (planned !== t) changes.workflow_json = workflow_to_json(planned.workflow);
   if (!equal(plan.stage_reviewers, t.stage_reviewers)) {
     changes.stage_reviewers = JSON.stringify(plan.stage_reviewers);
     changes.ceiling = plan.ceiling;
@@ -919,6 +970,11 @@ function write_ticket_edit(
       .join(',')},updated_at=? WHERE id=?`,
     [...Object.values(changes), now, t.id],
   );
+  if (planned !== t)
+    tx.run(
+      'UPDATE ticket_conversations SET known_stages=? WHERE conversation_id=? AND known_stages IS NULL',
+      [stages_for_worker(t.workflow), t.conversation_id],
+    );
   return load_ticket_for_write(tx, t.id);
 }
 /** Keep the new parts of a settled result. Returns their plain text. */
@@ -1113,10 +1169,41 @@ export function write_employee_configuration(
   );
   return load_ticket_for_write(tx, id);
 }
+/** A conversation whose Worker still knows other stages than its Ticket has. */
+export function read_known_stages(
+  sql: ReadSql,
+  conversation_id: string,
+): { ticket: Ticket; known: StageDefinition[] } | null {
+  const row = sql.get<{ ticket_id: string; known_stages: string }>(
+    'SELECT c.ticket_id,c.known_stages FROM ticket_conversations c JOIN tickets t ON t.id=c.ticket_id AND t.conversation_id=c.conversation_id WHERE c.conversation_id=? AND c.known_stages IS NOT NULL',
+    [conversation_id],
+  );
+  return row
+    ? {
+        ticket: load_ticket_for_write(sql, row.ticket_id),
+        known: JSON.parse(row.known_stages) as StageDefinition[],
+      }
+    : null;
+}
+/** The Worker got these stages. The Ticket can have changed again since the text was made. */
+export function record_told_stages(
+  tx: TransactionSql,
+  id: string,
+  o: { conversation_id: string; told: string; now: number },
+): void {
+  const now_has = stages_for_worker(load_ticket_for_write(tx, id).workflow);
+  tx.run('UPDATE ticket_conversations SET known_stages=? WHERE conversation_id=? AND ticket_id=?', [
+    now_has === o.told ? null : o.told,
+    o.conversation_id,
+    id,
+  ]);
+}
 export function write_ticket_conversation_start(
   tx: TransactionSql,
   id: string,
   o: {
+    /** The stages in the guide that this conversation starts with. */
+    told?: string;
     conversation_id: string;
     backend: string;
     model: string | null;
@@ -1135,6 +1222,8 @@ export function write_ticket_conversation_start(
       o.conversation_id,
       id,
     ]);
+  if (o.told !== undefined)
+    record_told_stages(tx, id, { conversation_id: o.conversation_id, told: o.told, now: o.now });
   return load_ticket_for_write(tx, id);
 }
 export function remove_ticket_conversation_start(

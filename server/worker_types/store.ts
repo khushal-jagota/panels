@@ -115,7 +115,7 @@ function stage(raw: unknown): StageDefinition {
   };
 }
 /** A new stage of a custom workflow. An author can give it a structure and a design. */
-function new_stage(raw: unknown): StageDefinition {
+export function new_stage(raw: unknown): StageDefinition {
   if (!record(raw)) return stage(raw);
   const { structure, design, ...rest } = raw;
   const parsed = stage(rest);

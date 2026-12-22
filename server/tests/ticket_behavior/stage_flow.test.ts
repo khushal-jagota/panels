@@ -413,3 +413,82 @@ test('an open workspace sees a Ticket edit and a blocker change at once', async 
   await moves(() => world.owner.edit(blocker, { title: 'Blocker, renamed' }));
   await moves(() => world.owner.unblock(ticket, blocker));
 });
+
+// The Worker's guide is sent once, so a change that no message carries never reaches the Worker.
+test('a Worker hears once of changed stages, with the next message of anyone, and never in a command', async () => {
+  const world = await open_world();
+  const manager = await world.create_manager();
+  const ticket = await world.create({
+    supervisor: { manager },
+    ceiling: 'needs_implementation',
+    holder: 'owner',
+  });
+  await world.settle();
+  const [first] = world.take().filter(({ to }) => to === `ticket:${ticket}`);
+  expect(first!.text).toContain(`panels send-message --manager ${manager}`);
+  expect(first!.text).not.toContain('[Stages changed]');
+  const change = async (body: Record<string, unknown>) => {
+    const answer = await world.manager(manager).edit(ticket, body);
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    return answer.body.stage_change_receipt as string;
+  };
+  const said = async (text: string) => {
+    expect((await world.owner.message({ ticket }, text)).status).toBeLessThan(300);
+    await world.settle();
+    return world
+      .take()
+      .filter(({ to }) => to === `ticket:${ticket}`)
+      .map((delivery) => delivery.text)
+      .join('\n');
+  };
+  const security = {
+    before: 'needs_consequences',
+    label: 'Security check',
+    instructions: 'Look for secrets.',
+    review_questions: ['Private question?'],
+  };
+  expect(await change({ add_stages: [security] })).toContain(
+    'Added: Security check (needs_security_check). worker (display name Staff owned). Reviewer: Manager Behavior Manager.',
+  );
+  expect(world.take()).toEqual([]);
+  // A change that is taken back needs no note. A review question is not for the Worker.
+  await change({ remove_stages: ['needs_security_check'] });
+  await world.end_turn(ticket);
+  expect(await said('Hello.')).not.toContain('[Stages changed]');
+  await change({ add_stages: [security] });
+  await change({
+    add_stages: [{ before: 'done', label: 'Release note', instructions: 'Write it.' }],
+    remove_stages: ['needs_consequences'],
+  });
+  await world.end_turn(ticket);
+  expect(await said('/compact')).toBe('/compact');
+  await world.end_turn(ticket);
+  // Two changes make one note, after the message that brings it.
+  const told = await said('Which stages come next?');
+  expect(told).toMatch(/Which stages come next\?(.|\n)*\[Stages changed\]/);
+  expect(told.match(/\[Stages changed\]/g)).toHaveLength(1);
+  expect(told).toContain(
+    'Now: Brief → [What Changes] → Implementation → Security check → Release note → Done',
+  );
+  expect(told).toContain('Removed: Consequences (needs_consequences).');
+  expect(told).toContain('Look for secrets.');
+  expect(told).not.toContain('Private question?');
+  await world.end_turn(ticket);
+  expect(await said('Thanks.')).not.toContain('[Stages changed]');
+  // A new current stage comes with its own text. The stage before it is not told again.
+  await change({ add_stages: [{ ...security, before: 'needs_implementation', label: 'Sketch' }] });
+  await world.work(ticket, 'What changes.');
+  await world.settle();
+  const [opener] = world.take().filter(({ kind }) => kind === 'step_opener');
+  expect(opener).toMatchObject({ stage: 'needs_sketch' });
+  expect(opener!.text).toContain('→ [Sketch] → Implementation');
+  const own = await world.worker(ticket).edit(ticket, { add_stages: [security] });
+  expect(own.body.error.code).toBe('agent_forbidden');
+  // A new conversation starts with the guide of today, so it gets no note.
+  await change({ remove_stages: ['needs_release_note'] });
+  expect((await world.owner.reset_conversation(ticket)).status).toBeLessThan(300);
+  const again = await said('Continue.');
+  expect(again).toContain('Stage: `needs_sketch`');
+  expect(again).not.toContain('Stage: `needs_release_note`');
+  expect(again).not.toContain('[Stages changed]');
+});

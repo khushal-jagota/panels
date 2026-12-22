@@ -18,6 +18,19 @@ export const READ_SEND_BACK =
 export const FOLLOW_YOUR_WORKFLOW_GUIDE =
   'Follow this Ticket’s workflow guide. ' +
   'Read the full guide again with panels ticket show workflow if needed.';
+/** Part of the guide: a Worker cannot change its stages, and its Ticket can pass the place for one. */
+export function new_stage_request(ticket: Ticket): string {
+  const [supervisor, command] =
+    ticket.manager_kind === 'manager'
+      ? ['your Manager', `--manager ${ticket.manager_id}`]
+      : ['The Boss', '--chief'];
+  return (
+    'If the User asks you for a check or other work before or after a stage, that is a new stage. ' +
+    `You cannot add or remove stages. Send the request to ${supervisor} with \`panels send-message ${command}\`, ` +
+    'tell the User, and do not do that work inside your stage. ' +
+    `Do not run \`panels ticket propose\` until ${ticket.manager_kind === 'manager' ? 'your Manager' : 'The Boss'} answers.`
+  );
+}
 /** How to file a stage that takes parts. After Send back, Panels still has the last text. */
 function proposal_help(ticket: Ticket, has_last_text: boolean): string | null {
   const stage = ticket.workflow.stages.find(({ id }) => id === ticket.stage);
@@ -133,7 +146,8 @@ export function worker_step_memory_loss_prompt(ticket: Ticket, has_last_text = f
     `Follow this Ticket’s workflow guide, then continue this step. ${READ_SEND_BACK}` +
     '\n\n[Ticket workflow guidance]\n' +
     render_workflow_guide(ticket.workflow) +
-    '\n[/Ticket workflow guidance]' +
+    '\n[/Ticket workflow guidance]\n\n' +
+    new_stage_request(ticket) +
     (help ? `\n\n[How to file this proposal]\n${help}\n[/How to file this proposal]` : '') +
     (ticket.starting_branch
       ? `\n\nThe Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`
