@@ -16,7 +16,7 @@ import { ScriptedCustody } from '../conversation/testing/scripted_custody.ts';
 import type { ScriptedBehavior } from '../conversation/testing/scripted_protocol.ts';
 import type { ConversationStoreOptions } from '../conversation/record/contracts.ts';
 import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
-import type { BackendChildFactory } from '../conversation/backends/contracts.ts';
+import { ScriptedMachine } from '../conversation/testing/scripted_machine.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { BackendStateStore } from '../conversation/backend_state.ts';
 import {
@@ -62,8 +62,9 @@ export function setup(
   });
   const created = new Deferred<ScriptedChild>();
   const local_children: ScriptedChild[] = [];
-  const factory: BackendChildFactory = ({ event_sink }) => {
-    const child = new ScriptedChild(event_sink, custody.runtime);
+  const machine = new ScriptedMachine();
+  const factory = machine.factory(({ event_sink }) => {
+    const child = new ScriptedChild(event_sink);
     children.push(child);
     local_children.push(child);
     const configured = options.behavior
@@ -76,7 +77,7 @@ export function setup(
     };
     created.resolve(child);
     return child;
-  };
+  });
   const core = new SqliteProcessConversationSystem({
     store,
     delivery_model_refusal: (backend, model, conversation_id) =>
@@ -89,6 +90,7 @@ export function setup(
     message_files: new ConversationMessageFiles(join(directory, 'conversation.sqlite')),
     ...options.core,
   });
+  machine.attach(core);
   const start = () =>
     core.start_conversation(
       new ConversationStartRequest({
@@ -109,6 +111,7 @@ export function setup(
     });
   return {
     core,
+    machine,
     store,
     database,
     database_path,

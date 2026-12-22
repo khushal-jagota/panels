@@ -32,14 +32,12 @@ import type {
 } from './record/contracts.ts';
 import type { LifecycleFact } from './record/lifecycle.ts';
 import type {
-  CoreBackendEventSink,
   ConversationCoreOptions,
   DeliveryServices,
   Message,
   ReservedTurn,
   RuntimeMutation,
 } from './runtime/contracts.ts';
-import { take_backend_event } from './runtime/backend_events.ts';
 import * as remote from './runtime/remote.ts';
 import { admit_remote_turn } from './runtime/remote_turn.ts';
 import * as controls from './runtime/controls.ts';
@@ -88,10 +86,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   readonly native_waiters = new Set<() => void>();
   readonly native_settlements = new Set<Promise<void>>();
-  readonly child_stop_ownership = new Map<
-    import('./backends/contracts.ts').BackendChild,
-    ConversationState
-  >();
   idle_janitor: IdleChildJanitor | null = null;
   readonly agent_notices: AgentNotices;
   background_tasks_left_by_previous_process: ReadonlyMap<string, readonly string[]>;
@@ -406,11 +400,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   drain_held_prompts(state: ConversationState): Promise<void> {
     return send.drain_held_prompts(this, state);
   }
-  make_sink(state: ConversationState): CoreBackendEventSink {
+  make_sink(state: ConversationState): BackendEventSink {
     return backend_events.make_sink(this, state);
-  }
-  _confirm_local_child_stopped(state: ConversationState, child: BackendChild): Promise<void> {
-    return child_lifecycle._confirm_local_child_stopped(this, state, child);
   }
   wait_for_reservation(
     state: ConversationState,
@@ -419,14 +410,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   ): Promise<void> {
     return delivery.wait_for_reservation(this, state, token, retry_later_at);
   }
-  async take_local_backend_event(
-    state: ConversationState,
-    token: TurnToken | null,
-    event: BackendEventValue,
-    expected_sink?: BackendEventSink,
-  ): Promise<boolean> {
-    return take_backend_event(this, state, token, event, expected_sink);
-  }
   take_backend_event(
     turn: WireValue<'TurnToken'> | null,
     event: BackendEventValue,
@@ -434,7 +417,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
       in_commit?: RecordCommitParticipant<WireValue<'JsonObject'>>;
       conversation_id?: string;
       retry_later_at?: number;
-      expected_sink?: BackendEventSink;
       refused_prompt_child?: ChildReference;
     } = {},
   ): Promise<AcceptedRecordEvent<WireValue<'JsonObject'>>> {
@@ -553,8 +535,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     state: ConversationState,
     child: import('./backends/contracts.ts').BackendChild,
     cancellation?: CancellationAttempt,
-  ): Promise<boolean> {
-    return child_lifecycle.discard_child(this, state, child, cancellation);
+  ): void {
+    child_lifecycle.discard_child(this, state, child, cancellation);
   }
   retire_child_for_rebind(state: ConversationState, child: BackendChild): Promise<boolean> {
     return child_lifecycle.retire_child_for_rebind(this, state, child);
@@ -727,9 +709,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   pending_user_input_request_ids(conversation_id: string): Promise<ReadonlySet<string>> {
     return queries.pending_user_input_request_ids(this, conversation_id);
-  }
-  run_if_idle(conversation_id: string, operation: () => void): Promise<boolean> {
-    return queries.run_if_idle(this, conversation_id, operation);
   }
   record_events_transaction<T>(
     conversation_id: string,

@@ -16,6 +16,12 @@ import {
 import { text_message_content } from '../conversation/message_content.ts';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 
+function start_agent_turn(f: ReturnType<typeof setup>, reason: string) {
+  return f.core.take_backend_event(null, new AgentTurnStarted({ reason }), {
+    conversation_id: 'core',
+  });
+}
+
 // Existing control tests exercise prompted turns only. Reuse their process and real record host.
 test('an agent-started turn owns usage, steer, queue, and send now', async () => {
   const f = setup();
@@ -24,16 +30,19 @@ test('an agent-started turn owns usage, steer, queue, and send now', async () =>
     await f.send();
     const state = f.core.conversations.get('core')!;
     const original = state.running_turn!.token;
-    await f.core.take_local_backend_event(state, original, new TurnEnded({ ending: 'completed' }));
-    const token = await state.child_event_sink!.start_agent_turn!('Sub-agent finished');
+    await f.core.take_backend_event(original, new TurnEnded({ ending: 'completed' }), {
+      conversation_id: 'core',
+    });
+    await start_agent_turn(f, 'Sub-agent finished');
+    const token = state.running_turn!.token;
     expect(token).toEqual({ conversation_id: 'core', turn_number: 2 });
     expect(state.phase).toBe('running');
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       token,
       new TokenUsageReported({ input_tokens: 17, output_tokens: 9, cost_usd: 0.01 }),
+      { conversation_id: 'core' },
     );
-    expect(await state.child_event_sink!.start_agent_turn!('duplicate')).toBeNull();
+    expect((await start_agent_turn(f, 'duplicate')).result).toMatchObject({ applied: false });
     expect(
       await f.core.send('core', text_message_content('steer'), {
         sender_label: 'Owner',
@@ -81,18 +90,17 @@ test('background history survives task removal and completion wakes only a drive
     await f.start();
     await f.send();
     const state = f.core.conversations.get('core')!;
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       state.running_turn!.token,
       new TurnEnded({ ending: 'completed' }),
+      { conversation_id: 'core' },
     );
     const capabilities = scripted_instance_controls(
       f.core.options.backend_registry,
       state.record.backend_key,
     ).capabilities.turns;
     capabilities.wakesOnBackgroundCompletion = true;
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       null,
       new BackgroundTaskStarted({
         task_id: 'first',
@@ -101,35 +109,36 @@ test('background history survives task removal and completion wakes only a drive
         run_id: 'r1',
         tool_call_id: 'launch',
       }),
+      { conversation_id: 'core' },
     );
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       null,
       new BackgroundTaskEnded({ task_id: 'first', run_id: 'r0', task_status: 'failed' }),
+      { conversation_id: 'core' },
     );
     expect(f.store.conversation_ids_with_live_background_tasks().has('core')).toBe(true);
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       null,
       new BackgroundTaskEnded({ task_id: 'first', run_id: 'r1', task_status: 'unreported' }),
+      { conversation_id: 'core' },
     );
     expect(f.store.conversation_ids_with_live_background_tasks().has('core')).toBe(false);
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       null,
       new BackgroundTaskEnded({ task_id: 'first', run_id: 'r1', task_status: 'completed' }),
+      { conversation_id: 'core' },
     );
     expect(state.running_turn).toBeNull();
     capabilities.wakesOnBackgroundCompletion = false;
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       null,
       new BackgroundTaskStarted({ task_id: 'second', task_description: 'Second task' }),
+      { conversation_id: 'core' },
     );
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       null,
       new BackgroundTaskEnded({ task_id: 'second', task_status: 'completed' }),
+      { conversation_id: 'core' },
     );
     await expect.poll(() => state.running_turn).not.toBeNull();
     const events = f.store.read_events_after('core', 0);
@@ -151,21 +160,21 @@ test('background history survives task removal and completion wakes only a drive
     expect(JSON.stringify(events.at(-1)!.payload)).toContain('Second task');
 
     // Even a driver that wakes itself on success needs the timeout reason in model context.
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       state.running_turn!.token,
       new TurnEnded({ ending: 'completed' }),
+      { conversation_id: 'core' },
     );
     capabilities.wakesOnBackgroundCompletion = true;
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       null,
       new BackgroundTaskStarted({ task_id: 'third', task_description: 'run sweep' }),
+      { conversation_id: 'core' },
     );
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       null,
       new BackgroundTaskEnded({ task_id: 'third', task_status: 'timed_out' }),
+      { conversation_id: 'core' },
     );
     const child = await f.child;
     await expect
@@ -192,10 +201,10 @@ test('a native start receipt installs its turn and a repeated receipt cannot all
     await f.start();
     await f.send();
     const state = f.core.conversations.get('core')!;
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       state.running_turn!.token,
       new TurnEnded({ ending: 'completed' }),
+      { conversation_id: 'core' },
     );
     const result = await f.core.take_backend_event(
       null,
@@ -261,10 +270,10 @@ test('an accepted native agent turn survives startup reconciliation with its rec
     await f.start();
     await f.send();
     const state = f.core.conversations.get('core')!;
-    await f.core.take_local_backend_event(
-      state,
+    await f.core.take_backend_event(
       state.running_turn!.token,
       new TurnEnded({ ending: 'completed' }),
+      { conversation_id: 'core' },
     );
     f.database.write((tx) => {
       tx.run(
@@ -319,80 +328,6 @@ test('an accepted native agent turn survives startup reconciliation with its rec
     ).toBe(2);
   } finally {
     await inbox.stop({ deadline: performance.now() / 1000 + 10 });
-    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  }
-});
-
-// A start needs the prior end, but it must not await unrelated work queued after it.
-test('local activation takes a FIFO position after its prior ending', async () => {
-  const { ComposerCatalogReported } = await import('../conversation/backends/contracts.ts');
-  const { Deferred } = await import('../core/deferred.ts');
-  const f = setup();
-  const later = new Deferred<void>();
-  try {
-    await f.start();
-    await f.send();
-    const state = f.core.conversations.get('core')!;
-    const sink = state.child_event_sink!;
-    const original = state.running_turn!.token;
-    state.backend_events.push(async () => {
-      await f.core.take_local_backend_event(
-        state,
-        original,
-        new TurnEnded({ ending: 'completed' }),
-      );
-    });
-    await sink.report(null, new ComposerCatalogReported({ composer_catalog: [] }));
-    const activation = sink.start_agent_turn!('Background finished');
-    state.backend_events.push(() => later.promise);
-    const { observe_promise } = await import('../core/promise_observer.ts');
-    const observed = await observe_promise(activation, 1000);
-    expect(observed).toEqual({
-      completed: true,
-      value: { conversation_id: 'core', turn_number: 2 },
-    });
-    expect(later.settled).toBe(false);
-  } finally {
-    later.resolve();
-    await f.core.wait_until_quiescent();
-    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  }
-});
-
-// The native sink observes reader cancellation. Local activation must not open a turn after that reader stops.
-test('aborted local activation returns before a held core lock and creates no late turn', async () => {
-  const f = setup();
-  let release: (() => void) | undefined;
-  try {
-    await f.start();
-    await f.send();
-    const state = f.core.conversations.get('core')!;
-    await f.core.take_local_backend_event(
-      state,
-      state.running_turn!.token,
-      new TurnEnded({ ending: 'completed' }),
-    );
-    release = await state.lock.acquire();
-    const cancelled = new AbortController();
-    const activation = state.child_event_sink!.start_agent_turn!(
-      'Background finished',
-      cancelled.signal,
-    );
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    cancelled.abort();
-    expect(await activation).toBeNull();
-    state.closing = true;
-    release();
-    release = undefined;
-    await state.backend_event_pump;
-    expect(state.backend_event_failures).toBe(0);
-    state.closing = false;
-    expect(state.running_turn).toBeNull();
-    expect(
-      f.store.read_events_after('core', 0).some((event) => event.kind === 'agent_turn_started'),
-    ).toBe(false);
-  } finally {
-    release?.();
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });

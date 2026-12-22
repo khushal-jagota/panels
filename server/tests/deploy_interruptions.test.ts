@@ -749,6 +749,7 @@ test('a lost-task notice arrives before a competing automatic Mac recovery', asy
     import_captured_turns(tx, capture, { ended_by: 'A machine restart' });
   });
   const core = new SqliteProcessConversationSystem(f.core.options);
+  f.machine.attach(core);
   try {
     const references = f.database.read(select_recoveries).get('core')!;
     const recovery_id = recovery_message_identity(references.map((ref) => ref.interruption_id));
@@ -816,6 +817,7 @@ test('restart reports only the task IDs captured before this process starts work
   const core = new (await import('../conversation/system.ts')).SqliteProcessConversationSystem(
     f.core.options,
   );
+  f.machine.attach(core);
   let admit = false;
   const attempted: string[] = [];
   const try_start = core.start_admission.try_start.bind(core.start_admission);
@@ -866,6 +868,7 @@ test('shutdown drops a deferred lost-task notice before database ownership ends'
   const core = new (await import('../conversation/system.ts')).SqliteProcessConversationSystem(
     f.core.options,
   );
+  f.machine.attach(core);
   const attempted: string[] = [];
   vi.spyOn(core.start_admission, 'try_start').mockImplementation((request) => {
     attempted.push(request.identity);

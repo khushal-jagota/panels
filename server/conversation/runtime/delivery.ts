@@ -152,22 +152,18 @@ async function ensure_child(
     message_files: host.options.message_files,
   });
   child_dangerous_mode.set(child, resolved.dangerous_mode);
-  if (child.confirm_cli_compatible)
-    await host.native_operation(() => child.confirm_cli_compatible!());
-  if (child.stop_outside_lock) {
-    const retained = host.retained_run(state);
-    if (retained === null) throw new BackendSpawnFailed('Backend did not retain its run identity');
-    state.retained_child_reference = retained.reference;
-    state.delivery_uncertain = false;
-    state.child = child;
-    await host.persist(state, () =>
-      host.start_admission.bind_child(
-        host.options.store.start_admission_database,
-        reservation.token,
-        retained.reference,
-      ),
-    );
-  }
+  const retained = host.retained_run(state);
+  if (retained === null) throw new BackendSpawnFailed('Backend did not retain its run identity');
+  state.retained_child_reference = retained.reference;
+  state.delivery_uncertain = false;
+  state.child = child;
+  await host.persist(state, () =>
+    host.start_admission.bind_child(
+      host.options.store.start_admission_database,
+      reservation.token,
+      retained.reference,
+    ),
+  );
   // A machine normally accepts a prompt command before the start result arrives.
   const require_session_load =
     !resolved.model ||
@@ -191,17 +187,17 @@ async function ensure_child(
         'Regular Staff cannot confirm that the old turn stopped in this workspace and session.',
       );
   } catch (error) {
-    if (!child.stop_outside_lock || require_session_load) {
+    if (require_session_load) {
       state.child = child;
       state.child_is_quarantined = true;
-      await host.discard_child(state, child);
+      host.discard_child(state, child);
     }
     throw error;
   } finally {
     if (state.preparing_child === child) state.preparing_child = null;
   }
   if (host.shutting_down || state.reserved_turn !== reservation) {
-    if (!host.shutting_down || !child.stop_outside_lock) await host.discard_child(state, child);
+    if (!host.shutting_down) host.discard_child(state, child);
     throw new DeliveryCancelled();
   }
   state.child = child;
@@ -329,8 +325,8 @@ export async function deliver_prompt(
   const had_child = state.child !== null;
   if (reservation.automatic_compaction && !had_child)
     return result({ suppression_reason: 'automatic_compaction_child_stopped' });
-  // A local child implies a live instance. A remote child's backend may have none on this
-  // home; its driver still says how a running child takes the change.
+  // The child's backend may have no live instance on this home. Its driver still says how a
+  // running child takes the change.
   const entry = host.options.backend_registry.get(state.record.backend_key);
   const planner = entry?.kind === 'live' ? entry.instance : (entry?.driver ?? null);
   // A normal refusal settles the queue rows. Preserve them on an unverified reload.
@@ -371,7 +367,7 @@ export async function deliver_prompt(
   let { decisions, interruption_notice } = await decide(recovery_turn_number);
   let survivors = batch.filter((_message, index) => decisions[index].suppression_reason === null);
   if (survivors.length === 0) {
-    await host.discard_child(state, child);
+    host.discard_child(state, child);
     return result({
       suppression_reason:
         decisions.find((decision) => decision.suppression_reason)?.suppression_reason ?? null,
@@ -402,7 +398,7 @@ export async function deliver_prompt(
         ),
       );
       if (refusal) {
-        await host.discard_child(state, target);
+        host.discard_child(state, target);
         return result({
           refusal_reason: R.model_resolution_failed,
           refusal_detail: refusal,
@@ -411,7 +407,7 @@ export async function deliver_prompt(
       }
     }
     const reference = state.retained_child_reference;
-    if (target.stop_outside_lock && reference !== null)
+    if (reference !== null)
       await host.persist(state, () =>
         host.start_admission.bind_child(
           host.options.store.start_admission_database,
@@ -584,7 +580,7 @@ export async function deliver_prompt(
       ({ decisions, interruption_notice } = await decide(recovery_turn_number));
       survivors = batch.filter((_message, index) => decisions[index].suppression_reason === null);
       if (survivors.length === 0) {
-        await host.discard_child(state, child);
+        host.discard_child(state, child);
         return result({
           suppression_reason:
             decisions.find((decision) => decision.suppression_reason)?.suppression_reason ?? null,
@@ -601,7 +597,7 @@ export async function deliver_prompt(
     } catch (next) {
       if (next instanceof NeedsRebind) reservation.prompt_write_attempted = false;
       if (next instanceof PromptWriteFailed || hold_on_load_failure(next)) throw next;
-      await host.discard_child(state, child);
+      host.discard_child(state, child);
       if (next instanceof NeedsRebind)
         // A failed first child was logged above, so the log line names only the fresh one.
         return backend_refusal(
@@ -617,7 +613,7 @@ export async function deliver_prompt(
     } finally {
       if (rebound && !same_turn(state.reserved_turn?.token ?? null, reservation.token)) {
         // The replacement belongs only to this exact admitted delivery.
-        await host.discard_child(state, child);
+        host.discard_child(state, child);
       }
     }
   }
@@ -720,7 +716,7 @@ export async function write_replayed_prompt(
     }
     check_owner();
     const reference = state.retained_child_reference;
-    if (child.stop_outside_lock && reference !== null)
+    if (reference !== null)
       await host.persist(state, () =>
         host.start_admission.bind_child(
           host.options.store.start_admission_database,
@@ -745,7 +741,7 @@ export async function write_replayed_prompt(
   } catch (error) {
     if (error instanceof NeedsRebind) {
       host.start_admission.bind_source(token, null);
-      if (child !== null) await host.discard_child(state, child);
+      if (child !== null) host.discard_child(state, child);
     }
     check_owner();
     throw error;

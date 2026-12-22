@@ -105,7 +105,6 @@ export class MachineRemoteChild implements BackendChild {
   readonly reference: ChildReference;
   readonly event_sink: BackendEventSink | null;
   readonly initial_history_complete: boolean;
-  readonly stop_outside_lock = true;
   process_session_identity?: string;
   default_model_ids?: string[];
   initial_delivery_cancelled = false;

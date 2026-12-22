@@ -112,15 +112,15 @@ async function complete_background_run(fixture: ReturnType<typeof setup>, run_id
     state.record.backend_key,
   ).capabilities.turns.wakesOnBackgroundCompletion = false;
   const task = { task_id: 'agent:shared', run_id };
-  await fixture.core.take_local_backend_event(
-    state,
+  await fixture.core.take_backend_event(
     null,
     new BackgroundTaskStarted({ ...task, task_description: 'Check' }),
+    { conversation_id: 'core' },
   );
-  await fixture.core.take_local_backend_event(
-    state,
+  await fixture.core.take_backend_event(
     null,
     new BackgroundTaskEnded({ ...task, task_status: 'completed' }),
+    { conversation_id: 'core' },
   );
 }
 

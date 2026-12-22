@@ -162,7 +162,6 @@ function wire(value: object): Record<string, unknown> {
   );
 }
 export class CodexAppServerBackendChild implements B.BackendChild {
-  readonly stop_outside_lock = false;
   private readonly launch: CodexChildLaunch;
   private resolved_start: ResolvedConversationStart;
   private readonly sink: B.BackendEventSink;

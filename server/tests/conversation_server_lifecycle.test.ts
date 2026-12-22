@@ -34,6 +34,7 @@ import { acquireRuntimeOwnership } from '../core/locks/index.ts';
 import type { TestCompositionContext, StartedServer } from '../core/start.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { Mover } from '../needs/mover.ts';
+import type { RetainedBackendChildFactory } from '../conversation/backends/contracts.ts';
 import { ScriptedBackendRegistry } from '../conversation/testing/scripted_registry.ts';
 import {
   BackendPermissionAsk,
@@ -274,6 +275,14 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
         .require_live(options.resolved_start.backend_key)
         .child_factory(options) as unknown as MachineRemoteChild,
   );
+  const scripted = registry.registry.require_live('claude')
+    .child_factory as RetainedBackendChildFactory;
+  vi.spyOn(HomeExecutorRegistry.prototype, 'retained_runs').mockImplementation(() =>
+    scripted.retained_runs(),
+  );
+  vi.spyOn(HomeExecutorRegistry.prototype, 'recover').mockImplementation(
+    (reference) => scripted.recover(reference) as unknown as MachineRemoteChild | null,
+  );
   const broken = create(f.database, { title: 'Broken saved Ticket' });
   f.database.write((tx) =>
     tx.run("UPDATE tickets SET stage='no-such-stage' WHERE id=?", [broken.id]),
@@ -433,6 +442,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       },
       factory: async (value) => {
         context = value;
+        registry.attach_core(value.core!);
         return {
           app_root: dirname(f.path),
           service_unit: null,

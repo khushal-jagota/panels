@@ -20,7 +20,6 @@ import type {
   RetainedBackendRun,
   TurnToken,
   BackendEventValue,
-  BackendEventSink,
 } from '../backends/contracts.ts';
 import {
   DeliveryCancelled,
@@ -821,7 +820,7 @@ async function confirm_termination(
     );
     if (state.running_turn !== null)
       await host.end_turn(state, state.running_turn, 'interrupted', null);
-    if (state.child?.stop_outside_lock) await state.child.detach();
+    await state.child?.detach();
     state.child = null;
     state.child_event_sink = null;
     state.retained_child_reference = null;
@@ -858,7 +857,7 @@ async function interrupt_rewritten(
     await host.end_turn(state, running, failure ? 'failed' : 'interrupted', failure);
     if (failure) {
       if (state.held_prompts.length) state.stop_hold = 'load_failed';
-      if (state.child) await host.discard_child(state, state.child);
+      if (state.child) host.discard_child(state, state.child);
     }
     set_phase(state, state.running_turn === null ? 'idle' : 'running');
     return true;
@@ -1004,7 +1003,7 @@ export async function retire_replaced_remote_child(
                 ? ' (It also carried attachments, which are not repeated here.)'
                 : ''),
           );
-          if (state.child?.stop_outside_lock) await state.child.detach();
+          await state.child?.detach();
           state.child = null;
           state.child_event_sink = null;
           state.retained_child_reference = null;
@@ -1049,8 +1048,6 @@ export async function stop_interrupted_remote_child(
         throw new TypeError('Pending retirement belongs to another child');
       return;
     }
-    if (!child.stop_outside_lock)
-      throw new TypeError('Retained child must allow callbacks during stop');
     state.child = child;
     schedule_child_retirement(host, state, child);
   });
@@ -1073,7 +1070,7 @@ export async function kill_initial_delivery(
       child ??= factory?.recover(state.retained_child_reference) ?? null;
       state.child = child;
       await discard();
-      if (child?.stop_outside_lock) schedule_child_retirement(host, state, child);
+      if (child !== null) schedule_child_retirement(host, state, child);
       return true;
     }
     if (reservation.shutdown_owned && reservation.shutdown_fate != null) {
@@ -1082,7 +1079,6 @@ export async function kill_initial_delivery(
         await host.end_turn(state, state.running_turn, 'interrupted', null);
       return true;
     }
-    if (child !== null && !child.stop_outside_lock) return false;
     if (child === null) {
       if (factory === null) return false;
       if (state.retained_child_reference !== null) {
@@ -1090,14 +1086,13 @@ export async function kill_initial_delivery(
         state.child = child;
       }
     }
-    if (!reservation.shutdown_owned && child?.stop_outside_lock && reservation.prompt_accepted)
-      return false;
+    if (!reservation.shutdown_owned && child !== null && reservation.prompt_accepted) return false;
     const cancellation = await begin_cancellation(
       host,
       state,
       reservation.token,
       child,
-      child?.stop_outside_lock ? 'stop' : 'withdraw',
+      child === null ? 'withdraw' : 'stop',
       origin,
     );
     reservation.shutdown_owned = true;
@@ -1167,7 +1162,7 @@ export async function kill_initial_delivery(
     state.reserved_turn = null;
     set_phase(state, 'idle');
     reservation.resolved.resolve();
-    if (child?.stop_outside_lock) schedule_child_retirement(host, state, child, true, cancellation);
+    if (child !== null) schedule_child_retirement(host, state, child, true, cancellation);
     else
       await host.persist(state, () =>
         settle_cancellation(host, cancellation, suppressed ? 'succeeded' : 'uncertain'),
@@ -1184,7 +1179,6 @@ export function take_wire_backend_event(
     in_commit?: RecordCommitParticipant<WireValue<'JsonObject'>>;
     conversation_id?: string;
     retry_later_at?: number;
-    expected_sink?: BackendEventSink;
     refused_prompt_child?: ChildReference;
   } = {},
 ): Promise<AcceptedRecordEvent<WireValue<'JsonObject'>>> {

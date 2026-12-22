@@ -15,8 +15,8 @@ import type { ExecutorCancellation } from '../cancellations.ts';
  * 3. Live deltas (`AgentMessageDelta`, `ModelThinkingHappened`, `ToolCallProgress`) are never
  *    stored. Facts are stored.
  * 4. `TurnEnded.child_disposition` says whether the child can take another prompt. A driver says
- *    `broken` when its wire or process has ended. The core retires a broken local child at turn
- *    end. A `child_disposition` other than `'broken'` reads as `'reusable'`. The wire schema does
+ *    `broken` when its wire or process has ended, and refuses the next prompt with
+ *    `NeedsRebind`. A `child_disposition` other than `'broken'` reads as `'reusable'`. The wire schema does
  *    not check this field.
  * 5. An ask is answerable only through the child that raised it.
  * 6. `ToolCallStarted.tool_kind` is one of `TOOL_KINDS`. The raw tool name stays in `title`.
@@ -454,7 +454,6 @@ export interface BackendChild {
   readonly default_model_ids?: readonly string[];
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;
-  readonly stop_outside_lock: boolean;
   /** Same value only for the same workspace and session, when process exit ends all turn work. */
   readonly process_session_identity?: string;
   /** Refuse a CLI below the backend's feature floor before any launch record is written. */

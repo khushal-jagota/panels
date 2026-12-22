@@ -9,7 +9,7 @@ import type {
   PromptDeliveryRefusalReason,
   PromptQueueReason,
 } from '../contracts.ts';
-import type { BackendEventSink, BackendChild, TurnToken } from '../backends/contracts.ts';
+import type { BackendEventSink, TurnToken } from '../backends/contracts.ts';
 import type { DriverRegistry } from '../../drivers/core/registry.ts';
 import type { ConversationLiveTailFrame, StepDecision } from '../events.ts';
 import type { MessageContent } from '../message_content.ts';
@@ -148,9 +148,6 @@ export interface ConversationCoreOptions {
 }
 
 /** Only synchronous persistence effects enter a retry. Provider calls never do. */
-export interface CoreBackendEventSink extends BackendEventSink {
-  readonly generation: string;
-}
 export interface DeliveryServices {
   readonly start_admission: AutomaticStartAdmission;
   accept_automatic_start(
@@ -163,7 +160,7 @@ export interface DeliveryServices {
   ): Promise<void>;
   readonly options: ConversationCoreOptions;
   readonly shutting_down: boolean;
-  make_sink(state: import('./state.ts').ConversationState): CoreBackendEventSink;
+  make_sink(state: import('./state.ts').ConversationState): BackendEventSink;
   ensure_local_custody(state: import('./state.ts').ConversationState): Promise<void>;
   persist<T>(
     state: import('./state.ts').ConversationState,
@@ -179,7 +176,7 @@ export interface DeliveryServices {
   discard_child(
     state: import('./state.ts').ConversationState,
     child: import('../backends/contracts.ts').BackendChild,
-  ): Promise<boolean>;
+  ): void;
   retire_child_for_rebind(
     state: import('./state.ts').ConversationState,
     child: import('../backends/contracts.ts').BackendChild,

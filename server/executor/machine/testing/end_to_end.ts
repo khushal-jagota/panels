@@ -271,7 +271,6 @@ const bindings: MachineHostBindings = {
               });
           };
           return {
-            stop_outside_lock: false,
             withdraw_delivery: unsupported,
             detach: unsupported,
             async start(resolved, start_options) {

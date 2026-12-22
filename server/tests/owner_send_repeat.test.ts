@@ -1,4 +1,8 @@
-import { BackgroundTaskStarted, BackgroundTaskEnded } from '../conversation/backends/contracts.ts';
+import {
+  BackgroundTaskStarted,
+  BackgroundTaskEnded,
+  VendorSessionCursorRebound,
+} from '../conversation/backends/contracts.ts';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 import { model_name } from '../conversation/logic/model_name.ts';
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
@@ -92,28 +96,30 @@ test('a repeated first message reaches each owner once and the repeat is answere
             environment: new RecordingBackendProbeEnvironment(),
           }),
         createConversationCore(context) {
-          return new SqliteProcessConversationSystem({
-            store: context.record.store,
-            execution_refusal: (id) =>
-              context.database.read((sql) =>
-                conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
-              ),
-            delivery_model_refusal: (backend, model, ticket_id) =>
-              new BackendStateStore(context.database).delivery_model_refusal(
-                backend,
-                model,
-                ticket_id,
-              ),
-            backend_registry: registry.registry,
-            message_files: new ConversationMessageFiles(context.config.db_path),
-            require_runtime_ownership: context.require_runtime_ownership,
-            require_signal_current: () => context.publication.current_read(),
-            save_attempt: context.publication.save_attempt,
-            publish_event: (event) => context.record.live_tail.publish_event(event),
-            publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
-            publish_status_changed: (id) =>
-              context.record.live_tail.views.publish_status_changed(id),
-          });
+          return registry.attach_core(
+            new SqliteProcessConversationSystem({
+              store: context.record.store,
+              execution_refusal: (id) =>
+                context.database.read((sql) =>
+                  conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
+                ),
+              delivery_model_refusal: (backend, model, ticket_id) =>
+                new BackendStateStore(context.database).delivery_model_refusal(
+                  backend,
+                  model,
+                  ticket_id,
+                ),
+              backend_registry: registry.registry,
+              message_files: new ConversationMessageFiles(context.config.db_path),
+              require_runtime_ownership: context.require_runtime_ownership,
+              require_signal_current: () => context.publication.current_read(),
+              save_attempt: context.publication.save_attempt,
+              publish_event: (event) => context.record.live_tail.publish_event(event),
+              publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
+              publish_status_changed: (id) =>
+                context.record.live_tail.views.publish_status_changed(id),
+            }),
+          );
         },
       });
     server = await start();
@@ -602,6 +608,14 @@ test('a repeated first message reaches each owner once and the repeat is answere
         reason: null,
       },
     });
+    // A real agent reports its session before a restart needs it.
+    const holder = registry.child(target);
+    await holder.emit(
+      new VendorSessionCursorRebound({ vendor_session_cursor: 'manager-session' }),
+      null,
+    );
+    await holder.flush_events();
+    await registry.machine.core!.wait_until_quiescent();
     // A held message has no final answer yet, so none is stored.
     expect(
       database.read((sql) =>

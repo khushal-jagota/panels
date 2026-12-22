@@ -221,30 +221,32 @@ async function owned_server(
     const server = await startServer({
       enableWorkerReadiness: startup?.worker_readiness ?? true,
       createConversationCore(value) {
-        return new SqliteProcessConversationSystem({
-          store: value.record.store,
-          delivery_model_refusal: (backend, model, conversation_id) =>
-            new BackendStateStore(value.database).delivery_model_refusal(
-              backend,
-              model,
-              conversation_id,
-            ),
-          execution_refusal: (id) =>
-            value.database.read((sql) =>
-              conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
-            ),
-          backend_registry: registry.registry,
-          message_files: new ConversationMessageFiles(value.config.db_path),
-          unix_time_now: () => value.clock.nowUnix(),
-          require_runtime_ownership: value.require_runtime_ownership,
-          require_signal_current: () => value.publication.current_read(),
-          save_attempt: value.publication.save_attempt,
-          on_shutdown: value.revoke_signal,
-          publish_event: (event) => value.record.live_tail.publish_event(event),
-          publish_frame: (id, frame) => value.record.live_tail.publish_frame(id, frame),
-          publish_status_changed: (id) => value.record.live_tail.views.publish_status_changed(id),
-          emit_change: () => value.changes.emit(),
-        });
+        return registry.attach_core(
+          new SqliteProcessConversationSystem({
+            store: value.record.store,
+            delivery_model_refusal: (backend, model, conversation_id) =>
+              new BackendStateStore(value.database).delivery_model_refusal(
+                backend,
+                model,
+                conversation_id,
+              ),
+            execution_refusal: (id) =>
+              value.database.read((sql) =>
+                conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
+              ),
+            backend_registry: registry.registry,
+            message_files: new ConversationMessageFiles(value.config.db_path),
+            unix_time_now: () => value.clock.nowUnix(),
+            require_runtime_ownership: value.require_runtime_ownership,
+            require_signal_current: () => value.publication.current_read(),
+            save_attempt: value.publication.save_attempt,
+            on_shutdown: value.revoke_signal,
+            publish_event: (event) => value.record.live_tail.publish_event(event),
+            publish_frame: (id, frame) => value.record.live_tail.publish_frame(id, frame),
+            publish_status_changed: (id) => value.record.live_tail.views.publish_status_changed(id),
+            emit_change: () => value.changes.emit(),
+          }),
+        );
       },
       async createEnvironments(value) {
         context = value;

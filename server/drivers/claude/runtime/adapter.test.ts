@@ -10,8 +10,10 @@ import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { expect, it, vi } from 'vitest';
 import { ResolvedConversationStart } from '../../../conversation/contracts.ts';
+import type { BackendEventValue, TurnToken } from '../../../conversation/backends/contracts.ts';
 import {
   AgentMessageCompleted,
+  AgentTurnStarted,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
   BackendStreamEnded,
@@ -1087,18 +1089,25 @@ it('aborts a pending autonomous receipt when the Claude child stops', async () =
   }
 });
 
+type CoreFixture = ReturnType<typeof setup>;
+/** The core takes a saved event as the machine inbox gives it. */
+function take_event(f: CoreFixture, turn: TurnToken | null, event: BackendEventValue) {
+  return f.core.take_backend_event(turn, event, { conversation_id: 'core' });
+}
+async function start_core_turn(f: CoreFixture, reason: string): Promise<TurnToken | null> {
+  const { result } = await take_event(f, null, new AgentTurnStarted({ reason }));
+  return result.applied ? (result.turn as unknown as TurnToken) : null;
+}
+
 // Prior driver-only cases miss the core settlement barrier that must release a stale steer.
-it('a stale local steer releases the prior ending and autonomous activation', async () => {
+it('a stale steer releases the prior ending and autonomous activation', async () => {
   const { observe_promise } = await import('../../../core/promise_observer.ts');
   const { PromptDeliveryQueued } = await import('../../../conversation/contracts.ts');
   const f = setup();
   await f.start();
   await f.send();
   const core_state = f.core.conversations.get('core')!;
-  const sink = core_state.child_event_sink!;
-  const start_agent_turn = vi.fn((reason: string, signal?: AbortSignal) =>
-    sink!.start_agent_turn!(reason, signal),
-  );
+  const start_agent_turn = vi.fn((reason: string) => start_core_turn(f, reason));
   const native = await live_child('core', { start_agent_turn });
   core_state.child = native.child;
   const gate = new Deferred<void>();
@@ -1120,7 +1129,7 @@ it('a stale local steer releases the prior ending and autonomous activation', as
     });
     await entered.promise;
     // The driver ended its old turn. Its durable end waits behind the admitted steer.
-    await sink.report(core_state.running_turn!.token, new TurnEnded({ ending: 'completed' }));
+    void take_event(f, core_state.running_turn!.token, new TurnEnded({ ending: 'completed' }));
     const frames = JSON.parse(
       readFileSync(
         new URL('../testing/fixtures/background-handback.recorded.json', import.meta.url),
@@ -1163,15 +1172,14 @@ it('interrupts a refused autonomous activation and keeps a fresh prompt separate
   await f.start();
   await f.send();
   const core_state = f.core.conversations.get('core')!;
-  const sink = core_state.child_event_sink!;
-  const start_agent_turn = vi.fn((reason: string, signal?: AbortSignal) =>
-    sink!.start_agent_turn!(reason, signal),
-  );
+  const start_agent_turn = vi.fn((reason: string) => start_core_turn(f, reason));
   const interrupt_native = vi.fn(async () => [new Set<string>(), new Set<string>()] as const);
   let fresh_uuid = '';
   const native = await live_child('core', {
     start_agent_turn,
-    report: (turn, event) => sink.report(turn, event),
+    report: async (turn, event) => {
+      await take_event(f, turn, event);
+    },
     client: {
       interrupt_and_cancel_queued: interrupt_native,
       watch_user_message: (uuid) => {
@@ -1196,7 +1204,7 @@ it('interrupts a refused autonomous activation and keeps a fresh prompt separate
     steering = f.core.interrupt('core');
     await entered.promise;
     // The driver ended its old turn. The core owns cancellation of the prior turn.
-    await sink.report(core_state.running_turn!.token, new TurnEnded({ ending: 'completed' }));
+    void take_event(f, core_state.running_turn!.token, new TurnEnded({ ending: 'completed' }));
     const frames = JSON.parse(
       readFileSync(
         new URL('../testing/fixtures/background-handback.recorded.json', import.meta.url),

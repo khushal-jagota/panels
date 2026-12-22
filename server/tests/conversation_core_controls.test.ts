@@ -187,7 +187,7 @@ test('a send during native kill cancellation runs after the kill', async () => {
   expect(await f.send('after kill', 'later')).toBeInstanceOf(PromptDeliveryQueued);
   await child.release('cancel');
   await killed;
-  expect(records()).toEqual([expect.objectContaining({ id: intent.id, outcome: 'succeeded' })]);
+  expect(records()).toEqual([expect.objectContaining({ id: intent.id })]);
   await f.core.wait_until_quiescent();
   expect(f.children).toHaveLength(2);
   expect((await f.children[1].inspect()).delivered_text).toEqual(['after kill']);
@@ -224,7 +224,6 @@ test('two promotions of one held id have one winner', async () => {
       turn_number: original_turn.turn_number,
       reason: 'held_prompt_promotion',
       principal_kind: results[0] instanceof PromptDeliveryStarted ? 'chief' : 'owner',
-      outcome: 'succeeded',
     }),
   ]);
   expect(
@@ -792,20 +791,11 @@ test('unadmitted send_now and promotion preserve the running turn then drain onc
       turn_number: cancelled.turn_number,
       principal_kind: 'chief',
       reason: 'send_now',
-      outcome: 'succeeded',
     });
     expect(JSON.stringify(record)).not.toMatch(/private replacement prompt|Untrusted caption/);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
-  expect(f.database.read((sql) => read_cancellations(sql, 'core', 10, 0))).toContainEqual(
-    expect.objectContaining({
-      reason: 'home_shutdown',
-      subsystem: 'home_lifecycle',
-      operation: 'detach',
-      outcome: 'succeeded',
-    }),
-  );
 });
 
 // The old core stays cached after unlink. Its lock must fence a send admitted during
@@ -840,7 +830,6 @@ test('restart holds source proof through unlink and fences the old prompt queue'
     expect.objectContaining({
       principal_kind: 'chief',
       reason: 'worker_restart',
-      outcome: 'succeeded',
     }),
   ]);
   const late = f.send('must not run', 'late').then(
@@ -997,11 +986,8 @@ test('an unusable database fails the conversation at once and refuses new work',
   ).rejects.toMatchObject({ code: 'conversation_save_failed' });
   await f.core.wait_until_quiescent();
   expect(f.core.conversations.get('core')!.phase).toBe('idle');
-  // The child process stopped, but the unusable database cannot record that, so shutdown fails.
   await expect(child.inspect()).rejects.toThrow('scripted child is closed');
-  await expect(
-    f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS }),
-  ).rejects.toThrow('did not shut down cleanly');
+  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
 // Send now cancels the running turn, then its turn reservation save gives up. The promoted

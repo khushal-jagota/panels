@@ -14,8 +14,6 @@ import { ScriptedBackendRegistry } from './conversation/testing/scripted_registr
 import { scriptedConversationControls } from './conversation/testing/scripted_controls.ts';
 import { browserConversationControls } from './conversation/testing/browser_controls.ts';
 import { ScriptedTicketChoiceFault } from './conversation/testing/scripted_ticket_choice.ts';
-import { InMemoryConversationSystem } from './conversation/in_memory_conversation_system.ts';
-import { inMemoryConversationRoutes } from './conversation/testing/routes.ts';
 import { create_test_environment_runtime } from './environments/testing/composition.ts';
 import { create_backend_runtime } from './conversation/snapshot/composition.ts';
 import { TicketModelSnapshots } from './conversation/snapshot/testing/ticket_models.ts';
@@ -31,10 +29,6 @@ if (!(await import('./core/config.ts')).testModeFromEnvironment())
   throw new Error('The comparison host requires test mode');
 
 const registry = new ScriptedBackendRegistry();
-const conversationSystem =
-  process.env.PLAN_COMPARE_CONVERSATION_SYSTEM === 'in_memory'
-    ? new InMemoryConversationSystem(registry.registry)
-    : undefined;
 const ticket_choice_fault = new ScriptedTicketChoiceFault();
 
 await startServer({
@@ -56,48 +50,45 @@ await startServer({
     runtime.backend_snapshots = snapshots;
     return runtime;
   },
-  conversationSystem,
-  createConversationCore: conversationSystem
-    ? undefined
-    : (context) => {
-        const { config, database, record, clock, changes } = context;
-        return new SqliteProcessConversationSystem({
-          store: record.store,
-          write_admission: context.write_admission,
-          execution_refusal: (id) =>
-            database.read((sql) =>
-              conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
-            ),
-          wait_registry: WAITS,
-          backend_registry: registry.registry,
-          message_files: new ConversationMessageFiles(config.db_path),
-          unix_time_now: () => clock.nowUnix(),
-          require_runtime_ownership: context.require_runtime_ownership,
-          require_signal_current: () => context.publication.current_read(),
-          save_attempt: context.publication.save_attempt,
-          on_shutdown: context.revoke_signal,
-          publish_event: (event) => record.live_tail.publish_event(event),
-          publish_frame: (id, frame) => record.live_tail.publish_frame(id, frame),
-          dangerous_mode: () => database.read(read_dangerous_mode).enabled,
-          publish_status_changed: (id) => record.live_tail.views.publish_status_changed(id),
-          emit_change: () => changes.emit(),
-          on_held_model_change: ticket_choice_fault.wrap(
-            (conversation_id, model, reasoning_effort) =>
-              remember_ticket_choice(
-                database,
-                conversation_id,
-                { model, reasoning_effort },
-                clock.nowUnix(),
-              ),
-          ),
-          delivery_model_refusal: (backend_key, model_id, conversation_id) =>
-            new BackendStateStore(database).delivery_model_refusal(
-              backend_key,
-              model_id,
-              conversation_id,
-            ),
-        });
-      },
+  createConversationCore: (context) => {
+    const { config, database, record, clock, changes } = context;
+    const core = new SqliteProcessConversationSystem({
+      store: record.store,
+      write_admission: context.write_admission,
+      execution_refusal: (id) =>
+        database.read((sql) =>
+          conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
+        ),
+      wait_registry: WAITS,
+      backend_registry: registry.registry,
+      message_files: new ConversationMessageFiles(config.db_path),
+      unix_time_now: () => clock.nowUnix(),
+      require_runtime_ownership: context.require_runtime_ownership,
+      require_signal_current: () => context.publication.current_read(),
+      save_attempt: context.publication.save_attempt,
+      on_shutdown: context.revoke_signal,
+      publish_event: (event) => record.live_tail.publish_event(event),
+      publish_frame: (id, frame) => record.live_tail.publish_frame(id, frame),
+      dangerous_mode: () => database.read(read_dangerous_mode).enabled,
+      publish_status_changed: (id) => record.live_tail.views.publish_status_changed(id),
+      emit_change: () => changes.emit(),
+      on_held_model_change: ticket_choice_fault.wrap((conversation_id, model, reasoning_effort) =>
+        remember_ticket_choice(
+          database,
+          conversation_id,
+          { model, reasoning_effort },
+          clock.nowUnix(),
+        ),
+      ),
+      delivery_model_refusal: (backend_key, model_id, conversation_id) =>
+        new BackendStateStore(database).delivery_model_refusal(
+          backend_key,
+          model_id,
+          conversation_id,
+        ),
+    });
+    return registry.attach_core(core);
+  },
   testAreas: (context): readonly Area[] => [
     sourceTestArea({ ...context, assert_database_owned: context.require_runtime_ownership }),
     notificationTestArea,
@@ -105,16 +96,11 @@ await startServer({
       { ...context, assert_database_owned: context.require_runtime_ownership },
       context.shutdown_options,
     ),
-    ...(conversationSystem
-      ? inMemoryConversationRoutes(conversationSystem)
-      : [
-          ...scriptedConversationControls(context, registry, ticket_choice_fault),
-          ...browserConversationControls(context, registry),
-        ]),
+    ...scriptedConversationControls(context, registry, ticket_choice_fault),
+    ...browserConversationControls(context, registry),
   ],
   beforePublication(database) {
-    // This host runs the home's Tickets on scripted local children. Production runs them
-    // through the home's machine code, which readiness requires to be present.
+    // Scripted agents stand in for the home's machine code. Readiness requires its lease.
     database.write((tx) => seed_machine_lease(tx, HOME_MACHINE_ID), { changeSignal: 'silent' });
   },
 });

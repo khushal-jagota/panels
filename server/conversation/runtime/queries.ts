@@ -31,34 +31,6 @@ export async function pending_user_input_request_ids(
   return new Set(state?.running_turn?.pending_user_input_questions.keys() ?? []);
 }
 
-export async function run_if_idle(
-  host: SqliteProcessConversationSystem,
-  conversation_id: string,
-  operation: () => void,
-): Promise<boolean> {
-  const state = host.conversation_state(conversation_id);
-  if (!state) {
-    operation();
-    return true;
-  }
-  if (state.lock.locked) return false;
-  return state.lock.run(() => {
-    if (
-      state.phase !== 'idle' ||
-      state.reserved_turn ||
-      state.running_turn ||
-      state.held_prompts.length ||
-      state.admitted_sender_messages.size ||
-      state.sender_messages_being_delivered.size ||
-      state.steer_settlements.size ||
-      state.settlement_tasks.size
-    )
-      return false;
-    operation();
-    return true;
-  });
-}
-
 export async function held_prompts(
   host: SqliteProcessConversationSystem,
   conversation_id: string,

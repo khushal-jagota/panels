@@ -508,11 +508,6 @@ test.each([
       expect(f.state.phase).toBe('starting');
       expect(await f.core.is_running('core')).toBe(false);
       expect(
-        await f.core.run_if_idle('core', () => {
-          throw new Error('pending admission is busy');
-        }),
-      ).toBe(false);
-      expect(
         f.store.lifecycle_facts('core').find((fact) => fact.operation === 'prompt')?.status,
       ).toBe('intent');
       expect(

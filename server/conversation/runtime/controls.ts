@@ -193,7 +193,7 @@ export async function cancel_and_end_running_turn(
         ),
       );
       log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
-      await host.discard_child(state, child);
+      host.discard_child(state, child);
       cancel_fact = { ...attempt, status: S.unknown };
       return;
     }
@@ -353,11 +353,11 @@ export async function fail_after_save_failure(
   // Stop outside the lock, so an unfinished delivery cannot hold the stop back.
   const child = state.child;
   if (child) {
-    const cancellation = begin_cleanup_cancellation(host, state, child, 'stop', {
+    const cancellation = begin_cleanup_cancellation(host, state, child, {
       reason: 'conversation_save_failure',
       subsystem: 'conversation_runtime',
     });
-    await host.discard_child(state, child, cancellation);
+    host.discard_child(state, child, cancellation);
   }
   if (host.shutting_down) return;
   const lease = await host.acquire_after_steers(state);
@@ -400,7 +400,7 @@ async function kill_owned(
           ) ?? null;
       if (state.running_turn)
         await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
-      if (state.child) await host.discard_child(state, state.child);
+      if (state.child) host.discard_child(state, state.child);
     } finally {
       if (!host.shutting_down) settle_phase(state);
     }

@@ -1,10 +1,7 @@
 import type { CancellationAttempt, CancellationOrigin } from '../cancellations.ts';
-import { settle_cleanup_cancellation } from './cancellations.ts';
 /** Local child custody, child retirement, and Worker cleanup checks. */
 import { ConversationState } from './state.ts';
-import type { BackendChild, TurnToken, ChildReference } from '../backends/contracts.ts';
-import type { CoreBackendEventSink } from './contracts.ts';
-import { session_ended_with_child } from './maintenance.ts';
+import type { BackendChild, ChildReference } from '../backends/contracts.ts';
 import * as remote from './remote.ts';
 import type { CleanupResult } from '../../worker_supervision/contracts.ts';
 import type { WireValue } from '../../executor/contracts.ts';
@@ -17,7 +14,6 @@ import { same_reference } from '../../executor/child_reference.ts';
 import type { ConversationSystem } from '../contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { TransactionSql, ReadSql } from '../../core/database/contracts.ts';
-import { conversation_link_lock } from '../../runtime/conversation_start.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
 export function ensure_local_custody(
@@ -34,48 +30,14 @@ export function ensure_local_custody(
   return state.custody_ready;
 }
 
-export async function _confirm_local_child_stopped(
+/** Stop a child in the background. The machine's receipt confirms the stop. */
+export function discard_child(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   child: BackendChild,
-): Promise<void> {
-  await host.persist(state, () =>
-    host.start_admission.retire_source(host.options.store.start_admission_database, child),
-  );
-  state.local_child_retirement_proven = true;
-  state.child_event_sink = null;
-  host.child_stop_ownership.delete(child);
-  await session_ended_with_child(host, state);
-}
-
-export async function discard_child(
-  host: SqliteProcessConversationSystem,
-  state: ConversationState,
-  child: import('../backends/contracts.ts').BackendChild,
   cancellation?: CancellationAttempt,
-): Promise<boolean> {
-  if (child.stop_outside_lock) {
-    remote.schedule_child_retirement(host, state, child, true, cancellation);
-    return false;
-  }
-  // A pending stop remains owned even when the active slot becomes available.
-  host.child_stop_ownership.set(child, state);
-  if (state.child === child) state.child = null;
-  let stopped = false;
-  try {
-    await host.native_operation(() => child.stop());
-    await child.settled?.();
-    await host._confirm_local_child_stopped(state, child);
-    host.child_stop_ownership.delete(child);
-    state.child_is_quarantined = false;
-    stopped = true;
-  } catch (error) {
-    if (state.child === null) state.child = child;
-    state.child_is_quarantined = true;
-    console.error(`conversation ${state.record.conversation_id} could not stop its child`, error);
-  }
-  settle_cleanup_cancellation(host, cancellation, stopped ? 'succeeded' : 'uncertain');
-  return stopped;
+): void {
+  void remote.schedule_child_retirement(host, state, child, true, cancellation);
 }
 
 export function retire_child_for_rebind(
@@ -83,9 +45,7 @@ export function retire_child_for_rebind(
   state: ConversationState,
   child: BackendChild,
 ): Promise<boolean> {
-  return child.stop_outside_lock
-    ? remote.schedule_child_retirement(host, state, child, false)
-    : host.discard_child(state, child);
+  return remote.schedule_child_retirement(host, state, child, false);
 }
 
 export async function recheck_worker_cleanup(
@@ -240,9 +200,8 @@ async function recheck_local_custody(
           'Worker cleanup is not proven. Stop the old process and recheck cleanup.',
         );
       if (state.child !== null) {
-        await host.discard_child(state, state.child);
-        if (state.child !== null || state.child_is_quarantined)
-          return cleanup_result(false, 'The retained Worker cleanup is not proven');
+        host.discard_child(state, state.child);
+        return cleanup_result(false, 'The retained Worker cleanup is not proven');
       }
       state.local_child_retirement_proven = true;
       state.child_is_quarantined = false;

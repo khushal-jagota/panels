@@ -1,4 +1,3 @@
-import { begin_cleanup_cancellation, settle_cleanup_cancellation } from './cancellations.ts';
 /** Local compaction, idle cleanup, and live-session task loss. Restart recovery stays separate. */
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -80,17 +79,13 @@ async function deliver_automatic_compaction(
       `conversation ${state.record.conversation_id} could not start automatic compaction`,
       error,
     );
-    const termination_confirmed = await state.lock.run(async () => {
+    const child_is_gone = await state.lock.run(() => {
       if (state.child === null) return true;
-      return await host.discard_child(state, state.child);
+      // Its confirmed stop drains the held prompts.
+      host.discard_child(state, state.child);
+      return false;
     });
-    if (termination_confirmed) {
-      await host.drain_held_prompts(state);
-    } else {
-      console.error(
-        `conversation ${state.record.conversation_id} kept held traffic quarantined after automatic compaction child termination failed`,
-      );
-    }
+    if (child_is_gone) await host.drain_held_prompts(state);
     return;
   }
   // Refusal already releases the line. A running or uncertain turn keeps this a no-op.
@@ -134,15 +129,13 @@ export async function sweep_idle_children(host: SqliteProcessConversationSystem)
           );
       });
     }
-    const recovered: ConversationState[] = [];
     for (const state of host.conversations.values()) {
       if (state.child === null || state.lock.locked) continue;
       await state.lock.run(async () => {
         const child = state.child;
         if (child === null || state.phase !== 'idle') return;
         if (state.stop_hold !== null) return;
-        const was_quarantined = state.child_is_quarantined;
-        if (!was_quarantined) {
+        if (!state.child_is_quarantined) {
           if (with_background_tasks.has(state.record.conversation_id)) return;
           const conversation_id = state.record.conversation_id;
           if (native_timer_slots.has(conversation_id)) {
@@ -162,12 +155,8 @@ export async function sweep_idle_children(host: SqliteProcessConversationSystem)
           )
             return;
         }
-        if (!(await host.discard_child(state, child))) return;
-        if (was_quarantined && state.held_prompts.length > 0) recovered.push(state);
+        host.discard_child(state, child);
       });
-    }
-    for (const state of recovered) {
-      await host.drain_held_prompts(state);
     }
   });
 }
@@ -221,24 +210,13 @@ export async function detach_children(
     state: ConversationState;
   }[] = [],
   options?: import('../../lifecycle/contracts.ts').StopOptions,
-  on_detached?: (
-    state: ConversationState,
-    child: import('../backends/contracts.ts').BackendChild,
-  ) => Promise<void>,
 ): Promise<void> {
   const candidates = new Map(additional.map(({ child, state }) => [child, state]));
   for (const state of states) if (state.child !== null) candidates.set(state.child, state);
   const detaches = [...candidates].map(async ([child, state]) => {
     if (state.running_turn !== null) state.running_turn.callbacks_revoked = true;
     state.child_event_sink = null;
-    // Remote detach leaves the machine's turn running. Local detach stops its child.
-    const cancellation =
-      !child.stop_outside_lock && state.child === child
-        ? begin_cleanup_cancellation(host, state, child, 'detach', {
-            reason: 'home_shutdown',
-            subsystem: 'home_lifecycle',
-          })
-        : undefined;
+    // Detach leaves the machine's turn running.
     try {
       try {
         await child.detach(options);
@@ -248,11 +226,8 @@ export async function detach_children(
           throw error;
       }
       await child.settled?.();
-      settle_cleanup_cancellation(host, cancellation, 'succeeded');
-      await on_detached?.(state, child);
       if (state.child === child) state.child = null;
     } catch (error) {
-      settle_cleanup_cancellation(host, cancellation, 'uncertain');
       if (state.child === null) state.child = child;
       state.child_is_quarantined = true;
       console.error(

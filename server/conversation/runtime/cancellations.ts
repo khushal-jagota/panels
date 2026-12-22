@@ -1,5 +1,4 @@
 import { SystemNoticeEventPayload } from '../events.ts';
-import { randomUUID } from 'node:crypto';
 import type { BackendChild, CancellationResult, TurnToken } from '../backends/contracts.ts';
 import { record_cancellation, finish_cancellation } from '../cancellations.ts';
 import type {
@@ -10,19 +9,6 @@ import type {
 } from '../cancellations.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import { own_settlement, type ConversationState } from './state.ts';
-
-const local_children = new WeakMap<BackendChild, { child_id: string }>();
-
-function child_reference(child: BackendChild | null) {
-  if (child === null) return null;
-  if (child.reference) return child.reference;
-  let reference = local_children.get(child);
-  if (!reference) {
-    reference = { child_id: randomUUID() };
-    local_children.set(child, reference);
-  }
-  return reference;
-}
 
 export function begin_cancellation(
   host: SqliteProcessConversationSystem,
@@ -45,7 +31,7 @@ function write_cancellation(
   return record_cancellation(
     host.options.store.start_admission_database,
     turn,
-    child_reference(child),
+    child?.reference ?? null,
     operation,
     origin,
     Math.floor(host.unix_time_now() * 1000),
@@ -57,13 +43,12 @@ export function begin_cleanup_cancellation(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   child: BackendChild,
-  operation: 'stop' | 'detach',
   origin: CancellationOrigin,
 ): CancellationAttempt | undefined {
   const turn = state.running_turn?.token ?? state.reserved_turn?.token;
   if (turn === undefined) return;
   try {
-    return write_cancellation(host, turn, child, operation, origin);
+    return write_cancellation(host, turn, child, 'stop', origin);
   } catch (error) {
     console.error(
       `Could not record cancellation for conversation ${state.record.conversation_id}`,
@@ -144,11 +129,9 @@ export function await_cancellation_result(
             );
             if (state.child === child) {
               state.child_is_quarantined = true;
-              // Remote retirement takes the conversation lock itself. Local retirement can
-              // take longer than Stop, so neither cleanup runs on the Stop caller.
+              // Retirement takes the conversation lock itself, so it runs outside the Stop caller.
               void own_settlement(state, host.retire_child_for_rebind(state, child))
                 .then((retired) => {
-                  if (retired && !child.stop_outside_lock) host.schedule_drain(state);
                   if (!retired) console.warn('Retirement unconfirmed. Prompts remain held.', id);
                 })
                 .catch((error) =>
