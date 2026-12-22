@@ -42,16 +42,21 @@ enum PageChartPresentation {
         f.maximumFractionDigits = decimals; f.minimumFractionDigits = trim ? 0 : decimals
         return f.string(from: NSNumber(value: value)) ?? "—"
     }
-    static func format(_ block: PageJSON, _ value: Double?, trim: Bool = false) -> String {
+    /// `precisionOf` is the final value of a count, so each step of the count has its decimals.
+    static func format(_ block: PageJSON, _ value: Double?, trim: Bool = false, precisionOf final: Double? = nil) -> String {
         guard let value, value.isFinite else { return "—" }
-        let reading = block["format"]["decimals"].number.map { number(value, decimals: Int($0), trim: trim) } ?? written(value)
+        let named = block["format"]["decimals"].number.map { Int($0) }
+        let reading = number(value, decimals: named ?? writtenDecimals(final ?? value), trim: trim || named == nil)
         return block["format"]["prefix"].text + reading + suffix(block)
     }
-    /// A value as its author wrote it. The formatter rounds the last digit of the largest whole
-    /// numbers when it allows fraction digits. Fifteen digits drop the remainder of 0.1 + 0.2.
-    private static func written(_ value: Double) -> String {
-        if value == value.rounded() { return number(value) }
-        return number(Double(String(format: "%.15g", value)) ?? value, decimals: 20, trim: true)
+    /// The decimals of a value as its author wrote it. The formatter rounds the last digit of the
+    /// largest whole numbers when it allows fraction digits. Fifteen digits drop the remainder of 0.1 + 0.2.
+    private static func writtenDecimals(_ value: Double) -> Int {
+        if value == value.rounded() { return 0 }
+        guard let written = Double(String(format: "%.15g", value)) else { return 0 }
+        // More than 12 digits means a computed value, such as 10 / 3.
+        if Double(String(format: "%.12g", value)) != written { return 2 }
+        return number(written, decimals: 20, trim: true).split(separator: ".").dropFirst().first?.count ?? 0
     }
     private static func manualPrecision(_ block: PageJSON, value: Double) -> Int {
         let parts = String(value).lowercased().split(separator: "e")

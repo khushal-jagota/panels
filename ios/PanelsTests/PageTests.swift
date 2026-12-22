@@ -59,6 +59,8 @@ import UIKit
         XCTAssertEqual([0.4, 2, 1234.5, 9_007_199_254_740_991, 0.1 + 0.2].map { PageChartPresentation.format(block, $0) },
                        ["$0.4 h", "$2 h", "$1,234.5 h", "$9,007,199,254,740,991 h", "$0.3 h"])
         XCTAssertEqual(PageChartPresentation.axisTick(block, 0.4), "$0.4 h")
+        XCTAssertEqual(PageChartPresentation.format(block, 10.0 / 3), "$3.33 h", "A computed value")
+        XCTAssertEqual([40, 0.4].map { PageChartPresentation.format(block, 18.3726491824517, precisionOf: $0) }, ["$18 h", "$18.4 h"], "A step of a count")
         let named = try json(#"{"kind":"line","format":{"decimals":1}}"#)
         XCTAssertEqual([0.44, 2].map { PageChartPresentation.format(named, $0) }, ["0.4", "2.0"])
         XCTAssertEqual(PageChartPresentation.format(try json(#"{"format":{"decimals":0}}"#), 0.4), "0")
