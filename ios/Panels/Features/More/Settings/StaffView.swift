@@ -21,7 +21,8 @@ struct StaffView: View {
             if let boss = workersResource.value?.chiefOfStaff {
                 Section {
                     member(.boss, title: InlineMarkdown.label(boss.label), configuration: boss.launchDefaults) {
-                        FeltAvatarView(owner: .chief, size: 28, role: .settled)
+                        // As wide as the icons below it, so the titles line up.
+                        FeltAvatarView(owner: .chief, size: 28, role: .settled).padding(.horizontal, -2)
                     }
                     if has(StaffSkill.manager) {
                         member(.manager, title: "Manager", configuration: managerResource.value) { SettingsRowIcon(symbol: "person") }
