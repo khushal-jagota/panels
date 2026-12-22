@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { PlannerError } from './contracts.ts';
 import { copy_environment } from './environment.ts';
+import { current_release_repository } from '../environments/release/source.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 export { executor_client_settings } from './environment.ts';
 export const HOST = '127.0.0.1';
@@ -135,8 +136,8 @@ export function update_repository_configuration(
   environment: Readonly<NodeJS.ProcessEnv>,
   server_root?: string,
 ): { readonly repository: string; readonly token_file: string | null } | null {
-  const repository = environment.PLAN_UPDATE_REPOSITORY;
-  if (!repository) return null;
+  if (!environment.PLAN_UPDATE_REPOSITORY) return null;
+  const repository = current_release_repository(environment.PLAN_UPDATE_REPOSITORY);
   const default_file = server_root ? resolve(server_root, 'secrets/update-token') : null;
   const setting = environment.PLAN_UPDATE_TOKEN_FILE ?? default_file;
   const token_file = setting && server_root ? resolve(server_root, setting) : setting || null;

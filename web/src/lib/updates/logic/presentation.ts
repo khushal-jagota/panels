@@ -118,7 +118,8 @@ export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined
         action: retry ? failure.retry : undefined, statusAction: retry ? machine ? "retry_machines" : "retry" : undefined };
     }
     case "check_unavailable":
-      return { id, kind: "notice", size: "slim", title: "Can't check for updates" };
+      return { id, kind: "notice", size: "slim", title: "Can't check for updates",
+        line: status?.detail ? "The newest release failed its trust check." : undefined };
   }
 }
 

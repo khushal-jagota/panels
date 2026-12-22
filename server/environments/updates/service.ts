@@ -55,6 +55,7 @@ import type {
   UpdateStatus,
 } from './contracts.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
+import { UntrustedRelease } from '../release/source.ts';
 
 export const RESTARTED_DETAIL =
   'Regular Staff restarted before the update began, so nothing changed.';
@@ -150,6 +151,8 @@ export class UpdateService {
   private readonly record_now: () => string;
   private ready: PublishedUpdate | null = null;
   private last_checked = 0;
+  /** Why the newest release is refused, in words for the person. */
+  private refused_release: string | null = null;
   private discovery: 'not_checked' | 'check_unavailable' | 'up_to_date' = 'not_checked';
   private last_state: string | null = null;
   private running = false;
@@ -272,6 +275,10 @@ export class UpdateService {
       .catch((error: unknown) => {
         if (this.active(incarnation)) {
           this.discovery = 'check_unavailable';
+          this.refused_release =
+            error instanceof UntrustedRelease
+              ? `${error.message} No update installs until this is corrected.`
+              : null;
           this.ready = null;
           this.prepare_snapshot(null);
           this.options.changes.emit();
@@ -407,6 +414,8 @@ export class UpdateService {
         : this.interruption(available_machines);
     const [state, allowed_actions, resolved_detail, deadline_at] = resolve(attempt, available);
     let detail = resolved_detail;
+    if (state === 'up_to_date' && this.discovery === 'check_unavailable')
+      detail = this.refused_release;
     const interrupted = state === 'available' ? interruption.agents : [];
     if (interrupted.length)
       detail = `The update interrupts this work, and Regular Staff resumes it afterwards: ${interrupted.join(', ')}.`;

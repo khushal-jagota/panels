@@ -38,7 +38,7 @@ Setup uses the host's time zone for attention and daily measures. To choose a di
 ```
 
 The command uses the official public releases. Anyone can download them without a GitHub login.
-It selects the latest server release by publication time and checks that it came from the trusted release workflow on `main`.
+It selects the newest [trusted release](../../docs/deployment.md#which-release-is-trusted) that has a package for this machine.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
 It refuses an existing installation root, service name, or occupied port.
 Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.

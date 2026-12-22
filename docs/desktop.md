@@ -51,7 +51,7 @@ On the local path, "No" offers **Set up**. The native side then does what the in
 
 1. If a server already answers at the local address, it offers to connect to that server instead.
 2. It stops on a Mac older than macOS 15, when the install folder already exists, when the folder's path is too long for the server's socket, and when this macOS account already runs machine code for another home. Two machine codes in one account would both claim the agents' account skill links.
-3. It finds the newest trusted home release on GitHub with the same identity checks as `scripts/panels_install.py`, and downloads `mac-home.zip`. `src/this_mac/release.ts` repeats those checks, because the desktop build cannot import the script or the server.
+3. It finds the newest trusted home release on GitHub that has a package for this Mac, and downloads `mac-home.zip`. `src/this_mac/release.ts` repeats the server's [release checks](deployment.md#which-release-is-trusted), because the desktop build cannot import the server.
 4. It takes the one sealed archive out of the ZIP, checks its SHA256 against the publication and unpacks it.
 5. It reads the environment of the person's login shell, so the installer finds agent programs as a terminal install does. An app opened from the Dock has only launchd's short PATH.
 6. The release's own Node runs the release's own installer, `server/installation/home_main.ts`. It installs into `~/Library/Application Support/PanelsHome` on port 8767 and starts the home and machine code under launchd. The installer prints one line as each step starts, and setup shows the latest line.

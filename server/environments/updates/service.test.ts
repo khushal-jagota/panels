@@ -9,6 +9,7 @@ import { FileUpdateAttemptStore } from './attempts.ts';
 import type { MachineUpdateState, PublishedUpdate } from './contracts.ts';
 import { GitHubUpdateProvider } from './provider.ts';
 import { UpdateService } from './service.ts';
+import { UntrustedRelease } from '../release/source.ts';
 import { press_deadline_seconds } from './logic/install_deadline.ts';
 import { attempt_body } from './routes.ts';
 import { WriteAdmission, with_installer_lock } from '../write_admission.ts';
@@ -52,6 +53,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
   const available = vi
     .spyOn(provider, 'available')
     .mockRejectedValueOnce(new Error('catalog unavailable'))
+    .mockRejectedValueOnce(new UntrustedRelease('The release failed its trust check.'))
     .mockResolvedValue(null);
   const admission = new WriteAdmission(join(root, 'barrier'));
   const service = new UpdateService({
@@ -116,7 +118,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       allowed_actions: [],
     });
     await expect(service.prefetch()).rejects.toThrow('catalog unavailable');
-    expect(service.status().state).toBe('check_unavailable');
+    expect(service.status()).toMatchObject({ state: 'check_unavailable', detail: null });
     now += 899;
     service.status();
     await Promise.resolve();
@@ -125,6 +127,12 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     service.status();
     await Promise.resolve();
     expect(available).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() =>
+      expect(service.status()).toMatchObject({
+        state: 'check_unavailable',
+        detail: 'The release failed its trust check. No update installs until this is corrected.',
+      }),
+    );
     await service.prefetch();
     expect(service.status().state).toBe('up_to_date');
     vi.spyOn(service, 'ready_release').mockReturnValue(release);

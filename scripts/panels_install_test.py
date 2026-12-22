@@ -1,8 +1,12 @@
 """Installer interruption must wait until the sealed installer completes rollback."""
 from __future__ import annotations
 
-import os
 import copy
+import io
+import json
+import os
+import re
+import urllib.request
 import zipfile
 from pathlib import Path
 import signal
@@ -111,7 +115,7 @@ class ServerWithoutHostNode(unittest.TestCase):
 
 class BootstrapEntryPath(unittest.TestCase):
     def test_sealed_node_receives_the_resolved_entry_from_both_temp_paths(self) -> None:
-        def unpack(_archive: Path, payload: Path, _digest: str) -> None:
+        def unpack(_archive: Path, payload: Path, _digest: str, _command: str) -> None:
             node = payload / "node/bin/node"
             node.parent.mkdir(parents=True)
             node.touch(mode=0o755)
@@ -200,7 +204,7 @@ class PermanentReleaseSource(unittest.TestCase):
         }
         self.requests: list[str] = []
 
-    def api(self, path, destination=None, accept="application/vnd.github+json"):
+    def api(self, path, destination=None, accept="application/vnd.github+json", limit=0):
         self.requests.append(path)
         if path == "releases?per_page=100&page=1":
             return [{"tag_name": "desktop-v1"}, {**self.release, "draft": True}, self.release]
@@ -215,15 +219,15 @@ class PermanentReleaseSource(unittest.TestCase):
     def test_downloads_all_roles_without_actions_metadata(self) -> None:
         with patch.object(panels_install, "_api", self.api):
             for target, command, identifier in [
-                ("linux", "install", 11), ("darwin", "install", 12),
+                ("linux", "home", 11), ("darwin", "home", 12),
                 ("darwin", "join", 13), ("linux", "join", 14),
             ]:
                 with self.subTest(target=target, command=command):
                     with tempfile.TemporaryDirectory(prefix="panels-release-source-") as temporary:
                         work = Path(temporary)
-                        receipt = panels_install.find_release(target, command, None, work)
+                        receipt = panels_install.find_release(target, command, None)
                         self.assertEqual(receipt["artifact_id"], identifier)
-                        archive = panels_install.download_release(receipt, work)
+                        archive = panels_install.download_release(receipt, command, work)
                         self.assertEqual(archive.read_bytes(), b"archive")
         self.assertFalse(any(path.startswith("actions/") for path in self.requests))
 
@@ -239,23 +243,17 @@ class PermanentReleaseSource(unittest.TestCase):
                 else:
                     self.receipt["artifact_id"] = 13
                 with patch.object(panels_install, "_api", self.api):
-                    with self.assertRaisesRegex(ValueError, "identity differs"):
-                        panels_install.find_release("linux", "install", None, Path("unused"))
+                    with self.assertRaisesRegex(ValueError, "failed its trust check"):
+                        panels_install.find_release("linux", "home", None)
                 self.receipt = original
                 self.release["target_commitish"] = target
 
-    def test_accepts_a_retained_publication_only_with_its_original_workflow_ref(self) -> None:
-        source = self.receipt["source_run"]
-        source["repository"] = panels_install.PREVIOUS_REPOSITORY
-        with patch.object(panels_install, "_api", self.api):
-            with self.assertRaisesRegex(ValueError, "identity differs"):
-                panels_install.find_release("linux", "install", None, Path("unused"))
-            source["workflow_ref"] = (
-                f"{panels_install.PREVIOUS_REPOSITORY}/"
-                ".github/workflows/publish-typescript-release.yml@refs/heads/main"
+    def test_a_redirect_to_http_is_refused(self) -> None:
+        request = urllib.request.Request("https://api.github.com/release")
+        with self.assertRaisesRegex(ValueError, "must use HTTPS"):
+            panels_install.DownloadRedirect().redirect_request(
+                request, io.BytesIO(), 302, "Found", {}, "http://store.example/package.zip"
             )
-            receipt = panels_install.find_release("linux", "install", None, Path("unused"))
-            self.assertEqual(receipt["artifact_id"], 11)
 
     def test_newest_publication_can_be_on_a_later_page(self) -> None:
         older = copy.deepcopy(self.release)
@@ -273,20 +271,57 @@ class PermanentReleaseSource(unittest.TestCase):
             return self.api(path, **kwargs)
 
         with patch.object(panels_install, "_api", paged):
-            panels_install.find_release("darwin", "home", None, Path("unused"))
+            panels_install.find_release("darwin", "home", None)
         self.assertEqual(self.requests, ["releases/assets/10"])
 
-    def test_requested_revision_scans_past_a_full_page(self) -> None:
-        # A machine can return after more than one page of later desktop releases.
-        def paged(path, destination=None, accept="application/vnd.github+json"):
-            if path == "releases?per_page=100&page=1":
-                return [{"tag_name": "desktop-v1"}] * 100
-            if path == "releases?per_page=100&page=2":
-                return [self.release]
-            return self.api(path, destination, accept)
-        with patch.object(panels_install, "_api", paged):
-            selected = panels_install.find_release("linux", "install", self.sha, Path("unused"))
-            self.assertEqual(selected["revision"], self.sha)
+
+def changed(base, change):
+    if not isinstance(base, dict) or not isinstance(change, dict):
+        return change
+    return {**base, **{key: changed(base.get(key), value) for key, value in change.items()}}
+
+
+class SharedReleaseCases(unittest.TestCase):
+    """The server and the Mac app answer the same cases in their own tests."""
+
+    def test_answers_each_shared_case(self) -> None:
+        shared = json.loads((
+            Path(__file__).parents[1]
+            / "server/environments/release/testing/published_releases.json"
+        ).read_text())
+        template = json.dumps([shared["release"], shared["publication"]])
+        for case in shared["cases"]:
+            listed = [{"tag_name": "desktop-v1.0.0"}] * case.get("padding", 0)
+            proofs = {}
+            for entry in case["releases"]:
+                number = str(entry["number"])
+                filled = template.replace("@sha", number * 40).replace("@run", number + "9")
+                filled = re.sub(r'"@n(\d)"', number + r"\1", filled)
+                filled = re.sub(r"@n(\d)", number + r"\1", filled)
+                release, publication = json.loads(filled)
+                release["published_at"] = entry["published_at"]
+                listed.append(changed(release, entry.get("release", {})))
+                proofs[f"releases/assets/{number}0"] = changed(
+                    publication, entry.get("publication", {})
+                )
+
+            def api(path, **_kwargs):
+                page = re.fullmatch(r"releases\?per_page=100&page=(\d+)", path)
+                if page is None:
+                    return proofs[path]
+                return listed[(int(page[1]) - 1) * 100 : int(page[1]) * 100]
+
+            for name, expected in case["answers"].items():
+                target, role = name.split("_")
+                with self.subTest(case=case["name"], package=name), \
+                     patch.object(panels_install, "_api", api):
+                    try:
+                        answer = panels_install.find_release(
+                            target, "home" if role == "home" else "join", case.get("revision")
+                        )["artifact_id"]
+                    except ValueError as error:
+                        answer = "refused" if "failed its trust check" in str(error) else "none"
+                    self.assertEqual(answer, expected)
 
 
 if __name__ == "__main__":
