@@ -7,7 +7,7 @@
   import { cachedImport } from "./lib/lazyViews";
   import ErrorLine from "./components/ErrorLine.svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { returnedDecisions, returnedTicketExists, startDecisionSending, waitingDecisions } from "./lib/review/decision";
+  import { returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
   import { waitingLine } from "./lib/review/decisionWords";
   import { returnSign } from "./lib/review/returnSign";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
@@ -227,15 +227,15 @@
   let signDraws = $state(0);
   const decisions = returnSign(async (decision, inReview) => {
     const { ticketId } = decision;
-    if (!inReview && !await returnedTicketExists(decision)) return;
+    if (!inReview && await returnedTicket(decision) === "deleted") return;
     if (inReview) reviewRequest = { ticketId, at: Date.now() };
     window.location.hash = inReview ? "#/review" : workspaceAddress({ kind: "ticket", id: ticketId });
   }, () => { signDraws += 1; });
-  /** The view holds each Ticket that waits for a decision, so one that it lacks does not wait. */
-  function waitsForDecision(ticketId: string): boolean | null {
+  /** The sidebar view leaves out Tickets past its row limit, blocked ones and those of settled Managers. */
+  function waitsForDecision(ticketId: string): boolean | "not_shown" | null {
     if (!navigation.selectors.effective?.runtimeCurrent) return null;
     const ticket = presented?.ticketsById.get(ticketId);
-    return !!ticket && (ticket.awaiting_approval || ticket.awaiting_agent_approval);
+    return ticket ? ticket.awaiting_approval || ticket.awaiting_agent_approval : "not_shown";
   }
   $effect(() => {
     const cards: SidebarCard[] = [];

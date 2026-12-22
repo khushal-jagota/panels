@@ -55,7 +55,6 @@
 
   let displayed = $state.raw<SidebarCard | null>(null);
   let textOut = $state(false);
-  let textOutUntil = 0;
   async function reconnect() {
     checking = true;
     try {
@@ -152,10 +151,9 @@
         if (!obsolete && handoverHeight !== null) takeHeight(handoverHeight);
       };
       if (replacing && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        // The request can change again in the fade. The new words then come at the end of the same fade.
-        if (!untrack(() => textOut)) textOutUntil = performance.now() + (parseFloat(getComputedStyle(slot!).getPropertyValue("--motion-fast")) || 90);
         textOut = true;
-        timer = window.setTimeout(() => { void applyWord(); }, Math.max(0, textOutUntil - performance.now()));
+        timer = window.setTimeout(() => { void applyWord(); },
+          parseFloat(getComputedStyle(slot!).getPropertyValue("--motion-fast")) || 90);
       } else { void applyWord(); }
       // Establish collapsed layout before entrance. Updates retain the card,
       // including a reversal during exit.

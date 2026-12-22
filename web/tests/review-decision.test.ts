@@ -8,6 +8,7 @@ import { get } from "svelte/store";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReviewDecision } from "../src/lib/review/decision";
 import { PlannerFetchError, type FetchOptions } from "../src/lib/api";
+import { updateCard } from "../src/lib/updates/logic/presentation";
 import { afterFailure, retryDelay } from "../src/lib/review/sendFailure";
 
 const { transport } = vi.hoisted(() => ({ transport: vi.fn() }));
@@ -65,8 +66,6 @@ async function open(connected: boolean) {
   const { connectionStatus } = await import("../src/lib/liveSocket");
   const decisions = await import("../src/lib/review/decision");
   const { returnSign } = await import("../src/lib/review/returnSign");
-  const { updateCard } = await import("../src/lib/updates/logic/presentation");
-  const lost = updateCard("unreachable", undefined);
   const sign = returnSign(() => {}, () => {});
   const hears: ((event: { key: string }) => void)[] = [];
   const changed = (key: string) => { for (const other of windows) if (other !== self) other.deliver(key); };
@@ -90,10 +89,11 @@ async function open(connected: boolean) {
     returned: () => get(decisions.returnedDecisions),
     dropped: () => sign.dropped(get(decisions.waitingDecisions)),
     /** The connection sign, on a Ticket that waits for no decision any more. */
-    sign: (shown: typeof lost | null = lost) => sign.card(shown, lost, { waiting: get(decisions.waitingDecisions),
-      returned: get(decisions.returnedDecisions), waits: () => false, review: null, page: null }),
+    sign: (shown: typeof lost | null = lost, waits: boolean | "not_shown" = false, page: string | null = null) => sign.card(shown, lost,
+      { waiting: get(decisions.waitingDecisions), returned: get(decisions.returnedDecisions), waits: () => waits, review: null, page }),
   };
 }
+const lost = updateCard("unreachable", undefined);
 const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 const identity = JSON.stringify(["ticket", 2]);
 const note = "  Keep the scope.\n\nRetain Unicode: café.  ";
@@ -190,6 +190,43 @@ it("brings back a refused decision and one with five server errors, with note an
   app.sign(null)!.close!();
   expect(app.returned()).toEqual([]);
   expect(app.sign(null)).toBeNull();
+
+  // Two come back, and the page of one is open. The sign tells of the other, and never that all is well.
+  const drop = async (...tickets: string[]) => {
+    app.connect(false);
+    for (const ticket of tickets) await app.submitReviewDecision(ticket, "plan", approve());
+    await settle(1);
+    app.dropped();
+  };
+  await drop("ticket", "other");
+  fate = ["refused", "refused"];
+  app.connect(true);
+  await settle();
+  const both = app.sign(lost, true, "ticket")!;
+  expect(both.done).toMatchObject({ line: "2 decisions came back to you.", action: "Open it" });
+  expect(app.sign(both, true, "other")).toBeNull();
+  app.forgetReturnedDecisions(() => true);
+  await drop("ticket");
+  fate = ["refused"];
+  app.connect(true);
+  await settle();
+  expect(app.sign(lost, true, "ticket")).toBeNull();
+  // The sidebar does not show the Ticket, so the server says if it waits.
+  expect(app.sign(null, "not_shown")).toBeNull();
+  await settle();
+  expect(app.sign(null, "not_shown")?.done).toMatchObject(told);
+  app.forgetReturnedDecisions(() => true);
+
+  // "Went through" needs a decision that this window saw count. Another window can take a refused one.
+  await drop("ticket");
+  app.connect(true);
+  await settle();
+  expect(app.sign()?.done?.line).toBe("Your approval went through.");
+  await drop("other");
+  for (const key of [...stored.keys()]) { stored.delete(key); windows.at(-1)!.deliver(key); }
+  app.connect(true);
+  await settle(1_000);
+  expect(app.sign()).toBeNull();
 });
 
 it("keeps a decision through 'update the app', and sends it after the update", async () => {

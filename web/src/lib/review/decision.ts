@@ -6,6 +6,7 @@ import { refreshScreen } from "../resourceVersions/refresh";
 import { readReviewDraft } from "./messages";
 import { afterFailure, retryDelay } from "./sendFailure";
 import type { SentMessagePiece } from "../conversation/wire";
+import type { TicketDetail } from "../types";
 import type { DecisionCommand, DecisionReceipt, ReturnedDecision, SavedDecision } from "./contracts";
 
 // The one owner of decisions. It saves each one on this device before anything else, sends it,
@@ -266,7 +267,7 @@ async function commandToSend(saved: SavedDecision): Promise<DecisionCommand> {
   return { ...saved.command, attachments };
 }
 /** The code for a decision that the server could not save in five tries. */
-export const SERVER_ERRORS = "server_errors";
+const SERVER_ERRORS = "server_errors";
 /** The code for a decision on a Ticket that the server does not have any more. */
 export const TICKET_DELETED = "ticket_deleted";
 const DELETED = { code: TICKET_DELETED, message: "The Ticket was deleted." };
@@ -285,16 +286,17 @@ async function giveBack(identity: string, saved: SavedDecision, { code, message 
   void refreshScreen();
   return "came_back";
 }
-/** Ask before a screen opens the Ticket of a returned decision: it can be deleted since. */
-export async function returnedTicketExists(decision: ReturnedDecision): Promise<boolean> {
-  try { await fetchJson(`/api/tickets?id=${encodeURIComponent(decision.ticketId)}&detail=full`); }
-  catch (error) {
-    if (!saysDeleted(error)) return true;
+/** What the server says of the Ticket of a returned decision. Null when it gives no answer. */
+export async function returnedTicket(decision: ReturnedDecision): Promise<"waits" | "settled" | "deleted" | null> {
+  try {
+    const { pending_proposal } = await fetchJson<TicketDetail>(`/api/tickets?id=${encodeURIComponent(decision.ticketId)}&detail=full`);
+    return pending_proposal ? "waits" : "settled";
+  } catch (error) {
+    if (!saysDeleted(error)) return null;
     write(returnedPrefix + identityOf(decision), { ...decision, reason: DELETED } as ReturnedDecision);
     publish();
-    return false;
+    return "deleted";
   }
-  return true;
 }
 
 /**
