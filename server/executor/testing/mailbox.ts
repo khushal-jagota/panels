@@ -89,7 +89,7 @@ changes.subscribe(() => {
       health: presence.health(),
       present: presence.is_present(),
       record: presence.record(),
-      sql: database.read(read_presence),
+      sql: database.read((sql) => read_presence(sql, machine_id)),
     });
 });
 const scalar = (value: unknown): number => {
@@ -376,7 +376,7 @@ async function presence_control(action: Action): Promise<unknown> {
     case 'cursor_race': {
       const before = mailbox.high_sequence();
       const placed = database.write((tx) =>
-        data.insert_child_command(tx, action.args[1] as WireTypes['ChildCommand'], now),
+        data.insert_child_command(tx, action.args[1] as WireTypes['ChildCommand'], now, machine_id),
       );
       const reply = await p.accept_lease(action.args[0] as WireTypes['LeaseRequest']);
       return { placed, reply, cached: mailbox.high_sequence(), before };
@@ -405,7 +405,7 @@ async function presence_control(action: Action): Promise<unknown> {
       return reads + writes - before;
     }
     case 'stored':
-      return database.read(read_presence);
+      return database.read((sql) => read_presence(sql, machine_id));
     case 'reopen':
       await p.stop({ deadline: performance.now() / 1000 + 5 });
       await p.settled();
@@ -585,7 +585,7 @@ async function execute(action: Action): Promise<unknown> {
           },
         },
         mailbox,
-        { changes },
+        { changes, machine_id },
       );
       try {
         await cold.stop({ deadline: performance.now() / 1000 + 5 });
@@ -729,8 +729,8 @@ async function execute(action: Action): Promise<unknown> {
       try {
         return reader.read((sql) =>
           action.ids.map((id) => ({
-            row: data.command_row(sql, id),
-            input: data.command_for_input(sql, id),
+            row: data.command_row(sql, id, machine_id),
+            input: data.command_for_input(sql, id, machine_id),
           })),
         );
       } finally {

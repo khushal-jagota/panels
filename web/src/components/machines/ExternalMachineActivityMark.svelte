@@ -6,7 +6,7 @@
   import type { AgentHoldFacts } from "../../lib/ticketMachines";
   import ConversationSignalMark from "../ConversationSignalMark.svelte";
   let {locale,machineId,signal,conversationId=null,completed=false,working=true,agentHold}: {locale?:TicketLocale;machineId?:string;signal?:Partial<ConversationSignal>;conversationId?:string|null;completed?:boolean;working?:boolean;agentHold?:AgentHoldFacts}=$props();
-  const health=createQuery(() => ({...queries.executorHealth(machineId),enabled:locale === EXTERNAL_LOCALE,refetchInterval:false}));
+  const health=createQuery(() => ({...queries.executorHealth(machineId ?? ""),enabled:locale === EXTERNAL_LOCALE && !!machineId,refetchInterval:false}));
   const machines=createQuery(() => queries.machines());
   const name=$derived(machineName(locale, machineId, machines.data?.machines));
   let unknown=$derived(locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data)));

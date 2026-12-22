@@ -343,8 +343,11 @@ test("a reset Manager's old child can no longer act for it", async () => {
       ),
     );
     // The real rights check, because the fixture lets every child act.
-    const mailbox = new SqliteCommandMailbox(deleted.database);
+    const mailbox = new SqliteCommandMailbox(deleted.database, {
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+    });
     const presence = new MachinePresenceService(deleted.database, mailbox, {
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
       changes: new ChangeSignal(),
     });
     const runs = new MachineRuns(deleted.database, presence, mailbox);

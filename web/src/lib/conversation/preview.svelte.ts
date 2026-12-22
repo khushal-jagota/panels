@@ -38,7 +38,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
     return { ...query, enabled: current.visible && target !== null && (target.kind === "ticket" || current.conversationId === null
       || Boolean(record.data && (record.data.model === null || record.data.reasoning_effort === null))), retry: false };
   });
-  const health = createQuery(() => ({ ...queries.executorHealth(source().machineId), enabled: source().visible && source().locale === EXTERNAL_LOCALE }));
+  const health = createQuery(() => ({ ...queries.executorHealth(source().machineId ?? ""), enabled: source().visible && source().locale === EXTERNAL_LOCALE && !!source().machineId }));
   const machines = createQuery(() => ({ ...queries.machines(), enabled: source().visible && source().locale === EXTERNAL_LOCALE }));
   const backends = createQuery(() => {
     const current = source();

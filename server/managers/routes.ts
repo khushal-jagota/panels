@@ -21,7 +21,8 @@ import { resolveProject } from '../projects/data/index.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
 import { order_manager } from './order.ts';
-import { parse_avatar_choice, parse_colour, read_avatars } from './avatars.ts';
+import { read_avatars } from './avatars.ts';
+import { parse_avatar_choice, parse_colour } from './logic/avatar_choice.ts';
 import {
   parse_launch_configuration,
   launch_configuration_json,

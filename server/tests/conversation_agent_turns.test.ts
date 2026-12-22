@@ -273,11 +273,12 @@ async function native_inbox(f = setup()) {
     connection_generation: 0,
   };
   const reference = { executor_incarnation: 'native', child_id: 'child', conversation_id: 'core' };
-  const store = new ExecutorStore(f.database);
+  const store = new ExecutorStore(f.database, ORIGINAL_MAC_MACHINE_ID);
   const home = new HomeExecutor(
     f.database,
     buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
     {
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
       db_path: f.database_path,
       changes: new ChangeSignal(),
       media_signal: new AbortController().signal,

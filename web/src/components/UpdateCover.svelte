@@ -59,7 +59,7 @@
     <div class="frame" aria-hidden="true"></div>
     <div class="drag" aria-hidden="true"></div>
     <div class="sheet">
-      <ReviewFinalDots animate={false} reach={0.12 + 0.88 * progress} faint={view.phase === "failed"} />
+      <ReviewFinalDots reach={0.12 + 0.88 * progress} faint={view.phase === "failed"} />
       <div class="scroll"><div class="column">
         <div role={view.phase === "failed" ? "alert" : "status"} aria-live={view.phase === "failed" ? "assertive" : "polite"}>
           <h1><UpdateFlip class="lead" text={view.title} /><UpdateFlip class="detail" text={view.lead} /></h1>

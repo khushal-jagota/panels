@@ -91,8 +91,11 @@ const answer: WireValue<'ChildCommand'> = {
 // A localizer fixture alone cannot prove that the home stops an older executor receiving a start.
 test('a rekeyed Manager waits for workspace handoff and a retired start does not dispatch', async () => {
   const database = fixture();
-  const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const presence = new MachinePresenceService(database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    changes: new ChangeSignal(),
+  });
   const runs = new MachineRuns(database, presence, mailbox);
   const identity = {
     protocol_version: PROTOCOL_VERSION,
@@ -210,8 +213,11 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
 // A missing attachment must fail before it can reconstruct drains or observe a lease.
 test('run startup refuses missing conversations before effects', async () => {
   const { database, reads, writes } = observe(fixture());
-  const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const presence = new MachinePresenceService(database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    changes: new ChangeSignal(),
+  });
   const runs = new MachineRuns(database, presence, mailbox);
   const lease = vi.spyOn(presence, 'current_identity');
   try {
@@ -237,8 +243,11 @@ test('run startup refuses missing conversations before effects', async () => {
 test('answer admission refuses an exact unsafe turn before the core callback', async () => {
   const { database: real, core } = setup();
   const { database, reads, writes } = observe(real);
-  const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const presence = new MachinePresenceService(database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    changes: new ChangeSignal(),
+  });
   const runs = new MachineRuns(database, presence, mailbox);
   const emit = vi.spyOn(core, 'emit_answer');
   const unused = async () => {
@@ -389,8 +398,11 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
         }),
     },
   });
-  const mailbox = new SqliteCommandMailbox(f.database);
-  const presence = new MachinePresenceService(f.database, mailbox, { changes: new ChangeSignal() });
+  const mailbox = new SqliteCommandMailbox(f.database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const presence = new MachinePresenceService(f.database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    changes: new ChangeSignal(),
+  });
   const runs = new MachineRuns(f.database, presence, mailbox);
   runs.conversations = f.core;
   if (early_result) {
@@ -695,8 +707,11 @@ test('a native no-turn refusal crosses the steer barrier and leaves a newer turn
   const { BackendSteerRefused, TurnEnded } = await import('../conversation/backends/contracts.ts');
   const { text_message_content } = await import('../conversation/message_content.ts');
   const f = setup();
-  const mailbox = new SqliteCommandMailbox(f.database);
-  const presence = new MachinePresenceService(f.database, mailbox, { changes: new ChangeSignal() });
+  const mailbox = new SqliteCommandMailbox(f.database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const presence = new MachinePresenceService(f.database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    changes: new ChangeSignal(),
+  });
   const runs = new MachineRuns(f.database, presence, mailbox);
   runs.conversations = f.core;
   try {
@@ -1050,9 +1065,10 @@ async function home_with_a_mac() {
   database.write((tx) =>
     tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['test-runtime']),
   );
-  const mailbox = new SqliteCommandMailbox(database);
+  const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   let clock_skew = 0;
   const presence = new MachinePresenceService(database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
     changes: new ChangeSignal(),
     clock: () => Date.now() + clock_skew,
   });
@@ -1319,7 +1335,9 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
       );
     const unproven = () =>
       f.database
-        .read((sql) => new MailboxStallSource().tracked_waits(sql, Date.now()))
+        .read((sql) =>
+          new MailboxStallSource(ORIGINAL_MAC_MACHINE_ID).tracked_waits(sql, Date.now()),
+        )
         .filter((wait) => wait.kind === 'machine_stop_unproven')
         .map(({ wait_key, started_at_ms }) => ({ wait_key, started_at_ms }));
     await fails(held_stops[1]!.command_id);
@@ -1338,8 +1356,8 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     // A new try is not late to its machine because the first one is old.
     f.database.write((tx) => {
       const tried_at = alarm!.started_at_ms + 600_000;
-      repeat_stop(tx, child, tried_at);
-      expect(tracked_waits(tx, tried_at)).toEqual([
+      repeat_stop(tx, child, tried_at, ORIGINAL_MAC_MACHINE_ID);
+      expect(tracked_waits(tx, tried_at, ORIGINAL_MAC_MACHINE_ID)).toEqual([
         expect.objectContaining({ kind: 'machine_command_unfetched', started_at_ms: tried_at }),
         expect.objectContaining({ kind: 'machine_stop_unproven', ...alarm }),
       ]);
@@ -1460,8 +1478,11 @@ test('a delete removes a Ticket whose Worker has no process that can prove its s
 // Gap: adjacent peers ignore unknown fields, so answer attachments must refuse before a pre-28 dispatch.
 test('attachment answers refuse old or unknown executor identity before any native answer', async () => {
   const { database } = observe(fixture());
-  const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const presence = new MachinePresenceService(database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    changes: new ChangeSignal(),
+  });
   const runs = new MachineRuns(database, presence, mailbox);
   const identity = vi.spyOn(presence, 'current_identity');
   const command: WireValue<'ChildCommand'> = {
