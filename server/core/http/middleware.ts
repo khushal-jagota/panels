@@ -49,26 +49,35 @@ const rawHeaders = (request: FastifyRequest) => raw_header_map(request.raw);
 function reject(reply: FastifyReply, message: string): void {
   reply.code(403).send({ error: { code: 'agent_forbidden', message, detail: {} } });
 }
-/** HTTP and raw WebSocket upgrades share the same hosted ingress authority. */
+/**
+ * HTTP and raw WebSocket upgrades share this gate. On every home, a write or an upgrade from a
+ * web page must come from the server's own address or the desktop app. A request with no Origin
+ * is not a web page. The Tailscale login applies only where trusted ingress is configured.
+ */
 export function trusted_ingress_login(
   config: Config,
   raw: ReadonlyMap<string, readonly string[]>,
   method: string,
 ): string | null {
-  if (!config.trusted_ingress_provider) return null;
   const refuse = (message: string): never => {
     throw new PlannerError('agent_forbidden', message);
   };
   if ([...securityHeaders].some((name) => (raw.get(name)?.length ?? 0) > 1))
     refuse('duplicate security header is not allowed');
   const origin = raw.get('origin')?.[0]?.trim();
+  // A home without trusted ingress has no configured address, so the page must match the Host.
+  const host = raw.get('host')?.[0];
+  const own_origins = config.trusted_ingress_provider
+    ? [config.trusted_ingress_canonical_origin]
+    : [`http://${host}`, `https://${host}`];
   if (
     origin !== undefined &&
     !safe.has(method) &&
-    origin !== config.trusted_ingress_canonical_origin &&
+    !own_origins.includes(origin) &&
     origin !== DESKTOP_APP_ORIGIN
   )
     refuse('request origin is not allowed');
+  if (!config.trusted_ingress_provider) return null;
   const login = raw.get('tailscale-user-login')?.[0]?.trim();
   if (login !== undefined && login !== config.trusted_ingress_allowed_login)
     refuse('Tailscale user is not allowed');
