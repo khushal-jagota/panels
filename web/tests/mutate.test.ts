@@ -11,9 +11,11 @@ afterEach(() => { stopScreenRefresh(); queryClient.clear(); vi.useRealTimers(); 
 // Risk: the write door waited for every read on the page, so one read with no answer
 // kept every control busy after the server accepted the write.
 it('ends a write at the server answer while a read on the page never answers', async () => {
-  let reads = 0; let answers = true;
+  let reads = 0; let answers = true; let refused = false;
   vi.stubGlobal('fetch', vi.fn(async (_input: string, init?: RequestInit) => {
-    if (init?.method === 'POST') return new Response(JSON.stringify({ saved: true }));
+    if (init?.method === 'POST') return refused
+      ? new Response(JSON.stringify({ error: { code: 'revision_conflict', message: 'Changed.' } }), { status: 409 })
+      : new Response(JSON.stringify({ saved: true }));
     reads++;
     return answers ? new Response(JSON.stringify({ value: reads })) : new Promise<Response>(() => {});
   }));
@@ -24,10 +26,16 @@ it('ends a write at the server answer while a read on the page never answers', a
   await mutateJsonAndWaitForScreen('/api/thing', { method: 'POST', body: {} });
   expect(observer.getCurrentResult().data).toEqual({ value: 2 });
 
+  // A write refused as out of date means that the page is out of date, so the page reads again.
+  refused = true;
+  await expect(mutateJson('/api/thing', { method: 'POST', body: {} })).rejects.toMatchObject({ code: 'revision_conflict' });
+  await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual({ value: 3 }));
+  refused = false;
+
   answers = false;
   await expect(mutateJson('/api/thing', { method: 'POST', body: {} })).resolves.toEqual({ saved: true });
   // The refresh did start. Nothing waited for it.
-  await vi.waitFor(() => expect(reads).toBe(3));
+  await vi.waitFor(() => expect(reads).toBe(4));
 
   // With a read that never answers, that control waits only for the stated limit.
   vi.useFakeTimers();
