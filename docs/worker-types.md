@@ -61,6 +61,8 @@ An author works with commands, so a new card needs no release:
 2. `panels structure preview` checks the file, draws the card on web and on a phone, and prints the text that the Worker will read.
 3. `panels structure save` puts the file on one stage of a saved Worker type. A file without a design removes the design that the stage had, and the answer says so.
 
+The Worker type page has a field for The Boss at each stage. A message from it goes to The Boss as a normal message of the User, with one more line: the stage and the message ID. The message is the User's yes to that one change, so The Boss does not ask again. `panels structure show MESSAGE_ID --out DIR` writes the parts and the card of that stage to files. `panels structure answer MESSAGE_ID --input-json DIR/shape.json` saves the change and the answer together. Without a file, it only answers. Each message takes one answer, for that stage only. The server refuses the answer if the stage changed after The Boss read it. The page shows the answer, and Undo, until the User closes it.
+
 A Manager can save a whole Worker type, not only the parts and the card of a stage: also its stages, instructions, models and the skill that comes from them. The Manager must first get the User's yes to the exact change. The server does not check that yes. Only the User and The Boss can delete a Worker type.
 
 `panels worker-type show NAME --out DIR` writes a complete copy: the record, and one HTML file for each design. `panels worker-type save` takes that copy, also in another Regular Staff. It refuses a record whose HTML file is missing.

@@ -1,4 +1,3 @@
-import type { ThreadItem } from '../../../lib/conversation/threadLayout';
 import type { ConversationViewItem, ConversationViewRow, ViewOrder } from '../../../lib/conversation/view/contracts';
 import { MessageExits } from '../../../lib/conversation/messageExits';
 import {
@@ -35,15 +34,12 @@ export class ThreadController {
   private target = $state.raw<Target>({ kind: 'newest' });
   private gesture: { direction: Navigation; top: number; moved: boolean } | null = null;
   private previous: MessageDisplaySlot[] = [];
-  private initial: MessageDisplaySlot<ThreadItem>[] = [];
   private conversation: string | null = null;
   private revision = $state(0);
   readonly exits: MessageExits<MessageDisplaySlot>;
-  readonly initialExits: MessageExits<MessageDisplaySlot<ThreadItem>>;
 
   constructor(focus: () => boolean) {
     this.exits = new MessageExits(focus);
-    this.initialExits = new MessageExits(focus);
   }
 
   messages(messages: readonly SentMessage[], withdrawn: ReadonlySet<string>) {
@@ -54,41 +50,8 @@ export class ThreadController {
     return { queue, hidden, transcript: ordered.filter((message) => !belongsInQueueTray(message)) };
   }
 
-  firstPage(
-    id: string,
-    shown: readonly ThreadItem[],
-    outgoing: readonly SentMessage[],
-    hidden: ReadonlySet<string>,
-  ) {
-    this.revision;
-    if (this.conversation !== id) {
-      this.conversation = id;
-      this.initial = [];
-      this.previous = [];
-    }
-    const place = new Map(shown.map((item, index) => [item, index + 1]));
-    const previous = this.initial.filter((slot) => !hidden.has(slot.key));
-    const next = reconcileDisplaySlots(
-      previous,
-      shown,
-      (item) => ({
-        key: item.key,
-        order: { sequence: place.get(item) ?? 0, slot: 0 },
-        messageId:
-          item.kind === 'row' && 'senderMessageId' in item.row ? (item.row.senderMessageId ?? null) : null,
-      }),
-      outgoing,
-      hidden,
-    );
-    this.initial = this.initialExits.retain(next, previous, () => {
-      this.revision++;
-    });
-    return this.initial;
-  }
-
   project(reader: ConversationViewReader, outgoing: readonly SentMessage[], hidden: ReadonlySet<string>) {
     this.revision;
-    this.initial = [];
     if (this.conversation !== reader.id) {
       this.conversation = reader.id;
       this.previous = [];

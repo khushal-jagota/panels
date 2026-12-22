@@ -1,4 +1,5 @@
 import { clientFetch } from "../../clientIdentity";
+import { utf8ByteLength } from "../../encoding";
 import type { ViewPageRequestOwner } from './requestContracts';
 import { copyViewReaderAnchor } from './copyAnchor';
 import { DiagnosticExpiredError, isDiagnosticExpiry } from '../diagnosticExpiry';
@@ -9,7 +10,6 @@ import { forgetKeptConversation, keepConversation, keptConversation } from './ke
 export const READER_ITEMS = 300;
 export const READER_BODY_BYTES = 512 * 1024;
 const timeline: ViewHistoryScope = { kind: 'timeline', key: null };
-const encoder = new TextEncoder();
 const byteSizes = new WeakMap<ConversationViewItem, number>();
 function scopeKey(scope: ViewHistoryScope): string { return `${scope.kind}:${scope.key ?? ''}`; }
 function sameScope(a: ViewHistoryScope, b: ViewHistoryScope): boolean { return a.kind === b.kind && a.key === b.key; }
@@ -20,7 +20,7 @@ function sameCursor(a: ViewPageCursor | null, b: ViewPageCursor | null): boolean
 }
 export function compareItems(a: ConversationViewItem, b: ConversationViewItem): number { return a.order.sequence - b.order.sequence || a.order.slot - b.order.slot; }
 function itemBytes(item: ConversationViewItem): number { const cached = byteSizes.get(item); if (cached !== undefined)
-    return cached; const count = item.kind === 'row' && item.body.kind === 'inline' ? encoder.encode(JSON.stringify(item.body.value)).byteLength : 0; byteSizes.set(item, count); return count; }
+    return cached; const count = item.kind === 'row' && item.body.kind === 'inline' ? utf8ByteLength(JSON.stringify(item.body.value)) : 0; byteSizes.set(item, count); return count; }
 export type { ViewReaderAnchor } from './anchorContracts';
 import { LIVE_FEED_RETRY_MS, subscribeLive, type LiveLoss } from '../../liveSocket';
 import type { ViewReaderAnchor, RestorationOutcome } from './anchorContracts';

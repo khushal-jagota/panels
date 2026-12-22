@@ -242,7 +242,9 @@ async function own_start_file(root: string, home: string): Promise<string | null
     const named =
       process.platform === 'darwin'
         ? /<key>PLAN_EXECUTOR_ROOT<\/key>\s*<string>([^<]*)<\/string>/.exec(text)?.[1]
-        : /^Environment="?PLAN_EXECUTOR_ROOT=(.*?)"?$/m.exec(text)?.[1]?.replaceAll('%%', '%');
+        : /^Environment="?PLAN_EXECUTOR_ROOT=(.*?)"?$/m
+            .exec(text)?.[1]
+            ?.replace(/%([%h])/g, (_, code) => (code === 'h' ? home : '%'));
     if (named === root) return join(folder, name);
   }
   return null;

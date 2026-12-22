@@ -66,6 +66,7 @@ import { agent_revocation_step } from './ts_20270110_agent_revocation.ts';
 import { ticket_files_await_machine_step } from './ts_20270120_ticket_files_await_machine.ts';
 import { ticket_own_project_step } from './ts_20270201_ticket_own_project.ts';
 import { ticket_known_stages_step } from './ts_20270203_ticket_known_stages.ts';
+import { proposal_messages_step } from './ts_20270204_proposal_messages.ts';
 import { structured_proposals_step } from './ts_20270111_structured_proposals.ts';
 import { manager_packages_step } from './ts_20270113_manager_packages.ts';
 import { ticket_text_search_step } from './ts_20270114_ticket_text_search.ts';
@@ -214,6 +215,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   ticket_own_project_step,
   homes_await_machine_step,
   ticket_known_stages_step,
+  proposal_messages_step,
   machine_removal_step,
 ]);
 

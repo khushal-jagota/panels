@@ -643,6 +643,12 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270204_proposal_messages() {
+    return {
+      read: (sql) => sql.all('SELECT * FROM proposal_messages'),
+      expected: [],
+    };
+  },
   ts_20270207_machine_removal(tx) {
     // Each machine from before the update stays on the list.
     tx.run(
