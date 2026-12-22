@@ -15,7 +15,12 @@ import {
   open_home,
   quiet,
 } from './message_machine.ts';
-import { crashed_copy, fixture_path } from './ticket_fixture.ts';
+import { crashed_copy, create, fixture_path, now, read } from './ticket_fixture.ts';
+import { OWNER } from '../core/contracts.ts';
+import { RealClock } from '../core/clock.ts';
+import { send_message } from '../message_delivery/service.ts';
+import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
+import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import {
   configure_conversation_start,
@@ -718,6 +723,43 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
       expect([b.home.status('stopped'), b.home.status('next')]).toEqual(['refused', 'delivered']);
     });
     expect([linked(), b.machine.received]).toEqual([started, [expect.stringMatching(/next$/)]]);
+
+    // The stopped prompt opens a Worker's step. Its next message brings the opener with it.
+    const { id } = create(b.database);
+    b.database.write((tx) => {
+      tx.run('UPDATE tickets SET machine_id=?', [b.home.endpoint.machine_id]);
+      tx.run("UPDATE ticket_step_attempts SET decision_notes='[]'");
+    });
+    void start_ready_worker_step(id, {
+      connect_database: () => b.database,
+      conversation_system: b.home.core,
+      worker_type_registry: configured_worker_type_registry(),
+      now: () => now,
+    });
+    await until(() => expect(b.home.commands('write_prompt')).toBe(3));
+    await b.home.core.interrupt(read(b.database, id).conversation_id!, {
+      reason: 'explicit_interrupt',
+    });
+    await b.home.work();
+    await quiet();
+    b.machine.received.length = 0;
+    for (const text of ['go on', 'last']) {
+      void send_message(
+        b.home.core,
+        b.database,
+        new RealClock(),
+        { principal: OWNER, conversationId: null },
+        { kind: 'ticket', id },
+        text,
+        'queue',
+      );
+      await until(async () => {
+        await b.home.work();
+        await b.home.end();
+        expect(b.machine.received.at(-1)).toMatch(new RegExp(`${text}$`));
+      });
+    }
+    expect(b.machine.received).toEqual([expect.stringMatching(/Work ticket .*go on$/s), 'last']);
   });
   // The saved session is lost, and a new agent has none of the history. The User hears the reason.
   await bench(async (b) => {
