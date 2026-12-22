@@ -41,11 +41,6 @@ import { routes as dangerous_mode } from './dangerous_mode/routes.ts';
 import { initialize_notifications } from './notifications/data.ts';
 import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
 import { record_ticket_integrity } from './tickets/core/integrity.ts';
-import {
-  conversation_attention_snapshot,
-  advance_conversation_attention,
-  capture_conversation_attention,
-} from './notifications/attention.ts';
 import type { Clock } from './core/clock.ts';
 import type { ConversationViewRuntime } from './conversation/views/routes.ts';
 import { conversation_routes } from './tickets/conversation_routes.ts';
@@ -98,17 +93,6 @@ export function createAreasRuntime(
           is_manager_notice: is_notice_submission(sender_message_id),
           suppression_reason: pre_dispatch_validate(tx, sender_message_id, now),
         }),
-      prepare_attention(tx, conversation_id) {
-        const snapshot = conversation_attention_snapshot(tx, conversation_id);
-        if (snapshot === null) return null;
-        return (source, change) => {
-          const attention = advance_conversation_attention(source, snapshot, change.written, {
-            owner_read_through_sequence: change.owner_read_through_sequence,
-            occurred_at: change.occurred_at,
-          });
-          capture_conversation_attention(source, conversation_id, change.occurred_at, attention);
-        };
-      },
     };
   }
   let ticketStarts: ResourceProvider;
@@ -159,7 +143,6 @@ export function createAreasRuntime(
       database: Database,
       config: Config,
       clock: Clock,
-      beforeRuntime: () => void = () => {},
       open_runs: ReadonlyMap<string, OpenRunTurn> = new Map(),
     ): void {
       database.write((tx) => initialize_notifications(tx, clock.nowUnix()));
@@ -173,7 +156,6 @@ export function createAreasRuntime(
       configure_measure_resources(clock);
       configure_headline_resources(clock);
       configure_page_documents();
-      beforeRuntime();
       // The record owns the sole store, tail, reconciliation, and epoch rotation.
       conversation.initialize(database, config, recordOptions(config, clock), open_runs);
       recordReady = true;

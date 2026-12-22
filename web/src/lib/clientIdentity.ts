@@ -99,6 +99,12 @@ export async function clientFetch(input: string, init: RequestInit = {}, limitMs
   });
 }
 
+/** A sign-out, a sign-in start or the code pasted for one. Each belongs to the open sheet only: sent
+ *  later, it would sign a machine out or in with nobody there. A cancel names its session and can wait. */
+export function isSignInWrite(method: string, path: string): boolean {
+  return method !== "GET" && /^\/api\/conversation\/backends\/[^/]+\/sign-in(\/[^/]+\/return-url)?$/.test(path.split("?")[0]);
+}
+
 /** Fetch and progress uploads share one admission boundary. */
 export async function withUpdateWritePause(input: string, init: RequestInit, dispatch: () => Promise<Response>): Promise<Response> {
   const method = (init.method ?? "GET").toUpperCase();
@@ -119,6 +125,10 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
   // A destructive confirmation belongs to this interaction only. Never hold
   // a Ticket deletion for later or replay it after an update refusal.
   const ticketDelete = updateWrite && method === "DELETE" && /^\/api\/tickets\/[^/?]+$/.test(path.split("?")[0]);
+  const signInWrite = updateWrite && isSignInWrite(method, path);
+  const refuseSignIn = () => Response.json({ error: {
+    code: "update_in_progress", message: "Wait for the update to finish, then try again."
+  } }, { status: 503 });
   // A credential write waits in memory only. Its secret never goes to storage, also across a restart.
   const keepable = !path.startsWith("/api/credentials/");
   let retained: string | null = null;
@@ -128,6 +138,7 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
         if (ticketDelete) return Response.json({ error: {
           code: "update_in_progress", message: "Wait for the update to finish before Ticket deletion."
         } }, { status: 503 });
+        if (signInWrite) return refuseSignIn();
         if (keepable) retained ??= await retainRefusedWrite(input, init);
         await waitForUpdateWrites(init.signal);
       }
@@ -138,6 +149,7 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
       if (refusal === null) return response;
       noteUpdateRefusal(refusal);
       if (ticketDelete) return response;
+      if (signInWrite) return refuseSignIn();
       if (keepable) retained = await retainRefusedWrite(input, init);
       await waitForUpdateWrites(init.signal);
     }

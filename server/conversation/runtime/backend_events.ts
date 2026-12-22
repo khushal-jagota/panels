@@ -132,51 +132,70 @@ export async function take_backend_event_with_receipt(
         state.running_turn === null &&
         state.reserved_turn === null;
       let started: TurnToken | null = null;
+      // The commit allocates the turn number, so the writer sets the turn there. The commit then
+      // publishes it. A commit that fails or is refused takes the turn away again.
+      const clear_turn = () => {
+        state.running_turn = null;
+      };
+      const in_commit = options.in_commit;
       let timer_run_stopped_by_other_turn = false;
-      const result = await host.persist(state, () =>
-        host.options.store.commit_backend_event<JsonObject>((tx) => {
-          // A timer turn is Panels-permitted work, so the Ticket rule applies to it.
-          const rule_refuses_timer =
-            event.native_timer &&
-            host.options.store.native_timer_turn_refusal(tx, state.record.conversation_id) !== null;
-          // The driver stops a refused timer run. Only another turn stood in its way.
-          timer_run_stopped_by_other_turn =
-            event.native_timer && current_child && !can_start && !rule_refuses_timer;
-          if (!can_start || rule_refuses_timer)
-            return { result: { applied: false, turn: null }, written: [] };
-          const number = host.options.store.reserve_turn_number_in_transaction(
-            tx,
-            state.record.conversation_id,
-          );
-          started = { conversation_id: state.record.conversation_id, turn_number: number };
-          const written = host.options.store.append_in_transaction(
-            tx,
-            state.record.conversation_id,
-            [new AgentTurnStartedEventPayload({ turn_number: number, reason: event.reason })],
-            {
-              agent_activity: true,
-              lifecycle: [
+      const result = await host.persist(
+        state,
+        () =>
+          host.options.store.commit_backend_event<JsonObject>(
+            (tx) => {
+              // A timer turn is Panels-permitted work, so the Ticket rule applies to it.
+              const rule_refuses_timer =
+                event.native_timer &&
+                host.options.store.native_timer_turn_refusal(tx, state.record.conversation_id) !==
+                  null;
+              // The driver stops a refused timer run. Only another turn stood in its way.
+              timer_run_stopped_by_other_turn =
+                event.native_timer && current_child && !can_start && !rule_refuses_timer;
+              if (!can_start || rule_refuses_timer)
+                return { result: { applied: false, turn: null }, written: [] };
+              const number = host.options.store.reserve_turn_number_in_transaction(
+                tx,
+                state.record.conversation_id,
+              );
+              started = { conversation_id: state.record.conversation_id, turn_number: number };
+              const written = host.options.store.append_in_transaction(
+                tx,
+                state.record.conversation_id,
+                [new AgentTurnStartedEventPayload({ turn_number: number, reason: event.reason })],
                 {
-                  kind: K.turn,
-                  identity: String(number),
-                  turn_number: number,
-                  operation: O.turn,
-                  status: S.running,
-                  provider_identity: null,
+                  agent_activity: true,
+                  lifecycle: [
+                    {
+                      kind: K.turn,
+                      identity: String(number),
+                      turn_number: number,
+                      operation: O.turn,
+                      status: S.running,
+                      provider_identity: null,
+                    },
+                  ],
                 },
-              ],
+              );
+              state.running_turn = new_running_turn({
+                token: started,
+                automatic_compaction: false,
+                automatic_notice: false,
+                memory_notice_only: false,
+              });
+              return { result: { applied: true, turn: { ...started } }, written };
             },
-          );
-          return { result: { applied: true, turn: { ...started } }, written };
-        }, options.in_commit ?? null),
+            in_commit
+              ? (tx, take) => {
+                  const outcome = in_commit(tx, take);
+                  if (can_start && !outcome.taken) clear_turn();
+                  return outcome;
+                }
+              : null,
+          ),
+        can_start ? [{ apply: () => clear_turn }] : [],
       );
       if (result.taken && started !== null) {
-        state.running_turn = new_running_turn({
-          token: started,
-          automatic_compaction: false,
-          automatic_notice: false,
-          memory_notice_only: false,
-        });
         state.model_thinking_shown_at_monotonic = 0;
         set_phase(state, 'running');
         const last = result.written.at(-1);

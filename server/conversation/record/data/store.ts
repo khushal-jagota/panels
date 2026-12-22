@@ -50,7 +50,6 @@ import type {
   AppendOptions,
   EventMutation,
   EventTransactionResult,
-  PreparedAttention,
   DeliveredPromptOptions,
   OpenRunTurn,
   ConversationRecordStore,
@@ -607,30 +606,6 @@ export class ConversationStore
     return row;
   }
 
-  #prepare_attention(tx: TransactionSql, conversation_id: string): PreparedAttention | null {
-    const prepare = this.#participants.prepare_attention;
-    return prepare === undefined ? null : synchronously(() => prepare(tx, conversation_id));
-  }
-
-  #finish_attention(
-    tx: TransactionSql,
-    conversation_id: string,
-    prepared: PreparedAttention | null,
-    written: readonly StoredConversationEvent[],
-    occurred_at: number,
-  ): void {
-    if (prepared !== null) {
-      const current = this.#require_record(tx, conversation_id);
-      synchronously(() =>
-        prepared(tx, {
-          written,
-          owner_read_through_sequence: current.owner_read_through_sequence,
-          occurred_at,
-        }),
-      );
-    }
-  }
-
   #participate(
     tx: TransactionSql,
     conversation_id: string,
@@ -752,7 +727,6 @@ export class ConversationStore
     if (payloads.length === 0 && (options.lifecycle?.length ?? 0) === 0) {
       return [];
     }
-    const prepared = this.#prepare_attention(tx, conversation_id);
     const written = this.#insert_rows(tx, conversation_id, payloads, options);
     if (written.length === 0) {
       this.#participate(tx, conversation_id, written);
@@ -795,7 +769,6 @@ export class ConversationStore
         [options.owner_read_through_sequence, conversation_id],
       );
     }
-    this.#finish_attention(tx, conversation_id, prepared, written, last.created_at);
     this.#participate(tx, conversation_id, written);
     return written;
   }
@@ -850,7 +823,6 @@ export class ConversationStore
     const prompts = [options.prompt, ...(options.extra_prompts ?? [])];
     const payloads = options.model_change === null ? prompts : [options.model_change, ...prompts];
     return this.#write((tx) => {
-      const prepared = this.#prepare_attention(tx, conversation_id);
       const written = this.#insert_rows(tx, conversation_id, payloads, {
         lifecycle: options.lifecycle,
         recording_receipt: options.recording_receipt,
@@ -878,13 +850,6 @@ export class ConversationStore
           [through, conversation_id],
         );
       }
-      this.#finish_attention(
-        tx,
-        conversation_id,
-        prepared,
-        written,
-        written[written.length - 1].created_at,
-      );
       this.#participate(tx, conversation_id, written);
       return { value: written, payloads };
     });
@@ -911,7 +876,6 @@ export class ConversationStore
       throw new Error('through_sequence must be non-negative');
     }
     return this.#write((tx) => {
-      const prepared = this.#prepare_attention(tx, conversation_id);
       tx.run(
         'UPDATE conversations SET owner_read_through_sequence=MAX(owner_read_through_sequence,MIN(?,latest_sequence)) ' +
           'WHERE conversation_id=?',
@@ -920,9 +884,6 @@ export class ConversationStore
       const row = tx.get<ConversationRow>('SELECT * FROM conversations WHERE conversation_id=?', [
         conversation_id,
       ]);
-      if (row !== undefined) {
-        this.#finish_attention(tx, conversation_id, prepared, [], this.integer_now());
-      }
       return { value: row === undefined ? null : record(row), payloads: [], always_announce: true };
     });
   }
@@ -1021,7 +982,6 @@ export class ConversationStore
     } = {},
   ): PromptAdmission {
     return this.#write((tx) => {
-      const prepared = this.#prepare_attention(tx, conversation_id);
       const discarded: PromptDiscardedEventPayload[] = [];
       const decisions = messages.map((message) => {
         // A held message that carries a need goes only while the need still wants it.
@@ -1117,9 +1077,6 @@ export class ConversationStore
           : [];
       if (discarded.length > 0 || lifecycle.length > 0) {
         const written = this.#insert_rows(tx, conversation_id, discarded, { lifecycle });
-        if (discarded.length > 0) {
-          this.#finish_attention(tx, conversation_id, prepared, written, this.integer_now());
-        }
         this.#participate(tx, conversation_id, written);
       }
       return {

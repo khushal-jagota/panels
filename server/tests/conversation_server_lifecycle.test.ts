@@ -41,7 +41,13 @@ import {
   PermissionAskRaised,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
+  AgentTurnStarted,
+  TurnEnded,
+  UserInputFailed,
+  UserInputRequested,
 } from '../conversation/backends/contracts.ts';
+import type { ConversationViewStatus } from '../conversation/views/contracts.ts';
+import { read_review_queue } from '../navigation/views/review_cards.ts';
 import { PermissionAskOption, UserInputAnswer } from '../conversation/events.ts';
 import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
@@ -696,29 +702,117 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       return record.value.attention.current;
     };
     expect((await attention()).signal.working).toBe(true);
-    await child.emit(
-      new PermissionAskRaised({
-        ask: new BackendPermissionAsk({
-          ask_id: 'permission',
-          title: 'Permission',
-          detail: null,
-          options: [
-            new PermissionAskOption({
-              option_id: 'allow',
-              label: 'Allow',
-              option_kind: 'allow_once',
-            }),
-          ],
+    const ask_permission = async (ask_id: string) => {
+      await child.emit(
+        new PermissionAskRaised({
+          ask: new BackendPermissionAsk({
+            ask_id,
+            title: 'Permission',
+            detail: null,
+            options: [
+              new PermissionAskOption({
+                option_id: 'allow',
+                label: 'Allow',
+                option_kind: 'allow_once',
+              }),
+            ],
+          }),
         }),
-      }),
-    );
-    await settle_backend_events();
+      );
+      await settle_backend_events();
+    };
+    await ask_permission('permission');
     await child.request_questions();
     await settle_backend_events();
-    expect((await attention()).awaiting_answer).toBe(true);
     const turn = context.core!.runtime_turn(id)!;
     const [permission] = turn.pending_permission_ask_ids;
     const [question] = turn.pending_user_input_questions.keys();
+    // Distinct risk: each place that says "this waits on the User" decided it alone, so an answer
+    // to the newer question lost the older one. All five must follow the same list.
+    const waits_on = async () => {
+      const conversation = `${server.address}/api/conversation/conversations/${id}`;
+      const record = (await (await fetch(conversation)).json()) as {
+        pending_permission_ask: { ask_id: string } | null;
+        pending_user_input: { request_id: string } | null;
+      };
+      const { status } = (await (await fetch(`${conversation}/view?lens=focus`)).json()) as {
+        status: ConversationViewStatus;
+      };
+      const review = f.database.read(read_review_queue).entries.find((entry) => entry.ask);
+      const review_ask = review?.ask?.pending_ask;
+      const alert = f.database.read((sql) =>
+        sql.get<{ active: number }>(
+          "SELECT active FROM notification_attention_state WHERE notification_type='awaiting_answer' AND active=1",
+        ),
+      );
+      return {
+        sidebar: (await attention()).awaiting_answer,
+        alert: alert !== undefined,
+        open_conversation: [
+          status.pending_permission?.request_id,
+          status.pending_user_input?.request_id,
+        ],
+        review:
+          review_ask?.kind === 'permission'
+            ? review_ask.ask_id
+            : review_ask?.kind === 'user_input'
+              ? review_ask.request_id
+              : undefined,
+        record: [record.pending_permission_ask?.ask_id, record.pending_user_input?.request_id],
+      };
+    };
+    // Review shows the newest question. The open conversation and the record carry the newest of
+    // each kind: the iPhone app reads a missing kind as proof that its question is gone.
+    const everywhere = (shown?: string, permission?: string, input?: string) => ({
+      sidebar: shown !== undefined,
+      alert: shown !== undefined,
+      open_conversation: [permission, input],
+      review: shown,
+      record: [permission, input],
+    });
+    expect(await waits_on()).toEqual(everywhere(question, permission, question));
+    // A question that failed waits for nobody, so the one before it shows again.
+    const broken = `${turn.token.turn_number}:user_input:broken`;
+    await child.emit(new UserInputRequested({ request: { request_id: 'broken', questions: [] } }));
+    await settle_backend_events();
+    expect(await waits_on()).toEqual(everywhere(broken, permission, broken));
+    await child.emit(new UserInputFailed({ request_id: 'broken', detail: 'Synthetic' }));
+    await settle_backend_events();
+    expect(await waits_on()).toEqual(everywhere(question, permission, question));
+    // The newest shows, whatever its kind. Its answer brings back the one before it.
+    await ask_permission('later');
+    const later = `${turn.token.turn_number}:permission:later`;
+    expect(await waits_on()).toEqual(everywhere(later, later, question));
+    expect(await context.core!.answer_permission_ask(id, later, 'allow')).toBe('applied');
+    expect(await waits_on()).toEqual(everywhere(question, permission, question));
+    expect(
+      await context.core!.answer_user_input(id, question, [
+        new UserInputAnswer({ question_id: 'scope', answers: ['Composer'] }),
+        new UserInputAnswer({ question_id: 'proof', answers: ['Browser test'] }),
+      ]),
+    ).toBe('applied');
+    expect(await waits_on()).toEqual(everywhere(permission, permission));
+    // Distinct risk: a refused answer closed its question and opened it again, which sent a second
+    // alert for one question. It stays open everywhere, and takes no second answer meanwhile.
+    const alerts = () =>
+      f.database.read((sql) =>
+        sql.all(
+          "SELECT generation FROM notification_attention_edges WHERE notification_type='awaiting_answer'",
+        ),
+      );
+    const alerted = alerts();
+    await child.configure('answer_permission_ask', {
+      barrier: 'refusal',
+      error: { name: 'PermissionAnswerWriteFailed', message: 'Synthetic refusal' },
+    });
+    const refused = context.core!.answer_permission_ask(id, permission, 'allow');
+    await child.wait_for_barrier('refusal');
+    expect(await waits_on()).toEqual(everywhere(permission, permission));
+    expect(await context.core!.answer_permission_ask(id, permission, 'allow')).toBe('refused');
+    await child.release('refusal');
+    expect(await refused).toBe('refused');
+    expect(await waits_on()).toEqual(everywhere(permission, permission));
+    expect(alerts()).toEqual(alerted);
     // The routes carry the operation ID: a repeat gets the saved fate, and the lookup finds it.
     const answers = `${server.address}/api/conversation/conversations/${id}`;
     const answer = (body: object) =>
@@ -738,14 +832,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     expect(await (await fetch(`${answers}/answer-receipts/phone-op-2`)).json()).toEqual({
       receipt: null,
     });
-    expect((await attention()).awaiting_answer).toBe(true);
-    expect(
-      await context.core!.answer_user_input(id, question, [
-        new UserInputAnswer({ question_id: 'scope', answers: ['Composer'] }),
-        new UserInputAnswer({ question_id: 'proof', answers: ['Browser test'] }),
-      ]),
-    ).toBe('applied');
-    expect((await attention()).awaiting_answer).toBe(false);
+    expect(await waits_on()).toEqual(everywhere());
     await child.emit(new BackgroundTaskStarted({ task_id: 'task', task_description: 'Task' }));
     await settle_backend_events();
     await child.finish();
@@ -760,13 +847,17 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     await child.finish({ ending: 'failed', error_summary: 'Synthetic failure' });
     await settle_backend_events();
     expect((await attention()).last_turn_failed).toBe(true);
-    const through = context.record.store.read_conversation(id)!.latest_sequence;
-    // The acknowledgment's domain policy belongs elsewhere. Exercise its actual
-    // source transaction and producer trigger without a fabricated route.
-    context.record.database.write((tx) =>
-      tx.run('INSERT INTO conversation_error_acknowledgements VALUES(?,?)', [id, through]),
+    // The agent starts work again alone, and that work is still running.
+    await context.core!.take_backend_event(
+      null,
+      new AgentTurnStarted({ reason: 'Synthetic wake' }),
+      { conversation_id: id },
     );
-    expect((await attention()).last_turn_failed).toBe(false);
+    expect(await attention()).toMatchObject({ activity: 'working', last_turn_failed: false });
+    await context.core!.take_backend_event(
+      context.core!.runtime_turn(id)!.token,
+      new TurnEnded({ ending: 'completed' }),
+    );
     await child.configure('write_prompt', { barrier: 'shutdown' });
     const pending = post('shutdown').then(
       () => null,

@@ -136,6 +136,8 @@ export interface RunningTurn {
   permission_provider_ids: Map<string, string>;
   user_input_provider_ids: Map<string, string>;
   pending_user_input_questions: Map<string, readonly UserInputQuestion[]>;
+  /** Requests with an answer on its way. They stay open, but take no second answer. */
+  answering_request_ids: ReadonlySet<string>;
   automatic_notice: boolean;
   memory_notice_only: boolean;
   ended: boolean;
@@ -171,13 +173,6 @@ export type EventParticipant = (
   payloads: readonly ConversationEventPayload[],
 ) => readonly ConversationEventPayload[];
 
-/** Changes to pass to an owner-prepared attention projection after the source write. */
-export interface AttentionChange {
-  readonly written: readonly StoredConversationEvent[];
-  readonly owner_read_through_sequence: number;
-  readonly occurred_at: number;
-}
-export type PreparedAttention = (tx: TransactionSql, change: AttentionChange) => void;
 export interface DeliveryEvidence {
   readonly composed_content_delivered?: boolean;
   readonly sender_message_ids?: readonly (string | null)[];
@@ -206,10 +201,6 @@ export interface RecordParticipants {
   ) => string | null;
   readonly event_participant?: EventParticipant;
   readonly transaction_participant?: LifecycleParticipant;
-  readonly prepare_attention?: (
-    tx: TransactionSql,
-    conversation_id: string,
-  ) => PreparedAttention | null;
   readonly settle_delivery?: (
     tx: TransactionSql,
     conversation_id: string,

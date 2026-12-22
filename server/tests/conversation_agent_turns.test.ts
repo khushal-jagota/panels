@@ -206,6 +206,24 @@ test('a native start receipt installs its turn and a repeated receipt cannot all
       new TurnEnded({ ending: 'completed' }),
       { conversation_id: 'core' },
     );
+    // Risk: the commit publishes the turn, so a receipt that refuses after it took the event could
+    // leave a turn that nothing ends, and every later message would wait for it.
+    await f.core.take_backend_event(null, new AgentTurnStarted({ reason: 'Task done' }), {
+      conversation_id: 'core',
+      in_commit: (tx, take) => {
+        let refused: ReturnType<typeof take> | undefined;
+        expect(() =>
+          tx.savepoint(() => {
+            refused = take();
+            expect(state.running_turn).not.toBeNull();
+            throw new Error('refused');
+          }),
+        ).toThrow('refused');
+        return { taken: false, result: refused!, written: [] };
+      },
+    });
+    expect(state.running_turn).toBeNull();
+    expect(state.phase).toBe('idle');
     const result = await f.core.take_backend_event(
       null,
       new AgentTurnStarted({ reason: 'Task done' }),
