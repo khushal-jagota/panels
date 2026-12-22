@@ -269,7 +269,7 @@
   // The composer names the worker from the sidebar's record, so it reads the same before and
   // after the Ticket's own record comes.
   function conversationEmployeeLabel(): string {
-    return /worker$/i.test(mastheadTypeLabel) ? mastheadTypeLabel : `${mastheadTypeLabel} worker`;
+    return /(?:er|or)$/i.test(mastheadTypeLabel) ? mastheadTypeLabel : `${mastheadTypeLabel} worker`;
   }
 
   async function removeBlocker(blockerTicketId: string): Promise<void> {
