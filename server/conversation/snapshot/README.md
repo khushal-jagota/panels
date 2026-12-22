@@ -34,6 +34,20 @@ card stays, marked as failed, and the next read asks the agent again. With no ca
 home saves an empty one with that mark, and asks again after its usual minute. An update and a sign-in
 read a card without the shared limit: each step has its own.
 
+OpenCode and Antigravity give the reasoning levels of one selected model at a time. If the levels
+need more than half a second, the machine answers with the names, and the card says
+`model_read: "pending"`. The same agent process reads the levels. The home then makes one ordinary
+read, which waits for that process. A second `pending` causes no third read. Both reads share the
+home's limit for the first one. The level read ends 14 seconds after the card read started, so 4
+seconds remain to stop the agent. A newer read, an update or a sign-in check stops it first. An
+update and a sign-in check wait for the whole answer.
+
+`model_read` is optional. Absent means that nothing is missing, or that the machine does not say.
+`levels_missing` means that a model gave no levels in time. `model_refused` means that the agent
+refused to open a model. A refusal also adds a fixed diagnosis, and missing levels do not, because
+the sign-in check reads the diagnoses. An ID that the agent called invalid stays on the machine. Later
+reads of the same agent, version and account leave it out until the agent accepts it.
+
 Production uses the machine catalog on the home and each joined machine.
 The machine watches the executable and package manifest directly for writes.
 Parent watches cover file replacement and switches of intermediate links. File events and

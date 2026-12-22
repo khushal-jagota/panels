@@ -1,5 +1,5 @@
-import { RequestError } from '@agentclientprotocol/sdk/unstable';
 import { join } from 'node:path';
+import { is_sign_in_error } from '../acp/sign_in_error.ts';
 import { path_entry, provider_isolation } from '../core/provider_isolation.ts';
 
 /**
@@ -96,7 +96,7 @@ export function configuration(
 }
 
 export function sign_in_error(error: unknown): string | null {
-  return error instanceof RequestError && error.code === -32000
+  return is_sign_in_error(error)
     ? 'OpenCode requires provider authentication. Run `opencode auth login` on this machine.'
     : null;
 }

@@ -64,13 +64,29 @@ afterEach(() => rmSync(home, { recursive: true, force: true }));
 test('the catalog reads each model from a throwaway session it then removes', async () => {
   const read = await catalog().read(agy);
   if (!read.signed_in) throw new Error('the fake agy is signed in');
-  const menu = read.initial.find((option) => option.category === 'model');
-  if (menu?.type !== 'select') throw Error('missing menu');
-  expect([...read.after_selecting.keys()]).not.toContain(menu.currentValue);
-  const extended = read.after_selecting
-    .get([...read.after_selecting.keys()][0]!)!
-    .find((option) => option.category === 'thought_level');
-  expect(extended?.type === 'select' && extended.options).toHaveLength(4);
+  const { models, default_model_id, default_reasoning_effort, complete } = read.models;
+  const recorded = JSON.parse(readFileSync(join(home, 'session_new.json'), 'utf8'));
+  const menu = recorded.configOptions.find((o: { category: string }) => o.category === 'model');
+  const three = ['low', 'medium', 'high'];
+  expect(models.map((m) => [m.model_id, m.display_name, m.reasoning_effort_options])).toEqual(
+    menu.options.map(({ value, name }: { value: string; name: string }, index: number) => [
+      value,
+      name,
+      value === menu.currentValue
+        ? three
+        : index === 1
+          ? [...three, 'xhigh']
+          : index === menu.options.length - 1
+            ? null
+            : three,
+    ]),
+  );
+  expect(read.models.reasoning_effort_options).toEqual([...three, 'xhigh']);
+  expect({ default_model_id, default_reasoning_effort, complete }).toEqual({
+    default_model_id: menu.currentValue,
+    default_reasoning_effort: 'medium',
+    complete: true,
+  });
   const session = 'd054a0e0-e154-41e0-8aa7-38cef63181da';
   expect(existsSync(join(home, 'antigravity-cli', 'conversations', `${session}.db`))).toBe(false);
   expect(existsSync(join(home, 'antigravity-cli', 'brain', session))).toBe(false);

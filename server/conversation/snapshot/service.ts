@@ -1,6 +1,6 @@
 /** Keep complete cards readable while independent backend probes and updates run. */
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
-import { local_action } from './contracts.ts';
+import { local_action, model_read_facts } from './contracts.ts';
 import { updates_beside_active_files } from './advisory.ts';
 import { FifoLock } from '../runtime/state.ts';
 import type {
@@ -12,12 +12,14 @@ import type {
   BackendSnapshotServiceContract,
   BackendSnapshotServiceOptions,
   BackendUpdateResult,
+  CatalogAnswer,
   SnapshotOptions,
 } from './contracts.ts';
-import { cancellable_environment } from './cancellation.ts';
+import { cancellable, cancellable_environment } from './cancellation.ts';
 import { AccountInstallStopped, DISK_FULL, disk_is_full } from './checked_download.ts';
 import { BackendCliIncompatible } from '../backends/cli_compatibility.ts';
-import { with_previous_catalog } from './logic/catalog.ts';
+import { with_finished_models, with_known_models, with_previous_catalog } from './logic/catalog.ts';
+import { catalog_models } from './probe.ts';
 import { parse_version } from './logic/versions.ts';
 import {
   MACHINE_CATALOG_BACKSTOP_SECONDS,
@@ -45,6 +47,9 @@ function installer_failure(result: CommandOutcome): string {
     ? DISK_FULL
     : `Its installer stopped with code ${result.exit_code}. Try again.`;
 }
+function finished_card(card: BackendSnapshot, answer: CatalogAnswer): BackendSnapshot {
+  return with_finished_models(card, catalog_models(answer), answer.diagnoses);
+}
 export class BackendSnapshotService implements BackendSnapshotServiceContract, BackendInstaller {
   private readonly options: BackendSnapshotServiceOptions;
   private readonly now: () => Date;
@@ -55,6 +60,11 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
   private readonly probed_against = new Map<BackendInstanceId, string>();
   /** The executable identity (real_path and mtimeMs) each kept card was probed against on home reads. */
   private readonly probed_executable = new Map<BackendInstanceId, string>();
+  /** The rest of a model read whose names are already in the kept card. */
+  private readonly model_reads = new Map<
+    BackendInstanceId,
+    { readonly stop: () => void; readonly finished: Promise<void> }
+  >();
   private readonly snapshot_locks: ReadonlyMap<BackendInstanceId, FifoLock>;
   private readonly update_locks: ReadonlyMap<BackendInstanceId, FifoLock>;
   constructor(options: BackendSnapshotServiceOptions) {
@@ -120,9 +130,11 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
         if (!stale) stale = await this.version_changed(backend_key, options.signal);
       }
     }
-    if (!refresh && !stale) {
-      const kept = this.kept.get(backend_key);
-      if (kept) return kept;
+    if (!refresh && !stale && this.kept.has(backend_key)) {
+      // The home asks once more after a card with names only. The same agent answers it.
+      const reading = this.options.machine_catalog && this.model_reads.get(backend_key);
+      if (reading) await cancellable(reading.finished, options.signal);
+      return this.kept.get(backend_key)!;
     }
     const lock = this.snapshot_locks.get(backend_key)!;
     const kept_before = this.kept.get(backend_key);
@@ -138,6 +150,10 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
       const stale_now = stale || freshness_moved_now || executable_moved_now;
       const kept = refresh || stale_now ? undefined : this.kept.get(backend_key);
       if (kept) return kept;
+      const running = this.model_reads.get(backend_key);
+      running?.stop();
+      await running?.finished;
+      options.signal?.throwIfAborted();
       const reading_at = this.now();
       const probed_against = source.status.freshness_key?.(reading_at) ?? null;
       const probed_executable = this.executable_stamp(source, environment);
@@ -148,9 +164,14 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
           refresh,
           discover_update_advisory: refresh && (options.discover_update_advisory ?? true),
           signal: options.signal,
+          deadline_ms: options.deadline_ms,
           now: reading_at,
         });
         probed = { backend_key, ...draft };
+        const later = probed[model_read_facts]?.later;
+        // An update or a sign-in needs the whole answer, and no agent may run beside it.
+        if (later && options.after_change)
+          probed = finished_card(probed, await cancellable(later.finished, options.signal));
         options.signal?.throwIfAborted();
       } catch (error) {
         // The kept card stands, but this read did not check it. The next read asks again.
@@ -162,8 +183,10 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
         (source.status.freshness_key?.(this.now()) ?? null) !== probed_against
       ) {
         // What the card read moved during the probe. Never keep that card.
+        const { model_read: _, [model_read_facts]: facts, ...moved } = probed;
+        facts?.later?.stop();
         return {
-          ...probed,
+          ...moved,
           identity: null,
           available_models: [],
           reasoning_effort_options: [],
@@ -183,8 +206,13 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
         const advisory = previous.update_advisory;
         if (advisory != null) probed = { ...probed, update_advisory: advisory };
       }
+      // After a sign-in, the old facts can belong to another account.
+      if (!freshness_moved_now && !options.after_change)
+        probed = with_known_models(probed, previous);
+      const fresh = probed;
       if (!freshness_moved_now) probed = with_previous_catalog(probed, previous);
       this.kept.set(backend_key, probed);
+      this.follow_model_read(source, probed);
       this.options.observed?.(source, probed);
       this.probed_at.set(backend_key, reading_at);
       if (probed.models_complete && this.options.keep_complete_model_list) {
@@ -196,8 +224,31 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
       }
       if (probed_against !== null) this.probed_against.set(backend_key, probed_against);
       if (probed_executable !== null) this.probed_executable.set(backend_key, probed_executable);
-      return probed;
+      // An older list says nothing about the change that this caller checks, such as a sign-in.
+      return options.after_change ? fresh : probed;
     });
+  }
+  /** Completes the kept card, unless a newer read, login or program replaced what it describes. */
+  private follow_model_read(source: BackendCardSource, card: BackendSnapshot): void {
+    const key = source.instance_id;
+    const later = card[model_read_facts]?.later;
+    if (!later) return;
+    const finished = later.finished
+      .then((answer) => {
+        if (
+          this.kept.get(key) !== card ||
+          this.freshness_has_moved(source) ||
+          this.executable_has_moved(source, this.options.environment)
+        )
+          return;
+        this.kept.set(key, finished_card(card, answer));
+      })
+      .catch(() => console.warn(`the rest of the ${key} model list was not read`))
+      .finally(() => {
+        if (this.model_reads.get(key) === reading) this.model_reads.delete(key);
+      });
+    const reading = { stop: later.stop, finished };
+    this.model_reads.set(key, reading);
   }
   /** After a kept card had a key, an absent key ('null') still differs from it. */
   private freshness_has_moved(source: BackendCardSource): boolean {

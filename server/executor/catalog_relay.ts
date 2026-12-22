@@ -35,6 +35,8 @@ type Mailbox = Pick<
 >;
 interface CatalogRead {
   readonly refresh: boolean;
+  /** Set for the one ordinary read that collects the rest of a card with names only. */
+  readonly follow_up: boolean;
   readonly controller: AbortController;
   readonly promise: Promise<BackendSnapshot>;
 }
@@ -127,6 +129,10 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       return kept;
     }
     let active = this.tasks.get(backend_key);
+    if (active?.follow_up && refresh) {
+      active.controller.abort(cancelled());
+      active = undefined;
+    }
     if (active && refresh && (!active.refresh || options.after_change)) {
       try {
         await observe_executor_wait(active.promise, signal);
@@ -158,11 +164,21 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     const last_asked = Math.max(read_at?.getTime() ?? 0, refresh_failure?.failed_at.getTime() ?? 0);
     return Date.now() - last_asked >= CARD_REREAD_AFTER_MS;
   }
-  private start_read(backend_key: BackendInstanceId, refresh: boolean): CatalogRead {
+  private start_read(
+    backend_key: BackendInstanceId,
+    refresh: boolean,
+    follow_up_by_ms?: number,
+  ): CatalogRead {
     this.admit();
     const controller = new AbortController();
-    const promise = this.read(backend_key, refresh, controller.signal);
-    const pending = { refresh, controller, promise };
+    const by_ms = follow_up_by_ms ?? performance.now() + MODEL_LIST_LIMIT_SECONDS * 1000;
+    // Only the machine's own answer to this command counts. A saved card can still say `pending`.
+    let names_only = false;
+    const promise = this.read(backend_key, refresh, controller.signal, by_ms, (snapshot) => {
+      names_only = snapshot.model_read === 'pending';
+    });
+    const follow_up = follow_up_by_ms !== undefined;
+    const pending = { refresh, follow_up, controller, promise };
     this.tasks.set(backend_key, pending);
     this.operations.add(promise);
     const discard = () => {
@@ -170,7 +186,13 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       if (this.tasks.get(backend_key) === pending) this.tasks.delete(backend_key);
     };
     // One observer owns a background rejection even when a cached picker returns early.
-    void promise.then(discard, (error) => {
+    const collect_rest = () => {
+      const current = this.tasks.get(backend_key) === pending;
+      discard();
+      if (names_only && !follow_up && current && !controller.signal.aborted && !this.closed)
+        this.start_read(backend_key, false, by_ms);
+    };
+    void promise.then(collect_rest, (error) => {
       discard();
       if (!is_shutdown_business_cancellation(error)) console.warn(error);
     });
@@ -180,6 +202,8 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     backend_key: BackendInstanceId,
     refresh: boolean,
     signal: AbortSignal,
+    by_ms: number,
+    answered: (snapshot: BackendSnapshot) => void,
   ): Promise<BackendSnapshot> {
     let command_id: string | null = null;
     let timed_out = false;
@@ -193,9 +217,8 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       const command = await this.mailbox.put_model_list_request({ backend_key, refresh });
       command_id = command.command_id;
       aborted(signal);
-      const result = await this.mailbox.wait_result(command.command_id, MODEL_LIST_LIMIT_SECONDS, {
-        signal,
-      });
+      const wait_seconds = Math.max(0, (by_ms - performance.now()) / 1000);
+      const result = await this.mailbox.wait_result(command.command_id, wait_seconds, { signal });
       aborted(signal);
       if (result === null) {
         timed_out = true;
@@ -204,6 +227,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
         const snapshot = this.decode(JSON.stringify(result.model_list));
         if (snapshot.backend_key !== backend_key)
           throw new ExecutorValidationError('unexpected machine snapshot');
+        answered(snapshot);
         return this.keep(backend_key, snapshot);
       }
     } catch (error) {

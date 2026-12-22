@@ -1,6 +1,5 @@
-import { RequestError } from '@agentclientprotocol/sdk/unstable';
-import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import { create_acp_child_factory } from '../acp/child.ts';
+import { is_sign_in_error } from '../acp/sign_in_error.ts';
 import { acp_command, create_catalog, type AcpCatalog } from '../acp/catalog.ts';
 import {
   BackendSpawnFailed,
@@ -30,8 +29,7 @@ function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, str
 const sign_in_help = 'Run `cline auth` on this machine with Cline, Cline Pass or ChatGPT.';
 
 function sign_in_error(error: unknown) {
-  return error instanceof RequestError &&
-    error.code === -32000 &&
+  return is_sign_in_error(error) &&
     error.message.startsWith('Authentication required: Call authenticate')
     ? sign_in_help
     : null;
@@ -44,19 +42,7 @@ const catalog: AcpCatalog = {
   async environment(env) {
     return configuration(env);
   },
-  async read_models(session) {
-    const option = session.configOptions?.find((o) => o.category === 'model');
-    if (option?.type !== 'select' || !option.options.length)
-      return answer({
-        diagnoses: ['Cline offered no models. Check the provider in `cline auth`.'],
-      });
-    const entries = option.options.flatMap((o) => ('value' in o ? [o] : o.options));
-    return answer({
-      models: entries.map(({ value, name }) => model({ model_id: value, display_name: name })),
-      default_model_id: option.currentValue,
-      complete: true,
-    });
-  },
+  no_models: 'Cline offered no models. Check the provider in `cline auth`.',
 };
 
 // Cline opens its provider during session/load, so a later model change can leave the next

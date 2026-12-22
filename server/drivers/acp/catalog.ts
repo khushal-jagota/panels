@@ -6,16 +6,19 @@ import {
   ndJsonStream,
   PROTOCOL_VERSION,
   type NewSessionResponse,
-  type SetSessionConfigOptionResponse,
 } from '@agentclientprotocol/sdk/unstable';
 import { probe_card } from '../../conversation/snapshot/probe.ts';
 import { answer } from '../../conversation/snapshot/catalogs/readers.ts';
 import { identity } from '../../conversation/snapshot/identity.ts';
-import { MODEL_CATALOG_PROBE_TIMEOUT_SECONDS } from '../../conversation/snapshot/configuration.ts';
+import {
+  APP_CARD_READ_LIMIT_SECONDS,
+  MODEL_CATALOG_PROBE_TIMEOUT_SECONDS,
+} from '../../conversation/snapshot/configuration.ts';
 import type { CatalogAnswer } from '../../conversation/snapshot/contracts.ts';
 import { spawn_owned_process, type OwnedProcess } from '../../lifecycle/owned_processes.ts';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
 import { AcpClient } from './client.ts';
+import { answer_names_first, read_model_list, type ModelListRecipe } from './model_list.ts';
 import { acp_child_environment } from './environment.ts';
 import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from './configuration.ts';
 import type { ExecutorCatalogCustody, ExecutorDriverHost } from '../core/executor.ts';
@@ -23,7 +26,7 @@ import type { DriverStatus } from '../core/status.ts';
 import type { AnyAgentDriver } from '../core/driver.ts';
 
 type Host = Pick<ExecutorDriverHost, 'environment' | 'child_processes'>;
-export interface AcpCatalog {
+export interface AcpCatalog extends Partial<ModelListRecipe> {
   driver: AnyAgentDriver;
   readonly launch_args: readonly string[];
   environment(
@@ -31,10 +34,8 @@ export interface AcpCatalog {
     cwd: string,
     signal?: AbortSignal,
   ): Promise<readonly (readonly [string, string])[]>;
-  read_models(
-    session: NewSessionResponse,
-    choose: (id: string, value: string) => Promise<SetSessionConfigOptionResponse>,
-  ): Promise<CatalogAnswer>;
+  /** For an agent that does not give its models as session options. */
+  read_models?(session: NewSessionResponse): Promise<CatalogAnswer>;
   sign_in_error?(error: unknown): string | null;
   /**
    * A driver's own recognition of a setup error raised while it computes the child environment,
@@ -109,6 +110,8 @@ async function probe(
   signal: AbortSignal,
   stop_options: () => StopOptions | undefined,
   progress: { phase: CatalogProbePhase },
+  deadline_ms: number,
+  report: (names: CatalogAnswer) => void,
 ) {
   const cwd = await mkdtemp(join(tmpdir(), 'panels-acp-'));
   let owned: OwnedProcess | undefined;
@@ -152,12 +155,22 @@ async function probe(
       { cwd, mcpServers: [] },
       { signal },
     );
-    return await catalog.read_models(session, (configId, value) =>
-      connection.request(
-        'session/set_config_option',
-        { sessionId: session.sessionId, configId, value },
-        { signal },
-      ),
+    if (catalog.read_models) return await catalog.read_models(session);
+    const { no_models = `${catalog.driver.client.label} offered no models.` } = catalog;
+    return await read_model_list(
+      session.configOptions ?? [],
+      { ...catalog, no_models },
+      {
+        choose: (configId, value, limit) =>
+          connection.request(
+            'session/set_config_option',
+            { sessionId: session.sessionId, configId, value },
+            { signal: limit },
+          ),
+        stop: signal,
+        deadline_ms,
+        report,
+      },
     );
   } finally {
     client?.close();
@@ -177,14 +190,19 @@ export function create_catalog(
   const closing = new AbortController();
   const reads = new Set<Promise<CatalogAnswer>>();
   let stop: StopOptions | undefined;
-  async function read(executable: string, signal?: AbortSignal): Promise<CatalogAnswer> {
+  async function read(
+    executable: string,
+    signal?: AbortSignal,
+    deadline_ms = performance.now() + APP_CARD_READ_LIMIT_SECONDS * 1000,
+  ): Promise<CatalogAnswer> {
     if (!host) return answer();
     const timeout = AbortSignal.timeout(MODEL_CATALOG_PROBE_TIMEOUT_SECONDS * 1000);
-    const signals = [closing.signal, timeout];
+    const replaced = new AbortController();
+    const signals = [closing.signal, timeout, replaced.signal];
     if (signal) signals.push(signal);
     const progress: { phase: CatalogProbePhase } = { phase: 'environment' };
     let stopped = AbortSignal.any(signals);
-    const run = (cancel?: AbortSignal) => {
+    const run = (report: (names: CatalogAnswer) => void, cancel?: AbortSignal) => {
       // Custody passes its own cancel signal. Keep it, so a custody cancellation reads as one.
       if (cancel) stopped = AbortSignal.any([stopped, cancel]);
       return probe(
@@ -194,19 +212,26 @@ export function create_catalog(
         stopped,
         () => stop ?? custody?.stop_options(),
         progress,
+        deadline_ms,
+        report,
       );
     };
-    const pending = custody ? custody.probe(run) : run();
-    reads.add(pending);
     try {
-      return await pending;
+      return await answer_names_first(
+        (report) => {
+          const pending = custody ? custody.probe((cancel) => run(report, cancel)) : run(report);
+          reads.add(pending);
+          const done = () => void reads.delete(pending);
+          void pending.then(done, done);
+          return pending;
+        },
+        () => replaced.abort(new DOMException('A newer read replaces this one.', 'AbortError')),
+      );
     } catch (error) {
       return classify_catalog_failure(catalog, error, {
         phase: progress.phase,
         stopped,
       });
-    } finally {
-      reads.delete(pending);
     }
   }
   const status: DriverStatus = {
@@ -216,7 +241,8 @@ export function create_catalog(
         {
           ...catalog.driver,
           read_identity: null,
-          read_catalog: ({ executable_path }) => read(executable_path, context.signal),
+          read_catalog: ({ executable_path }) =>
+            read(executable_path, context.signal, context.deadline_ms),
         },
         context,
       ),
