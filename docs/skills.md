@@ -23,7 +23,7 @@ The server allows only the owner and the Chief to change skills. The owner can e
 
 Before any skill change, the Chief must show the owner the exact proposal in chat and wait for explicit approval. If any part changes, the Chief must ask again. The server does not check chat approval.
 
-Settings sends the text that the editor opened with each save. If that text changed in the meantime, the server refuses the save. Settings keeps the typed text and says why. The description and the instructions are checked separately, so a change to one does not block the other. `panels skill` and `panels worker-type skill` send no earlier text, so they replace what is saved.
+Settings sends the text that the editor opened with each save. If that text changed in the meantime, the server refuses the save. Settings keeps the typed text and says why. The description and the instructions are checked separately, so a change to one does not block the other. A repeat of a save that already worked passes. `panels skill` and `panels worker-type skill` send no earlier text, so they replace what is saved.
 
 The approval rule also covers batches, deletions, supporting files and changes to specialist skills through [Worker presets](worker-types.md). `panels skill apply` saves a batch in one transaction. `panels skill write-file` writes a supporting file inside a skill folder and cannot replace `SKILL.md`.
 

@@ -95,7 +95,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       configuration.employee_launch_model,
     );
     return database.write((tx) => {
-      check_edited_from(edited_from, data.read_launch_defaults(tx), 'model choice');
+      check_edited_from(edited_from, data.read_launch_defaults(tx), configuration, 'model choice');
       return launch_configuration_json(data.update_launch_defaults(tx, configuration));
     });
   });

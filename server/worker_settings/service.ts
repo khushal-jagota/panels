@@ -207,7 +207,7 @@ export function update_chief_launch_defaults(
 ): ManagedChiefSettings {
   const d = validate_launch_defaults(payload);
   return database.write((tx) => {
-    check_edited_from(edited_from, read_chief_settings(tx).launch_defaults, 'model choice');
+    check_edited_from(edited_from, read_chief_settings(tx).launch_defaults, d, 'model choice');
     tx.run(
       'UPDATE chief_settings SET employee_backend = ?, employee_launch_model = ?, employee_launch_reasoning_effort = ? WHERE employee_id = ?',
       [

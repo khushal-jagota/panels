@@ -99,7 +99,11 @@ test('preset saves keep independent model and workflow edits and reject competin
     ] as const) {
       const send = (payload: object) => app.inject({ method, url: target, payload });
       expect((await send(make('opened'))).statusCode, target).toBe(200);
-      expect((await send({ ...make('newer'), edited_from: make('opened') })).statusCode).toBe(200);
+      // The second send repeats a save whose answer was lost.
+      for (const _ of [1, 2])
+        expect((await send({ ...make('newer'), edited_from: make('opened') })).statusCode).toBe(
+          200,
+        );
       const late = await send({ ...make('late'), edited_from: make('opened') });
       expect(late.statusCode, target).toBe(409);
       // The web and the iPhone read this exact refusal.
@@ -113,6 +117,18 @@ test('preset saves keep independent model and workflow edits and reject competin
       // The save from the current version works only if the refused save changed nothing.
       expect((await send({ ...make('next'), edited_from: make('newer') })).statusCode).toBe(200);
     }
+    // A save of the description adds the outer blank lines to the body. That is not another edit.
+    const source_text = '---\nname: panels-manager\ndescription: Old\n---\nBody';
+    const skills = [{ name: 'panels-manager', source_text }];
+    await app.inject({ method: 'POST', url: '/api/skills/apply', payload: { skills } });
+    for (const payload of [
+      { description: 'New', edited_from: { description: 'Old' } },
+      { markdown_body: 'New', edited_from: { markdown_body: 'Body' } },
+    ])
+      expect(
+        (await app.inject({ method: 'PATCH', url: '/api/skills/panels-manager', payload }))
+          .statusCode,
+      ).toBe(200);
 
     for (const key of ['/api/workers', '/api/skills']) {
       const body = database.read((sql) =>
