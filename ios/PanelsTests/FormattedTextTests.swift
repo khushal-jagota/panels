@@ -67,6 +67,7 @@ import XCTest
             ("Run `x\n<id> y` now", "now", "then", "Run `x <id> y` then"),
             ("#\n\na", "", "T", "# T\n\na"),
             ("# Head\n\na", "ad", "x\nNew", "# Hex\n\nNew\n\na"),
+            ("# Head\n\na", "Head", "x\nNew", "# x\n\nNew\n\na"),
             ("```\r\na\r\nb\r\n```\r\n", "b", "c\nd", "```\r\na\r\nc\r\nd\r\n```\r\n"),
         ] {
             let page = Page(text)
@@ -180,6 +181,11 @@ import XCTest
         XCTAssertEqual(view.text, "one\n可abc"); XCTAssertEqual(view.selectedRange.location, 8)
         coordinator.update(source); coordinator.update("New\n")
         XCTAssertEqual(view.text, "New", "A text from outside comes in"); XCTAssertEqual(view.undoManager?.canUndo, false)
+
+        view.setMarkedText("か", selectedRange: .init(location: 1, length: 0))
+        source = "Newer\n"; coordinator.update(source)
+        XCTAssertEqual(source, "Newer\n", "Letters that are not final do not replace it"); XCTAssertEqual(view.text, "Newer")
+        XCTAssertEqual(view.undoManager?.canUndo, false)
     }
     #endif
 }

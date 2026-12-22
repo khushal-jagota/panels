@@ -64,8 +64,9 @@ extension NSAttributedString.Key {
         }
         if new == "\n", range.length == 0, firstBlock?.isRow == true, contents(first, shown).length == 0 { return .leaveList }
         arrival = .init(marks: marks(at: range, in: shown), block: next, end: range.location + (new as NSString).length)
-        // The paragraphs after a heading or a table are normal ones.
-        if let line = new.firstIndex(where: \.isNewline), let kind = firstBlock?.kind, kind == .fixed || kind == .heading && range.location > first.location {
+        // The paragraphs after a heading or a table are normal ones. Lines before a heading that stays are headings too.
+        let headingStays = range.location == first.location && (range.length == 0 || NSMaxRange(range) < NSMaxRange(contents(first, shown)))
+        if let line = new.firstIndex(where: \.isNewline), let kind = firstBlock?.kind, kind == .fixed || kind == .heading && !headingStays {
             arrival?.split = range.location + new[...line].utf16.count
         }
         return .allow

@@ -41,6 +41,8 @@ struct FormattedTextEditor: UIViewRepresentable {
         private var source: String?
         /// Older texts of this editor. A page can still give one back while the person types on.
         private var echoes: [String] = []
+        /// The system reports a change when a new text ends an input method. The page must not get that one.
+        private var isLoading = false
         private var document = FormattedTextDocument("")
         private weak var view: FormattedTextView?
 
@@ -60,6 +62,8 @@ struct FormattedTextEditor: UIViewRepresentable {
 
         private func load(_ source: String) {
             guard let view else { return }
+            isLoading = true
+            defer { isLoading = false }
             view.unmarkText()
             self.source = source
             echoes = []
@@ -88,6 +92,7 @@ struct FormattedTextEditor: UIViewRepresentable {
         }
 
         func textViewDidChange(_ view: UITextView) {
+            guard !isLoading else { return }
             // Text from an input method, such as Japanese, is not final before it is unmarked.
             guard view.markedTextRange == nil else { isComposing = true; return }
             let caret = NSRange(location: view.selectedRange.location, length: 0)
