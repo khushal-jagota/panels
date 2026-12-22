@@ -164,6 +164,8 @@ function admit_recipient_delivery_in_transaction(
 }
 /**
  * Accepted messages the conversation has not placed yet: no held prompt and no prompt row.
+ * A message that the agent took from the queue stays 'held' until its dispatch starts, and a
+ * cold start comes before that. One still in the queue is in the given IDs.
  * Read from the journal alone, so no conversation lock is taken.
  */
 export function accepted_unplaced_messages(
@@ -173,7 +175,7 @@ export function accepted_unplaced_messages(
 ): Record<string, unknown>[] {
   return sql
     .all<{ payload: string }>(
-      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','dispatching') AND conversation_id=? ORDER BY delivery_order",
+      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','held','dispatching') AND conversation_id=? ORDER BY delivery_order",
       [conversation_id],
     )
     .flatMap(({ payload }) => {
