@@ -41,7 +41,7 @@ import { readMacTailscale } from './mac_tailscale';
 import { readSetupScript } from './server_setup';
 import { ServerSetupRun } from './server_setup_run';
 import { NewServerWatch, SETUP_SCRIPT_URL, terminalCommand } from './server_setup_terminal';
-import { ThisMacQuestion, type KeptAnswer } from './this_mac/question';
+import { ThisMacQuestion, type KeptQuestion, type OpenQuestion } from './this_mac/question';
 import { canJoinHome, ThisMacSetup } from './this_mac/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
 import { homeRequest, ownerAnswer, serverIdentity, sharedAddress } from './home_api';
@@ -166,29 +166,28 @@ function setUpThisMac(): Promise<ThisMacSetupView> {
   return thisMacRun;
 }
 
-const THIS_MAC_ANSWERS = 'this-mac-answers.json';
+const THIS_MAC_QUESTION = 'this-mac-question.json';
 const question = new ThisMacQuestion({
   canJoin: canJoinHome,
-  read: () => readJson<Record<string, KeptAnswer>>(THIS_MAC_ANSWERS) ?? {},
-  write: (answers) => writeJson(THIS_MAC_ANSWERS, answers),
+  read: () => readJson<KeptQuestion>(THIS_MAC_QUESTION) ?? {},
+  write: (kept) => writeJson(THIS_MAC_QUESTION, kept),
   identity: async (address) => {
     const identity = await serverIdentity(address);
-    return identity.kind === 'known' ? identity.id : address;
+    // A home from before identities is its address.
+    return identity.kind === 'known' ? identity.id : identity.kind === 'none' ? address : null;
   },
   request: homeRequest,
   macName: () => desktopIdentity().name,
 });
-/** Setup asks if agents work on this Mac too. A new home goes on with its own setup afterwards. */
-let asking: { address: string; newHome: boolean } | null = null;
 const setupStep = (step: string) => () => `${SCREENS_URL}#/setup/${step}`;
 
 /** Make this Mac a machine of the home, or follow the join in progress. Then open the home. */
-function joinThisMac({ address }: { address: string }): Promise<ThisMacSetupView> {
+function joinThisMac(open: OpenQuestion): Promise<ThisMacSetupView> {
   thisMacRun ??= (async () => {
-    const view = await thisMac.join(question.homeToJoin(address));
+    const view = await thisMac.join(question.homeToJoin(open));
     if (view.phase !== 'done') return view;
-    asking = null;
-    const machine = await question.machine(address);
+    question.close();
+    const machine = question.machine(open);
     await openScreensWindow(machine ? setupStep(`agents?machine=${machine}`) : lastScreenUrl, true);
     return view;
   })().finally(() => { thisMacRun = null; Menu.setApplicationMenu(applicationMenu()); });
@@ -517,6 +516,8 @@ async function openingPage(screen: () => string): Promise<string> {
     sharingPurpose = pending.purpose;
     return ADDRESS_PAGE_URL;
   }
+  // The question about this Mac waits for an answer, also after the app was closed.
+  if (question.open(stored)) return ADDRESS_PAGE_URL;
   return screen();
 }
 
@@ -529,7 +530,6 @@ const serverChangeHost: ServerChangeHost = {
   changed: () => {
     // The app has a home now. A later server is a new search.
     newServer.end();
-    asking = null;
     selectFailureLog();
     holdNotificationStream(openRoute);
     updateRun.stop();
@@ -816,32 +816,33 @@ function answerBridgeCalls(): void {
       throw new Error('Only the app can ask about this Mac.');
     const address = serverAddress();
     if (modal || updateRun.current() || changingServer() || setupRunning() || !address || isLoopbackAddress(address)) return false;
-    if (!await question.due(address)) return false;
-    asking = { address, newHome: true };
+    // The home asks after a click. An artifact on its page cannot take the person away by itself.
+    if (!userJustActed(lastUserAction.get(event.sender) ?? 0, Date.now())) return false;
+    if (!await question.ask(address, true)) return false;
     const window = BrowserWindow.fromWebContents(event.sender);
     if (window) await showScreensAppearanceInSetup(window);
     const release = window && await holdOfficePicture(window);
-    if (event.sender.isDestroyed() || modal || changingServer()) { release?.(); asking = null; return false; }
+    if (event.sender.isDestroyed() || modal || changingServer()) { release?.(); return false; }
     void event.sender.loadURL(ADDRESS_PAGE_URL);
     return true;
   });
   ipcMain.handle(bridgeChannel('thisMacQuestion'), (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can read the question about this Mac.');
-    return asking !== null;
+    return question.open(serverAddress()) !== null;
   });
   ipcMain.handle(bridgeChannel('leaveThisMac'), async (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can answer for this Mac.');
-    if (!asking || thisMacRun) return;
-    const { address, newHome } = asking;
-    await question.no(address);
-    asking = null;
-    await openScreensWindow(newHome ? setupStep('model') : lastScreenUrl, true);
+    const open = question.open(serverAddress());
+    if (!open || thisMacRun) return;
+    question.no(open);
+    await openScreensWindow(open.newHome ? setupStep('model') : lastScreenUrl, true);
   });
   ipcMain.handle(bridgeChannel('joinThisMac'), (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can answer for this Mac.');
     if (updateRun.current()) throw new Error('Finish the update before setting up this Mac.');
-    if (!asking) throw new Error('Setup does not ask about this Mac now.');
-    return joinThisMac(asking);
+    const open = question.open(serverAddress());
+    if (!open) throw new Error('Setup does not ask about this Mac now.');
+    return joinThisMac(open);
   });
   ipcMain.handle(bridgeChannel('checkDeviceRemoved'), async (event) => {
     if (!fromAppOrAddressPage(event)) return false;
@@ -852,10 +853,8 @@ function answerBridgeCalls(): void {
     if (updateRun.current()) throw new Error('Finish the update before changing servers.');
     if (typeof typed !== 'string') throw new Error('The address must be text.');
     const result = await switchServer(typed, serverChangeHost, continueSharing === true);
-    if (result.ok && askThisMac === true && !isLoopbackAddress(result.address) && await question.due(result.address)) {
-      asking = { address: result.address, newHome: false };
+    if (result.ok && askThisMac === true && !isLoopbackAddress(result.address) && await question.ask(result.address, false))
       return { ...result, asksThisMac: true };
-    }
     if (result.ok) await openScreensWindow(lastScreenUrl, true);
     return result;
   });
@@ -877,7 +876,7 @@ function applicationMenu(): Menu {
   const changeServer: MenuItemConstructorOptions = {
     label: 'Change server address…',
     enabled: !modal && !updateRun.current() && !sharingRun && !changingServer(),
-    click: () => { sharingPurpose = null; if (!thisMacRun) asking = null; openWindow(ADDRESS_PAGE_URL); },
+    click: () => { sharingPurpose = null; if (!thisMacRun) question.close(); openWindow(ADDRESS_PAGE_URL); },
   };
   const checkForUpdates: MenuItemConstructorOptions = {
     label: 'Check for Updates…',

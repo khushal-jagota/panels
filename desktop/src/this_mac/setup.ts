@@ -15,12 +15,19 @@ import type { ReadableStream } from 'node:stream/web';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import type { ThisMacSetupView } from '../bridge';
-import { findMacRelease, MAX_ARCHIVE_BYTES, MAX_UNPACKED_BYTES, REPOSITORY_API, type MacPackage, type MacRelease } from './release';
+import { findMacRelease, PACKAGE_LIMITS, REPOSITORY_API, type MacPackage, type MacRelease } from './release';
 
 const DEFAULT_ROOT = join(homedir(), 'Library/Application Support/PanelsHome');
 const DEFAULT_SERVICE = 'com.panels.home';
 /** Machine code that a join installed for another home. */
 const JOINED_MACHINE_ROOT = join(homedir(), 'Library/Application Support/Panels/executor-typescript');
+/** What the release's join refuses to replace: `mac_installation_paths` in server/executor/machine/platform.ts. */
+const JOIN_PATHS = [
+  JOINED_MACHINE_ROOT,
+  join(homedir(), 'Deployments/PanelsExecutorTypeScript'),
+  join(homedir(), 'Applications/Panels TypeScript.app'),
+  join(homedir(), 'Library/LaunchAgents/com.panels.executor.typescript.plist'),
+];
 /** The mark that `server/installation/unfinished.ts` keeps in a folder until its home can start. */
 const UNFINISHED_FILE = 'installation-unfinished.json';
 const MAX_REDIRECTS = 5;
@@ -72,7 +79,7 @@ function refuseOldMac(): void {
 /** Whether this macOS account can work for a home elsewhere: it has no home and no machine code. */
 export function canJoinHome(): boolean {
   return process.platform === 'darwin' && process.arch === 'arm64'
-    && !present(JOINED_MACHINE_ROOT) && !present(DEFAULT_ROOT);
+    && ![...JOIN_PATHS, DEFAULT_ROOT].some(present);
 }
 
 export interface ThisMacSetupHost {
@@ -230,18 +237,19 @@ export class ThisMacSetup {
   /** Download a checked release and unpack it in a folder that goes afterwards. */
   private async withRelease<T>(wanted: MacPackage, revision: string | undefined, use: (unpacked: UnpackedRelease) => Promise<T>): Promise<T> {
     const { signal } = this.abort;
+    const limits = PACKAGE_LIMITS[wanted];
     const release = await findMacRelease((path, accept) => this.readJson(path, signal, accept), wanted, revision);
     // Node resolves its entry module. Keep the path in its resolved form, as the script does.
     const work = await realpath(await mkdtemp(join(tmpdir(), 'panels-this-mac-')));
     try {
       const zip = join(work, 'release.zip');
-      await this.download(release, zip, signal);
+      await this.download(release, zip, limits.packed, signal);
       this.set({ step: 'unpack' });
-      const archive = await this.unpackArchive(zip, join(work, 'runtime.tar.gz'), signal);
+      const archive = await this.unpackArchive(zip, join(work, 'runtime.tar.gz'), limits.packed, signal);
       await checkDigest(archive, release.archiveSha256, signal);
       const payload = join(work, 'payload');
       await run('/bin/mkdir', [payload], signal);
-      await unpackPayload(archive, payload, signal);
+      await unpackPayload(archive, payload, limits.unpacked, signal);
       const node = join(payload, 'node/bin/node');
       if (!(await lstat(node)).isFile()) throw new Error('The release has no Node of its own.');
       await access(node, constants.X_OK);
@@ -279,7 +287,7 @@ export class ThisMacSetup {
     return (await this.get(`${REPOSITORY_API}/${path}`, accept, signal)).json();
   }
 
-  private async download(release: MacRelease, destination: string, signal: AbortSignal): Promise<void> {
+  private async download(release: MacRelease, destination: string, limit: number, signal: AbortSignal): Promise<void> {
     const response = await this.get(`${REPOSITORY_API}/releases/assets/${release.assetId}`, 'application/octet-stream', signal);
     if (!response.body) throw new Error('GitHub sent no release download.');
     const length = Number(response.headers.get('content-length'));
@@ -295,17 +303,17 @@ export class ThisMacSetup {
         this.set({ downloaded });
       }
     });
-    await pipeline(body, atMost(MAX_ARCHIVE_BYTES), createWriteStream(destination, { flags: 'wx' }), { signal });
+    await pipeline(body, atMost(limit), createWriteStream(destination, { flags: 'wx' }), { signal });
     this.set({ downloaded });
   }
 
   /** The release ZIP holds exactly one sealed archive. Only that member is written, to a fixed name. */
-  private async unpackArchive(zip: string, destination: string, signal: AbortSignal): Promise<string> {
+  private async unpackArchive(zip: string, destination: string, limit: number, signal: AbortSignal): Promise<string> {
     const members = (await output('/usr/bin/unzip', ['-Z1', zip], signal)).split('\n').filter((name) => name.endsWith('.tar.gz'));
     if (members.length !== 1) throw new Error('The release must contain exactly one sealed archive.');
     const child = spawn('/usr/bin/unzip', ['-p', zip, members[0]!], { stdio: ['ignore', 'pipe', 'ignore'], signal });
     const exited = new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
-    await pipeline(child.stdout, atMost(MAX_ARCHIVE_BYTES), createWriteStream(destination, { flags: 'wx' }), { signal });
+    await pipeline(child.stdout, atMost(limit), createWriteStream(destination, { flags: 'wx' }), { signal });
     if (await exited !== 0) throw new Error('The release archive could not be read from its ZIP.');
     await rm(zip);
     return destination;
@@ -410,13 +418,13 @@ function atMost(limit: number): Transform {
   });
 }
 
-async function unpackPayload(archive: string, payload: string, signal: AbortSignal): Promise<void> {
+async function unpackPayload(archive: string, payload: string, limit: number, signal: AbortSignal): Promise<void> {
   const child = spawn('/usr/bin/tar', ['-xf', '-', '-C', payload], { stdio: ['pipe', 'ignore', 'pipe'], signal });
   let errors = '';
   child.stderr.setEncoding('utf8').on('data', (chunk: string) => { errors = (errors + chunk).slice(-4096); });
   const exited = new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
   const [fed, code] = await Promise.allSettled([
-    pipeline(createReadStream(archive), createGunzip(), atMost(MAX_UNPACKED_BYTES), child.stdin, { signal }),
+    pipeline(createReadStream(archive), createGunzip(), atMost(limit), child.stdin, { signal }),
     exited,
   ]);
   if (code.status === 'rejected') throw code.reason;

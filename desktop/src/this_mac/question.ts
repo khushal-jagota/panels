@@ -2,73 +2,111 @@
 import type { HomeToJoin } from './setup';
 
 /** What the app keeps for a home, by the home's identity. A credential is never kept. */
-export interface KeptAnswer {
+interface KeptAnswer {
   no?: true;
-  /** The home registered this Mac, and the join did not finish. The next try takes the same machine. */
+  /** The home registered this Mac. A join that did not finish takes the same machine again. */
   machine?: { home_url: string; machine_id: string };
+}
+
+/** The question that waits for an answer. A new home goes on with its own setup afterwards. */
+export interface OpenQuestion {
+  address: string;
+  home: string;
+  newHome: boolean;
+}
+
+export interface KeptQuestion {
+  open?: OpenQuestion;
+  answers?: Record<string, KeptAnswer>;
 }
 
 export interface ThisMacQuestionHost {
   /** Whether this Mac can work for a home elsewhere. */
   canJoin(): boolean;
-  read(): Record<string, KeptAnswer>;
-  write(answers: Record<string, KeptAnswer>): void;
-  /** What tells the home at the address from every other one. */
-  identity(address: string): Promise<string>;
+  read(): KeptQuestion;
+  write(kept: KeptQuestion): void;
+  /** What tells the home at the address from every other one. Null when it does not say. */
+  identity(address: string): Promise<string | null>;
   request(url: string, init?: RequestInit): Promise<Response>;
   /** What the home calls this Mac. */
   macName(): string;
 }
 
+/** The home answered that it does not take the request. */
+class Refused extends Error {}
+
 export class ThisMacQuestion {
   constructor(private readonly host: ThisMacQuestionHost) {}
 
-  /** Whether to ask. Not after a No, and not on a Mac that already has Regular Staff. */
-  async due(address: string): Promise<boolean> {
-    return this.host.canJoin() && !(this.host.read()[await this.host.identity(address)]?.no);
+  /** The open question about the home at this address. It outlives the window and the app. */
+  open(address: string | null): OpenQuestion | null {
+    const { open } = this.host.read();
+    return open && open.address === address && this.host.canJoin() ? open : null;
   }
 
-  async no(address: string): Promise<void> {
-    await this.keep(address, { no: true });
+  /** Whether to ask. Not after an answer, and not on a Mac that already has Regular Staff. */
+  async ask(address: string, newHome: boolean): Promise<boolean> {
+    if (!this.host.canJoin()) return false;
+    const home = await this.host.identity(address);
+    if (home === null || this.host.read().answers?.[home]?.no) return false;
+    this.host.write({ ...this.host.read(), open: { address, home, newHome } });
+    return true;
   }
 
-  /** The machine that the last join of this home used. */
-  async machine(address: string): Promise<string | null> {
-    return this.host.read()[await this.host.identity(address)]?.machine?.machine_id ?? null;
+  no({ home }: OpenQuestion): void {
+    this.keep(home, { no: true });
+    this.close();
   }
 
-  homeToJoin(address: string): HomeToJoin {
+  close(): void {
+    const { answers } = this.host.read();
+    this.host.write({ answers });
+  }
+
+  /** The machine that this Mac is in the home. */
+  machine({ home }: OpenQuestion): string | null {
+    return this.host.read().answers?.[home]?.machine?.machine_id ?? null;
+  }
+
+  homeToJoin({ address, home }: OpenQuestion): HomeToJoin {
     return {
       revision: async () => {
-        const { app_sha } = await this.ask(`${address}/api/meta`) as { app_sha?: unknown };
+        const { app_sha } = await this.request(`${address}/api/meta`) as { app_sha?: unknown };
         if (typeof app_sha !== 'string' || !/^[0-9a-f]{40}$/.test(app_sha))
           throw new Error('Your Regular Staff has no released version, so this Mac cannot work for it.');
         return app_sha;
       },
       grant: async () => {
-        const kept = this.host.read()[await this.host.identity(address)]?.machine;
+        const kept = this.host.read().answers?.[home]?.machine;
         if (kept) {
-          // The person can have removed that machine. Then the home makes a new one.
-          const again = await this.ask(`${address}/api/machines/${kept.machine_id}/credential`, {}).catch(() => null);
-          if (again) return { ...kept, credential: (again as { credential: string }).credential };
+          try {
+            const { credential } = await this.request(`${address}/api/machines/${kept.machine_id}/credential`, {}) as { credential: string };
+            return { ...kept, credential };
+          } catch (error) {
+            // The person removed that machine, so the home makes a new one. Any other problem ends
+            // this try, or the home collects a machine for each one.
+            if (!(error instanceof Refused)) throw error;
+          }
         }
-        const { home_url, machine_id, credential } = await this.ask(`${address}/api/machines/join-command`, { name: this.host.macName() }) as
+        const { home_url, machine_id, credential } = await this.request(`${address}/api/machines/join-command`, { name: this.host.macName() }) as
           { home_url: string; machine_id: string; credential: string };
-        await this.keep(address, { machine: { home_url, machine_id } });
+        this.keep(home, { machine: { home_url, machine_id } });
         return { home_url, machine_id, credential };
       },
     };
   }
 
-  private async keep(address: string, answer: KeptAnswer): Promise<void> {
-    this.host.write({ ...this.host.read(), [await this.host.identity(address)]: answer });
+  private keep(home: string, answer: KeptAnswer): void {
+    const kept = this.host.read();
+    this.host.write({ ...kept, answers: { ...kept.answers, [home]: { ...kept.answers?.[home], ...answer } } });
   }
 
-  private async ask(url: string, body?: unknown): Promise<unknown> {
+  private async request(url: string, body?: unknown): Promise<unknown> {
     const response = await this.host.request(url, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) })
       .catch(() => { throw new Error('Your Regular Staff did not answer. Try again.'); });
     const answer = await response.json().catch(() => null) as { error?: { message?: unknown } } | null;
     if (response.ok && answer) return answer;
-    throw new Error(typeof answer?.error?.message === 'string' ? answer.error.message : 'Your Regular Staff did not take this Mac. Try again.');
+    const problem = typeof answer?.error?.message === 'string' ? answer.error.message : 'Your Regular Staff did not take this Mac. Try again.';
+    throw response.status >= 400 && response.status < 500 ? new Refused(problem) : new Error(problem);
   }
 }

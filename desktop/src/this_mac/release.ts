@@ -10,15 +10,18 @@ const PACKAGE_FILES = [
   ['mac', 'mac.zip'],
   ['linux_executor', 'linux-executor.zip'],
 ] as const;
-/** ARCHIVE_MAX_* in server/environments/release/configuration.ts. */
-export const MAX_ARCHIVE_BYTES = 4 * 1024 ** 3;
-export const MAX_UNPACKED_BYTES = 8 * 1024 ** 3;
+const GIB = 1024 ** 3;
+/** ARCHIVE_MAX_* in server/environments/release/configuration.ts, and MAX_MAC_RUNTIME_* for machine code. */
+export const PACKAGE_LIMITS = {
+  mac_home: { packed: 4 * GIB, unpacked: 8 * GIB },
+  mac: { packed: 2 * GIB, unpacked: 4 * GIB },
+} as const;
 
 /** GitHub keeps the repository ID through a rename. */
 export const REPOSITORY_API = 'https://api.github.com/repositories/1308911820';
 
 /** `mac_home` is a whole home. `mac` is the machine code, for a Mac that works for a home elsewhere. */
-export type MacPackage = 'mac_home' | 'mac';
+export type MacPackage = keyof typeof PACKAGE_LIMITS;
 
 /** What the setup needs to download and check one release package. */
 export interface MacRelease {

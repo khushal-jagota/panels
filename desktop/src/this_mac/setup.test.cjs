@@ -202,14 +202,16 @@ test('a Yes joins this Mac to the home with its own version, and a No or a finis
   const credential = 'c'.repeat(43);
   let kept = {};
   let canJoin = true;
+  let away = false;
   let machines = [];
   const asked = [];
   const question = new ThisMacQuestion({
     canJoin: () => canJoin,
     read: () => kept,
-    write: (answers) => { kept = answers; },
+    write: (next) => { kept = next; },
     identity: async () => 'home-1',
     request: async (url, init) => {
+      if (away) throw new TypeError('fetch failed');
       const path = url.slice(home.length);
       asked.push(path);
       if (path === '/api/meta') return Response.json({ app_sha: mac.sha });
@@ -223,17 +225,25 @@ test('a Yes joins this Mac to the home with its own version, and a No or a finis
     },
     macName: () => 'Pat’s Mac',
   });
-  assert.equal(await question.due(home), true);
+  assert.equal(await question.ask(home, true), true);
+  // The question outlives the app, and belongs to this home alone.
+  const open = question.open(home);
+  assert.equal(open.newHome, true);
+  assert.equal(question.open('https://other.fictional.ts.net'), null);
 
   // A join that stops keeps its machine, so the home does not collect one for each try.
   mac.refuse('Log in to the graphical session of this machine before you join it');
-  const stopped = await mac.setup.join(question.homeToJoin(home));
+  const stopped = await mac.setup.join(question.homeToJoin(open));
   assert.deepEqual([stopped.phase, stopped.problem], ['failed', 'Log in to the graphical session of this machine before you join it']);
   mac.refuse('');
-  const joined = await mac.setup.join(question.homeToJoin(home));
+  const { grant } = question.homeToJoin(open);
+  away = true;
+  await assert.rejects(grant(), /did not answer/);
+  away = false;
+  const joined = await mac.setup.join(question.homeToJoin(open));
   assert.deepEqual([joined.phase, joined.address], ['done', home]);
   assert.equal(machines.length, 1);
-  assert.equal(await question.machine(home), machines[0]);
+  assert.equal(question.machine(open), machines[0]);
   const { archive, archive_size, archive_sha256, ...request } = mac.installed();
   assert.deepEqual(request, { home_url: home, machine_id: machines[0], credential, revision: mac.sha, home: os.homedir() });
   assert.ok(archive && archive_size > 0 && archive_sha256);
@@ -241,12 +251,15 @@ test('a Yes joins this Mac to the home with its own version, and a No or a finis
 
   // The person removed that machine in the home, so a new join makes a new one.
   machines = [];
-  assert.equal((await mac.setup.join(question.homeToJoin(home))).phase, 'done');
+  assert.equal((await mac.setup.join(question.homeToJoin(open))).phase, 'done');
   assert.equal(machines.length, 1);
 
   canJoin = false;
-  assert.equal(await question.due(home), false);
+  assert.equal(question.open(home), null);
+  assert.equal(await question.ask(home, true), false);
   canJoin = true;
-  await question.no(home);
-  assert.equal(await question.due(home), false);
+  question.no(open);
+  assert.equal(question.open(home), null);
+  assert.equal(await question.ask(home, true), false);
+  assert.equal(question.machine(open), machines[0], 'a No keeps the machine that the home already has');
 });

@@ -203,7 +203,8 @@ export interface PanelsBridge {
   useServerAddress(address: string, continueSharing?: boolean, askThisMac?: boolean): Promise<ServerAddressResult>;
   /**
    * App only: ask in setup if agents work on this Mac too. False when there is nothing to ask:
-   * this Mac has a home or works for one, or the person already answered for this home. Then the
+   * this Mac has a home or works for one, or the person already answered for this home. Also false
+   * without a click just before. An open question comes back by itself when the app starts. The
    * page goes on by itself. True: the app shows the question, and later opens the home at
    * `#/setup/agents?machine=<machine_id>` after a Yes, or at `#/setup/model` after a No. The call
    * only shows the question and never starts the join. Bridge version 8.
