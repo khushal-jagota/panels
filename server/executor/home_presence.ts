@@ -97,6 +97,8 @@ export class MachinePresenceService {
   private readonly failures = new Set<unknown>();
   private readonly clock: () => number;
   private closed = false;
+  /** The records in the last log line, so an unchanged report is not logged at each lease. */
+  private logged_foreign_cleanup = '[]';
   private readonly resource_join: Promise<void>;
   private resolve_join!: () => void;
   private reject_join!: (error: unknown) => void;
@@ -301,8 +303,8 @@ export class MachinePresenceService {
     sql: ReadSql,
     request: WireValue<'LeaseRequest'>,
   ): WireValue<'LeaseRequest'> {
-    const owner = (conversation_id: string): string | null => {
-      const row =
+    const machine_of = (conversation_id: string): string | null =>
+      (
         sql.get<{ machine_id: string }>(
           'SELECT machine_id FROM machine_runs WHERE conversation_id=?',
           [conversation_id],
@@ -312,10 +314,13 @@ export class MachinePresenceService {
             'JOIN executor_incarnations i USING(executor_incarnation) ' +
             'WHERE a.conversation_id=? LIMIT 1',
           [conversation_id],
-        );
-      if (row !== undefined && row.machine_id !== this.machine_id)
+        )
+      )?.machine_id ?? null;
+    const owner = (conversation_id: string): string | null => {
+      const machine_id = machine_of(conversation_id);
+      if (machine_id !== null && machine_id !== this.machine_id)
         throw new PlannerError('agent_forbidden', "lease references another machine's work");
-      return row?.machine_id ?? null;
+      return machine_id;
     };
     const waiting_conversations = request.waiting_conversations.filter(
       (waiting) => owner(waiting.conversation_id) !== null,
@@ -347,15 +352,28 @@ export class MachinePresenceService {
         ) !== undefined
       );
     });
-    for (const uncertainty of request.cleanup_uncertainties ?? []) {
-      owner(uncertainty.conversation_id);
-      const ticket = sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [
-        uncertainty.ticket_id,
-      ]);
-      if (ticket !== undefined && ticket.machine_id !== this.machine_id)
-        throw new PlannerError('agent_forbidden', 'cleanup evidence belongs to another machine');
-    }
+    // A cleanup record can outlive the Ticket's time on this machine. It stays in the stored
+    // lease, where it can only withhold a proof of cleanup. See `other_machines_with_cleanup_record`.
+    this.log_foreign_cleanup(
+      (request.cleanup_uncertainties ?? []).filter((record) =>
+        [
+          machine_of(record.conversation_id),
+          sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [
+            record.ticket_id,
+          ])?.machine_id ?? null,
+        ].some((machine_id) => machine_id !== null && machine_id !== this.machine_id),
+      ),
+    );
     return { ...request, waiting_conversations, working_turns };
+  }
+  private log_foreign_cleanup(records: readonly WireValue<'WorkerCleanupUncertainty'>[]): void {
+    const current = JSON.stringify(records);
+    if (current === this.logged_foreign_cleanup) return;
+    this.logged_foreign_cleanup = current;
+    for (const { ticket_id, conversation_id, reason } of records)
+      console.warn(
+        `An old process may still run on machine ${this.machine_id}, but its work now belongs to another machine: ticket=${ticket_id} conversation=${conversation_id} reason=${reason}`,
+      );
   }
   private async check_update(): Promise<WireValue<'MacUpdateCheck'>> {
     if (this.closed) return no_update_check();

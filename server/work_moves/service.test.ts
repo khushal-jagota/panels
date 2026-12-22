@@ -60,6 +60,7 @@ function setup() {
   database.write((tx) => seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID));
   const system = new InMemoryConversationSystem();
   const registry = {
+    work_move_files_sent: vi.fn(async () => {}),
     work_move_source: vi.fn(async (): Promise<WorkMoveProof> => ({
       published_branch: 'ticket/published-work',
       published_revision: 'a'.repeat(40),
@@ -174,6 +175,18 @@ test('source unavailability, unproven cleanup and unpublished work never change 
       HOME_MACHINE_ID,
     ]),
   );
+  // Files that do not go refuse the move before the stop. The Worker runs on and takes messages.
+  registry.work_move_files_sent.mockRejectedValueOnce(new Error('a.txt waits'));
+  expect(
+    await move_work(services, {
+      owner: { kind: 'ticket', id: ticket.id },
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+    }),
+  ).toMatchObject({ moved: false, error: 'a.txt waits' });
+  expect(registry.work_move_files_sent).toHaveBeenCalledExactlyOnceWith(HOME_MACHINE_ID, ticket.id);
+  expect(kill).not.toHaveBeenCalled();
+  expect(read(database, ticket.id).conversation_id).toBe('conv_source');
+  database.read((sql) => require_recipient_available(sql, { kind: 'ticket', id: ticket.id }));
   kill.mockRejectedValueOnce(new Error('cleanup remains unknown'));
   expect(
     await move_work(services, {

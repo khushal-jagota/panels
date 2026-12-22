@@ -605,6 +605,7 @@ export type VendorSessionCursorRebound = { vendor_session_cursor: string };
 export type WaitingConversation = { conversation_id: string; oldest_sequence: number };
 export type WorkMoveProof = { published_branch: string | null; published_revision: string | null };
 export type WorkMoveSourceRequest = {
+  files_only?: boolean;
   owner_id: string;
   owner_kind: 'ticket' | 'manager' | 'chief';
 };
