@@ -21,7 +21,7 @@ import {
   UpdateSnapshotCheckFailure,
   verify_update_snapshot,
 } from './capture.ts';
-import { is_verified_snapshot, verified_snapshots } from './evidence.ts';
+import { apply_retention, check_snapshot, verified_snapshots } from './evidence.ts';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -57,7 +57,7 @@ test('a staged copy larger than the stopped database shrinks to it', async () =>
     staged_copy: staged,
   });
   expect(bytes(join(snapshot, 'database.sqlite'))).toBe(bytes(database));
-  expect(await is_verified_snapshot(snapshot)).toBe(true);
+  expect(await check_snapshot(snapshot)).toBeDefined();
 });
 
 test('a damaged image fails the late check and leaves retention and restore', async () => {
@@ -92,7 +92,7 @@ test('a damaged image fails the late check and leaves retention and restore', as
   expect(timed).toEqual(['late_check']);
   expect(alarms).toEqual([[database, basename(older)]]);
   expect(JSON.parse(readFileSync(join(snapshot, 'metadata.json'), 'utf8')).verified).toBe(false);
-  expect(await verified_snapshots(backups)).toEqual([older]);
+  expect((await verified_snapshots(backups)).map((item) => item.path)).toEqual([older]);
 
   const check = () =>
     verify_update_snapshot(snapshot, backups, {
@@ -109,7 +109,28 @@ test('a damaged image fails the late check and leaves retention and restore', as
   symlinkSync(older, snapshot);
   await expect(check()).rejects.toBeInstanceOf(UpdateSnapshotCheckFailure);
   expect(alarms.at(-1)).toEqual([database, basename(older)]);
-  expect(await is_verified_snapshot(older)).toBe(true);
+  expect(await check_snapshot(older)).toBeDefined();
+
+  rmSync(snapshot);
+  const capture = () => create_database_backup(database, backups, 'f'.repeat(40));
+  const second = await capture();
+  const damaged = await capture();
+  writeFileSync(join(damaged, 'database.sqlite'), 'damaged');
+  const fourth = await capture();
+  const kept = async () => (await verified_snapshots(backups)).map((item) => item.path);
+  expect(await kept()).toEqual([fourth, second, older]);
+  const fifth = await capture();
+  expect(await kept()).toEqual([fifth, fourth, second]);
+  expect(readdirSync(backups)).not.toContain(basename(older));
+
+  // A file can change between the cleanup inventory and deletion.
+  const newest = await create_database_backup(database, backups, 'f'.repeat(40), {
+    staged_copy: await stage_database_copy(database, backups),
+  });
+  const inventory = await verified_snapshots(backups);
+  writeFileSync(join(newest, 'database.sqlite'), 'changed after verification');
+  await expect(apply_retention(backups, inventory)).rejects.toThrow('backup changed');
+  expect(await kept()).toEqual([fifth, fourth, second]);
 });
 
 test('a damaged source alarms before migration and still fails the independent nightly check', async () => {
