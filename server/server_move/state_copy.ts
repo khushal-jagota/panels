@@ -27,7 +27,8 @@ export function state_copy_in_child(
     signal.throwIfAborted();
     const child = children.spawn(process.execPath, [entry, JSON.stringify(request)], {
       detached: false,
-      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      // Its errors go to the server log: a process that cannot load sends no answer.
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
     });
     let response: StateCopyResponse | undefined;
     child.once('message', (message: StateCopyResponse) => {

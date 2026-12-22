@@ -153,7 +153,8 @@ export class ServerMoveCoordinator {
     const attempt = this.current;
     const action = startup_recovery(attempt);
     if (action === 'fail') {
-      this.write(transition(attempt!, 'failed', this.now(), { failure: RESTARTED_DURING_MOVE }));
+      this.current = transition(attempt!, 'failed', this.now(), { failure: RESTARTED_DURING_MOVE });
+      this.save_failure(this.current);
       this.track(this.remove_copy(attempt!.move_id));
     } else if (action === 'probe') this.start_probe();
   }
@@ -523,7 +524,9 @@ export class ServerMoveCoordinator {
     const attempt = this.current;
     if (attempt?.move_id !== move_id || !SERVER_MOVE_FAILABLE_PHASES.has(attempt.phase))
       return false;
-    this.write(transition(attempt, 'failed', this.now(), { failure }));
+    // Memory first: from here no report can commit, also when the record cannot be saved.
+    const failed = transition(attempt, 'failed', this.now(), { failure });
+    this.current = failed;
     console.warn(`The server move ${move_id} failed: ${failure}`);
     this.run_lifetime.abort();
     this.stop_pause_timer();
@@ -533,9 +536,22 @@ export class ServerMoveCoordinator {
     this.listed = this.complete = null;
     // A stopping server keeps its admission sealed. Its restart starts without the pause.
     if (!this.stopped) this.lift(move_id);
+    this.save_failure(failed);
     await copying;
     await this.remove_copy(move_id);
     return true;
+  }
+  /**
+   * A full disk must not keep writes closed or stop the server. An older record left on disk is
+   * from before the commit, so a restart fails that run again.
+   */
+  private save_failure(failed: ServerMoveAttempt): void {
+    try {
+      this.store.write(failed);
+    } catch (error) {
+      console.error(`The failure of the server move ${failed.move_id} could not be saved`, error);
+    }
+    this.options.emit_change();
   }
   private lift(move_id: string): void {
     this.options.write_admission.reopen('move', move_id);

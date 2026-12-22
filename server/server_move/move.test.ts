@@ -36,6 +36,7 @@ import {
   SERVER_MOVE_HELD_IDENTITY_PATH,
   SERVER_MOVE_PAUSE_LIMIT_SECONDS,
 } from './contracts.ts';
+import { ServerMoveAttemptStore } from './data/attempt_store.ts';
 import { HeldServerMove } from './held_service.ts';
 import { startup_move_hold } from './hold.ts';
 import type { ServerPackageCache } from './packages/cache.ts';
@@ -333,8 +334,12 @@ test('a restart fails a paused run and lifts nothing; a committing run stays hel
 });
 
 /** A move that is ready to pause, with its copy process and clock. */
-async function copying_move(folder: Folder, options: Parameters<typeof coordinator>[3] = {}) {
-  const move = coordinator(folder, async () => null, undefined, options);
+async function copying_move(
+  folder: Folder,
+  options: Parameters<typeof coordinator>[3] = {},
+  answer: unknown = null,
+) {
+  const move = coordinator(folder, async () => answer, undefined, options);
   const { move_id } = move.start(folder.target.machine_id, {
     server_url: 'https://new.example',
     port: 8767,
@@ -343,7 +348,7 @@ async function copying_move(folder: Folder, options: Parameters<typeof coordinat
   return { move, move_id, copy_folder: join(folder.root, SERVER_MOVE_DIRECTORY, move_id) };
 }
 
-test('a slow copy ends at the limit, and writes open again with no late step; a copy that crashes or cannot start ends the same way', async () => {
+test('a slow copy ends at the limit, and writes open again with no late step; a copy that crashes or cannot start, and a record that cannot be saved, end the same way', async () => {
   const folder = await server_folder();
   // Like the native copy, this one never yields its thread. It would also make its folder again.
   const entry = join(folder.root, 'endless_copy.mjs');
@@ -425,6 +430,56 @@ process.kill(process.pid, 'SIGKILL');
     expect(folder.admission.writes_admitted && !failed.move.holds_work()).toBe(true);
     expect(existsSync(failed.copy_folder)).toBe(false);
     await failed.move.stop();
+  }
+
+  // A full disk refuses every record: at the start of the pause, and from the commit to the limit.
+  const saved_phase = () =>
+    JSON.parse(readFileSync(join(folder.root, SERVER_MOVE_ATTEMPT_FILE), 'utf8')).phase;
+  for (const moment of ['copying', 'paused']) {
+    late_ms = 0;
+    const full = await copying_move(
+      folder,
+      { now: () => now_ms() + late_ms },
+      { ...folder.location, server_url: 'https://new.example' },
+    );
+    const target = folder.target.machine_id;
+    const checked = () => full.move.report(target, full.move_id, { state: 'checked' });
+    if (moment === 'paused') await full.move.pause(target, full.move_id);
+    const disk = vi.spyOn(ServerMoveAttemptStore.prototype, 'write').mockImplementation(() => {
+      throw new Error('ENOSPC: no space left on device');
+    });
+    try {
+      if (moment === 'copying')
+        await expect(full.move.pause(target, full.move_id)).rejects.toThrow(/ENOSPC/);
+      else {
+        // No commit without its record. The pause then still ends at the limit.
+        await expect(checked()).rejects.toThrow(/ENOSPC/);
+        expect(full.move.view()?.phase).toBe('paused');
+        expect(folder.admission.sealed).toBe(true);
+        late_ms = SERVER_MOVE_PAUSE_LIMIT_SECONDS * 1000;
+        await until(() => folder.admission.writes_admitted);
+      }
+      expect(full.move.view()?.phase).toBe('failed');
+      expect(folder.admission.writes_admitted && !full.move.holds_work()).toBe(true);
+      await expect(checked()).rejects.toThrow(/No active server move/);
+      await full.move.stop();
+      expect(existsSync(full.copy_folder)).toBe(false);
+
+      // The old record is still on the full disk. A restart fails that run without an exit.
+      expect(saved_phase()).toBe(moment);
+      const restarted = coordinator(folder, async () => null);
+      restarted.recover();
+      expect(restarted.view()?.phase).toBe('failed');
+      expect(folder.admission.writes_admitted && !restarted.holds_work()).toBe(true);
+      await restarted.stop();
+    } finally {
+      disk.mockRestore();
+    }
+    // With room on the disk again, the next restart also saves the failure.
+    const recovered = coordinator(folder, async () => null);
+    recovered.recover();
+    expect(saved_phase()).toBe('failed');
+    await recovered.stop();
   }
 });
 
