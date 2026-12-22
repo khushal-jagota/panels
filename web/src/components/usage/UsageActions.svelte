@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Usage's actions on the top line: the provider filter (Tokens and Cost) and the one Refresh.
+  // Usage's actions in the title row: the provider filter (Tokens and Cost) and the one Refresh.
   import Button from "../Button.svelte";
   import RefreshIcon from "../RefreshIcon.svelte";
   import { floatingPanel } from "../../lib/floatingPanel";
@@ -41,8 +41,8 @@
 <svelte:window onpointerdown={event => { if (open && !filter?.contains(event.target as Node)) open = false; }} />
 {#if tab !== "limits"}
 <span class="provider-filter" bind:this={filter}>
-  <button type="button" class="provider-filter-key" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} bind:this={trigger}
-    {onkeydown} onclick={toggleOpen}>{selectedProviders.length === providerKeys.length ? "All providers" : `${selectedProviders.length} providers`} <span aria-hidden="true">⌄</span></button>
+  <button type="button" class="button button--ghost provider-filter-key" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} bind:this={trigger}
+    {onkeydown} onclick={toggleOpen}>{selectedProviders.length === providerKeys.length ? "All providers" : `${selectedProviders.length} providers`} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg></button>
   {#if open}
     <div {id} class="provider-popup popover-panel" role="menu" aria-label="Providers" tabindex="-1" popover="manual" in:popoverIn out:popoverOut bind:this={menu} {@attach floatingPanel(filter, "bottom-end", () => { if (opener !== trigger) menu?.focus({ preventScroll: true }); })} {onkeydown}>
       {#each providerKeys as provider (provider)}
@@ -53,23 +53,22 @@
   {/if}
 </span>
 {/if}
-<Button variant="ghost" class="usage-refresh" aria-busy={busy} disabled={busy} onclick={onRefresh} data-backends-refresh><RefreshIcon spinning={busy} /><span>Refresh</span></Button>
+<Button class="usage-refresh" aria-busy={busy} disabled={busy} onclick={onRefresh} data-backends-refresh><RefreshIcon spinning={busy} /><span>Refresh</span></Button>
 <style>
   :global(.usage-refresh) { gap:var(--space-2); }
   :global(.button.usage-refresh[aria-busy="true"]) { color:var(--tone-strong); }
-  .provider-filter { position:relative; display:flex; align-items:center; height:var(--page-control-height); padding:0 var(--space-2); font-size:var(--type-small); color:var(--tone-secondary); }
-  .provider-filter-key { padding:0; border:0; background:none; color:inherit; font:inherit; letter-spacing:inherit; cursor:pointer; white-space:nowrap; }
-  .provider-popup { margin:var(--space-1) 0 0; min-width:10rem; padding:var(--space-3); background:var(--surface-2); box-shadow:var(--shadow-float); border-radius:var(--page-card-radius); }
+  .provider-filter { position:relative; display:flex; }
+  .provider-filter-key[aria-expanded="true"] { background:var(--button-ghost-fill-hover); color:var(--tone-strong); }
+  .provider-filter-key svg { width:12px; height:12px; margin-right:-2px; color:var(--tone-tertiary); }
+  .provider-popup { margin:0; min-width:10rem; padding:var(--space-3); border:0; background:var(--surface-raised); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); border-radius:var(--radius-lg); }
   .provider-popup label { display:flex; align-items:center; gap:var(--space-2); padding:var(--space-2); color:var(--tone-primary); }
   input { appearance:none; width:var(--space-4); height:var(--space-4); margin:0; border:var(--border-hairline) solid var(--tone-tertiary); border-radius:var(--radius-sm); background:var(--surface-input); }
   input:checked { background:var(--tone-primary); border-color:transparent; }
   input:checked::after { content:""; display:block; width:var(--space-2); height:var(--space-1); margin:var(--space-1) auto; border-left:var(--border-strong) solid var(--surface-ink); border-bottom:var(--border-strong) solid var(--surface-ink); transform:rotate(-45deg); }
   @media (hover:hover) and (pointer:fine) and (min-width:721px) {
-    .provider-filter { padding:0; }
-    .provider-filter-key { display:flex; align-items:center; gap:var(--space-1); height:28px; padding-inline:var(--space-2); border-radius:var(--radius-md); }
-    .provider-popup { min-width:176px; margin:0; }
+    .provider-popup { min-width:176px; }
     .provider-popup label { cursor:pointer; }
     input:checked::after { border-color:var(--popover-fill); }
   }
-  :is(.provider-filter-key,input):focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--space-1); }
+  input:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--space-1); }
 </style>

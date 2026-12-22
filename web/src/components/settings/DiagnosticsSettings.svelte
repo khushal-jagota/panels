@@ -3,11 +3,11 @@
   import SettingsPage from "./SettingsPage.svelte";
 
   /* The home machine's diagnostics: the VPS page, with its freshness status and window
-     control in the title row. */
+     control in the title row and the machine's size under the title. */
 </script>
 
 <VpsPage>
-  {#snippet frame(controls, body)}
-    <SettingsPage title="Diagnostics" actions={controls}>{@render body()}</SettingsPage>
+  {#snippet frame(controls, machine, body)}
+    <SettingsPage title="Diagnostics" actions={controls} meta={machine}>{@render body()}</SettingsPage>
   {/snippet}
 </VpsPage>

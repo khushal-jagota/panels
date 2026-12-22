@@ -144,6 +144,16 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   is_backlogged: boolean;
   proposal_id: number;
 }
+/** A file that a Worker sent with its proposal, before Panels keeps a copy. */
+export interface SentFile {
+  readonly media_type: string;
+  readonly byte_count: number;
+  text(): string;
+  /** Keep a copy under this ID, which its row then names. */
+  keep(stored_file_id: string, name: string): void;
+}
+/** By the path that the text gives, for example `artifacts/screen.png`. */
+export type SentFiles = ReadonlyMap<string, SentFile>;
 export interface TicketEdit {
   stage_reviewers?: StageReviewers;
   expected_stage_reviewers?: StageReviewers;
