@@ -1,4 +1,3 @@
-/** Codex's card and login boundaries. */
 export interface CodexModel {
   readonly model_id: string;
   readonly display_name: string;
@@ -33,7 +32,6 @@ export interface CodexLoginRejectionMemory {
   forget(generation: CodexLoginGeneration | null): void;
   applies_to(generation: CodexLoginGeneration | null): boolean;
 }
-/** The login adapter supplies only the card's nonsecret comparison operands. */
 export interface CodexLoginStanding {
   readonly stored: StoredCodexLogin;
   readonly generation: CodexLoginGeneration | null;

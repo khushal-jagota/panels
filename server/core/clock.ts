@@ -10,7 +10,6 @@ export interface ParsedIsoDatetime {
   aware: boolean;
   epochMicroseconds: bigint;
 }
-/** Shared clock parsing with explicit awareness and retained microsecond precision. */
 export function parseIsoDatetime(raw: string): ParsedIsoDatetime {
   const invalid = (): never => {
     throw new Error(`Invalid isoformat string: '${raw}'`);
@@ -52,7 +51,6 @@ export function parseIsoDatetime(raw: string): ParsedIsoDatetime {
     micros = '',
     offset: string | undefined;
   if (rest) {
-    // The date/time separator may be any single Unicode code point.
     const separator = Array.from(rest)[0]!;
     const time =
       /^(\d{2})(?::?(\d{2}))?(?::?(\d{2}))?(?:[.,](\d+))?(Z|[+-]\d{2}(?::?\d{2})?)?$/.exec(
@@ -88,7 +86,6 @@ export function parseIsoDatetime(raw: string): ParsedIsoDatetime {
     epochMicroseconds: BigInt(date.getTime()) * 1000n + BigInt(Number(micros.slice(1)) % 1000),
   };
 }
-/** Shared ISO validation, also used by provider timestamp readers. */
 export function parse_iso_datetime(raw: string): Date {
   return parseIsoDatetime(raw).date;
 }

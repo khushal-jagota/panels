@@ -235,10 +235,13 @@ export async function interrupt(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   origin: CancellationOrigin,
+  turn_number?: number,
 ): Promise<void> {
   const lease = await host.acquire_settled(state);
   try {
     if (!state.running_turn) return;
+    // A later turn, such as one a held message started, is not the turn asked to stop.
+    if (turn_number !== undefined && state.running_turn.token.turn_number !== turn_number) return;
     try {
       await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
     } finally {

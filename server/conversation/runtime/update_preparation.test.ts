@@ -1,4 +1,3 @@
-/** An unchanged destination must not enter the update's interruption warning. */
 import { expect, test } from 'vitest';
 import type { ConversationRecord } from '../record/contracts.ts';
 import { ConversationState } from './state.ts';

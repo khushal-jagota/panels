@@ -1,4 +1,3 @@
-/** One selected real transaction candidate fails eight times, then recovers normally. */
 import type { TestCompositionContext } from '../../core/start.ts';
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import type {

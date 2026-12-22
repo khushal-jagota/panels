@@ -5,7 +5,6 @@ export function percentage(value: unknown): number | null {
     ? value
     : null;
 }
-/** Allowance shown in the UI is the percentage left, to the nearest whole number. */
 export function remaining_percent(used_percent: number): number {
   return Math.round(100 - used_percent);
 }
@@ -34,7 +33,6 @@ export function parse_datetime(value: unknown): Date | null {
 export function window_kind(minutes: unknown): BackendUsageWindowKind | null {
   return minutes === 300 ? 'five_hour' : minutes === 10080 ? 'seven_day' : null;
 }
-/** Every adapter builds its windows here, so labels and lengths read the same for each provider. */
 export function usage_window(input: {
   readonly id: string;
   readonly kind: BackendUsageWindowKind;

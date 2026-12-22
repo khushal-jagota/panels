@@ -1,4 +1,3 @@
-/** A server that starts inside a move keeps its writes sealed until the move settles. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ServerMoveAttempt, ServerMoveHeldMarker } from './contracts.ts';
@@ -21,11 +20,6 @@ export function read_held_marker(data_directory: string): ServerMoveHeldMarker |
   return value;
 }
 
-/**
- * The move that holds this server at startup, or null. A new server waits for its commit. An
- * old server past the point of no return never lifts its pause. An old server that stopped
- * before that point is not held: its move service ends the run as failed.
- */
 export function startup_move_hold(data_directory: string): string | null {
   const held = read_held_marker(data_directory);
   if (held !== null) return held.move_id;

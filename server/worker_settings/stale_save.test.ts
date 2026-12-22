@@ -8,9 +8,6 @@ import { routes as manager_routes } from '../managers/routes.ts';
 import { routes } from './routes.ts';
 import { ChiefResources } from './resource_versions.ts';
 import type { FastifyRequest } from 'fastify';
-// The picker and full saves use different HTTP payloads but write the same preset.
-// The phone reads the Worker list and skills as versioned resources: after the saves, each
-// version provider must still build the body that its route serves.
 test('preset saves keep independent model and workflow edits and reject competing or unversioned writes and foreign skill names', async () => {
   const database = fixture();
   const config = loadConfig(undefined, {
@@ -62,7 +59,6 @@ test('preset saves keep independent model and workflow edits and reject competin
     expect((await app.inject({ url })).json()).toEqual(first.json());
     expect((await settings()).specialist_skill.markdown_body).toBe(guidance);
     expect(read(database, ticket.id).workflow).toEqual(ticket.workflow);
-    // A later edit to guidance must keep saved questions and leave the old Ticket alone.
     const saved = first.json();
     expect(
       (await save({ ...saved, guidance: 'Updated guidance.', edited_from: saved })).statusCode,

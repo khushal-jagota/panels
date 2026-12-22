@@ -1,4 +1,3 @@
-/** The 14 existing findings tests, with their original parameter cases and simulated clock. */
 import { expect, test } from 'vitest';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import * as configuration from '../stalls/configuration.ts';

@@ -48,7 +48,6 @@ export class ServiceResource<T> {
   }
 
   own(value: T | undefined): T | undefined {
-    // createApp publishes its identity before registration, then returns that identity.
     if (value === undefined || this.#value === value) return value;
     if (this.#value !== undefined) throw new Error(`${this.name} already owns a service`);
     this.#value = value;

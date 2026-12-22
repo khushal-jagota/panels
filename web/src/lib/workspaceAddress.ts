@@ -13,21 +13,16 @@ export type WorkspaceSelection =
   | { kind: "ticket"; id: string; openedFromManagerId?: string }
   | { kind: "manager"; id: string };
 
-// The whole address: what the pane shows, which list the rail shows, and the artifact its reader has open. Nothing else decides any of them.
 export type WorkspaceAddress = {
   selection: WorkspaceSelection;
   view: WorkspaceView;
-  // The file that the selected Ticket or Chief reader shows in place of its document.
   openFile: ViewerTarget | null;
   selectedConversationId?: string | null;
 };
 
-// What the rail draws, read off the address alone.
 export type WorkspaceOpening = {
   view: WorkspaceView;
-  // The Item drawn open. A Ticket opened from inside an Item keeps its Item open.
   openManagerId: string | null;
-  // Exactly one row carries the selected mark, and it is what the pane shows.
   markedManagerId: string | null;
   markedTicketId: string | null;
   chiefMarked: boolean;
@@ -41,9 +36,6 @@ function decodeSegment(segment: string): string {
   }
 }
 
-// The empty Workspace and a Ticket that names no Item belong to Tickets. Selections
-// with Item context belong to Managers. An address only carries `?view=` when the
-// reader asked for the other one.
 export function impliedWorkspaceView(selection: WorkspaceSelection): WorkspaceView {
   if (selection.kind === "none") return "tickets";
   if (selection.kind === "ticket" && !selection.openedFromManagerId) return "tickets";
@@ -120,29 +112,15 @@ function selectionPath(selection: WorkspaceSelection): string {
   return `#/workspace/${encodeURIComponent(selection.id)}`;
 }
 
-/** The address this one should have been, when its bare id names a manager.
- *
- * The grammar cannot tell one bare id from another, so `#/workspace/<id>` is read as a
- * Ticket. A link of that shape pointing at a manager therefore opened the Ticket
- * page and said "ticket not found", while four of the six requests behind it asked Ticket
- * questions about a manager id. Each answered 404 in 96 bytes and was retried a
- * second later, and then again on every later reconciliation, because a 404 carries no
- * revision and so always looks like it changed.
- *
- * The browser can tell, because the navigation publication holds that manager. So
- * this is answered where the answer is known rather than guessed at in the grammar.
- *
- * The corrected address does not carry the original's view. That view was implied by the
- * misreading - a bare Ticket implies the Tickets list - so keeping it would pin the
- * manager's own address to the wrong list. Returns null when there is nothing to
- * correct, which is every ordinary address.
+/**
+ * A bare id naming a manager, read as a Ticket, drew 404s that were retried on every
+ * reconciliation, so the address must be corrected.
  */
 export function correctedWorkspaceAddress(
   address: WorkspaceAddress,
   namesAnManager: (id: string) => boolean
 ): string | null {
   const selection = address.selection;
-  // An id that arrived as item/<item>/<ticket> is already unambiguous.
   if (selection.kind !== "ticket" || selection.openedFromManagerId) return null;
   if (!namesAnManager(selection.id)) return null;
   return workspaceAddress({ kind: "manager", id: selection.id });

@@ -1,11 +1,12 @@
 const prefix = '/api/conversation/conversations/';
 
-/** Where to fetch a file one of this conversation's messages carries. */
 export function conversationFileHref(conversationId: string, storedFileId: string): string {
   return `${prefix}${encodeURIComponent(conversationId)}/files/${encodeURIComponent(storedFileId)}`;
 }
 
-/** Read the original segments before URL normalization. Callers check the server separately. */
+/**
+ * Read the original path segments before URL normalization; callers check the server separately.
+ */
 export function conversationFileAddress(path: string) {
   if (!path.startsWith(prefix)) return null;
   const parts = path.slice(prefix.length).split('/');

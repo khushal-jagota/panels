@@ -1,4 +1,3 @@
-/** Plain JSON records for persisted updates. */
 import type {
   PublishedUpdate,
   ArtifactSource,

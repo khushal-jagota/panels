@@ -1,4 +1,3 @@
-/** A package selector and readelf's machine field must both prove exclusion. */
 import { expect, test } from 'vitest';
 import { elf_architecture_exclusion } from './elf.ts';
 

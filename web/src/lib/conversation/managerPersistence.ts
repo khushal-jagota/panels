@@ -3,7 +3,6 @@ export function previousManagerKey(key: string): string {
   return key.replace(/^owner:manager:/, "owner:sprint-item:");
 }
 
-/** Use the alias supplied by the workspace read to recover this Manager's tab state. */
 export function managerConversationKey(key: string, previousId?: string): string {
   if (!previousId) return key;
   const previous = `owner:manager:${previousId}`;
@@ -27,7 +26,7 @@ export function managerConversationKey(key: string, previousId?: string): string
         break;
       }
     }
-  } catch { /* Leave the prior value available if the tab cannot store its replacement. */ }
+  } catch {}
   return key;
 }
 
@@ -40,7 +39,7 @@ export function readConversationSessionValue(prefix: string, key: string): strin
     try {
       window.sessionStorage.setItem(prefix + key, saved);
       window.sessionStorage.removeItem(prefix + previous);
-    } catch { /* The previous value is still available when storage is full. */ }
+    } catch {}
   }
   return saved;
 }

@@ -1,4 +1,3 @@
-/** Linux executor runtimes reuse the application's owned archive and admission path. */
 import { open, mkdir, mkdtemp, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exists, is_file } from '../backup/evidence.ts';

@@ -1,4 +1,3 @@
-/** Build the selected Node payload's native closure, then seal its final bytes. */
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
@@ -81,7 +80,6 @@ export async function complete_node_runtime(
   if (readelf === null || patchelf === null)
     throw new RuntimeContractError('packaging requires build-only patchelf and readelf');
   const library_root = join(app_root, PRIVATE_LIBRARY_DIRECTORY);
-  // Candidate links must not redirect the builder's copies outside its app tree.
   const { resolved_path } = await import('../paths.ts');
   if (!path_is_within(app_root, await resolved_path(library_root)))
     throw new RuntimeContractError('native library directory escapes archive');

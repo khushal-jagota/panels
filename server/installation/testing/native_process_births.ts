@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import type { WorkerProcess } from '../../worker_supervision/contracts.ts';
 
-/** Keep all generations while expanding ancestry only from identified live generations. */
 export function record_native_processes(
   recorded: Map<string, WorkerProcess>,
   snapshot: ReadonlyMap<number, WorkerProcess>,

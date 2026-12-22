@@ -1,4 +1,3 @@
-/** Diagnostic identity for this CLI installation. Authentication remains separate. */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';

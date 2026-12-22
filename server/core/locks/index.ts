@@ -68,7 +68,6 @@ export function acquireRuntimeOwnership(dbPath: string): LockHandle {
   try {
     if (canonical_database_path(dbPath) !== canonical)
       throw new Error('database identity changed during runtime ownership acquisition');
-    // Python permits a missing DB in an existing parent, but never creates that parent.
     const legacy = lock_file(
       `${canonical}.conversation-owner.lock`,
       constants.O_RDWR | constants.O_CREAT | constants.O_APPEND,

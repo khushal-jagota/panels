@@ -1,9 +1,5 @@
 <script lang="ts">
   import { type MenuPoint } from "../lib/contextMenu";
-  /* The Ticket's own page controls, at the right end of its top line: a machine move's
-   * status while there is one, and the ••• menu. What became of an action is bound out,
-   * so the page can show it under the recap. The sidebar's right-click menu on a Ticket
-   * row is this same component, given `at`, so both menus hold one list. */
   import { createQuery } from "@tanstack/svelte-query";
   import type { TicketDetail } from "../lib/types";
   import { mutateJsonAndWaitForScreen } from "../lib/mutate";
@@ -23,11 +19,9 @@
     locale?: TicketLocale;
     cleanupNote?: string | null;
     error?: unknown;
-    /** A right-click menu's place; see PageActionsMenu. */
     at?: { x: number; y: number } | null;
     onclose?: (returnFocus: boolean) => void;
     menuState?: boolean | MenuPoint;
-    /** Extra rows from the sidebar or Review, put first. */
     lead?: PageMenuEntry[];
   } = $props();
   const askDelete = ticketDeletion();

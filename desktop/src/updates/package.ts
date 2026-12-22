@@ -23,7 +23,6 @@ async function removeVerificationFiles(folder: string): Promise<void> {
   await run('/bin/rm', ['-rf', folder]);
 }
 
-/** Reuse release discovery and manifest parsing without handing a check to Squirrel. */
 export class DesktopReleaseSource extends AppUpdater {
   private verified: VerifiedDesktopUpdate | null = null;
 
@@ -108,7 +107,7 @@ async function verifyPackage(file: string, sha512: string, version: string, fold
       '-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist'),
     ]);
     if (bundleVersion.trim() !== version) throw new Error('The signed Mac bundle version did not match the offer.');
-    // Read the capability from the signed bundle. An older app clears a receipt at restart.
+    // Read the capability from the signed bundle; an older app clears a receipt at restart.
     const capability = await run('/usr/bin/plutil', [
       '-extract', 'PanelsResumesMachineUpdates', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist'),
     ]).catch(() => null);
@@ -119,7 +118,6 @@ async function verifyPackage(file: string, sha512: string, version: string, fold
   }
 }
 
-/** Squirrel only sees the approved ZIP, via a private feed for the life of this request. */
 export async function prepareNativeInstall(candidate: VerifiedDesktopUpdate): Promise<void> {
   const file = await open(candidate.file, 'r');
   const token = randomBytes(32).toString('hex');

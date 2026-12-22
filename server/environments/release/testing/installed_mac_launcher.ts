@@ -1,5 +1,3 @@
-/** Inspect the actual joined app in the disposable account. Only the PR fixture
- * changes its signing identity. Production admission always uses the published bytes. */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -35,8 +33,7 @@ async function inspect(app: string) {
   ]);
   const { stderr } = await run('/usr/bin/codesign', ['-dv', '--verbose=4', app]);
   const binary = join(app, 'Contents/MacOS/Panels');
-  // Only the signature is allowed to change when adapting the joined app.
-  // otool prints section contents without addresses/headers with -X.
+  // otool prints section contents without addresses or headers when run with -X.
   const { stdout } = await run('/usr/bin/otool', ['-X', '-s', '__TEXT', '__text', binary]);
   const bytes = stdout
     .split('\n')

@@ -1,4 +1,3 @@
-/** The small Codex wire contracts consumed by Panels, not an upstream schema. */
 import { is_json_record, JsonNumber } from '../../../core/http/numeric_json.ts';
 export class CodexProtocolError extends Error {}
 

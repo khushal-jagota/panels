@@ -86,7 +86,7 @@ export async function git(
     GIT_OPTIONAL_LOCKS: '0',
     GIT_TERMINAL_PROMPT: '0',
   };
-  // Shared child owner strips inherited Git overrides. Explicit flags survive that filter.
+  // The shared child owner strips inherited Git overrides; explicit flags survive that filter.
   return shared_git(
     path,
     ['-c', 'core.askPass=', ...args],
@@ -172,10 +172,8 @@ export function workspace_identity(
     closeSync(descriptor);
   }
 }
-// Build caches hold copies of other repositories, not work. Xcode's DerivedData and SwiftPM's
-// .build keep package clones whose objects and origin are absolute paths to a sibling copy, so
-// Git cannot read them once their folder moves. A build can name its own DerivedData folder,
-// such as DerivedData-optimised.
+// Xcode DerivedData and SwiftPM .build keep package clones with absolute paths, so Git cannot
+// read them after their folder moves.
 const BUILD_CACHE_DIRECTORIES = ['.venv', 'node_modules', '.build'];
 const build_cache = (name: string) =>
   BUILD_CACHE_DIRECTORIES.includes(name) || name.startsWith('DerivedData');

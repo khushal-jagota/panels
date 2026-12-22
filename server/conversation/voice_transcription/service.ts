@@ -1,4 +1,3 @@
-/** Audio stays browser-owned. A successful transcription returns only its words. */
 import type { VoiceTranscriptionAdapters, VoiceTranscriptionConfiguration } from './contracts.ts';
 import {
   VoiceTranscriptionFailed,

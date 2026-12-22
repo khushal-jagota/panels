@@ -46,7 +46,7 @@ let release;
 const held = new Promise((resolve) => { release = resolve; });
 async function* input() {
   yield { type: 'user', message: { role: 'user', content: 'Reply with the single word OK. Do not use any tool.' }, parent_tool_use_id: null, session_id: '' };
-  await held; // stay open, as a conversation does between turns
+  await held;
 }
 const started = Date.now();
 let phase = 'turn';

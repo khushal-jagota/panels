@@ -37,7 +37,6 @@
     }
     else { if(openFolders.size>=64) openFolders.delete(openFolders.values().next().value!); openFolders.add(path); }
   }
-  // The dock changes the available height. Reveal the preview once its content has a size.
   function reveal(node: HTMLElement) {
     const observer = new ResizeObserver(() => {
       if (node.classList.contains("prose") && !node.textContent?.trim()) return;
@@ -103,7 +102,6 @@
   {#each displayed?.entries ?? [] as item (item.key)}
     {@const target = managedFileTargetFromLinkHref(item.href)}
     {#if owner.kind === "ticket" && item.directory === "artifacts"}
-      <!-- The Ticket's artifacts folder is the root already named by the heading. -->
       <div class="artifact-catalog-children root">
         <PagedArtifacts {owner} directory={item.directory} {onFolderChange} bind:preview />
       </div>

@@ -1,4 +1,3 @@
-/** Decode the home inventory without loading a native package or a build tool. */
 import { posix } from 'node:path';
 import { is_record } from '../../core/records.ts';
 import type { DarwinHomeInventory } from './mac_home_contracts.ts';

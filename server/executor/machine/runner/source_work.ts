@@ -1,4 +1,3 @@
-/** Retain admitted source promises independently of the caller that observes them. */
 import { same_reference } from '../../child_reference.ts';
 import type { ChildReference } from '../../wire.generated.ts';
 import type { MachineChildStateContract } from './command_contracts.ts';

@@ -6,8 +6,8 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null;
 }
 
-// A title or a prose description alone does not establish what the tool will touch.
-// Read only the target fields. Raw input can also contain file contents and credentials.
+// Raw tool input can contain file contents and credentials, so only the named target fields are
+// read.
 export function permission_scope({ toolCall: tool, options }: RequestPermissionRequest) {
   const input = is_record(tool.rawInput) ? tool.rawInput : {};
   const paths = new Set<string>();
@@ -27,13 +27,13 @@ export function permission_scope({ toolCall: tool, options }: RequestPermissionR
   if (access === 'execute' && !command) detail.push('The backend did not specify a command.');
   else if (!has_target) detail.push('The backend did not specify a target.');
 
-  // A reply carries only an ID. If two choices share one, neither can be selected unambiguously.
+  // An ACP permission reply carries only an option ID, so options sharing one ID cannot be
+  // selected.
   const distinct = options.filter(
     (option) => options.filter((other) => other.optionId === option.optionId).length === 1,
   );
   const shown = (option: PermissionOption) =>
     option.kind.startsWith('reject') || (!!access && has_target);
-  // An allow choice without a named target stays hidden. Only Dangerous mode can choose it.
   return {
     detail: detail.join('\n'),
     offered: distinct.filter(shown),
@@ -42,7 +42,8 @@ export function permission_scope({ toolCall: tool, options }: RequestPermissionR
 }
 
 export function permission_choice(option: PermissionOption): PermissionAskOption {
-  // ACP can describe a plan bypass and ordinary approval with the same allow_once kind.
+  // ACP can give a plan bypass and an ordinary approval the same allow_once kind, so the option
+  // name is checked too.
   const bypass =
     option.kind.startsWith('allow') &&
     (option.optionId === 'plan_bypass' ||

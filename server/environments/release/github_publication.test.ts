@@ -1,6 +1,6 @@
-/** Risk: server publication steals desktop latest, or exposes a manifest before all checked assets exist.
- * Existing archive proofs do not exercise the GitHub Release write boundary. These isolated adapter
- * cases reuse temporary files and mock HTTP; neither starts a browser or a connected host.
+/**
+ * Risk: server publication steals desktop latest, or exposes a manifest before all checked assets
+ * exist.
  */
 import { expect, test } from 'vitest';
 import { createHash } from 'node:crypto';

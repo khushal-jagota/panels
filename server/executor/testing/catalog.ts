@@ -1,4 +1,3 @@
-/** One real-mailbox exchange; no listener or backend provider. */
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { readFileSync } from 'node:fs';
 import { createDatabase } from '../../core/database/index.ts';

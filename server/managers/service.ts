@@ -153,7 +153,7 @@ export function delete_manager(
         if (!tx.get('SELECT 1 FROM tickets WHERE id=? AND manager_id=?', [ticket_id, id])) continue;
         conversation_ids.push(read_deletion_subject(tx, ticket_id).conversation_id);
         hand_over_sources(tx, { kind: 'ticket', id: ticket_id }, CHIEF, o.now);
-        apply(tx, 'delete', ticket_id, { ...o, even_while_running: true });
+        apply(tx, 'delete', ticket_id, o);
         deleted_ticket_ids.push(ticket_id);
       }
       // A Ticket that arrived after the agreement was not agreed to. It moves to The Boss.

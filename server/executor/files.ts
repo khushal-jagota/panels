@@ -1,5 +1,4 @@
 import { counter } from './logic/counters.ts';
-/** Home file intake: async byte work, retained parents and bounded publication. */
 import { constants, fstat, fsync, lstatSync, read, readFile, renameSync, write } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
 import { link, lstat, mkdir, open, rename, rmdir, unlink } from 'node:fs/promises';
@@ -33,7 +32,6 @@ import type {
 } from './contracts.ts';
 export type { FileVersion } from './machine/file_metadata.ts';
 
-/** Proven cleanup failures, distinct from an operation's ordinary refusal. */
 export class FileCleanupError extends AggregateError {
   readonly cleanup_errors: readonly unknown[];
   constructor(errors: readonly unknown[], cleanup_errors: readonly unknown[]) {
@@ -54,7 +52,6 @@ function check_aborted(signal?: AbortSignal): void {
 function has_code(error: unknown, code: string): boolean {
   return error instanceof Error && 'code' in error && error.code === code;
 }
-/** Cleanup cannot hide either the operation failure or another cleanup failure. */
 async function with_cleanup<T>(
   work: () => Promise<T>,
   cleanup: () => void | Promise<void>,
@@ -92,7 +89,6 @@ function at(parent: DirectoryHandle, leaf: string): string {
   if (parent.fd < 0) throw new ExecutorValidationError('directory descriptor is closed');
   return `/proc/self/fd/${parent.fd}/${component(leaf)}`;
 }
-/** Refuse before intake. This checks the actual capability namespace, without a fallback. */
 export async function assert_file_support(): Promise<void> {
   if (process.platform === 'darwin') return;
   require_linux();
@@ -140,7 +136,7 @@ async function is_symlink(path: string): Promise<boolean> {
     throw error;
   }
 }
-/** Source-compatible preflight. Descriptor walks, rather than this path, authorize I/O. */
+/** Descriptor walks, rather than this path, authorize I/O. */
 export async function contained_path(root: string, relative_path: string): Promise<string> {
   if (
     !relative_path ||
@@ -237,7 +233,6 @@ const read_descriptor = promisify(read);
 const write_descriptor = promisify(write);
 const read_descriptor_file = promisify(readFile);
 const sync_descriptor = promisify(fsync);
-/** Libc owns the open and close. Node's async I/O borrows the descriptor for each call. */
 class DarwinFileHandle implements DirectoryHandle, ReadableFileHandle, WritableFileHandle {
   fd: number;
 
@@ -337,7 +332,6 @@ export function create_file_at(target: HeldFileLocation): Promise<WritableFileHa
     0o600,
   );
 }
-/** Positional reads leave the descriptor ready for another operation starting at zero. */
 export async function descriptor_hash(
   incoming: InputFileReader,
   options: FileOperationOptions = {},
@@ -528,7 +522,6 @@ export function rename_at_sync(
     rename_relative(from.fd, component(source_leaf), to.fd, component(target_leaf));
   else renameSync(at(from, source_leaf), at(to, target_leaf));
 }
-/** link() refuses an occupied hold name. No target bytes are copied or opened. */
 export async function link_at(
   parent: DirectoryHandle,
   source_leaf: string,
@@ -550,7 +543,6 @@ export async function unlink_at(
     if (!options.missing_ok || !has_code(error, 'ENOENT')) throw error;
   }
 }
-/** Removes an empty folder and reports it. A folder with content, or an absent one, stays. */
 export async function remove_empty_directory_at(
   parent: DirectoryHandle,
   leaf: string,

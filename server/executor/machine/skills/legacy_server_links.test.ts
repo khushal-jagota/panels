@@ -17,8 +17,8 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-// Machine code refuses an entry it does not own, so the server's old links in a provider account
-// folder would stop its first Ticket start. No other test proves the server removes only its own.
+// Machine code refuses an entry it does not own, so the server's old account-folder links would
+// stop its first Ticket start.
 test('machine code removes only the server links from each provider account skills folder', () => {
   const root = mkdtempSync(join(tmpdir(), 'account-skills-'));
   roots.push(root);
@@ -46,6 +46,5 @@ test('machine code removes only the server links from each provider account skil
   expect(remove_server_account_skill_links(parent, [first!, second!, ...rest])).toBeNull();
   expect(readdirSync(folder(first))).toEqual(['own-skill']);
   expect(readlinkSync(join(folder(second), 'panels'))).toBe(join(machine, 'panels'));
-  // A home that held no server link gets no lock file.
   expect(readdirSync(second!.path)).toEqual([second!.skills_directory.split('/')[0]]);
 });

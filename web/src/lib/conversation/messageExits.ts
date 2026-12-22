@@ -1,7 +1,6 @@
 import { FOCUS_EXIT_MS } from '../motion/timings';
 import { collapseConversationRow, fadeConversationExit } from './surfaceMotion';
 
-/** Keep only disappearing local bubbles until their exit frees the occupied space. */
 export class MessageExits<T extends { key: string; local: unknown; item: unknown }> {
   constructor(private readonly focus = () => false) {}
   private nodes = new Map<string, HTMLElement>();
@@ -35,7 +34,6 @@ export class MessageExits<T extends { key: string; local: unknown; item: unknown
         const operation = exit;
         void (async () => {
           if (focus) {
-            // The thread moves the other bubbles when this row disappears.
             const fade = node.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FOCUS_EXIT_MS, fill: 'forwards' });
             operation.abort.signal.addEventListener('abort', () => fade.cancel(), { once: true });
             await fade.finished.catch(() => {});

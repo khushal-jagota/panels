@@ -1,4 +1,3 @@
-/** Claim at most two runs; each source owns one execution through its final write. */
 import type { OwnedAreaContext } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { RuntimeLimits, SourceRun, SourceRuntime, RunResult } from './contracts.ts';

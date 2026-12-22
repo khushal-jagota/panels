@@ -1,14 +1,9 @@
 # Share a running application through a preview
 
 The owner and Chief can publish previews. Workers and Managers ask the Chief to publish theirs.
-Every command names the Ticket with
-`--ticket <ticket-id>`. The design, the trust boundary, and the limits are in
-[docs/previews.md](../../docs/previews.md).
+Every command names the Ticket with `--ticket <ticket-id>`. How previews work is in
+[docs/previews.md](../../docs/previews.md), and the code is in `server/previews/`.
 Only put code you trust behind a preview: it runs in Regular Staff's own browser origin.
-
-The server reserves the address. The Ticket's machine code checks the application
-locally and relays it through the server. The Ticket can run on a different machine
-from the Chief.
 
 ## Steps
 
@@ -19,16 +14,13 @@ from the Chief.
 3. The Worker starts the application from its Ticket worktree, on `127.0.0.1`, on a free
    unprivileged port, serving that exact `base_path` including the trailing slash. It
    sends the port to the Chief.
-4. The Chief runs `panels preview register --ticket <ticket-id> --port <port>`. The Ticket's
-   machine checks that the listener belongs to the Ticket's worktree. The command returns
-   the `url` to share. Share that URL, not the bare prefix.
+4. The Chief runs `panels preview register --ticket <ticket-id> --port <port>`. The command
+   returns the `url` to share. Share that URL, not the bare prefix.
 5. When finished, the Chief runs `panels preview stop --ticket <ticket-id>`, and the Worker
    stops the application process. A preview also ends when the Ticket is done.
 
 `panels preview show --ticket <ticket-id>` prints the current generation and link. For an ended preview it also prints the reason.
-
-If the Ticket's machine is away, or its machine code is too old for previews, `prepare` and
-`register` say so. Nothing waits for the machine.
+If a preview ends, for example after a server or machine restart, prepare and register again.
 
 ## Making the app work under the prefix
 
@@ -42,8 +34,3 @@ Assets, API calls, redirects, cookies, and hot reload all use the generation pre
   and no Domain.
 - Root-only apps, root auth callbacks, `__Host-` cookies, public hot-reload ports, and
   applications outside the Ticket worktree are unsupported. Adapt the app before sharing the link.
-
-## Restarts
-
-A restarted app can keep its generation if it listens on the same port in the same Ticket worktree and passes the ownership checks within 30 seconds. If the preview ends, prepare and register a new one.
-A server restart, machine restart, or lost relay ends the generation. Prepare and register again after it.

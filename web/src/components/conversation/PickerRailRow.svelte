@@ -1,10 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  // One part in a rail. `on` is the part whose choices are showing, `held` is a part that
-  // is selected but not showing, and `dim` is a part that cannot be chosen right now.
-  // The row is a panel action, so the list's ArrowLeft reaches it and the picker keeps
-  // its focus when the row is pressed.
   let {
     on = false,
     held = false,
@@ -65,7 +61,6 @@
   .picker-rail-row.on { background: var(--surface-recessed); color: var(--text-strong); }
   .picker-rail-row.dim { color: var(--text-faintest); opacity: .45; }
   .picker-rail-row.dim:hover { background: transparent; color: var(--text-faintest); }
-  /* A backend mark is the one coloured icon a row carries. An unavailable part greys it. */
   .picker-rail-row.dim :global(.model-picker-mark:not(.picture)) { filter: grayscale(1); }
   :global(.listbox-picker-panel[aria-busy="true"]) .picker-rail-row { cursor: progress; opacity: .55; }
 </style>

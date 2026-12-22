@@ -1,5 +1,4 @@
-// Shared by the sidebar and the iPhone app. Keep the generator independent of the DOM.
-// A character selects a composition and a fixed seed. The seed retains each approved print's details.
+// The seed retains each approved print's details, so changing a seed changes shipped art.
 const seeds = {
   wizard: 0,
   headphones: 1,
@@ -462,7 +461,7 @@ export default function scene(w, h, character, stacked = w < 240) {
           ),
         );
         break;
-      case "ghost": // Ghost · House
+      case "ghost":
         sky +=
           T(
             n ? 94 : 104,
@@ -505,7 +504,7 @@ export default function scene(w, h, character, stacked = w < 240) {
           ),
         );
         break;
-      case "terminal": // Terminal · Array
+      case "terminal":
         sky +=
           F(4, (t) => glint(t * 40 + 108, 9 + (t % 2) * 6, 0.8)) +
           cloud(
@@ -544,7 +543,7 @@ export default function scene(w, h, character, stacked = w < 240) {
         }
         over = place(R(-25, -5, 50, 12, z) + pane(-17, -3, 7));
         break;
-      case "centurion": // Centurion · Arena
+      case "centurion":
         sky += cloud(T(117, 16, 0.91, birds));
         underneath = place(
           F(8, (t) =>
@@ -587,7 +586,7 @@ export default function scene(w, h, character, stacked = w < 240) {
             F(5, (t) => grass(38 - t * 6, 5, 0.9)),
         );
         break;
-      case "wings": // Wings · Cloud temple
+      case "wings":
         sky += F(8, (t) => glint(75 + t * 25, 10 + (t % 3) * 6, 0.5));
         underneath = place(
           cloudbank(-135, 4, 0.59) +
@@ -617,7 +616,7 @@ export default function scene(w, h, character, stacked = w < 240) {
           ),
         );
         break;
-      case "painter": // A canvas in the field
+      case "painter":
         sky += cloud(T(X - 6, 13, 0.67, birds));
         underneath = place(
           F(10, (t) => grass(60 - t * 12, 6, r() * 0.77 + 0.5)),
@@ -660,7 +659,7 @@ export default function scene(w, h, character, stacked = w < 240) {
             ),
           );
         break;
-      case "director": // Camera on a ridge
+      case "director":
         sky += cloud(mist(145, 13, 0.52));
         underneath = place(
           P("M-159 9Q-55 -17 22 -6L80 -18L106 -17V11Z", k, 0.68) +
@@ -685,7 +684,7 @@ export default function scene(w, h, character, stacked = w < 240) {
             L("M15 -38H21V-31", b, 2),
         );
         break;
-      case "press": // Bicycle and a bundle of papers
+      case "press":
         sky += cloud(
           mist(121, 15, 0.55) +
             place(
@@ -732,7 +731,7 @@ export default function scene(w, h, character, stacked = w < 240) {
           R(-29, -38, 12, 5, m) +
           L("M-25 -39V-27", k, 1.8);
         break;
-      case "flare": // Daybreak across the fields
+      case "flare":
         sky =
           cloud(mist(140, 12, 0.48) + T(X - 17, 19, 0.65, birds)) +
           F(9, (t) =>
@@ -770,7 +769,6 @@ export default function scene(w, h, character, stacked = w < 240) {
           D(0, -35, 3, z);
         break;
       case "racer": {
-        // White edges and alternating kerb blocks follow the same road.
         const end = n ? Y + 5 : h + 1,
           top = Y - 19,
           height = end - top;

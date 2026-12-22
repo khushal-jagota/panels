@@ -62,7 +62,7 @@ async function setup() {
           terminal: false,
           machine_id: 'mac',
           blocked: false,
-          stage_ownership: 'agent',
+          stage_ownership: 'worker',
           created_at: value.updated_at,
           ...value,
         }),
@@ -248,14 +248,15 @@ test('the live list orders by need, pages after need filtering, and counts what 
       for (const manager of [null, { kind: 'manager', id: f.held } as const]) {
         const filters = { manager, scope, machine_id: null, unblocked: false, needs: [] };
         const rest = { stages: [], excluded_stages: [], worker_types: [] };
-        // A search takes its Tickets from the text index, and reads no other long text.
-        const steps = [null, 'agreed'].flatMap((search) =>
+        const planned = (search: string | null) =>
           f.database.read((sql) =>
             plans(sql, (seen) =>
               list_ticket_summaries(seen, { ...filters, ...rest, search }, null, null),
             ),
-          ),
-        );
+          );
+        const steps = [...planned(null), ...planned('agreed')];
+        // In the index, a long search with repeated words held the server for up to 27 seconds.
+        expect(planned('the '.repeat(51)).join()).not.toContain('ticket_search');
         const reads = steps.filter(
           (step) => !/^(USE TEMP B-TREE|LIST SUBQUERY|CREATE BLOOM FILTER)/.test(step),
         );
@@ -293,6 +294,7 @@ test('the live list orders by need, pages after need filtering, and counts what 
 
     // Distinct risk: a write leaves the text index unlike the Ticket, and a search then misses the
     // Ticket without an error. So each search must equal a plain read of the stored text.
+    const long = 'the plot and '.repeat(20);
     f.database.write((tx) => {
       const set = (name: string, column: string, value: string) =>
         tx.run(`UPDATE tickets SET ${column}=? WHERE id=?`, [value, f.ids[name]!]);
@@ -307,6 +309,7 @@ test('the live list orders by need, pages after need filtering, and counts what 
           created_at: 1,
         }),
       );
+      set('done', 'recap', long.toUpperCase());
       set('ready_old', 'field_values', JSON.stringify({ brief: 'Larch', what_changes: 'Ash' }));
       set('ready_new', 'title', 'Zinnia bed');
       tx.run(
@@ -342,8 +345,8 @@ test('the live list orders by need, pages after need filtering, and counts what 
     const all: Placed[] = (await read('all')).tickets;
     const stale = 'false,done,false,false';
     const searches = ['FÄHRE "Nine" 40% \\', 'zinnia', 'innia\nPlan', 'agreed brief', 'integrity'];
-    // The index cannot answer a search that is short or that holds a line break.
-    for (const search of [...searches, '"brief"', stale, 'ag', 'Z', 'larch\nash']) {
+    // The index does not answer a search that is short, long, or holds a line break.
+    for (const search of [...searches, '"brief"', stale, 'ag', 'Z', 'larch\nash', long]) {
       const found: Placed[] = (await read(`all&search=${encodeURIComponent(search)}`)).tickets;
       expect(found, search).toEqual(
         all.filter((row) =>

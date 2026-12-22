@@ -1,9 +1,3 @@
-/**
- * The `apply()` observer that marks what navigation must derive again after a Ticket change: the
- * Ticket, any totals that its membership changed, and each conversation it gained or lost. The
- * Ticket mark also covers its blockers and its Worker setup, which its own record shows. The
- * navigation commit step derives the marks at commit.
- */
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import type { TicketChange } from '../../tickets/core/apply.ts';
 import type { TicketImage } from '../../tickets/data/images.ts';

@@ -441,7 +441,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
-  ts_20270112_ticket_text_search(tx) {
+  ts_20270113_ticket_text_search(tx) {
     // Every older Ticket survives, and a search finds its text in the column that holds
     // it. A field name is not text of the Ticket.
     tx.run(`INSERT INTO tickets (id,title,recap,field_values,pending_proposal,employee_backend,stage,ceiling,created_at,updated_at,workflow_json)
@@ -623,6 +623,25 @@ const assertions: Record<string, UpgradeAssertion> = {
           "SELECT child_id,principal_kind,principal_id,closed_at_ms,revoked_at_ms FROM executor_child_assignments WHERE executor_incarnation='beds' ORDER BY child_id",
         ),
       expected: agents.map((agent) => ({ ...agent, revoked_at_ms: null })),
+    };
+  },
+  ts_20270112_command_runs(tx) {
+    // The new table starts empty, so no finished step gains a run.
+    assert.equal(tx.get("SELECT 1 FROM sqlite_schema WHERE name='command_runs'"), undefined);
+    // Attempts survive, and none from before the step is a rerun that a Worker asked for. A release
+    // from before Step Attempts has none to compare.
+    const attempts = tx.get("SELECT 1 FROM sqlite_schema WHERE name='ticket_step_attempts'")
+      ? tx.all<object>('SELECT attempt_id,ticket_id,stage FROM ticket_step_attempts ORDER BY 1')
+      : null;
+    return {
+      read: (sql) => ({
+        runs: sql.all('SELECT * FROM command_runs'),
+        marked: sql.all('SELECT * FROM ticket_step_attempts WHERE rerun_by_worker!=0'),
+        attempts:
+          attempts &&
+          sql.all('SELECT attempt_id,ticket_id,stage FROM ticket_step_attempts ORDER BY 1'),
+      }),
+      expected: { runs: [], marked: [], attempts },
     };
   },
 };

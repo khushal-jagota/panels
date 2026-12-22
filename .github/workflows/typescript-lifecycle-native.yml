@@ -1,8 +1,6 @@
 name: TypeScript lifecycle native ABI
 
-# Runs on the four-hourly schedule (against staging) and on
-# manual runs only; macOS runners are scarce, so neither pull requests nor
-# pushes run this workflow.
+# macOS runners are scarce, so neither pull requests nor pushes run this workflow.
 on:
   schedule:
     - cron: '17 */4 * * *'
@@ -61,7 +59,8 @@ jobs:
               cp "$executor_root/tmp/build/linux-executor-publication.json" "$executor_evidence/publication.json" || status=1
             fi
             local retained=true
-            # Failed entries can still own native work at their original deadline.
+            # Failed entries can still own native work until their original deadline, so their
+            # root is kept.
             if [ "$status" -eq 0 ]; then
               if rm -rf -- "$executor_root"; then retained=false; else status=1; fi
             fi
@@ -109,7 +108,6 @@ jobs:
           test ! -e "$executor_runtime/web/node_modules"
           test ! -e "$executor_runtime/server/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64-musl"
           test -x "$executor_runtime/server/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
-          # Compare retained contributors with the removed-byte count in job.log.
           du --apparent-size -sb "$executor_runtime"/* \
             "$executor_runtime/server/node_modules" \
             "$executor_runtime/agent_backends/node_modules" \
@@ -154,7 +152,8 @@ jobs:
           mkdir -p "$native_root"/{home/.codex,home/.claude,config,cache,data,state,runtime,logs,backups,workspace,files,tickets,app} "$native_evidence"
           printf '{}\n' > "$native_root/config.yaml"
           native_revision=$(git rev-parse HEAD)
-          # Scrub before npm lifecycle scripts or any repository launcher.
+          # Run the env scrub before npm lifecycle scripts or repository launchers, or secrets
+          # reach them.
           env -i PATH="$PATH" LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 \
             GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" MAC_SOURCE_REVISION="$native_revision" \
@@ -218,7 +217,6 @@ jobs:
               throw new Error("The native proof requires a real Darwin arm64 Node runtime");
           '
           scripts/dev npm --prefix server ci
-          # Reuse this host for native process/socket and provider directory/lock evidence.
           scripts/dev npm --prefix server run test -- \
             platform_runtime/worker_processes.native.test.ts platform_runtime/worker_launchd.native.test.ts lifecycle/paths.native.test.ts lifecycle/supervisor_pipe.test.ts \
             previews/darwin.native.test.ts skills/account.test.ts \
@@ -226,12 +224,11 @@ jobs:
             previews/machine.test.ts tests/remote_preview_retention.test.ts \
             ticket_workspaces/filesystem.test.ts --reporter=junit \
             --outputFile "$NATIVE_EVIDENCE/process-home-preview-abi.xml"
-          # Reuse this host for the native machine preview. Other cases in this file
-          # exercise the server's Linux-only file intake and belong to the Linux suite.
+          # Run only the named cases on this host; other cases in the file exercise the server's
+          # Linux-only file intake and belong to the Linux suite.
           scripts/dev npm --prefix server run test -- executor/app_transport.test.ts \
             -t 'machine code on the home account' --reporter=junit \
             --outputFile "$NATIVE_EVIDENCE/machine-preview.xml"
-          # Build the home from separate production inputs, then prove the sealed archive after relocation.
           home_inputs="$TMPDIR/mac-home-inputs"
           home_output="$TMPDIR/mac-home-output"
           home_evidence="$NATIVE_EVIDENCE/mac-home"
@@ -247,7 +244,6 @@ jobs:
             --agent-backends "$home_inputs/agent_backends" --web-dist "$home_inputs/web/dist" \
             --public-cli-entrypoint server/cli/main.ts \
             > "$home_evidence/build.json" 2> "$home_evidence/build.stderr.log"
-          # The canonical producer CLI retires its app path, admits the archive, and proves clean foreground boot.
           cp "$home_output"/*.json "$home_evidence/"
           cp "$home_output/panels-app.tar.gz" "$home_evidence/panels-app.tar.gz"
           export MAC_HOME_BUILD_METADATA="$home_output/mac-home-build.json"

@@ -26,7 +26,7 @@ test('a new home gets the initial files and folders for its role', async () => {
   }
 });
 
-// Risk: Workers lost builds in TMPDIR, and ran Git in the Ticket folder. The zsh note is Mac only.
+// Risk: Workers lost builds in TMPDIR, and ran Git in the Ticket folder.
 test('a Worker home names build-cache, the worktree, and the Mac shell only on a Mac', () => {
   const linux = agent_home_text('worker', false);
   const mac = agent_home_text('worker', true);
@@ -38,8 +38,8 @@ test('a Worker home names build-cache, the worktree, and the Mac shell only on a
   expect(mac).toContain('zsh');
 });
 
-// Distinct risk: Panels starts an agent in its home at every start. A rewrite there
-// would erase the agent's own router and its other files. No other test covers this.
+// Risk: a rewrite of the home at every start would erase the agent's own router and its other
+// files.
 test.each(['manager', 'worker'] as const)(
   'a %s home keeps its own CLAUDE.md, AGENTS.md and other files at the next start',
   async (role) => {
@@ -60,14 +60,13 @@ test.each(['manager', 'worker'] as const)(
   },
 );
 
-// Distinct risk: a router copied from one install's home names that install's owner,
-// machines or projects, and every new install then starts with them.
+// A router copied from one install's home names that install's owner, machines or projects, and
+// every new install then starts with them.
 test.each(['manager', 'chief'] as const)(
   'the %s file is a short router for any install that names its folders and holds no rules',
   (role) => {
     const text = agent_home_text(role);
     for (const part of ['`rules/`', '`logs/`']) expect(text).toContain(part);
-    // Only the Chief's router carries the page section.
     expect(text.includes('## Your page')).toBe(role === 'chief');
     expect(text).not.toMatch(/Khushal|Wren|VPS|Mac 1/);
     expect(text.split('\n').length).toBeLessThan(40);

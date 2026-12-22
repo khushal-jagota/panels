@@ -1,4 +1,3 @@
-/** Bounded release commands own and reap their exact ChildProcess handle. */
 import type { ChildProcess } from 'node:child_process';
 import { access, mkdtemp, open, rm, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
@@ -18,7 +17,6 @@ export interface ReleaseCommandResult {
   readonly stderr: string;
 }
 export interface ReleaseCommandOptions {
-  /** Null is source-equivalent unbounded build work. Runtime admission never uses it. */
   readonly timeout_seconds: number | null;
   readonly cwd?: string;
   readonly environment?: NodeJS.ProcessEnv;

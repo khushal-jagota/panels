@@ -228,13 +228,16 @@ function listed_where(listed: ListedTickets): { where: string; params: string[] 
     clauses.push(`(t.integrity_error_reason IS NOT NULL OR (${settled.join(' AND ')}))`);
   return { where: clauses.join(' AND '), params };
 }
+/** A long search with repeated words costs the text index more than a read of all text. */
+const LONGEST_INDEXED_SEARCH = 200;
 /**
- * The text index holds each run of three characters inside one text. It cannot find shorter text,
- * or text across the line break between two fields. Its query language stops at a NUL. Null asks
- * for a read of every listed text instead.
+ * The search in the query language of the text index, or null if all text must be read. The index
+ * finds no text under three characters or across two fields, and its language stops at a NUL.
  */
 function text_index_match(search: string): string | null {
-  return [...search].length < 3 || /[\n\0]/.test(search) ? null : quote_search_term(search);
+  return [...search].length < 3 || search.length > LONGEST_INDEXED_SEARCH || /[\n\0]/.test(search)
+    ? null
+    : quote_search_term(search);
 }
 function summary_records(
   sql: ReadSql,
@@ -242,8 +245,6 @@ function summary_records(
   listed: ListedTickets,
 ): SummaryRecord[] {
   const match = search ? text_index_match(search) : null;
-  // Only a search outside the text index needs the bodies. The navigation record already carries
-  // the recap.
   const text = search && match === null ? ',t.recap,t.field_values,t.pending_proposal' : '';
   const { where, params } = listed_where(listed);
   // A broken Ticket shows other text than it stores, so each list searches it itself.
@@ -359,8 +360,7 @@ export function list_ticket_summaries_by_flags(
     )
       continue;
     if (filters.search) {
-      // Text of a stage that the workflow no longer declares does not count here, but the text index
-      // holds it. So each found Ticket is read, as before.
+      // The text index also holds the text of stages that the workflow no longer declares.
       const ticket = data.read_ticket(sql, row.id);
       const text = [
         v.title,

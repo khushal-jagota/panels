@@ -19,7 +19,7 @@ A new or changed Ticket title can have at most six words, split on spaces. Exist
 A recap is 80 characters at most. The server refuses a recap that names an internal ID: a Ticket or Manager ID, a Git commit hash, or a UUID. The refusal is one line that says what to rewrite. Manager and Chief recaps follow the same rule. Recaps stored before the rule stay as they are, and an empty recap is always allowed.
 
 The Ticket page shows one row per result on desktop and iPhone. The current row opens first.
-The stage name opens or closes the row. On web and desktop, the left mark shows status. The right side shows Reviewer even when the row is closed. Select a Reviewer to change only that stage. The Review card has the same header.
+The stage name opens or closes the row. On web and desktop, the left mark shows status. The right side shows Reviewer even when the row is closed. On an unfinished stage, a small face stands beside the role: the User, The Boss or the assigned Manager. Select a Reviewer to change only that stage. The Review card has the same header.
 Each completed result opens for review or correction.
 
 ## How a stage advances
@@ -89,7 +89,7 @@ The Manager and Boss pages show active Tickets with unfinished blockers under **
 
 The navigation index stores each Ticket's derived status with its other facts, in the same transaction as each write. Ticket and Manager list reads take status from there instead of deriving it again for every Ticket. See [Live screens](live-updates.md).
 
-Ticket search finds any part of a word, in small or capital letters, in the title, recap, stage texts and waiting proposal. A text index holds these. SQLite changes it in the same transaction as the Ticket, so it cannot miss a write. The index needs three characters. A shorter search, or one with a line break, reads the text of the listed Tickets instead.
+Ticket search finds any part of a word, in small or capital letters, in the title, recap, stage texts and waiting proposal. A text index holds these. SQLite changes it in the same transaction as the Ticket, so it cannot miss a write. A search under three characters, over 200 characters, or with a line break reads the text of the listed Tickets instead.
 
 Lists and the command line also give each Ticket one need word: what it waits on, and from whom. A paused or completed Ticket never counts as waiting on anyone. See [the command line](cli.md).
 
@@ -111,7 +111,7 @@ An open Ticket from the same schedule skips the next run, even in the backlog. A
 
 The owner can delete a Ticket from its ••• menu on the web or iPhone. The web sidebar also offers Delete ticket on right-click. On iPhone, a confirmed deletion returns to the previous screen. The command line and API also allow the Chief and the Ticket’s Manager to delete it. Transfer or delete its measure sources first.
 
-The prompt names the Ticket and any other Tickets that will lose a block. Those Tickets stay and can start if all other checks pass. If a Worker starts after the prompt opens, Regular Staff asks again. **Stop and delete** ends the Worker by force and waits 10 seconds at most. The Ticket then goes, also when the Worker did not stop yet. Such a Worker [can do nothing more in Panels](managers.md#archive-restore-and-delete), and its stop goes on in the background. A restart or a move still needs the proof that the old Worker ended, because a new one starts after it. After a lost reply, the app checks the result without another delete request.
+The prompt names the Ticket and any other Tickets that will lose a block. Those Tickets stay and can start if all other checks pass. A delete goes ahead whatever the Worker is doing. It ends the Worker by force and waits 10 seconds at most. The Ticket then goes, also when the Worker did not stop yet. Such a Worker [can do nothing more in Panels](managers.md#archive-restore-and-delete), and its stop goes on in the background. A command that still runs stops too. A restart or a move still needs the proof that the old Worker ended, because a new one starts after it. After a lost reply, the app checks the result without another delete request.
 
 Deletion permanently removes the Ticket and its proposals. The [next safe cleanup](environments.md#ticket-scratch) clears the folder except for logs. This includes artifacts and unpublished work, without the seven-day wait. Conversation history and code on the remote survive.
 

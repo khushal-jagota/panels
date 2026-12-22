@@ -1,4 +1,3 @@
-/** The runner owns this publisher until actual worker exit, including late cleanup. */
 import { Worker } from 'node:worker_threads';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
@@ -26,7 +25,6 @@ export class MachineSkillsPublisher {
     this.on_failure = on_failure;
     void this.actual.catch(() => {});
   }
-  /** Start the publisher without reading or installing any account files. */
   start(): void {
     if (!this.closed) this.ensure_worker();
   }
@@ -39,7 +37,6 @@ export class MachineSkillsPublisher {
       return Promise.reject(
         this.failure ?? new ServerLifecycleError('Skill publication is stopped.'),
       );
-    // Snapshot belongs to this admitted operation, even if the caller later mutates its object.
     const input: SkillInstallation = { snapshot: structuredClone(snapshot), ...options };
     const task = this.tail.then(async () => {
       if (this.closed)
@@ -117,7 +114,7 @@ export class MachineSkillsPublisher {
     this.pending = undefined;
     pending?.reject(value);
     this.record_fault(value);
-    // The worker retains any lock until its own cleanup. Never terminate its thread.
+    // The worker retains any lock until its own cleanup, so its thread must never be terminated.
     this.request_stop();
   }
   private record_fault(value: Error): void {
@@ -143,7 +140,6 @@ export class MachineSkillsPublisher {
       this.worker.postMessage({ stop: true } satisfies SkillRequest);
       this.stop_sent = true;
     } catch (error) {
-      // Keep the worker and failed close capability so a later stop can retry.
       if (!this.failure) this.fault(error);
     }
   }

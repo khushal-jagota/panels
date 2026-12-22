@@ -144,7 +144,7 @@ export function createRoutes(): PreparedAreaRoutes {
         return sendSnapshot(request, reply, scopedSnapshot(value));
       },
     );
-    /** Authority comes first, before any stream header. A failure is the old route's answer. */
+    /** Authority comes first, before any stream header. */
     const begin_events = () => {
       const authority: NavigationAuthority | undefined = services.signalAuthority;
       if (!authority) throw new HttpError(503, 'navigation view is unavailable');
@@ -163,8 +163,6 @@ export function createRoutes(): PreparedAreaRoutes {
       sink: LiveSink,
       windowDeltas: boolean,
     ) =>
-      // As in Python, only authority is captured before stream headers. The initial
-      // scoped read is lazy. An invalid durable view then closes the started stream.
       delivery.open(
         sink,
         authority,
@@ -179,7 +177,6 @@ export function createRoutes(): PreparedAreaRoutes {
       const stream = open_events(value, begun, sink, request.params.window_deltas === 'true');
       return {
         close: () => stream.close(),
-        // A scope change keeps the subscription. Its answer holds only the rows the client lacks.
         rescope: (params: Record<string, string>) => {
           const next = view(params);
           stream.rescope(
@@ -210,7 +207,6 @@ export function createRoutes(): PreparedAreaRoutes {
       const body = String((JSON.parse(row.value) as { recap: string }).recap);
       if (createHash('sha256').update(body).digest('hex') !== value.version)
         return reply.code(409).send({ detail: 'recap source changed' });
-      // Python slices Unicode scalars, with four-byte characters bounded by the chunk budget.
       function* chunks(): Generator<string> {
         let chunk = '',
           count = 0;

@@ -1,4 +1,3 @@
-/** The Linux executor uses the shared native builder and proves its relocated archive. */
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { build_exported_app } from '../release/build.ts';
