@@ -2,6 +2,7 @@ import { restore_cancellation } from './runtime/cancellations.ts';
 import type { CancellationAttempt, CancellationOrigin } from './cancellations.ts';
 import { read_held_prompts } from './record/held_prompts.ts';
 import { PlannerError } from '../core/contracts.ts';
+import type { TransactionSql } from '../core/database/contracts.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { StartRequest } from './start_admission/contracts.ts';
@@ -761,9 +762,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   record_events_transaction<T>(
     conversation_id: string,
-    operation: (
-      tx: import('../core/database/contracts.ts').TransactionSql,
-    ) => import('./record/contracts.ts').EventMutation<T>,
+    operation: (tx: TransactionSql) => import('./record/contracts.ts').EventMutation<T>,
   ): Promise<T> {
     return send.record_events_transaction(this, conversation_id, operation);
   }
