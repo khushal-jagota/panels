@@ -30,25 +30,27 @@ export interface NewServerHost {
 
 /** Finds the homes that came after `begin`. */
 export class NewServerWatch {
-  private before: { readonly command: string; readonly account: string; readonly homes: Set<string>; readonly devices: ReadonlySet<string> } | null = null;
+  private before: { readonly command: string; readonly mac: MacTailscale; readonly homes: Set<string>; readonly devices: ReadonlySet<string> } | null = null;
 
   constructor(private readonly host: NewServerHost) {}
 
   /**
-   * Remember what is there now. `devices` are the names of the person's other devices. The same
+   * Remember what is there now. False when this Mac cannot see its devices now. The same
    * command, so the same Tailscale account, keeps its first memory until `end`: the server can
    * finish while the person is on another page.
    */
-  async begin(command: string, devices: readonly string[]): Promise<void> {
-    if (this.before?.command === command) return;
+  async begin(command: string, mac: MacTailscale): Promise<boolean> {
+    if (this.before?.command === command) return true;
+    this.before = null;
     const search = await findTailscaleHomes(await this.host.status(), this.host.answers);
-    if (search.kind !== 'searched') return;
+    if (search.kind !== 'searched' || search.account !== mac.login) return false;
     this.before = {
       command,
-      account: search.account,
+      mac,
       homes: new Set(search.homes.map((home) => home.address)),
-      devices: new Set(devices.map((name) => `https://${name}`)),
+      devices: new Set(mac.devices.map((name) => `https://${name}`)),
     };
+    return true;
   }
 
   end(): void {
@@ -65,8 +67,9 @@ export class NewServerWatch {
     for (const address of notMine) before.homes.add(address);
     const search = await findTailscaleHomes(await this.host.status(), async (address) =>
       !before.homes.has(address) && await this.host.answers(address) && await this.host.owns(address));
-    // The memory is about one account. Homes of another one say nothing about the new server.
-    const homes = search.kind === 'searched' && search.account === before.account ? search.homes : [];
+    // The memory is about one account in one tailnet. Every home elsewhere would look new.
+    const homes = search.kind === 'searched' && search.account === before.mac.login
+      ? search.homes.filter((home) => home.address.toLowerCase().endsWith(`.${before.mac.tailnet}`)) : [];
     return { homes, certain: homes.length === 1 && !before.devices.has(homes[0]!.address.toLowerCase()) };
   }
 }

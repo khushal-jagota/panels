@@ -769,8 +769,7 @@ function answerBridgeCalls(): void {
     ]);
     if (!mac || !script) return null;
     const command = terminalCommand(mac, timeZone());
-    await newServer.begin(command, mac.devices);
-    return command;
+    return await newServer.begin(command, mac) ? command : null;
   });
   ipcMain.handle(bridgeChannel('findNewServer'), (event, notMine: string[] | undefined) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can look for a new server.');
