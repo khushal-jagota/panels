@@ -8,7 +8,19 @@ extension ConversationLayout {
     }
 }
 
+/// A button that draws nothing and tells the view under it that a finger is down.
+private struct PressReport: ButtonStyle {
+    @Binding var pressed: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onChange(of: configuration.isPressed) { _, down in pressed = down }
+            .onDisappear { pressed = false }
+    }
+}
+
 struct ConversationComposer: View {
+    /// The buttons' row under the words in the card, with its margin.
+    private static let controlsRoom: CGFloat = 45
     @Bindable var model: ConversationModel
     let owner: ConversationOwner
     var reviewReply = false
@@ -44,10 +56,16 @@ struct ConversationComposer: View {
     @Environment(\.screenTextEntry) private var textEntry
     @State private var inputID = UUID()
     @State private var commandRequest = 0
+    @State private var primaryPressed = false
     // Unknown Mac activity changes the indicator; Stop still targets the saved turn, as on the web.
     private var waiting: Bool { turn?.pendingRequests.isEmpty == false }
     private var canStop: Bool { (waiting || turn?.status?.turnRunning == true) && !capturingSpeech }
-    private var stopsTurn: Bool { canStop && !card }
+    /// He gave something that the main button can send: words, a file, or a part of an answer.
+    private var written: Bool {
+        model.hasDraft || model.preparingPhoto || (answeringQuestion && chatTurn?.askDecision?.started == true)
+    }
+    /// One main button: Stop while the agent works and nothing is written, Send from the first letter.
+    private var stopsTurn: Bool { canStop && !written }
     private var card: Bool { waiting || ConversationLayout.usesCard(model, speech) }
     private var capturingSpeech: Bool { speech.recording || speech.transcribing || speech.starting }
     private var replySending: Bool { reviewReply && model.sending }
@@ -140,12 +158,12 @@ struct ConversationComposer: View {
                                 VStack(alignment: .leading, spacing: 4) { configurationControls }
                                     .padding(.horizontal, 12)
                             }
-                            controls
+                            Color.clear.frame(height: Self.controlsRoom)
                         }
                     }
                 }
-                if !card || capturingSpeech { controls }
-
+                // One row at rest and in the card, so its buttons move with the box and none is replaced.
+                controls
             }
             .frame(minHeight: waiting ? 72 : card ? ConversationLayout.cardHeight : ConversationLayout.restingHeight)
         }
@@ -202,32 +220,34 @@ struct ConversationComposer: View {
                 if !speech.recording && !speech.starting && !speech.transcribing && (card || stopsTurn) {
                     Button { startVoice() } label: { Image(systemName: "mic").font(.system(size: min(iconSize, 28))).frame(width: 44, height: 44) }.accessibilityLabel("Record voice input")
                 }
-                if canStop && card {
-                    Button(action: stopTurn) {
-                        Image(systemName: "stop.fill").font(.system(size: min(iconSize, 28), weight: .medium)).foregroundStyle(PanelsTheme.ink)
-                            .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30).background(PanelsTheme.strong, in: Circle())
-                            .frame(width: 44, height: 44)
-                    }.accessibilityLabel("Stop the turn")
-                }
-                let action = primary
-                Button { primaryAction(action) } label: {
-                    Group {
-                        if replySending { RingSpinner(size: .compact, color: PanelsTheme.ink) }
-                        else {
-                            Image(systemName: speech.recording || stopsTurn ? "stop.fill" : card || !model.attachments.isEmpty ? "arrow.up" : "mic")
-                                .font(.system(size: min(iconSize, 28), weight: .medium))
-                        }
-                    }.foregroundStyle(answerIncomplete ? PanelsTheme.faint : PanelsTheme.ink)
-                        .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30)
-                        .background(answerIncomplete ? PanelsTheme.Item.control : PanelsTheme.strong, in: Circle())
-                        .frame(width: 44, height: 44)
-                }
-                    // A press cannot finish on a different editor or change from Send to Stop.
+                primaryButton
+            }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
+                .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: stopsTurn)
+    }
+
+    /// The circle stays one view, so Stop turns into Send in its place. Only the touch area over it is
+    /// new for each action: a press cannot finish on a different editor or change from Send to Stop.
+    private var primaryButton: some View {
+        let action = primary
+        return Group {
+            if replySending { RingSpinner(size: .compact, color: PanelsTheme.ink) }
+            else {
+                Image(systemName: primarySymbol).font(.system(size: min(iconSize, 28), weight: .medium)).contentTransition(.opacity)
+            }
+        }.foregroundStyle(answerIncomplete ? PanelsTheme.faint : PanelsTheme.ink)
+            .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30)
+            .background(answerIncomplete ? PanelsTheme.Item.control : PanelsTheme.strong, in: Circle())
+            .opacity(primaryPressed || primaryDisabled ? 0.5 : 1)
+            .frame(width: 44, height: 44)
+            .accessibilityHidden(true)
+            .overlay {
+                Button { primaryAction(action) } label: { Color.clear.contentShape(Rectangle()) }
+                    .buttonStyle(PressReport(pressed: $primaryPressed))
                     // VoiceOver loses its place when the microphone gets a new identity.
                     .id(action == .stopRecording ? .record : action)
                     .disabled(primaryDisabled)
-                    .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop the turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")
-            }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
+                    .accessibilityLabel(primaryLabel)
+            }
     }
 
     @ViewBuilder private var configurationControls: some View {
@@ -259,21 +279,40 @@ struct ConversationComposer: View {
 
     var primary: Primary {
         if speech.recording { return .stopRecording }
+        if stopsTurn { return .stopTurn }
         if answeringQuestion && chatTurn != nil { return .answer(ObjectIdentifier(model)) }
-        if card || !model.attachments.isEmpty { return .send(ObjectIdentifier(model)) }
-        return stopsTurn ? .stopTurn : .record
+        return card || written ? .send(ObjectIdentifier(model)) : .record
+    }
+
+    var primarySymbol: String {
+        switch primary {
+        case .stopRecording, .stopTurn: "stop.fill"
+        case .send, .answer: "arrow.up"
+        case .record: "mic"
+        }
+    }
+
+    var primaryLabel: String {
+        if replySending { return "Preparing reply" }
+        return switch primary {
+        case .stopRecording: "Stop recording"
+        case .stopTurn: "Stop the turn"
+        case .send, .answer: sendLabel
+        case .record: "Record voice input"
+        }
     }
 
     /// The web's quiet Send circle: a question in the chat still needs an answer.
     var answerIncomplete: Bool {
-        answeringQuestion && chatTurn != nil && replySendDisabled && !replySending && !speech.recording
+        answeringQuestion && chatTurn != nil && replySendDisabled && !replySending && !speech.recording && !stopsTurn
     }
 
     var primaryDisabled: Bool {
         if speech.recording { return false }
+        // The second tap of a double tap on Send must not stop the turn.
+        if stopsTurn { return model.sending }
         return speech.starting || speech.transcribing || model.sending || model.preparingPhoto ||
-            model.failedAttachment != nil || (card && replySendDisabled) ||
-            (waiting && !answeringQuestion && !model.hasDraft)
+            model.failedAttachment != nil || (card && replySendDisabled)
     }
 
     func primaryAction(_ action: Primary) {
