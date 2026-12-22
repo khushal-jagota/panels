@@ -63,7 +63,10 @@ export const antigravity_executor: ExecutorDriver = {
         now: () => new Date(),
       }),
       status: create_antigravity_status({
-        catalog: (executable) => custody.probe((signal) => catalog.read(executable, signal)),
+        catalog: (executable, card_signal) =>
+          custody.probe((signal) =>
+            catalog.read(executable, card_signal ? AbortSignal.any([signal, card_signal]) : signal),
+          ),
         log_directory,
       }),
       shutdown: async () => {
