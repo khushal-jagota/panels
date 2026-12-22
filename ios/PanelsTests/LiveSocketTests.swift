@@ -44,7 +44,7 @@ final class LiveSocketTests: XCTestCase {
         try await connection.waitForSent(1)
         connection.deliver(envelope(1, "ready"))
         try await connection.waitForSent(2)
-        var request = try client.request(client.url("/api/chief/conversation/send"))
+        var request = try client.request(client.url("/api/managers/chief/conversation/send"))
         request.httpMethod = "POST"
         _ = try await client.data(for: request)
         XCTAssertEqual(HomesStub.requests.count { $0.url?.path == "/api/server-link" }, 1)

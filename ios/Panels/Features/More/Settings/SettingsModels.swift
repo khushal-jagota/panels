@@ -307,7 +307,7 @@ enum LaunchModelOwner: Hashable, Sendable {
 
     var path: [String] {
         switch self {
-        case .boss: ["workers", "chief-of-staff", "launch-defaults"]
+        case .boss: ["managers", "chief", "launch-defaults"]
         case .manager: ["managers", "launch-defaults"]
         case .workerType(let type): ["workers", type, "launch-defaults"]
         }

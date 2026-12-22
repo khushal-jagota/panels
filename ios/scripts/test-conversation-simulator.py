@@ -579,7 +579,7 @@ def main() -> int:
                     "next_refresh_at": time.time() + 3600,
                 })
                 return
-            holder_pages = {"/api/chief/page", "/api/managers/si_4chgag3w/page"}
+            holder_pages = {"/api/managers/chief/page", "/api/managers/si_4chgag3w/page"}
             if path in holder_pages:
                 self.respond({"page": {"blocks": []}, "page_revision": 1})
                 return
@@ -632,7 +632,7 @@ def main() -> int:
                 else:
                     self.respond({"chief_of_staff": chief})
                 return
-            if driver_review and path == "/api/workers/chief-of-staff/settings":
+            if driver_review and path == "/api/managers/chief/settings":
                 self.respond(chief_detail)
                 return
             if driver_review and path == "/api/skills":
@@ -877,7 +877,7 @@ def main() -> int:
                             ],
                         }
                     )
-                elif path == "/api/chief/conversation":
+                elif path == "/api/managers/chief/conversation":
                     self.respond({"conversation_id": "stub"})
                 else:
                     self.respond({"error": {"message": "Unexpected stub route: " + path}}, 404)

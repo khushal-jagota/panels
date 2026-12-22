@@ -245,7 +245,7 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
         }
         if path == "/api/meta" {
             body = Data(#"{"ios_home_compatibility_level":\#(Self.level)}"#.utf8)
-        } else if path == "/api/chief/conversation/send" {
+        } else if path == "/api/managers/chief/conversation/send" {
             Self.sends.append(Self.body(of: request))
             if let failure = Self.nextSendFailure {
                 Self.nextSendFailure = nil

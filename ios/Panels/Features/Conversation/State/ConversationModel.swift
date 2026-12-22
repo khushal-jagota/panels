@@ -59,7 +59,7 @@ struct ConversationTailWaits {
     private var restoring = false
     private var customDraftID: String?
     private var recoversConversationIDFromOutbox = true
-    private var draftKey: String { customDraftID ?? "conversation:" + (persistenceOwner?.path ?? "") }
+    private var draftKey: String { customDraftID ?? "conversation:" + (persistenceOwner?.savedName ?? "") }
     var voiceDraftID: String? { persistenceAPI == nil ? nil : draftKey }
     var textDraft: LocalStore.FilesDraft { filesDraft }
     func showDraft(_ text: String) {
