@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { DarwinWorkerJobs, service_target } from './adapter.ts';
 import { job_plist } from './transport.ts';
-import { NICE } from '../../../worker_supervision/config.ts';
+import { NICE, TERM_SECONDS } from '../../../worker_supervision/config.ts';
 import type { WorkerJobIdentity } from '../../../worker_supervision/contracts.ts';
 import { WORKER_SWEEP_LIMIT_NOTICE } from './configuration.ts';
 
@@ -59,19 +59,29 @@ describe('Mac Worker launchd custody', () => {
       .mockResolvedValueOnce(outcome(0, 'gui = {}'));
     await expect(jobs.status(job, 2)).resolves.toBe('absent');
   });
-  test('loaded without a running process remains custody until bootout proves service absence', async () => {
-    const run = vi
-      .fn()
-      .mockResolvedValueOnce(outcome(0, 'state = exited'))
-      .mockResolvedValueOnce(outcome(0))
-      .mockResolvedValueOnce(outcome(0, 'state = exited'));
-    const jobs = new DarwinWorkerJobs({ commands: { run }, clock: () => 0 });
-    await expect(jobs.stop(job, 2)).rejects.toThrow('removal is not proven');
-    expect(run.mock.calls.map((call) => call[0])).toEqual([
-      ['/bin/launchctl', 'print', service_target(job)],
-      ['/bin/launchctl', 'bootout', service_target(job)],
-      ['/bin/launchctl', 'print', service_target(job)],
-    ]);
+  test('only an accepted removal counts as a kill, after launchd had its time to send it', async () => {
+    let now = 0;
+    let listed = Infinity;
+    const run = vi.fn(async ([, operation]: readonly string[]) => {
+      if (operation === 'bootout') return outcome(refused ? 5 : 0, '', 'Input/output error');
+      now += 0.5;
+      return now < listed || run.mock.lastCall![0][2] === job.domain
+        ? outcome(0, 'state = SIGTERMed')
+        : outcome(113, '', `Could not find service "${job.label}" in domain for user gui: 501`);
+    });
+    let refused = true;
+    const kernel = { scan: () => ({ processes: [], unreadable: 0 }), signal: () => true };
+    const jobs = new DarwinWorkerJobs({ commands: { run }, clock: () => now, kernel, notice() {} });
+    await expect(jobs.stop(job, 10)).rejects.toThrow('removal is not proven');
+    // The job ends within its ExitTimeOut.
+    refused = false;
+    listed = now + 3;
+    await expect(jobs.stop(job, now + 10)).resolves.toBe('absent');
+    // It is still listed after the SIGKILL of launchd, so it hangs.
+    listed = Infinity;
+    const began = now;
+    await expect(jobs.stop(job, now + 10)).resolves.toBe('accepted');
+    expect(now - began).toBeGreaterThan(TERM_SECONDS);
   });
   test('job identity isolates executor roots and launch attempts without PID authority', () => {
     const jobs = new DarwinWorkerJobs({ commands: { run: vi.fn() }, clock: () => 0 });
@@ -102,7 +112,7 @@ describe('Mac Worker launchd custody', () => {
       notice,
     });
     vi.spyOn(jobs, 'status').mockResolvedValue('absent');
-    await expect(jobs.stop(job, performance.now() / 1000 + 2)).resolves.toBeUndefined();
+    await expect(jobs.stop(job, performance.now() / 1000 + 2)).resolves.toBe('absent');
     expect(scan).toHaveBeenCalledTimes(2);
     expect(signal.mock.calls.map((call) => call.slice(0, 3))).toEqual([
       [process, job.label, 15],
@@ -125,7 +135,7 @@ describe('Mac Worker launchd custody', () => {
       notice,
     });
     vi.spyOn(jobs, 'status').mockResolvedValue('absent');
-    await expect(jobs.stop(job, 2)).resolves.toBeUndefined();
+    await expect(jobs.stop(job, 2)).resolves.toBe('absent');
     expect(signal).not.toHaveBeenCalled();
     expect(notice).toHaveBeenCalledWith(WORKER_SWEEP_LIMIT_NOTICE);
     expect(notice).toHaveBeenCalledWith(expect.stringContaining('did not finish'));

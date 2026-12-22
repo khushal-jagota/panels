@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { upload_message_files } from './message_attachments.ts';
 import { send_proposal_files } from './proposal_files.ts';
+import { read_design_files } from './stage_designs.ts';
 import { read_served_text } from '../files/cli/index.ts';
 import { filed_part_text } from '../tickets/logic/proposal_parts/filing.ts';
 import type { FiledParts, ProposalStructure } from '../tickets/logic/proposal_parts/contracts.ts';
@@ -1161,6 +1162,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         if ('machine_id' in body) fail_validation(inv, 'machine_id accepts one input source');
         body.machine_id = v.machine_id;
       }
+      await read_design_files(inv, body.workflow);
       data = await send(inv, 'POST', '/api/tickets', { json_body: body });
       return emit(
         data,
@@ -1328,8 +1330,6 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       } else if (v.reasoning_effort != null) {
         fail_validation(inv, 'manager create needs --backend and --model with --reasoning-effort');
       }
-      if (v.project == null && v.project_id == null)
-        fail_validation(inv, 'project required: pass --project or --project-id');
       if (v.project != null) body.project = v.project;
       if (v.project_id != null) body.project_id = v.project_id;
       data = await send(inv, 'POST', '/api/managers', { json_body: body });
@@ -1430,8 +1430,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         label: `${v.field} value`,
         clearable: true,
       });
-      if (['title', 'project', 'project-id'].includes(v.field) && value === null)
-        fail_validation(inv, `${scalar(v.field)} cannot be cleared`);
+      if (v.field === 'title' && value === null) fail_validation(inv, 'title cannot be cleared');
       const field = v.field === 'project-id' ? 'project_id' : v.field;
       data = await send(inv, 'PATCH', `/api/managers/${v.manager_id}`, {
         json_body: { [field]: value },

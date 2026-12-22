@@ -123,12 +123,7 @@ export function derive(
       (hasColumn(sql, 'tickets', 'machine_id') ? 't.machine_id,' : '') +
       "t.title,t.worker_type,t.stage,t.deadline,t.manager_kind,t.manager_id,t.conversation_id,t.ceiling,t.locale,(SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=t.id AND a.state!='closed') AS step_attempt_state,t.pending_proposal,t.is_backlogged,t.ceiling_holder,t.proposal_id,t.updated_at,t.created_at,t.recap" +
       (version >= 11 ? ',t.recap_updated_at,t.recap_stage_changed' : '');
-    const t = sql.get<Row>(
-      'SELECT ' +
-        columns +
-        ',COALESCE(m.project_id,t.project_id) AS effective_project,CASE WHEN t.manager_id IS NOT NULL THEN m.project_id ELSE t.project_id END AS diagnostic_project FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id WHERE t.id=?',
-      [id],
-    );
+    const t = sql.get<Row>('SELECT ' + columns + ',t.project_id FROM tickets t WHERE t.id=?', [id]);
     if (!t) return result();
     if (!snapshots) dep('worker_types', t.worker_type);
     if (t.manager_id) dep('managers', t.manager_id);
@@ -165,7 +160,7 @@ export function derive(
         ticket_status: 'errored',
         blocked: live,
         integrity_error: { reason: safeReason(t.integrity_error_reason) },
-        project_id: t.diagnostic_project,
+        project_id: t.project_id,
         is_backlogged: Boolean(t.is_backlogged),
         recap_preview: recapPreview(String(t.recap)),
         ...(version >= 11
@@ -216,7 +211,7 @@ export function derive(
     if (version < 7) value.priority = t.priority;
     Object.assign(value, {
       ticket_status: status,
-      project_id: t.effective_project,
+      project_id: t.project_id,
       is_backlogged: Boolean(t.is_backlogged),
       ceiling_holder: JSON.parse(t.ceiling_holder),
       proposal_field: rawProposal?.field ?? null,

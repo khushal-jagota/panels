@@ -1,3 +1,4 @@
+import { repeat_open_cleanups } from '../../../worker_supervision/index.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import { SHOWN_NAMES } from '../../../files/logic/name_list.ts';
 import { inspect_work_move } from '../../../ticket_workspaces/filesystem/work_move.ts';
@@ -82,11 +83,13 @@ export class MachineRunner implements MachineRunnerContract {
     this.workspace_lock = workspace_lock;
     const native = new MachineNativeChildren({
       ...options.native,
+      kill_accepted: (child_id) => options.cleanup.runtime.killed_children.has(child_id),
       workspace_lock,
       workspace_git: options.workspace_git,
       register_workspace: options.register_workspace,
       report_worker_setup: options.report_worker_setup,
       event_sink: (reference) => events.event_sink(reference),
+      finish_stop: (child) => this.finish_stop(child),
       on_failure: failure,
       worker_cleanup: {
         refresh: (ticket_id) => this.refresh_worker_cleanup({ ticket_id }),
@@ -150,6 +153,7 @@ export class MachineRunner implements MachineRunnerContract {
       retirement,
       outbox: options.outbox,
       command_runs,
+      finish_stop: (child) => this.finish_stop(child),
       permanently_stopped: () => lifetime.permanently_stopped,
     });
     lifetime = new MachineRunnerLifetime({
@@ -179,7 +183,7 @@ export class MachineRunner implements MachineRunnerContract {
       retire_workspace: options.retire_workspace,
       cleanup_refused: (ticket_id) =>
         this.cleanup_notice !== null ||
-        this.uncertainties.some((item) => item.ticket_id === ticket_id),
+        this.cleanup_uncertainties.some((item) => item.ticket_id === ticket_id),
       native_children: native,
       sources,
       commands,
@@ -282,8 +286,41 @@ export class MachineRunner implements MachineRunnerContract {
     this.assert_admission();
     return this.retirement.stop_and_publish(command, this.commands);
   }
+  /** Stops a child that the home did not stop, and tells the home when it is stopped. */
+  private finish_stop(child: ChildReference): void {
+    if (this.lifetime.permanently_stopped) return;
+    void this.stop_and_publish({
+      command_id: 'machine_stop_' + child.child_id,
+      child,
+      operation: 'stop',
+      turn: null,
+      arguments: { kind: 'stop' },
+    }).then(
+      (result) => {
+        // Another stop of this child can be under way. That one tells the home.
+        if (result.disposition === 'uncertain')
+          console.warn(`The home did not hear of a stop: child=${child.child_id}`, result.result);
+      },
+      (error: unknown) => {
+        if (!this.lifetime.permanently_stopped)
+          console.warn(`The home did not hear of a stop: child=${child.child_id}`, error);
+      },
+    );
+  }
   get cleanup_uncertainties(): WorkerCleanupUncertainty[] {
-    return [...this.uncertainties];
+    const unkilled = [
+      ...this.native_children.unkilled_children(),
+      ...this.command_runs
+        .unkilled()
+        .map(({ run_id, reason }) => ({ ticket_id: '', conversation_id: run_id, reason })),
+    ];
+    const known = new Set(unkilled.map((item) => item.conversation_id));
+    return [...unkilled, ...this.uncertainties.filter((item) => !known.has(item.conversation_id))];
+  }
+  /** Repeats each open cleanup that is due, also of an earlier machine process. */
+  async repeat_open_cleanups(): Promise<void> {
+    if (await repeat_open_cleanups(this.options.cleanup.runtime))
+      await this.refresh_worker_cleanup();
   }
   get legacy_cleanup_notice(): string | null {
     return this.cleanup_notice;
@@ -304,18 +341,26 @@ export class MachineRunner implements MachineRunnerContract {
     await this.cleanup_refresh_lock.run(async () => {
       const snapshot = await snapshot_cleanup(this.options.native.paths, this.options.cleanup, {
         ...options,
-        healthy_sources: this.native_children.healthy_sources(),
-        preparing_sources: this.commands
-          .records()
-          .filter(
-            (record) =>
-              record.command.arguments.kind === 'start' &&
-              record.outcome === null &&
-              record.task !== null &&
-              !this.state.is_retiring(record.command.child.child_id) &&
-              !this.native_children.is_retiring(record.command.child.child_id),
-          )
-          .map((record) => record.command.child),
+        live_sources: () => [
+          // This machine code knows the state of its own children, also while it stops one.
+          ...this.native_children.retained_children().map((child) => child.reference),
+          ...this.command_runs.record_ids().map((id) => ({
+            executor_incarnation: this.options.incarnation,
+            child_id: id,
+            conversation_id: id,
+          })),
+          ...this.commands
+            .records()
+            .filter(
+              (record) =>
+                record.command.arguments.kind === 'start' &&
+                record.outcome === null &&
+                record.task !== null &&
+                !this.state.is_retiring(record.command.child.child_id) &&
+                !this.native_children.is_retiring(record.command.child.child_id),
+            )
+            .map((record) => record.command.child),
+        ],
       });
       this.cache_cleanup(snapshot, options.ticket_id);
     });

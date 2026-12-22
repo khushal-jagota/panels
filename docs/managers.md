@@ -7,7 +7,7 @@ A Manager is an agent that holds one direction and the Tickets that serve it. It
 - **A goal**: the sentence that says why this Manager exists. It is plain text on the Manager.
 - **A recap**: the current status line. Each new recap replaces the old one. The server refuses a recap that is longer than 80 characters or that names an internal ID. See [Tickets](tickets.md).
 - **A page document**: the overview that the Manager keeps for the owner, with text, checklists, charts, layouts, Tickets, and an optional headline.
-- **An optional project.** A Manager's project is also the effective project of its Tickets.
+- **An optional project.** New Tickets of the Manager start with it. A Manager from a [package](#packages) has none. Without a project, the Manager names one on each Ticket, or its Worker gets no code. See [Projects](projects.md#how-work-is-classified).
 - **Child Tickets**: the Tickets assigned to it.
 - **Artifacts** and **its own conversation**, on the ordinary [conversation system](conversations.md).
 - **A launch setup**: the backend, model, and reasoning its conversation uses.
@@ -39,7 +39,7 @@ The Manager can edit its own page directly. A captured document revision protect
 
 A package is a ready Manager for one kind of work: its name, look, goal and instructions, its questions for a new person, and its [types of Ticket](worker-types.md). It is text only.
 
-- **Add** saves the types, creates the Manager and writes its instructions in its home. The new Manager speaks first, through the [mover](needs.md). Then it is an ordinary Manager and gets no updates. A person's own type keeps its name, and the new one gets another. The model is a suggestion. A package cannot hold a [command stage](worker-steps.md#command-stages).
+- **Add** saves the types, creates the Manager without a project and writes its instructions in its home. The new Manager speaks first, through the [mover](needs.md). Then it is an ordinary Manager and gets no updates. A person's own type keeps its name, and the new one gets another. The model is a suggestion. A package cannot hold a [command stage](worker-steps.md#command-stages).
 - **Make** starts when the User tells a Manager to turn itself into a package. `panels package guide` tells it how. Only the User can publish the draft.
 
 ```

@@ -8,7 +8,11 @@ import { AttachmentUploadService } from '../conversation/attachment_uploads/serv
 import { routes as file_routes } from '../files/routes.ts';
 import { apply } from '../tickets/core/apply.ts';
 import * as data from '../tickets/data/index.ts';
-import { filed_texts_for_agents, has_current_filed_text } from '../tickets/data/filed_texts.ts';
+import {
+  filed_card,
+  filed_texts_for_agents,
+  has_current_filed_text,
+} from '../tickets/data/filed_texts.ts';
 import type { ProposalStructure } from '../tickets/logic/proposal_parts/contracts.ts';
 import { filed_values, read_filing } from '../tickets/logic/proposal_parts/filing.ts';
 import {
@@ -17,6 +21,8 @@ import {
   stored_proposal_files,
 } from '../tickets/proposal_files.ts';
 import { ticket_json } from '../tickets/views.ts';
+import { field_revision } from '../tickets/workspace/views.ts';
+import { keep_stage_designs, remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { create, edit, fixture, fixture_path, now, read, worker } from './ticket_fixture.ts';
 
 const structure: ProposalStructure = [
@@ -24,6 +30,7 @@ const structure: ProposalStructure = [
   { id: 'screens', kind: 'images', label: 'Screens', guidance: 'In order.', min: 1 },
   { id: 'demo', kind: 'html', label: 'Try it', guidance: 'One interaction.' },
   { id: 'question', kind: 'text', label: 'Question', guidance: 'Only if needed.', optional: true },
+  { id: 'cost', kind: 'number', label: 'Cost', guidance: 'Per year.', optional: true },
 ];
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
@@ -111,10 +118,12 @@ test('a proposal in parts keeps its content and its own files, and later filings
   // A file that the Worker names again must come again. A link names the copy that Panels keeps.
   const again = '=== screens\n![Today](artifacts/a.png)\n=== demo\n@demo.html';
   expect(refusal(again)).toMatch(/artifacts\/a\.png was not found[^]*demo\.html was not/);
-  const { parts } = file(`=== question\nKeep the map?\n=== screens\n![Today](${picture})`);
-  expect(parts).toEqual({ changed: ['screens', 'question'], removed: [], kept: ['idea', 'demo'] });
+  const { parts } = file(
+    `=== question\nKeep [it](artifacts/map.html)?\n=== screens\n![Today](${picture})\n=== demo\n@${html.demo}`,
+  );
+  expect(parts).toEqual({ changed: ['screens', 'demo', 'question'], removed: [], kept: ['idea'] });
   expect(read(database, id).pending_proposal!.body).toBe(
-    `${plain}\n\n### Question\n\nKeep the map?`,
+    `${plain}\n\n### Question\n\nKeep [it](/files/tickets/${id}/artifacts/map.html)?`,
   );
   expect(kept()).toEqual([stored]);
 
@@ -126,7 +135,9 @@ test('a proposal in parts keeps its content and its own files, and later filings
     // HTML of an agent never runs as a page of Panels.
     const page = await app.inject({ url: html.demo });
     expect(page.headers['content-security-policy']).toBe('sandbox allow-scripts allow-forms');
-    expect(page.body).toContain('sandbox="allow-scripts allow-forms" srcdoc="<p>Hi</p>"');
+    expect(page.body).toMatch(
+      /<iframe sandbox="allow-scripts allow-forms" srcdoc="[^"]*<p>Hi<\/p>"/,
+    );
   } finally {
     await app.close();
   }
@@ -153,6 +164,60 @@ test('a proposal in parts keeps its content and its own files, and later filings
       replaced_field_values: { [field]: settled.field_values[field]! },
     }),
   ).toThrow('Text cannot replace it');
+  // A person edits the parts as text, with the checks of the Worker. The HTML is not in that text,
+  // and it stays. A text that somebody else changed since is not replaced.
+  const card = () => database.read((sql) => filed_card(sql, data.read_ticket(sql, other), field))!;
+  const { editable_text: before, card: drawn } = card();
+  expect(before).not.toContain('=== demo');
+  const save = (text: string, replaced = before) =>
+    edit(database, read(database, other), {
+      filed_texts: { [field]: text },
+      replaced_filed_texts: { [field]: replaced },
+    });
+  expect(() => save(before.replace('One day', 'x'.repeat(30)))).toThrow(
+    /Not saved[^]*idea[^]*limit is 20/,
+  );
+  expect(() => save(`${before}\n=== demo\n<p>New</p>`)).toThrow('It stays as it is');
+  save(before.replace('One day', 'Two days'));
+  expect(() => save(before)).toThrow('changed since you read it');
+  const after = read(database, other);
+  expect(after.field_values[field]).toContain('Two days at a time.');
+  expect(after.field_approvals[field]).toMatchObject({ method: 'unknown', principal: null });
+  const values = { ...drawn.values, idea: 'Two days at a time.' };
+  expect(card().card).toEqual({ ...drawn, edited_at: now, values });
+  // An open page must read the parts again, also when an edit leaves the plain text as it was.
+  const cost = (text: string) => {
+    const { editable_text } = card();
+    save(`${editable_text.split('\n=== cost')[0]}\n=== cost\n${text}`, editable_text);
+    return {
+      plain: read(database, other).field_values[field],
+      revision: database.read((sql) => field_revision(sql, other, field)),
+    };
+  };
+  const [first, second] = [cost('1250'), cost('1,250')];
+  expect(second.plain).toBe(first.plain);
+  expect(second.revision).not.toBe(first.revision);
+
+  // The HTML of a design stays while a Ticket or a schedule names it.
+  const designs = () => database.read((sql) => sql.all('SELECT html FROM stage_designs')).length;
+  const keep = (html: string) =>
+    database.write((tx) => {
+      const stages = workflow.stages.map((s) => (s.id === stage ? { ...s, design: { html } } : s));
+      return JSON.stringify(keep_stage_designs(tx, { ...workflow, stages }));
+    });
+  const used = keep('<b>1</b>');
+  const on_schedule = keep('<b>2</b>');
+  keep('<b>3</b>');
+  database.write((tx) => {
+    tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [used, id]);
+    tx.run(
+      "INSERT INTO manager_schedules(id,actor_kind,actor_id,name,timing,ticket) VALUES('s','chief','chief','Weekly','{}',?)",
+      [JSON.stringify({ workflow: JSON.parse(on_schedule) })],
+    );
+    remove_unused_stage_designs(tx);
+  });
+  expect(designs()).toBe(2);
+
   // The Worker reads the parts, and not how the card looks.
   const { stages } = (ticket_json(settled) as { workflow: { stages: object[] } }).workflow;
   expect(stages.filter((s) => 'structure' in s)).toHaveLength(1);

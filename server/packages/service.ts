@@ -14,8 +14,6 @@ import { ownerRoot, writeText } from '../files/managed_files.ts';
 import { create_manager, read_launch_defaults, update_manager } from '../managers/data.ts';
 import type { Manager } from '../managers/contracts.ts';
 import { write_first_message } from '../needs/data.ts';
-import { createProject, listProjects, resolveProject } from '../projects/data/index.ts';
-import type { Project } from '../projects/contracts.ts';
 import { read_skill_source_rows } from '../skills/data.ts';
 import { save_worker_type_definition } from '../worker_settings/service.ts';
 import { RETIRED_WORKER_TYPES, type WorkerTypeDefinition } from '../worker_types/contracts.ts';
@@ -38,8 +36,6 @@ import type {
   PackageResponse,
   PackageWorkerType,
 } from './contracts.ts';
-
-const FIRST_PROJECT_NAME = 'My work';
 
 export async function list_packages(services: AreaServices): Promise<PackageListResponse> {
   const official: ListedPackage[] = OFFICIAL_PACKAGES.map(({ id, package: value }) => ({
@@ -122,18 +118,6 @@ async function with_usable_model(
     };
   });
 }
-function project_for(
-  tx: TransactionSql,
-  project: { id: string | null; name: string | null },
-  now: number,
-): Project {
-  const [oldest] = listProjects(tx).sort((a, b) => a.created_at - b.created_at);
-  return (
-    resolveProject(tx, project.id, project.name) ??
-    oldest ??
-    createProject(tx, { name: FIRST_PROJECT_NAME, summary: '' }, now)
-  );
-}
 /** Each Add picks free names and saves them later, so two at once could pick the same. */
 let last_add: Promise<unknown> = Promise.resolve();
 export function add_package(...input: Parameters<typeof add_one>): ReturnType<typeof add_one> {
@@ -144,7 +128,6 @@ export function add_package(...input: Parameters<typeof add_one>): ReturnType<ty
 async function add_one(
   services: AreaServices,
   id: string,
-  project: { id: string | null; name: string | null },
 ): Promise<{ manager: Manager; worker_types: string[] }> {
   const { database, clock, config } = services;
   const { package: source, added_manager_id } = await read_package(services, id);
@@ -152,10 +135,7 @@ async function add_one(
     throw new PlannerError('validation', 'You already have the Manager of this package.', {
       manager_id: added_manager_id,
     });
-  const { fitted, reused } = database.read((sql) => {
-    resolveProject(sql, project.id, project.name);
-    return fit_names(source, home_names(sql));
-  });
+  const { fitted, reused } = database.read((sql) => fit_names(source, home_names(sql)));
   const definitions = await Promise.all(
     fitted.ticket_types
       .filter((type) => !reused.has(type.definition.worker_type))
@@ -177,7 +157,7 @@ async function add_one(
     const created = create_manager(tx, {
       title: fitted.title,
       goal: fitted.goal,
-      project_id: project_for(tx, project, now).id,
+      project_id: null,
       clock,
     });
     record_added_package(tx, created.id, id);

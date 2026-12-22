@@ -29,7 +29,6 @@ const DATA_READS = new Set([
   'LIVE_BLOCKER_PREDICATE',
   'StepOpenerOutcome',
   'TicketIntegrityAuditFailure',
-  'TICKET_PROJECT_ID',
   'TICKET_STORED_COLUMNS',
   'TicketImage',
   'audit_ticket_registry_integrity',
@@ -42,6 +41,8 @@ const DATA_READS = new Set([
   'employee_configuration_editable',
   'employee_launch_configuration',
   'expected_open_attempt',
+  'filed_card',
+  'filed_text_sha256',
   'filed_texts_for_agents',
   'has_current_filed_text',
   'has_undelivered_notes',
@@ -69,6 +70,7 @@ const DATA_READS = new Set([
   'tickets_reviewed_from_outside',
   'unread_move_note_ticket',
   'unresolved_notes',
+  'user_decision_to_deliver_at',
   'would_create_active_ticket_block_cycle',
 ]);
 

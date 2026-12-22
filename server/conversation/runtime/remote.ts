@@ -349,18 +349,15 @@ export function initialize_retained_runs(
       .filter((run) => !run.stop_requested && !run.retirement_confirmed)
       .map((run) => [run.reference.conversation_id, run]),
   );
+  host.options.store.start_admission_database.read((sql) =>
+    host.start_admission.restore_open_starts(sql),
+  );
   const adopted = new Set<string>();
   for (const record of host.options.store.read_conversation_records(
     retained.map((run) => run.reference.conversation_id),
   )) {
     const state = new ConversationState(record),
       run = open.get(record.conversation_id);
-    for (const retained_run of retained.filter(
-      (entry) => entry.reference.conversation_id === record.conversation_id,
-    ))
-      host.options.store.start_admission_database.read((sql) =>
-        host.start_admission.restore_bindings(sql, retained_run.turn),
-      );
     const factory = child_factory_for(host, record.backend_key);
     restore_retained_run(host, state, factory === undefined ? undefined : listed.get(factory));
     if (run !== undefined) {

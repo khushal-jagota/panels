@@ -35,9 +35,13 @@ import * as decision_messages from './decision_messages.ts';
 import * as step_attempts from './step_attempts.ts';
 import { StoredTicketIntegrityError, TITLE_MAX_CHARS } from '../contracts.ts';
 import * as blocks from './blocks.ts';
-import { has_current_filed_text, keep_filed_text, stage_structure } from './filed_texts.ts';
+import {
+  filed_card,
+  has_current_filed_text,
+  keep_filed_text,
+  stage_structure,
+} from './filed_texts.ts';
 import type { FiledParts } from '../logic/proposal_parts/contracts.ts';
-import { TICKET_PROJECT_ID } from './project.ts';
 import * as admission from '../logic/admission.ts';
 import { edit_reviews, initial_reviews, review_plan } from '../logic/rules/review_plan.ts';
 import * as review from '../logic/rules/review.ts';
@@ -160,11 +164,11 @@ type Stored = Record<string, unknown> & {
 export function _ticket_row(sql: ReadSql, id: string): Stored {
   const row = sql.get<Stored>(
     `SELECT ${TICKET_STORED_COLUMNS.map((c) => 't.' + c).join(',')},
-       ${TICKET_PROJECT_ID} AS effective_project_id, p.name AS project_name, m.title AS manager_title,
+       p.name AS project_name, m.title AS manager_title,
        EXISTS(SELECT 1 FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id
               WHERE ticket_blocks.blocked_ticket_id=t.id AND blocker.stage != 'done') AS has_live_blocker
      FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id
-     LEFT JOIN projects p ON p.id=${TICKET_PROJECT_ID} WHERE t.id=?`,
+     LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?`,
     [id],
   );
   if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
@@ -207,7 +211,7 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     stage: r.stage,
     deadline: r.deadline as string | null,
     starting_branch: r.starting_branch as string | null,
-    project_id: r.effective_project_id as string | null,
+    project_id: r.project_id as string | null,
     project_name: r.project_name as string | null,
     manager_id: r.manager_id as string | null,
     manager_kind: String(r.manager_kind),
@@ -276,6 +280,46 @@ function require_manager_takes_tickets(sql: ReadSql, manager_id: string): void {
       { manager_id },
     );
 }
+function manager_project(sql: ReadSql, manager_id: string): string | null {
+  const row = sql.get<{ project_id: string | null }>('SELECT project_id FROM managers WHERE id=?', [
+    manager_id,
+  ]);
+  if (!row) throw new PlannerError('not_found', 'manager not found', { manager_id });
+  return row.project_id;
+}
+/** The Tickets whose Worker never started. A started Worker can have a checkout of its project.
+ * A start that is taken back leaves its workspace row, and an opener that never left stays prepared. */
+const NEVER_STARTED = `NOT EXISTS(SELECT 1 FROM ticket_conversations c WHERE c.ticket_id=tickets.id)
+  AND NOT EXISTS(SELECT 1 FROM ticket_workspace_conversations w WHERE w.ticket_id=tickets.id)
+  AND NOT EXISTS(SELECT 1 FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.opener_message_id IS NOT NULL
+    AND NOT (a.state='closed' AND a.opener_dispatch='prepared'))`;
+function never_started(sql: ReadSql, ticket_id: string): boolean {
+  return !!sql.get(`SELECT 1 FROM tickets WHERE id=? AND ${NEVER_STARTED}`, [ticket_id]);
+}
+/** A Ticket that waits with the project of its old holder takes the one of its new Manager. */
+function project_after_move(sql: ReadSql, t: Ticket, manager_id: string | null): string | null {
+  if (manager_id === null || manager_id === t.manager_id) return t.project_id;
+  const project_id = manager_project(sql, manager_id);
+  const before = t.manager_id === null ? null : manager_project(sql, t.manager_id);
+  return project_id !== null && t.project_id === before && never_started(sql, t.id)
+    ? project_id
+    : t.project_id;
+}
+function require_same_code(sql: ReadSql, t: Ticket, project_id: string | null): void {
+  const repository = (id: string | null) =>
+    id === null
+      ? null
+      : sql.get<{ repository_url: string | null }>(
+          'SELECT repository_url FROM projects WHERE id=?',
+          [id],
+        )!.repository_url;
+  if (repository(t.project_id) !== repository(project_id) && !never_started(sql, t.id))
+    throw new PlannerError(
+      'validation',
+      'The Worker of this Ticket has started. Its project can change only to one with the same repository.',
+      { project_id },
+    );
+}
 function placement(
   sql: ReadSql,
   p: string | null,
@@ -283,11 +327,8 @@ function placement(
   blockers: readonly string[] = [],
 ) {
   if (m !== null) {
-    const row = sql.get<{
-      project_id: string;
-    }>('SELECT project_id FROM managers WHERE id=?', [m]);
-    if (!row) throw new PlannerError('not_found', 'manager not found', { manager_id: m });
-    if (p !== row.project_id)
+    const project_id = manager_project(sql, m);
+    if (project_id !== null && p !== project_id)
       throw new PlannerError('validation', 'ticket placement does not match manager');
   }
   if (p !== null && !sql.get('SELECT 1 FROM projects WHERE id=?', [p]))
@@ -397,11 +438,7 @@ export function resolve_ticket_draft_context(
   require_usable_model(sql, backend, launch_configuration.employee_launch_model!, machine_id);
   let p = o.project_id ?? null;
   const m = o.manager_id ?? null;
-  if (m !== null && p === null)
-    p =
-      sql.get<{
-        project_id: string;
-      }>('SELECT project_id FROM managers WHERE id=?', [m])?.project_id ?? null;
+  if (m !== null && p === null) p = manager_project(sql, m);
   placement(sql, p, m, o.blocked_by_ticket_ids ?? []);
   if (m !== null) require_manager_takes_tickets(sql, m);
   return { locale, machine_id, launch_configuration, project_id: p };
@@ -884,6 +921,32 @@ function write_ticket_edit(
   );
   return load_ticket_for_write(tx, t.id);
 }
+/** Keep the new parts of a settled result. Returns their plain text. */
+function edit_filed_text(
+  tx: TransactionSql,
+  t: Ticket,
+  field: string,
+  body: string,
+  e: TicketEdit,
+  now: number,
+): string {
+  const filed = filed_card(tx, t, field);
+  if (!filed) throw new PlannerError('validation', 'This result has no parts.', { field });
+  if (e.replaced_filed_texts?.[field] !== filed.editable_text)
+    throw new PlannerError('validation', 'the field changed since you read it; read it again', {
+      field,
+    });
+  return keep_filed_text(tx, {
+    ticket_id: t.id,
+    ticket: t,
+    field,
+    structure: filed.card.structure,
+    body,
+    files: null,
+    no_files: 'An edit cannot bring a new file.',
+    edited_at: now,
+  }).plain;
+}
 export function edit_ticket(
   tx: TransactionSql,
   id: string,
@@ -910,19 +973,14 @@ export function edit_ticket(
     manager_kind = e.manager.kind;
     manager_id = e.manager.kind === 'manager' ? e.manager.id : null;
   } else if ('manager_id' in e) manager_kind = manager_id === null ? 'chief' : 'manager';
-  let project_id: string | null;
-  if (manager_id !== null) {
-    const m = tx.get<{
-      project_id: string;
-    }>('SELECT project_id FROM managers WHERE id=?', [manager_id]);
-    if (!m) throw new PlannerError('not_found', 'manager not found', { manager_id });
-    project_id = m.project_id;
-    if ('project_id' in e && e.project_id !== project_id)
-      throw new PlannerError('validation', 'ticket placement does not match manager');
-  } else project_id = 'project_id' in e ? e.project_id! : t.project_id;
+  const moved_project = project_after_move(tx, t, manager_id);
+  const project_id = 'project_id' in e ? e.project_id! : moved_project;
   if (title !== t.title) admission.validate_title(title, o.title_max_chars);
   admission.validate_deadline(deadline);
-  placement(tx, project_id, manager_id);
+  if (project_id !== t.project_id) {
+    placement(tx, project_id, manager_id);
+    require_same_code(tx, t, project_id);
+  }
   const changes: Record<string, SqlValue> = {};
   for (const [key, before, after] of [
     ['title', t.title, title],
@@ -942,16 +1000,21 @@ export function edit_ticket(
     changes.recap_stage_changed = 0;
     changes.recap_requested_at = o.recap_requested ? o.now : null;
   }
-  if (e.field_values && Object.keys(e.field_values).length) {
+  const edited = [
+    ...Object.entries(e.field_values ?? {}).map(([field, body]) => ({ field, body, parts: false })),
+    ...Object.entries(e.filed_texts ?? {}).map(([field, body]) => ({ field, body, parts: true })),
+  ];
+  if (edited.length) {
     let d = t;
-    for (const [field, body] of Object.entries(e.field_values)) {
+    for (const { field, body, parts } of edited) {
+      const plain = parts ? edit_filed_text(tx, t, field, body, e, o.now) : null;
       // The result would lose its parts, and with them its card.
-      if (has_current_filed_text(tx, t, field))
+      if (!parts && has_current_filed_text(tx, t, field))
         throw new PlannerError('validation', 'This result has parts. Text cannot replace it.');
       const decision = decisions.decide_edit_settled_field(d, {
         field,
-        new_body: body,
-        replaced_body: e.replaced_field_values?.[field],
+        new_body: plain ?? body,
+        replaced_body: parts ? t.field_values[field] : e.replaced_field_values?.[field],
         worker_type_definition: t.workflow,
       });
       d = { ...d, field_values: decision.field_values, field_approvals: decision.field_approvals };
@@ -980,16 +1043,12 @@ export function classify_ticket(
   },
 ): Ticket {
   const t = load_ticket_for_write(tx, id);
-  const m = tx.get<{ project_id: string }>('SELECT project_id FROM managers WHERE id=?', [
-    o.manager_id,
-  ]);
-  if (!m) throw new PlannerError('not_found', 'manager not found', { manager_id: o.manager_id });
   if (t.manager_id === o.manager_id) return t;
   return write_ticket_edit(
     tx,
     t,
     o.now,
-    { project_id: m.project_id },
+    { project_id: project_after_move(tx, t, o.manager_id) },
     { manager_kind: 'manager', manager_id: o.manager_id },
   );
 }
@@ -1002,21 +1061,12 @@ export function unclassify_ticket(
     now: number;
   },
 ): Ticket {
-  const t = load_ticket_for_write(tx, id),
-    m = tx.get<{
-      project_id: string;
-    }>('SELECT project_id FROM managers WHERE id=?', [o.manager_id]);
-  if (!m) throw new PlannerError('not_found', 'manager not found', { manager_id: o.manager_id });
+  const t = load_ticket_for_write(tx, id);
+  manager_project(tx, o.manager_id);
   if (t.manager_id === null) return t;
   if (t.manager_id !== o.manager_id)
     throw new PlannerError('validation', 'Ticket has a different Manager');
-  return write_ticket_edit(
-    tx,
-    t,
-    o.now,
-    { project_id: m.project_id },
-    { manager_kind: 'chief', manager_id: null },
-  );
+  return write_ticket_edit(tx, t, o.now, {}, { manager_kind: 'chief', manager_id: null });
 }
 /** The choice a Ticket's next conversation starts with. Creation saves one on every Ticket. */
 export function ticket_run_choice(t: EmployeeLaunchConfiguration & { id: string }): RunChoice {
@@ -1444,17 +1494,13 @@ export function hand_over_tickets(
 ): void {
   const manager_id = o.to.kind === 'manager' ? o.to.id : null;
   if (manager_id !== null) require_manager_takes_tickets(tx, manager_id);
-  const manager_project = tx.get<{ project_id: string }>(
-    'SELECT project_id FROM managers WHERE id=?',
-    [manager_id],
-  )?.project_id;
   for (const id of ticket_ids) {
     const t = load_ticket_for_write(tx, id);
     write_ticket_edit(
       tx,
       t,
       o.now,
-      { project_id: manager_project ?? t.project_id },
+      { project_id: project_after_move(tx, t, manager_id) },
       { manager_kind: o.to.kind, manager_id },
       reviews_passed_on(t, t.manager_id, o.to),
     );
@@ -1491,11 +1537,15 @@ export function return_reviews_to_supervisor(
     write_ticket_edit(tx, t, o.now, {}, { manager_kind, manager_id }, edit);
   }
 }
-/** The Tickets of a Manager take its project. */
-export function follow_manager_project(tx: TransactionSql, manager_id: string, now: number): void {
+/** The Tickets that wait with the old project of their Manager take its new one. */
+export function follow_manager_project(
+  tx: TransactionSql,
+  manager_id: string,
+  o: { from: string | null; to: string; now: number },
+): void {
   tx.run(
-    'UPDATE tickets SET project_id=(SELECT project_id FROM managers WHERE id=?),updated_at=? WHERE manager_id=?',
-    [manager_id, now, manager_id],
+    `UPDATE tickets SET project_id=?,updated_at=? WHERE manager_id=? AND project_id IS ? AND ${NEVER_STARTED}`,
+    [o.to, o.now, manager_id, o.from],
   );
 }
 export function start_queued_step(

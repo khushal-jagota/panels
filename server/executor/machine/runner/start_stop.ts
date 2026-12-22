@@ -10,15 +10,23 @@ import { dirname } from 'node:path';
 import {
   BackendSpawnFailed,
   BackendInitializationTimeout,
+  SessionLoadFailed,
   SystemNoticeReported,
 } from '../../../conversation/backends/contracts.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { BACKEND_START_RETRY_DELAY_SECONDS } from './configuration.ts';
+import { UNSENT_KILL_REPEAT_SECONDS } from '../../../worker_supervision/config.ts';
+import { repeat_until_killed } from '../../../worker_supervision/repeat_stop.ts';
 import { FifoLock } from '../../../conversation/runtime/state.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
-import type { ChildReference, HomeList, StartRun } from '../../wire.generated.ts';
+import type {
+  ChildReference,
+  HomeList,
+  StartRun,
+  WorkerCleanupUncertainty,
+} from '../../wire.generated.ts';
 import type { TicketMove } from '../transport/ticket_file_arrival.ts';
 import {
   add_arrival_notice,
@@ -62,12 +70,12 @@ interface Entry {
   owner: MachineChildOwner;
   retiring: boolean;
   stopped: boolean;
-  started: boolean;
   preparation?: AbortController;
   child: MachineRunningChild | null;
   start: Promise<MachineRunningChild> | undefined;
   stop: Promise<void> | undefined;
-  stop_failure_reported?: boolean;
+  /** Why the last stop could not kill this process. Its owner starts no other agent until then. */
+  unkilled?: string;
   native_stop: Promise<void> | undefined;
 }
 export class MachineNativeChildren implements MachineNativeChildrenContract {
@@ -77,6 +85,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
   private readonly owner_start_locks = new Map<string, { lock: FifoLock; users: number }>();
   private readonly starts = new Set<Promise<MachineRunningChild>>();
   private closed = false;
+  private readonly closing = new AbortController();
   private cleanup: Promise<void> | undefined;
   private readonly logged_failures = new Set<unknown>();
   private readonly callback_failures = new Set<unknown>();
@@ -97,11 +106,6 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     return [...this.entries.values()].flatMap((entry) =>
       entry.child === null ? [] : [entry.child],
     );
-  }
-  healthy_sources(): readonly ChildReference[] {
-    return [...this.entries.values()]
-      .filter((entry) => entry.started && !entry.retiring)
-      .map((entry) => entry.reference);
   }
   is_retiring(child_id: string): boolean {
     return this.entries.get(child_id)?.retiring ?? false;
@@ -177,12 +181,16 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       [...this.entries.values()].some((entry) => child_ticket_id(entry.owner) === ticket_id)
     )
       return Promise.reject(new BackendSpawnFailed('Ticket already has a retained source child'));
+    const key = child_owner_start_key(owner);
+    if (this.unkilled_entries().some((entry) => child_owner_start_key(entry.owner) === key))
+      return Promise.reject(
+        new BackendSpawnFailed('Conversation already has retained agent process custody'),
+      );
     const entry: Entry = {
       reference,
       owner,
       retiring: false,
       stopped: false,
-      started: false,
       child: null,
       start: undefined,
       stop: undefined,
@@ -433,7 +441,6 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
             await checkout.catch(() => {});
           }
         }
-        entry.started = true;
       });
       return child;
     } catch (error) {
@@ -443,8 +450,12 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         try {
           await this.stop_locked(entry);
         } catch (cleanup) {
-          this.record_failure(cleanup);
-          throw new AggregateError([error, cleanup], 'Native start and cleanup failed.');
+          this.stop_failed_start(entry);
+          // No agent started, so the answer says that. It also frees the start place at the home.
+          if (error instanceof SessionLoadFailed) throw error;
+          throw new BackendSpawnFailed(error instanceof Error ? error.message : String(error), {
+            cause: new AggregateError([error, cleanup], 'Native start and cleanup failed.'),
+          });
         }
       }
       if (this.entries.get(entry.reference.child_id) === entry)
@@ -453,6 +464,26 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     } finally {
       release_launch?.();
     }
+  }
+  /** The start has its answer. Its process still holds this owner until the kill is sent. */
+  private stop_failed_start(entry: Entry): void {
+    // The first stop failed just now. A pause also lets the waiting prompt read why the start failed.
+    const task = pause(UNSENT_KILL_REPEAT_SECONDS * 1000, undefined, {
+      signal: this.closing.signal,
+    })
+      .catch(() => {})
+      .then(() => this.stop_until_killed(() => this.stop_locked(entry)));
+    entry.stop = task;
+    void task.then(
+      () => {
+        // Without this, the home keeps the dead agent and refuses the next message too.
+        if (this.entries.get(entry.reference.child_id) === entry)
+          this.options.finish_stop(entry.reference);
+      },
+      () => {
+        if (entry.stop === task) entry.stop = undefined;
+      },
+    );
   }
   /** Outside the workspace lock, so large files of one Ticket do not hold the other starts. */
   private async bring_ticket_files(
@@ -551,14 +582,21 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     }
     const task = Promise.resolve().then(async () => {
       await entry.start?.catch(() => {});
-      await this.stop_locked(entry, invoking);
+      await this.stop_until_killed(() => this.stop_locked(entry, invoking));
     });
     entry.stop = task;
-    void task.catch((error) => {
-      if (!(error instanceof MachineChildAdmissionRefused)) this.record_failure(error);
+    void task.catch(() => {
       if (entry.stop === task) entry.stop = undefined;
     });
     return entry.stop;
+  }
+  /** Only this owner waits for the kill. The end of this machine code ends the wait. */
+  private stop_until_killed(stop: () => Promise<void>): Promise<void> {
+    return repeat_until_killed(
+      stop,
+      this.closing.signal,
+      (error) => error instanceof MachineChildAdmissionRefused,
+    );
   }
   private async stop_locked(entry: Entry, invoking?: () => void): Promise<void> {
     if (entry.stopped) {
@@ -567,6 +605,12 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     }
     if (entry.child) await entry.child.lock.run(() => this.stop_process(entry, invoking));
     else entry.stopped = true;
+  }
+  async stop_before_calls(reference: ChildReference): Promise<void> {
+    const entry = this.entries.get(reference.child_id);
+    if (!entry || !same_reference(entry.reference, reference)) return;
+    entry.preparation?.abort();
+    await this.stop_until_killed(() => this.stop_process(entry));
   }
   stop_native(reference: ChildReference): Promise<void> {
     const entry = this.entries.get(reference.child_id);
@@ -593,22 +637,48 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         invoking?.();
         return native.stop();
       })
+      .catch((error: unknown) => {
+        // A driver can still wait for the exit of a process that hangs after its kill.
+        if (!this.options.kill_accepted?.(entry.reference.child_id)) throw error;
+      })
       .then(() => {
         entry.stopped = true;
+        if (entry.unkilled !== undefined)
+          console.warn(`Agent is stopped now: conversation=${entry.reference.conversation_id}`);
       });
     entry.native_stop = task;
     void task.catch((error) => {
-      if (!entry.stop_failure_reported && !(error instanceof MachineChildAdmissionRefused)) {
-        entry.stop_failure_reported = true;
-        const worker = entry.owner.kind === 'ticket';
-        this.options.report_failure?.(
-          worker ? 'worker_stop_failed' : 'command_failed',
-          (worker ? '' : 'Stop agent: ') + failure_reason(error),
-        );
-      }
+      if (!(error instanceof MachineChildAdmissionRefused)) this.note_unkilled(entry, error);
       if (entry.native_stop === task) entry.native_stop = undefined;
     });
     return entry.native_stop;
+  }
+  /** Only this process's owner is blocked. Every other agent here continues. */
+  private note_unkilled(entry: Entry, error: unknown): void {
+    const reason = failure_reason(error);
+    // Repeated stops of one process give one log line and one report.
+    if (entry.unkilled === undefined) {
+      const { conversation_id } = entry.reference;
+      console.warn(`Agent could not be stopped yet: conversation=${conversation_id}`, error);
+      const worker = entry.owner.kind === 'ticket';
+      this.options.report_failure?.(
+        worker ? 'worker_stop_failed' : 'command_failed',
+        (worker ? '' : 'Stop agent: ') + reason,
+      );
+    }
+    entry.unkilled = reason;
+  }
+  private unkilled_entries(): Entry[] {
+    return [...this.entries.values()].filter(
+      (entry) => entry.unkilled !== undefined && !entry.stopped,
+    );
+  }
+  unkilled_children(): readonly WorkerCleanupUncertainty[] {
+    return this.unkilled_entries().map((entry) => ({
+      ticket_id: child_ticket_id(entry.owner) ?? '',
+      conversation_id: entry.reference.conversation_id,
+      reason: entry.unkilled!,
+    }));
   }
   retire(reference: ChildReference): void {
     const entry = this.entries.get(reference.child_id);
@@ -627,6 +697,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     if (notify && !this.faulted) {
       this.faulted = true;
       this.closed = true;
+      this.closing.abort();
       try {
         this.options.on_failure(error instanceof Error ? error : new Error(String(error)));
       } catch (callback) {
@@ -643,6 +714,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     }
     const actual = this.actual;
     this.closed = true;
+    this.closing.abort();
     const entries = [...this.entries.values()];
     for (const entry of entries) {
       entry.retiring = true;

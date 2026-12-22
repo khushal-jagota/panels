@@ -16,6 +16,7 @@ import { loadConfig } from '../core/config.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import type { StreamCloseRecord } from '../core/http/live_streams/records.ts';
 import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
+import { create_manager } from '../managers/data.ts';
 import { LiveSubscriptions } from '../live_updates/registry.ts';
 import { install_live_socket } from '../live_updates/socket.ts';
 import type { LiveEnvelope } from '../live_updates/contracts.ts';
@@ -263,6 +264,38 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   const snapshot = await client.next(1);
   expect(snapshot).toMatchObject({ seq: 2, sub: 'nav', kind: 'snapshot' });
   expect(snapshot.data).toEqual(old);
+
+  // The iPhone app cannot read a Manager with a null project.
+  const manager = database.write((tx) => {
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    return create_manager(tx, { title: 'Garden', project_id: null, clock: buildClock(config) }).id;
+  });
+  const selected = JSON.stringify({
+    ...JSON.parse(view),
+    selected: { kind: 'manager', id: manager },
+  });
+  for (const [identity, project_id] of [
+    [browser, null],
+    [{ kind: 'ios', device_id: 'phone', version: '1', build: MINIMUM_SUPPORTED_BUILD }, ''],
+  ] as const) {
+    const app_client = connect(headers(), identity);
+    await app_client.hello();
+    await app_client.next(0);
+    app_client.socket.send(
+      JSON.stringify({
+        op: 'subscribe',
+        id: 'one',
+        kind: 'navigation',
+        params: { view: selected },
+      }),
+    );
+    const { data } = (await app_client.next(1)) as { data: CurrentViewSnapshot };
+    expect(data.content.records.find((row) => row.kind === 'manager')!.value).toMatchObject({
+      project_id,
+    });
+    app_client.socket.close();
+    await app_client.closed;
+  }
 
   client.socket.send(
     JSON.stringify({ op: 'subscribe', id: 'bad', kind: 'navigation', params: {} }),

@@ -23,7 +23,7 @@ import type { MessageContent } from '../conversation/message_content.ts';
 import { recorded_failure_detail } from '../conversation/logic/backend_events.ts';
 import { pure_posix_path } from '../core/python_path.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
-import { observe_shutdown } from '../conversation/shutdown.ts';
+import { is_shutdown_business_cancellation, observe_shutdown } from '../conversation/shutdown.ts';
 import { stored_file_ids } from './input_files.ts';
 import { now_ms } from './clock.ts';
 import { ProtocolRefused, ExecutorValidationError } from './protocol.ts';
@@ -154,7 +154,7 @@ export class MachineRemoteChild implements BackendChild {
       new DOMException('Remote prompt observation detached.', 'AbortError'),
     );
     this.commands.retire_child(this.reference);
-    if (this.stop_task !== null) await this.observe_stop(this.stop_task, options);
+    if (this.stop_task !== null) await this.observe_stop(this.stop_settlement, options);
   }
   async withdraw_delivery(): Promise<boolean> {
     this.initial_delivery_cancelled = true;
@@ -546,7 +546,12 @@ export class MachineRemoteChild implements BackendChild {
         );
       })();
       this.stop_task = task;
-      this.stop_settlement = task;
+      // The machine keeps a stop that is still open when the home shuts down, so the home has
+      // nothing left to finish. The answer reaches the next start of the home.
+      this.stop_settlement = task.catch((error: unknown) => {
+        if (!is_shutdown_business_cancellation(error)) throw error;
+      });
+      void this.stop_settlement.catch(() => {});
       void task.catch(() => {
         if (this.stop_task === task) this.stop_task = null;
       });
