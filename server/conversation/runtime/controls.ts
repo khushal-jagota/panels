@@ -37,7 +37,6 @@ import { finish_sends, queue_that_goes_out, record_send_refusal, start_sends } f
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import {
   backend_supports_active_steering,
-  DEFAULT_DELIVERY_MODE,
   PromptDeliveryInjected,
   PromptDeliveryMode,
   PromptDeliveryQueued,
@@ -57,7 +56,12 @@ import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { Message, ReservedTurn } from './contracts.ts';
 import { is_task_notice, user_queue_position } from '../logic/held_line.ts';
-import { discarded_row, prompt_row, refused_row, uncertain_row } from './messages.ts';
+import {
+  discarded_row,
+  prompt_row,
+  refused_with_first_message,
+  uncertain_row,
+} from './messages.ts';
 import { await_unread_steers, release_unread_steers } from './interrupted_steers.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { ConversationState, same_turn, set_phase } from './state.ts';
@@ -271,10 +275,6 @@ export async function discard_all(
 ): Promise<void> {
   state.unread_answers.clear();
   for (const cancelled of state.cancelled_steers.values()) cancelled.discard = true;
-  // The person did not remove these messages. No agent took the first one, so none takes them.
-  const refusal = state.keeps_moved_messages
-    ? host.options.store.last_refusal(state.record.conversation_id)
-    : null;
   for (const message of state.held_prompts) {
     if (state.moving && moves_with_its_recipient(message)) continue;
     if (state.keeps_moved_messages && message.moved_from !== undefined) continue;
@@ -282,15 +282,8 @@ export async function discard_all(
       state,
       await host.persist(state, () =>
         host.options.store.append_events(state.record.conversation_id, [
-          refusal !== null && message.sender?.kind === 'owner'
-            ? refused_row(
-                message,
-                message.requested_mode ?? DEFAULT_DELIVERY_MODE,
-                refusal.refusal_reason,
-                refusal.refusal_detail,
-                refusal.refusal_code,
-              )
-            : discarded_row({ ...message, recovery_references: [] }),
+          refused_with_first_message(host, state, message) ??
+            discarded_row({ ...message, recovery_references: [] }),
         ]),
       ),
     );
