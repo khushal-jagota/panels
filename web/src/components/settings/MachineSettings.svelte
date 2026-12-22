@@ -4,7 +4,6 @@
   import { createQuery, createQueries } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJson, mutateJsonAndWaitForScreen } from "../../lib/mutate";
-  import { PlannerFetchError } from "../../lib/api";
   import { MACHINE_ICONS, MACHINE_COLORS, type Machine, type MachineIcon, type MachineColor } from "../../lib/machines/contracts";
   import MachineStatus from "../machines/MachineStatus.svelte";
   import MachineSymbol from "../machines/MachineSymbol.svelte";
@@ -14,6 +13,7 @@
   import { machinePresenceLabel } from "../../lib/ticketMachines";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { machineStatus } from "../../lib/settings/statusText";
+  import { saveFailureText } from "../../lib/settings/saveFailure";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";
@@ -104,9 +104,7 @@
       await mutateJsonAndWaitForScreen(`/api/machines/${encodeURIComponent(editing!)}`, {method: "PATCH", body: {name, icon, color}});
       editing = null;
     } catch (cause) {
-      // Only an answer from the server proves that it kept the old values.
-      const refused = cause instanceof PlannerFetchError && cause.status !== undefined;
-      error = `Could not save. ${refused ? "Regular Staff did not change this machine. " : ""}${errorMessage(cause)}`;
+      error = saveFailureText(cause, "Could not save. Regular Staff did not change this machine.");
     }
     finally { saving = false; }
   }
