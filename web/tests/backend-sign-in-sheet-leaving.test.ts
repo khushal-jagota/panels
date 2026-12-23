@@ -4,6 +4,7 @@
  * The ports or the server's answers are fakes, so no agent signs in or out.
  */
 
+import { readiness } from "./support/backendReadiness";
 import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 
@@ -107,7 +108,7 @@ it("a closed sheet starts no sign-in after the install, and a lost answer starts
     const { pathname } = new URL(String(input instanceof Request ? input.url : input), "http://home.test");
     asked.push(`${init?.method ?? "GET"} ${pathname}`);
     if (pathname.endsWith("/install")) return new Promise<Response>(resolve => { answer = resolve; });
-    return json({ backends: [{ backend_key: "claude", installed: false, can_sign_in: true, can_install: true, available_models: [], diagnoses: [] }] });
+    return json({ backends: [{ backend_key: "claude", installed: false, can_sign_in: true, can_install: true, readiness: readiness("unknown", "Unavailable."), available_models: [], diagnoses: [] }] });
   });
   const missing = { ...choice("vps", "VPS 1"), snapshot: { backend_key: "claude", installed: false, can_install: true, can_sign_in: true } as BackendSnapshot };
   const sheet = mount(BackendSignInSheet, { target: document.body, props: { ports: createSheetPorts(async id => { asked.push(`read again ${id}`); }) } });

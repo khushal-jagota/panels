@@ -32,7 +32,7 @@ After the agents of a server, the page calls `offerThisMac()` of the Mac app, wh
 
 ## Choose your agents
 
-The page lists the agents of the home machine. It installs them and signs in with the same sheet as Settings → Backends. An agent is ready when it is installed, does not need a sign-in and lists a model (`server/home_setup/ready_agent.ts`). Ready says that the agent can answer, not which account is signed in. A ready agent whose model read ended with a part missing (`model_read`) shows the warning of the model picker under its name. It does not stop Continue. A read that still runs shows no warning.
+The page lists the agents of the home machine. It installs them and signs in with the same sheet as Settings → Backends. The page uses the home’s selection decision. For the saved card, an agent is ready when it is installed, does not need a sign-in and lists a model (`server/home_setup/ready_agent.ts`). Ready says that the agent can answer, not which account is signed in. A ready agent whose model read ended with a part missing (`model_read`) shows the warning of the model picker under its name. It does not stop Continue. A read that still runs shows no warning.
 
 The Boss uses the agent's own default model, or its first model when that default is not on its list.
 

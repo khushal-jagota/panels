@@ -1,3 +1,4 @@
+import { readiness } from "./support/backendReadiness";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,13 +17,13 @@ function snapshot(
     backend_key: "codex",
     can_sign_in: true,
     installed: true,
+    readiness: readiness("signed_out", "Sign in."),
     executable_path: "/usr/bin/codex",
     version: "0.163.0",
     identity: {
       status: "unauthenticated",
       account_label: null,
-      detail: null,
-      login_command: "codex login"
+      detail: null
     },
     available_models: [],
     reasoning_effort_options: [],
@@ -104,8 +105,8 @@ describe("signInOutcome", () => {
 
 describe("who is signed in, across machines, and what a row offers", () => {
   const signedInAs = (account: string | null) =>
-    snapshot({ identity: { status: "authenticated", account_label: account, detail: null, login_command: null } });
-  const acp = (models: number) => snapshot({ identity: null, available_models: Array(models).fill({}) } as never);
+    snapshot({ readiness: readiness("signed_in"), identity: { status: "authenticated", account_label: account, detail: null } });
+  const acp = (models: number) => snapshot({ readiness: readiness(), identity: null, available_models: Array(models).fill({}) } as never);
 
   it("says each state once, naming every machine in it", () => {
     expect(loginSummary([
@@ -115,6 +116,7 @@ describe("who is signed in, across machines, and what a row offers", () => {
       { name: "Old laptop", available: false, snapshot: undefined },
       { name: "Pi", available: true, snapshot: undefined }
     ])).toBe("Signed in as ana@work.example on Studio server and MacBook · Signed out on Mini · Old laptop is away");
+    expect(machineLogin(snapshot({ readiness: readiness("unconfirmed") })).state).toBe("unconfirmed");
     const local = { ...acp(1), backend_key: "letta", can_sign_in: false };
     expect(backendCanBeSignedIn(local)).toBe(false);
     expect(loginSummary([

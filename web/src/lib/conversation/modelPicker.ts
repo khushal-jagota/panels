@@ -65,16 +65,8 @@ export function modelIsEnabled(model: BackendModel): boolean {
   return model.enabled !== false;
 }
 
-function unavailableReason(snapshot: BackendSnapshot, name: string): string | null {
-  if (snapshot.readiness) return snapshot.readiness.selectable ? null : snapshot.readiness.reason;
-  if (!snapshot.installed) return snapshot.diagnoses[0] ?? `${name} is not installed.`;
-  if (snapshot.identity?.status === "unauthenticated") {
-    return snapshot.identity.detail ?? `${name} is not signed in.`;
-  }
-  if (!snapshot.available_models.some(modelIsEnabled)) {
-    return snapshot.diagnoses[0] ?? `${name} has no available models on this machine.`;
-  }
-  return null;
+function unavailableReason({ readiness }: BackendSnapshot): string | null {
+  return readiness.selectable ? null : readiness.reason;
 }
 
 function pickerBackends(input: ModelPickerInput): ModelPickerBackend[] {
@@ -85,7 +77,7 @@ function pickerBackends(input: ModelPickerInput): ModelPickerBackend[] {
   return [...order].filter(key => available.has(key)).map(key => {
     const name = pickerLabel(key, input);
     const card = input.backends.find(candidate => candidate.backend_key === key)!;
-    return { key, name, mark: backendMark(key, input.drivers), reason: unavailableReason(card, name) };
+    return { key, name, mark: backendMark(key, input.drivers), reason: unavailableReason(card) };
   });
 }
 
@@ -104,7 +96,7 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
   );
   const catalogModels = input.models ?? snapshot?.available_models ?? [];
   const name = input.backendKey === null ? "" : pickerLabel(input.backendKey, input);
-  const unavailable = snapshot && unavailableReason(snapshot, name);
+  const unavailable = snapshot && unavailableReason(snapshot);
   const models = unavailable != null ? [] : catalogModels.filter(modelIsEnabled);
   const backendEffortOptions =
     input.backendEffortOptions ?? snapshot?.reasoning_effort_options ?? [];
@@ -154,7 +146,7 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     emptyReason: models.length ? null : input.backendKey === null
       ? (backends.length ? "Choose a backend." : "No backends available on this machine.")
       : unavailable ?? `${name} model list is unavailable.`,
-    incompleteReason: readWarning(snapshot?.readiness?.models) ?? (models.length > 0 ? incompleteModelsReason(snapshot, name) : null),
+    incompleteReason: readWarning(snapshot?.readiness.models) ?? (models.length > 0 ? incompleteModelsReason(snapshot, name) : null),
     efforts,
     levelsUnread,
     defaultModel,

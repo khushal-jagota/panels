@@ -12,8 +12,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": "synthetic@example.invalid",
-          "detail": null,
-          "login_command": "codex login"
+          "detail": null
         },
         "available_models": [
           {
@@ -125,8 +124,7 @@
         "identity": {
           "status": "unauthenticated",
           "account_label": "synthetic@example.invalid",
-          "detail": "This saved login was rejected the last time codex used it.",
-          "login_command": "codex login"
+          "detail": "This saved login was rejected the last time codex used it."
         },
         "available_models": [],
         "reasoning_effort_options": [],
@@ -178,8 +176,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": "synthetic@example.invalid",
-          "detail": "Max plan via oauth",
-          "login_command": "claude auth login"
+          "detail": "Max plan via oauth"
         },
         "available_models": [
           {
@@ -276,8 +273,7 @@
         "identity": {
           "status": "unknown",
           "account_label": null,
-          "detail": null,
-          "login_command": "claude auth login"
+          "detail": null
         },
         "available_models": [],
         "reasoning_effort_options": [],
@@ -333,8 +329,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": "first@example.invalid",
-          "detail": null,
-          "login_command": "codex login"
+          "detail": null
         },
         "available_models": [
           {
@@ -419,8 +414,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": "first@example.invalid",
-          "detail": null,
-          "login_command": "codex login"
+          "detail": null
         },
         "available_models": [
           {
@@ -509,8 +503,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": "first@example.invalid",
-          "detail": null,
-          "login_command": "codex login"
+          "detail": null
         },
         "available_models": [
           {
@@ -595,8 +588,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": "first@example.invalid",
-          "detail": null,
-          "login_command": "codex login"
+          "detail": null
         },
         "available_models": [
           {
@@ -685,8 +677,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": "second@example.invalid",
-          "detail": null,
-          "login_command": "codex login"
+          "detail": null
         },
         "available_models": [
           {
@@ -744,8 +735,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": "second@example.invalid",
-          "detail": null,
-          "login_command": "codex login"
+          "detail": null
         },
         "available_models": [
           {
@@ -831,8 +821,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": "second@example.invalid",
-          "detail": null,
-          "login_command": "codex login"
+          "detail": null
         },
         "available_models": [
           {
@@ -894,8 +883,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": "third@example.invalid",
-          "detail": null,
-          "login_command": "codex login"
+          "detail": null
         },
         "available_models": [
           {
@@ -953,8 +941,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": "third@example.invalid",
-          "detail": null,
-          "login_command": "codex login"
+          "detail": null
         },
         "available_models": [
           {
@@ -1016,8 +1003,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": null,
-          "detail": "Logged in using ChatGPT",
-          "login_command": "codex login"
+          "detail": "Logged in using ChatGPT"
         },
         "available_models": [
           {
@@ -1075,8 +1061,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": null,
-          "detail": "Logged in using ChatGPT",
-          "login_command": "codex login"
+          "detail": "Logged in using ChatGPT"
         },
         "available_models": [
           {
@@ -1138,8 +1123,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": null,
-          "detail": "Logged in using ChatGPT",
-          "login_command": "codex login"
+          "detail": "Logged in using ChatGPT"
         },
         "available_models": [
           {
@@ -1197,8 +1181,7 @@
         "identity": {
           "status": "authenticated",
           "account_label": null,
-          "detail": "Logged in using ChatGPT",
-          "login_command": "codex login"
+          "detail": "Logged in using ChatGPT"
         },
         "available_models": [
           {
@@ -1263,8 +1246,7 @@
           "identity": {
             "status": "authenticated",
             "account_label": null,
-            "detail": "Logged in using ChatGPT",
-            "login_command": "codex login"
+            "detail": "Logged in using ChatGPT"
           },
           "available_models": [
             {
@@ -1365,8 +1347,7 @@
           "identity": {
             "status": "authenticated",
             "account_label": null,
-            "detail": "Logged in using ChatGPT",
-            "login_command": "codex login"
+            "detail": "Logged in using ChatGPT"
           },
           "available_models": [
             {
