@@ -1,0 +1,81 @@
+import Foundation
+
+extension APIClient {
+    /// A file of a card never changes at its address, so the phone reads it once and then has its copy.
+    var cardFiles: CardFiles {
+        CardFiles(html: { String(decoding: try await cardFile($0, read: cardHTML), as: UTF8.self) },
+                  picture: { try await cardFile($0, read: cardData) })
+    }
+
+    /// For a card that waits in Review. The HTML goes first, because the captions of the images are text.
+    func saveFiles(of card: ProposalCard) async {
+        let files = cardFiles
+        for address in card.htmlAddresses { if await isMissing(address) { _ = try? await files.html(address) } }
+        for address in card.pictureAddresses { if await isMissing(address) { _ = try? await files.picture(address) } }
+    }
+
+    private func isMissing(_ address: String) async -> Bool {
+        if Task.isCancelled { return false }
+        return await !CardFileReads.shared.hasRead(cardFileID(address))
+    }
+    private func cardFileID(_ address: String) -> String { LocalStore.server(baseURL) + address }
+
+    private func cardFile(_ address: String, read: @escaping @Sendable (URL) async throws -> Data) async throws -> Data {
+        guard address.hasPrefix("/files/"), let url = URL(string: address, relativeTo: baseURL)?.absoluteURL else {
+            throw APIError(status: 0, message: "This card has an invalid file address.")
+        }
+        let server = LocalStore.server(baseURL), id = "card:" + address
+        return try await CardFileReads.shared.data(cardFileID(address)) {
+            if await ArtifactCopies.shared.open(server: server, id: id) != nil,
+               let saved = await ArtifactCopies.shared.data(server: server, id: id, path: address) { return saved }
+            let data = try await read(url)
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("card-file-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: file) }
+            if (try? data.write(to: file)) != nil {
+                await ArtifactCopies.shared.save(server: server, id: id, main: address, path: address, file: file, etag: nil)
+            }
+            return data
+        }
+    }
+
+    private func cardData(_ url: URL) async throws -> Data {
+        var request = try request(url)
+        request.timeoutInterval = 30
+        let (data, response) = try await data(for: request)
+        try Self.validate(response, data: data)
+        return data
+    }
+
+    /// The address itself opens a whole page. This query gives the HTML of the author, in pieces.
+    private func cardHTML(_ url: URL) async throws -> Data {
+        struct Piece: Decodable { let base64: Data; let size: Int }
+        var html = Data(), size = 1
+        while html.count < size {
+            let piece = try Self.decoder().decode(Piece.self, from: await cardData(url.appending(queryItems: [.init(name: "panels_file_part", value: String(html.count))])))
+            guard !piece.base64.isEmpty || piece.size == html.count else { throw URLError(.cannotDecodeContentData) }
+            html += piece.base64
+            size = piece.size
+        }
+        return html
+    }
+}
+
+/// A card on the screen and an early read can ask for one file at the same time.
+private actor CardFileReads {
+    static let shared = CardFileReads()
+    private var running: [String: Task<Data, any Error>] = [:]
+    private var done: Set<String> = []
+
+    /// Since the app started. The phone keeps no copy of a very large image, and it must not read it early again and again.
+    func hasRead(_ id: String) -> Bool { done.contains(id) }
+
+    func data(_ id: String, _ read: @escaping @Sendable () async throws -> Data) async throws -> Data {
+        if let task = running[id] { return try await task.value }
+        let task = Task { try await read() }
+        running[id] = task
+        defer { running[id] = nil }
+        let data = try await task.value
+        done.insert(id)
+        return data
+    }
+}

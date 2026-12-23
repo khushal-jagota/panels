@@ -226,12 +226,16 @@ struct ReviewerKey: View {
     }
 }
 
-struct ProposalText: View {
+/// The card of a proposal in parts, or else its text.
+struct ProposalContent: View {
     let proposal: TicketProposal
     let lead: Bool
+    /// The space at each side.
+    let bleed: CGFloat
     @Environment(AppStore.self) private var store
     var body: some View {
-        PanelsMarkdown(source: proposal.body, baseURL: store.baseURL, emphasizesFirstParagraph: lead)
+        if let card = proposal.card { ProposalCardView(card: card, home: store.baseURL, files: store.client.cardFiles, bleed: bleed) }
+        else { PanelsMarkdown(source: proposal.body, baseURL: store.baseURL, emphasizesFirstParagraph: lead) }
     }
 }
 

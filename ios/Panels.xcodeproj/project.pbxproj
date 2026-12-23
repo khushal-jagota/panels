@@ -298,6 +298,7 @@
 		D5D213F334741149DF01AE59 /* CardPartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E36B97F4D9C88CFE94D771E7 /* CardPartView.swift */; };
 		D612CB37A088B555DAF8DF43 /* PanelsLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 276A5381CFDC65F8F225EAF9 /* PanelsLiveActivity.swift */; };
 		D7A0E00FFBF4883BBB6C28D8 /* TicketPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4C3CD047D6C91BA010C488 /* TicketPresentation.swift */; };
+		D80E628D49D5442C20DA95E5 /* CardFileReads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1736E449DBFA8E283175D65A /* CardFileReads.swift */; };
 		D8247F61E1286863878403B6 /* ComposerAttachmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FA2D3FB3905486EFBE4698F /* ComposerAttachmentTests.swift */; };
 		D8759A19CECC7DF6FE887A2F /* manager.json in Resources */ = {isa = PBXBuildFile; fileRef = 84958E18FFD4BF0F350CDDA3 /* manager.json */; };
 		D9D4667BB8F23F569C70CD64 /* AvatarCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1346F094EAA487BEFCAF94 /* AvatarCatalog.swift */; };
@@ -429,6 +430,7 @@
 		12A933C97FA15C442A3F8A0B /* ConversationQueueTray.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationQueueTray.swift; sourceTree = "<group>"; };
 		15182D3CF55226C3AD7E0649 /* ConversationMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationMedia.swift; sourceTree = "<group>"; };
 		1704E7E98D27A5B4734FD5ED /* WorkerScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkerScreenTests.swift; sourceTree = "<group>"; };
+		1736E449DBFA8E283175D65A /* CardFileReads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardFileReads.swift; sourceTree = "<group>"; };
 		17E0FB6A2045DB077EB6CB08 /* NotificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationTests.swift; sourceTree = "<group>"; };
 		18BF73796F2D765EBA0228C4 /* ManagerRetirementSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagerRetirementSheet.swift; sourceTree = "<group>"; };
 		18E5DBCE5B9F0C2116BD0C0B /* WorkingCrewsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkingCrewsTests.swift; sourceTree = "<group>"; };
@@ -982,6 +984,7 @@
 			children = (
 				2B2BE35EE4A9180D67885841 /* CardDesign.swift */,
 				5D2D70E614A6EF93B94A2E83 /* CardDesignSource.swift */,
+				1736E449DBFA8E283175D65A /* CardFileReads.swift */,
 				BA797E3A86076D832B08F709 /* CardLayout.swift */,
 				3AAB95AF755A77C73E1D8F21 /* CardPartHTML.swift */,
 				7CBB9B8749DDCF9C4E649A4B /* SealedPage.swift */,
@@ -2000,6 +2003,7 @@
 				2954A18A58543AEAF46851B4 /* BackendsView.swift in Sources */,
 				EA188812B291F69A168F1059 /* CardDesign.swift in Sources */,
 				99742D048B2E1D67D4F1EB82 /* CardDesignSource.swift in Sources */,
+				D80E628D49D5442C20DA95E5 /* CardFileReads.swift in Sources */,
 				52405E6CAB4828B19E9666E0 /* CardLayout.swift in Sources */,
 				BBD2AEC275438770DB436B0E /* CardPartHTML.swift in Sources */,
 				D5D213F334741149DF01AE59 /* CardPartView.swift in Sources */,

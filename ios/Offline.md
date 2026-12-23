@@ -172,7 +172,8 @@ screen. A copy holds Markdown, text, HTML, an image or a PDF of up to 10 MiB.
 A saved text preview can hold only the first 256 KB. Share then needs a connection to get the whole file. An HTML
 page's copy also holds the files that the page loaded from its own Ticket or Manager,
 such as screenshots and style files. Video, audio, other files and larger files keep no
-copy and are read each time.
+copy and are read each time. The HTML and the images of a proposal card are copies too. They
+never change, so a card with a copy does not read them again.
 
 The viewer draws the saved copy at once, then reads the file again. The server's ETag
 answers 304 for an unchanged file; without one, the phone compares the bytes. Only a
