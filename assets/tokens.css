@@ -336,7 +336,9 @@
   --colour-steel-light: oklch(0.710 0.0662 257.0);
   --place-tile-review: #1f46e0;
   --place-tile-review-glyph: #f2b600;
+  --place-tile-review-ink: #fbf3e1;
   --review-pending: var(--place-tile-review-glyph);
+  --review-pending-open: var(--place-tile-review-glyph);
   --place-tile-settled: #0b6b3a;
   --place-tile-settled-glyph: #ffa3c4;
   --place-tile-usage: #ff5a1f;
@@ -950,7 +952,8 @@
   --surface-2: var(--paper-card);
   --surface-recessed: var(--paper-well);
   --surface-rail: var(--paper-page);
-  --review-pending: var(--light-theme-colour-gold-light);
+  --review-pending: var(--accent-bright);
+  --review-pending-open: var(--accent-text);
   --surface-chip: var(--paper-well);
   --surface-code: rgb(var(--lift-rgb) / 6%);
   --surface-raised: var(--paper-page);

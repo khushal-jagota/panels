@@ -4503,7 +4503,19 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* The shadow of a row falls on the next card, not under it. */
   .manager-card:has(.identity:hover, .worker-row:hover) { z-index:2; }
 
+  /* Only a free hover lights the tile. The pointer stays over it during a press. */
   :is(#key, .stage-review):hover:not([aria-current]) { overflow:visible; }
+  :is(#key, .stage-review):hover:not([aria-current], :active, [data-key="down"]) {
+    background-color:var(--place-tile-review);
+    box-shadow:var(--key-bright-shadow);
+    & :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
+    & .stage-review-icon { color:var(--place-tile-review-glyph); }
+  }
+  /* Change ink and fill together so pale hover text never lingers on the light card. */
+  :is(#key, .stage-review):is(:active, [data-key="down"]) {
+    transition-property:box-shadow, translate;
+    & :is(.stage-review-words, .stage-review-icon) { transition:none; }
+  }
   :is(#key, .stage-review[aria-current]:not([data-key="down"])) { background:var(--key-held-card); box-shadow:var(--key-held-shadow); transition:var(--key-motion); }
   /* The places also fade after the drawer moves. */
   :is(#key, .stage-place) { transition:var(--key-motion), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
