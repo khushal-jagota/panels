@@ -292,7 +292,7 @@ struct DecisionNoteActions: View {
     /// Why the last decision came back.
     var returned: Undelivered? = nil
     /// The note's pictures and files, where the note takes them (Review and the Ticket page).
-    var attachments: ConversationModel? = nil
+    var attachments: ComposerDraft? = nil
     /// False while the note on screen belongs to an old proposal: a new file would go to that draft.
     var takesFiles = true
     /// A command takes text only. A file that the note already holds stays until the person removes it.
@@ -332,7 +332,7 @@ struct DecisionNoteActions: View {
                     ComposerReason(text: "A command gets only the text, not files. Remove the files first.")
                         .accessibilityIdentifier("review.filesRefused")
                 }
-                if let error = attachments?.composerError {
+                if let error = attachments?.sendError {
                     ComposerReason(text: error)
                 }
                 HStack(alignment: .bottom, spacing: 4) {
@@ -362,7 +362,7 @@ struct DecisionNoteActions: View {
                         .disabled(!ready || !canReturn || !noteEnabled || holdsRefusedFiles || busyAction != nil)
                         .accessibilityIdentifier("review.sendBack")
                 }
-                Button { onApprove(); textEntry?.focus.wrappedValue = nil } label: { actionLabel(ApprovalWords(ends: ends).action, systemImage: "checkmark", active: busyAction == "approve") }
+                Button { textEntry?.endEditing(); onApprove() } label: { actionLabel(ApprovalWords(ends: ends).action, systemImage: "checkmark", active: busyAction == "approve") }
                     .buttonStyle(ReviewButtonStyle())
                     .disabled(!ready || approvalOff || !noteEnabled || holdsRefusedFiles || busyAction != nil)
                     .accessibilityLabel(busyAction == "approve" ? ApprovalWords(ends: ends).saving : ApprovalWords(ends: ends).action)
@@ -379,7 +379,7 @@ struct DecisionNoteActions: View {
         }
         .foregroundStyle(PanelsTheme.Web.text)
         .modifier(AttachmentPickers(picking: $picking))
-        .onChange(of: attachments?.composerError) { _, reason in if reason != nil { Haptics.play(.error) } }
+        .onChange(of: attachments?.sendError) { _, reason in if reason != nil { Haptics.play(.error) } }
         .onChange(of: empty) { _, empty in if !empty { requestedNote = false } }
         .onChange(of: noteEnabled) { _, enabled in if !enabled { textEntry?.endEditing() } }
         .onChange(of: focused) { _, focused in onFocus(focused) }
@@ -405,7 +405,7 @@ struct DecisionNoteActions: View {
 
 /// Pasted pictures join the note, as they join a message.
 private struct NotePaste: ViewModifier {
-    let model: ConversationModel?
+    let model: ComposerDraft?
     let enabled: Bool
     @ViewBuilder func body(content: Content) -> some View {
         if let model { content.modifier(ImagePaste(model: model, enabled: enabled)) } else { content }

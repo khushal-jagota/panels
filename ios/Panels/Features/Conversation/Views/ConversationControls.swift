@@ -39,7 +39,7 @@ struct ConversationControls: View {
               input.questions.indices.contains(decision.chatQuestionIndex) else { return nil }
         return input.questions[decision.chatQuestionIndex]
     }
-    private var answer: ConversationModel? { decision?.saved == true || decision?.unconfirmed == true ? nil : question.flatMap { decision?.editors[$0.questionId] } }
+    private var answer: ComposerDraft? { decision?.saved == true || decision?.unconfirmed == true ? nil : question.flatMap { decision?.editors[$0.questionId] } }
 
     @ViewBuilder private var requestForm: some View {
         if let request, let decision, let id = model.conversationID {
@@ -77,7 +77,7 @@ struct ConversationControls: View {
     private var declines: Bool { question != nil && decision?.canDecline == true }
     private var card: Bool {
         let showsWaitSubtitle = speech.phase == .saved && store.serverConnection.banner?.voiceWaitSubtitle != nil
-        return request != nil || ConversationLayout.usesCard(answer ?? model, speech, showsWaitSubtitle: showsWaitSubtitle)
+        return request != nil || ConversationLayout.usesCard(answer ?? model.composer, speech, showsWaitSubtitle: showsWaitSubtitle)
     }
 
     private var editorLines: CGFloat {
@@ -95,7 +95,7 @@ struct ConversationControls: View {
                                   resolved: { Haptics.play(.success) })
         }
         let back = editor == nil ? nil : question.flatMap { decision?.boxSign($0) }
-        return ConversationComposer(model: editor ?? model, owner: owner, reviewReply: editor != nil,
+        return ConversationComposer(model: editor ?? model.composer, owner: owner, reviewReply: editor != nil,
             placeholder: request == nil || requestLoads ? nil : "Or write a reply",
             sendReply: send,
             replySendDisabled: editor != nil && (decision?.complete != true || decision?.available != true),
@@ -153,8 +153,8 @@ struct ConversationControls: View {
     private var requestScrolls: Bool { isPage && typeSize.isAccessibilitySize && request != nil }
 
     @ViewBuilder private var commands: some View {
-        if answer == nil, let query = model.commandQuery, let id = model.conversationID {
-            ConversationCommands(model: model, id: id, query: query)
+        if answer == nil, let query = model.composer.commandQuery, let id = model.conversationID {
+            ConversationCommands(model: model.composer, id: id, query: query)
                 .id(id)
         }
     }

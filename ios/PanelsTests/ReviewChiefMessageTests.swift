@@ -14,9 +14,9 @@ import XCTest
         page.composer.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt")]
         let chief = ConversationModel()
         chief.restore(owner: .chief, api: api)
-        XCTAssertEqual(chief.draft, "Original words")
-        XCTAssertEqual(chief.attachments.first?.fileName, "note.txt")
-        chief.draft = "Words from Chief"
+        XCTAssertEqual(chief.composer.draft, "Original words")
+        XCTAssertEqual(chief.composer.attachments.first?.fileName, "note.txt")
+        chief.composer.draft = "Words from Chief"
         page.restore(api: api)
         XCTAssertEqual(page.composer.draft, "Words from Chief")
         let sent = await page.send()
@@ -37,7 +37,7 @@ import XCTest
         XCTAssertEqual(ReviewChiefProtocol.state.posts.count, 1)
         XCTAssertEqual(ReviewChiefProtocol.state.pointerReads, 0)
         // A later identical edit belongs to the person, not the old message.
-        chief.draft = "Words from Chief"
+        chief.composer.draft = "Words from Chief"
         let restored = ReviewChiefMessageModel()
         restored.restore(api: api)
         XCTAssertEqual(restored.composer.draft, "Words from Chief")

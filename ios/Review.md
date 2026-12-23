@@ -232,6 +232,8 @@ older home. `HomeNeed` holds the rule.
 Review advances after the local save, as soon as any confirmation sheet finishes
 dismissing. Delivery and receipt lookup continue in the background.
 
+Review and the Ticket page check the proposal and reviewers again after preparing the note.
+Approve and Send back check for an existing decision inside the same transaction that saves the new one.
 A decision is saved before its card leaves the screen, with no receipt or status
 row. It freezes its canonical command, with the note's pictures and files, its
 operation identity and proposal identity once, so every resend is the same bytes.

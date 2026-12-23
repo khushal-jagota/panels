@@ -118,8 +118,8 @@ struct ConversationSurface: View {
             guard active, scenePhase == .active else { return }
             if checksCurrentConversation { model.selectConversation(conversationID) }
             else if let current = currentReference { model.selectConversation(current) }
-            model.restore(owner: owner, api: store.client, recoverConversationID: false)
-            model.reloadDraft()
+            model.restore(owner: owner, api: store.client)
+            model.composer.reloadDraft()
             if case .ticket(let id) = owner {
                 let api = store.client
                 let ticket = store.resources.handle(TicketResources.detail(id))

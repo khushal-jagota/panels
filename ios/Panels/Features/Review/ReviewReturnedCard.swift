@@ -10,7 +10,8 @@ struct ReviewReturnedCard: View {
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
     /// Kept while the card leaves, after its decision left the outbox.
     @State private var returned: ReturnedDecision?
-    @State private var composer = ConversationModel()
+    @State private var chat = ConversationModel()
+    private var composer: ComposerDraft { chat.composer }
     @State private var ticket: TicketDetail?
     @State private var missing = false
     @State private var failedRead: ReviewFailedRead?
@@ -69,7 +70,7 @@ struct ReviewReturnedCard: View {
         // The Ticket says whether it still exists, and which conversation takes the note.
         .task(id: "\(isActive):\(store.connectionSession)") {
             guard isActive, let returned else { return }
-            composer.restore(owner: owner, api: store.client, draftID: returned.draftID, recoverConversationID: false)
+            chat.restore(owner: owner, api: store.client, draftID: returned.draftID)
             if ticket == nil { ticket = await store.resources.held(TicketResources.detail(item.ticketId))?.detail }
             await load()
         }
@@ -101,10 +102,10 @@ struct ReviewReturnedCard: View {
     }
     private func send() {
         guard !finished, let ticket else { return }
-        composer.conversationID = ticket.conversationId
+        chat.conversationID = ticket.conversationId
         Haptics.prepare(.success)
         Task {
-            guard await composer.send(to: owner) else { return }
+            guard await chat.send(to: owner) else { return }
             Haptics.play(.success)
             finish()
         }

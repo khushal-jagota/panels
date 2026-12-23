@@ -67,13 +67,24 @@ struct DecisionGuidance: Sendable, Equatable {
     }
 
     static func capture(text: String, server: String, ticketID: String, proposal: TicketProposal,
-                        loadedServer: String?, loadedIdentity: String?) -> DecisionGuidance? {
+                        loadedServer: String?, loadedDraftID: String?) -> DecisionGuidance? {
         let identity = draftIdentity(ticketID: ticketID, proposal: proposal)
-        guard loadedServer == server, loadedIdentity == identity,
+        guard loadedServer == server, loadedDraftID == identity + ":guidance",
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return DecisionGuidance(server: server, ticketID: ticketID, field: proposal.field,
             proposalCreatedAt: proposal.createdAt, proposalID: proposal.proposalID,
             draftID: identity + ":guidance", text: text, capturedAt: .now)
+    }
+}
+
+extension ComposerDraft {
+    func restoreNote(api: APIClient, ticket: TicketDetail, proposal: TicketProposal, discard: Bool = false, takesRefused: Bool) {
+        let id = DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: proposal) + ":guidance"
+        let server = LocalStore.server(api.baseURL)
+        guard filesDraft != .init(server: server, id: id) || discard || takesRefused else { return }
+        _ = DecisionGuidance.restoreNote(server: server, ticketID: ticket.id, proposal: proposal,
+                                         discard: discard, takesRefused: takesRefused)
+        if !restore(owner: .ticket(ticket.id), api: api, draftID: id) { reloadDraft() }
     }
 }
 
@@ -148,29 +159,16 @@ struct ReviewFailedRead: Equatable {
     @ObservationIgnored private var ticketChanges = 0
     var ticket: TicketDetail?
     var manifest: ReviewWorkerManifest?
-    var revisionDraft = "" { didSet { persistDraft(revisionDraft, old: oldValue, suffix: ":guidance") } }
-    private var draftServer: String?
-    private var draftIdentity: String?
-    var revisionDraftID: String? { draftIdentity.map { $0 + ":guidance" } }
-    let noteAttachments = ConversationModel()
-    private var restoringDrafts = false
-    private var takesRefused = false
-    private func persistDraft(_ text: String, old: String, suffix: String) {
-        guard !restoringDrafts, text != old, let server = draftServer, let id = draftIdentity else { return }
-        LocalStore.shared.saveDraft(text, server: server, id: id + suffix)
+    let noteAttachments = ComposerDraft()
+    var revisionDraft: String {
+        get { noteAttachments.draft }
+        set { noteAttachments.decisionText = newValue }
     }
+    var revisionDraftID: String? { noteAttachments.voiceDraftID }
+    private var takesRefused = false
     private func restoreDrafts(api: APIClient, ticket: TicketDetail, proposal: TicketProposal, discard: Bool = false) {
-        let id = DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: proposal)
-        let server = LocalStore.server(api.baseURL)
-        guard draftIdentity != id || draftServer != server || discard || takesRefused else { return }
-        restoringDrafts = true
-        draftServer = server; draftIdentity = id
-        revisionDraft = DecisionGuidance.restoreNote(server: server, ticketID: ticket.id, proposal: proposal, discard: discard,
-                                                     takesRefused: takesRefused)
-        noteAttachments.restore(owner: .ticket(ticket.id), api: api, draftID: id + ":guidance", recoverConversationID: false)
-        if takesRefused { noteAttachments.reloadDraft() }
+        noteAttachments.restoreNote(api: api, ticket: ticket, proposal: proposal, discard: discard, takesRefused: takesRefused)
         takesRefused = false
-        restoringDrafts = false
     }
     /// The card opens with a refused decision. Its proposal takes the note, now or once it is
     /// read.
@@ -181,26 +179,10 @@ struct ReviewFailedRead: Equatable {
             restoreDrafts(api: api, ticket: ticket, proposal: proposal)
             return
         }
-        guard draftIdentity == nil else { return }
-        let id = String(version.draftID.dropLast(":guidance".count))
-        let server = LocalStore.server(api.baseURL)
-        restoringDrafts = true
-        draftServer = server; draftIdentity = id
-        revisionDraft = LocalStore.shared.draft(server: server, id: id + ":guidance") ?? ""
-        noteAttachments.restore(owner: .ticket(item.ticketId), api: api, draftID: id + ":guidance", recoverConversationID: false)
-        restoringDrafts = false
+        guard revisionDraftID == nil else { return }
+        noteAttachments.restore(owner: .ticket(item.ticketId), api: api, draftID: version.draftID)
     }
-    private func preparedAttachments() async -> [ConversationSend.Piece]? {
-        do { return try await noteAttachments.preparedContent().filter { $0.piece != "text" } }
-        catch is CancellationError { error = "A photo is still being prepared."; return nil }
-        catch { self.error = error.localizedDescription; return nil }
-    }
-    func refreshVoiceDraft() {
-        guard let server = draftServer, let id = revisionDraftID else { return }
-        let saved = LocalStore.shared.draft(server: server, id: id) ?? ""
-        if saved != revisionDraft { restoringDrafts = true; revisionDraft = saved; restoringDrafts = false }
-        noteAttachments.reloadDraft()
-    }
+    func refreshVoiceDraft() { noteAttachments.reloadDraft() }
     var error: String?
     var changed = false
     var loading = false
@@ -220,24 +202,73 @@ struct ReviewFailedRead: Equatable {
     var nextStage: String? { manifest?.advance[ticket?.stage ?? ""] }
     var approvalStages: [ReviewWorkerManifest.Stage] { manifest?.approvalBoundaries ?? [] }
     var finalApproval: Bool { manifest?.isFinalApproval(at: ticket?.stage ?? "") == true }
-    var ready: Bool { eligible && !savingApproval }
+    var ready: Bool { eligible && !savingDecision }
     var approvalOff: String? { ticket.flatMap { manifest?.approvalOff($0) } }
     var reviewerPressed = false
     var olderHome: String? { approvalOff ?? (reviewerPressed ? ticket?.reviewerOff : nil) }
     private var eligible: Bool { proposal != nil && !changed && !busy && !resolved && nextStage != nil && !approvalStages.isEmpty }
-    private(set) var savingApproval = false
+    private(set) var savingDecision = false
     /// Review keeps this card while the Reviewer sheet is open, so that a tap cannot land on a
     /// new proposal.
     var choosingReviewer = false
     var movingReviewer = false
 
-    struct Approval {
+    /// Both screens freeze the visible note at the tap, then check the same proposal and
+    /// reviewers again after file preparation and after the storage read.
+    @MainActor struct Snapshot {
+        let api: APIClient
         let server: String
         let ticket: TicketDetail
         let proposal: TicketProposal
         let manifest: ReviewWorkerManifest
         let final: Bool
         let guidance: DecisionGuidance?
+        let label: String
+        var identity: String { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: proposal) }
+
+        init(api: APIClient, ticket: TicketDetail, proposal: TicketProposal, manifest: ReviewWorkerManifest,
+             final: Bool, note: ComposerDraft, text: String?, fallbackLabel: String) {
+            self.api = api
+            server = LocalStore.server(api.baseURL)
+            self.ticket = ticket
+            self.proposal = proposal
+            self.manifest = manifest
+            self.final = final
+            label = manifest.fields.first { $0.id == proposal.field }?.label ?? fallbackLabel
+            guidance = DecisionGuidance.capture(text: text ?? "", server: server, ticketID: ticket.id, proposal: proposal,
+                loadedServer: note.filesDraft.server, loadedDraftID: note.voiceDraftID)
+        }
+
+        func matches(_ current: TicketDetail) -> Bool {
+            current.id == ticket.id && current.ceilingHolder == ticket.ceilingHolder && current.stageReviewers == ticket.stageReviewers
+        }
+
+        func save(note: ComposerDraft, sendBack: Bool, ceiling: String? = nil, holder: Principal? = nil,
+                  changed: APIError, saveErrorPrefix: String = "", isCurrent: () -> Bool, didSave: () -> Void) async throws {
+            guard isCurrent() else { throw changed }
+            let files: [ConversationSend.Piece]
+            do { files = try await note.preparedContent().filter { $0.piece != "text" } }
+            catch is CancellationError { throw APIError(status: 0, message: "A photo is still being prepared.") }
+            guard isCurrent() else { throw changed }
+            if sendBack && guidance == nil && files.isEmpty { throw CancellationError() }
+            let approval = sendBack ? nil : ReviewApproval(proposalID: proposal.proposalID,
+                nextCeiling: final ? nil : ceiling, nextHolder: final ? nil : holder, expectedStageReviewers: ticket.stageReviewers)
+            var work = PendingWork(id: UUID().uuidString, created: .now, kind: sendBack ? .sendBack : .approval,
+                ticketID: ticket.id, proposal: proposal, approval: approval, guidance: guidance?.text ?? (sendBack ? "" : nil),
+                draftID: guidance?.draftID ?? (files.isEmpty ? nil : identity + ":guidance"),
+                ticketTitle: ticket.title, proposalFieldLabel: label)
+            work.decisionConversationID = ticket.conversationId
+            work.decisionAttachments = files.isEmpty ? nil : files
+            do {
+                let frozen = try await Outbox.shared.prepareDecision(work, server: server,
+                    noteCapturedAt: guidance?.capturedAt ?? work.created, attachmentsCapturedAt: work.created)
+                guard isCurrent() else { throw changed }
+                try await Outbox.shared.saveDecision(frozen, proposal: proposal, api: api, didSave: didSave)
+            } catch {
+                guard isCurrent() else { throw changed }
+                throw APIError(status: 0, message: saveErrorPrefix + error.localizedDescription)
+            }
+        }
     }
 
     static func matches(_ lhs: TicketProposal, _ rhs: TicketProposal) -> Bool {
@@ -367,7 +398,7 @@ struct ReviewFailedRead: Equatable {
     }
 
     func acceptScopeRead(_ current: TicketDetail) {
-        if let existing = proposal, let incoming = current.pendingProposal, let server = draftServer,
+        if let existing = proposal, let incoming = current.pendingProposal, let server = noteAttachments.filesDraft.server,
            current.id == ticket?.id, existing.sameContent(as: incoming) {
             _ = DecisionGuidance.restoreNote(server: server, ticketID: current.id, proposal: incoming)
         }
@@ -379,83 +410,53 @@ struct ReviewFailedRead: Equatable {
         ticket = current; ticketIsCurrent = true
     }
 
-    func captureApproval(api: APIClient, includeNote: Bool = true) -> Approval? {
+    func captureApproval(api: APIClient, includeNote: Bool = true) -> Snapshot? {
         guard ready, approvalOff == nil, let ticket, let proposal, let manifest else { return nil }
-        let server = LocalStore.server(api.baseURL)
-        let guidance = includeNote ? DecisionGuidance.capture(text: revisionDraft, server: server,
-            ticketID: ticket.id, proposal: proposal, loadedServer: draftServer, loadedIdentity: draftIdentity) : nil
-        return Approval(server: server, ticket: ticket, proposal: proposal, manifest: manifest, final: finalApproval, guidance: guidance)
+        return Snapshot(api: api, ticket: ticket, proposal: proposal, manifest: manifest, final: finalApproval,
+                        note: noteAttachments, text: includeNote ? revisionDraft : nil, fallbackLabel: proposal.field.capitalized)
     }
 
-    func approve(_ captured: Approval, api: APIClient, ceiling: String? = nil, holder: Principal? = nil,
+    func approve(_ captured: Snapshot, api: APIClient, ceiling: String? = nil, holder: Principal? = nil,
                  isCurrent: () -> Bool = { true }, didSave: () -> Void = {}) async -> Bool {
-        guard !savingApproval else { return false }
-        func eligibleForApproval() -> Bool {
-            guard eligible, let ticket, let proposal else { return false }
-            return captured.server == LocalStore.server(api.baseURL) && captured.ticket.id == ticket.id
-                && Self.matches(captured.proposal, proposal) && captured.ticket.ceilingHolder == ticket.ceilingHolder
-                && captured.ticket.stageReviewers == ticket.stageReviewers
-                && captured.final == finalApproval && isCurrent()
-        }
-        let changedMessage = "The proposal or its reviewer changed. Review it again. Your note is kept."
-        guard eligibleForApproval() else { error = changedMessage; return false }
         if !captured.final && (ceiling != nil || holder != nil) {
             guard let ceiling, let holder, ticket?.holders.contains(holder) == true,
                   manifest?.ceilingRange.contains(ceiling) == true,
                   manifest?.selectionApprovesPending(ceiling: ceiling, waitingStage: captured.ticket.stage) == true else { return false }
         }
-        savingApproval = true
-        defer { savingApproval = false }
-        error = nil
-        guard let attachments = await preparedAttachments() else { return false }
-        guard eligibleForApproval() else { error = changedMessage; return false }
-        let body = ReviewApproval(proposalID: captured.proposal.proposalID,
-                                  nextCeiling: captured.final ? nil : ceiling, nextHolder: captured.final ? nil : holder,
-                                  expectedStageReviewers: captured.ticket.stageReviewers)
-        let draftID = DecisionGuidance.draftIdentity(ticketID: captured.ticket.id, proposal: captured.proposal) + ":guidance"
-        var work = PendingWork(id: UUID().uuidString, created: .now, kind: .approval,
-            ticketID: captured.ticket.id, proposal: captured.proposal, approval: body, guidance: captured.guidance?.text,
-            draftID: captured.guidance?.draftID ?? (attachments.isEmpty ? nil : draftID),
-            ticketTitle: captured.ticket.title, proposalFieldLabel: fieldLabel(captured.proposal.field, manifest: captured.manifest))
-        work.decisionConversationID = captured.ticket.conversationId
-        work.decisionAttachments = attachments.isEmpty ? nil : attachments
-        do {
-            let frozen = try await Outbox.shared.prepareApproval(work, server: captured.server,
-                noteCapturedAt: captured.guidance?.capturedAt ?? work.created, attachmentsCapturedAt: work.created)
-            guard eligibleForApproval() else { error = changedMessage; return false }
-            try await Outbox.shared.saveApproval(frozen, proposal: captured.proposal, api: api) {
-                resolved = true
-                didSave()
-            }
-            return true
-        } catch { self.error = "Couldn’t save this decision: \(error.localizedDescription)"; return false }
-    }
-
-    private func fieldLabel(_ field: String, manifest: ReviewWorkerManifest) -> String {
-        manifest.fields.first { $0.id == field }?.label ?? field.capitalized
+        return await save(captured, api: api, sendBack: false, ceiling: ceiling, holder: holder,
+                          isCurrent: isCurrent, didSave: didSave)
     }
 
     func sendBack(api: APIClient, message: String) async -> Bool {
-        guard ready, canReturn, let ticket, let proposal else { return false }
+        guard ready, canReturn, let ticket, let proposal, let manifest else { return false }
+        let captured = Snapshot(api: api, ticket: ticket, proposal: proposal, manifest: manifest, final: finalApproval,
+                                note: noteAttachments, text: message, fallbackLabel: proposal.field.capitalized)
         busy = true
         defer { busy = false }
-        guard let attachments = await preparedAttachments(), !changed, !resolved,
-              self.proposal.map({ Self.matches($0, proposal) }) == true,
-              !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return false }
-        var work = PendingWork(id: UUID().uuidString, created: .now, kind: .sendBack,
-            ticketID: ticket.id, proposal: proposal, guidance: message, draftID: revisionDraftID,
-            ticketTitle: ticket.title, proposalFieldLabel: manifest?.fields.first { $0.id == proposal.field }?.label ?? proposal.field.capitalized)
-        work.decisionConversationID = ticket.conversationId
-        work.decisionAttachments = attachments.isEmpty ? nil : attachments
-        return enqueue(work, api: api)
+        return await save(captured, api: api, sendBack: true)
     }
 
-    private func enqueue(_ work: PendingWork, api: APIClient) -> Bool {
+    private func save(_ captured: Snapshot, api: APIClient, sendBack: Bool, ceiling: String? = nil, holder: Principal? = nil,
+                      isCurrent: () -> Bool = { true }, didSave: () -> Void = {}) async -> Bool {
+        guard !savingDecision else { return false }
+        savingDecision = true
+        defer { savingDecision = false }
+        error = nil
+        let stale = APIError(status: 0, message: "The proposal or its reviewer changed. Review it again. Your note is kept.")
         do {
-            try Outbox.shared.enqueue(work, api: api)
-            resolved = true; error = nil
+            try await captured.save(note: noteAttachments, sendBack: sendBack, ceiling: ceiling, holder: holder, changed: stale,
+                                    saveErrorPrefix: "Couldn’t save this decision: ", isCurrent: {
+                guard !changed, !resolved, let ticket, let proposal else { return false }
+                return captured.server == LocalStore.server(api.baseURL) && captured.matches(ticket)
+                    && Self.matches(captured.proposal, proposal) && captured.final == finalApproval
+                    && (sendBack || eligible) && isCurrent()
+            }, didSave: {
+                resolved = true
+                didSave()
+            })
             return true
-        } catch { self.error = "Couldn’t save this decision: \(error.localizedDescription)"; return false }
+        } catch is CancellationError { return false }
+        catch { self.error = error.localizedDescription; return false }
     }
 }
 

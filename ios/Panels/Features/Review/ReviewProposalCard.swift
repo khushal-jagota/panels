@@ -139,7 +139,7 @@ struct ReviewProposalDock: View {
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
     @Environment(AppStore.self) private var store
     @State private var exit = ReviewCardExit()
-    @State private var approval: ReviewDecision.Approval?
+    @State private var approval: ReviewDecision.Snapshot?
     @State private var sheetPresented = false
     private var api: APIClient { store.client }
     /// A notice or a refusal of a proposal that no longer waits turns the decision off.
@@ -250,7 +250,7 @@ struct ReviewProposalDock: View {
         }
     }
 
-    private func saveApproval(_ approval: ReviewDecision.Approval, ceiling: String? = nil, holder: Principal? = nil) async -> Bool {
+    private func saveApproval(_ approval: ReviewDecision.Snapshot, ceiling: String? = nil, holder: Principal? = nil) async -> Bool {
         await decision.approve(approval, api: api, ceiling: ceiling, holder: holder, isCurrent: {
             store.permitsApproval(server: approval.server, ticket: approval.ticket, proposal: approval.proposal)
         }, didSave: onHold)
