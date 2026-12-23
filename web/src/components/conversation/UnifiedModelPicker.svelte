@@ -27,6 +27,7 @@
     models,
     backendEffortOptions,
     disabled = false,
+    preferUsedProviders = false,
     showUsage = false,
     tonedMark = false,
     below = false,
@@ -50,6 +51,7 @@
     backendEffortOptions: readonly string[];
     disabled?: boolean;
     chevron?: "typed" | "drawn" | "none";
+    preferUsedProviders?: boolean;
     showUsage?: boolean;
     tonedMark?: boolean;
     below?: boolean;
@@ -82,10 +84,17 @@
   let rows = $derived((showing === "models" ? view.models : effortRows) as readonly ListboxPickerItem[]);
   let chosenValue = $derived(showing === "models" ? displayed.model : currentEffort ?? "");
   let triggerFace = $derived(triggerView.face);
+  let showAllProviders = $state(false);
+  let visibleProviders = $derived.by(() => {
+    if (!preferUsedProviders || showAllProviders) return view.backends;
+    const used = new Set(snapshots.filter(card => card.used_in_conversation).map(card => card.backend_key));
+    if (!used.size) return view.backends;
+    return view.backends.filter(row => row.key === activeBackendKey || used.has(row.key));
+  });
   let usageChecking = $derived(showUsage && snapshots.some((snapshot) => snapshot.cached_usage?.checking === true));
   let usageBusy = $derived(refreshing || usageChecking);
   let usageFailures = $derived(showUsage
-    ? view.backends.flatMap((backend) => {
+    ? visibleProviders.flatMap((backend) => {
         const usage = snapshotFor(backend.key)?.cached_usage;
         const note = usage && !usage.checking ? failureNote(usage, Date.now()) : null;
         return note && showsBackendUsage(backend.key) ? [`${backend.name}: ${note}`] : [];
@@ -104,6 +113,7 @@
   }
 
   function preparePanel(): void {
+    showAllProviders = false;
     onOpen?.();
     showing = "models";
     pendingModel = null;
@@ -207,7 +217,7 @@
   {/snippet}
   {#snippet beforeList()}
     <PickerRail label="Backend and reasoning" attributes={{ "data-conversation-backend-rail": "" }}>
-      {#each view.backends as backend (backend.key)}
+      {#each visibleProviders as backend (backend.key)}
         <PickerRailRow
           held={backend.key === activeBackendKey}
           on={backend.key === activeBackendKey && showing === "models"}
@@ -230,6 +240,9 @@
           {/snippet}
         </PickerRailRow>
       {/each}
+      {#if visibleProviders.length < view.backends.length}
+        <PickerRailRow label="Show all providers" onclick={() => showAllProviders = true} />
+      {/if}
       <div class="model-picker-tools">
         <PickerRailRow
           disabled={pickerBusy || usageBusy}

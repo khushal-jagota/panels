@@ -450,6 +450,7 @@ export type BackendUpdateAdvisory = {
 type BackendRead = { last_good_at: string | null; stale: boolean; reason: string | null };
 
 export type BackendSnapshot = {
+  used_in_conversation?: boolean;
   readiness: {
     selectable: boolean;
     reason: string | null;

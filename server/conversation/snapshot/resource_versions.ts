@@ -17,6 +17,25 @@ import { backend_card_state, capability_source } from '../backend_state.ts';
 import { snapshot_json } from './presentation.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from './contracts.ts';
 
+export function picker_cards<T extends { backend_key: string }>(
+  sql: ReadSql,
+  machine_id: string,
+  cards: readonly T[],
+) {
+  const used = new Set(
+    sql
+      .all<{ backend_key: string }>(
+        'SELECT DISTINCT backend_key FROM conversations WHERE machine_id = ?',
+        [machine_id],
+      )
+      .map((row) => row.backend_key),
+  );
+  return cards.map((card) => ({
+    ...card,
+    used_in_conversation: used.has(card.backend_key),
+  }));
+}
+
 export function backend_resource_key(
   selection: { machine_id: string } | { ticket_id: string },
   home: string,
@@ -90,7 +109,7 @@ export class BackendPickerResources implements ResourceProvider {
           : saved;
       return snapshot_json(answer, state, { driver, ...facts }, machine_id);
     });
-    const body = { backends };
+    const body = { backends: picker_cards(sql, machine_id, backends) };
     const revision = createHash('sha256')
       .update(JSON.stringify([machine_id, present, sources, body]))
       .digest('hex');

@@ -35,6 +35,7 @@
   bind:snapshots
   models={view.pickerSource.models}
   backendEffortOptions={view.pickerSource.backendEffortOptions}
+  preferUsedProviders
   showUsage
   tonedMark
   disabled={view.disabled}
