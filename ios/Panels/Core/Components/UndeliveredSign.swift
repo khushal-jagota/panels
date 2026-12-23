@@ -108,11 +108,15 @@ struct UndeliveredMark: ViewModifier {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if signed, let undelivered {
-                    UndeliveredSign(undelivered: undelivered, message: message, open: $open, run: run)
-                        .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.6)))
-                        .alignmentGuide(.leading) { $0[.trailing] + UndeliveredSign.gap }
+                Group {
+                    if signed, let undelivered {
+                        UndeliveredSign(undelivered: undelivered, message: message, open: $open, run: run)
+                            .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.6)))
+                    }
                 }
+                .padding(.trailing, UndeliveredSign.gap)
+                // With no width, the sign and its gap stand outside the left edge of the message.
+                .frame(width: 0, alignment: .trailing)
             }
             .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: undelivered)
     }
