@@ -18,7 +18,8 @@ test('an open conversation reads through a quiet recap turn and the turns after 
   await page.setViewportSize({ width: 1440, height: 1000 });
   const readThroughEnd = () => expect.poll(async () => {
     const state = await getJson(server, `/api/conversation/conversations/${conversation}`);
-    return state.owner_read_through_sequence === state.latest_sequence;
+    const history = await getJson(server, `/api/conversation/conversations/${conversation}/history?limit=1`);
+    return state.owner_read_through_sequence === (history.events.at(-1)?.sequence ?? 0);
   }, { timeout: WAIT_MS }).toBe(true);
 
   for (let round = 1; round <= 2; round++) {

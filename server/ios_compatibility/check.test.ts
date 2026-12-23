@@ -36,6 +36,11 @@ test('publication accepts the committed reviewer and refuses a job-edited review
     const review = {
       contract_sha256: await contract_digest(root),
       oldest_supported_build: MINIMUM_SUPPORTED_BUILD,
+      external_testflight: {
+        group: 'Fictional test group',
+        build: MINIMUM_SUPPORTED_BUILD,
+        expires_at: '2099-01-01T00:00:00Z',
+      },
       decision: 'compatible',
       evidence: 'Private committed-review fixture only, without publication or device approval.',
     };

@@ -329,10 +329,6 @@ export interface ConversationRecordStore {
     conversation_id: string,
     after_sequence: number,
   ): readonly StoredConversationEvent[];
-  read_latest_events(
-    conversation_id: string,
-    options: { before_sequence: number | null; limit: number },
-  ): readonly StoredConversationEvent[];
   read_event(conversation_id: string, sequence: number): StoredConversationEvent | null;
   current_turn_start_sequence(conversation_id: string): number | null;
   sender_message_outcome(

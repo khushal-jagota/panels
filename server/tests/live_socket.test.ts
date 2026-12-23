@@ -85,7 +85,7 @@ beforeEach(async () => {
   const subscriptions = new LiveSubscriptions();
   app = Fastify({ forceCloseConnections: true });
   installMiddleware(app, config);
-  app.post('/api/chief/conversation/send', async (request: FastifyRequest) => ({
+  app.post('/api/managers/chief/conversation/send', async (request: FastifyRequest) => ({
     principal: requestContext(request).principal.kind,
     body: request.body,
   }));
@@ -159,7 +159,7 @@ test('the upgrade needs an allowed origin on every home and the login on a hoste
       // The upgrade alone cannot prove that the write goes through HTTP admission.
       const request = {
         op: 'request',
-        path: '/api/chief/conversation/send',
+        path: '/api/managers/chief/conversation/send',
         body: '{"text":"hello"}',
       };
       client.socket.send(JSON.stringify({ ...request, id: 1, sha: 'stale-screens' }));

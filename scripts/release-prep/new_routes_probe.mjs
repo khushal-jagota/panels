@@ -38,7 +38,7 @@ async function raw_stream(path, query, ms = 3000) {
 }
 const send = (text) => ({ content: [{ piece: 'text', text }], sender_label: 'You', mode: 'steer',
   sender_message_id: randomUUID().toLowerCase(), sent_at_unix_milliseconds: Date.now() });
-const chief = await call('POST', '/api/chief/conversation/send', { body: send('probe') });
+const chief = await call('POST', '/api/managers/chief/conversation/send', { body: send('probe') });
 const cid = chief.json?.conversation_id ?? null;
 record('setup:chief_send', { status: chief.status, conversation_id_present: !!cid });
 const view = JSON.stringify({ projection_version: 7, scope_generation: 0, locale: 'en-US', selected: null, selected_conversation_id: null,

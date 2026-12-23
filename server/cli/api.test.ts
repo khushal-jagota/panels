@@ -24,15 +24,15 @@ test('api sends parsed stdin JSON through shared transport and rejects malformed
   const environment = { PLAN_LAUNCH_TOKEN: 'synthetic-token' };
   try {
     const reply = await run(
-      ['api', 'put', '/api/workers/chief-of-staff/recap', '--input-json', '-', '--json'],
+      ['api', 'patch', '/api/managers/chief', '--input-json', '-', '--json'],
       environment,
       async () => Buffer.from('{"recap":"Ready"}'),
     );
     expect(reply).toEqual({ exit_code: 0, stdout: '{"recap":"Ready"}\n', stderr: '' });
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({ environment }),
-      'PUT',
-      '/api/workers/chief-of-staff/recap',
+      'PATCH',
+      '/api/managers/chief',
       { json_body: { recap: 'Ready' } },
     );
     request.mockClear();

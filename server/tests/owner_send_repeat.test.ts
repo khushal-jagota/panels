@@ -113,8 +113,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
               save_attempt: context.publication.save_attempt,
               publish_event: (event) => context.record.live_tail.publish_event(event),
               publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
-              publish_status_changed: (id) =>
-                context.record.live_tail.views.publish_status_changed(id),
+              publish_status_changed: (id) => context.record.live_tail.publish_status_changed(id),
             }),
           );
         },
@@ -254,11 +253,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
       });
       first_bodies.set(owner.kind, body);
       const send = () => call('POST', owner.base + '/send', body);
-      // An offline phone can still send to the old address while the web retries.
-      const concurrent = await Promise.all([
-        owner.kind === 'chief' ? call('POST', '/chief/conversation/send', body) : send(),
-        send(),
-      ]);
+      const concurrent = await Promise.all([send(), send()]);
       for (const reply of concurrent) expect(reply, owner.kind).toMatchObject({ status: 200 });
       const id = concurrent[0].body.conversation_id;
       expect(typeof id, owner.kind).toBe('string');
@@ -558,8 +553,12 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // A missing HTTP response before reset must neither create nor send to a second Chief.
     const chief = owners[0];
     const first = chief.link()!;
-    expect((await call('POST', '/chief/conversation/reset')).status).toBe(200);
-    const repeated = await call('POST', '/chief/conversation/send', first_bodies.get('chief'));
+    expect((await call('POST', '/managers/chief/conversation/reset')).status).toBe(200);
+    const repeated = await call(
+      'POST',
+      '/managers/chief/conversation/send',
+      first_bodies.get('chief'),
+    );
     expect(repeated).toEqual({ status: 200, body: { conversation_id: first, fate: 'started' } });
     expect(chief.link()).toBeNull();
     expect(prompts('repeat-chief')).toEqual([{ conversation_id: first, kind: 'prompt' }]);

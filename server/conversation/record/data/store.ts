@@ -23,7 +23,6 @@ import { capture_savepoint_rollback } from '../../../core/database/index.ts';
 import type {
   Database,
   ReadSql,
-  SqlValue,
   TransactionSql,
   WriteOptions,
 } from '../../../core/database/contracts.ts';
@@ -361,26 +360,6 @@ export class ConversationStorePrimitives {
           `SELECT ${EVENT_COLUMNS} FROM conversation_events ` +
             'WHERE conversation_id=? AND sequence>? ORDER BY sequence',
           [conversation_id, after_sequence],
-        )
-        .map(stored_event),
-    );
-  }
-  read_latest_events(
-    conversation_id: string,
-    options: { before_sequence: number | null; limit: number },
-  ): readonly StoredConversationEvent[] {
-    const parameters: SqlValue[] = [conversation_id];
-    const before = options.before_sequence === null ? '' : ' AND sequence<?';
-    if (options.before_sequence !== null) {
-      parameters.push(options.before_sequence);
-    }
-    parameters.push(options.limit);
-    return this.database.read((sql) =>
-      sql
-        .all<EventRow>(
-          `SELECT * FROM (SELECT ${EVENT_COLUMNS} FROM conversation_events ` +
-            `WHERE conversation_id=?${before} ORDER BY sequence DESC LIMIT ?) ORDER BY sequence`,
-          parameters,
         )
         .map(stored_event),
     );

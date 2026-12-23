@@ -14,7 +14,7 @@ import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
 import { resolve_linked_media } from './linked_media.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
-import type { ConversationLiveTail } from '../live_tail.ts';
+import type { ConversationViewLiveOutput } from './live_output.ts';
 import { SUBSCRIBER_BYTE_LIMIT, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
 import { current_attention } from '../publication/attention.ts';
 import {
@@ -58,7 +58,7 @@ export interface ConversationViewRuntime {
   readonly message_files: ConversationMessageFiles;
   readonly database: Database;
   readonly store: ConversationRecordStore;
-  readonly live_tail: ConversationLiveTail;
+  readonly live_tail: ConversationViewLiveOutput;
   readonly sse_heartbeat_ms: number;
   runtime_facts(conversation_id: string): Promise<{ running: boolean | null }>;
 }
@@ -299,7 +299,7 @@ export async function conversation_view_snapshot(
       sql,
       conversation_id,
       lens,
-      runtime.live_tail.views,
+      runtime.live_tail,
       {
         running: facts.running,
         attention: current_attention(sql, [conversation_id]).get(conversation_id),
@@ -439,7 +439,7 @@ export async function* conversation_view_frames(
   // One continuation per subscription. Never retain a database reader.
   let prior: ReturnType<typeof open_turn>;
   let newest: Segment | undefined;
-  const live = runtime.live_tail.views;
+  const live = runtime.live_tail;
   const turn_key = runtime.database.read((sql) => {
     const dock = live.dock;
     const view = new Selection(
@@ -457,7 +457,7 @@ export async function* conversation_view_frames(
     prior = open_turn(view, lens);
     return turn && !turn.ending_sequence ? turn.key : null;
   });
-  const subscription = runtime.live_tail.views.subscribe(conversation_id, lens, {
+  const subscription = runtime.live_tail.subscribe(conversation_id, lens, {
     transcript,
     turn_key,
   });
@@ -513,7 +513,7 @@ export async function* conversation_view_frames(
             sql,
             conversation_id,
             lens,
-            runtime.live_tail.views,
+            runtime.live_tail,
             {
               running: facts.running,
               attention: current_attention(sql, [conversation_id]).get(conversation_id),
@@ -715,7 +715,7 @@ export function createConversationViewRoutes(
         const offset = number(q.offset, 0, true);
         try {
           return ref.body_id.startsWith('live') || ref.body_id.startsWith('progress:')
-            ? runtime.live_tail.views.read_chunk(conversation_id, ref, offset)
+            ? runtime.live_tail.read_chunk(conversation_id, ref, offset)
             : runtime.database.read((sql) =>
                 read_body_chunk(sql, conversation_id, ref, offset, {
                   stopped: facts.running === false,
@@ -791,7 +791,7 @@ export function createConversationViewRoutes(
         try {
           let chunks: Iterable<Uint8Array>;
           if (ref.body_id.startsWith('live') || ref.body_id.startsWith('progress:')) {
-            const source = runtime.live_tail.views.open_content(conversation_id, ref);
+            const source = runtime.live_tail.open_content(conversation_id, ref);
             chunks = (function* () {
               try {
                 let remaining = ref.byte_count;

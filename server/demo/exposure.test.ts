@@ -126,7 +126,7 @@ const refused: Record<string, readonly RouteCase[]> = {
     ['POST', '/api/tickets/{ticket}/restart-worker', {}],
     ['POST', '/api/tickets/{ticket}/conversation/send', { message: 'Hello' }],
     ['POST', '/api/managers/sample/conversation/send', { message: 'Hello' }],
-    ['POST', '/api/chief/conversation/send', { message: 'Hello' }],
+    ['POST', '/api/managers/chief/conversation/send', { message: 'Hello' }],
     ['POST', conversation + '/send', { message: 'Hello' }],
     ['POST', '/api/messages/send', { target: { kind: 'chief', id: 'chief' }, message: 'Hello' }],
     ['POST', '/api/recap-requests', {}],

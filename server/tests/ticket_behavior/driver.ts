@@ -364,7 +364,7 @@ async function compose(
         on_shutdown: context.revoke_signal,
         publish_event: (event) => record.live_tail.publish_event(event),
         publish_frame: (id, frame) => record.live_tail.publish_frame(id, frame),
-        publish_status_changed: (id) => record.live_tail.views.publish_status_changed(id),
+        publish_status_changed: (id) => record.live_tail.publish_status_changed(id),
         emit_change: () => changes.emit(),
         delivery_model_refusal: (backend_key, model_id, conversation_id) =>
           new BackendStateStore(database).delivery_model_refusal(
@@ -910,7 +910,12 @@ export async function open_world(): Promise<World> {
       const conversation_id = ticket_conversation(ticket);
       if (conversation_id === null) throw new Error('Ticket has no conversation');
       const { events } = ok(
-        await call('GET', `/conversation/conversations/${conversation_id}/events`, undefined, null),
+        await call(
+          'GET',
+          `/conversation/conversations/${conversation_id}/history?limit=100`,
+          undefined,
+          null,
+        ),
       );
       return (events as { kind: string; payload: { text: string } }[])
         .filter((event) => event.kind === 'message_to_owner')

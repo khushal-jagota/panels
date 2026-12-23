@@ -219,7 +219,7 @@ export function installConversationViewReaderFixture(id='bounded-reader', option
     }
     if(url.pathname.endsWith('/view/receipts'))return Response.json({conversation_id:id,coverage:{through_sequence:sequence},receipts:[]});
     if(url.pathname.endsWith('/owner-read'))return Response.json({owner_read_through_sequence:JSON.parse(String(init?.body)).through_sequence});
-    return Response.json({conversation_id:previewClock?url.pathname.split('/')[4]:id,backend_key:'codex',supports_steer:true,model:previewClock?(url.pathname.includes('/preview-chief')?'sample-alternate':previewModel):null,reasoning_effort:previewClock?'medium':null,workspace_folder:'/fixture',access:'full',role_text:null,identity_environment_variable_names:[],latest_sequence:sequence,owner_read_through_sequence:unread??sequence,is_running:previewClock?status.turn_running===true:false,held_prompts:[],pending_messages:[],pending_permission_ask:null,pending_user_input:null,composer_catalog:[]});
+    return Response.json({conversation_id:previewClock?url.pathname.split('/')[4]:id,backend_key:'codex',supports_steer:true,model:previewClock?(url.pathname.includes('/preview-chief')?'sample-alternate':previewModel):null,reasoning_effort:previewClock?'medium':null,workspace_folder:'/fixture',role_text:null,identity_environment_variable_names:[],owner_read_through_sequence:unread??sequence,is_running:previewClock?status.turn_running===true:false,held_prompts:[],pending_messages:[],pending_permission_ask:null,pending_user_input:null,composer_catalog:[]});
   };
   class Source{
     closed=false;

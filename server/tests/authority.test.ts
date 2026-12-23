@@ -543,7 +543,7 @@ test('the desktop app origin may write and stream; other origins stay refused', 
     went_on++;
     return payload;
   });
-  for (const url of ['/api/write', '/api/executor/lease', '/api/chief/conversation/send'])
+  for (const url of ['/api/write', '/api/executor/lease', '/api/managers/chief/conversation/send'])
     whole.post(url, async () => ({ ok: true }));
   const refused = async (status: number, url: string, headers: Record<string, string>) => {
     const reply = await whole.inject({ method: 'POST', url, headers, payload: {} });
@@ -555,7 +555,7 @@ test('the desktop app origin may write and stream; other origins stay refused', 
     await refused(400, '/api/write', { 'x-panels-client': 'not json' });
     await refused(409, '/api/write', { 'x-panels-app-sha': 'b'.repeat(40) });
     await refused(426, '/api/write', { 'x-panels-ios-build': '3' });
-    await refused(413, '/api/chief/conversation/send', { 'content-length': '99999999' });
+    await refused(413, '/api/managers/chief/conversation/send', { 'content-length': '99999999' });
     await refused(404, '/api/unknown', {});
     await refused(409, '/api/executor/lease', {
       [SERVER_ID_HEADER]: 'another',

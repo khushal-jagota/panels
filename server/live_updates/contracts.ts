@@ -30,7 +30,7 @@ export const LIVE_FIRST_FRAME_MS = 10_000;
 export const LIVE_MAX_CLIENT_FRAME_BYTES = 192 * 1024;
 export const LIVE_MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
 
-export type LiveSubscriptionKind = 'navigation' | 'conversation_view' | 'conversation_events';
+export type LiveSubscriptionKind = 'navigation' | 'conversation_view';
 
 /** Client to server. `params` holds the query parameters that the old stream URL took. */
 export type LiveClientFrame =
@@ -120,7 +120,7 @@ export function live_method(path: string): 'GET' | 'POST' | null {
     return 'GET';
   if (
     /^\/api\/conversation\/conversations\/[\w-]+\/owner-read$/.test(path) ||
-    /^\/api\/(?:chief|(?:tickets|managers)\/[\w-]+)\/conversation\/send$/.test(path)
+    /^\/api\/(?:tickets|managers)\/[\w-]+\/conversation\/send$/.test(path)
   )
     return 'POST';
   return null;

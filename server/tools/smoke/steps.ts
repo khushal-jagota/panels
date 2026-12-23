@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import type { ConversationViewStatus } from '../../conversation/views/contracts.ts';
 import type { public_event } from '../../conversation/http/record.ts';
 import { recorded_failure_detail } from '../../conversation/logic/backend_events.ts';
 import { createDatabase } from '../../core/database/index.ts';
@@ -206,6 +207,7 @@ export async function smoke_file_turn(
     worker_artifact?: 'before-update' | 'after-rollback';
     /** 'conversation_tail' is only for a predecessor release that has no /api/live. */
     reply_stream?: 'live_socket' | 'conversation_tail';
+    history_path?: string;
   },
   machine_id?: string,
 ) {
@@ -225,6 +227,7 @@ export async function smoke_file_turn(
     });
   const conversation_id = 'smoke-' + randomUUID();
   const conversation = `/api/conversation/conversations/${conversation_id}`;
+  const history = conversation + (options.history_path ?? '/history?limit=100');
   const started = await api(
     '/api/conversation/conversations',
     {
@@ -281,21 +284,22 @@ export async function smoke_file_turn(
       } else {
         const tail = live_frames(
           new URL(base).origin,
-          { kind: 'conversation_events', conversation_id, params: { after: '0' } },
+          { kind: 'conversation_view', conversation_id, params: { lens: 'full' } },
           signal,
         );
         live_reply = (async () => {
-          let reply = '';
           for await (const frame of tail) {
-            assert.notEqual(frame.kind, 'ended', 'Live tail ended before the reply');
-            if (frame.kind !== 'conversation-frame') continue;
-            const value = frame.data as Json;
-            if (value.frame !== 'agent_message_delta') continue;
-            assert.ok(typeof value.text_delta === 'string');
-            reply += value.text_delta;
-            if (reply === options.reply) return;
+            assert.notEqual(frame.kind, 'ended', 'Live view ended before the reply');
+            if (frame.kind !== 'changes' && frame.kind !== 'snapshot') continue;
+            const { status } = frame.data as { status: ConversationViewStatus };
+            const last = status.rest.latest_happened;
+            if (
+              (last?.kind === 'streaming_agent_message' || last?.kind === 'agent_message') &&
+              last.excerpt === options.reply
+            )
+              return;
           }
-          throw new Error('Live tail ended before the reply');
+          throw new Error('Live view ended before the reply');
         })();
       }
       void live_reply.catch(() => {});
@@ -305,7 +309,7 @@ export async function smoke_file_turn(
         sender_message_id: 'smoke-send',
       });
       if (sent.fate !== 'started') {
-        const replay = await api<{ events: Event[] }>(conversation + '/events');
+        const replay = await api<{ events: Event[] }>(history);
         const refusal = replay.events.findLast((event) => event.kind === 'prompt_delivery_refused');
         const detail = refusal?.payload.refusal_detail;
         throw new Error(
@@ -322,7 +326,7 @@ export async function smoke_file_turn(
       await live_reply;
       const completed = await poll(
         async () => {
-          const events = await api<{ events: Event[] }>(conversation + '/events');
+          const events = await api<{ events: Event[] }>(history);
           const state = await api(conversation);
           return { events: events.events, running: state.is_running };
         },
@@ -373,13 +377,15 @@ export async function smoke_file_turn(
 export async function verify_smoke_history(
   base: string,
   state: Pick<SmokeState, 'conversation_id' | 'file_url' | 'events' | 'model'>,
+  history_path = '/history?limit=100',
 ): Promise<void> {
   const api = client(base);
   const conversation = `/api/conversation/conversations/${state.conversation_id}`;
+  const history = conversation + history_path;
   const persisted = await api(conversation);
   assert.equal(persisted.model, state.model);
   assert.equal(persisted.is_running, false);
-  const replay = await api<{ events: Event[] }>(conversation + '/events');
+  const replay = await api<{ events: Event[] }>(history);
   assert.deepEqual(replay.events.slice(0, state.events.length), state.events);
   await verify_smoke_file(base, state.file_url);
 }
