@@ -39,12 +39,14 @@ export class ConfirmedSave {
 
   async protect(save: () => Promise<unknown>, report: Report, mac: boolean, pagePresent: () => boolean): Promise<boolean> {
     this.pending = { report, mac };
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const saved = await save();
+      const limit = new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), 10_000); });
+      const saved = await Promise.race([save(), limit]);
       // Only the original page can confirm that its edits failed to save.
       if (saved === false && this.pending && pagePresent()) report('edits');
       return saved === true;
-    } finally { this.pending = undefined; }
+    } finally { clearTimeout(timer); this.pending = undefined; }
   }
 
   quit(): void {

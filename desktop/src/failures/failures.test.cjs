@@ -195,3 +195,15 @@ test('quit cuts off a confirmed Mac save once, never a canceled or completed one
   assert.deepEqual(sent.map(e => [e.kind, e.count]), [['update_interrupted', 1]]);
   third.stop();
 });
+
+test('a stalled save refuses the update and reports the edit failure once', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const save = new ConfirmedSave();
+  const causes = [];
+  const stalled = Promise.withResolvers();
+  const result = save.protect(() => stalled.promise, cause => causes.push(cause), true, () => true);
+  t.mock.timers.tick(10_000);
+  assert.equal(await result, false);
+  stalled.resolve(true);
+  assert.deepEqual(causes, ['edits']);
+});
