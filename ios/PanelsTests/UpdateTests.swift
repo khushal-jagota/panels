@@ -160,6 +160,8 @@ import XCTest
     }
     func testUpdateRoutesUseCapturedOfferAndMachineOwnedAttemptWithIdentityHeaders() async throws {
         let snapshot = try status()
+        var api = api
+        api.homeCompatibility = HomeCompatibility(minimum: 1)
         try await api.performUpdate(.install, status: snapshot)
         try await api.performUpdate(.retryServer, status: snapshot)
         try await api.performUpdate(.retryMachine(try XCTUnwrap(snapshot.machines.first)), status: snapshot)
@@ -236,9 +238,38 @@ import XCTest
                        ["/api/meta", "/api/tickets"])
     }
 
+    /// Risk: each read and send waits for one more round trip to the home.
+    func testAKnownLevelAsksNothingAndAnUnknownLevelHoldsOnlyAWrite() async throws {
+        UpdateProtocol.state.withLock { $0.metadata = Data(#"{"ios_home_compatibility_level":2}"#.utf8) }
+        var app = api
+        app.homeCompatibility = HomeCompatibility(recheck: .zero)
+        func send(_ id: String) async {
+            let message = ConversationSend(conversationId: nil, content: [.init(text: "Hello")], senderMessageId: id, sentAtUnixMilliseconds: 0)
+            _ = try? await app.sendConversation(.chief, message: message)
+        }
+        func paths() -> [String] { UpdateProtocol.state.withLock { $0.requests.compactMap { $0.url?.path } } }
+        await send("first")
+        XCTAssertEqual(paths().first, "/api/meta", "A send waits for an unknown level")
+        await send("second")
+        _ = try await app.responseData("/api/tickets")
+        await send("third")
+        XCTAssertEqual(paths().count { $0 == "/api/meta" }, 1)
+        XCTAssertEqual(paths().count, 5, "One question, three sends and one read")
+
+        let unknown = HomeCompatibility(recheck: .zero)
+        let asked = AsyncStream<Void>.makeStream()
+        try await unknown.require { for await _ in asked.stream {}; return Data("{}".utf8) }
+        XCTAssertNil(unknown.level, "The read went out before the answer")
+        asked.continuation.finish()
+        for _ in 0..<400 where !unknown.requiresUpdate { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(unknown.requiresUpdate, "The late answer still covers the screens")
+    }
+
     /// Risk: an action that needs a newer home closes the whole app, as the cover does.
     func testAHomeBelowOneActionsLevelTurnsOnlyThatActionOff() async throws {
-        let app = api, home = app.homeCompatibility
+        var app = api
+        let home = HomeCompatibility(minimum: 1)
+        app.homeCompatibility = home
         XCTAssertNil(HomeNeed.level(2).reason(homeLevel: home.level), "Not known yet")
         let started = AsyncStream<Void>.makeStream(), lost = AsyncStream<Void>.makeStream()
         let left = Task { try await home.readLevel(fresh: true) { started.continuation.finish(); for await _ in lost.stream {}; throw URLError(.timedOut) } }

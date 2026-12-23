@@ -46,7 +46,16 @@ const electron = {
   } },
 };
 const load = Module._load;
-Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
+const macName = 'Khushal’s MacBook Pro 中文'.padEnd(79, 'x') + '💻';
+Module._load = (name, parent, ...rest) => {
+  if (name === 'electron') return electron;
+  const mod = load(name, parent, ...rest);
+  if (parent?.filename.endsWith('/client_identity.js')) {
+    if (name === 'node:os') return { ...mod, hostname: () => macName + 'extra' };
+    if (name === 'node:child_process') return { ...mod, execFileSync: () => macName + 'extra' };
+  }
+  return mod;
+};
 const built = (name) => require(join(process.env.PANELS_DESKTOP_TEST_BUILD, name));
 // The waits of a real run take minutes. Here each one ends at once.
 const timers = require('node:timers/promises');
@@ -111,6 +120,7 @@ async function home({ id, trusts = null, onSettings } = {}) {
     }
     // A shared home answers only to its own name.
     if (state.trusts && request.headers['x-name'] && request.headers['x-name'] !== state.trusts.origin) return answer(403, { error: { code: 'agent_forbidden', message: 'This home does not answer to the name.' } });
+    if (request.url === '/api/devices') return answer(200, JSON.parse(request.headers['x-panels-client']));
     if (request.url === '/api/meta') return answer(200, { app_sha: 'a'.repeat(40) });
     if (request.url === '/api/messages') { if (request.method === 'POST') state.messages.push(text); return answer(200, {}); }
     if (request.url.startsWith('/files/')) return answer(state.fileStatus, {});
@@ -170,6 +180,15 @@ const share = (address, asked = true) => {
   tailnet.set(SHARED, address);
   return shareHome(macSharingSteps(address, 'iphone', (origin) => moveToSharedAddress(origin, host)), asked);
 };
+
+test('a screen request carries the Mac name through HTTP with the last emoji intact', async () => {
+  const mac = await home({ id: 'home' });
+  handleAppScheme({ compare: () => compareServer(host), lost: serverLost });
+  await switchServer(mac.address, host);
+  const url = new URL('panels://app/api/devices');
+  const response = await forward(new Request(url), url);
+  assert.equal((await response.json()).name, macName);
+});
 
 test('sharing runs on an empty Tailscale configuration, also with a warning on the error output', async () => {
   for (const state of [{}, { serve: '{}', warning: 'Warning: client version differs from the server' }]) {

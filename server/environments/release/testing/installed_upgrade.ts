@@ -152,6 +152,13 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         worker_artifact,
         reply_stream: await reply_stream(),
         history_path: await history_path(),
+        // The installed release can use the earlier upload address again after rollback.
+        upload_route: await stat(
+          join(o.base, 'installed/app/server/conversation/video_uploads/routes.ts'),
+        ).then(
+          () => 'video-uploads' as const,
+          () => 'attachment-uploads' as const,
+        ),
       },
       o.machine_id,
     );

@@ -17,8 +17,10 @@ export const QUEUED_BACKEND_UPDATE_LIMIT_MS = 100_000;
 export const BACKEND_UPDATE_LIMIT_MS = 660_000;
 /** The server allows two 20 s probes and a 60 s exchange for a sign-in step. */
 export const BACKEND_SIGN_IN_LIMIT_MS = 120_000;
-/** The wait for a voice note to become text, its upload included. The server answers within 20 s. */
-export const VOICE_TRANSCRIPTION_LIMIT_MS = 25_000;
+/** Electron cannot report upload progress. Allow 50,000 bytes/s, then 20 s to transcribe and 5 s to reply. */
+export function voiceTranscriptionLimitMs(bytes: number): number {
+  return 25_000 + Math.ceil(bytes * 1000 / 50_000);
+}
 /** The server waits up to 30 s for the Ticket's machine before it answers. */
 export const WORKER_CLEANUP_RECHECK_LIMIT_MS = 60_000;
 /** A document in the file viewer. Its place says after 30 s that no answer came (fileWait.ts), and

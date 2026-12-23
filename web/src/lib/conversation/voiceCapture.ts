@@ -5,7 +5,7 @@ import { clientFetch } from "../clientIdentity";
  *  the recording, and only an explicit cancel may discard it. `voiceNotes` gives it its draft. */
 
 import { mutationHeaders } from "../releaseMonitor";
-import { VOICE_TRANSCRIPTION_LIMIT_MS } from "../requestLimit/config";
+import { voiceTranscriptionLimitMs } from "../requestLimit/config";
 import { RequestLimitError } from "../requestLimit/limit";
 import { errorMessage } from "../ui";
 import { CONVERSATION_BASE } from "./wire";
@@ -46,15 +46,16 @@ export async function postVoiceTranscription(
   let response: Response;
   let raw: string;
   try {
+    const json = JSON.stringify(body);
     response = await clientFetch(
       `${CONVERSATION_BASE}/voice-transcriptions`,
       {
         method: "POST",
         headers,
-        body: JSON.stringify(body),
+        body: json,
         signal
       },
-      VOICE_TRANSCRIPTION_LIMIT_MS
+      voiceTranscriptionLimitMs(json.length)
     );
     raw = await response.text();
   } catch (error) {

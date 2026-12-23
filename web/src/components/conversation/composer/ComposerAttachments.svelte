@@ -10,6 +10,10 @@
     onRemove: (attachment: ComposerAttachment) => void;
     uploadProgress: (upload: PendingAttachment) => string;
   } = $props();
+  // Transfers change in place. Give each keyed tile fresh display values when the
+  // draft republishes its list, but pass the original transfer to Retry and Remove.
+  const tiles = $derived(attachments.map(upload => ({ ...upload, upload })));
+
   /** The browser owns this local preview URL until the tile leaves the DOM. */
   function localFrame(node: HTMLVideoElement, file: File) {
     const url = URL.createObjectURL(file);
@@ -20,7 +24,7 @@
 
 {#if attachments.length > 0}
   <div class="chat-attachments" data-conversation-attachments aria-label="Attached and waiting to send">
-    {#each attachments as item (item.id)}
+    {#each tiles as item (item.id)}
       {@const uploadFailed = (item.phase === "failed" || item.phase === "interrupted")}
       <div
         class="chat-att"
@@ -45,7 +49,7 @@
           <button type="button" class="cv-btn cv-btn--ghost cv-btn--small chat-att-again" onclick={() => onChooseAgain()}>Choose again</button>
         {/if}
         {#if item.phase === "failed" && item.file}
-          <button type="button" class="cv-btn cv-btn--ghost cv-btn--small chat-att-again" onclick={() => onRetry(item)}>Retry</button>
+          <button type="button" class="cv-btn cv-btn--ghost cv-btn--small chat-att-again" onclick={() => onRetry(item.upload)}>Retry</button>
         {/if}
         {#if item.phase === "uploading"}
           <span
@@ -64,7 +68,7 @@
           aria-label={`Remove attachment ${item.fileName || "pasted image"}`}
           title="Remove"
           disabled={inputDisabled}
-          onclick={() => onRemove(item)}
+          onclick={() => onRemove(item.upload)}
         ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg></button>
       </div>
     {/each}

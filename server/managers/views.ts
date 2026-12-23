@@ -1,15 +1,19 @@
+import { manager_conversation_history } from '../conversation/history/read.ts';
+import { apply_work_attention } from '../work_attention.ts';
 import { ORDINARY_MANAGERS } from './supervisors.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { OWNER, PlannerError } from '../core/contracts.ts';
 import type { Manager } from './contracts.ts';
 import { read_manager } from './data.ts';
 import { previous_manager_id } from './id_replacements.ts';
 import { page_json } from './pages.ts';
-import { read_ticket } from '../tickets/data/index.ts';
+import { derive_ticket_status } from '../tickets/logic/status_presentation.ts';
+import { review_plan } from '../tickets/logic/rules/review_plan.ts';
+import { workflow_from_json } from '../worker_types/store.ts';
 import { blocked_ticket_ids } from '../tickets/data/blocks.ts';
 import { recap_preview } from '../tickets/logic/recap.ts';
-import { gating_field } from '../tickets/logic/rules/stages.ts';
+import { stage_definition } from '../tickets/logic/rules/stages.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
 export function manager_json(item: Manager): Record<string, unknown> {
@@ -123,41 +127,73 @@ export function list_manager_summaries(
     page: Object.keys(not_shown).length ? { ...facts, not_shown } : facts,
   };
 }
-export function manager_tickets(sql: ReadSql, id: string): Record<string, unknown>[] {
+export function read_manager_workspace(sql: ReadSql, id: string) {
+  const result = {
+    ...manager_detail(sql, id),
+    ...manager_workspace_document(sql, id),
+    tickets: manager_tickets(sql, id),
+    conversation_history: manager_conversation_history(sql, id),
+  };
+  apply_work_attention(sql, result.tickets, [result]);
+  return result;
+}
+function manager_tickets(sql: ReadSql, id: string): Record<string, unknown>[] {
   const blocked = blocked_ticket_ids(sql);
   return sql
-    .all<{ id: string; done_at: number | null }>(
-      'SELECT id,done_at FROM tickets WHERE manager_id=? ORDER BY done_at IS NOT NULL,done_at DESC,created_at,id',
+    .all<
+      {
+        id: string;
+        recap: string;
+        stage: string;
+        workflow_json: string | null;
+        stage_reviewers: string;
+        step_state: string | null;
+        has_pending_proposal: number;
+      } & Record<string, unknown>
+    >(
+      `SELECT t.id,t.title,t.recap,t.recap_updated_at,t.recap_stage_changed,t.project_id,
+        t.manager_id,t.stage,t.is_backlogged,t.done_at,t.updated_at,t.conversation_id,
+        t.pending_proposal IS NOT NULL AS has_pending_proposal,t.stage_reviewers,
+        t.employee_backend,t.worker_type,a.state AS step_state,
+        CASE WHEN t.stage!='done' THEN t.workflow_json END AS workflow_json
+       FROM tickets t LEFT JOIN ticket_step_attempts a ON a.ticket_id=t.id AND a.state!='closed'
+       WHERE t.manager_id=? ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id`,
       [id],
     )
-    .map((row) => {
-      const ticket = read_ticket(sql, row.id);
-      const field = gating_field(ticket.workflow, ticket.stage);
+    .map((ticket) => {
+      // Done has no gating field or stage ownership, so its workflow stays on disk.
+      const workflow =
+        ticket.workflow_json === null ? null : workflow_from_json(ticket.workflow_json);
+      const stage = workflow && stage_definition(workflow, ticket.stage);
+      const { stage_reviewers, ceiling_holder } = workflow
+        ? review_plan(workflow, ticket.stage, JSON.parse(ticket.stage_reviewers))
+        : { stage_reviewers: {}, ceiling_holder: OWNER };
+      const has_pending_proposal = Boolean(ticket.has_pending_proposal);
+      const has_live_blocker = blocked.has(ticket.id);
       return {
         id: ticket.id,
         title: ticket.title,
         recap: ticket.recap,
         recap_preview: recap_preview(ticket.recap),
         recap_updated_at: ticket.recap_updated_at,
-        recap_stage_changed: ticket.recap_stage_changed,
+        recap_stage_changed: Boolean(ticket.recap_stage_changed),
         project_id: ticket.project_id,
         manager_id: ticket.manager_id,
         stage: ticket.stage,
-        is_backlogged: ticket.is_backlogged,
-        activity_at: row.done_at ?? ticket.updated_at,
+        is_backlogged: Boolean(ticket.is_backlogged),
+        activity_at: ticket.done_at ?? ticket.updated_at,
         conversation_id: ticket.conversation_id,
-        has_pending_proposal: ticket.pending_proposal !== null,
-        stage_reviewers: ticket.stage_reviewers,
-        ceiling_holder:
-          ticket.ceiling_holder === null
-            ? null
-            : {
-                id: ticket.ceiling_holder.id,
-                kind: ticket.ceiling_holder.kind,
-              },
-        ticket_status: ticket.ticket_status,
-        gating_field: field,
-        blocked: blocked.has(ticket.id),
+        has_pending_proposal,
+        stage_reviewers,
+        ceiling_holder: { id: ceiling_holder.id, kind: ceiling_holder.kind },
+        ticket_status: derive_ticket_status({
+          has_pending_proposal,
+          step_attempt_state: ticket.step_state,
+          stage_ownership_mode: stage?.ownership_mode,
+          has_live_blocker,
+        }),
+        gating_field: stage?.gating_field ?? null,
+        blocked: has_live_blocker,
         employee_backend: ticket.employee_backend,
         worker_type: ticket.worker_type,
       };

@@ -119,10 +119,14 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   const followUp = 'Also check the iPhone draft.';
   const fileName = 'follow-up-notes.txt';
   await input.fill(followUp);
+  // A transfer changes in place. The same tile must show both the failure and the retry result.
+  await page.route('**/attachment-uploads/*/bytes', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Try again.' } }), { times: 1 });
   await box.locator('[data-conversation-file-input]').setInputFiles({
     name: fileName, mimeType: 'text/plain', buffer: Buffer.from('Notes that go with the follow-up.\n'),
   });
   const file = box.locator('.chat-att', { hasText: fileName });
+  await file.getByRole('button', { name: 'Retry' }).click({ timeout: WAIT_MS });
   const ready = async (attached = file) => {
     await expect(attached).toHaveCount(1, { timeout: WAIT_MS });
     await expect(attached.locator('.chat-att-type')).toHaveText(/^\d+ B$/, { timeout: WAIT_MS });
