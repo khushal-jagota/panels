@@ -1,8 +1,8 @@
 # Website
 
-`index.html` is the Regular Staff landing page. The font, the brand marks and the pictures of its rooms are inside it, and it makes no outside requests. The one exception to the single file is the packages section: its pictures and characters are files on this website, in `pictures/` and `characters/`. A browser loads them only when a visitor comes within one screen of the section. To see them, use a static server, because a browser does not load them from an opened file.
+`index.html` is the Regular Staff landing page. The font, the brand marks and the pictures of its rooms are inside it, and it makes no outside requests. The app faces and the package examples use files in `characters/` and `pictures/` on this website. The package pictures load when the section comes within one screen of the visitor. Use a static server to see them.
 
-The page is a set of rooms in a felt office. Each section is one picture, with its words on the empty wall to the left. Four sections also show a real screen of the app: the steps of a task, a Review note, a Manager's page, and the iPhone app's Review summary. The colours come from those pictures, not from the app. The font stack is the app's `--font-ui` from `assets/tokens.css`.
+Each illustrated room places a transparent picture over HTML and CSS. The picture and the app share a coordinate system. The stage uses a focus box on narrow or upright screens. Keep the canvas inert and give the stage a text description. The first style block is shared with the packages page. Keep landing page scenes in the second block.
 
 `packages.html`, served at `/packages`, is the packages page. It is the only page with an outside request: it asks `https://packages.regularstaff.com/packages` for the list, and for one package when a person opens it. [The list](../package_list/README.md) is a separate service. If it does not answer, the page still shows our own examples.
 
