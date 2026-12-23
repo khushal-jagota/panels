@@ -750,8 +750,9 @@ export class SignInEngine implements DriverSignInController {
   private finished_by_itself(session: Session, succeeded: boolean): void {
     void this.with_lock(async () => {
       if (this.session !== session || !this.waiting(session)) return;
-      // A run waiting for a paste that stops by itself has ended the sign-in, whatever its code.
-      if (!succeeded || session.state !== 'pending' || session.observer) {
+      const paste = this.paste();
+      const browser_can_finish = paste?.kind === 'code' && paste.browser_can_finish;
+      if (!succeeded || session.observer || (session.state !== 'pending' && !browser_can_finish)) {
         await this.settle(
           session,
           'ended',

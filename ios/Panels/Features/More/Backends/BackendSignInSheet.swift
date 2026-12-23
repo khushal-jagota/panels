@@ -131,7 +131,7 @@ private struct BackendSignInFields: View {
             }
             openPage
         } else {
-            Text(pastesCode ? "Open the sign-in page and sign in. It then shows a code: paste it here."
+            Text(pastesCode ? "Open the sign-in page and sign in. If the page shows a code, paste it here."
                 : "Open the sign-in page and sign in. The browser ends on an address Regular Staff needs: paste it here.")
             openPage
             TextField(pastesCode ? "Code" : "Return address", text: $pasted)

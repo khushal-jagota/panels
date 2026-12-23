@@ -53,7 +53,7 @@ export interface CommandSignInRecipe {
   readonly confirms_on_exit?: boolean;
 }
 export type SignInPaste =
-  | { readonly kind: 'code' }
+  | { readonly kind: 'code'; readonly browser_can_finish?: boolean }
   /**
    * The address the browser ended on. It must be `return_address` and carry the link's own
    * `state_parameter`, and the link must name `return_address` as its `redirect_uri`.
