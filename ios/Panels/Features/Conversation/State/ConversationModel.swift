@@ -1047,29 +1047,38 @@ struct ConversationTailWaits {
             .flatMap { try? JSONDecoder().decode(QueuedMessageEdit.self, from: $0) }
     }
     @ObservationIgnored private var finishingQueuedEdit = false
-    /// Asks the home to remove the message, also after a lost reply or a restart: the home gives
-    /// the same edit ID the same answer. Returns whether the message is in the box.
+    /// Asks the home to remove the message, also after a lost reply or a restart: in the same
+    /// conversation the home gives the same edit ID the same answer. Returns whether the message is in the box.
     @discardableResult
     private func finishQueuedEdit(using api: APIClient) async -> Bool {
-        guard !finishingQueuedEdit, composer.customDraftID == nil, let edit = queuedEdit else { return false }
+        guard !finishingQueuedEdit, composer.customDraftID == nil, let owner = composer.persistenceOwner, let edit = queuedEdit else { return false }
         finishingQueuedEdit = true
         defer { finishingQueuedEdit = false }
         let server = LocalStore.server(api.baseURL), key = composer.draftKey
-        let removed: Bool
+        var wordsLeftQueue = false
+        var refusal: String?
         do {
             func ask() async throws -> Bool {
                 try await api.withdrawHeldPrompt(edit.conversationID, heldID: edit.heldPromptID, editID: edit.editID)
             }
-            do { removed = try await ask() }
-            catch where !(error is APIError) { removed = try await ask() }
+            do { wordsLeftQueue = try await ask() }
+            catch where !(error is APIError) { wordsLeftQueue = try await ask() }
         } catch let error as APIError where (400..<500).contains(error.status) && !error.isUpdateRequired {
-            // The home gave a clear no, so nothing changes.
-            try? store.remove(server: server, kind: QueuedMessageEdit.recordKind, id: key)
-            if key == composer.draftKey { composer.sendError = ServerActionFailure.message(error) }
-            return false
+            refusal = ServerActionFailure.message(error)
         } catch { return false }
+        if !wordsLeftQueue {
+            // In a new conversation the home says no also for a message that it removed, so the queue decides.
+            do {
+                let current = try await api.currentConversation(owner)
+                if refusal != nil || current != edit.conversationID {
+                    var waiting: [ConversationConfiguration.HeldPrompt] = []
+                    if let current { waiting = try await api.conversationConfiguration(owner, id: current).heldPrompts }
+                    wordsLeftQueue = !waiting.contains { ($0.senderMessageId ?? $0.heldPromptId) == edit.senderMessageID }
+                }
+            } catch { return false }
+        }
         guard key == composer.draftKey, composer.persistenceAPI?.baseURL == api.baseURL else { return false }
-        if removed {
+        if wordsLeftQueue {
             leaveQueue(edit.senderMessageID)
             addToBox(text: edit.text, files: edit.files)
             try? store.outgoing.remove(server: server, ids: [edit.senderMessageID])
@@ -1077,7 +1086,8 @@ struct ConversationTailWaits {
             syncOutbox()
         }
         try? store.remove(server: server, kind: QueuedMessageEdit.recordKind, id: key)
-        return removed
+        if !wordsLeftQueue, let refusal { composer.sendError = refusal }
+        return wordsLeftQueue
     }
     /// Only rows taken from the server count as read, not the saved copy shown while connecting,
     /// the dock or the phone's outgoing rows.
