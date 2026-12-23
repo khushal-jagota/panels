@@ -100,7 +100,7 @@
 
   function showsBackendUsage(key: ConversationBackendKey): boolean {
     const snapshot = snapshotFor(key);
-    return snapshot?.readiness ? snapshot.readiness.login.state !== "signed_out" : snapshot?.identity?.status !== "unauthenticated";
+    return snapshot?.readiness.login.state !== "signed_out";
   }
 
   function preparePanel(): void {

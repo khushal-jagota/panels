@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readiness } from "./support/backendReadiness";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { machineLogin } from "../src/lib/conversation/backendSignIn";
@@ -11,7 +12,7 @@ import BriefConfiguration from "./fixtures/BriefConfigurationWithQueryClient.sve
 import { DRIVERS } from "./support/drivers";
 
 const card = (more: Partial<BackendSnapshot> = {}): BackendSnapshot => ({
-  backend_key: "opencode", installed: true, executable_path: null, version: null, identity: null,
+  backend_key: "opencode", installed: true, readiness: readiness(), executable_path: null, version: null, identity: null,
   available_models: ["saved", "other"].map((model_id) => ({ model_id, display_name: model_id === "saved" ? "Saved" : "Other", enabled: true, option_descriptors: [] })),
   default_model_id: "other", reasoning_effort_options: [], cached_usage: null, update_advisory: null, diagnoses: [], ...more
 });
@@ -137,7 +138,7 @@ async function lateRetryStaysWithItsTicket() {
 async function slowOldAndEmptyReads() {
   const slow = deferred<Response>();
   answerWorkspace = () => slow.promise;
-  answerModels = (id) => models(id, card({ available_models: [], diagnoses: ["OpenCode offered no models."] }));
+  answerModels = (id) => models(id, card({ available_models: [], readiness: readiness("unknown", "OpenCode offered no models.") }));
   open(ticket("t_1"));
   await settles(() => expect(calls).toEqual(["workspace t_1"]));
   expect(problem()).toBe("");
@@ -178,13 +179,12 @@ it("shows the names and then their levels in an open picker, with one warning af
   // Model results never establish login. A readiness change must not save the default.
   const login = (more: Partial<BackendSnapshot>) => machineLogin(card(more)).state;
   const identity = (status: "unknown" | "unauthenticated") =>
-    ({ status, account_label: null, detail: null, login_command: null });
+    ({ status, account_label: null, detail: null });
   expect(login({ model_read: "levels_missing" })).toBe("unknown");
-  const read = { last_good_at: null, stale: false, reason: null };
-  const readiness = { selectable: false, reason: "Opencode is not signed in.", login: { ...read, state: "signed_out" }, models: read };
-  expect(login({ readiness: { ...readiness, login: { ...read, state: "future" } } })).toBe("unknown");
-  await arrives(card({ readiness }));
-  await settles(() => expect(foot()).toBe(readiness.reason));
+  const signedOut = readiness("signed_out", "Opencode is not signed in.");
+  expect(login({ readiness: readiness("future") })).toBe("unknown");
+  await arrives(card({ readiness: signedOut }));
+  await settles(() => expect(foot()).toBe(signedOut.reason));
   expect(face()).toBe("Saved high");
   expect(choices()).toEqual(["saved", "other"]);
   expect(find("[data-conversation-picker-choice]")?.hasAttribute("disabled")).toBe(true);
@@ -192,7 +192,7 @@ it("shows the names and then their levels in an open picker, with one warning af
   expect(login({ model_read: "model_refused", diagnoses: ["OpenCode could not read every model."] })).toBe("unknown");
   expect(login({ available_models: [] })).toBe("unknown");
   expect(login({ model_read: "levels_missing", identity: identity("unknown") })).toBe("unknown");
-  expect(login({ model_read: "levels_missing", identity: identity("unauthenticated") })).toBe("out");
+  expect(login({ model_read: "levels_missing", readiness: signedOut, identity: identity("unauthenticated") })).toBe("out");
   // An older machine can say less without this field, and that is no warning.
   await arrives(card());
   await settles(() => expect(foot()).toBe(""));

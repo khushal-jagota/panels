@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readiness } from "./support/backendReadiness";
 import { flushSync, mount, tick, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 import SettingsModelRow from "../src/components/settings/SettingsModelRow.svelte";
@@ -12,7 +13,7 @@ import { DRIVERS } from "./support/drivers";
 
 function card(backend_key: string, models: string[]): BackendSnapshot {
   return {
-    backend_key, installed: true, executable_path: null, version: null, identity: null,
+    backend_key, installed: true, readiness: readiness(), executable_path: null, version: null, identity: null,
     available_models: models.map((model_id) => ({ model_id, display_name: model_id, enabled: true })),
     default_model_id: models[0], reasoning_effort_options: [], cached_usage: null, update_advisory: null, diagnoses: []
   };

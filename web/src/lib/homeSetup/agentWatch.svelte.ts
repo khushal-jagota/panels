@@ -1,7 +1,6 @@
 import { ConversationWireError, queuedBackendUpdate, readBackends, type BackendSnapshot } from "../conversation/wire";
 import type { DriverPresentation } from "../drivers/contracts";
 import { errorMessage } from "../ui";
-import { agent_is_ready } from "../../../../server/home_setup/ready_agent";
 import { agentRow, type AgentRow } from "./agentRow";
 
 const POLL_MS = 5_000;
@@ -42,7 +41,7 @@ export class AgentWatch {
       // Only a read that asks says why an install failed.
       const failures = new Map(this.cards?.map(card => [card.backend_key, card.install_failure]));
       this.cards = found.map(card => card.installed || card.install_failure !== undefined ? card : { ...card, install_failure: failures.get(card.backend_key) });
-      for (const card of found) if (this.started.includes(card.backend_key) && agent_is_ready(card)) this.arrived(card.backend_key);
+      for (const card of found) if (this.started.includes(card.backend_key) && card.readiness.selectable) this.arrived(card.backend_key);
       this.problem = null;
     } catch (cause) {
       if (mine === this.reads) this.problem = errorMessage(cause);

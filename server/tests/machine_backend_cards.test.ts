@@ -280,6 +280,16 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           ),
         );
         const before = await Promise.all([path, ticketPath, otherPath].map(read));
+        // Build 36 needs identity status on both reads and the account label in Settings.
+        for (const response of before.slice(0, 2)) {
+          const agent = response.body.backends[0];
+          expect(agent.identity).toEqual({
+            status: 'authenticated',
+            account_label: 'Machine account',
+            detail: null,
+          });
+          expect(agent.readiness.login.state).toBe('signed_in');
+        }
         const mark = (failed: boolean) =>
           database.write((tx) =>
             tx.run(

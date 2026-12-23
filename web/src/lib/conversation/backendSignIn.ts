@@ -65,19 +65,12 @@ export type MachineLogin =
   | { state: "in"; account: string | null }
   | { state: "out" | "unconfirmed" | "unknown" };
 export function machineLogin(snapshot: BackendSnapshot): MachineLogin {
-  const identity = snapshot.identity;
-  if (snapshot.readiness) {
-    switch (snapshot.readiness.login.state) {
-      case "signed_in": return { state: "in", account: identity?.account_label ?? null };
-      case "signed_out": return { state: "out" };
-      case "unconfirmed": return { state: "unconfirmed" };
-      default: return { state: "unknown" };
-    }
+  switch (snapshot.readiness.login.state) {
+    case "signed_in": return { state: "in", account: snapshot.identity?.account_label ?? null };
+    case "signed_out": return { state: "out" };
+    case "unconfirmed": return { state: "unconfirmed" };
+    default: return { state: "unknown" };
   }
-  if (identity?.status === "authenticated") return { state: "in", account: identity.account_label };
-  if (identity?.status === "unauthenticated") return { state: "out" };
-  if (identity?.status === "unknown") return identity.detail ? { state: "unconfirmed" } : { state: "unknown" };
-  return { state: "unknown" };
 }
 export function machineNeedsSignIn(snapshot: BackendSnapshot): boolean {
   const state = machineLogin(snapshot).state;
