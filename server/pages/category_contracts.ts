@@ -1,6 +1,6 @@
 import type { NumericJSON } from '../core/http/numeric_json.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
-import type { SourceHealthSummary } from '../../web/src/lib/pageKit/contracts.ts';
+import type { SourceHealthSummary } from '../shared/pages.ts';
 import type { Dataset, DatasetResult } from '../datasets/contracts.ts';
 export type { ChartBlock as ChartInput, PageDocument as PageInput } from './contracts.ts';
 export interface DatasetReading {

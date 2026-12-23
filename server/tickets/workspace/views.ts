@@ -1,9 +1,6 @@
 import { createHash } from 'node:crypto';
 import { reviewChoices } from '../logic/review_choices.ts';
-import type {
-  WorkspaceFieldBody,
-  WorkspaceTicket,
-} from '../../../web/src/lib/ticketWorkspace/contracts.ts';
+import type { WorkspaceFieldBody, WorkspaceTicket } from '../../shared/ticketWorkspace.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';

@@ -1,4 +1,4 @@
-import type { CredentialRequestRowBody } from '../../../web/src/lib/conversation/view/contracts.ts';
+import type { CredentialRequestRowBody } from '../../shared/conversationView.ts';
 export type {
   CredentialRequestRowBody,
   RequestReplacement,
@@ -6,7 +6,7 @@ export type {
   RequestField,
   RequestDelivery,
   RequestDeliveryStatus,
-} from '../../../web/src/lib/conversation/view/contracts.ts';
+} from '../../shared/conversationView.ts';
 export type CreateCredentialRequestBody = Pick<
   CredentialRequestRowBody,
   | 'request_id'

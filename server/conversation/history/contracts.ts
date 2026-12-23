@@ -2,8 +2,8 @@ export type {
   ConversationHistoryEntry,
   ConversationHistoryPage,
   HistoryOwnerKind,
-} from '../../../web/src/lib/catalogs/history.ts';
-import type { HistoryOwnerKind } from '../../../web/src/lib/catalogs/history.ts';
+} from '../../shared/history.ts';
+import type { HistoryOwnerKind } from '../../shared/history.ts';
 export interface HistoryPageInput {
   readonly kind: HistoryOwnerKind;
   readonly owner_id: string;

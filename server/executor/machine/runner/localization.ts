@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../../../shared/identity.ts';
 import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { stat } from 'node:fs/promises';
@@ -227,7 +228,7 @@ async function supervisor_home(
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;
     throw new BackendSpawnFailed(
-      `${owner.kind === 'chief' ? 'The Boss' : 'Manager'} home unavailable: ${workspace_failure(error)}`,
+      `${owner.kind === 'chief' ? CHIEF_LABEL : 'Manager'} home unavailable: ${workspace_failure(error)}`,
     );
   }
 }

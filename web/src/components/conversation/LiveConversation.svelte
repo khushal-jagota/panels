@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unreadMessage } from "../../../../server/shared/conversation";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import type { ConversationViewStatus } from "../../lib/conversation/view/contracts";
   import { createQuery } from "@tanstack/svelte-query";
@@ -414,7 +415,7 @@
           navigation?.owner.invalidateDurableFact(reading.conversation_id, "message_for_owner", advanced);
           // Tool progress advances the transcript too. Only a newly read message
           // changes the lists and counts that need an immediate check.
-          if (latestMessage > previousRead && latestMessage <= advanced) void reconcileResources();
+          if (unreadMessage(latestMessage, previousRead) && latestMessage <= advanced) void reconcileResources();
           if (view?.conversation_id === reading.conversation_id) {
             view = {
               ...view,
@@ -1094,7 +1095,7 @@
   onPreviewRunSelection={(selection) => { composerSelection = selection; }}
   title={title ?? null}
   subtitle={subtitle ?? null}
-  roleLabel={historyOwner?.kind === "manager" ? "Manager" : label === "The Boss" ? "Chief" : label === "Manager" ? "Manager" : "Worker"}
+  roleLabel={uploadOwner?.kind === "chief" ? "Chief" : (historyOwner ?? uploadOwner)?.kind === "manager" ? "Manager" : "Worker"}
   conversationId={openedId ?? ""}
   {backendKey}
   machineId={destinationMachineId ?? null}

@@ -49,7 +49,7 @@ import {
 import type { ConversationViewStatus } from '../conversation/views/contracts.ts';
 import { read_review_queue } from '../navigation/views/review_cards.ts';
 import { PermissionAskOption, UserInputAnswer } from '../conversation/events.ts';
-import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
+import type { CurrentViewSnapshot } from '../shared/navigation.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { agent_resolve } from '../runtime/conversation_start.ts';

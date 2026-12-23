@@ -4,7 +4,8 @@ import type { ReviewHistoryKey } from '../navigation/contracts';
 export type SkipMarks = ReviewSkipMarks;
 export type SkipList = Record<string, ReviewSkipEntry>;
 
-export const SKIP_LIMIT = 500;
+import { REVIEW_SKIP_LIMIT as SKIP_LIMIT } from "../../../../server/shared/limits";
+export { SKIP_LIMIT };
 const STORED_VERSION = 1;
 
 export function skipKey(key: ReviewHistoryKey): string {

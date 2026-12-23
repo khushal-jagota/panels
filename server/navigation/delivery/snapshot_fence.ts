@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { CurrentAuthority } from '../../../web/src/lib/navigation/contracts.ts';
+import type { CurrentAuthority } from '../../shared/navigation.ts';
 import type { NavigationAuthority } from '../contracts.ts';
 import { log_server_error } from '../../core/http/errors.ts';
 interface Fence {

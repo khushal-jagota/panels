@@ -1,5 +1,5 @@
 import { is_record as object } from '../../core/records.ts';
-import type { ViewRequest, ViewWindowRequest } from '../../../web/src/lib/navigation/contracts.ts';
+import type { ViewRequest, ViewWindowRequest } from '../../shared/navigation.ts';
 import { compact, digest } from './json.ts';
 import { VIEW_CONFIG } from '../views/configuration.ts';
 import { binaryCompare } from '../views/ordering.ts';

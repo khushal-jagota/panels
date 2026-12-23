@@ -2,11 +2,7 @@ import type { LiveSink } from '../live_updates/contracts.ts';
 import { named_work } from '../core/slow_tasks.ts';
 import type { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
 import type { AreaServices, PreparedAreaRoutes } from '../core/authority/register.ts';
-import type {
-  CurrentAuthority,
-  CurrentViewSnapshot,
-  ViewRequest,
-} from '../../web/src/lib/navigation/contracts.ts';
+import type { CurrentAuthority, CurrentViewSnapshot, ViewRequest } from '../shared/navigation.ts';
 import type { NavigationAuthority } from './contracts.ts';
 import { ScopedDelivery } from './delivery/runtime.ts';
 import { SnapshotFences } from './delivery/snapshot_fence.ts';

@@ -1,3 +1,4 @@
+import { serverError } from "../serverError";
 import { clientFetch } from "../clientIdentity";
 import { get, writable } from "svelte/store";
 import { PlannerFetchError } from "../api";
@@ -60,9 +61,7 @@ async function postUpdate(status: UpdateStatus, request: UpdateActionRequest): P
     });
   } catch { throw new PlannerFetchError("network error", "network"); }
   if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    const message = typeof payload.detail === "string" ? payload.detail : payload.error?.message;
-    throw new Error(typeof message === "string" ? message : `HTTP ${response.status}`);
+    throw new Error(serverError(await response.text()).message ?? `HTTP ${response.status}`);
   }
   return response;
 }

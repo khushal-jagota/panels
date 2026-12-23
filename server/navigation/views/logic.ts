@@ -1,4 +1,4 @@
-import type { NavigationRecord, ViewRecord } from '../../../web/src/lib/navigation/contracts.ts';
+import type { NavigationRecord, ViewRecord } from '../../shared/navigation.ts';
 import type { Fact, Key } from './contracts.ts';
 import type { TicketNeed } from '../../tickets/contracts.ts';
 import { compact } from '../logic/json.ts';

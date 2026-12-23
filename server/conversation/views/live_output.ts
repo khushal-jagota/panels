@@ -1,3 +1,4 @@
+import { isOutcome } from '../../shared/conversation.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   appendFileSync,
@@ -266,14 +267,7 @@ export class ConversationViewLiveOutput {
           state.latest_tool_id = null;
         }
       }
-      if (
-        (payload.kind === 'prompt' ||
-          payload.kind === 'prompt_delivery_refused' ||
-          payload.kind === 'prompt_delivery_uncertain' ||
-          payload.kind === 'prompt_discarded') &&
-        payload.sender_message_id
-      )
-        state.waiting_messages_revision++;
+      if (isOutcome(payload) && payload.sender_message_id) state.waiting_messages_revision++;
       state.revision++;
     }
     for (const watcher of [...(this.#subscriptions.get(conversation_id) ?? [])]) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CHIEF_LABEL } from "../../../../server/shared/identity.ts";
   import { linkLabels } from "../../lib/markdownLinks";
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import { queryClient } from "../../lib/queryClient";
@@ -21,7 +22,7 @@
   const cleanup = $derived(records.map((item, index) => {
     const record = recordTickets[index]?.data;
     const movedTo = machineId && record?.machine_id && record.machine_id !== machineId ? machineName(record.locale, record.machine_id, machines.data?.machines) : null;
-    if (item.agent?.kind === "chief") return { ...item, title: "The Boss", href: workspaceAddress({kind:"chief"}), movedTo };
+    if (item.agent?.kind === "chief") return { ...item, title: CHIEF_LABEL, href: workspaceAddress({kind:"chief"}), movedTo };
     if (item.agent?.kind === "manager") return { ...item, title: recordManagers[index]?.data?.title ?? "Manager", href: workspaceAddress({kind:"manager",id:item.agent.id}), movedTo };
     return { ...item, title: record?.title ?? "Affected Worker", href: workspaceAddress({kind:"ticket",id:item.ticket_id}), movedTo };
   }).filter(item => !ticket || item.movedTo === null));

@@ -28,7 +28,7 @@ import { install_live_socket } from '../live_updates/socket.ts';
 import { initialize_server_location } from '../server_link/data.ts';
 import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
 import type { LiveEnvelope } from '../live_updates/contracts.ts';
-import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
+import type { CurrentViewSnapshot } from '../shared/navigation.ts';
 
 // Distinct gap: no test opened a real WebSocket on the real admission, the navigation producer
 // and the close record. This host is the navigation admission test's host plus the live socket.

@@ -17,7 +17,7 @@ import type {
   ViewWindow,
   ViewWindowRequest,
   ViewWorkingTicket,
-} from '../../../web/src/lib/navigation/contracts.ts';
+} from '../../shared/navigation.ts';
 import { coverage } from '../data/registry.ts';
 import { SCHEMA_VERSION } from '../contracts.ts';
 import { compact, digest, ORDERING_GENERATION, rowText } from '../logic/json.ts';

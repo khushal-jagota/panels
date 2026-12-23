@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../../shared/identity.ts';
 import { CHIEF_AGENT_KEY, ORDINARY_MANAGERS } from '../../managers/supervisors.ts';
 import { senderName } from '../logic/sender_name.ts';
 import { searchScope } from '../../core/authority/logic.ts';
@@ -26,10 +27,10 @@ interface IndexedHit extends Hit {
 }
 
 const CHIEF_CONVERSATIONS = `
-  SELECT conversation_id, 'chief', 'chief', 'The Boss' FROM agents
+  SELECT conversation_id, 'chief', 'chief', '${CHIEF_LABEL}' FROM agents
     WHERE agent_key='${CHIEF_AGENT_KEY}' AND conversation_id IS NOT NULL
   UNION
-  SELECT conversation_id, 'chief', 'chief', 'The Boss' FROM conversations
+  SELECT conversation_id, 'chief', 'chief', '${CHIEF_LABEL}' FROM conversations
     WHERE EXISTS (
       SELECT 1 FROM json_each(CASE WHEN json_valid(identity_environment_variables)
                                   THEN identity_environment_variables ELSE '[]' END)

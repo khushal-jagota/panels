@@ -1,21 +1,15 @@
+import { serverError } from "../../serverError";
 import { clientFetch, withUpdateWritePause } from "../../clientIdentity";
 import { mutationHeaders } from "../../releaseMonitor";
 import { ATTACHMENT_COPY_LIMIT_MS } from "../../requestLimit/config";
-import { refusalSentence } from "../wire";
 import type { AttachmentUploadAdapter, AttachmentUploadStatus } from "./contracts";
 const ROOT = "/api/conversation/attachment-uploads";
 async function responseBody(response: Response): Promise<AttachmentUploadStatus> {
   const raw = await response.text();
   if (response.ok) return JSON.parse(raw) as AttachmentUploadStatus;
-  throw new Error(refusalSentence(raw) ?? plainWords(raw) ?? "File upload failed.");
-}
-/** The most characters of a plain answer that a file's note shows. */
-const PLAIN_WORDS_LIMIT = 200;
-/** An answer in plain text. A web page is from a proxy, and unread JSON is not a sentence. */
-function plainWords(raw: string): string | null {
-  const words = raw.trim();
-  if (words === "" || /^[<{["]/.test(words)) return null;
-  return words.length > PLAIN_WORDS_LIMIT ? `${words.slice(0, PLAIN_WORDS_LIMIT).trimEnd()}…` : words;
+  const { message, plain } = serverError(raw);
+  const words = message ?? "File upload failed.";
+  throw new Error(plain && words.length > 200 ? words.slice(0, 200).trimEnd() + "…" : words);
 }
 export const attachmentUploadAdapter: AttachmentUploadAdapter = {
   reserve: async (destination, file, signal) => clientFetch(ROOT, {

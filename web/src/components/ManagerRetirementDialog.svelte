@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { createContext } from "svelte";
   export type ManagerRetirement = "archive" | "delete";
   // The menu that asks can unmount before the answer arrives, so the Stage holds the dialog.
@@ -124,7 +125,7 @@
 {#snippet destination(label: string)}
   <span class="holder">
     <select aria-label={label} bind:value={holder} disabled={pending !== null} onchange={() => fate = "move"}>
-      <option value="chief">The Boss</option>
+      <option value="chief">{CHIEF_LABEL}</option>
       {#each facts?.others ?? [] as item (item.id)}<option value={item.id}>{linkLabels(item.title)}</option>{/each}
     </select>
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>

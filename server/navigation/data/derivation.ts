@@ -1,3 +1,5 @@
+import { USER_MESSAGE } from '../../shared/conversation.ts';
+import { CHIEF_LABEL } from '../../shared/identity.ts';
 import {
   CHIEF_AGENT_KEY,
   CHIEF_ID,
@@ -293,7 +295,7 @@ export function derive(
       value = {
         label:
           sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [id])?.title ??
-          'The Boss',
+          CHIEF_LABEL,
       };
     }
     dep('agents', key);
@@ -336,12 +338,12 @@ export function derive(
       value[key] = c[key];
     value.first_unread_owner_message_at =
       sql.get<{ created_at: number }>(
-        "SELECT created_at FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner' AND sequence>? ORDER BY sequence LIMIT 1",
+        `SELECT created_at FROM conversation_events WHERE conversation_id=? AND kind='${USER_MESSAGE}' AND sequence>? ORDER BY sequence LIMIT 1`,
         [id, c.owner_read_through_sequence],
       )?.created_at ?? null;
     value.latest_owner_message_sequence =
       sql.get<{ sequence: number }>(
-        "SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner' ORDER BY sequence DESC LIMIT 1",
+        `SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='${USER_MESSAGE}' ORDER BY sequence DESC LIMIT 1`,
         [id],
       )?.sequence ?? null;
     // The iPhone app cannot read a conversation without this field. Zero means "not seen".

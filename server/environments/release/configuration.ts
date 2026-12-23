@@ -49,13 +49,7 @@ export const NODE_RUNTIME_FILES = [
   'server/node_modules/better-sqlite3/package.json',
   ...DRIVER_RELEASE_FILES.filter((path) => path.startsWith('server/')),
 ] as const;
-// The server imports these web modules as executable code on every native target.
-export const HOME_WEB_SOURCE_FILES = [
-  'web/src/lib/conversation/view/contracts.ts',
-  'web/src/lib/conversation/toolRunKind.ts',
-  'web/src/lib/navigation/views/rescopeFrame.ts',
-] as const;
-export const SHARED_RUNTIME_FILES = [...HOME_WEB_SOURCE_FILES, 'web/dist/index.html'] as const;
+export const SHARED_RUNTIME_FILES = ['web/dist/index.html'] as const;
 
 /** Finite archive budgets. Disk reserve is checked before each spool batch. */
 export const ARCHIVE_MAX_COMPRESSED_BYTES = 4 * 1024 ** 3;

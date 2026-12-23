@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CHIEF_LABEL } from "../../../../server/shared/identity.ts";
   import { linkLabels } from "../../lib/markdownLinks";
   import { tick } from "svelte";
   import KeyCaps from "./KeyCaps.svelte";
@@ -64,7 +65,7 @@
     const here = PAGE_ACTIONS.flatMap(({ id, name }) => pageAction(id, name));
     const places: Row[] = [
       ...(place === "review" ? [] : [{ label: "Review", detail: waiting ? `${waiting} waiting` : "Nothing waiting", key: "review" as const, run: () => runShortcut("review") }]),
-      { label: "The Boss", run: () => { window.location.hash = workspaceAddress({ kind: "chief" }); } },
+      { label: CHIEF_LABEL, run: () => { window.location.hash = workspaceAddress({ kind: "chief" }); } },
       ...(shortcutAction("usage") ? [{ label: "Usage", key: "usage" as const, run: () => runShortcut("usage") }] : []),
       ...(place === "settings" ? [] : [{ label: "Settings", key: "settings" as const, run: () => runShortcut("settings") }]),
     ];

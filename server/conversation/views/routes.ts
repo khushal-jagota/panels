@@ -1,3 +1,4 @@
+import { isMessageOutcomeRowKind } from '../../shared/conversation.ts';
 import { named_work } from '../../core/slow_tasks.ts';
 import { is_record as object } from '../../core/records.ts';
 import { isDeepStrictEqual } from 'node:util';
@@ -34,7 +35,6 @@ import type {
   ViewMessageReceipts,
   ViewPageCursor,
   ViewRetainedRange,
-  ViewRowKind,
   ViewScopeChanges,
   ViewTailChanges,
   ViewTailDelta,
@@ -250,10 +250,6 @@ export function view_coverage(sql: ReadSql, conversation_id: string): number {
   return row.latest_sequence;
 }
 
-function is_message_outcome(kind: ViewRowKind): kind is ViewMessageReceipt['fate'] {
-  return ['prompt', 'prompt_refused', 'prompt_uncertain', 'prompt_discarded'].includes(kind);
-}
-
 export function history_message_rows(
   sql: ReadSql,
   conversation_id: string,
@@ -269,7 +265,7 @@ export function history_message_rows(
       if (
         sequence >= first &&
         sequence <= last &&
-        (row_kind === 'agent_message' || is_message_outcome(row_kind))
+        (row_kind === 'agent_message' || isMessageOutcomeRowKind(row_kind))
       )
         messages[sequence] = row_kind;
     if (segment.last >= last) break;
@@ -765,7 +761,7 @@ export function createConversationViewRoutes(
           for (const identity of new Set(identities)) {
             const sequence = message_sequence(sql, conversation_id, identity);
             const row = sequence === undefined ? undefined : view.at(sequence)?.rows.get(sequence);
-            if (row?.effect.focus_visible && is_message_outcome(row.row_kind)) {
+            if (row?.effect.focus_visible && isMessageOutcomeRowKind(row.row_kind)) {
               receipts.push({
                 sender_message_id: identity,
                 source_sequence: row.sequence,

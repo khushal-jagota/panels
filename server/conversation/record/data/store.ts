@@ -1,3 +1,4 @@
+import { TURN_STARTS } from '../../../shared/conversation.ts';
 import { ORDINARY_MANAGERS } from '../../../managers/supervisors.ts';
 import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
@@ -163,6 +164,18 @@ function worker_step_ticket(
     )?.id ?? null
   );
 }
+
+// Each kind can use its own last-event index lookup, even after a long turn.
+const TURN_START_SQL =
+  'SELECT MAX(sequence) AS sequence FROM (' +
+  TURN_STARTS.map(
+    ({ kind, exceptMode }) =>
+      "SELECT MAX(sequence) AS sequence FROM conversation_events WHERE conversation_id=? AND kind='" +
+      kind +
+      "'" +
+      (exceptMode ? " AND json_extract(payload,'$.mode')<>'" + exceptMode + "'" : ''),
+  ).join(' UNION ALL ') +
+  ')';
 
 export class ConversationStorePrimitives {
   protected readonly database: Database;
@@ -381,14 +394,12 @@ export class ConversationStorePrimitives {
       return row === undefined ? null : stored_event(row);
     });
   }
-  /** An accepted non-steer prompt starts the current turn; a steer continues it. */
   current_turn_start_sequence(conversation_id: string): number | null {
     return this.database.read(
       (sql) =>
-        sql.get<{ sequence: number }>(
-          "SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='prompt' " +
-            "AND json_extract(payload,'$.mode')<>'steer' ORDER BY sequence DESC LIMIT 1",
-          [conversation_id],
+        sql.get<{ sequence: number | null }>(
+          TURN_START_SQL,
+          TURN_STARTS.map(() => conversation_id),
         )?.sequence ?? null,
     );
   }

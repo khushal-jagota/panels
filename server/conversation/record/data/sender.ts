@@ -1,10 +1,13 @@
+import { MESSAGE_OUTCOMES } from '../../../shared/conversation.ts';
 import type { ReadSql } from '../../../core/database/contracts.ts';
 import type { StoredConversationEvent } from '../contracts.ts';
 
 // Match the partial index conversation_owner_sender_message exactly, even when the
 // caller further restricts the result to accepted prompts.
-export const PROMPT_OUTCOMES =
-  "kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')";
+export const OUTCOME_KINDS_SQL = Object.keys(MESSAGE_OUTCOMES)
+  .map((kind) => "'" + kind + "'")
+  .join(',');
+export const PROMPT_OUTCOMES = 'kind IN (' + OUTCOME_KINDS_SQL + ')';
 
 /**
  * The sender ID can also name a message to the owner; its separate partial index keeps unrelated

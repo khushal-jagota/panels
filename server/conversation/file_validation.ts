@@ -1,7 +1,14 @@
 import { posix } from 'node:path';
-export const MAX_CONVERSATION_MESSAGE_IMAGE_BYTES = 3 * 1024 * 1024;
-export const MAX_CONVERSATION_IMAGE_BYTES = MAX_CONVERSATION_MESSAGE_IMAGE_BYTES;
-export const MAX_CONVERSATION_MESSAGE_FILE_BYTES = 10 * 1024 * 1024;
+import {
+  MEDIA_TYPES,
+  MAX_CONVERSATION_IMAGE_BYTES,
+  MAX_CONVERSATION_MESSAGE_FILE_BYTES,
+} from '../shared/conversation.ts';
+export {
+  MAX_CONVERSATION_IMAGE_BYTES,
+  MAX_CONVERSATION_MESSAGE_FILE_BYTES,
+  MAX_CONVERSATION_MESSAGE_IMAGE_BYTES,
+} from '../shared/conversation.ts';
 export function validated_image_media_type(payload: Buffer): string {
   if (payload.length > MAX_CONVERSATION_IMAGE_BYTES) {
     throw new Error('a conversation image is too large');
@@ -14,17 +21,6 @@ export function validated_image_media_type(payload: Buffer): string {
     return 'image/webp';
   throw new Error('unsupported or invalid conversation image');
 }
-const MEDIA_TYPES: Record<string, string> = {
-  '.pdf': 'application/pdf',
-  '.txt': 'text/plain',
-  '.log': 'text/plain',
-  '.md': 'text/markdown',
-  '.markdown': 'text/markdown',
-  '.csv': 'text/csv',
-  '.tsv': 'text/tab-separated-values',
-  '.json': 'application/json',
-  '.jsonl': 'application/x-ndjson',
-};
 export function known_safe_file_media_type(file_name: string): string {
   return MEDIA_TYPES[posix.extname(file_name).toLowerCase()] ?? 'application/octet-stream';
 }

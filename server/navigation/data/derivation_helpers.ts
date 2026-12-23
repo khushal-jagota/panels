@@ -8,19 +8,14 @@ import type {
   LifecycleSummary,
   PendingAsk,
   CurrentAttentionKnowledge,
-} from '../../../web/src/lib/navigation/contracts.ts';
+} from '../../shared/navigation.ts';
 import { PENDING_ASK_MAXIMUM_BYTES, RECAP_PREVIEW_CHARACTERS } from './derivation_configuration.ts';
 import { digest } from '../logic/json.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { decode_snapshot } from '../../credentials/requests/logic/validation.ts';
 export type Row = Record<string, any>;
-export interface WorkflowStage {
-  id: string;
-  label: string;
-  gating_field: string | null;
-  is_terminal: boolean;
-  ownership_mode: string | null;
-}
+import type { ManifestStage as WorkflowStage } from '../../shared/workflow.ts';
+export type { WorkflowStage };
 export interface Workflow {
   label: string;
   stages: WorkflowStage[];
