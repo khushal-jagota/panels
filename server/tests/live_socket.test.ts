@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import type { IncomingMessage } from 'node:http';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
+import { declared_client } from '../client_versions/identity.ts';
 import { requestOrigin } from '../core/http/origin.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import { requestContext } from '../core/authority/identity.ts';
@@ -87,6 +88,7 @@ beforeEach(async () => {
   installMiddleware(app, config);
   app.post('/api/managers/chief/conversation/send', async (request: FastifyRequest) => ({
     principal: requestContext(request).principal.kind,
+    name: declared_client(request.headers['x-panels-client'])?.name,
     body: request.body,
   }));
   app.get('/api/artifact-catalog/ticket/example', async (request: FastifyRequest) => ({
@@ -148,10 +150,12 @@ test('the upgrade needs an allowed origin on every home and the login on a hoste
   expect(await refusal({})).toBe(403);
   expect(await refusal(headers({ Origin: 'https://evil.example.test' }))).toBe(403);
   for (const origin of [WEB_ORIGIN, 'panels://app', undefined]) {
+    const name = origin === 'panels://app' ? 'Khushal’s MacBook Pro' : undefined;
     const client = connect(
       headers(
         origin ? { Origin: origin, Host: 'panels.example.test', 'X-Forwarded-Proto': 'https' } : {},
       ),
+      { ...browser, name },
     );
     await client.hello();
     expect(await client.next(0)).toMatchObject({ kind: 'ready', data: { requests: !!origin } });
@@ -170,7 +174,7 @@ test('the upgrade needs an allowed origin on every home and the login on a hoste
       client.socket.send(JSON.stringify({ ...request, id: 2 }));
       const answer = (await client.next(2)).data as { status: number; body: string };
       expect(answer.status).toBe(200);
-      expect(JSON.parse(answer.body)).toEqual({ principal: 'owner', body: { text: 'hello' } });
+      expect(JSON.parse(answer.body)).toEqual({ principal: 'owner', name, body: { text: 'hello' } });
       // Absolute artifact links count only when the catalog sees the same origin as HTTP.
       const path = '/api/artifact-catalog/ticket/example?limit=1';
       client.socket.send(JSON.stringify({ op: 'request', path, id: 3 }));
