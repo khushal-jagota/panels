@@ -134,7 +134,7 @@ export class ReviewReplyComposer {
     return this.#saving > 0 || this.replies.some(reply => reply.fate.kind === 'waiting' || reply.fate.kind === 'sending' || reply.fate.kind === 'checking');
   }
   get submitting(): boolean {
-    return this.#editing || this.replies.some(reply => reply.fate.kind === 'sending');
+    return this.#saving > 0 || this.#editing || this.replies.some(reply => reply.fate.kind === 'sending');
   }
 
   get draftKey() { return this.#key; }
@@ -383,9 +383,9 @@ export class ReviewReplyComposer {
     this.#saving += 1;
     const refusal = await this.#ledger.submit(reply, true);
     if (!refusal) removeDraftUploads(uploads);
-    this.#saving -= 1;
-    // The ledger or the refusal below now owns these words. Keep any later edits.
+    // Recovery must not prepend the refused reply to its own submitted words.
     this.#draft.clearSubmitted(originalText);
+    this.#saving -= 1;
     if (refusal) {
       // Nothing was kept, so the reply comes back to the box with the reason, as a refused one does.
       await this.#ledger.apply({ kind: 'add', message: { ...reply, fate: { kind: 'refused', reason: refusal, local: true } } }, false);
