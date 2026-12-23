@@ -1,6 +1,7 @@
+import type { PendingAttachment } from "../conversation/attachmentUploads/contracts";
 import { identity } from "./files";
 import { messageUploads } from "../conversation/sentMessages/parts";
-import { releaseSubmitted } from "./drafts";
+import { prepareEdit, releaseSubmitted } from "./drafts";
 import { recalled, saved } from "../conversation/sentMessages/codec";
 import { holdsTheLine, type SentMessage } from "../conversation/sentMessages/fate";
 import { items, list, messagesReady, nameOf, range, read } from "./storage";
@@ -87,15 +88,46 @@ export class MessageQueue {
     return read(messageKey(this.destination, id));
   }
 
+  takeForEdit(message: SentMessage, draftKey: string, words: string, files: PendingAttachment[], remove: () => void): Promise<boolean> {
+    const id = message.messageId;
+    const next = this.#tail.then(async () => {
+      const draft = await prepareEdit(draftKey, words, files);
+      if (!draft) return false;
+      const key = messageKey(this.destination, id);
+      const taken = await items("readwrite", store => {
+        const request = store.get(key);
+        let moved = false;
+        request.onsuccess = () => {
+          const entry = request.result as Entry | undefined;
+          if (!entry || entry.revision !== this.revision(id) || entry.message.fate.kind !== message.fate.kind ||
+            !["waiting", "refused"].includes(entry.message.fate.kind) || !draft.empty()) return;
+          store.put(draft.value, draft.key);
+          store.delete(position(this.destination, entry.message));
+          store.delete(key);
+          moved = true;
+        };
+        return () => moved;
+      });
+      if (!taken) return false;
+      this.forget(id);
+      remove();
+      draft.publish();
+      channel?.postMessage({ scope: nameOf("message"), destination: this.destination, ids: [id] });
+      return true;
+    });
+    this.#tail = next.catch(() => false);
+    return next;
+  }
+
   forget(id: string): void { this.#seen.delete(id); }
   revision(id: string): number | undefined { return this.#seen.get(id)?.revision; }
 
-  save(messages: () => SentMessage[], admit?: { message: SentMessage; publish(): void }, filesChanged = false): Promise<boolean> {
+  save(messages: () => SentMessage[], admit?: { message: SentMessage; publish(): void }, filesChanged?: ReadonlySet<string>): Promise<boolean> {
     const next = this.#tail.then(async () => {
       const current = new Map(messages().map(message => [message.messageId, message]));
       const dirty = [...new Set([...current.keys(), ...this.#seen.keys()])].filter(id => {
         const message = current.get(id);
-        return message !== this.#seen.get(id)?.message || (filesChanged && message?.content.some(part => part.transfer));
+        return message !== this.#seen.get(id)?.message || filesChanged?.has(id);
       });
       if (!dirty.length) return !admit;
       const changes = dirty.map(id => ({ id, message: current.get(id), previous: this.#seen.get(id) }));

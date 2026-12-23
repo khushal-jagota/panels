@@ -864,9 +864,8 @@
    * nothing to undo here if the answer is no — the message has already run, and its row
    * is on its way.
    */
-  async function discard(heldPromptId: string, operationId?: string): Promise<boolean> {
-    if (readOnly || openedId === null) return false;
-    const origin = openedId;
+  async function discard(heldPromptId: string, operationId?: string, origin = openedId): Promise<boolean> {
+    if (readOnly || origin === null) return false;
     errorNote = null;
     try {
       await reachPanels(NOT_DONE_UNREACHABLE);

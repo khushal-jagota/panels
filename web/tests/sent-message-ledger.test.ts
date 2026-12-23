@@ -14,6 +14,8 @@ import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } fr
 import type { PendingAttachment, AttachmentUploadAdapter, AttachmentUploadStatus } from '../src/lib/conversation/attachmentUploads/contracts';
 import { closeDatabases, refuseDatabase, refuseWrites, tabStorage } from "./support/tabStorage";
 import { recallSentMessages, saveSentMessages } from './support/outbox';
+import { draftPrefix, type Draft } from "../src/lib/outbox/drafts";
+import { list, nameOf } from "../src/lib/outbox/storage";
 import { moveEntries } from "../src/lib/outbox/move";
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
 import type { HeldPrompt, OwnerSendOutcome, PendingMessage } from '../src/lib/conversation/wire';
@@ -432,16 +434,39 @@ describe('the ledger', () => {
     await Promise.all([one.post('m', send), two.post('m', send)]);
     expect(send).toHaveBeenCalledOnce();
     expect(two.find('m')?.fate.kind).toBe('accepted');
+
+    // Each tab sees the other upload without a live transfer. Only its sender
+    // can save progress. Overwriting the other row used to lose both files.
+    const left = upload(1), right = upload(2);
+    await one.add(message({kind:'waiting'}, {messageId:'left', uploads:[left]}));
+    await two.add(message({kind:'waiting'}, {messageId:'right', uploads:[right]}));
+    await Promise.all([one.refresh(['right']), two.refresh(['left'])]);
+    left.phase = right.phase = 'ready';
+    left.uploadId = 'file-one';
+    right.uploadId = 'file-two';
+    one.touch();
+    two.touch();
+    await Promise.all([one.save(), two.save()]);
+    await Promise.all([one.post('left', send), two.post('right', send)]);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({sender_message_id:'left',
+      content:expect.arrayContaining([{piece:'attachment_upload', upload_id:'file-one'}])}));
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({sender_message_id:'right',
+      content:expect.arrayContaining([{piece:'attachment_upload', upload_id:'file-two'}])}));
   });
 
   // A crash leaves the source in place. A duplicated tab can restore it even after delivery.
   it('finishes an interrupted move without bringing back a settled message', async () => {
     const source: [string,string][] = [['panels.sent-messages.move', JSON.stringify([
+      { messageId:'bad', words:'keep this unreadable record' },
       message({kind:'waiting'}, {postedAtUnixMilliseconds: 10}),
       message({kind:'waiting', paused:'Kept'}, {messageId:'p'})
     ])]];
     await moveEntries(source);
     await moveEntries(source);
+    expect(await list(nameOf("unreadable"))).toEqual([
+      { key:"panels.sent-messages.move", text:JSON.stringify({messageId:'bad', words:'keep this unreadable record'}) }
+    ]);
     const ledger = new SentMessageLedger('move', null);
     await ledger.load();
     expect(ledger.find('m')?.fate.kind).toBe('checking');
@@ -450,5 +475,14 @@ describe('the ledger', () => {
     await ledger.discard('p');
     await moveEntries(source);
     expect(await recallSentMessages('move')).toEqual([]);
+
+    const edits: [string, string][] = ['first', 'second'].map(conversationId => [
+      'panels.held-edit:' + JSON.stringify(['owner:chief', conversationId]),
+      JSON.stringify({conversationId, operationId:'op-' + conversationId, words:conversationId, files:[]})
+    ]);
+    await moveEntries(edits);
+    await moveEntries(edits);
+    const drafts = await list<Draft>(draftPrefix('owner:chief'));
+    expect(drafts.map(draft => draft.edit?.words).sort()).toEqual(['first', 'second']);
   });
 });

@@ -49,7 +49,8 @@ describe("video attachment send intent", () => {
     tabStorage();
     const attachment = video();
     const {ledger, sent, ids} = ledgerSending("order");
-    const first = entry(attachment); const second = entry(undefined, "second", 2);
+    const other = { ...video(), id: 2, fileKey: "other" };
+    const first = entry(attachment); const second = entry(other, "second", 2);
     await ledger.add(first); await ledger.add(second);
     expect(queuedMessageLabel(ledger.find(first.messageId)!.content)).toBe("captured words · recording.mp4");
     attachment.uploadId = "ready-token"; attachment.phase = "validating";
@@ -57,11 +58,15 @@ describe("video attachment send intent", () => {
     // Later edits are another draft and cannot change the queued snapshot.
     const laterDraft = {...draft(), text: "later words", runSelection: {backendKey: "codex", model: "another-model", reasoningEffort: null}};
     expect(laterDraft.text).not.toBe(first.composerAttempt!.draftBeforeSend.text);
+    // The second upload finishes while the first post still waits for the line.
     attachment.phase = "ready";
-    await ledger.pump();
+    ledger.touch();
+    other.uploadId = "second-token"; other.phase = "ready";
+    ledger.touch();
+    await vi.waitFor(() => expect(ledger.messages.map(message => message.fate.kind)).toEqual(["accepted", "accepted"]));
     expect(ids()).toEqual(["first", "second"]);
+    expect(sent[1]?.content.at(-1)).toEqual({piece: "attachment_upload", upload_id: "second-token"});
     expect(sent[0]?.content).toEqual([{piece: "text", text: "captured words"}, {piece: "attachment_upload", upload_id: "ready-token"}]);
-    expect(ledger.messages.map(message => message.fate.kind)).toEqual(["accepted", "accepted"]);
     const content = [{piece: "text" as const, text: "captured words"}, {piece: "file" as const, file_name: file.name,
       stored_file_id: "copy", media_type: file.type, byte_count: file.size}];
     await ledger.apply({kind: "view", conversationId: "c", drawn: new Set(), pending: [], shownInLenses: () => ["focus"], held: [{

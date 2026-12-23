@@ -48,6 +48,7 @@ async function old(database: string, table: string, key: string, remove = false)
     request.onerror = () => reject(request.error);
   });
   try {
+    if (!db.objectStoreNames.contains(table)) return undefined;
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(table, remove ? "readwrite" : "readonly");
       const store = tx.objectStore(table);
@@ -60,8 +61,8 @@ async function old(database: string, table: string, key: string, remove = false)
 
 // A pre-outbox text draft has no ID. Its mark must survive a copied tab, even
 // on HTTP. The mark identifies a snapshot without retaining the original words.
-async function draftSource(key: string, value: Draft): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify([key, value.words, value.files.map(identity)]));
+async function sourceId(key: string, snapshot: unknown[]): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify([key, ...snapshot]));
   if (globalThis.crypto?.subtle) {
     const digest = await crypto.subtle.digest("SHA-256", bytes);
     return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
@@ -70,6 +71,16 @@ async function draftSource(key: string, value: Draft): Promise<string> {
   let checksum = 0xcbf29ce484222325n;
   for (const byte of bytes) checksum = BigInt.asUintN(64, (checksum ^ BigInt(byte)) * 0x100000001b3n);
   return key + ":" + bytes.length + ":" + checksum.toString(16);
+}
+
+// A bad item is recoverable, but it must never reenter the send queue.
+async function setAside(key: string, text: string): Promise<void> {
+  const id = nameOf("unreadable", await sourceId(key, [text]));
+  await moveOnce(id, id, { key, text });
+}
+
+function readableFiles(files: unknown): files is PendingAttachment[] {
+  return Array.isArray(files) && files.every(file => (file?.fileKey || file?.destination) && typeof file.fileName === "string");
 }
 
 export async function moveEntries(source: Source): Promise<void> {
@@ -89,6 +100,7 @@ export async function moveEntries(source: Source): Promise<void> {
     return rows;
   }
   const drafts = new Map<string, Draft>();
+  const extraEdits: [string, Draft][] = [];
   function draft(destination: string): Draft {
     const key = destination.replace(/^owner:sprint-item:/, "owner:manager:");
     if (!drafts.has(key)) drafts.set(key, { id: randomClientId(), words: "", files: [] });
@@ -97,33 +109,52 @@ export async function moveEntries(source: Source): Promise<void> {
   for (const [key, text] of source) {
     if (key.startsWith(WORDS)) { draft(key.slice(WORDS.length)).words = text; continue; }
     if (key.startsWith(UPLOAD)) continue;
-    const value = JSON.parse(text);
+    let value;
+    try { value = JSON.parse(text); }
+    catch { await setAside(key, text); continue; }
     if (key.startsWith(EDIT)) {
-      const [destination] = JSON.parse(key.slice(EDIT.length));
-      draft(destination).edit = value;
+      let destination;
+      try { [destination] = JSON.parse(key.slice(EDIT.length)); }
+      catch { await setAside(key, text); continue; }
+      if (typeof destination !== "string" || !value?.operationId || !readableFiles(value.files)) {
+        await setAside(key, text);
+        continue;
+      }
+      const target = draft(destination);
+      if (!target.edit) target.edit = value;
+      else extraEdits.push([destination.replace(/^owner:sprint-item:/, "owner:manager:"),
+        { id: randomClientId(), words: "", files: [], edit: value }]);
     } else if (key.startsWith(FILES)) {
+      if (!readableFiles(value)) { await setAside(key, text); continue; }
       const destination = key.slice(FILES.length);
       if (isMessageDraft(destination)) draft(destination).files = value;
       else for (const [id, file] of await bytes(value)) await moveOnce(id, id, file);
     } else if (key.startsWith(MESSAGES) || key.startsWith(PIECES)) {
       const pointer = value?.storage === "indexed_db" ? value.store_key : undefined;
+      if (value?.storage === "indexed_db" && (typeof pointer !== "string" || !pointer)) {
+        await setAside(key, text);
+        continue;
+      }
       const records = pointer ? await old("panels-conversation-outgoing", "messages", pointer) : value;
       if (!records) {
         if (pointer && await read(nameOf("imported", pointer))) continue;
-        throw new Error("The files saved in this browser could not be read. Try again.");
+        await setAside(key, text);
+        continue;
       }
       if (pointer) pointers.add(pointer);
+      const voice = key.startsWith(PIECES + "voice:");
+      if (!voice && !Array.isArray(records)) { await setAside(key, pointer ? JSON.stringify(records) : text); continue; }
       if (key.startsWith(PIECES)) {
-        const voice = key.startsWith(PIECES + "voice:");
         const id = voice ? nameOf("voice", value.store_key) : nameOf("pieces", key.slice(PIECES.length));
         await moveOnce(id, id, voice ? records : records[0]?.content);
         continue;
       }
-      if (!Array.isArray(records)) throw new Error("The saved messages could not be read.");
       const destination = key.slice(MESSAGES.length).replace(/^owner:sprint-item:/, "owner:manager:");
       await Promise.all(records.map(async (record: unknown) => {
-        const message = sentMessageFrom(record);
-        if (!message) throw new Error("The saved message could not be read.");
+        let message;
+        try { message = sentMessageFrom(record); }
+        catch { message = null; }
+        if (!message) return setAside(key, JSON.stringify(record));
         if (message.fate.kind === "sending" || (message.fate.kind === "waiting" && !message.fate.paused && message.postedAtUnixMilliseconds !== undefined))
           message.fate = { kind: "checking" };
         const id = messageKey(destination, message.messageId);
@@ -133,8 +164,8 @@ export async function moveEntries(source: Source): Promise<void> {
       }));
     }
   }
-  for (const [key, value] of drafts) {
-    const id = value.edit?.operationId ?? await draftSource(key, value);
+  for (const [key, value] of [...drafts, ...extraEdits]) {
+    const id = value.edit?.operationId ?? await sourceId(key, [value.words, value.files.map(identity)]);
     await moveOnce(draftPrefix(key) + value.id, "draft:" + id, value, await bytes([...value.files, ...value.edit?.files ?? []]));
   }
   // Old databases can still serve another tab. Retire only the rows we have moved.
@@ -152,7 +183,16 @@ export async function moveStagedMessages(scope: string, storage: Storage): Promi
     if (!name.startsWith(prefix)) continue;
     const text = storage.getItem(name);
     if (!text) continue;
-    await moveEntries(JSON.parse(text));
-    storage.removeItem(name);
+    try {
+      let source;
+      try { source = JSON.parse(text); }
+      catch { await setAside(name, text); }
+      if (source) await moveEntries(source);
+      storage.removeItem(name);
+    } catch {
+      // A storage failure leaves this batch for the next start. Committed items
+      // have their marks, and unrelated work can still use the outbox.
+      continue;
+    }
   }
 }

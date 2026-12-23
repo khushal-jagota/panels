@@ -250,7 +250,7 @@
     /** Throw away one message that is still waiting for the agent, by its own id. */
     /** ``forEdit``: Edit took the message back to the composer (no "Discarded" row). */
     /** Resolves with false when the server did not discard the message. */
-    onDiscardHeldPrompt?: (messageId: string, operationId?: string) => Promise<boolean | void> | void;
+    onDiscardHeldPrompt?: (messageId: string, operationId?: string, origin?: string) => Promise<boolean | void> | void;
     onStopDrawingHeldPrompt?: (senderMessageId: string) => Promise<void> | void;
     onSendHeldPromptAgain?: (senderMessageId: string) => Promise<void> | void;
     onPromoteHeldPrompt?: (

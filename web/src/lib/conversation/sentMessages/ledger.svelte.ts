@@ -73,6 +73,7 @@ export class SentMessageLedger {
   #checking = new Map<string, Promise<boolean>>();
   #posting = new Set<string>();
   #pumping = false;
+  #pumpAgain = false;
   #deadline: ReturnType<typeof setTimeout> | undefined;
   #nextAsk: ReturnType<typeof setTimeout> | undefined;
   /** How often home was asked by the timer since every message had its answer. */
@@ -99,7 +100,7 @@ export class SentMessageLedger {
   }
 
   #uploads(): AttachmentTransfers {
-    this.#transfers ??= new AttachmentTransfers(this.#uploadAdapter, () => this.touch());
+    this.#transfers ??= new AttachmentTransfers(this.#uploadAdapter, file => this.touch(true, file));
     return this.#transfers;
   }
 
@@ -154,7 +155,7 @@ export class SentMessageLedger {
   #apply(input: SentMessageInput, save: boolean, pump: boolean): Promise<boolean> {
     const next = reduceSentMessages(this.#state, input);
     if (next === this.#state) return Promise.resolve(true);
-    for (const message of next.messages) for (const upload of messageUploads(message)) handOverAttachment(upload, () => this.touch());
+    for (const message of next.messages) for (const upload of messageUploads(message)) handOverAttachment(upload, () => this.touch(true, upload));
     const kept = new Set(next.messages.map(message => message.messageId));
     for (const message of this.#state.messages) if (!kept.has(message.messageId)) {
       for (const upload of messageUploads(message)) {
@@ -175,7 +176,7 @@ export class SentMessageLedger {
     const saved = save ? this.save() : Promise.resolve(true);
     for (const [id, release] of this.#uploadClaims) {
       const current = this.find(id);
-      if (current?.fate.kind === "waiting" && !current.fate.paused) continue;
+      if ((!current && !before.has(id)) || (current?.fate.kind === "waiting" && !current.fate.paused)) continue;
       this.#uploadClaims.delete(id);
       void saved.then(release);
     }
@@ -189,7 +190,7 @@ export class SentMessageLedger {
 
   /** Save what the ledger holds. The saved copy is read first: a list that has not read it
    *  would replace it and lose the messages in it. */
-  async save(filesChanged = false): Promise<boolean> {
+  async save(filesChanged?: ReadonlySet<string>): Promise<boolean> {
     if (!await this.load()) return false;
     return this.#queue.save(() => this.#localMessages(), undefined, filesChanged);
   }
@@ -232,6 +233,7 @@ export class SentMessageLedger {
     this.#saving++;
     try {
       if (!this.ready && !await this.load()) return NOT_READ_NOTE;
+      message = completeMessage(message);
       const pendingFiles = messageUploads(message).filter(file => file.file);
       if (pendingFiles.length) {
         try {
@@ -281,25 +283,30 @@ export class SentMessageLedger {
   async post(messageId: string, transport = this.#transports.at(-1)): Promise<SentMessageFate | null> {
     const message = this.find(messageId);
     if (!message?.request || !transport || this.#posting.has(messageId)) return message?.fate ?? null;
-    const body: OwnerSendBody = { ...message.request, content: requestContent(message) };
     this.#posting.add(messageId);
     let fate: SentMessageFate | null;
     try {
       fate = await exclusive(nameOf("send", this.key), async () => {
         const entry = await this.#queue.current(messageId);
-        if (!entry || entry.revision !== this.#queue.revision(messageId) || this.find(messageId) !== message) {
+        if (!entry || entry.revision !== this.#queue.revision(messageId)) {
           await this.refresh([messageId]);
           return this.find(messageId)?.fate ?? null;
         }
-        if (holdsTheLine(message) && this.owner && await firstWaiting(this.key) !== messageId) return message.fate;
-        return this.#post(messageId, message, body, transport);
+        // Upload progress can redraw the row while the claim waits. Use the current
+        // request, but never turn a pause, removal or another tab's answer into a post.
+        if (holdsTheLine(message) && this.owner && await firstWaiting(this.key) !== messageId) return this.find(messageId)?.fate ?? null;
+        const current = this.find(messageId);
+        if (!current?.request || current.fate.kind !== message.fate.kind || current.fate.kind !== entry.message.fate.kind
+          || (current.fate.kind === "waiting" && current.fate.paused)
+          || !messageUploads(current).every(file => file.phase === "ready" && file.uploadId)) return current?.fate ?? null;
+        return this.#post(messageId, current, { ...current.request, content: requestContent(current) }, transport);
       }) ?? null;
     } finally {
       this.#posting.delete(messageId);
       if (this.find(messageId)?.fate.kind === "sending") this.#watchPost(messageId);
     }
     // Its conversation can be gone, and then no chat would show it.
-    if (fate?.kind === "refused" && !fate.local && body.conversation_id !== null) void this.check([messageId]);
+    if (fate?.kind === "refused" && !fate.local && message.request.conversation_id !== null) void this.check([messageId]);
     return fate;
   }
 
@@ -341,10 +348,12 @@ export class SentMessageLedger {
    *  screen sent them. The first message that holds the line goes once its files are ready;
    *  everything behind it waits. A message that failed for good has stepped out of the line. */
   async pump(): Promise<void> {
-    if (this.#pumping || this.#saving) return;
+    if (this.#pumping) { this.#pumpAgain = true; return; }
+    if (this.#saving) return;
     this.#pumping = true;
     try {
       while (!this.#saving) {
+        this.#pumpAgain = false;
         this.#tendUploads();
         const head = [...this.#state.messages].sort((one, other) => one.sentAtUnixMilliseconds - other.sentAtUnixMilliseconds)
           .find(message => this.#inLine(message));
@@ -355,6 +364,7 @@ export class SentMessageLedger {
       }
     } finally {
       this.#pumping = false;
+      if (this.#pumpAgain && !this.#saving) void this.pump();
     }
   }
 
@@ -446,7 +456,17 @@ export class SentMessageLedger {
     return true;
   }
 
-  /** Take a message that has not gone out of the line, and stop its uploads. */
+  /** Only the tab that removes the waiting row can put its words in the box. */
+  async takeForEdit(message: SentMessage, draftKey: string, words: string, files: PendingAttachment[]): Promise<boolean> {
+    await Promise.all(files.map(recoverUpload));
+    await saveAttachmentFiles(files.filter(file => file.file));
+    const messageId = message.messageId;
+    const taken = await exclusive(nameOf("send", this.key), () =>
+      this.#queue.takeForEdit(message, draftKey, words, files, () => void this.#apply({ kind: "remove", messageId }, false, true)));
+    if (!taken) await this.refresh([messageId]);
+    return !!taken;
+  }
+
   async discard(messageId: string): Promise<void> {
     const message = this.find(messageId);
     if (!message) return;
@@ -461,12 +481,17 @@ export class SentMessageLedger {
 
   /** Upload handles moved. Their messages are saved and sent if they can go. Plain handles
    *  are not reactive, so their messages are drawn again unless the caller's handles are. */
-  touch(redraw = true): void {
-    if (redraw && this.#state.messages.some(message => messageUploads(message).length)) {
-      this.#state = { ...this.#state, messages: this.#state.messages.map(message => messageUploads(message).length ? { ...message } : message) };
-      this.messages = this.#state.messages;
+  touch(redraw = true, file?: PendingAttachment): void {
+    // A sibling tab sees interrupted handles until it takes over. Never publish
+    // those handles as progress or change their saved revisions on a redraw.
+    const changed = new Set(this.#state.messages.filter(message =>
+      this.#uploadClaims.has(message.messageId) && (!file || messageUploads(message).includes(file))
+    ).map(message => message.messageId));
+    if (changed.size) {
+      if (redraw) this.messages = this.#state.messages.map(message =>
+        changed.has(message.messageId) ? { ...message } : message);
+      void this.save(changed);
     }
-    void this.save(true);
     void this.pump();
   }
 
