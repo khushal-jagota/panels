@@ -30,7 +30,7 @@ import {
   launch_configuration_json,
   validate_launch_configuration,
 } from './launch_settings.ts';
-import { manager_conversation_history } from '../conversation/history/read.ts';
+import { read_answer } from '../database_readers/index.ts';
 import {
   archive_manager,
   manager_lifecycle_lock,
@@ -338,20 +338,26 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       return database.read((sql) => views.manager_workspace_document(sql, request.params.item_id));
     },
   );
-  app.get<{ Params: { item_id: string } }>('/managers/:item_id/workspace', async (request) => {
-    const id = request.params.item_id;
-    const result = database.read((sql) => ({
-      ...views.manager_detail(sql, id),
-      ...views.manager_workspace_document(sql, id),
-      tickets: views.manager_tickets(sql, id),
-      conversation_history: manager_conversation_history(sql, id),
-    }));
-    await add_work_attention(database, result.tickets, [result]);
-    return {
-      ...result,
-      artifacts: await list_artifact_entries(services.config.db_path, id),
-    };
-  });
+  app.get<{ Params: { item_id: string } }>(
+    '/managers/:item_id/workspace',
+    async (request, reply) => {
+      const id = request.params.item_id;
+      const gone = new AbortController();
+      reply.raw.once('close', () => gone.abort());
+      const body = await read_answer(
+        services.config.read_threads_versions ? services : { database },
+        'manager_workspace',
+        id,
+        'long',
+        gone.signal,
+      );
+      // Only list files after the database confirms that this Manager exists.
+      return {
+        ...JSON.parse(body.toString()),
+        artifacts: await list_artifact_entries(services.config.db_path, id),
+      };
+    },
+  );
   app.get<{ Params: { item_id: string } }>(
     '/managers/:item_id/conversation/start-values',
     async (request) => {
