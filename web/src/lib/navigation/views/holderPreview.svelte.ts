@@ -1,3 +1,5 @@
+import { createContext } from "svelte";
+import type { Action } from "svelte/action";
 import { createQuery } from "@tanstack/svelte-query";
 import { staffWorking } from "../../crew/words";
 import type { workingCrews } from "../../crew/workingCrews.svelte";
@@ -8,6 +10,8 @@ import { queries } from "../../queryCatalogue";
 import { railFocus } from "../../railFocus.svelte";
 import { workspaceListRecap } from "../../workspaceRail";
 import type { NavigationPresentation } from "../presentation";
+
+export const [getPageWorkerPreview, setPageWorkerPreview] = createContext<Action<HTMLElement, string>>();
 
 export function holderPreview(source: () => { holder: PreviewHolder | null; visible: boolean; workspace: NavigationPresentation | null }, crews: ReturnType<typeof workingCrews>) {
   const chiefSettings = createQuery(() => queries.chiefSettings());
