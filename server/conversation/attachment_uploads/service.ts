@@ -209,7 +209,10 @@ export class AttachmentUploadService {
     if (this.sealed) throw new AttachmentUploadError('Uploads are shutting down.', 503);
     validate_filename(request.filename);
     if (request.byte_count > this.limits.max_file_bytes)
-      throw new AttachmentUploadError('File exceeds the 250 MiB limit.', 413);
+      throw new AttachmentUploadError(
+        'The file exceeds the 250 MiB limit. Choose a smaller file.',
+        413,
+      );
     if (!request.destination.id || UNSAFE_IDENTIFIER_CHARACTER.test(request.destination.id))
       throw new AttachmentUploadError('Invalid destination.');
     const upload_id = 'vu_' + randomUUID().replaceAll('-', '');
@@ -330,7 +333,10 @@ export class AttachmentUploadService {
           ) {
             const chunk = incoming.subarray(offset, offset + this.limits.transfer_chunk_bytes);
             if (received + chunk.length > declared)
-              throw new AttachmentUploadError('Transfer exceeds its reserved size.', 413);
+              throw new AttachmentUploadError(
+                'The file is larger than expected. Attach it again.',
+                413,
+              );
             received = await this.store_chunk(output, chunk, received);
             if (received - recorded >= this.limits.progress_record_bytes) {
               this.record_progress(upload_id, received);
@@ -431,7 +437,10 @@ export class AttachmentUploadService {
     this.signal?.throwIfAborted();
     this.database.write((tx) => {
       if (this.row(tx, upload_id).state !== 'transferring')
-        throw new AttachmentUploadError('The upload was cancelled or expired.', 409);
+        throw new AttachmentUploadError(
+          'The upload was canceled or expired. Attach the file again.',
+          409,
+        );
       tx.run('UPDATE conversation_video_uploads SET received_bytes=? WHERE upload_id=?', [
         received,
         upload_id,
@@ -443,7 +452,10 @@ export class AttachmentUploadService {
   private mark_ready(upload_id: string, media_type: string): AttachmentUploadStatus {
     this.database.write((tx) => {
       if (this.row(tx, upload_id).state !== 'transferring')
-        throw new AttachmentUploadError('The upload was cancelled or expired.', 409);
+        throw new AttachmentUploadError(
+          'The upload was canceled or expired. Attach the file again.',
+          409,
+        );
       tx.run("UPDATE conversation_video_uploads SET state='ready',media_type=? WHERE upload_id=?", [
         media_type,
         upload_id,

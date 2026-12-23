@@ -20,6 +20,20 @@ import {
 } from './contracts.ts';
 import type { ProposalStage } from '../proposal_editor/contracts.ts';
 import type { NamedChoice } from './logic/run_choice.ts';
+import type { AttachmentUploadError } from './attachment_uploads/contracts.ts';
+
+// iPhone build 36 reads error.message for refusals and treats a plain 503 as temporary.
+export class UploadHttpError extends HttpError {
+  constructor(error: AttachmentUploadError) {
+    super(error.status_code, error.message);
+  }
+  override toPayload() {
+    const body = super.toPayload();
+    if (![409, 413, 507].includes(this.statusCode)) return body;
+    return { ...body, error: { message: this.message } };
+  }
+}
+
 export type SentPiece =
   | {
       piece: 'text';
