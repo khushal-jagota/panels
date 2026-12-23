@@ -16,7 +16,7 @@ import { create_test_environment_runtime } from '../../../environments/testing/c
 import { HomeExecutorRegistry } from '../../registry.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
-import { issue_original_credential } from '../../../machines/executor_credentials.ts';
+import { replace_credential } from '../../../machines/executor_credentials.ts';
 import { seed_original_mac_rows } from '../../../machines/testing/original_mac.ts';
 import { compose_production_backends } from '../../../lifecycle/production_bindings.ts';
 import {
@@ -63,19 +63,20 @@ export async function start_native_server(
   const path = process.env.PLAN_DB_PATH;
   assert.ok(path, 'A private home database path is required');
   assert.equal(process.env.PLAN_TEST_MODE, '1');
-  assert.equal(process.env.PLAN_EXECUTOR_ID, 'test-executor');
   const seed = JSON.parse(
     readFileSync(
       new URL('../../../core/database/application_schema.json', import.meta.url),
       'utf8',
     ),
   ) as ApplicationSchemaSeed;
-  if (reopen_credential === undefined) {
+  let credential = reopen_credential;
+  if (credential === undefined) {
     const initial = createDatabaseFromSeed(path, seed, (tx) => {
       bootstrap_application(tx, Math.floor(Date.now() / 1000));
       seed_shipped_worker_types(tx);
       seed_original_mac_rows(tx);
     });
+    credential = initial.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID)).credential;
     initial.close();
   }
   let context!: ConversationCompositionContext;
@@ -88,7 +89,6 @@ export async function start_native_server(
         db_path: path,
         changes: current.changes,
         media_signal: current.media_signal,
-        original_enabled: true,
         application_revision: current.config.app_sha ?? 'unknown',
       });
       return registry;
@@ -124,8 +124,6 @@ export async function start_native_server(
   });
   const endpoint = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
   assert.ok(endpoint);
-  const credential =
-    reopen_credential ?? issue_original_credential(context.database, randomUUID()).credential;
   if (options.platform)
     context.database.write((tx) => {
       tx.run('UPDATE machine_executor_credentials SET platform=? WHERE machine_id=?', [

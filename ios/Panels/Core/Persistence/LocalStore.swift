@@ -59,7 +59,9 @@ import SwiftData
     func refuseWrites() { refusesWrites = true }
     func acceptWrites() { refusesWrites = false }
     private func admitWrite() throws { if refusesWrites { throw WritesRefused() } }
-    private(set) var outgoingError: String?
+    /// Why the last outgoing save failed. A card that shows this reason takes the place of the line.
+    private(set) var outgoingReason: String?
+    var outgoingError: String? { outgoingReason.map { "Couldn’t save outgoing work: \($0)" } }
     private(set) var cacheErrors: [String: String] = [:]
     private var cacheWriteGenerations: [String: Int] = [:]
 
@@ -75,7 +77,7 @@ import SwiftData
             if let container { cacheWriter = ResponseCacheWriter(container: container, beforeWrite: cacheWrite) }
         } catch { container = nil; startupError = error; saveError = "Couldn’t open saved work: \(error.localizedDescription)" }
         if let container {
-            do { try OutgoingStore.backfillAskIDs(in: container) }
+            do { try OutgoingStore.backfillAskIDs(in: container); try OutgoingStore.backfillUncertainMessages(in: container) }
             catch { outgoingFailed(error) }
             // It ends before the first page or send reads a record, and before the sweep below.
             OutgoingStore.moveInlineFiles(in: container, root: Self.directory, beforeSave: beforeSave)
@@ -193,7 +195,7 @@ import SwiftData
             page.refreshPendingVoice()
         }
         if saveError == outgoingError { saveError = failedSaves.values.first }
-        outgoingError = nil
+        outgoingReason = nil
     }
 
     private func settled(_ keys: [String]) {
@@ -201,7 +203,7 @@ import SwiftData
         if failedSaves.isEmpty { saveError = nil }
     }
     private func outgoingFailed(_ error: Error) {
-        outgoingError = "Couldn’t save outgoing work: \(error.localizedDescription)"
+        outgoingReason = error.localizedDescription
         saveError = outgoingError
     }
     func records(server: String, kind: String) throws -> [LocalRecord] {
@@ -313,7 +315,7 @@ import SwiftData
             do { try manager.removeItem(at: file) }
             catch CocoaError.fileNoSuchFile {}
         }
-        saveError = nil; outgoingError = nil; cacheErrors = [:]; failedSaves = [:]
+        saveError = nil; outgoingReason = nil; cacheErrors = [:]; failedSaves = [:]
         for server in outgoingRevisions.keys { outgoingRevisions[server, default: 0] += 1 }
         workRevision += 1
     }

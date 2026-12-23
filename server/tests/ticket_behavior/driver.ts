@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 /** The behavior-suite driver. Cases name intents; this file turns them into today's routes.
  *
  * One world is one Panels home: the real server composition (`startServer`) on a private
@@ -207,6 +208,11 @@ export interface World {
   readonly owner: Actor;
   chief(): Actor;
   manager(id: string): Actor;
+  upload_picture(
+    manager: string,
+    ticket: string,
+    filename: string,
+  ): Promise<{ piece: SentPiece; check: (conversation: string) => Promise<void> }>;
   /** The Ticket's own Worker. It needs a conversation. */
   worker(ticket: string): Actor;
   create_manager(title?: string): Promise<string>;
@@ -290,7 +296,6 @@ function environment(path: string): Record<string, string> {
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
     PLAN_CREDENTIAL_KEY_PATH: path + '.credential-key',
-    PLAN_EXECUTOR_ID: '',
     PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
     PLAN_APP_ROOT: resolve(import.meta.dirname, '../../..'),
   };
@@ -359,7 +364,7 @@ async function compose(
         on_shutdown: context.revoke_signal,
         publish_event: (event) => record.live_tail.publish_event(event),
         publish_frame: (id, frame) => record.live_tail.publish_frame(id, frame),
-        publish_status_changed: (id) => record.live_tail.views.publish_status_changed(id),
+        publish_status_changed: (id) => record.live_tail.publish_status_changed(id),
         emit_change: () => changes.emit(),
         delivery_model_refusal: (backend_key, model_id, conversation_id) =>
           new BackendStateStore(database).delivery_model_refusal(
@@ -821,6 +826,36 @@ export async function open_world(): Promise<World> {
     },
     owner: actor(() => null),
     chief: () => actor(() => token(agent_conversation('manager_chief'), 'the Chief')),
+    async upload_picture(manager, ticket, filename) {
+      const { database, config } = current.context;
+      const uploads = new AttachmentUploadService(database, config.db_path);
+      const bytes = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      );
+      const { upload_id } = uploads.reserve(
+        { kind: 'manager', id: manager },
+        {
+          destination: { kind: 'ticket', id: ticket, expected_conversation_id: null },
+          filename,
+          byte_count: bytes.length,
+        },
+      );
+      await uploads.transfer(upload_id, Readable.from([bytes]));
+      const files = new ConversationMessageFiles(config.db_path);
+      return {
+        piece: { piece: 'attachment_upload', upload_id },
+        async check(conversation) {
+          const id = database.read((sql) =>
+            sql.get<{ stored_file_id: string }>(
+              'SELECT stored_file_id FROM conversation_video_uploads WHERE upload_id=?',
+              [upload_id],
+            ),
+          )!.stored_file_id;
+          expect(Buffer.from(await files.read(conversation, id))).toEqual(bytes);
+        },
+      };
+    },
     manager: (id) => actor(() => token(agent_conversation(manager_agent_key(id)), `Manager ${id}`)),
     worker: (ticket) => actor(() => token(ticket_conversation(ticket), `the Worker of ${ticket}`)),
     async create_manager(title = 'Behavior Manager') {
@@ -875,7 +910,12 @@ export async function open_world(): Promise<World> {
       const conversation_id = ticket_conversation(ticket);
       if (conversation_id === null) throw new Error('Ticket has no conversation');
       const { events } = ok(
-        await call('GET', `/conversation/conversations/${conversation_id}/events`, undefined, null),
+        await call(
+          'GET',
+          `/conversation/conversations/${conversation_id}/history?limit=100`,
+          undefined,
+          null,
+        ),
       );
       return (events as { kind: string; payload: { text: string } }[])
         .filter((event) => event.kind === 'message_to_owner')

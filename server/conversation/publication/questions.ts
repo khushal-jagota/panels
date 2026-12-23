@@ -1,6 +1,6 @@
 /** The open questions of a conversation. The publication lists them once and every reader uses that. */
 import type { ReadSql } from '../../core/database/contracts.ts';
-import type { PendingAsk } from '../../../web/src/lib/navigation/contracts.ts';
+import type { PendingAsk } from '../../shared/navigation.ts';
 import type { ConversationAttention, OpenQuestion } from '../contracts.ts';
 import { conversation_event_payload_from_canonical_json } from '../record/codec.ts';
 import type { ConversationEventKind } from '../events.ts';

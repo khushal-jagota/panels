@@ -1,3 +1,4 @@
+import { saveDraft } from "../../outbox/drafts";
 import { randomClientId } from "../../clientIdentity";
 import { messageContentText } from "../wire";
 import type { PendingAttachment, UploadDestination } from "../attachmentUploads/contracts";
@@ -17,15 +18,6 @@ export type HeldEdit = {
   files: PendingAttachment[];
 };
 
-export function editKey(destination: string, conversationId: string): string {
-  return "panels.held-edit:" + JSON.stringify([destination, conversationId]);
-}
-
-export function pendingEdit(key: string): HeldEdit | null {
-  const saved = sessionStorage.getItem(key);
-  return saved ? JSON.parse(saved) : null;
-}
-
 /** A linked upload belongs to the original message. Obtain fresh, ready uploads before
  *  withdrawal. The server copies each file it keeps. */
 export async function secureEdit(key: string, message: SentMessage, destination: UploadDestination,
@@ -44,8 +36,7 @@ export async function secureEdit(key: string, message: SentMessage, destination:
       if (piece.piece === "text") continue;
       edit.files.push(await copyStoredFile(edit.conversationId, piece, destination, nextId(), attachmentUploadAdapter));
     }
-    sessionStorage.setItem(key, JSON.stringify(edit, (name, value) =>
-      name === "previewUrl" || name === "localVideoUrl" ? undefined : value));
+    await saveDraft(key, { edit });
     return edit;
   } catch (error) {
     for (const file of edit.files) transfers.remove(file);
@@ -53,3 +44,15 @@ export async function secureEdit(key: string, message: SentMessage, destination:
       (error instanceof Error ? error.message : ""));
   }
 }
+
+/** A restart reuses the saved operation. Home returns its original withdrawal receipt. */
+export async function withdrawEdit(edit: HeldEdit, discard: (id: string, operationId: string) =>
+  Promise<boolean | void> | void): Promise<boolean | void> {
+  const running = withdrawals.get(edit.operationId);
+  if (running) return running;
+  const result = Promise.resolve(discard(edit.heldPromptId, edit.operationId))
+    .finally(() => withdrawals.delete(edit.operationId));
+  withdrawals.set(edit.operationId, result);
+  return result;
+}
+const withdrawals = new Map<string, Promise<boolean | void>>();

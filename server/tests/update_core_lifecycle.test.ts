@@ -242,7 +242,7 @@ async function owned_server(
             on_shutdown: value.revoke_signal,
             publish_event: (event) => value.record.live_tail.publish_event(event),
             publish_frame: (id, frame) => value.record.live_tail.publish_frame(id, frame),
-            publish_status_changed: (id) => value.record.live_tail.views.publish_status_changed(id),
+            publish_status_changed: (id) => value.record.live_tail.publish_status_changed(id),
             emit_change: () => value.changes.emit(),
           }),
         );
@@ -294,7 +294,7 @@ async function owned_server(
         body: JSON.stringify(body),
       });
     const send = (text: string) =>
-      post('/api/chief/conversation/send', {
+      post('/api/managers/chief/conversation/send', {
         content: [{ piece: 'text', text }],
         sender_label: 'Owner',
         mode: 'queue',
@@ -744,7 +744,7 @@ test.each(['candidate', 'retained'] as const)(
       );
       const secret = join(owned.root, 'credential');
       await write_credential(secret, grant.credential);
-      await client.ensure_credential(secret);
+      await client.use_saved_credential(secret);
       const lease = {
         identity,
         process_id: 1,

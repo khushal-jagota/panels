@@ -104,7 +104,7 @@ struct PageHolder: Hashable, Sendable {
     var conversationOwner: ConversationOwner {
         kind == .chief ? .chief : .manager(id!)
     }
-    var pagePath: String { kind == .chief ? "/api/chief/page" : "/api/managers/\(id!)/page" }
+    var pagePath: String { "/api/managers/\(id ?? "chief")/page" }
 }
 struct HolderPage: Codable, Sendable {
     let page: PageJSON?

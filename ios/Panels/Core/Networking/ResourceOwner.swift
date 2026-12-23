@@ -194,7 +194,15 @@ struct ResourceCacheEnvelope: Codable {
     let data: Data
     let epoch: String?
     let revision: String?
-    static func identity(_ key: String) -> String { "resource-body:v1:" + key }
+    static func identity(_ key: String) -> String { "resource-body:v1:" + savedKey(key) }
+    /// Older builds saved The Boss's page and settings under the old addresses. They stay filed
+    /// there, so an offline start after an update still shows them.
+    static func savedKey(_ key: String) -> String {
+        for (address, saved) in [("/api/managers/chief/page", "/api/chief/page"),
+                                 ("/api/managers/chief/settings", "/api/workers/chief-of-staff/settings")]
+        where key.hasPrefix(address) { return saved + key.dropFirst(address.count) }
+        return key
+    }
 }
 
 @MainActor struct OpenedRead {
@@ -282,7 +290,7 @@ struct ResourceDeadlineClock: Sendable {
             let payload = await store.cachedResponse(server: server, id: ResourceCacheEnvelope.identity(key))
             let restored = await Task.detached { () -> (ResourceCacheEnvelope, [String: ResourceDecoded])? in
                 guard let payload, let saved = try? JSONDecoder().decode(ResourceCacheEnvelope.self, from: payload),
-                      saved.schemaIdentity == ResourceCacheEnvelope.schema, saved.server == server, saved.key == key,
+                      saved.schemaIdentity == ResourceCacheEnvelope.schema, saved.server == server, saved.key == ResourceCacheEnvelope.savedKey(key),
                       (saved.epoch == nil) == (saved.revision == nil) else { return nil }
                 var values: [String: ResourceDecoded] = [:]
                 for (type, decoder) in decoders { values[type] = try? decoder.decode(saved.data) }
@@ -594,7 +602,7 @@ struct ResourceDeadlineClock: Sendable {
                     let changed = entry.data != data
                     let decoders = entry.decoders.filter { changed || entry.decoded[$0.key] == nil }
                     let envelope = ResourceCacheEnvelope(schemaIdentity: ResourceCacheEnvelope.schema, server: entry.server,
-                                                         key: entry.key, data: data, epoch: epoch, revision: revision)
+                                                         key: ResourceCacheEnvelope.savedKey(entry.key), data: data, epoch: epoch, revision: revision)
                     let processed = try await Task.detached { () throws -> ([String: ResourceDecoded], Data?) in
                         var values: [String: ResourceDecoded] = [:]
                         for (type, decoder) in decoders { values[type] = try decoder.decode(data) }

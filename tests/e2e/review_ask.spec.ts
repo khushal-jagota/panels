@@ -161,6 +161,6 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
       proof: { answers: ['Recorded replay'] },
     },
   });
-  const events = (await (await fetch(server.base + '/api/conversation/conversations/review-ask-permission/events')).json()).events;
+  const events = (await (await fetch(server.base + '/api/conversation/conversations/review-ask-permission/history?limit=100')).json()).events;
   expect(events.filter((event: { kind: string }) => event.kind === 'permission_answered').map((event: { payload: { option_id: string } }) => event.payload.option_id)).toEqual(['once']);
 });

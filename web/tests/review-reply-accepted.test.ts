@@ -21,7 +21,7 @@ it('ends a queued reply at acceptance and keeps it as held in the ledger', async
   tabStorage();
   const composer = new ReviewReplyComposer({
     draftKey: 'review-accepted-test', attachmentDraftId: 'review-accepted-test', owner: { kind: 'chief', id: 'chief' },
-    destination: () => 'conversation-1', attemptKey: 'review-accepted-attempts', attemptMetadataKey: 'review-accepted-meta'
+    destination: () => 'conversation-1'
   });
   composer.ready = true;
   const page = textDraft(messageDraftKey({ kind: 'chief', id: 'chief' }));
@@ -42,7 +42,7 @@ it('keeps an unread draft file and a refused reply, and brings both back when th
   tabStorage();
   const options = {
     draftKey: 'review-unread-test', attachmentDraftId: 'review-unread-test', owner: { kind: 'chief' as const, id: 'chief' },
-    destination: () => 'conversation-1', attemptKey: 'review-unread-attempts', attemptMetadataKey: 'review-unread-meta'
+    destination: () => 'conversation-1'
   };
 
   const { saveReviewDraft } = await import('../src/lib/review/messages');
@@ -80,8 +80,11 @@ it('keeps an unread draft file and a refused reply, and brings both back when th
   await vi.waitFor(() => expect(composer.uploads.map(file => file.phase)).toEqual(['ready', 'ready']));
   expect(await readReviewDraft(options.attachmentDraftId)).toEqual([]);
   expect([composer.text, composer.messagesAboveTheBox.length]).toEqual(['hello', 0]);
+  await (await import('../src/lib/outbox/drafts')).flushDrafts();
   close();
+  window.dispatchEvent(new Event('pagehide'));
   vi.resetModules();
+  await (await import('../src/lib/outbox/drafts')).openDraft(composer.textKey);
   const { openAttachmentDraft } = await import('../src/lib/conversation/attachmentUploads/uploads');
   expect(openAttachmentDraft(composer.textKey).map(file => file.uploadId)).toEqual(['kept.txt', 'proof.png']);
   expect(transfer).toHaveBeenCalledTimes(2);

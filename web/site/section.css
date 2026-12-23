@@ -17,7 +17,7 @@
   .pks[data-show=screen] .txt{order:-1;flex:1;position:relative;left:auto;top:auto;transform:none;display:flex;flex-direction:column;justify-content:center;max-width:640px!important;padding:72px var(--edge) 32px}
 }
 @media (min-width:701px) and (max-width:1130px){.pks .txt p{font-size:16px}}
-.pks .btn{margin-top:28px}
+.pks .btn{margin-top:28px;align-self:flex-start}
 /* 1: the lockers. Every door has its hinge on the left and swings out to the person. */
 .locks{position:absolute;inset:0;--t:.85cqw}
 .lk{position:absolute;width:14.6%;height:35.3%;perspective:62cqw;perspective-origin:50% 50%}

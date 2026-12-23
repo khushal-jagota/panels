@@ -20,4 +20,4 @@ export interface ReviewSkipsWrite {
   entries: ReviewSkipEntry[];
 }
 
-export const REVIEW_SKIP_LIMIT = 500;
+export { REVIEW_SKIP_LIMIT } from '../shared/limits.ts';

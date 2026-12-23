@@ -223,7 +223,7 @@ export class ServerServices {
       },
     });
     this.database = database;
-    if (config.read_threads_lists) {
+    if (config.read_threads_lists || config.read_threads_versions) {
       this.readers = new DatabaseReaders(config.db_path, () =>
         checkpointDatabase(database, 'PASSIVE'),
       );
@@ -472,11 +472,6 @@ export class ServerServices {
         },
         {
           prefix: '/api/conversation/attachment-uploads',
-          routes: createAttachmentUploadRoutes(uploads, conversation_http),
-        },
-        {
-          // iPhone builds that are installed now upload videos to this address.
-          prefix: '/api/conversation/video-uploads',
           routes: createAttachmentUploadRoutes(uploads, conversation_http),
         },
         {

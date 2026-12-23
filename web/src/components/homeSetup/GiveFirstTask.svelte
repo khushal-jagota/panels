@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CHIEF_LABEL } from "../../../../server/shared/identity.ts";
   import { createQuery } from "@tanstack/svelte-query";
   import { onMount } from "svelte";
   import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
@@ -29,7 +30,7 @@
 
 <OfficeStep name="task" title="Give The Boss a first task." {lead} {onback} wide>
   <div class="task">
-    <div class="to" data-avatar-gaze><span>To</span><FeltAvatar owner={{ kind: "chief" }} size={24} role="mini" /><b>The Boss</b></div>
+    <div class="to" data-avatar-gaze><span>To</span><FeltAvatar owner={{ kind: "chief" }} size={24} role="mini" /><b>{CHIEF_LABEL}</b></div>
     <textarea bind:value={text} rows="3" placeholder={example} aria-label="First task"
       onkeydown={event => { if (event.key === "Tab" && !event.shiftKey && !text) { event.preventDefault(); text = example; } }}></textarea>
   </div>

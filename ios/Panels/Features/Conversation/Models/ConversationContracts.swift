@@ -353,6 +353,17 @@ struct ConversationStatus: Equatable, Codable, Sendable {
         if activity == .working { return rest.planProgress.currentTextExcerpt ?? rest.latestTool?.title ?? "Working…" }
         return rest.latestHappened?.excerpt ?? "Conversation"
     }
+    var waitingWords: String {
+        let newest = [pendingPermission, pendingUserInput]
+            .compactMap { $0 }
+            .sorted { $0.sourceSequence < $1.sourceSequence }
+            .last
+        switch newest?.kind {
+        case "permission": return UserAttentionLabel.permission
+        case "user_input": return UserAttentionLabel.answer
+        default: return ConversationActivity.waitingForYou.busyWords
+        }
+    }
 }
 extension ConversationStatus {
     init(from decoder: any Decoder) throws {
@@ -481,10 +492,10 @@ struct ConversationRow: Identifiable, Equatable {
     let own: Bool
     let note: String?
     var senderLabel: String? = nil
-    var retryID: String? = nil
-    var failedID: String? = nil
-    var editableID: String? = nil
-    var savedSessionMissing = false
+    var messageID: String? = nil
+    var undelivered: Undelivered? = nil
+    var saved: OutgoingStore.Summary? = nil
+    var sendingFile = false
     var item: ConversationItem? = nil
     enum Presentation: Equatable { case message, narration, turn, workGroup, tool, system, credential, ticket }
     var body: ConversationBody? = nil

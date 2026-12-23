@@ -1,4 +1,4 @@
-import { refuseDatabase, tabStorage } from "./support/tabStorage";
+import { closeDatabases, refuseDatabase, tabStorage } from "./support/tabStorage";
 import { queuedMessageLabel } from "../src/lib/conversation/heldPrompts";
 import { recordedContent } from "../src/lib/conversation/sentMessages/parts";
 import { describe, expect, it, vi } from "vitest";
@@ -6,7 +6,7 @@ import { beginComposerSend, restoreRefusedComposerSend, type ComposerDraft } fro
 import { AttachmentTransfers, pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, attachmentTransfersFor, liveAttachmentDrafts, clearAttachmentDraft } from "../src/lib/conversation/attachmentUploads/uploads";
 import type { PendingAttachment, UploadDestination, AttachmentUploadAdapter, AttachmentUploadStatus } from "../src/lib/conversation/attachmentUploads/contracts";
 import { ASK_FIRST_WAIT_MILLISECONDS, ASK_LONGEST_WAIT_MILLISECONDS, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from "../src/lib/conversation/sentMessages/ledger.svelte";
-import { recallSentMessages, saveSentMessages } from "../src/lib/conversation/sentMessages/store";
+import { recallSentMessages, saveSentMessages } from "./support/outbox";
 import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 import type { OwnerSendBody } from "../src/lib/conversation/wire";
 
@@ -17,8 +17,8 @@ function video(): PendingAttachment {
   return {id: 1, fileName: file.name, byteCount: 100, mediaType: file.type, destination: {...destination}, receivedBytes: 0, phase: "uploading", file};
 }
 function draft(attachment?: PendingAttachment, text = "captured words"): ComposerDraft {
-  return {text, pendingImages: [], pendingFiles: [], pendingUploads: attachment ? [attachment] : [],
-    attachmentOrder: attachment ? [{kind: "upload", id: attachment.id}] : [], runSelection: {backendKey: "codex", model: "first-model", reasoningEffort: "high"}, compositionRevision: 3};
+  return {text, pendingUploads: attachment ? [attachment] : [],
+    runSelection: {backendKey: "codex", model: "first-model", reasoningEffort: "high"}, compositionRevision: 3};
 }
 /** A composer send waiting in the ledger, as the conversation makes it. */
 function entry(attachment?: PendingAttachment, messageId = "first", sentAt = 1): SentMessage {
@@ -49,7 +49,8 @@ describe("video attachment send intent", () => {
     tabStorage();
     const attachment = video();
     const {ledger, sent, ids} = ledgerSending("order");
-    const first = entry(attachment); const second = entry(undefined, "second", 2);
+    const other = { ...video(), id: 2, fileKey: "other" };
+    const first = entry(attachment); const second = entry(other, "second", 2);
     await ledger.add(first); await ledger.add(second);
     expect(queuedMessageLabel(ledger.find(first.messageId)!.content)).toBe("captured words · recording.mp4");
     attachment.uploadId = "ready-token"; attachment.phase = "validating";
@@ -57,11 +58,15 @@ describe("video attachment send intent", () => {
     // Later edits are another draft and cannot change the queued snapshot.
     const laterDraft = {...draft(), text: "later words", runSelection: {backendKey: "codex", model: "another-model", reasoningEffort: null}};
     expect(laterDraft.text).not.toBe(first.composerAttempt!.draftBeforeSend.text);
+    // The second upload finishes while the first post still waits for the line.
     attachment.phase = "ready";
-    await ledger.pump();
+    ledger.touch();
+    other.uploadId = "second-token"; other.phase = "ready";
+    ledger.touch();
+    await vi.waitFor(() => expect(ledger.messages.map(message => message.fate.kind)).toEqual(["accepted", "accepted"]));
     expect(ids()).toEqual(["first", "second"]);
+    expect(sent[1]?.content.at(-1)).toEqual({piece: "attachment_upload", upload_id: "second-token"});
     expect(sent[0]?.content).toEqual([{piece: "text", text: "captured words"}, {piece: "attachment_upload", upload_id: "ready-token"}]);
-    expect(ledger.messages.map(message => message.fate.kind)).toEqual(["accepted", "accepted"]);
     const content = [{piece: "text" as const, text: "captured words"}, {piece: "file" as const, file_name: file.name,
       stored_file_id: "copy", media_type: file.type, byte_count: file.size}];
     await ledger.apply({kind: "view", conversationId: "c", drawn: new Set(), pending: [], shownInLenses: () => ["focus"], held: [{
@@ -136,12 +141,12 @@ describe("video attachment send intent", () => {
     await ledger.add({...pending, fate: {kind: "waiting", paused: "Kept"}});
     const attempt = pending.composerAttempt!;
     const newer = {...attempt.draftAfterSend, text: "new words", compositionRevision: 4};
-    const result = restoreRefusedComposerSend(newer, attempt, 1, 1, 0);
+    const result = restoreRefusedComposerSend(newer, attempt, 0);
     expect(result.restored).toBe(false); expect(result.draft.text).toBe("new words");
     await ledger.apply({kind: "remove", messageId: pending.messageId});
     attachment.uploadId = "ready-token"; attachment.phase = "ready";
     await ledger.pump(); expect(ids()).toEqual([]);
-    const restoration = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, 1, 1, 0);
+    const restoration = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, 0);
     expect(restoration.restored).toBe(true); expect(restoration.draft.text).toBe("captured words");
     expect(restoration.draft.pendingUploads?.[0]?.uploadId).toBe("ready-token");
   });
@@ -312,7 +317,7 @@ it("does not race a live validating PUT with a status GET, and deduplicates resu
 // Existing reload cases serialize token metadata only. This case proves that the actual
 // local File and an explicitly refused reservation return to the upload owner together.
 it("restores File bytes after screen replacement and resumes only proven refused reservations", async () => {
-  const { prepareAttachmentUpdateHandoff, restoreAttachmentUpdateHandoff } = await import("../src/lib/conversation/attachmentUploads/updateHandoff");
+  const { flushFiles, restoreFiles } = await import("../src/lib/outbox/files");
   const { recallDraftUploads, rememberDraftUploads } = await import("../src/lib/conversation/attachmentUploads/localSends");
   tabStorage();
   const adapter: AttachmentUploadAdapter = {
@@ -325,20 +330,20 @@ it("restores File bytes after screen replacement and resumes only proven refused
   const reserved = original.create(new File(["preserved-file-bytes"], "reserved.txt"), 8124, destination);
   reserved.uploadId = "reserved-before-update";
   rememberDraftUploads("update-test", [attachment, reserved]);
-  await prepareAttachmentUpdateHandoff();
+  await flushFiles();
   original.dispose();
-  await restoreAttachmentUpdateHandoff([]);
+  await restoreFiles([]);
   const attachments = recallDraftUploads("update-test");
   expect(await attachments[0]!.file!.text()).toBe("preserved-file-bytes");
   const owner = new AttachmentTransfers(adapter, () => undefined);
   owner.restore(attachments);
   expect(adapter.reserve).not.toHaveBeenCalled();
-  await restoreAttachmentUpdateHandoff([{id:"refused", input:"/api/conversation/video-uploads", method:"POST", body:JSON.stringify({destination, filename:"update.txt", byte_count:20})}]);
+  await restoreFiles([{id:"refused", input:"/api/conversation/video-uploads", method:"POST", body:JSON.stringify({destination, filename:"update.txt", byte_count:20})}]);
   await vi.waitFor(() => expect(attachments[0]!.phase).toBe("ready"));
   expect(adapter.reserve).toHaveBeenCalledOnce();
   expect(adapter.transfer).toHaveBeenCalledOnce();
   expect(attachments[1]!.phase).toBe("interrupted");
-  await restoreAttachmentUpdateHandoff([{id:"refused-put", input:"/api/conversation/attachment-uploads/reserved-before-update/bytes", method:"PUT", body:null}]);
+  await restoreFiles([{id:"refused-put", input:"/api/conversation/attachment-uploads/reserved-before-update/bytes", method:"PUT", body:null}]);
   await vi.waitFor(() => expect(attachments[1]!.phase).toBe("ready"));
   expect(adapter.reserve).toHaveBeenCalledOnce();
   expect(adapter.transfer).toHaveBeenLastCalledWith("reserved-before-update", expect.any(File), expect.any(AbortSignal), expect.any(Function));
@@ -350,24 +355,25 @@ it("restores File bytes after screen replacement and resumes only proven refused
 it("holds an update only while a file still needs a save that fails", async () => {
   vi.resetModules();
   const { AttachmentTransfers } = await import("../src/lib/conversation/attachmentUploads/uploads");
-  const { prepareAttachmentUpdateHandoff } = await import("../src/lib/conversation/attachmentUploads/updateHandoff");
+  const { flushFiles } = await import("../src/lib/outbox/files");
   tabStorage();
   const transfers = new AttachmentTransfers({ reserve: vi.fn(async () => status()), transfer: vi.fn(async () => status()),
     status: vi.fn(), copy: vi.fn(), cancel: vi.fn(async () => undefined) }, () => undefined);
   let allow = refuseDatabase();
   transfers.create(new File(["one"], "saved.txt"), 1, destination);
-  await expect(prepareAttachmentUpdateHandoff()).rejects.toThrow("refused");
+  await expect(flushFiles()).rejects.toThrow("refused");
   allow();
-  await expect(prepareAttachmentUpdateHandoff()).resolves.toBeUndefined();
+  await expect(flushFiles()).resolves.toBeUndefined();
+  closeDatabases();
   allow = refuseDatabase();
-  await expect(prepareAttachmentUpdateHandoff()).resolves.toBeUndefined();
+  await expect(flushFiles()).resolves.toBeUndefined();
   const uploaded = transfers.create(new File(["two"], "uploaded.txt"), 2, destination);
   const removed = transfers.create(new File(["three"], "removed.txt"), 3, destination);
   await transfers.start(uploaded);
   expect(uploaded.phase).toBe("ready");
-  await expect(prepareAttachmentUpdateHandoff()).rejects.toThrow("refused");
+  await expect(flushFiles()).rejects.toThrow("refused");
   transfers.remove(removed);
-  await expect(prepareAttachmentUpdateHandoff()).resolves.toBeUndefined();
+  await expect(flushFiles()).resolves.toBeUndefined();
   allow();
 });
 
@@ -400,6 +406,7 @@ it("holds the line behind a restored send until home answers for it, then advanc
     {...entry(undefined, "lost", 2), fate: {kind: "sending"}}, entry(undefined, "later", 3)]);
   const {ledger, ids} = ledgerSending("late-receipt");
   await ledger.load(); await ledger.pump();
+  await vi.waitFor(() => expect(ledger.find("lost")?.fate.kind).toBe("checking"));
   expect(ids()).toEqual([]);
   await ledger.apply({kind: "owner_send", messageId: "arrived", outcome: {message_id: "arrived", conversation_id: "c", outcome: "delivered", refusal_reason: null, refusal_code: null, reason: null, conversation_removed: false}});
   await ledger.pump();

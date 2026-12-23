@@ -1,12 +1,13 @@
+import { CHIEF_LABEL, NO_FURTHER_REVIEW } from '../../shared/identity.ts';
 import type { RunChoice } from '../../conversation/logic/run_choice.ts';
 import { ConversationRoleMaterials, FLOOR_DEFAULT_ACCESS } from '../../conversation/contracts.ts';
 import type { ConversationAccess, WorkspacePathPolicy } from '../../conversation/contracts.ts';
 import { RECAP_MAX_CHARS } from '../../tickets/logic/recap.ts';
 const DISPLAY_TERMS =
-  ' In messages, recaps and proposals, use the roles User, The Boss, Manager and Worker. ' +
-  'Skills and commands call the User the owner, and The Boss the Chief. ' +
+  ` In messages, recaps and proposals, use the roles User, ${CHIEF_LABEL}, Manager and Worker. ` +
+  `Skills and commands call the User the owner, and ${CHIEF_LABEL} the Chief. ` +
   'Use User instead of Owner or You. Call a Ticket a Worker, such as 12 Workers running. Commands, skills and stored data say Ticket for the same thing. Say Worker owned or Paired for stages. ' +
-  'Use Reviewer, Needs User review, Needs Manager review, Review at [stage], No further review, Approve and Send back. ' +
+  `Use Reviewer, Needs User review, Needs Manager review, Review at [stage], ${NO_FURTHER_REVIEW}, Approve and Send back. ` +
   'Distinguish User permission for tools from review of a proposal. Keep commands, identifiers and quotations exact.';
 const role_directive = (role_skill: string): string =>
   `Read the \`panels\` skill first, then \`${role_skill}\`. They explain the system and your job.`;

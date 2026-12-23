@@ -5,14 +5,14 @@ import Foundation
 /// ID.
 enum ShareSuggestion {
     static func identifier(home: URL, owner: ConversationOwner) -> String {
-        SHA256.hash(data: Data((home.absoluteString + "\n" + owner.path).utf8)).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: Data((home.absoluteString + "\n" + owner.savedName).utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }
 
 struct ShareManager: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let title: String
-    let project: String
+    let project: String?
 }
 
 /// The Manager list lives beside the home's address in the keychain, because the app cannot erase

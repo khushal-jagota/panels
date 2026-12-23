@@ -268,9 +268,9 @@ def main():
                     value = dict(skills=[])
                 elif path == "/api/dangerous-mode":
                     value = dict(enabled=False)
-                elif path == "/api/workers/chief-of-staff/settings":
+                elif path == "/api/managers/chief/settings":
                     value = chief
-                elif path == "/api/chief/conversation":
+                elif path == "/api/managers/chief/conversation":
                     value = dict(conversation_id="c_replacement")
                 elif path == "/api/updates":
                     value = dict(state="up_to_date", app_sha="running", allowed_actions=[], machines=[], available_machines=[],
@@ -376,7 +376,7 @@ def main():
             if self.path == "/api/native-push/device-registration":
                 self.respond({})
                 return
-            if self.path != "/api/chief/conversation/send":
+            if self.path != "/api/managers/chief/conversation/send":
                 self.respond({}, 404)
                 return
             with lock:

@@ -19,6 +19,7 @@ struct ReviewView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openRoute) private var openRoute
     @State private var cardHeight: CGFloat = 180
+    @State private var cardErrors: [String] = []
     private var server: String { LocalStore.server(store.baseURL) }
     private var snapshotCurrent: Bool { savedWork.key == ReviewSavedWork.Key(server: server, revision: LocalStore.shared.outgoingRevision(server)) }
 
@@ -35,6 +36,7 @@ struct ReviewView: View {
                 if shown == nil { topBar(textEntry) }
                 content(textEntry)
             }
+            .onPreferenceChange(CardErrors.self) { cardErrors = $0 }
         }
         .sheet(item: $actionItem) { item in
             switch item.owningTicketID.map(ConversationOwner.ticket) ?? item.owner {
@@ -112,6 +114,7 @@ struct ReviewView: View {
         }
         .padding(.leading, 72).padding(.trailing, 14)
         .frame(minHeight: 52)
+        SaveErrorLine(shownOnCards: cardErrors)
     }
     @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool, skip: (() -> Void)?, locked: Bool) -> some View {
         HStack(spacing: 8) {
@@ -140,7 +143,7 @@ struct ReviewView: View {
                     Image(systemName: "ellipsis").frame(width: 44, height: 44)
                 }
                 .foregroundStyle(PanelsTheme.Web.text)
-                .accessibilityLabel(item.owningTicketID == nil ? "Page actions" : "Ticket actions")
+                .accessibilityLabel(item.owningTicketID == nil ? "Page actions" : "Worker actions")
                 .accessibilityIdentifier("review.actions")
             }
         }
@@ -167,9 +170,9 @@ struct ReviewView: View {
                     Button(route.title) { entry.endEditingBeforeNavigation { openRoute(route.route) } }
                         .accessibilityIdentifier(route.identifier)
                 }
-                Button("Ticket actions") { entry.endEditing(); actionItem = shown }
+                Button("Worker actions") { entry.endEditing(); actionItem = shown }
             } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
-            .accessibilityLabel("Ticket actions").accessibilityIdentifier("review.actions")
+            .accessibilityLabel("Worker actions").accessibilityIdentifier("review.actions")
         }
     }
 
@@ -183,7 +186,7 @@ struct ReviewView: View {
         guard let item = shown else {
             return (session.loaded || session.unavailable) ? ("Open the Boss", .chief, "review.openChief") : nil
         }
-        if let ticket = item.owningTicketID { return ("Open ticket", .ticket(ticket), "review.openTicket") }
+        if let ticket = item.owningTicketID { return ("Open Worker", .ticket(ticket), "review.openTicket") }
         guard let owner = item.owner, let id = item.conversationId else { return nil }
         return ("Open conversation", .conversation(owner: owner, id: id), "review.openConversation")
     }
@@ -231,6 +234,9 @@ struct ReviewView: View {
             }
         }
         session.retainLoaded()
+        for item in session.upcoming(Self.readAhead) where item.isProposal {
+            if let card = session.decisions.decision(for: item).proposal?.card { await api.saveFiles(of: card) }
+        }
     }
 }
 
@@ -258,7 +264,7 @@ private struct ReviewCardScreen<Bar: View>: View {
                               onResolve: { coverage, afterExit in resolve(afterExit, coverage: coverage) })
         case "ask":
             ReviewAskCard(item: item, isActive: isActive, decision: session.askDecisions.decision(for: item),
-                          refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip, onResolve: { resolve($0) })
+                          motion: motion, onSkip: skip, onResolve: { resolve($0) })
         case ReviewItem.returnedType:
             ReviewReturnedCard(item: item, isActive: isActive, returned: session.returnedDecision(item.id), motion: motion, onSkip: skip,
                                onResolve: { resolve($0) })

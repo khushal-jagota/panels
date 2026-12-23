@@ -206,8 +206,8 @@ private struct MachineCleanupNotice: View {
         let movedTo = ticket?.machineId.flatMap { id in id == machine.machineId ? nil : store.machines.first { $0.machineId == id }?.name }
         NavigationLink(value: AppRoute.ticket(cleanup.ticketId)) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(movedTo == nil ? "Worker cleanup not proven" : "An old process may still run on \(machine.name)").foregroundStyle(PanelsTheme.PageKit.attention)
-                Text(InlineMarkdown.label(ticket?.title ?? "Affected Ticket") + (movedTo.map { " now runs on \($0). \(machine.name) reports: " } ?? ": ") + cleanup.reason)
+                Text(movedTo == nil ? "Cleanup not proven" : "An old process may still run on \(machine.name)").foregroundStyle(PanelsTheme.PageKit.attention)
+                Text(InlineMarkdown.label(ticket?.title ?? "Affected Worker") + (movedTo.map { " now runs on \($0). \(machine.name) reports: " } ?? ": ") + cleanup.reason)
                     .foregroundStyle(PanelsTheme.muted)
             }.font(PanelsTheme.TypeScale.small)
         }

@@ -132,6 +132,26 @@ import XCTest
         XCTAssertEqual(ReviewSavedWork.cards(ask, decisions: sent).count, 1, "A sent answer cannot identify an unknown request")
     }
 
+    /// Risk: a reply that possibly arrived never comes back, or its card comes back with an empty
+    /// box and no sign during the first minute.
+    func testAnUnconfirmedReplyComesBackTogetherWithItsSign() throws {
+        let (store, directory) = try temporaryStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outbox = Outbox(store: store), sent = Date(timeIntervalSince1970: 1_000)
+        var item = ReviewItem(reviewItemType: "message", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")
+        item.latestOwnerMessageSequence = 4
+        let message = ConversationSend(conversationId: "c", content: [.init(text: "Hello")], senderMessageId: "reply", sentAtUnixMilliseconds: 1, ownerReadThroughSequence: 4)
+        try store.outgoing.enqueue(PendingWork(id: "reply", created: sent, kind: .message, owner: .chief, message: message), server: "a")
+        try store.outgoing.settle(server: "a", id: "reply", state: .sent, deliveryUncertain: true)
+        let saved = outbox.reviewSummaries("a")
+        for (seconds, returns) in [(59.0, false), (60.0, true)] {
+            let now = sent + seconds
+            XCTAssertEqual(ReviewSavedWork.cards([item], decisions: saved, now: now).count, returns ? 1 : 0)
+            XCTAssertEqual(ReviewSavedWork.refusals(saved, live: [item], title: { _ in nil }, now: now).count, returns ? 1 : 0)
+            XCTAssertEqual(saved.first?.messageState(banner: nil, now: now).undelivered?.unconfirmed ?? false, returns)
+        }
+    }
+
     /// Risk: a waiting decision shows a spinner with no end, or words that no banner explains.
     func testWaitingDecisionWordsFollowTheBanner() throws {
         let (store, directory) = try temporaryStore()
@@ -169,6 +189,13 @@ import XCTest
         let message = ConversationSend(conversationId: "chief", content: [.init(text: "Hello")], senderMessageId: "message", sentAtUnixMilliseconds: 1)
         try outbox.save(PendingWork(id: "message", created: saved, kind: .message, owner: .chief, message: message), server: "a")
         XCTAssertTrue(outbox.waitingDecisions("a").messagesWait)
+        XCTAssertEqual(outbox.waitingDecisions("a").goes(.network), "3 decisions go when you’re back.", "A chat message has its own line")
+        for (id, through) in [("reply", 4), ("boss", 0)] {
+            let sent = ConversationSend(conversationId: "chief", content: [.init(text: "Hello")], senderMessageId: id, sentAtUnixMilliseconds: 1, ownerReadThroughSequence: through)
+            try outbox.save(PendingWork(id: id, created: saved, kind: .message, owner: .chief, message: sent), server: "a")
+        }
+        XCTAssertEqual(outbox.waitingDecisions("a").goes(.network), "2 messages and 3 decisions go when you’re back.")
+        try store.outgoing.remove(server: "a", ids: ["message", "reply", "boss"])
 
         try store.outgoing.settle(server: "a", id: "approval", state: .sent)
         XCTAssertEqual(try status(nil, after: 60), SavedDecisionStatus(title: "Approved"))

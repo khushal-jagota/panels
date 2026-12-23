@@ -1,3 +1,4 @@
+import { PROMPT_OUTCOMES } from '../../conversation/record/data/sender.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -147,7 +148,7 @@ export function reconcile_deliveries(
     const receipt = tx.get<{ kind: ConversationEventKind; payload: string }>(
       `
       SELECT kind,payload FROM conversation_events WHERE conversation_id=?
-      AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')
+      AND ${PROMPT_OUTCOMES}
       AND json_extract(payload,'$.sender_message_id')=? ORDER BY sequence DESC LIMIT 1
     `,
       [attempt.conversation_id, attempt.sender_message_id],

@@ -4,6 +4,7 @@ import Observation
 struct TicketDetail: Codable, Identifiable, Sendable {
     var locale: String? = nil
     var machineId: String? = nil
+    var machineName: String? = nil
     var startingBranch: String? = nil
     let id: String
     let title: String
@@ -138,7 +139,23 @@ struct TicketProposal: Codable, Sendable, Hashable {
         try values.encodeIfPresent(card, forKey: .card)
     }
 }
-struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: String; let value: String; let revision: String }
+struct TicketFieldBody: Codable, Sendable {
+    let ticketId: String; let field: String; let value: String; let revision: String
+    /// A result in parts. A card that this app cannot read leaves the text to show.
+    let card: ProposalCard?
+    /// What an edit of a result in parts changes.
+    let editableText: String?
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        ticketId = try values.decode(String.self, forKey: .ticketId)
+        field = try values.decode(String.self, forKey: .field)
+        value = try values.decode(String.self, forKey: .value)
+        revision = try values.decode(String.self, forKey: .revision)
+        card = try? values.decodeIfPresent(ProposalCard.self, forKey: .card)
+        editableText = try values.decodeIfPresent(String.self, forKey: .editableText)
+    }
+}
 
 enum ModelResources {
     /// The same ID in every home: `HOME_MACHINE_ID` in server/execution_identity.ts.
@@ -208,14 +225,21 @@ enum ModelName {
 
 struct TicketBackendCatalog: Decodable, Sendable {
     let backends: [TicketBackend]
+}
 
-    func pickerChoices() -> [TicketBackend] {
-        backends.filter { card in
-            card.installed
-                && card.identity?.status != "unauthenticated"
-                && card.availableModels.contains(where: \.enabled)
-        }
+/// The home's own answer about an agent. Older homes omit it.
+struct BackendReadiness: Decodable, Sendable {
+    struct Read: Decodable, Sendable {
+        /// Login only: `signed_in`, `signed_out`, `unconfirmed` or `unknown`.
+        var state: String? = nil
+        let lastGoodAt: String?
+        let stale: Bool
+        let reason: String?
     }
+    let selectable: Bool
+    let reason: String?
+    let login: Read
+    let models: Read
 }
 enum ModelListNote: Equatable {
     case loading, unavailable
@@ -258,17 +282,23 @@ struct ModelChoice: Equatable, Sendable {
         dropMissingEffort(in: cards)
     }
 
+    /// An agent that cannot be picked lists only its saved model.
     func rows(in card: TicketBackend?) -> [TicketBackend.Model] {
         guard let card else { return [] }
-        guard card.id == savedBackend, !savedModel.isEmpty, card.choice(savedModel) == nil else { return card.choices }
-        return card.choices + [.init(modelId: savedModel, displayName: ModelName.display(savedModel, in: card),
-                                     enabled: true, reasoningEffortOptions: nil)]
+        let listed = card.selectable ? card.choices : []
+        guard card.id == savedBackend, !savedModel.isEmpty else { return listed }
+        if let offered = card.choice(savedModel) { return card.selectable ? listed : [offered] }
+        return listed + [.init(modelId: savedModel, displayName: ModelName.display(savedModel, in: card),
+                               enabled: true, reasoningEffortOptions: nil)]
     }
-    func picked(in card: TicketBackend?) -> TicketBackend.Model? { rows(in: card).first { $0.id == model } ?? card?.choice(model) }
+    func picked(in card: TicketBackend?) -> TicketBackend.Model? {
+        rows(in: card).first { $0.id == model } ?? (card?.selectable == true ? card?.choice(model) : nil)
+    }
 
     /// The list knows no levels of an unlisted model, so its saved level stays.
     func efforts(in card: TicketBackend?) -> [String] {
         guard let card else { return [] }
+        guard card.selectable else { return card.id == savedBackend && !savedEffort.isEmpty ? [savedEffort] : [] }
         let offered = card.efforts(for: model)
         let unlisted = card.id == savedBackend && model == savedModel && card.choice(model) == nil
         return unlisted && !savedEffort.isEmpty && !offered.contains(savedEffort) ? offered + [savedEffort] : offered
@@ -279,13 +309,21 @@ struct ModelChoice: Equatable, Sendable {
         effort = ""
     }
 
+    /// Whether the sheet's button can write these picks.
+    func usable(in card: TicketBackend?) -> Bool { card?.selectable == true && picked(in: card) != nil }
+
     mutating func selectBackend(_ key: String, in cards: [TicketBackend]) {
         guard key != backend else { return }
         filled = true
         let card = cards.first { $0.id == key }
         backend = key
-        model = card?.choice(card?.defaultModelId)?.id ?? ""
-        effort = card?.defaultReasoningEffort ?? ""
+        // Back on an agent that cannot be picked, the saved model is still the choice.
+        if card?.selectable == false, key == savedBackend {
+            model = savedRow; effort = savedEffort
+        } else {
+            model = card?.choice(card?.defaultModelId)?.id ?? ""
+            effort = card?.defaultReasoningEffort ?? ""
+        }
     }
 }
 
@@ -311,7 +349,12 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
     let defaultReasoningEffort: String?
     /// The backend reports allowance usage. Older servers omit it.
     var reportsAllowanceUsage: Bool? = nil
+    var readiness: BackendReadiness? = nil
+    /// Says what a finished model read lacks.
+    var modelRead: String? = nil
     var id: String { backendKey }
+    /// A home without `readiness` lists only agents that can be picked.
+    var selectable: Bool { readiness?.selectable ?? true }
     var offersReasoning: Bool {
         !reasoningEffortOptions.isEmpty || availableModels.contains { !($0.reasoningEffortOptions ?? []).isEmpty }
     }
@@ -396,7 +439,7 @@ struct TicketRead: Decodable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if let issue = try c.decodeIfPresent(TicketIntegrityIssue.self, forKey: .integrityError) {
-            throw APIError(status: 0, message: "Broken Ticket: " + issue.reason)
+            throw APIError(status: 0, message: "Broken Worker: " + issue.reason)
         }
         detail = try TicketDetail(from: decoder)
     }

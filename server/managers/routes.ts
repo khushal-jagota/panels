@@ -30,7 +30,7 @@ import {
   launch_configuration_json,
   validate_launch_configuration,
 } from './launch_settings.ts';
-import { manager_conversation_history } from '../conversation/history/read.ts';
+import { read_answer } from '../database_readers/index.ts';
 import {
   archive_manager,
   manager_lifecycle_lock,
@@ -56,7 +56,6 @@ import {
   delivery_fate_json,
 } from '../conversation/http.ts';
 import { attachment_send_admission } from '../conversation/attachment_send_admission.ts';
-import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send } from '../message_delivery/owner_sends.ts';
 import { read_page, write_page, page_readings_snapshot } from './pages.ts';
@@ -94,7 +93,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     readable_managers(declared_client(request.headers['x-panels-client']), payload),
   );
   const { database, clock } = services;
-  const files = new ConversationMessageFiles(services.config.db_path);
   app.get('/managers/launch-defaults', async (request) => {
     return database.read((sql) => launch_configuration_json(data.read_launch_defaults(sql)));
   });
@@ -338,20 +336,26 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       return database.read((sql) => views.manager_workspace_document(sql, request.params.item_id));
     },
   );
-  app.get<{ Params: { item_id: string } }>('/managers/:item_id/workspace', async (request) => {
-    const id = request.params.item_id;
-    const result = database.read((sql) => ({
-      ...views.manager_detail(sql, id),
-      ...views.manager_workspace_document(sql, id),
-      tickets: views.manager_tickets(sql, id),
-      conversation_history: manager_conversation_history(sql, id),
-    }));
-    await add_work_attention(database, result.tickets, [result]);
-    return {
-      ...result,
-      artifacts: await list_artifact_entries(services.config.db_path, id),
-    };
-  });
+  app.get<{ Params: { item_id: string } }>(
+    '/managers/:item_id/workspace',
+    async (request, reply) => {
+      const id = request.params.item_id;
+      const gone = new AbortController();
+      reply.raw.once('close', () => gone.abort());
+      const body = await read_answer(
+        services.config.read_threads_versions ? services : { database },
+        'manager_workspace',
+        id,
+        'long',
+        gone.signal,
+      );
+      // Only list files after the database confirms that this Manager exists.
+      return {
+        ...JSON.parse(body.toString()),
+        artifacts: await list_artifact_entries(services.config.db_path, id),
+      };
+    },
+  );
   app.get<{ Params: { item_id: string } }>(
     '/managers/:item_id/conversation/start-values',
     async (request) => {
@@ -383,7 +387,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           const admission = attachment_send_admission(
             database,
             services.config.db_path,
-            files,
             body.content,
             body.sender_message_id,
             { kind: 'manager', id: item.id, expected_conversation_id: body.conversation_id },
@@ -398,10 +401,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             target,
             admission !== null
               ? (id) => admission.content(id)
-              : (id) =>
-                  conversation_message_content(files, id, body.content, {
-                    sender_message_id: body.sender_message_id,
-                  }),
+              : async (id) => conversation_message_content(id, body.content),
             body.mode,
             {
               admission,
@@ -577,7 +577,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (!request.headers['content-type']) pageParser(request, body, done);
       else done(null, body);
     });
-    for (const path of ['/managers/:item_id/page', '/managers/chief/page', '/chief/page']) {
+    for (const path of ['/managers/:item_id/page', '/managers/chief/page']) {
       pageApp.get<{ Params: { item_id?: string } }>(path, async (request) =>
         database.read((sql) => read_page(sql, request.params.item_id ?? CHIEF_ID)),
       );

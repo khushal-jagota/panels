@@ -230,7 +230,11 @@ async function populate(
     { target: { kind: 'owner', id: 'owner' }, message: 'Unread navigation proof', mode: 'queue' },
     { authorization: 'Bearer ' + issue_launch_token(database, current.conversation_id) },
   );
-  const chief = await request('POST', '/api/chief/conversation/send', send('Chief conversation'));
+  const chief = await request(
+    'POST',
+    '/api/managers/chief/conversation/send',
+    send('Chief conversation'),
+  );
   await interrupt(current.conversation_id);
   await interrupt(chief.conversation_id);
 }

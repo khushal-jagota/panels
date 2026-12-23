@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { tabStorage } from "./support/tabStorage";
 import { expect, it, vi } from 'vitest';
 import { mount, unmount } from 'svelte';
 
@@ -12,13 +13,14 @@ vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
 }));
 
 import { cachedImport, importSettled } from '../src/lib/lazyViews';
-import { recallSentMessages, saveSentMessages } from '../src/lib/conversation/sentMessages/store';
+import { recallSentMessages, saveSentMessages } from './support/outbox';
 
 // Risk: a message waits, the page reloads, and Review is the first screen to open the list of
 // sent messages. Its reply box saved the list before the list had read its saved copy, so the
 // message was gone from the tab and never sent. This module has not opened the list yet, as
 // after a reload.
 it('keeps and sends a waiting message when Review opens first after a reload', async () => {
+  tabStorage(true);
   vi.stubGlobal('fetch', async () => { throw new TypeError('Failed to fetch'); });
   await saveSentMessages('owner:chief', [{
     messageId: 'waiting', restored: false, conversationId: 'c', content: [{ piece: 'text', text: 'Waiting words' }],

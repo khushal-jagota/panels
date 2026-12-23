@@ -14,15 +14,16 @@ import XCTest
         page.composer.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt")]
         let chief = ConversationModel()
         chief.restore(owner: .chief, api: api)
-        XCTAssertEqual(chief.draft, "Original words")
-        XCTAssertEqual(chief.attachments.first?.fileName, "note.txt")
-        chief.draft = "Words from Chief"
+        XCTAssertEqual(chief.composer.draft, "Original words")
+        XCTAssertEqual(chief.composer.attachments.first?.fileName, "note.txt")
+        chief.composer.draft = "Words from Chief"
         page.restore(api: api)
         XCTAssertEqual(page.composer.draft, "Words from Chief")
         let sent = await page.send()
         XCTAssertTrue(sent)
         XCTAssertEqual(page.attempt?.state, "waiting")
-        XCTAssertNil(page.note, "A saved message shows no status")
+        XCTAssertNil(page.returnedWords, "A saved message shows no status")
+        XCTAssertNil(page.unconfirmed)
         let server = LocalStore.server(api.baseURL)
         let saved = try LocalStore.shared.outgoing.work(server: server, id: XCTUnwrap(page.attempt?.id))
         XCTAssertNil(saved?.message?.conversationId, "The server picks Chief's current conversation")
@@ -36,7 +37,7 @@ import XCTest
         XCTAssertEqual(ReviewChiefProtocol.state.posts.count, 1)
         XCTAssertEqual(ReviewChiefProtocol.state.pointerReads, 0)
         // A later identical edit belongs to the person, not the old message.
-        chief.draft = "Words from Chief"
+        chief.composer.draft = "Words from Chief"
         let restored = ReviewChiefMessageModel()
         restored.restore(api: api)
         XCTAssertEqual(restored.composer.draft, "Words from Chief")
@@ -63,9 +64,9 @@ import XCTest
         let first = try XCTUnwrap(page.attempt?.id)
         XCTAssertEqual(page.attempt?.state, "failed")
         XCTAssertEqual(page.attempt?.note, "Not sent · Server returned HTTP 422.")
-        XCTAssertEqual(page.note, page.attempt?.note)
         XCTAssertFalse(page.sendBlocked)
         page.composer.reloadDraft()
+        XCTAssertEqual(page.returnedWords?.sign(draft: "Keep refused words", attachments: page.composer.attachments)?.head, "Not delivered. Server returned HTTP 422.")
         XCTAssertEqual(page.composer.draft, "Keep refused words")
         XCTAssertEqual(page.composer.attachments.count, 1)
         let submitted = try XCTUnwrap(ReviewChiefProtocol.state.posts.first?["content"] as? [[String: Any]])
@@ -81,6 +82,8 @@ import XCTest
         ReviewChiefProtocol.state.fate = "queued"
         _ = await restored.send()
         XCTAssertNotEqual(restored.attempt?.id, first)
+        XCTAssertNotNil(try LocalStore.shared.outgoing.summary(server: LocalStore.server(api.baseURL), id: first), "The refused words never went, so they stay in the chat")
+        XCTAssertNil(restored.returnedWords)
         XCTAssertTrue(restored.composer.draft.isEmpty)
         XCTAssertTrue(restored.composer.attachments.isEmpty)
         await Outbox.shared.drain(api: api)
@@ -100,7 +103,7 @@ import XCTest
         let outbox = Outbox(store: LocalStore(url: url))
         let server = LocalStore.server(api.baseURL)
         let id = "original-id"
-        let work = PendingWork(id: id, created: .now, kind: .message, owner: .chief,
+        let work = PendingWork(id: id, created: .now.addingTimeInterval(-120), kind: .message, owner: .chief,
             message: ConversationSend(conversationId: nil, content: [.init(text: "Already submitted")], senderMessageId: id, sentAtUnixMilliseconds: 123),
             draftID: ReviewChiefMessageModel.attemptDraftID)
         try outbox.store.outgoing.enqueue(work, server: server)
@@ -114,12 +117,8 @@ import XCTest
         XCTAssertNil(page.storageError, "Previous delivery status comes from the index")
         await outbox.drain(api: api)
         page.refreshAttempt()
-        XCTAssertTrue(page.canRetrySend)
         page.composer.draft = "Newer words"
-        page.retrySend()
-        XCTAssertNotNil(page.error)
-        let sent = await page.send()
-        XCTAssertFalse(sent)
+        XCTAssertNil(page.unconfirmed, "Its words cannot be read")
         XCTAssertEqual(page.composer.draft, "Newer words")
         let reopened = LocalStore(url: url)
         XCTAssertEqual(try reopened.outgoing.allSummaries(server: server).map(\.id), [id])
@@ -137,7 +136,7 @@ import XCTest
         let server = LocalStore.server(api.baseURL)
         let id = "original-id"
         let file = ConversationSend.Piece(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt")
-        let work = PendingWork(id: id, created: .now, kind: .message, owner: .chief,
+        let work = PendingWork(id: id, created: .now.addingTimeInterval(-120), kind: .message, owner: .chief,
             message: ConversationSend(conversationId: nil, content: [.init(text: "Original words"), file], senderMessageId: id, sentAtUnixMilliseconds: 123),
             draftID: ReviewChiefMessageModel.attemptDraftID)
         try outbox.store.outgoing.enqueue(work, server: server)
@@ -146,19 +145,13 @@ import XCTest
         let page = ReviewChiefMessageModel(outbox: outbox)
         page.restore(api: api)
         page.composer.draft = "Newer words"
-        XCTAssertTrue(page.canRetrySend)
-        XCTAssertTrue(page.sendBlocked, "The server may hold this message, so a new one waits")
-        XCTAssertEqual(page.note, ConversationDelivery.unconfirmedNote)
-        page.retrySend()
+        XCTAssertEqual(page.unconfirmed?.text, work.displayText)
+        XCTAssertFalse(page.sendBlocked, "The next message can go first")
+        await page.sendAgain()
         await outbox.drain(api: api)
         page.refreshAttempt()
         XCTAssertEqual(page.attempt?.state, "sent")
-        XCTAssertEqual(page.attempt?.note, ConversationDelivery.unconfirmedNote)
-        XCTAssertNil(page.note)
-        let restored = ReviewChiefMessageModel(outbox: outbox)
-        restored.restore(api: api)
-        XCTAssertNil(restored.note)
-        XCTAssertFalse(restored.canRetrySend)
+        XCTAssertEqual(page.unconfirmed?.undelivered.cause, .unconfirmed(sameID: false), "The home could not say that it arrived")
         XCTAssertEqual(page.composer.draft, "Newer words")
         XCTAssertEqual(ReviewChiefProtocol.state.posts.count, 1)
         let post = try XCTUnwrap(ReviewChiefProtocol.state.posts.first)
@@ -169,7 +162,7 @@ import XCTest
     }
 
     /// Risk: a video upload that failed for good is treated as a message the server may hold,
-    /// so the Boss page blocks new words and says that delivery is not confirmed.
+    /// so the Boss page says that it may have arrived.
     func testFailedUploadLeavesTheBossPageOpenForANewMessage() async throws {
         let api = makeAPI()
         ReviewChiefProtocol.state.reset(pointer: "original")
@@ -185,8 +178,7 @@ import XCTest
         _ = try outbox.store.outgoing.countUnsettledAttempt(server: server, id: "upload", bound: 1, note: Outbox.droppedUploadNote)
         let page = ReviewChiefMessageModel(outbox: outbox)
         page.restore(api: api)
-        XCTAssertEqual(page.note, Outbox.droppedUploadNote)
-        XCTAssertTrue(page.canRetrySend)
+        XCTAssertNil(page.unconfirmed)
         XCTAssertFalse(page.sendBlocked)
         page.composer.draft = "Newer words"
         let sent = await page.send()
@@ -220,7 +212,8 @@ import XCTest
         XCTAssertEqual(page.composer.draft, "Keep these words")
         XCTAssertEqual(page.composer.attachments, [file])
         let server = LocalStore.server(api.baseURL), reopened = LocalStore(url: url)
-        let draft = try reopened.outgoing.captureDraft(server: server, id: ReviewChiefMessageModel.chiefDraftID)
+        // The name under which older builds saved a draft to The Boss.
+        let draft = try reopened.outgoing.captureDraft(server: server, id: "conversation:/api/chief/conversation")
         XCTAssertEqual(draft.text?.payload, Data("Keep these words".utf8))
         let files = try JSONDecoder().decode([ConversationSend.Piece].self, from: XCTUnwrap(draft.attachments?.payload))
         XCTAssertEqual(files.map(\.fileName), ["note.txt"])
@@ -322,7 +315,7 @@ private final class ReviewChiefState: @unchecked Sendable {
                 sent.append(body)
                 value = status == 422 ? ["detail": "unsupported or invalid conversation image"]
                     : ["fate": outcome, "conversation_id": body["conversation_id"] ?? NSNull()]
-            } else if path == "/api/chief/conversation" {
+            } else if path == "/api/managers/chief/conversation" {
                 pointers += 1
                 value = ["conversation_id": current as Any? ?? NSNull()]
             } else if path.hasSuffix("/view/receipts") {
@@ -343,7 +336,7 @@ private final class ReviewChiefProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         do {
             let data = try Self.state.response(request)
-            if request.url?.path == "/api/chief/conversation", Self.state.delayPointer {
+            if request.url?.path == "/api/managers/chief/conversation", Self.state.delayPointer {
                 Self.state.holdPointer { self.deliver(data) }
             } else { deliver(data) }
         } catch { client?.urlProtocol(self, didFailWithError: error) }

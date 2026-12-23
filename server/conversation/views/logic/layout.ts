@@ -1,7 +1,7 @@
 import type { ConversationEventPayload, ConversationTurnEnding } from '../../events.ts';
 import type { ConversationViewLens, ViewHistoryScope, ViewRowKind } from '../contracts.ts';
 import { opens_focus_turn, sent_at_milliseconds } from './bodies.ts';
-import type { ToolRunCounts } from '../../../../web/src/lib/conversation/toolRunKind.ts';
+import type { ToolRunCounts } from '../../../shared/toolRunKind.ts';
 import type { EventEffect } from '../projection_contracts.ts';
 
 export interface Source {

@@ -4,7 +4,6 @@ import { Socket } from 'node:net';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { platform, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, expect, test, vi } from 'vitest';
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
 import { Deferred } from '../../../core/deferred.ts';
@@ -19,7 +18,6 @@ import { CONNECTORS } from '../transport/http.ts';
 import type { HttpRequest, ReplyReader } from '../transport/contracts.ts';
 import { MachineUpdateController } from './controller.ts';
 import { runtime_archive } from './testing/runtime_archive.ts';
-import { EXECUTOR_HANDOVER_CLOSE_PATH } from '../../configuration.ts';
 import { LINUX_EXECUTOR } from '../../../environments/release/contracts.ts';
 import type { RuntimeTarget } from '../../../environments/release/contracts.ts';
 
@@ -27,11 +25,6 @@ vi.mock('node:os', async (original) => ({
   ...(await original<typeof import('node:os')>()),
   platform: vi.fn(() => 'darwin'),
 }));
-
-vi.mock('node:timers/promises', async (importOriginal) => {
-  const original = await importOriginal<typeof import('node:timers/promises')>();
-  return { ...original, setTimeout: vi.fn(original.setTimeout) };
-});
 
 const roots: string[] = [],
   controllers: MachineUpdateController[] = [],
@@ -59,14 +52,10 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
   const download_paths: string[] = [];
   let credential = 'a'.repeat(43);
   const authentication_trace: [string, string][] = [];
-  const closes: string[] = [];
-  const close_errors: Error[] = [];
   const download_errors: Error[] = [];
   const authorizations: unknown[] = [];
   const authorization_errors: Error[] = [];
   let authorization_status = 200;
-  let close_status = 200;
-  let close_hold: Promise<void> | undefined;
   let download_hold: Promise<void> | undefined;
   class Peer extends HttpSessions {
     constructor() {
@@ -85,13 +74,7 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
       authentication_trace.push([input.method, credential]);
       credential = 'c'.repeat(43);
       let body: Buffer;
-      if (input.path === EXECUTOR_HANDOVER_CLOSE_PATH) {
-        closes.push(credential);
-        const error = close_errors.shift();
-        if (error) throw error;
-        await close_hold;
-        body = Buffer.from('{"closed":true}');
-      } else if (input.path === '/api/executor/update/authorize') {
+      if (input.path === '/api/executor/update/authorize') {
         authorizations.push(decode_bounded(input.body as Uint8Array, 'MacUpdateAuthorization'));
         const error = authorization_errors.shift();
         if (error) throw error;
@@ -117,11 +100,7 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
       }
       const response = new IncomingMessage(new Socket());
       response.statusCode =
-        input.path === EXECUTOR_HANDOVER_CLOSE_PATH
-          ? close_status
-          : input.path === '/api/executor/update/authorize'
-            ? authorization_status
-            : 200;
+        input.path === '/api/executor/update/authorize' ? authorization_status : 200;
       response.complete = true;
       response.push(body);
       response.push(null);
@@ -203,14 +182,8 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
     download_paths,
     download_errors,
     authentication_trace,
-    closes,
-    close_errors,
     hold_download(hold: Promise<void> | undefined) {
       download_hold = hold;
-    },
-    close_response(status: number, hold?: Promise<void>) {
-      close_status = status;
-      close_hold = hold;
     },
     authenticate: () => {
       credential = 'b'.repeat(43);
@@ -227,9 +200,6 @@ afterEach(async () => {
     await files.settled();
   }
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-  const original =
-    await vi.importActual<typeof import('node:timers/promises')>('node:timers/promises');
-  vi.mocked(sleep).mockReset().mockImplementation(original.setTimeout);
 });
 test('prefetch supplies an offered activation and records handoff before exit', async () => {
   const f = fixture();
@@ -247,7 +217,6 @@ test('prefetch supplies an offered activation and records handoff before exit', 
   });
   await vi.waitFor(() => expect(f.download_paths).toEqual([prefetch_path]));
   expect(f.phases).toEqual([]);
-  expect(f.closes).toHaveLength(1);
   f.controller.offer(f.check({ ...f.target, activate: true }));
   await f.exit_requested;
   expect(f.download_paths).toEqual([prefetch_path]);
@@ -374,8 +343,6 @@ test('trial admission waits for supervisor selection, and an inactive target sto
     request_id: 'later-attempt',
   });
   expect(await f.controller.kept_by_supervisor()).toBe(true);
-  await f.controller.close_handover_once_kept();
-  expect(f.closes).toHaveLength(1);
   await f.files.remove_runtime_record(join(f.root, 'updates', 'pending.json'));
   expect(f.runner.finish_planned_replay).toHaveBeenCalledTimes(1);
   expect(JSON.parse(readFileSync(f.runtime.handoff_path!, 'utf8')).replay_pending).toBe(false);
@@ -440,50 +407,6 @@ test('a newer target replaces a download in progress', async () => {
   );
   expect(existsSync(join(f.root, 'updates', 'failure.json'))).toBe(false);
   expect(f.on_failure).not.toHaveBeenCalled();
-});
-
-test('handover retries back off, then shutdown joins its admitted close without ending the host', async () => {
-  const f = fixture();
-  expect(await f.controller.kept_by_supervisor()).toBe(true);
-  f.close_response(503);
-  f.close_errors.push(
-    Object.assign(new Error('scripted HTTP parser failure'), { code: 'HPE_INVALID_HEADER_TOKEN' }),
-    Object.assign(new Error('scripted response close'), { code: 'ERR_STREAM_PREMATURE_CLOSE' }),
-  );
-  const waits: { milliseconds: number; release: Deferred<void> }[] = [];
-  vi.mocked(sleep).mockImplementation(async <T>(milliseconds?: number, value?: T) => {
-    const release = new Deferred<void>();
-    waits.push({ milliseconds: milliseconds!, release });
-    await release.promise;
-    return value as T;
-  });
-  const held = new Deferred<void>();
-  try {
-    const closing = f.controller.close_handover_once_kept();
-    for (const expected of [2000, 4000, 8000, 16000, 32000, 60000, 60000]) {
-      await vi.waitFor(() => expect(waits.at(-1)?.milliseconds).toBe(expected));
-      const previous = waits.length;
-      if (expected === 60000 && previous === 7) break;
-      waits.at(-1)!.release.resolve();
-      await vi.waitFor(() => expect(waits.length).toBeGreaterThan(previous));
-    }
-    f.close_response(200, held.promise);
-    waits.at(-1)!.release.resolve();
-    await vi.waitFor(() => expect(f.closes).toHaveLength(8));
-    let stopped = false;
-    const shutdown = f.controller.stop({ deadline: performance.now() / 1000 + 10 }).then(() => {
-      stopped = true;
-    });
-    await Promise.resolve();
-    expect(stopped).toBe(false);
-    held.resolve();
-    await closing;
-    await shutdown;
-    expect(f.on_failure).not.toHaveBeenCalled();
-  } finally {
-    held.resolve();
-    for (const wait of waits) wait.release.resolve();
-  }
 });
 
 test('Linux activation passes the executor target through extraction and retained reuse', async () => {

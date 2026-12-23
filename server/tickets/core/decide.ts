@@ -17,12 +17,7 @@ import type {
   Ticket,
 } from '../contracts.ts';
 import * as data from '../data/index.ts';
-import {
-  sent_upload_piece,
-  validated_sent_files,
-  type SentPiece,
-} from '../../conversation/http.ts';
-import { HttpError } from '../../core/http/errors.ts';
+import { sent_upload_piece } from '../../conversation/http.ts';
 import type { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { check_expected_reviews } from '../logic/rules/review_plan.ts';
 import { has_revision_attachments, validate_revision_guidance } from '../logic/admission.ts';
@@ -68,26 +63,9 @@ function with_plain_sizes(piece: unknown): unknown {
 }
 function attachments(value: unknown): void {
   if (!Array.isArray(value)) throw validation('attachments must be a list of pictures and files');
-  const sent: SentPiece[] = value.map((piece: unknown) => {
-    const upload = sent_upload_piece(with_plain_sizes(piece));
-    if (upload) return upload;
-    if (
-      !is_record(piece) ||
-      (piece.piece !== 'image' && piece.piece !== 'file') ||
-      typeof piece.data !== 'string' ||
-      typeof piece.media_type !== 'string' ||
-      (piece.piece === 'file'
-        ? typeof piece.file_name !== 'string'
-        : piece.file_name != null && typeof piece.file_name !== 'string')
-    )
-      throw validation('each attachment must be an image or file piece');
-    return piece as unknown as SentPiece;
-  });
-  try {
-    validated_sent_files(sent);
-  } catch (error) {
-    if (error instanceof HttpError) throw validation(error.message);
-    throw error;
+  for (const piece of value) {
+    if (!sent_upload_piece(with_plain_sizes(piece)))
+      throw validation('each attachment must name an upload');
   }
 }
 export function parse_command(raw: Record<string, unknown>): DecisionCommand {
@@ -270,7 +248,6 @@ export function apply(
     receipt.transition = tx.savepoint((scope) => {
       const ids = new Set<string>();
       for (const piece of command.attachments ?? []) {
-        if (piece.piece !== 'attachment_upload' && piece.piece !== 'video_upload') continue;
         if (!uploads) throw validation('Uploaded decision attachments require upload admission.');
         const id = piece.upload_id as string;
         if (ids.has(id)) throw validation('An upload can appear only once in a decision.');

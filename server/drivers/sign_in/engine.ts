@@ -16,6 +16,7 @@ import type { OwnedProcess } from '../../lifecycle/owned_processes.ts';
 import { authentication_state } from '../acp/authentication.ts';
 import { AcpClient } from '../acp/client.ts';
 import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from '../acp/configuration.ts';
+import type { ExecutorDriver } from '../core/executor.ts';
 import { driver_environment } from '../core/environment.ts';
 import type { DriverManifest } from '../core/manifest.ts';
 import {
@@ -53,6 +54,7 @@ export interface SignInReading {
   readonly account_label: string | null;
 }
 export interface SignInEngineHost {
+  readonly sign_in_environment?: ExecutorDriver['sign_in_environment'];
   readonly label: string;
   readonly manifest: Pick<DriverManifest, 'home' | 'sign_in' | 'sign_out'>;
   readonly environment: Readonly<Record<string, string | undefined>>;
@@ -308,14 +310,23 @@ class Answering {
       this.sending = this.sending.then(() => run.send(line)).catch(() => {});
   }
 }
+class SignInEnvironmentRefused extends SignInUnavailable {}
+
 /** The environment a sign-in or sign-out runs with: no Panels settings, keys or tokens. */
 function run_environment(
   host: SignInEngineHost,
   extra: Readonly<Record<string, string>> = {},
 ): Record<string, string> {
+  let overrides;
+  try {
+    overrides = host.sign_in_environment?.(host.environment);
+  } catch (error) {
+    throw new SignInEnvironmentRefused(reason(error));
+  }
   return {
     ...driver_environment(host.environment, host.manifest.home, ['LANG', 'LC_ALL', 'TMPDIR']),
     ...extra,
+    ...Object.fromEntries(overrides ?? []),
   };
 }
 function expand_arguments(argv: readonly string[], home: string | null): string[] {
@@ -863,6 +874,8 @@ export class SignInEngine implements DriverSignInController {
       try {
         await this.run_sign_out(this.host.manifest.sign_out!);
       } catch (error) {
+        // A refused environment must never start a status probe or count as a logout.
+        if (error instanceof SignInEnvironmentRefused) throw error;
         // Some agents refuse to sign out when nothing is signed in (Vibe). That is the outcome asked for.
         if (!(await this.reads_signed_out()))
           throw new SignInUnavailable(

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MessageState from "./conversation/MessageState.svelte";
   import { queuedMessageLabel } from "../lib/conversation/heldPrompts";
   import { uploadPresentation } from '../lib/conversation/sentMessages/display';
   import type { SentMessage } from '../lib/conversation/sentMessages/fate';
@@ -27,18 +28,20 @@
     {#each messages as message (message.messageId)}
       {@const shown = uploadPresentation(message)}
       {@const own = composer.couldNotReturn(message)}
-      {@const failure = own ? returnedReplyNote(message.fate) : shown?.failed ? shown.note : message.fate.kind === 'refused' ? message.fate.reason : null}
+      {@const failure = own ? returnedReplyNote(message.fate) : shown?.failed ? shown.note : message.fate.kind === 'refused' ? message.fate.reason : message.fate.kind === 'no_answer' && message.fate.neverArrived ? 'Not delivered' : null}
       {@const failed = failure !== null}
       <li class="review-sent-line-message" class:review-sent-line-message--failed={failed}
         data-review-sent-line={message.messageId} data-review-sent-line-state={failed ? 'failed' : 'waiting'}>
         <span class="review-sent-line-words">{wordsOf(message) || 'Attachment'}</span>
         {#if failed}
-          <span class="review-sent-line-note">{failure}</span>
+          <span class="review-sent-line-note">{failure?.startsWith("Not delivered") ? failure : "Not delivered · " + failure}</span>
           <span class="review-sent-line-actions">
-            {#if !own}<button type="button" data-review-sent-line-retry disabled={busy} onclick={() => void act(() => composer.retryInLine(message))}>Try Again</button>{/if}
+            {#if !own}<button type="button" data-review-sent-line-retry disabled={busy} onclick={() => void act(() => composer.retryInLine(message))}>Try again</button>{/if}
             <button type="button" data-review-sent-line-edit disabled={busy} onclick={() => void act(() => composer.edit(message))}>Edit</button>
             <button type="button" data-review-sent-line-remove disabled={busy} onclick={() => void act(() => composer.removeFromLine(message))}>Remove</button>
           </span>
+        {:else}
+          <MessageState {message} {busy} review again={() => void act(() => composer.sendAgain(message))}/>
         {/if}
       </li>
     {/each}

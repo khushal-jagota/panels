@@ -66,18 +66,31 @@ export class DarwinWorkerJobs implements WorkerJobPrimitives {
     return this.#commands.run(['/bin/launchctl', ...arguments_], { timeout_seconds: remaining });
   }
   async status(job: WorkerJobIdentity, deadline: number): Promise<'absent' | 'loaded' | 'running'> {
+    const output = await this.inspect(job, deadline);
+    if (output === null) return 'absent';
+    return /^\s*state = running\s*$/m.test(output) ? 'running' : 'loaded';
+  }
+  async running_pid(job: WorkerJobIdentity, deadline: number): Promise<number | null> {
+    const output = await this.inspect(job, deadline);
+    if (output === null) return null;
+    const pid = Number(/^\s*pid = (\d+)\s*$/m.exec(output)?.[1]);
+    if (Number.isSafeInteger(pid) && pid > 0) return pid;
+    if (/^\s*state = running\s*$/m.test(output))
+      throw new Error('The running Mac job has no readable PID');
+    return null;
+  }
+  private async inspect(job: WorkerJobIdentity, deadline: number): Promise<string | null> {
     const target = service_target(job);
     const result = await this.command(['print', target], deadline);
-    if (result.exit_code === 0)
-      return /^\s*state = running\s*$/m.test(result.standard_output) ? 'running' : 'loaded';
+    if (result.exit_code === 0) return result.standard_output;
     // A failed command is not absence. Require launchctl's explicit missing-service
     // response and a reachable enclosing login domain.
     const diagnostic = `${result.standard_output}\n${result.standard_error}`;
     if (!diagnostic.includes(`Could not find service "${job.label}" in domain`))
-      throw new Error(`Cannot inspect Mac Worker job: ${diagnostic.trim()}`);
+      throw new Error('Cannot inspect Mac Worker job');
     const domain = await this.command(['print', job.domain], deadline);
     if (domain.exit_code !== 0) throw new Error('Mac Worker launchd domain is unavailable');
-    return 'absent';
+    return null;
   }
   async bootstrap(job: WorkerJobIdentity, plist: string, deadline: number): Promise<void> {
     service_target(job);

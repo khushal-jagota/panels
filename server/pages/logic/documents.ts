@@ -217,8 +217,7 @@ export function validate_chart(chart: ChartBlock, path = '$'): void {
       );
     chart.expectation = parse_formula(chart.expectation);
   }
-  const projected =
-    numeric_projection<import('../../../web/src/lib/pageKit/contracts.ts').ChartBlock>(chart);
+  const projected = numeric_projection<import('../../shared/pages.ts').ChartBlock>(chart);
   if (projected.manual) {
     const model = projected.manual.model,
       kind = { daily_quota: 'bar', cumulative_target: 'gauge', individual_readings: 'line' }[model];

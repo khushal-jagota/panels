@@ -6,6 +6,7 @@ struct ReplyOutcome: Decodable, Sendable {
     let reason: String?
     /// Home sends this iPhone a push of the refusal. An older home does not say.
     let refusalHasPush: Bool?
+    var savedSessionMissing: Bool? = nil
 }
 
 extension APIClient: ConversationServing {
@@ -41,6 +42,18 @@ extension APIClient: ConversationServing {
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
         return try Self.decoder().decode(ConversationHeldChange.self, from: data)
+    }
+    /// The message goes back to the box. A repeat with the same edit ID gives the same answer.
+    func withdrawHeldPrompt(_ id: String, heldID: String, editID: String) async throws -> Bool {
+        struct Answer: Decodable { let discarded: Bool }
+        var url = URLComponents(url: try self.url("/api/conversation/conversations/\(id)/held-prompts/\(heldID)"), resolvingAgainstBaseURL: false)
+        url?.queryItems = [.init(name: "for", value: "edit"), .init(name: "operation_id", value: editID)]
+        guard let address = url?.url else { throw URLError(.badURL) }
+        var request = try self.request(address)
+        request.httpMethod = "DELETE"
+        let (data, response) = try await self.data(for: request)
+        try Self.validate(response, data: data)
+        return try Self.decoder().decode(Answer.self, from: data).discarded
     }
     func interruptConversation(_ id: String) async throws {
         var request = try self.request(try url("/api/conversation/conversations/\(id)/interrupt"))

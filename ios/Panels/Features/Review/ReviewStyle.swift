@@ -110,15 +110,9 @@ struct ReviewInlineNote: View {
     }
 }
 
-/// Why a decision came back, or that the home is too old for one. One line when both are the same.
-struct DecisionReason: View {
-    let returned: ReturnedDecision?
-    let ends: Bool
-    let olderHome: String?
-    var body: some View {
-        if let returned { ReviewInlineNote(tone: .info, title: returned.title(ends: ends), text: returned.text) }
-        if let olderHome, returned?.homeTooOld != true { ReviewInlineNote(tone: .info, title: olderHome) }
-    }
+extension ReturnedDecision {
+    /// Why it came back, behind the sign in its box.
+    func undelivered(ends: Bool) -> Undelivered { Undelivered(decision: title(ends: ends), reason: text) }
 }
 
 /// A stage at the left and its Reviewer at the right, on the Review card and on the Ticket page.
@@ -226,12 +220,16 @@ struct ReviewerKey: View {
     }
 }
 
-struct ProposalText: View {
+/// The card of a proposal in parts, or else its text.
+struct ProposalContent: View {
     let proposal: TicketProposal
     let lead: Bool
+    /// The space at each side.
+    let bleed: CGFloat
     @Environment(AppStore.self) private var store
     var body: some View {
-        PanelsMarkdown(source: proposal.body, baseURL: store.baseURL, emphasizesFirstParagraph: lead)
+        if let card = proposal.card { ProposalCardView(card: card, home: store.baseURL, files: store.client.cardFiles, bleed: bleed) }
+        else { PanelsMarkdown(source: proposal.body, baseURL: store.baseURL, emphasizesFirstParagraph: lead) }
     }
 }
 
@@ -291,8 +289,10 @@ struct DecisionNoteActions: View {
     var error: String? = nil
     var noteEnabled = true
     var accessory: AnyView? = nil
+    /// Why the last decision came back.
+    var returned: Undelivered? = nil
     /// The note's pictures and files, where the note takes them (Review and the Ticket page).
-    var attachments: ConversationModel? = nil
+    var attachments: ComposerDraft? = nil
     /// False while the note on screen belongs to an old proposal: a new file would go to that draft.
     var takesFiles = true
     /// A command takes text only. A file that the note already holds stays until the person removes it.
@@ -305,6 +305,7 @@ struct DecisionNoteActions: View {
     @Environment(\.screenTextEntry) private var textEntry
     @State private var inputID = UUID()
     @State private var requestedNote = false
+    @State private var returnedOpen = false
     @State private var picking = AttachmentPicking()
     private var empty: Bool {
         note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (attachments?.attachments.isEmpty ?? true)
@@ -331,7 +332,7 @@ struct DecisionNoteActions: View {
                     ComposerReason(text: "A command gets only the text, not files. Remove the files first.")
                         .accessibilityIdentifier("review.filesRefused")
                 }
-                if let error = attachments?.composerError {
+                if let error = attachments?.sendError {
                     ComposerReason(text: error)
                 }
                 HStack(alignment: .bottom, spacing: 4) {
@@ -345,6 +346,7 @@ struct DecisionNoteActions: View {
                         .accessibilityIdentifier("review.attach")
                     }
                     noteField
+                    if let returned { UndeliveredSign(undelivered: returned, open: $returnedOpen).frame(minWidth: 40, minHeight: 40) }
                     if let accessory { accessory }
                 }
             }.padding(.leading, attachments == nil || isCommandStage ? 12 : 2).padding(.trailing, 4).padding(.vertical, 1)
@@ -360,7 +362,7 @@ struct DecisionNoteActions: View {
                         .disabled(!ready || !canReturn || !noteEnabled || holdsRefusedFiles || busyAction != nil)
                         .accessibilityIdentifier("review.sendBack")
                 }
-                Button { onApprove(); textEntry?.focus.wrappedValue = nil } label: { actionLabel(ApprovalWords(ends: ends).action, systemImage: "checkmark", active: busyAction == "approve") }
+                Button { textEntry?.endEditing(); onApprove() } label: { actionLabel(ApprovalWords(ends: ends).action, systemImage: "checkmark", active: busyAction == "approve") }
                     .buttonStyle(ReviewButtonStyle())
                     .disabled(!ready || approvalOff || !noteEnabled || holdsRefusedFiles || busyAction != nil)
                     .accessibilityLabel(busyAction == "approve" ? ApprovalWords(ends: ends).saving : ApprovalWords(ends: ends).action)
@@ -372,12 +374,12 @@ struct DecisionNoteActions: View {
             }
             if let error {
                 Text(error).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("review.decisionError")
+                    .accessibilityIdentifier("review.decisionError").cardError(error)
             }
         }
         .foregroundStyle(PanelsTheme.Web.text)
         .modifier(AttachmentPickers(picking: $picking))
-        .onChange(of: attachments?.composerError) { _, reason in if reason != nil { Haptics.play(.error) } }
+        .onChange(of: attachments?.sendError) { _, reason in if reason != nil { Haptics.play(.error) } }
         .onChange(of: empty) { _, empty in if !empty { requestedNote = false } }
         .onChange(of: noteEnabled) { _, enabled in if !enabled { textEntry?.endEditing() } }
         .onChange(of: focused) { _, focused in onFocus(focused) }
@@ -403,7 +405,7 @@ struct DecisionNoteActions: View {
 
 /// Pasted pictures join the note, as they join a message.
 private struct NotePaste: ViewModifier {
-    let model: ConversationModel?
+    let model: ComposerDraft?
     let enabled: Bool
     @ViewBuilder func body(content: Content) -> some View {
         if let model { content.modifier(ImagePaste(model: model, enabled: enabled)) } else { content }

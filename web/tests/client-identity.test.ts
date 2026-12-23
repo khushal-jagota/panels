@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { tabStorage } from './support/tabStorage';
 import { get } from 'svelte/store';
 
 // A reload must report the same device. An external artifact must not receive that ID.
@@ -50,6 +51,17 @@ it('retains browser identity across module reloads, keeps it on Panels requests,
   await Promise.resolve();
   expect(get(browserRemoved)).toBe(false);
   expect(values.get('draft')).toBe('unsent words');
+  // The home must remove the message database too. A late save cannot open it again.
+  tabStorage(true);
+  const database = vi.spyOn(indexedDB, 'open');
+  const outbox = await import('../src/lib/outbox/storage');
+  await outbox.put('draft', {words: 'unsent words'});
+  expect(await outbox.read('draft')).toEqual({words: 'unsent words'});
+  const removed = vi.fn();
+  Object.assign(indexedDB, {
+    databases: async () => [{name: database.mock.calls[0]![0]}],
+    deleteDatabase: removed
+  });
   // A skip waits for the server in the outbox.
   const { reviewSkips, skipCard } = await import('../src/lib/review/skipStore.svelte');
   const skip = { kind: 'ticket', id: 't', marks: { proposal: null, messages: {}, asks: {} } } as const;
@@ -59,6 +71,9 @@ it('retains browser identity across module reloads, keeps it on Panels requests,
   expect((await (await second.clientFetch('/api/tickets')).json()).error.code).toBe('device_removed');
   await vi.waitFor(() => expect(values.size).toBe(0));
   expect(get(browserRemoved)).toBe(true);
+  await vi.waitFor(() => expect(removed).toHaveBeenCalledWith('panels-web-outbox'));
+  await expect(outbox.put('draft', {words: 'late save'})).rejects.toThrow('removed');
+  expect(database).toHaveBeenCalledOnce();
   // The browser drops its copies of files only on the home's own answer to the removed id.
   expect(request.mock.calls.at(-1)?.[0]).toBe('/api/meta');
   expect(sent(request.mock.calls.length - 1)).toEqual(identity);

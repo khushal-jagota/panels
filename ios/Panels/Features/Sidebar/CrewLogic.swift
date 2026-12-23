@@ -143,7 +143,7 @@ enum CrewSeats {
 
 enum CrewWords {
     static func staffWorking(_ count: Int) -> String {
-        count > 0 ? "\(count) staff working" : "No staff working"
+        count > 0 ? "\(count) \(count == 1 ? "Worker" : "Workers") running" : "No Workers running"
     }
 
     /// When `workingCount` is nil (older home without the list), nothing about the crew is

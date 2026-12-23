@@ -1,27 +1,21 @@
+import { serverError } from "../../serverError";
 import { clientFetch, withUpdateWritePause } from "../../clientIdentity";
 import { mutationHeaders } from "../../releaseMonitor";
 import { ATTACHMENT_COPY_LIMIT_MS } from "../../requestLimit/config";
-import { refusalSentence } from "../wire";
 import type { AttachmentUploadAdapter, AttachmentUploadStatus } from "./contracts";
 const ROOT = "/api/conversation/attachment-uploads";
 async function responseBody(response: Response): Promise<AttachmentUploadStatus> {
   const raw = await response.text();
   if (response.ok) return JSON.parse(raw) as AttachmentUploadStatus;
-  throw new Error(refusalSentence(raw) ?? plainWords(raw) ?? "File upload failed.");
-}
-/** The most characters of a plain answer that a file's note shows. */
-const PLAIN_WORDS_LIMIT = 200;
-/** An answer in plain text. A web page is from a proxy, and unread JSON is not a sentence. */
-function plainWords(raw: string): string | null {
-  const words = raw.trim();
-  if (words === "" || /^[<{["]/.test(words)) return null;
-  return words.length > PLAIN_WORDS_LIMIT ? `${words.slice(0, PLAIN_WORDS_LIMIT).trimEnd()}…` : words;
+  const { message, plain } = serverError(raw);
+  const words = message ?? "File upload failed.";
+  throw new Error(plain && words.length > 200 ? words.slice(0, 200).trimEnd() + "…" : words);
 }
 export const attachmentUploadAdapter: AttachmentUploadAdapter = {
   reserve: async (destination, file, signal) => clientFetch(ROOT, {
     method: "POST", headers: await mutationHeaders({"Content-Type": "application/json"}), signal,
     body: JSON.stringify({destination, filename: file.name, byte_count: file.size})
-  }).then(responseBody),
+  }, undefined, "auto", true).then(responseBody),
   transfer: async (uploadId, file, signal, progress) => {
     const headers = await mutationHeaders({ "Content-Type": "application/octet-stream" });
     const path = `${ROOT}/${encodeURIComponent(uploadId)}/bytes`;
@@ -43,12 +37,12 @@ export const attachmentUploadAdapter: AttachmentUploadAdapter = {
       signal.addEventListener("abort", abort, {once: true});
       if (signal.aborted) abort();
       else request.send(file);
-    })).then(responseBody);
+    }), true).then(responseBody);
   },
   copy: async (destination, stored) => clientFetch(`${ROOT}/copies`, {
     method: "POST", headers: await mutationHeaders({"Content-Type": "application/json"}),
     body: JSON.stringify({destination, filename: stored.fileName, conversation_id: stored.conversationId, stored_file_id: stored.storedFileId})
-  }, ATTACHMENT_COPY_LIMIT_MS).then(responseBody),
+  }, ATTACHMENT_COPY_LIMIT_MS, "auto", true).then(responseBody),
   status: uploadId => clientFetch(`${ROOT}/${encodeURIComponent(uploadId)}`).then(responseBody),
   cancel: async uploadId => { await clientFetch(`${ROOT}/${encodeURIComponent(uploadId)}`, {method: "DELETE", headers: await mutationHeaders()}); }
 };

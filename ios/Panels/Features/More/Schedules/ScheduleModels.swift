@@ -39,7 +39,7 @@ extension SavedSchedule {
 
     var line: String {
         let place = timing.zone.split(separator: "/").last.map { $0.replacingOccurrences(of: "_", with: " ") } ?? timing.zone
-        return [kind == "wake" ? "Manager wake" : "Ticket", cadence, place].joined(separator: " · ")
+        return [kind == "wake" ? "Manager wake" : "Worker", cadence, place].joined(separator: " · ")
     }
     var next: String { nextAt.map { "Next · " + when($0, day: "EEE, MMM d") } ?? "No further runs" }
     var last: String? {
@@ -57,7 +57,7 @@ extension SavedSchedule {
     }
     private var outcome: String {
         switch result {
-        case "created": "Ticket created"
+        case "created": "Worker created"
         case "sent": "Note sent"
         case "skipped": "Skipped. " + (reason ?? "")
         case "failed": "Failed. " + (reason ?? "")

@@ -10,7 +10,7 @@ import type {
   CategoryChartPoint,
   CategoryPointSummary,
   MeasureValue,
-} from '../../../web/src/lib/pageKit/contracts.ts';
+} from '../../shared/pages.ts';
 import type {
   Dataset,
   DatasetReportsEvery,

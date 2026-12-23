@@ -27,13 +27,12 @@ extension APIClient {
             }
             enum CodingKeys: String, CodingKey { case avatar, colour }
         }
-        let path: String, method: String
-        switch owner {
-        case .chief: (path, method) = ("/api/workers/chief-of-staff/avatar", "PUT")
-        case .manager(let id): (path, method) = ("/api/managers/\(id)", "PATCH")
+        let holder = switch owner {
+        case .chief: "chief"
+        case .manager(let id): id
         }
-        var request = try self.request(try url(path))
-        request.httpMethod = method; request.timeoutInterval = RequestLimits.standard
+        var request = try self.request(try url("/api/managers/\(holder)"))
+        request.httpMethod = "PATCH"; request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Body(avatar: look.avatar == entry.avatarDefault ? nil : look.avatar,
                                                          colour: look.colour == entry.colourDefault ? nil : look.colour))

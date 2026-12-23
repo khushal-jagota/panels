@@ -69,6 +69,7 @@ export interface Config {
   dispatch_enabled: boolean;
   /** Ticket lists and Ticket search read on their own threads. Off sends them to the main line. */
   read_threads_lists?: boolean;
+  read_threads_versions?: boolean;
   automatic_tickets_created_after?: number;
   notifications_enabled?: boolean;
   dispatcher_lock_path: string;
@@ -90,7 +91,6 @@ export interface Config {
   moved_settings: SettingsToMove;
   test_mode: boolean;
   fake_now: string | null;
-  executor_id: string | null;
   app_sha: string | null;
   credential_key_path: string;
   measure_source_timeout_seconds: number;
@@ -327,9 +327,6 @@ export function loadConfig(
   const app_sha = optional('app_sha', 'PLAN_APP_SHA');
   if (app_sha && !/^[a-f0-9]{40}$/.test(app_sha))
     throw new PlannerError('validation', 'app SHA must be a 40-character lowercase Git SHA');
-  const executor_id = optional('executor_id', 'PLAN_EXECUTOR_ID');
-  if (executor_id && !/^[A-Za-z0-9_.:-]{1,128}$/.test(executor_id))
-    throw new PlannerError('validation', 'executor_id must name a logical executor');
   // An explicit root is relative to the settings file, never the launch directory.
   // Legacy settings without a root retain their existing path interpretation.
   const configured_root = optional('server_root', 'PLAN_SERVER_ROOT');
@@ -387,6 +384,10 @@ export function loadConfig(
       raw('read_threads_lists', 'PLAN_READ_THREADS_LISTS', true),
       'read_threads_lists',
     ),
+    read_threads_versions: parseConfigBoolean(
+      raw('read_threads_versions', 'PLAN_READ_THREADS_VERSIONS', true),
+      'read_threads_versions',
+    ),
     notifications_enabled:
       raw('notifications_enabled', 'PLAN_NOTIFICATIONS_ENABLED') == null
         ? undefined
@@ -408,7 +409,11 @@ export function loadConfig(
     trusted_ingress_provider: provider,
     trusted_ingress_allowed_login: login,
     trusted_ingress_canonical_origin: origin,
-    package_list_url: text('package_list_url', 'PLAN_PACKAGE_LIST_URL', ''),
+    package_list_url: text(
+      'package_list_url',
+      'PLAN_PACKAGE_LIST_URL',
+      test_mode ? '' : 'https://packages.regularstaff.com',
+    ),
     home_name: optional('home_name', 'PLAN_HOME_NAME'),
     voice_transcription_base_url: text(
       'voice_transcription_base_url',
@@ -423,7 +428,6 @@ export function loadConfig(
     voice_transcription_api_key: env.PLAN_GROQ_API_KEY || saved_voice_key(state_root),
     test_mode,
     fake_now: test_mode ? env.PLAN_FAKE_NOW || null : null,
-    executor_id,
     app_sha,
     credential_key_path: server_path(
       'credential_key_path',

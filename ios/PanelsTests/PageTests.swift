@@ -386,7 +386,7 @@ import UIKit
             XCTAssertEqual(delivery.conversationId, current)
             XCTAssertEqual(delivery.fate, "injected")
         }
-        XCTAssertEqual(PageProtocol.state.requests(), ["/api/chief/conversation", "/api/chief/conversation/send", "/api/managers/holder-test/workspace", "/api/managers/holder-test/conversation/send"])
+        XCTAssertEqual(PageProtocol.state.requests(), ["/api/managers/chief/conversation", "/api/managers/chief/conversation/send", "/api/managers/holder-test/workspace", "/api/managers/holder-test/conversation/send"])
     }
 
     #if os(iOS)
@@ -436,7 +436,7 @@ import UIKit
     #endif
 
     private func client() -> APIClient {
-        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [PageProtocol.self]
+        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CurrentHomeStub.self, PageProtocol.self]
         return APIClient(baseURL: URL(string: "https://pages-tests.example")!, session: URLSession(configuration: config))
     }
 }
@@ -504,7 +504,7 @@ private final class PageProtocolState: @unchecked Sendable {
         if path == "/api/server-link" { return (200, Data(Self.identity.utf8)) }
         if request.httpMethod == "PATCH", failPatch { failPatch = false; throw URLError(.cannotConnectToHost) }
         if path == "/api/resource-body" { return (404, Data(#"{"error":{"message":"Resource endpoint unavailable"}}"#.utf8)) }
-        if path == "/api/chief/conversation" { return (200, Data(#"{"conversation_id":"chief-current"}"#.utf8)) }
+        if path == "/api/managers/chief/conversation" { return (200, Data(#"{"conversation_id":"chief-current"}"#.utf8)) }
         if path == "/api/managers/holder-test/workspace" {
 #if SWIFT_PACKAGE
             let fixture = Bundle.module.url(forResource: "manager", withExtension: "json", subdirectory: "Fixtures")!
@@ -515,18 +515,18 @@ private final class PageProtocolState: @unchecked Sendable {
             var manager = value["manager"] as! [String: Any]; manager["conversation_id"] = "manager-current"; value["manager"] = manager
             return (200, try JSONSerialization.data(withJSONObject: value))
         }
-        if path == "/api/chief/conversation/send" || path == "/api/managers/holder-test/conversation/send" {
+        if path == "/api/managers/chief/conversation/send" || path == "/api/managers/holder-test/conversation/send" {
             guard request.httpMethod == "POST", request.value(forHTTPHeaderField: "X-Panels-iOS-Build") == NativeBuildGate.build else { throw URLError(.badServerResponse) }
             let body = try JSONDecoder().decode(PageJSON.self, from: bodyData(request))
-            let expected = path == "/api/chief/conversation/send" ? "chief-current" : "manager-current"
+            let expected = path == "/api/managers/chief/conversation/send" ? "chief-current" : "manager-current"
             guard body["conversation_id"].text == expected else { throw URLError(.badServerResponse) }
             return (200, Data("{\"conversation_id\":\"\(expected)\",\"fate\":\"injected\"}".utf8))
         }
-        if path == "/api/managers/holder-test/page/readings" || path == "/api/chief/page/readings" {
+        if path == "/api/managers/holder-test/page/readings" || path == "/api/managers/chief/page/readings" {
             if readingsFail { throw URLError(.timedOut) }
             return (200, Data("{\"page_id\":\"holder-test\",\"revision\":\(min(holderRevision, readingsRevision)),\"status\":\"neutral\",\"status_date\":\"2026-11-05\",\"next_refresh_at\":1794000000,\"values\":[],\"sources\":[],\"charts\":{}}".utf8))
         }
-        if path == "/api/managers/holder-test/page" || path == "/api/chief/page" {
+        if path == "/api/managers/holder-test/page" || path == "/api/managers/chief/page" {
             if request.httpMethod == "PATCH" {
                 let data = bodyData(request)
                 let body = try JSONDecoder().decode(PageJSON.self, from: data); pageWrites.append(body); encodedPageWrites.append(data)

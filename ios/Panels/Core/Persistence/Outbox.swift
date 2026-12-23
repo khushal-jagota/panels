@@ -11,6 +11,7 @@ import os
     static let shared = Outbox(store: .shared)
     let store: LocalStore
     private var draining: Set<String> = []
+    @ObservationIgnored private var readingResults: Set<String> = []
     private enum DrainWake { case changed, finished(String), readFinished }
     /// A notification callback can join a drain that the foreground already started.
     private var backgroundReplies: [String: [String: AsyncStream<Void>.Continuation]] = [:]
@@ -59,7 +60,15 @@ import os
         works(server, (try? store.outgoing.summaries(server: server, draftID: draftID)) ?? [])
     }
     func work(_ server: String, id: String) -> PendingWork? { try? store.outgoing.work(server: server, id: id) }
-    func waitingDecisions(_ server: String) -> WaitingDecisions { WaitingDecisions(kinds: (try? store.outgoing.waitingKinds(server: server)) ?? []) }
+    func waitingDecisions(_ server: String) -> WaitingDecisions {
+        var waiting = WaitingDecisions(kinds: (try? store.outgoing.waitingKinds(server: server)) ?? [])
+        for saved in ((try? store.outgoing.allSummaries(server: server)) ?? []) where saved.state == PendingWork.State.waiting.rawValue {
+            // A message to The Boss marks nothing read.
+            if saved.sentFromReview { if saved.ownerReadThroughSequence == 0 { waiting.messages += 1 } else { waiting.replies += 1 } }
+            else if saved.kind == PendingWork.Kind.askAnswer.rawValue, work(server, id: saved.id)?.reviewAskWaitingSince != nil { waiting.answers += 1 }
+        }
+        return waiting
+    }
     func reviewSummaries(_ server: String) -> [OutgoingStore.Summary] { (try? store.outgoing.reviewSummaries(server: server)) ?? [] }
 
     func waitingMessages(_ server: String) -> Int {
@@ -77,13 +86,17 @@ import os
            captured.payload == Data(note.utf8) {
             frozen.decisionDraftUpdatedAt = captured.updated
         }
-        try store.outgoing.enqueue(frozen, server: server, capturedDraft: capturedDraft)
+        if let proposal = work.proposal, work.kind == .approval || work.kind == .sendBack {
+            try store.outgoing.enqueueDecision(frozen, server: server, proposal: proposal)
+        } else {
+            try store.outgoing.enqueue(frozen, server: server, capturedDraft: capturedDraft)
+        }
         Task { await drain(api: api) }
     }
 
     /// Capture only versions that already belonged to the visible note or the
     /// prepared attachments. A later edit can restore the same words or files.
-    func prepareApproval(_ work: PendingWork, server: String, noteCapturedAt: Date,
+    func prepareDecision(_ work: PendingWork, server: String, noteCapturedAt: Date,
                          attachmentsCapturedAt: Date) async throws -> PendingWork {
         try await store.readOutgoing { outgoing in
 #if DEBUG && targetEnvironment(simulator)
@@ -106,11 +119,11 @@ import os
         }
     }
 
-    func saveApproval(_ work: PendingWork, proposal: TicketProposal, api: APIClient,
+    func saveDecision(_ work: PendingWork, proposal: TicketProposal, api: APIClient,
                       didSave: () -> Void) async throws {
         let server = LocalStore.server(api.baseURL)
         try await store.writeOutgoing(server: server, beforePublish: didSave) {
-            try $0.enqueueApproval(work, server: server, proposal: proposal)
+            try $0.enqueueDecision(work, server: server, proposal: proposal)
         }
         Task { await drain(api: api) }
     }
@@ -294,19 +307,55 @@ import os
                 backoff[server]?[row.id] = nil
                 return
             }
-            switch (result?.outcome, result?.reason) {
-            case ("refused", _), ("discarded", .some):
-                let note = result?.outcome == "discarded" ? ConversationDelivery.suppressedNote(result?.reason)
-                    : "Not delivered · " + (result?.reason ?? ConversationDelivery.refusalText(result?.refusalReason))
-                _ = try await store.writeOutgoing(server: server) { try $0.reopenRefused(server: server, id: row.id, note: note, hasPush: result?.refusalHasPush == true) }
-            case ("delivered", _), ("uncertain", _), ("discarded", nil):
-                try await store.writeOutgoing(server: server) {
-                    try $0.finishReplyResult(server: server, id: row.id, uncertain: result?.outcome == "uncertain")
-                }
-            default: deferAttempt(server: server, id: row.id); return
-            }
+            guard let result, try await settle(result, id: row.id, server: server) else { deferAttempt(server: server, id: row.id); return }
             backoff[server]?[row.id] = nil
         } catch { deferAttempt(server: server, id: row.id) }
+    }
+    /// Returns false while the home does not know the result yet.
+    private func settle(_ result: ReplyOutcome, id: String, server: String) async throws -> Bool {
+        switch (result.outcome, result.reason) {
+        case ("refused", _), ("discarded", .some):
+            let note = result.outcome == "discarded" ? ConversationDelivery.suppressedNote(result.reason)
+                : ConversationDelivery.refusalNote(result.refusalReason, detail: result.reason)
+            try await store.writeOutgoing(server: server) {
+                _ = try $0.reopenRefused(server: server, id: id, note: note, hasPush: result.refusalHasPush == true)
+                if result.savedSessionMissing == true { _ = try $0.markSavedSessionMissing(server: server, id: id, note: note) }
+            }
+        case ("discarded", nil) where try store.outgoing.summary(server: server, id: id)?.possiblyArrived == true:
+            // Someone took it out of the queue. The home keeps its row.
+            try await store.writeOutgoing(server: server) { try $0.remove(server: server, ids: [id]) }
+        case ("uncertain", _), ("discarded", nil):
+            try await store.writeOutgoing(server: server) {
+                try $0.finishReplyResult(server: server, id: id, uncertain: result.outcome == "uncertain")
+            }
+        case ("delivered", _):
+            try await store.writeOutgoing(server: server) { try $0.confirmDelivered(server: server, ids: [id]) }
+        default: return false
+        }
+        return true
+    }
+    /// Asks the home once what happened to each message that it can still settle: when the app
+    /// opens, when the connection is back and when the home reports a change. It never sends.
+    func readOpenResults(api: APIClient) async {
+        let server = LocalStore.server(api.baseURL)
+        guard readingResults.insert(server).inserted else { return }
+        defer { readingResults.remove(server) }
+        for row in (try? store.outgoing.openResults(server: server)) ?? [] {
+            guard let owner = work(server, id: row.id)?.owner else { continue }
+            do {
+                guard let result = try await api.replyOutcome(owner: owner, messageID: row.id) else {
+                    // The home never took it. A request that is still on its way has a minute.
+                    if row.mayHaveReachedServer, now() >= (row.completed ?? row.created).addingTimeInterval(MessageState.unconfirmedNotice) {
+                        try await store.writeOutgoing(server: server) {
+                            _ = try $0.reopenRefused(server: server, id: row.id, note: "Not delivered · Your home could not be reached")
+                        }
+                    }
+                    continue
+                }
+                _ = try await settle(result, id: row.id, server: server)
+            } catch let error as APIError where error.status == 404 { continue }
+            catch { return }
+        }
     }
 
     private func deferAttempt(server: String, id: String) {
@@ -354,7 +403,7 @@ import os
                 Task { await drain(api: api) }
                 return id
             }
-            guard work.state == .failed, var message = work.message else { return nil }
+            guard work.state == .failed || original?.deliveryUncertain == true, var message = work.message else { return nil }
             // A message saved without a conversation only borrowed the one its first message
             // created, which a later refusal of that start can retire. It goes out without one.
             if let composed = try store.outgoing.composedMessage(server: server, id: id), composed.conversationId == nil { message = composed }
@@ -392,8 +441,20 @@ import os
     }
 
     func removeFailed(_ id: String, server: String) throws {
-        guard work(server, id: id)?.state == .failed else { return }
+        guard let saved = try store.outgoing.summary(server: server, id: id), saved.refused || saved.possiblyArrived else { return }
+        let prior = work(server, id: id)?.priorMessageIDs ?? []
         try store.outgoing.remove(server: server, ids: [id])
+        hideMessages(prior + [id], server: server)
+    }
+    /// Messages that the User took out of the chat. The home keeps its rows for them.
+    private static let hiddenKind = "hidden-messages"
+    func hiddenMessages(_ server: String) -> [String] {
+        (try? store.record(server: server, kind: Self.hiddenKind, id: "conversation")?.payload)
+            .flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
+    }
+    func hideMessages(_ ids: [String], server: String) {
+        guard let data = try? JSONEncoder().encode(Array((hiddenMessages(server) + ids).suffix(1000))) else { return }
+        try? store.put(server: server, kind: Self.hiddenKind, id: "conversation", data: data)
     }
 
     // MARK: Drain
@@ -582,7 +643,7 @@ import os
         guard destination == conversationID else { return nil }
         let receipt = try await known {
             try await api.conversationReceipts(conversationID, messageIDs: ids)
-                .filter { ids.contains($0.senderMessageId) && $0.fate == "prompt_refused" }
+                .filter { ids.contains($0.senderMessageId) && ["prompt_refused", "prompt_uncertain"].contains($0.fate) }
                 .max { ($0.sourceSequence ?? 0) < ($1.sourceSequence ?? 0) }
         }
         let outcome = try await known { try await api.ownerSendOutcome(owner, messageID: receipt?.senderMessageId ?? newest) }
@@ -604,7 +665,7 @@ import os
                 if let outcome = refusal?.outcome, outcome.savedSessionMissing == true {
                     try await store.writeOutgoing(server: server) {
                         try $0.settle(server: server, id: work.id, state: .failed,
-                            note: "Not delivered · " + (outcome.reason ?? ConversationDelivery.refusalText(outcome.refusalReason)), restoreRejectedMessageDraft: true, savedSessionMissing: true)
+                            note: ConversationDelivery.refusalNote(outcome.refusalReason, detail: outcome.reason), restoreRejectedMessageDraft: true, savedSessionMissing: true)
                     }
                     return
                 }
@@ -647,18 +708,18 @@ import os
             switch result.fate {
             case "refused":
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed,
-                    note: "Not delivered · " + ConversationDelivery.refusalText(result.refusalReason), conversationID: conversationID, restoreRejectedMessageDraft: true) }
+                    note: ConversationDelivery.refusalNote(result.refusalReason), conversationID: conversationID, restoreRejectedMessageDraft: true) }
             case "suppressed":
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed,
-                    note: "Not delivered · " + (result.reason ?? "no longer applicable"), conversationID: conversationID, restoreRejectedMessageDraft: true) }
+                    note: ConversationDelivery.suppressedNote(result.reason), conversationID: conversationID, restoreRejectedMessageDraft: true) }
             case _ where result.accepted:
                 backoff[server]?[work.id] = nil
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent, conversationID: result.conversationId) }
             default:
                 // An uncertain or unknown delivery fate must settle, never resend, and never show
                 // as delivered.
-                try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent, note: ConversationDelivery.unconfirmedNote,
-                    conversationID: result.conversationId) }
+                try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent,
+                    conversationID: result.conversationId, deliveryUncertain: true) }
             }
         } catch {
             await settleFailure(Self.classify(error, sending: message.content), id: work.id, server: server,
@@ -778,7 +839,7 @@ import os
             }
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             let fate: String
-            var refusalReason = "The staff member did not take the \(answer.isDecline ? "decline" : "answer"). The question still waits."
+            var refusalReason = "The \(answer.isDecline ? "decline" : "answer") was not taken. The question still waits."
             do { fate = try await api.answerAsk(submission, operationID: work.id) }
             catch let error as APIError where Self.isRefusal(error) {
                 fate = "refused"
@@ -889,7 +950,7 @@ import os
                 note: "Not sent · Update the server before you approve or send back.") }
         } catch let error as APIError where [401, 403].contains(error.status) {
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
-                note: "Not sent · sign in or check your access to this ticket, then review again.") }
+                note: "Not sent · sign in or check your access to this Worker, then review again.") }
         } catch let error as APIError where Self.isRefusal(error) {
             let note = error.meansTicketDeleted ? ReturnedDecision.deleted : "Not sent · " + error.message
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed, note: note) }

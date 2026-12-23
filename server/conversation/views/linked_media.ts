@@ -1,3 +1,4 @@
+import { OUTCOME_KINDS_SQL } from '../record/data/sender.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import { MessageText, media_size_entries, type MediaSize } from '../message_content.ts';
 import { conversation_event_payload_from_canonical_json as decode } from '../record/codec.ts';
@@ -49,8 +50,7 @@ function attachments(database: Database, ids: Set<string>) {
       CROSS JOIN conversations c ON c.conversation_id=json_extract(request.value,'$[0]')
       LEFT JOIN conversation_events e INDEXED BY conversation_event_kind
         ON e.conversation_id=c.conversation_id AND e.sequence>json_extract(request.value,'$[1]')
-        AND e.kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain',
-          'prompt_discarded','message_to_owner','message_to_agent','agent_message','user_input_answered')
+        AND e.kind IN (${OUTCOME_KINDS_SQL},'message_to_owner','message_to_agent','agent_message','user_input_answered')
         AND instr(e.payload,'"stored_file_id"')>0`,
       [JSON.stringify(requested)],
     ),

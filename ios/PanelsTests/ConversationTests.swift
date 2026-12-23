@@ -42,7 +42,7 @@ struct StubUploads {
         let handle = try FileHandle(forWritingTo: source)
         try handle.truncate(atOffset: UInt64(FileAttachments.maximumBytes) + 1)
         try handle.close()
-        let model = ConversationModel()
+        let model = ComposerDraft()
         let attached = await model.attachFile(source, type: .data, copy: { _, _ in
             XCTFail("An oversized Files pick must be refused before reading its bytes")
         })
@@ -62,7 +62,7 @@ struct StubUploads {
         let handle = try FileHandle(forWritingTo: source)
         try handle.truncate(atOffset: 20_000_001)
         try handle.close()
-        let model = ConversationModel()
+        let model = ComposerDraft()
         let attached = await model.attachFile(source, type: .jpeg, copy: { _, _ in
             XCTFail("Files images must use ImageIO's URL path, not a copy of the whole file")
         })
@@ -77,7 +77,7 @@ struct StubUploads {
         let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".txt")
         defer { try? FileManager.default.removeItem(at: source) }
         try Data("note".utf8).write(to: source)
-        let model = ConversationModel()
+        let model = ComposerDraft()
         let attached = await model.attachFile(source, type: .plainText, fileSize: { _ in nil })
         XCTAssertTrue(attached)
         XCTAssertEqual(model.attachments.first?.savedBytes, Data("note".utf8))
@@ -89,7 +89,7 @@ struct StubUploads {
         defer { try? FileManager.default.removeItem(at: source) }
         try Data([1, 2, 3]).write(to: source)
         let api = APIClient(baseURL: URL(string: "https://video-draft-\(UUID().uuidString).invalid")!)
-        let model = ConversationModel()
+        let model = ComposerDraft()
         model.restore(owner: .ticket("starting-ticket"), api: api, draftID: "starting-note")
         model.draft = "Keep my note"
         let attached = await model.attachVideo(fileName: "clip.mov", load: {
@@ -110,11 +110,11 @@ struct StubUploads {
         defer { try? FileManager.default.removeItem(at: source) }
         try Data([4, 5, 6]).write(to: source)
         let api = APIClient(baseURL: URL(string: "https://shared-video-\(UUID().uuidString).invalid")!)
-        let review = ConversationModel()
+        let review = ComposerDraft()
         review.restore(owner: .ticket("ticket"), api: api, draftID: "shared-note")
         let attached = await review.attachVideo(fileName: "clip.mov", load: { source })
         XCTAssertTrue(attached)
-        let ticket = ConversationModel()
+        let ticket = ComposerDraft()
         ticket.restore(owner: .ticket("ticket"), api: api, draftID: "shared-note")
         let video = try XCTUnwrap(ticket.attachments.first?.savedFile)
         defer { try? FileManager.default.removeItem(at: video.fileURL) }
@@ -123,7 +123,7 @@ struct StubUploads {
         XCTAssertEqual(try Data(contentsOf: video.fileURL), Data([4, 5, 6]),
                        "Saving removal in Review must not invalidate the Ticket page's live reference")
         ticket.attachments.append(.init(piece: "file", data: "YQ==", fileName: "another.txt"))
-        let restored = ConversationModel()
+        let restored = ComposerDraft()
         restored.restore(owner: .ticket("ticket"), api: api, draftID: "shared-note")
         XCTAssertEqual(restored.attachments.first?.savedFile, video)
     }
@@ -132,8 +132,8 @@ struct StubUploads {
     /// not know of it, and its next change saves its own list over the file.
     func testAFileThatLandsFromReviewStaysWhenTheTicketPageChangesItsList() async throws {
         let api = APIClient(baseURL: URL(string: "https://shared-file-\(UUID().uuidString).invalid")!)
-        func page() -> ConversationModel {
-            let page = ConversationModel()
+        func page() -> ComposerDraft {
+            let page = ComposerDraft()
             page.restore(owner: .ticket("ticket"), api: api, draftID: "shared-note")
             return page
         }
@@ -172,26 +172,27 @@ struct StubUploads {
         try failed("edit-me", [.init(text: "Words to keep"), photo, gone, both])
         try failed("remove-me", [.init(text: "Drop this")])
         // Its send went out and never settled, so the server may hold it: no Edit.
-        let held = PendingWork(id: "maybe-held", created: .now, kind: .message, owner: .ticket("ticket"),
+        let held = PendingWork(id: "maybe-held", created: .now.addingTimeInterval(-120), kind: .message, owner: .ticket("ticket"),
             message: ConversationSend(conversationId: "conversation", content: [.init(text: "Maybe held"), photo], senderMessageId: "maybe-held", sentAtUnixMilliseconds: 1))
         try LocalStore.shared.outgoing.enqueue(held, server: server)
         try LocalStore.shared.outgoing.beginAttempt(server: server, id: "maybe-held")
         _ = try LocalStore.shared.outgoing.countUnsettledAttempt(server: server, id: "maybe-held", bound: 1, note: Outbox.droppedUploadNote)
         let model = ConversationModel()
         model.restore(owner: .ticket("ticket"), api: api)
-        model.draft = "Already typed"
-        model.attachments = [both]
+        model.selectConversation("conversation")
+        model.composer.draft = "Already typed"
+        model.composer.attachments = [both]
         let row = try XCTUnwrap(model.outgoing.first { $0.id == "edit-me" })
-        XCTAssertTrue(row.savedFailure)
-        XCTAssertFalse(row.retryable, "Try Again cannot upload a video whose file is gone")
-        XCTAssertTrue(row.editable)
+        XCTAssertEqual(row.undelivered?.sign.action, .edit)
+        XCTAssertEqual(row.undelivered?.actions.contains(.tryAgain), false, "Try again cannot upload a video whose file is gone")
         let maybeHeld = try XCTUnwrap(model.outgoing.first { $0.id == "maybe-held" })
-        XCTAssertTrue(maybeHeld.retryable && maybeHeld.savedFailure)
-        XCTAssertFalse(maybeHeld.editable, "Edit would send it again under a new identity")
+        XCTAssertEqual(maybeHeld.undelivered?.actions, [.sendAgain, .copyMessage, .dismiss], "Edit would send it again under a new identity")
+        model.editFailed("maybe-held")
+        XCTAssertNotNil(Outbox.shared.work(server, id: "maybe-held"))
 
         model.editFailed("edit-me")
-        XCTAssertEqual(model.draft, "Already typed\nWords to keep")
-        XCTAssertEqual(model.attachments, [both, photo], "The home refuses a message that names one file twice")
+        XCTAssertEqual(model.composer.draft, "Already typed\n\nWords to keep")
+        XCTAssertEqual(model.composer.attachments, [both, photo], "The home refuses a message that names one file twice")
         XCTAssertNil(Outbox.shared.work(server, id: "edit-me"))
 
         model.removeFailed("remove-me")
@@ -260,7 +261,7 @@ struct StubUploads {
         let api = APIClient(baseURL: URL(string: "https://lens.\(UUID().uuidString).example")!)
         let model = ConversationModel()
         model.selectConversation("first")
-        model.restore(owner: .chief, api: api, recoverConversationID: false)
+        model.restore(owner: .chief, api: api)
         defer { model.selectConversation("first"); model.selectLens(.focus) }
         XCTAssertEqual(model.lens, .focus)
         model.selectLens(.full)
@@ -269,7 +270,7 @@ struct StubUploads {
 
         let reopened = ConversationModel()
         reopened.selectConversation("first")
-        reopened.restore(owner: .chief, api: api, recoverConversationID: false)
+        reopened.restore(owner: .chief, api: api)
         XCTAssertEqual(reopened.lens, .full)
 
         // A home that has not said it serves Team (an older home) is never asked for it.
@@ -277,7 +278,7 @@ struct StubUploads {
         reopened.selectLens(.team)
         let older = ConversationModel()
         older.selectConversation("first")
-        older.restore(owner: .chief, api: api, recoverConversationID: false)
+        older.restore(owner: .chief, api: api)
         XCTAssertEqual(older.lens, .focus)
 
         // A home that served Team and was then rolled back refuses it: read Focus, forget Team.
@@ -285,7 +286,7 @@ struct StubUploads {
         UserDefaults.standard.set(["focus", "team", "full"], forKey: served)
         let rolledBack = ConversationModel()
         rolledBack.selectConversation("first")
-        rolledBack.restore(owner: .chief, api: api, recoverConversationID: false)
+        rolledBack.restore(owner: .chief, api: api)
         XCTAssertEqual(rolledBack.lens, .team)
         rolledBack.reportReadFailure(APIError(status: 422, message: "invalid lens"))
         XCTAssertEqual(rolledBack.lens, .focus)
@@ -967,23 +968,21 @@ struct StubUploads {
         let accepted = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt"}"#.utf8))
         XCTAssertEqual(staff, ConversationItemPresentation.messageReceived(accepted, name: "The Boss"))
         body.workerStep = .init(decisions: [], brief: "Start", briefAttachments: [])
-        let step = ConversationRow(id: "step", text: "Start", own: false, note: ConversationDelivery.unconfirmedNote, body: body)
+        let step = ConversationRow(id: "step", text: "Start", own: false, note: nil, body: body)
         XCTAssertNil(step.drawnNote)
         var refused = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt_refused"}"#.utf8))
         XCTAssertEqual(ConversationItemPresentation.messageReceived(refused, name: "The Boss").ended, "Not delivered")
         refused.workerStep = body.workerStep
         XCTAssertEqual(ConversationRow(id: "step", text: "Start", own: false, note: "Not delivered", body: refused).drawnNote, "Not delivered")
-        XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationDelivery.unconfirmedNote).drawnNote)
-        XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: "Not delivered").drawnNote, "Not delivered")
         XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationItemPresentation.discardedNote).drawnNote,
                        ConversationItemPresentation.discardedNote, "A discarded message keeps its note")
         XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: nil).drawnNote)
-        XCTAssertNil(ConversationRow(id: "r", text: "Done", own: false, note: "Delivery unconfirmed").drawnNote, "Only the User's messages and steps carry notes")
+        XCTAssertNil(ConversationRow(id: "r", text: "Done", own: false, note: "Not delivered").drawnNote, "Only the User's messages and steps carry notes")
     }
 
     func testSendAdapterEncodesOwnerDoorAndStableIdentityUsingStubOnly() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ConversationRequestStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
         let content: [ConversationSend.Piece] = [.init(text: "Hello"),
             .init(piece: "attachment_upload", uploadId: "upload-1", width: 40, height: 20)]
@@ -1037,20 +1036,20 @@ struct StubUploads {
     func testHEICPhotoBecomesReadableJPEGBeforeItJoinsTheMessage() async throws {
         let source = try Self.heicPhoto()
         let model = ConversationModel()
-        let attached1 = await model.attach(source, type: .heic, fileName: "Picture.heic")
+        let attached1 = await model.composer.attach(source, type: .heic, fileName: "Picture.heic")
         XCTAssertTrue(attached1)
-        let picture = try XCTUnwrap(model.attachments.first)
+        let picture = try XCTUnwrap(model.composer.attachments.first)
         XCTAssertEqual(picture.mediaType, "image/jpeg")
         XCTAssertEqual(picture.fileName, "Picture.jpg")
         XCTAssertNotEqual(picture.savedBytes, source)
         _ = try Self.readJPEG(picture)
-        model.draft = "Keep these words with the prepared photo"
-        let prepared = model.attachments
-        let attached2 = await model.attach(Data("not a photo".utf8), type: .heic, fileName: "Corrupt.heic")
+        model.composer.draft = "Keep these words with the prepared photo"
+        let prepared = model.composer.attachments
+        let attached2 = await model.composer.attach(Data("not a photo".utf8), type: .heic, fileName: "Corrupt.heic")
         XCTAssertFalse(attached2)
-        XCTAssertEqual(model.draft, "Keep these words with the prepared photo")
-        XCTAssertEqual(model.attachments, prepared)
-        XCTAssertTrue(model.composerError?.lowercased().contains("photo") == true)
+        XCTAssertEqual(model.composer.draft, "Keep these words with the prepared photo")
+        XCTAssertEqual(model.composer.attachments, prepared)
+        XCTAssertTrue(model.composer.sendError?.lowercased().contains("photo") == true)
     }
 
     /// Risk: while an agent writes, the next frame removed the reason for a file that did not
@@ -1063,42 +1062,42 @@ struct StubUploads {
             value["coverage"] = ["through_sequence": sequence]
             return try APIClient.decoder().decode(ConversationSnapshot.self, from: JSONSerialization.data(withJSONObject: value))
         }
-        let attached = await model.attach(Data(count: Int(FileAttachments.maximumBytes) + 1), type: .data, fileName: "large.bin")
+        let attached = await model.composer.attach(Data(count: Int(FileAttachments.maximumBytes) + 1), type: .data, fileName: "large.bin")
         XCTAssertFalse(attached)
         XCTAssertNil(model.error, "The status line reads this as a failed read")
         model.beginTail()
         let applied = await model.applyTail(.snapshot(try snapshot(1)), using: service)
         XCTAssertTrue(applied)
-        XCTAssertEqual(model.composerError, FileAttachments.tooLarge)
+        XCTAssertEqual(model.composer.sendError, FileAttachments.tooLarge)
         model.reportReadFailure(APIError(status: 500, message: "The server failed."))
         await model.refresh(using: service, transcript: true)
         XCTAssertNil(model.error, "A read that works clears the failed read")
-        XCTAssertEqual(model.composerError, FileAttachments.tooLarge, "and leaves the box's reason")
+        XCTAssertEqual(model.composer.sendError, FileAttachments.tooLarge, "and leaves the box's reason")
     }
 
     func testMissingPhotoFromPickerReportsAnErrorAndKeepsTheDraft() async throws {
         let model = ConversationModel()
-        model.draft = "Keep this caption"
+        model.composer.draft = "Keep this caption"
 
         let bytes = try Self.jpegPhoto(size: 16)
-        await model.attachPhoto(fileName: "First.jpg", type: .jpeg) { bytes }
-        let attached = await model.attachPhoto(fileName: "Picture.png", type: .png) {
+        await model.composer.attachPhoto(fileName: "First.jpg", type: .jpeg) { bytes }
+        let attached = await model.composer.attachPhoto(fileName: "Picture.png", type: .png) {
             XCTAssertTrue(model.preparingPhoto)
             return nil
         }
 
         XCTAssertFalse(attached)
         XCTAssertFalse(model.preparingPhoto)
-        await model.attachPhoto(fileName: "Last.jpg", type: .jpeg) { bytes }
-        XCTAssertEqual(model.attachments.compactMap(\.fileName), ["First.jpg", "Picture.png", "Last.jpg"])
-        XCTAssertEqual(model.draft, "Keep this caption")
-        XCTAssertEqual(model.failedAttachment, ConversationImagePreparation.Failure.unreadable.localizedDescription)
-        model.attachments.removeAll { $0.preparationError != nil }
-        let pieces = try await model.preparedContent()
+        await model.composer.attachPhoto(fileName: "Last.jpg", type: .jpeg) { bytes }
+        XCTAssertEqual(model.composer.attachments.compactMap(\.fileName), ["First.jpg", "Picture.png", "Last.jpg"])
+        XCTAssertEqual(model.composer.draft, "Keep this caption")
+        XCTAssertEqual(model.composer.failedAttachment, ConversationImagePreparation.Failure.unreadable.localizedDescription)
+        model.composer.attachments.removeAll { $0.preparationError != nil }
+        let pieces = try await model.composer.preparedContent()
         XCTAssertEqual(pieces.compactMap(\.fileName), ["First.jpg", "Last.jpg"])
-        await model.attachPhoto(fileName: "Corrupt.jpg", type: .jpeg) { Data("unreadable".utf8) }
-        XCTAssertEqual(model.attachments.last?.fileName, "Corrupt.jpg")
-        XCTAssertNotNil(model.attachments.last?.preparationError)
+        await model.composer.attachPhoto(fileName: "Corrupt.jpg", type: .jpeg) { Data("unreadable".utf8) }
+        XCTAssertEqual(model.composer.attachments.last?.fileName, "Corrupt.jpg")
+        XCTAssertNotNil(model.composer.attachments.last?.preparationError)
     }
 
     func testOversizedJPEGAndMultiplePhotosFitTheSharedImageBudget() async throws {
@@ -1106,16 +1105,16 @@ struct StubUploads {
         let limit = 3 * 1024 * 1024
         XCTAssertGreaterThan(original.count, limit, "The source must exercise actual JPEG compression, not padding")
         let model = ConversationModel()
-        let attached3 = await model.attach(original, type: .jpeg, fileName: "Large.jpg")
+        let attached3 = await model.composer.attach(original, type: .jpeg, fileName: "Large.jpg")
         XCTAssertTrue(attached3)
-        let first = try XCTUnwrap(model.attachments.first)
+        let first = try XCTUnwrap(model.composer.attachments.first)
         XCTAssertLessThanOrEqual(try XCTUnwrap(first.savedBytes).count, limit)
         _ = try Self.readJPEG(first)
 
-        let attached4 = await model.attach(original, type: .jpeg, fileName: "Another.jpg")
+        let attached4 = await model.composer.attach(original, type: .jpeg, fileName: "Another.jpg")
         XCTAssertTrue(attached4)
-        XCTAssertEqual(model.attachments.count, 2)
-        let bytes = try model.attachments.map { piece in
+        XCTAssertEqual(model.composer.attachments.count, 2)
+        let bytes = try model.composer.attachments.map { piece in
             _ = try Self.readJPEG(piece)
             return try XCTUnwrap(piece.savedBytes).count
         }
@@ -1206,10 +1205,10 @@ struct StubUploads {
             let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
             let image = try Self.referenceThumbnail(source, side: 128 + index)
             expected.append(try Self.encodedImage(image, type: .jpeg, properties: [kCGImageDestinationLossyCompressionQuality: 0.85]))
-            let attached = await model.attachFile(file, type: .jpeg)
+            let attached = await model.composer.attachFile(file, type: .jpeg)
             XCTAssertTrue(attached)
         }
-        let sent = try await model.preparedContent()
+        let sent = try await model.composer.preparedContent()
         XCTAssertEqual(sent.count, expected.count)
         for (piece, bytes) in zip(sent, expected) {
             XCTAssertEqual(piece.savedBytes, bytes, piece.fileName ?? "Photo")
@@ -1219,9 +1218,9 @@ struct StubUploads {
     func testNormalJPEGPhotoKeepsItsBytesAndFilename() async throws {
         let original = try Self.jpegPhoto(size: 16)
         let model = ConversationModel()
-        let attached5 = await model.attach(original, type: .jpeg, fileName: "Normal.jpg")
+        let attached5 = await model.composer.attach(original, type: .jpeg, fileName: "Normal.jpg")
         XCTAssertTrue(attached5)
-        let picture = try XCTUnwrap(model.attachments.first)
+        let picture = try XCTUnwrap(model.composer.attachments.first)
         XCTAssertEqual(picture.savedBytes, original)
         XCTAssertEqual(picture.mediaType, "image/jpeg")
         XCTAssertEqual(picture.fileName, "Normal.jpg")
@@ -1316,7 +1315,7 @@ struct StubUploads {
         model.applyConfiguration(configuration)
         model.applyConfiguration(configuration)
         XCTAssertEqual(model.machineWaitingReason, "Waiting for Studio Mac")
-        XCTAssertEqual(model.resetWarning, "This ends the current one. Queued messages will be discarded.")
+        XCTAssertEqual(model.resetWarning(), "This ends the current one. Queued messages will be discarded.")
         XCTAssertEqual(model.heldPrompts.map(\.text), ["Waiting"])
         XCTAssertTrue(model.rows.isEmpty, "A queued message is not also drawn in the thread")
         model.selectedModel = "user-selection"
@@ -1438,7 +1437,7 @@ struct StubUploads {
 
     func testReadAcknowledgmentAdapterUsesExactConversationAndBoundary() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ConversationRequestStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
         let confirmed = try await api.markConversationRead("historical", through: 8)
         XCTAssertEqual(confirmed, 8)
@@ -1463,14 +1462,23 @@ struct StubUploads {
 
     func testAFailedMessageOffersAnotherModelInTheNewAndTheOldWords() {
         for note in ["the backend did not start", "the selected model is unavailable", "The backend could not start", "model is unavailable"] {
-            XCTAssertTrue(ConversationItemPresentation.offersAnotherModel(reason: nil, note: "Not delivered · " + note, savedSessionMissing: false), note)
+            XCTAssertTrue(Undelivered(cause: .refused, note: "Not delivered · " + note).actions.contains(.chooseModel), note)
         }
-        XCTAssertFalse(ConversationItemPresentation.offersAnotherModel(reason: nil, note: "Not delivered · it was stopped before the agent got it", savedSessionMissing: false))
+        XCTAssertFalse(Undelivered(cause: .refused, note: "Not delivered · it was stopped before the agent got it").actions.contains(.chooseModel))
+    }
+
+    /// Risk: the sign sends a message that the agent refuses again because of its file.
+    func testAFileRefusalOffersEditAndNoTryAgain() {
+        let file = Undelivered(cause: .file, note: ConversationDelivery.refusalNote("attachment_not_supported"))
+        XCTAssertEqual(file.sign.action, .edit)
+        XCTAssertEqual(file.actions, [.edit, .copyMessage, .copyError, .dismiss])
+        let words = ReturnedWords(undelivered: file.at(.box), content: [.init(text: "Read this")])
+        XCTAssertFalse(words.triesAgain(draft: "Read this", attachments: []))
     }
 
     func testQueueActionsUseExistingPromotionAndDiscardDoors() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ConversationRequestStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
         _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", change: .sendNow)
         XCTAssertEqual(ConversationRequestStub.request?.url?.path, "/api/conversation/conversations/conv_1/held-prompts/held-1/promote")
@@ -1569,10 +1577,10 @@ struct StubUploads {
             try store.outgoing.enqueue(PendingWork(id: "original", created: .now, kind: .message, owner: owner, message: message), server: server)
             let model = ConversationModel(outbox: Outbox(store: store))
             model.selectConversation("old")
-            model.restore(owner: owner, api: api, recoverConversationID: false)
-            model.draft = "Keep these unsent words"
-            model.attachments = [.init(piece: "file", data: "dGVzdA==", mediaType: "text/plain", fileName: "draft.txt")]
-            let attachments = model.attachments
+            model.restore(owner: owner, api: api)
+            model.composer.draft = "Keep these unsent words"
+            model.composer.attachments = [.init(piece: "file", data: "dGVzdA==", mediaType: "text/plain", fileName: "draft.txt")]
+            let attachments = model.composer.attachments
             let service = ConversationStub()
             await service.setSnapshot(Self.snapshot([Self.item("old-reply", kind: "agent_message", text: "Old conversation")]))
             await model.refresh(using: service, transcript: true)
@@ -1583,7 +1591,7 @@ struct StubUploads {
             // infer the current conversation from an earlier outgoing message.
             model.didResetConversation("old")
             model.selectConversation("old") // The page task restarts before the store catches up.
-            model.restore(owner: owner, api: api, recoverConversationID: false)
+            model.restore(owner: owner, api: api)
             XCTAssertNil(model.conversationID)
             XCTAssertTrue(model.rows.isEmpty)
             XCTAssertNil(model.status)
@@ -1594,8 +1602,8 @@ struct StubUploads {
 
             model.selectConversation("new")
             XCTAssertTrue(model.rows.isEmpty)
-            XCTAssertEqual(model.draft, "Keep these unsent words")
-            XCTAssertEqual(model.attachments, attachments)
+            XCTAssertEqual(model.composer.draft, "Keep these unsent words")
+            XCTAssertEqual(model.composer.attachments, attachments)
             XCTAssertEqual(try store.outgoing.work(server: server, id: "original")?.message?.conversationId, "old")
             XCTAssertEqual(try store.outgoing.work(server: server, id: "original")?.message?.content.first?.text, "Already recorded")
             XCTAssertFalse(model.outgoing.contains { $0.id == "original" })
@@ -2128,7 +2136,7 @@ struct StubUploads {
         XCTAssertEqual(draft.fields, [:], "A save leaves no value behind")
         let shown = CredentialRequestEntry.current(body, draft: draft)
         XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect · APP_STORE_CONNECT · API key saved")
-        XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued for the staff member.")
+        XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued.")
         XCTAssertEqual(CredentialRequestEntry.pastedKeyNote(" Bearer abc ", bearer: true)?.text,
                        "3 characters · Removes spaces at the ends and the \"Bearer \" prefix")
 
@@ -2328,12 +2336,12 @@ import os
     func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
         let api = APIClient(baseURL: URL(string: "https://stop-\(UUID().uuidString.lowercased()).invalid")!)
         let turn = ConversationModel()
-        turn.draft = "Chat"
+        turn.composer.draft = "Chat"
         turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
             #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"q","row_key":"ask","source_sequence":1}}"#.utf8))
         let speech = VoiceRecorder()
         defer { speech.cancel() }
-        let editor = ConversationModel()
+        let editor = ComposerDraft()
         let box = ConversationComposer(model: editor, owner: .chief, reviewReply: true,
             replySendDisabled: true, answeringQuestion: true, chatTurn: turn, speech: speech)
         XCTAssertEqual(box.primary, .stopTurn, "Nothing is given, so the one button stops the turn")
@@ -2364,37 +2372,37 @@ import os
             XCTAssertEqual(box.primaryDisabled, disabled, line: line)
             XCTAssertEqual(box.answerIncomplete, quiet, line: line)
         }
-        let chat = ConversationModel(), send = ConversationComposer.Primary.send(ObjectIdentifier(chat))
-        var box = ConversationComposer(model: chat, owner: .chief)
+        let chat = ConversationModel(), send = ConversationComposer.Primary.send(ObjectIdentifier(chat.composer))
+        var box = ConversationComposer(model: chat.composer, owner: .chief, chatTurn: chat)
         check(box, .record, "mic", "Record voice input")
-        chat.draft = "W"
+        chat.composer.draft = "W"
         check(box, send, "arrow.up", "Send message")
-        chat.draft = ""
+        chat.composer.draft = ""
 
         chat.status = try status()
         check(box, .stopTurn, "stop.fill", "Stop the turn")
-        chat.draft = "W"
+        chat.composer.draft = "W"
         check(box, send, "arrow.up", "Send message")
-        chat.draft = ""
-        chat.attachments = [.init(piece: "file", data: "YQ==", mediaType: "text/plain", fileName: "note.txt")]
+        chat.composer.draft = ""
+        chat.composer.attachments = [.init(piece: "file", data: "YQ==", mediaType: "text/plain", fileName: "note.txt")]
         check(box, send, "arrow.up", "Send message")
-        chat.attachments = []
+        chat.composer.attachments = []
         check(box, .stopTurn, "stop.fill", "Stop the turn")
 
         let speech = VoiceRecorder()
         speech.phase = .failed
-        box = ConversationComposer(model: chat, owner: .chief, speech: speech)
+        box = ConversationComposer(model: chat.composer, owner: .chief, chatTurn: chat, speech: speech)
         check(box, .stopTurn, "stop.fill", "Stop the turn")
-        chat.draft = "W"
+        chat.composer.draft = "W"
         check(box, send, "arrow.up", "Send message", disabled: true)
-        chat.draft = ""
+        chat.composer.draft = ""
 
         chat.status = try status(#","pending_permission":{"kind":"permission","request_id":"p","row_key":"ask","source_sequence":1}"#)
-        box = ConversationComposer(model: chat, owner: .chief, statusNote: "Send this message now", chatTurn: chat)
+        box = ConversationComposer(model: chat.composer, owner: .chief, statusNote: "Send this message now", chatTurn: chat)
         check(box, .stopTurn, "stop.fill", "Stop the turn")
-        chat.draft = "W"
+        chat.composer.draft = "W"
         check(box, send, "arrow.up", "Send this message now")
-        chat.draft = ""
+        chat.composer.draft = ""
 
         let api = APIClient(baseURL: URL(string: "https://composer-\(UUID().uuidString.lowercased()).invalid")!)
         let server = LocalStore.server(api.baseURL), saved = try api.url("/api/conversation/conversations/spoken").absoluteString
@@ -2427,7 +2435,7 @@ import os
             #"{"is_running":true,"pending_permission_ask":null,"pending_user_input":{"request_id":"request-1","questions":[{"question_id":"colour","header":"","question":"Which colour?","options":[{"label":"Blue","description":"Calm"}],"multi_select":false,"allow_other":true}]}}"#.utf8))
         defer { try? LocalStore.shared.remove(server: server, kind: "cache", id: saved) }
         let turn = ConversationModel()
-        turn.draft = "Chat words"
+        turn.composer.draft = "Chat words"
         turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
             #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"request-1","row_key":"row","source_sequence":4}}"#.utf8))
         let decision = try XCTUnwrap(turn.askDecision)
@@ -2441,9 +2449,9 @@ import os
         turn.status?.pendingUserInput = nil
         box.primaryAction(press)
         XCTAssertFalse(sent)
-        let message = ConversationComposer(model: turn, owner: .chief)
+        let message = ConversationComposer(model: turn.composer, owner: .chief, chatTurn: turn)
         XCTAssertNotEqual(press, message.primary)
-        turn.draft = ""
+        turn.composer.draft = ""
         XCTAssertNotEqual(press, message.primary)
     }
 }

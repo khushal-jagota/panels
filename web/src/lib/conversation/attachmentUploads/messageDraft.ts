@@ -1,10 +1,11 @@
+import { isMessageDraft, openDraft } from "../../outbox/drafts";
 import { base64ToBytes } from "../../encoding";
 import type { SentMessagePiece } from "../wire";
-import { readDraftPieces, saveDraftPieces } from "../sentMessages/store";
+import { readDraftPieces, saveDraftPieces } from "../../outbox/draftPieces";
 import { attachmentUploadAdapter } from "./adapter";
 import type { PendingAttachment, UploadDestination } from "./contracts";
 import { recallDraftUploads, rememberDraftUploads, savedUploadKeys } from "./localSends";
-import { saveAttachmentFiles } from "./updateHandoff";
+import { saveAttachmentFiles } from "../../outbox/files";
 import { attachmentIsTransferring, attachmentTransfersFor, openAttachmentDraft, publishAttachmentDraft, restoredPendingUploads, returnTransferToDraft, withMissingUploads } from "./uploads";
 
 /** Old saved messages can still have inline bytes. Edit gives them the same upload as a new file. */
@@ -43,6 +44,7 @@ export function importMessageFiles(key: string, destination: UploadDestination, 
 }
 
 async function migrate(key: string, destination: UploadDestination, reviewId: string): Promise<SentMessagePiece[]> {
+  if (isMessageDraft(key)) await openDraft(key);
   const review = "review-draft:" + reviewId;
   // A Ticket switch used to save the answer over the message. Check missing tokens
   // with home before they can be sent. A linked or cancelled token leaves the draft.

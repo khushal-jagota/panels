@@ -1,4 +1,4 @@
-import type { NavigationRecord, ViewRecord } from '../../../web/src/lib/navigation/contracts.ts';
+import type { NavigationRecord, ViewRecord } from '../../shared/navigation.ts';
 import type { Fact, Key } from './contracts.ts';
 import type { TicketNeed } from '../../tickets/contracts.ts';
 import { compact } from '../logic/json.ts';
@@ -54,7 +54,6 @@ export function project(
           'latest_ask_at',
           'latest_owner_message_sequence',
           ...(withPendingAsk ? ['pending_ask', 'pending_ask_identity'] : []),
-          'error_acknowledged_through_sequence',
           'attention',
         ].map((name) => [name, value[name]]),
       ),

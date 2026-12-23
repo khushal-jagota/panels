@@ -60,7 +60,7 @@ struct NavigationManager: Sendable {
     let updatedAt: Double
     let settled: Bool
     var archivedAt: Double? = nil
-    let projectId: String
+    let projectId: String?
     let project: String?
     let recap: String
     let recapPreview: String
@@ -136,10 +136,10 @@ struct NavigationPresentation: Sendable {
                 projectId: row.projectId, project: project)
         }
         let managers: [NavigationManager] = rawManagers.compactMap { id, row in
-            guard !row.isLean, let projectId = row.projectId else { return nil }
+            guard !row.isLean else { return nil }
             let facts = known(row.conversationId)
             return NavigationManager(id: id, title: row.title, createdAt: row.createdAt, updatedAt: row.updatedAt, settled: row.settled,
-                archivedAt: row.archivedAt, projectId: projectId, project: projects[projectId], recap: row.recap ?? "", recapPreview: row.recapPreview ?? "",
+                archivedAt: row.archivedAt, projectId: row.projectId, project: row.projectId.flatMap { projects[$0] }, recap: row.recap ?? "", recapPreview: row.recapPreview ?? "",
                 conversationId: row.conversationId, signal: NavigationSignal(facts), awaitingReply: facts?.messageForOwner,
                 awaitingAnswer: facts?.awaitingAnswer)
         }

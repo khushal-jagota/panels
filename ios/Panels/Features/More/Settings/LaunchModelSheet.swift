@@ -20,9 +20,9 @@ struct LaunchModelSheet: View {
 
     var body: some View {
         SheetForm(title: "Model", showsError: false, isFullHeight: true, action: action) {
-            ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saveError: action.error, use: use)
+            ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saved: save.opened.employeeBackend, saveError: action.error, use: use)
         }
-        .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, start: start))
+        .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, saved: save.opened.employeeBackend, start: start))
         // The open setup belongs to the home that it came from.
         .onChange(of: LocalStore.server(store.baseURL)) { _, _ in dismiss() }
     }
@@ -38,7 +38,7 @@ struct LaunchModelSheet: View {
         }, {
             do { try await save.send(next, using: client) }
             catch LaunchModelSave.Refusal.changedElsewhere {
-                let cards = catalog.value?.pickerChoices() ?? []
+                let cards = catalog.value?.pickerChoices(saved: save.opened.employeeBackend) ?? []
                 picks = ModelChoice(); picks.fill(from: start(cards), in: cards)
                 await save.owner.refresh(resources)
                 throw LaunchModelSave.Refusal.changedElsewhere

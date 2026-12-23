@@ -2,7 +2,7 @@ import { openAsBlob } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { is_record } from '../../core/records.ts';
-import { check_external_testflight } from '../../ios_compatibility/check.ts';
+import { check_testflight } from '../../ios_compatibility/check.ts';
 import { sha256_file } from '../backup/evidence.ts';
 import type { PublicationSourceRun } from './publication_contracts.ts';
 import type { GitHubPublicationOptions } from './github_publication_contracts.ts';
@@ -148,8 +148,8 @@ export async function publish_github_release(options: GitHubPublicationOptions):
     new Blob([JSON.stringify(permanent) + '\n'], { type: 'application/json' }),
   );
   // TestFlight availability can lapse while the checked assets upload to the draft.
-  check_external_testflight(
-    record(audit.ios_review).external_testflight,
+  check_testflight(
+    record(audit.ios_review),
     id(record(record(receipt.compatibility).ios).minimum_build),
   );
   const published = await request(

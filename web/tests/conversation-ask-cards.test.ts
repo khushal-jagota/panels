@@ -1,5 +1,6 @@
 import { render } from "svelte/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { tabStorage } from "./support/tabStorage";
 import PermissionAskCard from "../src/components/conversation/PermissionAskCard.svelte";
 import UserInputQuestionPanel from "../src/components/conversation/UserInputQuestionPanel.svelte";
 import ConversationCredentialRequestCard from "../src/components/conversation/ConversationCredentialRequestCard.svelte";
@@ -254,13 +255,6 @@ describe("the ask shell", () => {
   });
 });
 
-function stubDraftStorage() {
-  const stored = new Map<string, string>();
-  vi.stubGlobal("window", {sessionStorage: {getItem: (key: string) => stored.get(key) ?? null,
-    setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)}});
-  return stored;
-}
-
 describe("an own answer written in the composer", () => {
   const single = { question_id: "style", header: "Style", question: "Which?", multi_select: false, allow_other: true, options: [{ label: "Soft shapes", description: "" }] };
   const multi = { ...single, question_id: "tone", multi_select: true };
@@ -268,7 +262,7 @@ describe("an own answer written in the composer", () => {
   it("clears an offered message only when the answer actually sent those words", async () => {
     const { initialUserInputDraft, rememberUserInputDraft, finishUserInputDraft, recallUserInputDraft, declineLosesAnswer, emptyUserInputDraft, toggleUserInputChoice, withOwnAnswer } = await import("../src/lib/conversation/userInput");
     const { textDraft } = await import("../src/lib/conversation/composerDraft");
-    stubDraftStorage();
+    tabStorage();
     const message = textDraft("reply");
     message.text = "Check on mobile";
     const request = { requestId: "style-question", questions: [single] };
@@ -295,7 +289,6 @@ describe("an own answer written in the composer", () => {
     expect(loses(offered.draft, [{ ...held, uploadId: undefined, phase: "uploading" }], [held])).toBe(false);
     expect(loses(offered.draft, [piece, { ...piece, upload_id: "answer" }], [held])).toBe(true);
     expect(loses(offered.draft, [{ ...held, fileKey: "other-file", uploadId: "answer" }], [held])).toBe(true);
-    expect(loses(offered.draft, [{ piece: "file", data: "bm90ZXM=", file_name: "notes.txt", media_type: "text/plain" }], [held])).toBe(true);
 
     // A decline sends no words, so the offered message stays and the question's draft goes.
     rememberUserInputDraft("chat", offered);
@@ -335,7 +328,7 @@ describe("an own answer written in the composer", () => {
     finishUserInputDraft("c", {requestId: "previous", questions: [single]}, { style: { answers: [], attachments: [{ piece: "attachment_upload", upload_id: "sent" }] } }, "next");
     expect(openAttachmentDraft("next")).toEqual(next.slice(1));
     const { completeUserInputAnswers, emptyUserInputDraft, toggleUserInputChoice } = await import("../src/lib/conversation/userInput");
-    const file = { piece: "file" as const, data: "bm90ZXM=", file_name: "notes.txt", media_type: "text/plain" };
+    const file = { piece: "attachment_upload" as const, upload_id: "notes" };
     const second = { ...single, question_id: "proof" };
     const selected = toggleUserInputChoice(emptyUserInputDraft(), second, "Soft shapes");
     expect(completeUserInputAnswers(selected, [single, second], { style: [file] })).toEqual({
@@ -359,12 +352,12 @@ describe("an own answer written in the composer", () => {
 
 it("restores later-question file references to their own question and refuses a replaced request", async () => {
   const { rememberUserInputDraft, recallUserInputDraft, clearUserInputDraft, initialUserInputDraft, userInputUploadDraftKey } = await import("../src/lib/conversation/userInput");
-  const stored = stubDraftStorage();
+  const stored = tabStorage();
   const question = { question_id: "first", header: "First", question: "Which?", options: [], multi_select: false, allow_other: true };
   const request = { requestId: "request-one", questions: [question, { ...question, question_id: "later" }] };
   rememberUserInputDraft("conversation-one", {requestId: request.requestId, step: 1,
     draft: { selected: {}, other: { later: "Use this binary" } },
-    attachmentsByQuestion: { later: [{piece:"attachment_upload",upload_id:"later-file"},{piece:"image",data:"legacy-bytes-must-not-enter-text-store",media_type:"image/png"}] }});
+    attachmentsByQuestion: { later: [{piece:"attachment_upload",upload_id:"later-file"},JSON.parse('{"piece":"image","data":"legacy-bytes-must-not-enter-text-store","media_type":"image/png"}')] }});
   const restored = recallUserInputDraft("conversation-one", request)!;
   const initialized = initialUserInputDraft(request, restored, "outer active words", []);
   expect(initialized.step).toBe(1);

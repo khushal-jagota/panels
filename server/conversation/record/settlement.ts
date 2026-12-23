@@ -3,7 +3,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { performance } from 'node:perf_hooks';
 import { PlannerError } from '../../core/contracts.ts';
 
-const WRITE_LOCK_RETRY_MILLISECONDS = 50;
+import { WRITE_LOCK_RETRY_MILLISECONDS } from '../../shared/conversation.ts';
 const WRITE_FAILURE_FIRST_RETRY_MILLISECONDS = 500;
 const WRITE_FAILURE_MAX_RETRY_MILLISECONDS = 30_000;
 const PERMANENT_SAVE_FAILURE_RETRIES = 3;

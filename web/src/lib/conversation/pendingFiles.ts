@@ -1,26 +1,4 @@
-import { base64DecodedByteCount } from "../encoding";
-import type { SentMessagePiece } from "./wire";
-
-const MEDIA_TYPE_BY_EXTENSION = new Map<string, string>([
-  ["pdf", "application/pdf"],
-  ["txt", "text/plain"],
-  ["log", "text/plain"],
-  ["md", "text/markdown"],
-  ["markdown", "text/markdown"],
-  ["csv", "text/csv"],
-  ["tsv", "text/tab-separated-values"],
-  ["json", "application/json"],
-  ["jsonl", "application/x-ndjson"]
-]);
-
-/** A file inside a message that a tab saved before every file went through uploads. */
-export type PendingConversationFile = {
-  id: number;
-  fileName: string;
-  mediaType: string;
-  byteCount: number;
-  data: string;
-};
+import { MEDIA_TYPES } from "../../../../server/shared/conversation";
 
 function extensionOf(fileName: string): string {
   const dot = fileName.lastIndexOf(".");
@@ -28,7 +6,7 @@ function extensionOf(fileName: string): string {
 }
 
 export function conversationFileMediaType(fileName: string): string | null {
-  return MEDIA_TYPE_BY_EXTENSION.get(extensionOf(fileName)) ?? null;
+  return MEDIA_TYPES["." + extensionOf(fileName)] ?? null;
 }
 
 export function isSafeConversationFileName(fileName: string): boolean {
@@ -40,34 +18,4 @@ export function isSafeConversationFileName(fileName: string): boolean {
     && !fileName.includes("\\")
     && !/[\u0000-\u001f\u007f]/.test(fileName)
   );
-}
-
-export function pendingFilesAsPieces(
-  files: readonly PendingConversationFile[]
-): SentMessagePiece[] {
-  return files.map((file) => ({
-    piece: "file",
-    data: file.data,
-    media_type: file.mediaType,
-    file_name: file.fileName
-  }));
-}
-
-export function restoredPendingFiles(
-  pieces: readonly SentMessagePiece[],
-  firstId: number
-): { files: PendingConversationFile[]; nextId: number } {
-  const filePieces = pieces.filter(
-    (piece): piece is Extract<SentMessagePiece, { piece: "file" }> => piece.piece === "file"
-  );
-  return {
-    files: filePieces.map((piece, index) => ({
-      id: firstId + index,
-      fileName: piece.file_name,
-      mediaType: piece.media_type,
-      byteCount: base64DecodedByteCount(piece.data),
-      data: piece.data
-    })),
-    nextId: firstId + filePieces.length
-  };
 }

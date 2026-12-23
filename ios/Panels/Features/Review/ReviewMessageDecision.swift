@@ -66,10 +66,10 @@ extension APIClient {
 }
 
 @MainActor @Observable final class ReviewMessageDecision {
-    let composer: ConversationModel
+    let composer: ComposerDraft
     @ObservationIgnored private let savedWork: ((String) -> [PendingWork])?
     @ObservationIgnored private let refreshSavedWork: (String) -> Void
-    init(composer: ConversationModel = ConversationModel(), savedWork: ((String) -> [PendingWork])? = nil,
+    init(composer: ComposerDraft = ComposerDraft(), savedWork: ((String) -> [PendingWork])? = nil,
          refreshSavedWork: @escaping (String) -> Void = { _ in }) {
         self.composer = composer
         self.savedWork = savedWork
@@ -117,17 +117,24 @@ extension APIClient {
     private(set) var attempt: PendingWork?
     @ObservationIgnored private var attemptFact: OutgoingStore.Summary?
     func refreshAttempt() {
-        guard let api, let attemptID else { attempt = nil; return }
+        guard let api, let attemptID else { attempt = nil; attemptFact = nil; returnedWords = nil; unconfirmed = nil; return }
         let server = LocalStore.server(api.baseURL)
+        let fact = try? LocalStore.shared.outgoing.summary(server: server, id: attemptID)
         if let savedWork {
             attempt = savedWork(server).first { $0.id == attemptID }
-        } else {
-            let fact = try? LocalStore.shared.outgoing.summary(server: server, id: attemptID)
-            guard fact != attemptFact else { return }
-            attemptFact = fact
+        } else if fact != attemptFact || attempt == nil {
             attempt = Outbox.shared.work(server, id: attemptID)
+        } else if attemptState(fact) == (returnedWords?.undelivered ?? unconfirmed?.undelivered) { return }
+        attemptFact = fact
+        let state = attemptState(fact)
+        unconfirmed = state.flatMap { state in
+            state.unconfirmed ? UnconfirmedMessage(id: attemptID, text: attempt?.displayText ?? "", undelivered: state) : nil
         }
-        if let attempt, attempt.state == .failed, let message = attempt.message,
+        returnedWords = state.flatMap { state in
+            state.unconfirmed ? nil : ReturnedWords(undelivered: state, content: attempt?.message?.content ?? [])
+        }
+        stateChange.schedule(fact?.nextMessageState(after: .now, hasFiles: false)) { [weak self] in self?.refreshAttempt() }
+        if let attempt, returnedWords != nil, let message = attempt.message,
            composer.draft.isEmpty, composer.attachments.isEmpty {
             let draftID = "review-message:\(message.conversationId ?? "")"
             let draft = try? LocalStore.shared.record(server: server, kind: "draft", id: draftID)
@@ -136,10 +143,42 @@ extension APIClient {
         }
     }
 
+    @ObservationIgnored private let stateChange = MessageStateChange()
+    /// The refused reply whose words are back in the box.
+    private(set) var returnedWords: ReturnedWords?
+    /// The reply that possibly arrived. It stands above the box, which is free.
+    private(set) var unconfirmed: UnconfirmedMessage?
+    private func attemptState(_ fact: OutgoingStore.Summary?) -> Undelivered? {
+        guard let attempt else { return nil }
+        if let fact { return fact.messageState(banner: nil, now: .now, missingFile: attempt.hasMissingFile).undelivered.map { $0.unconfirmed ? $0 : $0.at(.box) } }
+        return attempt.state == .failed ? Undelivered(cause: .refused, note: attempt.note, place: .box) : nil
+    }
+    private var needsAction: Bool { attemptFact.map { $0.comesBack(now: .now) } ?? (attempt?.state == .failed) }
+
+    /// The menu's Dismiss. The words in the box stay.
+    func dismissAttempt() {
+        guard let api, let attemptID else { return }
+        do { try Outbox.shared.removeFailed(attemptID, server: LocalStore.server(api.baseURL)) }
+        catch { sendError = error.localizedDescription; return }
+        self.attemptID = nil
+        refreshAttempt()
+    }
+    /// Sends the reply that possibly arrived once more, after a tap. A new draft in the box stays.
+    func sendAgain(onSave: @escaping (Int) -> Void) async {
+        guard let api, let unconfirmed, let through = attempt?.message?.ownerReadThroughSequence, !busy else { return }
+        composer.sending = true; sendError = nil
+        defer { composer.sending = false }
+        guard let next = await Outbox.shared.retry(unconfirmed.id, api: api) else {
+            sendError = Outbox.shared.store.saveError ?? "The reply could not be saved."
+            return
+        }
+        didSaveReply(next, revision: nil, server: LocalStore.server(api.baseURL), through: through, onSave: onSave)
+    }
+
     /// This presentation can leave on its own save. A restored reply can only close
     /// a card if it covers the entire unread run, including the latest queue facts.
     var acceptedReplyThrough: Int? {
-        guard let attempt, attempt.state != .failed, let bound = attempt.message?.ownerReadThroughSequence else { return nil }
+        guard let attempt, !needsAction, let bound = attempt.message?.ownerReadThroughSequence else { return nil }
         if attempt.id == locallySavedReply?.id { return bound }
         let latest = max(through, item?.latestOwnerMessageSequence ?? 0)
         return latest > 0 && bound >= latest ? bound : nil
@@ -161,9 +200,7 @@ extension APIClient {
         let started = ContinuousClock.now
         refreshSavedWork(LocalStore.server(api.baseURL))
         if !loaded {
-            composer.conversationID = id
-            composer.restore(owner: owner, api: api, draftID: "review-message:\(id)", savedWork: self.saved(LocalStore.server(api.baseURL)))
-            composer.deliveryMode = "steer"
+            composer.restore(owner: owner, api: api, draftID: "review-message:\(id)")
         }
         let incoming: [ReviewUnreadMessage]
         var note: String?
@@ -208,7 +245,7 @@ extension APIClient {
                 $0.message?.conversationId == id && $0.message?.ownerReadThroughSequence != nil
             }?.id
             refreshAttempt()
-            if let attempt, attempt.state != .failed, let message = attempt.message {
+            if let attempt, !needsAction, let message = attempt.message {
                 if accepted { restoreDraft(from: message) }
                 else if composer.draft == message.content.compactMap(\.text).joined(separator: "\n"),
                         composer.attachments == message.content.filter({ $0.piece != "text" }) {
@@ -230,30 +267,20 @@ extension APIClient {
         guard let api, let item, let owner = item.owner, let id = item.conversationId,
               loaded, !messages.isEmpty, !historical, destinationIsCurrent(), !busy, !accepted,
               !composer.preparingPhoto, !composer.hasPendingVoice else { return nil }
-        let refused = attempt.flatMap { $0.state == .failed ? $0 : nil }
+        let refused = returnedWords == nil ? nil : attempt
         let through = refused?.message?.ownerReadThroughSequence ?? presentedThrough ?? 0
         let server = LocalStore.server(api.baseURL)
-        let retryOriginal = refused.map {
-            (try? LocalStore.shared.outgoing.summary(server: server, id: $0.id))??.mayHaveReachedServer == true
-        } ?? false
         let text = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard retryOriginal || !text.isEmpty || !composer.attachments.isEmpty else { return nil }
+        guard !text.isEmpty || !composer.attachments.isEmpty else { return nil }
         composer.sending = true
         sendError = nil
         return Task {
             defer { composer.sending = false }
-            // This reply may already be on the server, so Try Again sends it as it
-            // was, under its own ID, as the conversation's Try Again does.
-            var content: [ConversationSend.Piece]?
-            if !retryOriginal {
-                do { content = try await composer.preparedContent() }
-                catch is CancellationError { return false }
-                catch { sendError = error.localizedDescription; return false }
-            }
-            // A retry of uncertain delivery sends the original even if a different draft was
-            // typed, and the card must leave those edits alone.
-            let current = (text.isEmpty ? [] : [ConversationSend.Piece(text: text)]) + composer.attachments
-            let revision = retryOriginal && refused?.message?.content != current ? nil : composer.composerRevision
+            let content: [ConversationSend.Piece]
+            do { content = try await composer.preparedContent() }
+            catch is CancellationError { return false }
+            catch { sendError = error.localizedDescription; return false }
+            let revision = composer.editCount
             guard !Task.isCancelled, !historical, self.item?.conversationId == id, self.item?.owner == owner,
                   destinationIsCurrent() else { return false }
             if let refused {
@@ -265,7 +292,6 @@ extension APIClient {
                 didSaveReply(replacement, revision: revision, server: server, through: through, onSave: onSave)
                 return true
             }
-            guard let content else { return false }
             let messageID = UUID().uuidString
             var message = ConversationSend(conversationId: id, content: content,
                 senderMessageId: messageID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: through)
@@ -298,8 +324,8 @@ extension APIClient {
     func clearAcceptedDraft() {
         // The card can finish its exit after the same reply comes back refused.
         refreshAttempt()
-        guard let attempt, attempt.state != .failed else { return }
-        if let saved = locallySavedReply, saved.id == attempt.id, saved.revision != composer.composerRevision { return }
+        guard let attempt, !needsAction else { return }
+        if let saved = locallySavedReply, saved.id == attempt.id, saved.revision != composer.editCount { return }
         composer.draft = ""
         composer.attachments = []
     }

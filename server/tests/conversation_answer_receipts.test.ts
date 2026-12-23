@@ -1,3 +1,7 @@
+import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
+import { OWNER } from '../core/contracts.ts';
+import { Readable } from 'node:stream';
 import { expect, test, vi } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
 import {
@@ -205,18 +209,20 @@ test('answer uploads retain readable files and their identity across retries and
       ],
     },
   );
-  const send = (bytes = 'attachment evidence', reverse = false) => {
-    const proof = {
-      answers: [],
-      attachments: [
-        {
-          piece: 'file',
-          file_name: 'proof.txt',
-          media_type: 'text/plain',
-          data: Buffer.from(bytes).toString('base64'),
-        },
-      ],
-    };
+  const uploads = new AttachmentUploadService(f.database, f.database_path);
+  const proof_file = async (text: string) => {
+    const bytes = Buffer.from(text);
+    const { upload_id } = uploads.reserve(OWNER, {
+      destination: { kind: 'conversation', id: 'core', expected_conversation_id: 'core' },
+      filename: 'proof.txt',
+      byte_count: bytes.length,
+    });
+    await uploads.transfer(upload_id, Readable.from([bytes]));
+    return { piece: 'attachment_upload', upload_id };
+  };
+  const original = await proof_file('attachment evidence');
+  const send = (file = original, reverse = false) => {
+    const proof = { answers: [], attachments: [file] };
     const scope = { answers: ['Composer'] };
     return app.inject({
       method: 'POST',
@@ -237,6 +243,26 @@ test('answer uploads retain readable files and their identity across retries and
     expect(ordinary).toMatchObject({ request_id, questions: [{}, {}] });
     expect(ordinary).not.toHaveProperty('can_decline');
     for (const question of ordinary.questions) expect(question).not.toHaveProperty('text_only');
+    const old = await app.inject({
+      method: 'POST',
+      url: '/api/conversation/conversations/core/user-input-answers',
+      payload: {
+        request_id,
+        operation_id: 'upload-answer',
+        answers: {
+          scope: { answers: ['Composer'] },
+          proof: {
+            answers: ['Proof'],
+            attachments: [
+              { piece: 'file', data: 'YQ==', file_name: 'proof.txt', media_type: 'text/plain' },
+            ],
+          },
+        },
+      },
+    });
+    expect(old.statusCode).toBe(422);
+    expect(old.json()).toEqual({ detail: 'This file was sent in an old way. Attach it again.' });
+    expect(answer_rows()).toHaveLength(0);
     const missing = await app.inject({
       method: 'POST',
       url: '/api/conversation/conversations/core/user-input-answers',
@@ -254,7 +280,7 @@ test('answer uploads retain readable files and their identity across retries and
     });
     expect(missing.statusCode).toBe(404);
     expect((await send()).json()).toEqual({ fate: 'applied' });
-    expect((await send('attachment evidence', true)).json()).toEqual({ fate: 'applied' });
+    expect((await send(original, true)).json()).toEqual({ fate: 'applied' });
     const rows = answer_rows();
     expect(rows).toHaveLength(1);
     const payload = rows[0]
@@ -263,7 +289,7 @@ test('answer uploads retain readable files and their identity across retries and
       .attachments![0];
     expect(
       Buffer.from(
-        await f.core.options.message_files.read('core', attachment.stored_file_id),
+        await new ConversationMessageFiles(f.database_path).read('core', attachment.stored_file_id),
       ).toString(),
     ).toBe('attachment evidence');
     const { row_body } = await import('../conversation/views/logic/bodies.ts');
@@ -292,7 +318,7 @@ test('answer uploads retain readable files and their identity across retries and
     expect(
       received.find((answer) => answer.question_id === 'proof')!.attachments![0].stored_file_id,
     ).toBe(attachment.stored_file_id);
-    expect((await send('changed bytes')).statusCode).toBe(422);
+    expect((await send(await proof_file('changed bytes'))).statusCode).toBe(422);
     expect(
       (await child.inspect()).calls.filter((call) => call.command === 'answer_user_input'),
     ).toHaveLength(1);

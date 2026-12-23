@@ -1,7 +1,5 @@
 import SwiftUI
 
-enum DecisionSheet: String, Identifiable { case approve, reviewer; var id: String { rawValue } }
-
 private struct ApprovalSheet: View {
     let ticket: TicketDetail
     let manifest: ReviewWorkerManifest

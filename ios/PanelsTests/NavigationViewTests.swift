@@ -55,7 +55,7 @@ final class NavigationViewTests: XCTestCase {
         let initial = try snapshot([first, second, parentManager(), conversation("c")], windows: [window])
         let rows = try XCTUnwrap(NavigationPresentation(initial.content.records).workspaceSettledManagers(in: initial))
         XCTAssertEqual(rows.map(\.id), ["second", "first"], "Window membership excludes another loaded Manager and owns order")
-        XCTAssertEqual(rows.last?.project, "", "Lean records do not invent a project")
+        XCTAssertNil(rows.last?.project, "Lean records do not invent a project")
         XCTAssertEqual(rows.last?.conversationSignal?.messageForOwner, true)
         let read = try snapshot([first, second, parentManager(), conversation("c", message: false)], windows: [window])
         let updated = try XCTUnwrap(NavigationPresentation(read.content.records).workspaceSettledManagers(in: read))
@@ -101,6 +101,16 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(presentation.managersById["settled"]?.recap, "Retained for selection")
         XCTAssertEqual(presentation.managersById["settled"]?.project, "one")
         XCTAssertEqual(presentation.managersById["settled"]?.archivedAt, 5)
+        for projectID in [nil, NSNull(), ""] as [Any?] {
+            var value = try XCTUnwrap(full["value"] as? [String: Any])
+            value["project_id"] = projectID
+            var row = full
+            row["value"] = value
+            let view = try snapshot([project("p", "one"), row], windows: [window])
+            let managers = try XCTUnwrap(NavigationPresentation(view.content.records).workspaceManagers(in: view))
+            XCTAssertEqual(managers.map(\.id), ["settled"], "A Manager without a project stays in the sidebar")
+            XCTAssertNil(managers.first?.project)
+        }
 
         XCTAssertEqual(refusal(NavigationViewFrames.apply(advanced, try frame(["event": "checkpoint", "previous_coverage": coverage("1"), "coverage": coverage("2"), "content_version": "other"]))), .checkpointChangedContent)
         XCTAssertEqual(refusal(NavigationViewFrames.apply(promoted, patch)), .obsolete, "A patch from an older coverage revision")
@@ -225,6 +235,16 @@ final class NavigationViewTests: XCTestCase {
             XCTAssertEqual(TicketMachine.name(nil, machineId: id, machines: machines), "Machine")
             XCTAssertEqual(TicketMachine.unknownActivityText(nil, machineId: id, machines: machines), "Current activity is unknown.")
         }
+
+        // Risk: a removed machine loses the name that the home sends with its Worker.
+        let listed = try APIClient.decoder().decode(TicketSummary.self, from: Data(#"""
+        {"id":"w","title":"Worker","stage":"done","ticket_status":"idle","is_backlogged":false,"recap_preview":"","awaiting_reply":false,
+        "awaiting_answer":false,"awaiting_approval":false,"awaiting_agent_approval":false,"assigned":true,"agent_state":"idle",
+        "machine_id":"removed","machine_name":"Old Mac"}
+        """#.utf8))
+        XCTAssertEqual(TicketMachine.accessibilityLabel("Worker", locale: "macos", machineId: listed.machineId, machineName: listed.machineName, machines: machines, health: nil),
+                       "Worker, runs on Old Mac, current activity on Old Mac is unknown")
+        XCTAssertEqual(TicketMachine.name("macos", machineId: decoded.machineId, machineName: "Old Mac", machines: machines), "Mac 1", "The list wins")
 
         let unavailable = try XCTUnwrap(TicketMachine.signal(summary.conversationSignal, locale: summary.locale, health: nil))
         XCTAssertFalse(unavailable.working)

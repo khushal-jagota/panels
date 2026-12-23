@@ -121,6 +121,25 @@ async function http(path: string, init?: RequestInit): Promise<any> {
     throw new Error(`${path} ${response.status}: ${JSON.stringify(body)}`);
   return body;
 }
+async function upload_picture(kind: 'chief' | 'ticket', id: string, filename: string) {
+  const bytes = Buffer.from(PNG, 'base64');
+  const path = '/api/conversation/attachment-uploads';
+  const { upload_id } = await http(path, {
+    method: 'POST',
+    body: JSON.stringify({
+      destination: { kind, id, expected_conversation_id: null },
+      filename,
+      byte_count: bytes.length,
+    }),
+  });
+  const response = await fetch(server!.address + path + '/' + upload_id + '/bytes', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: bytes,
+  });
+  expect(response.status).toBe(200);
+  return { piece: 'attachment_upload', upload_id };
+}
 /** Pending rows the conversation read shows: the queue, and accepted messages not yet placed. */
 async function pending_rows(
   conversation_id: string,
@@ -260,7 +279,6 @@ beforeAll(async () => {
     PLAN_DB_PATH: database,
     PLAN_PORT: '0',
     PLAN_TEST_MODE: '1',
-    PLAN_EXECUTOR_ID: 'test-executor',
     PLAN_DISPATCH_ENABLED: 'false',
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
@@ -358,7 +376,7 @@ test('an owner message to an absent machine is accepted, shown waiting, and deli
       ])!.name,
   );
   expect(
-    await http('/api/chief/conversation/send', {
+    await http('/api/managers/chief/conversation/send', {
       method: 'POST',
       body: JSON.stringify({
         conversation_id: chief_conversation,
@@ -513,7 +531,7 @@ test('an owner message to a machine that can never join is refused and names why
     refusal_code: null,
     conversation_removed: false,
     reason:
-      'Old Mac can no longer join: it has no machine credential. Replace its credential and run the join command to use it again.',
+      'Old Mac can no longer join: it has no machine credential. Ask The Boss for a new credential, and save it on the machine with "panels executor credential --file FILE".',
   });
   expect(await pending_ids(conversation_id)).toEqual([]);
 }, 30_000);
@@ -625,12 +643,12 @@ test('a Worker message is accepted, shown and answered around a stalled owner PN
   );
   await command('configure', { hold_download: true, fail_download: true });
   const owner_id = randomUUID();
-  const owner_answer = await http('/api/chief/conversation/send', {
+  const owner_answer = await http('/api/managers/chief/conversation/send', {
     method: 'POST',
     body: JSON.stringify({
       content: [
         { piece: 'text', text: 'What does this screenshot show?' },
-        { piece: 'image', data: PNG, media_type: 'image/png', file_name: 'shot.png' },
+        await upload_picture('chief', 'chief', 'shot.png'),
       ],
       sender_label: 'owner',
       sender_message_id: owner_id,
@@ -811,14 +829,12 @@ test('active steers prepare verified files before native delivery and preserve o
 
     await command('configure', { uncertain_steer: true });
     const message_id = randomUUID();
+    const upload = await upload_picture('ticket', worker.ticket_id, picture);
     const send_uncertain = () =>
       http(`/api/tickets/${worker.ticket_id}/conversation/send`, {
         method: 'POST',
         body: JSON.stringify({
-          content: [
-            { piece: 'text', text: 'Uncertain file steer' },
-            { piece: 'image', data: PNG, media_type: 'image/png', file_name: picture },
-          ],
+          content: [{ piece: 'text', text: 'Uncertain file steer' }, upload],
           mode: 'steer',
           sender_label: 'You',
           sender_message_id: message_id,

@@ -43,6 +43,7 @@ struct ReviewRefusal: Equatable, Sendable {
     let item: ReviewItem
     let note: String
     let refusalID: String
+    var isReply = false
     var decision: ReturnedDecision?
 }
 
@@ -287,6 +288,7 @@ struct ReviewQueue: Equatable, Sendable {
     @ObservationIgnored let decisions = ReviewProposalDecisions()
     @ObservationIgnored let messageDecisions = ReviewMessageDecisions()
     @ObservationIgnored let askDecisions = ReviewAskDecisions()
+    @ObservationIgnored private let stateChange = MessageStateChange()
     @ObservationIgnored private var live: [ReviewItem] = []
     @ObservationIgnored private var window: [ReviewItem] = []
     @ObservationIgnored private var refusals: [ReviewRefusal] = []
@@ -323,6 +325,9 @@ struct ReviewQueue: Equatable, Sendable {
         let decidedHere = Set(window.map(\.id)).subtracting(live.map(\.id))
         window = review?.items ?? []
         live = ReviewSavedWork.cards(window, decisions: decided)
+        stateChange.schedule(decided.compactMap { $0.comesBackLater(than: .now) }.min()) { [weak self] in
+            self?.update(review: review, unavailable: unavailable, store: store, savedWork: savedWork, session: session, connected: connected)
+        }
         for item in live where decidedHere.contains(item.id) { decisions.dropResolved(item.id) }
         let view = store.view
         let presentation = store.presentation
@@ -330,7 +335,7 @@ struct ReviewQueue: Equatable, Sendable {
         for item in window where item.isAsk && item.keyRequest == nil {
             guard let conversation = item.conversationId,
                   let latest = decided.last(where: { $0.kind == "askAnswer" && $0.conversationID == conversation }),
-                  latest.refused, let work = Outbox.shared.work(server, id: latest.id), let answer = work.askAnswer else { continue }
+                  latest.comesBack(now: .now), let work = Outbox.shared.work(server, id: latest.id), let answer = work.askAnswer else { continue }
             let matches = (item.pendingAsk?.askIdentity).map { $0 == answer.request.id }
                 ?? (item.waitingSince != ReviewItem.unknownAskTime && work.reviewAskWaitingSince == item.waitingSince)
             if matches { asks.append(ReviewRefusal(item: item, note: latest.note, refusalID: latest.refusalAttempt)) }
@@ -359,7 +364,7 @@ struct ReviewQueue: Equatable, Sendable {
     private func refreshRefusals() {
         refusals = readRefusals()
         returnedDecisions = Dictionary(refusals.compactMap { refusal in refusal.decision.map { (refusal.item.id, $0) } }, uniquingKeysWith: { first, _ in first })
-        refusalNotes = Dictionary(refusals.filter { $0.decision == nil }.map { ($0.item.id, $0.note) }, uniquingKeysWith: { first, _ in first })
+        refusalNotes = Dictionary(refusals.filter { $0.decision == nil && !$0.isReply }.map { ($0.item.id, Undelivered.sentence(Undelivered.reason(in: $0.note))) }, uniquingKeysWith: { first, _ in first })
         // A refusal can mean that this phone holds an old Ticket, so the card reads past the
         // shared copy one time.
         for refusal in refusals {
@@ -500,7 +505,7 @@ struct ReviewQueue: Equatable, Sendable {
         return decision
     }
     var all: [ReviewDecision] { Array(decisions.values) }
-    func holdsCard(_ id: String) -> Bool { decisions[id].map { $0.savingApproval || $0.choosingReviewer } ?? false }
+    func holdsCard(_ id: String) -> Bool { decisions[id].map { $0.savingDecision || $0.choosingReviewer } ?? false }
     func isMovingReviewer(_ id: String) -> Bool { decisions[id]?.movingReviewer == true }
     func dropResolved(_ id: String) { if decisions[id]?.resolved == true { decisions[id] = nil } }
     func retain(_ ids: Set<String>) { decisions = decisions.filter { ids.contains($0.key) } }

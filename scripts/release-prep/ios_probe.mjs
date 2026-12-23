@@ -132,7 +132,7 @@ const reads = {
   tickets: ['/api/tickets', { detail: 'summary', limit: '30', offset: '0', is_backlogged: 'false' }],
   ticket_workspace: [`/api/tickets/${ticket.id}/workspace`],
   manager_workspace: [`/api/managers/${manager.id}/workspace`],
-  chief_start_values: ['/api/chief/conversation/start-values'],
+  chief_start_values: ['/api/managers/chief/conversation/start-values'],
   manager_start_values: [`/api/managers/${manager.id}/conversation/start-values`],
   ticket_start_values: [`/api/tickets/${ticket.id}/conversation/start-values`],
   navigation_snapshot: [
@@ -176,7 +176,7 @@ for (const [name, [path, query]] of Object.entries(reads)) {
 }
 
 const sends = {
-  chief: '/api/chief/conversation/send',
+  chief: '/api/managers/chief/conversation/send',
   manager: `/api/managers/${manager.id}/conversation/send`,
   ticket: `/api/tickets/${ticket.id}/conversation/send`,
 };
@@ -247,15 +247,18 @@ record('decision:lookup', { status: lookup.status, shape: shape(lookup.json) });
 const approved = (await call('GET', `/api/tickets/${ticket.id}/workspace`, { build: INSTALLED })).json;
 record('decision:after', { stage: approved?.stage, ticket_status: approved?.ticket_status, approvals: approved?.field_approvals?.brief ?? null });
 
-const before = await call('GET', `/api/conversation/conversations/${conversations.chief.id}`, { build: INSTALLED });
+const recordPath = `/api/conversation/conversations/${conversations.chief.id}`;
+const latestSequence = async () => (await call('GET', recordPath + '/history?limit=1', { build: INSTALLED })).json?.events?.at(-1)?.sequence ?? 0;
+const before = await call('GET', recordPath, { build: INSTALLED });
+const sequenceBefore = await latestSequence();
 const r12read = await call('GET', '/api/tickets', { build: BELOW, query: { detail: 'summary', limit: '30', offset: '0' } });
 record('below_floor:read', { status: r12read.status, code: r12read.json?.error?.code ?? null });
 const r12send = await call('POST', sends.chief, { build: BELOW, body: send('Must not run', conversations.chief.id) });
 record('below_floor:send', { status: r12send.status, code: r12send.json?.error?.code ?? null });
 const after = await call('GET', `/api/conversation/conversations/${conversations.chief.id}`, { build: INSTALLED });
 record('below_floor:send_did_not_execute', {
-  latest_sequence_before: before.json?.latest_sequence ?? null,
-  latest_sequence_after: after.json?.latest_sequence ?? null,
+  latest_sequence_before: sequenceBefore,
+  latest_sequence_after: await latestSequence(),
   held_before: before.json?.held_prompts?.length ?? null,
   held_after: after.json?.held_prompts?.length ?? null,
 });

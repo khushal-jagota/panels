@@ -67,7 +67,7 @@ final class NotificationDeliveryTests: XCTestCase {
         assertValue(preference, "1")
 
         app.backButton.tap()
-        app.buttons["Staff"].tap()
+        app.buttons["Managers and Workers"].tap()
         let dangerous = app.switches["settings-dangerous-mode"]
         for _ in 0..<4 where !dangerous.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
         reveal(dangerous, in: app)
@@ -126,7 +126,7 @@ final class NotificationDeliveryTests: XCTestCase {
         XCTAssertEqual(identities.last, recoveryID)
         var texts = [String]()
         for entry in attempts {
-            XCTAssertEqual(entry["path"] as? String, "/api/chief/conversation/send")
+            XCTAssertEqual(entry["path"] as? String, "/api/managers/chief/conversation/send")
             let body = try XCTUnwrap(entry["body"] as? [String: Any])
             XCTAssertEqual(body["conversation_id"] as? String, "c_original", "A replacement conversation must not take the reply")
             let content = try XCTUnwrap(body["content"] as? [[String: Any]])
@@ -150,11 +150,9 @@ final class NotificationDeliveryTests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
         let message = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Keep this failed reply'")).firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 10))
-        let reason = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Not delivered'")).firstMatch
-        XCTAssertTrue(reason.waitForExistence(timeout: 5))
-        let retry = app.buttons["conversation.retry"]
+        let retry = app.buttons["undelivered.sign"]
         XCTAssertTrue(retry.waitForExistence(timeout: 5))
-        XCTAssertEqual(retry.label, "Try again")
+        XCTAssertEqual(retry.label, "Not delivered. Try again")
         XCTAssertTrue(retry.isEnabled)
         capture("refused-reply-conversation")
     }

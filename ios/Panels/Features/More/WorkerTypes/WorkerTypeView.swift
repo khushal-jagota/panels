@@ -43,7 +43,7 @@ struct WorkerTypeView: View {
             SettingsModelValue(words: words, backend: configuration.employeeBackend)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }
-        .buttonStyle(.borderless).accessibilityLabel((["Model for new Tickets"] + said).joined(separator: ", "))
+        .buttonStyle(.borderless).accessibilityLabel((["Model for new Workers"] + said).joined(separator: ", "))
         .systemCopyText((["Model"] + said).joined(separator: "\n")).accessibilityIdentifier("worker-type-model")
         .sheet(isPresented: $choosingModel) { LaunchModelSheet(.workerType(workerType), saved: configuration) }
     }

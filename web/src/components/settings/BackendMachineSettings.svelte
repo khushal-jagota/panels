@@ -229,7 +229,7 @@
   });
 
   function offersUpdate(snapshot: BackendSnapshot | undefined): boolean {
-    return Boolean(snapshot?.installed && snapshot.update_advisory?.update_available && snapshot.update_advisory.update_command);
+    return Boolean(snapshot?.installed && snapshot.update_advisory?.update_command);
   }
 </script>
 

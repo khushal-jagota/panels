@@ -31,6 +31,10 @@ struct WaitingDecisions: Equatable, Sendable {
     var approvals = 0
     var notes = 0
     var messagesWait = false
+    var replies = 0
+    /// Messages to The Boss from the bottom of Review.
+    var messages = 0
+    var answers = 0
 
     init() {}
     init(kinds: [String]) {
@@ -52,7 +56,13 @@ struct WaitingDecisions: Equatable, Sendable {
         }
     }
     func goes(_ wait: ConnectionWait) -> String? {
-        subject.map { "\($0) \(count == 1 ? "goes" : "go") \(wait.ending)." }
+        let sent = replies + messages + answers
+        if sent + count == 1 {
+            let one = replies == 1 ? "Your reply" : messages == 1 ? "Your message" : answers == 1 ? "Your answer" : subject ?? ""
+            return "\(one) goes \(wait.ending)."
+        }
+        let parts = [sent == 0 ? nil : "\(sent) message\(sent == 1 ? "" : "s")", count == 0 ? nil : "\(count) decision\(count == 1 ? "" : "s")"].compactMap { $0 }
+        return parts.isEmpty ? nil : "\(parts.joined(separator: " and ")) go \(wait.ending)."
     }
     func saved(_ wait: ConnectionWait) -> String? {
         subject.map { "\($0) \(count == 1 ? "is saved. It goes" : "are saved. They go") \(wait.ending)." }
@@ -78,7 +88,8 @@ struct ReturnedDecision: Equatable, Sendable {
     static let newerVersion = "A newer version came in. This is it."
     static let newerVersionElsewhere = "A newer version came in."
     static let decided = "The proposal was already decided."
-    static let deleted = "The Ticket was deleted."
+    static let deleted = "The Worker was deleted."
+    private static let legacyDeleted = "The Ticket was deleted."
     static let notSaved = "Regular Staff couldn’t save it."
 
     let id: String
@@ -95,7 +106,8 @@ struct ReturnedDecision: Equatable, Sendable {
     init(_ saved: OutgoingStore.Summary, text: String? = nil) {
         id = saved.id; draftID = saved.draftID; note = saved.note; attempt = saved.refusalAttempt; gaveUp = saved.gaveUp
         approval = saved.kind == PendingWork.Kind.approval.rawValue
-        let reason = saved.note.hasPrefix(Self.prefix) ? String(saved.note.dropFirst(Self.prefix.count)) : saved.note
+        let rawReason = saved.note.hasPrefix(Self.prefix) ? String(saved.note.dropFirst(Self.prefix.count)) : saved.note
+        let reason = rawReason == Self.legacyDeleted ? Self.deleted : rawReason
         self.text = text ?? (saved.gaveUp ? Self.notSaved + " Try again."
             : Self.olderHomeRefusals.contains(reason) ? HomeNeed.message : reason.prefix(1).uppercased() + reason.dropFirst())
     }
@@ -116,7 +128,7 @@ struct ReturnedDecision: Equatable, Sendable {
     /// decision was not too late. This card has no proposal to decide again, so it does not say
     /// "Try again."
     func reason(_ settled: String?) -> String {
-        guard note != Self.deleted, let settled, !(gaveUp && settled == Self.decided) else { return gaveUp ? Self.notSaved : text }
+        guard note != Self.deleted, note != Self.legacyDeleted, let settled, !(gaveUp && settled == Self.decided) else { return gaveUp ? Self.notSaved : text }
         return settled
     }
     func reason(_ settled: String?, on ticket: TicketDetail?) -> String? {

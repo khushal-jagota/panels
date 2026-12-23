@@ -1,3 +1,4 @@
+import { serverError } from "../serverError";
 import { clientFetch } from "../clientIdentity";
 import type { BackendScopeRequest } from "./modelResolutionWire";
 import type { ProviderOptionDescriptor } from "../usage/contracts/model";
@@ -25,7 +26,8 @@ export const CONVERSATION_BASE = "/api/conversation";
 /** A backend instance id. The server's driver list says which ones it runs. */
 export type ConversationBackendKey = string;
 
-export type PromptDeliveryMode = "queue" | "send_now" | "steer";
+import type { PromptDeliveryMode } from '../../../../server/shared/conversation.ts';
+export type { PromptDeliveryMode };
 
 export type PromptQueueReason =
   | "requested"
@@ -95,10 +97,8 @@ export type MessageContent = MessagePiece[];
  */
 export type StoredMessageContent = { text: string } | { content: MessagePiece[] };
 
-export type Principal = {
-  kind: "owner" | "chief" | "manager" | "ticket" | "unidentified";
-  id: string;
-};
+import type { Principal } from '../../../../server/shared/identity.ts';
+export type { Principal };
 
 type AddressedMessageFields = {
   sender?: Principal;
@@ -170,7 +170,7 @@ export type UserInputQuestion = {
 };
 
 /** Upload pieces belong to the question whose free-text answer receives their file references. */
-export type UserInputAttachment = Extract<SentMessagePiece, { piece: "image" | "file" | "attachment_upload" | "video_upload" }>;
+export type UserInputAttachment = Extract<SentMessagePiece, { piece: "attachment_upload" }>;
 export type UserInputAnswers = Record<string, { answers: string[]; attachments?: UserInputAttachment[] }>;
 /** Stored answers refer to managed files rather than browser upload bytes. */
 export type RecordedUserInputAnswers = Record<string, { answers: string[]; attachments?: MessagePiece[] }>;
@@ -226,8 +226,6 @@ export type ConversationView = {
   reasoning_effort: string | null;
   workspace_folder: string | null;
   workspace_path_policy?: "home_relative" | "absolute" | "executor_default";
-  access: string;
-  latest_sequence: number;
   owner_read_through_sequence: number;
   is_running: boolean;
   /** Why messages wait for the conversation's machine, such as "Waiting for Mac 1". */
@@ -533,17 +531,11 @@ export type BackendModelEnablementResult = {
   enabled: boolean;
 };
 
-/** A piece as it is sent, which is the one shape that carries bytes.
- *
- * A picture goes out with its own bytes, base64, riding with the message it belongs to.
- * The server keeps them and the record names what it kept, so `data` is written here and
- * is never read back: what comes back names a file instead.
- */
+/** Old browser records can hold file bytes. Edit turns them into uploads. */
 export type SentMessagePiece =
   | { piece: "text"; text: string }
   | { piece: "image"; data: string; media_type: string; file_name?: string }
   | { piece: "file"; data: string; media_type: string; file_name: string }
-  | { piece: "video_upload"; upload_id: string; width?: number; height?: number }
   | { piece: "attachment_upload"; upload_id: string; width?: number; height?: number };
 
 export type SendPromptBody = {
@@ -673,14 +665,14 @@ export async function mutateCredentialRequest(
   catch { throw new CredentialRequestWireError('The result could not be read. Check the conversation before another attempt.', false); }
 }
 
-export async function request<T>(path: string, init?: RequestInit, limitMs?: number): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit, limitMs?: number, keptInOutbox = false): Promise<T> {
   if (init?.method && !["GET", "HEAD", "OPTIONS"].includes(init.method.toUpperCase())) {
     init = { ...init, headers: await mutationHeaders(init.headers) };
   }
   let response: Response;
   let raw: string;
   try {
-    response = await clientFetch(path.startsWith("/api/") ? path : `${CONVERSATION_BASE}${path}`, init, limitMs);
+    response = await clientFetch(path.startsWith("/api/") ? path : `${CONVERSATION_BASE}${path}`, init, limitMs, "auto", keptInOutbox);
     raw = await response.text();
   } catch (error) {
     if (error instanceof RequestLimitError) throw new ConversationWireError(error.message, 0);
@@ -698,28 +690,8 @@ export async function request<T>(path: string, init?: RequestInit, limitMs?: num
   throw new ConversationWireError(detailSentence(raw, response.status), response.status);
 }
 
-/** The sentence a refusal carries, in either error shape, or null when it has none. */
-export function refusalSentence(raw: string): string | null {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && "detail" in parsed) {
-      const detail = (parsed as { detail: unknown }).detail;
-      if (typeof detail === "string" && detail !== "") return detail;
-    }
-    // Routes that raise a planner error answer in its envelope, `{error: {message}}`. Its
-    // message is the sentence the server meant to send, so it is read the same way.
-    if (parsed && typeof parsed === "object" && "error" in parsed) {
-      const error = (parsed as { error: unknown }).error;
-      const message = error && typeof error === "object" && "message" in error ? (error as { message: unknown }).message : null;
-      if (typeof message === "string" && message !== "") return message;
-    }
-  } catch {
-    // Not JSON.
-  }
-  return null;
-}
 function detailSentence(raw: string, status: number): string {
-  return refusalSentence(raw) ?? `The server answered ${status}.`;
+  return serverError(raw).message ?? `The server answered ${status}.`;
 }
 
 function postJson(body: unknown): RequestInit {
@@ -860,7 +832,7 @@ export function discardHeldPrompt(
   return request<{ discarded: boolean }>(
     `/conversations/${encodeURIComponent(conversationId)}`
       + `/held-prompts/${encodeURIComponent(senderMessageId)}${operationId ? "?for=edit&operation_id=" + encodeURIComponent(operationId) : ""}`,
-    { method: "DELETE" }
+    { method: "DELETE" }, undefined, !!operationId
   );
 }
 

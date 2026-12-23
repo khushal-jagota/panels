@@ -30,7 +30,8 @@ import WebKit
 
     static func steps(store: LocalStore = .shared, directory: URL = LocalStore.directory, copies: ArtifactCopies = .shared,
                       defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier,
-                      temporary: URL = FileManager.default.temporaryDirectory) -> [DeviceErasePlan.Step] { [
+                      temporary: URL = FileManager.default.temporaryDirectory,
+                      shares: URL? = FailedShares.directory) -> [DeviceErasePlan.Step] { [
         .init(name: "address and id") {
             // First, so that no registration makes a new ID after this step.
             NotificationController.shared.forgetHomes()
@@ -48,6 +49,7 @@ import WebKit
             else if FileManager.default.fileExists(atPath: directory.path) {
                 try FileManager.default.removeItem(at: directory)
             }
+            if let shares { try FailedShares.eraseAll(in: shares) }
             try await copies.eraseAll()
             try await ScenePictures.shared.eraseAll()
         },

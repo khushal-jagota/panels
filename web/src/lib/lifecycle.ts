@@ -9,39 +9,14 @@ import {
 } from "./ui";
 import type { StageOwnershipMode, TicketDetail } from "./types";
 
-export type ManifestStage = {
-  id: string;
-  label: string;
-  gating_field: string | null;
-  is_terminal: boolean;
-  ownership_mode: StageOwnershipMode | null;
-  instructions?: string;
-};
-
-export type ManifestField = {
-  id: string;
-  label: string;
-};
-
-export type WorkflowManifest = {
-  worker_type: string | null;
-  label: string;
-  stages: ManifestStage[];
-  advance: Record<string, string>;
-  fields: ManifestField[];
-  guidance?: string;
-  ceiling_range: string[];
-  default_ceiling: string;
-  worker_profile_id: string | null;
-};
-
-export type WorkerTypeManifest = WorkflowManifest & {
-  creatable?: boolean;
-  worker_type: string;
-  default_backend: string;
-  default_model: string | null;
-  default_reasoning_effort: string | null;
-};
+import type { WorkflowControlsManifest, WorkerTypeManifest as WorkerManifest } from "../../../server/shared/workflow";
+export type { ManifestStage, FieldDefinition as ManifestField } from "../../../server/shared/workflow";
+export type WorkflowManifest = WorkflowControlsManifest & { guidance?: string };
+export type WorkerTypeManifest = WorkflowManifest &
+  Pick<WorkerManifest, "worker_type" | "default_backend" | "default_reasoning_effort"> & {
+    creatable?: boolean;
+    default_model: string | null;
+  };
 
 export type WorkerTypesResponse = {
   worker_types: WorkerTypeManifest[];

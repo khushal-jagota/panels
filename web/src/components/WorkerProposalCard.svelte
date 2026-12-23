@@ -30,10 +30,9 @@
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
-  import { pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
+  import { editUploads, resumeDraftUploads } from "../lib/conversation/attachmentUploads/messageDraft";
+  import { pendingUploadsAsPieces, publishAttachmentDraft, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
   import DraftComposer from "./conversation/DraftComposer.svelte";
-  import { pendingFilesAsPieces, restoredPendingFiles, type PendingConversationFile } from "../lib/conversation/pendingFiles";
-  import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
   import ApproveWord from "./ApproveWord.svelte";
   import { advanceTargetFor, finalApprovalFor, fieldLabelFor, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
   import { decisionIdentity, identityOf, decisionAttachments, returnedDecisions, submitReviewDecision, undoReviewDecision, waitingDecisions, type ReviewDecision } from "../lib/review/decision";
@@ -45,7 +44,7 @@
   import type { PendingTicketProposal, Principal, TicketDetail } from "../lib/types";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
 
-  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, revisionImages = $bindable([]), revisionFiles = $bindable([]), attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, step, composerOnly = false }: {
+  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, step, composerOnly = false }: {
     ticketId: string;
     conversationId?: string | null;
     revisionUploads?: PendingAttachment[];
@@ -59,8 +58,6 @@
     canReturn?: boolean;
     disabled?: boolean;
     revisionEditor?: Snippet<[() => void, boolean, ReturnType<typeof proposalNote>]>;
-    revisionImages?: PendingConversationImage[];
-    revisionFiles?: PendingConversationFile[];
     attachmentReadBusy?: boolean;
     holdDecisions?: boolean;
     returnUnavailableReason?: string;
@@ -71,13 +68,12 @@
   } = $props();
   let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; close: () => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
   let mounted = true;
-  onDestroy(() => { mounted = false; releasePendingImages(revisionImages); });
+  onDestroy(() => { mounted = false; });
   let commandStage = $derived(lifecycle.stageOwnershipMode[stage] === "command");
-  let attachmentPieces = $derived([...pendingImagesAsPieces(revisionImages), ...pendingFilesAsPieces(revisionFiles), ...pendingUploadsAsPieces(revisionUploads)]);
-  let hasAttachments = $derived(revisionImages.length > 0 || revisionFiles.length > 0 || revisionUploads.length > 0);
+  let attachmentPieces = $derived(pendingUploadsAsPieces(revisionUploads));
+  let hasAttachments = $derived(revisionUploads.length > 0);
   function clearAttachments(): void {
-    releasePendingImages(revisionImages);
-    revisionImages = []; revisionFiles = []; revisionUploads = []; clearAttachmentDraft(`proposal:${ticketId}:${proposal.proposal_id}`);
+    revisionUploads = []; clearAttachmentDraft(`proposal:${ticketId}:${proposal.proposal_id}`);
   }
   /** The note and files of a decision that did not go, back in their box. */
   async function restore(saved: SavedDecision): Promise<void> {
@@ -89,10 +85,10 @@
     // Files that could not be read stay saved. The card says so.
     try { pieces = await decisionAttachments(saved); } catch (problem) { error = problem; return; }
     if (!mounted || !pieces.length || hasAttachments) return;
-    const restoredImages = restoredPendingImages(pieces, 0);
-    revisionImages = restoredImages.images;
-    revisionFiles = restoredPendingFiles(pieces, restoredImages.nextId).files;
-    revisionUploads = openAttachmentDraft(`proposal:${ticketId}:${proposal.proposal_id}`, restoredPendingUploads(pieces, { kind: "ticket", id: ticketId, expected_conversation_id: conversationId }));
+    const key = `proposal:${ticketId}:${proposal.proposal_id}`;
+    revisionUploads = editUploads(key, { kind: "ticket", id: ticketId, expected_conversation_id: conversationId }, pieces);
+    publishAttachmentDraft(key, revisionUploads);
+    resumeDraftUploads(key, revisionUploads);
   }
   let decisionRow = $state<HTMLElement | null>(null);
   // Enter in the note cannot know which decision is meant, so it shows the choices: the focus
@@ -243,7 +239,7 @@
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
   <div class="revision" hidden={!!made} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
-      <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
+      <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:intakeBusy={attachmentReadBusy}
         attachmentsHidden={commandStage}
         placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />

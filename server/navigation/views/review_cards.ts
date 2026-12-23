@@ -1,5 +1,5 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
-import type { PendingAsk } from '../../../web/src/lib/navigation/contracts.ts';
+import type { PendingAsk } from '../../shared/navigation.ts';
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../../review_skips/contracts.ts';
 import { read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';

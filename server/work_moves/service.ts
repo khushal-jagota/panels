@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../shared/identity.ts';
 import { keep_waiting_messages } from '../message_delivery/data/messages.ts';
 import {
   FIRST_MESSAGE_PREFIX,
@@ -202,7 +203,7 @@ export async function move_work(
 ): Promise<WorkMoveResult & { failure_code?: string }> {
   const { database, system, registry, now } = services;
   const { owner, machine_id } = request;
-  let title = owner.kind === 'chief' ? 'The Boss' : owner.id;
+  let title = owner.kind === 'chief' ? CHIEF_LABEL : owner.id;
   let moved = false;
   let note: string | undefined;
   let source_removed = false;

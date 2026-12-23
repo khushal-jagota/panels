@@ -11,6 +11,7 @@
   import { type MessageMenuAction } from './items/MessageMenu.svelte';
   import UndeliveredLine from './UndeliveredLine.svelte';
   import { sentByPanels } from './items/principalName.svelte';
+  import MessageState from "./MessageState.svelte";
   import { TRANSCRIPT_SEND_ACTIONS, uploadPresentation, type TranscriptSendActions } from '../../lib/conversation/sentMessages/display';
   import { agentNotInstalledStatus, isOwnMessage, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
   import { openComposerModelPicker } from '../../lib/conversation/modelPicker';
@@ -50,7 +51,7 @@
     const media = localMediaOf(attachment);
     return media && { ...media, progress: upload?.files[index]?.progress ?? null };
   }));
-  const isUploadPiece = (piece: (typeof content)[number]) => piece.piece === 'attachment_upload' || piece.piece === 'video_upload';
+  const isUploadPiece = (piece: (typeof content)[number]) => piece.piece === 'attachment_upload';
   const storedPieces = $derived(content.flatMap((piece, at) => piece.piece === 'image' || piece.piece === 'file' ? [at] : []));
   const drawsLocalMedia = $derived(localMedia.some(Boolean) && storedPieces.length === 0);
   const displayedContent = $derived.by(() => {
@@ -91,7 +92,7 @@
   });
   const attachesFiles = $derived(content.some(piece => piece.piece === 'file' && !/^(image|video)\//.test(piece.media_type)));
   const machineOffline = $derived(!row && local?.fate.kind === 'refused' && local.fate.machineOffline === true);
-  const heldActions = $derived(local && !row && local.fate.kind === 'no_answer' ? ['stop_drawing', 'send_again'] : []);
+  const heldActions = $derived(local && !row && local.fate.kind === 'no_answer' && local.fate.neverArrived ? ['stop_drawing', 'send_again'] : []);
   const canRetryUnanswered = $derived(heldActions.includes('send_again') && !!local?.request);
   const hasQueuedActions = $derived(!!held?.heldPromptId && !!actions);
   const hasHeldLineActions = $derived(hasQueuedActions || canRetryUnanswered || heldActions.includes('stop_drawing'));
@@ -133,6 +134,13 @@
       busy = false;
     }
   }
+  async function sendUnconfirmed() {
+    if (busy || resent) return;
+    if (row?.kind !== "prompt_uncertain") return resend();
+    busy = true;
+    try { resent = await resendRecorded?.resend(conversationId, row.content, "steer", undefined, row.senderMessageId ?? null) ?? false; }
+    finally { busy = false; }
+  }
   async function resend(): Promise<void> { if (!local || busy) return; busy = true; try { await onSendAgain?.(local.messageId); } finally { busy = false; } }
   const undelivered = $derived(label === null && status?.tone === 'error' ? status : null);
   const agentOutcome = $derived(label === null || fromPanels || row === null || row.kind === 'prompt' || row.kind === 'prompt_uncertain' ? null
@@ -171,7 +179,7 @@
       onDiscard={() => actions.discard(heldPromptId)} onPromote={mode => actions.promote(heldPromptId, mode)}
       onEdit={local && actions.canEditHeld() ? () => actions.editHeld(local!) : undefined}/>
   {/if}
-  {#if canRetryUnanswered}<button type="button" data-conversation-held-send-again={local?.messageId} disabled={busy} onclick={()=>void resend()}>Try Again</button>{/if}
+  {#if canRetryUnanswered}<button type="button" data-conversation-held-send-again={local?.messageId} disabled={busy} onclick={()=>void resend()}>Try again</button>{/if}
   {#if heldActions.includes('stop_drawing')}<button type="button" data-conversation-held-stop-drawing={local?.messageId} title="Stop showing this message" disabled={busy} onclick={()=>void stop()}>Dismiss</button>{/if}
 {/snippet}
 {#snippet undeliveredLine()}
@@ -198,7 +206,7 @@
   {/each}
   {#each pendingNames as name}<div class="c2-outgoing-attachment">{name}</div>{/each}
 {/snippet}
-<article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:attaches-files={attachesFiles} data-undelivered={undelivered ? "" : undefined} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
+<article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:attaches-files={attachesFiles} class:restored={local?.restored && !row} data-undelivered={undelivered ? "" : undefined} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
   data-conversation-held-row={held ? (held.heldPromptId ? `held:${held.heldPromptId}` : `local:${local?.messageId}`) : undefined} data-local-video-send={upload ? local?.messageId : undefined}>
   {#if fromPanels}
     <ConversationItem icon="panels" label="Regular Staff system" note={panelsMessageWords} data-conversation-message-from="panels"/>
@@ -209,6 +217,10 @@
     <MessagePieces {presentationRowKey} content={displayedContent} {backdrops} {conversationId} bubble footer={uploadLines.length || pendingNames.length ? bubbleFooter : undefined}/>
   {/if}
   <div class="message-status-window" use:statusHeight><div class="message-status">
+    {#if label === null && !resent && (!row || row.kind === 'prompt_uncertain')}
+      <MessageState message={local} uncertain={row?.kind === 'prompt_uncertain'} {busy}
+        again={row ? (resendRecorded?.available() ? sendUnconfirmed : undefined) : onSendAgain ? sendUnconfirmed : undefined}/>
+    {/if}
     {#if undelivered}
       {@render undeliveredLine()}
     {:else if status && agentOutcome === null}
@@ -223,6 +235,12 @@
 </article>
 <style>
   article { position: relative; }
+  /* A long saved line must not lay out every offscreen bubble between the
+     browser's storage callbacks. Remember its measured height after it scrolls. */
+  .restored:not(:focus-within):not(:hover) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 50px;
+  }
   .c2-outgoing-attachment { display: flex; flex-wrap: wrap; gap: var(--cv-s2); align-items: center; overflow-wrap: anywhere; }
   .c2-outgoing-attachment progress { max-inline-size: 8rem; }
   .c2-outgoing-attachment + .c2-outgoing-attachment { margin-block-start: var(--cv-s1); }

@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 import ImageIO
 
 extension ConversationLayout {
-    @MainActor static func usesCard(_ model: ConversationModel, _ speech: VoiceRecorder, showsWaitSubtitle: Bool = false) -> Bool {
+    @MainActor static func usesCard(_ model: ComposerDraft, _ speech: VoiceRecorder, showsWaitSubtitle: Bool = false) -> Bool {
         let showingRing = speech.phase == .saved && speech.showingRing && !showsWaitSubtitle
         let bar = speech.starting || speech.phase == .recording || showingRing
         guard !bar else { return false }
@@ -30,7 +30,7 @@ private struct Standing: ViewModifier {
 
 struct ConversationComposer: View {
     private static let controlsRoom: CGFloat = 45
-    @Bindable var model: ConversationModel
+    @Bindable var model: ComposerDraft
     let owner: ConversationOwner
     var reviewReply = false
     var placeholder: String? = nil
@@ -38,13 +38,18 @@ struct ConversationComposer: View {
     var replySendDisabled = false
     var replySendError: String?
     var statusNote: String?
-    var retryReply = false
+    /// Words that are back in this box, or a decision that came back with them.
+    var undelivered: Undelivered? = nil
+    /// The box still holds exactly what was refused.
+    var triesAgain = false
+    var actUndelivered: (Undelivered.Action) -> Void = { _ in }
     var onCaptureChanged: ((Bool) -> Void)? = nil
     var answeringQuestion = false
     var chatTurn: ConversationModel?
     var editorLines: CGFloat = 5
-    private var turn: ConversationModel? { chatTurn ?? (reviewReply ? nil : model) }
+    private var preparingPhoto: Bool { model.preparingPhoto || (!reviewReply && chatTurn?.preparingOutgoingID != nil) }
     private var sendLabel: String {
+        if triesAgain { return "Try again" }
         if waiting, let statusNote { return statusNote }
         guard answeringQuestion else { return "Send message" }
         return chatTurn == nil ? "Send answer" : "Send this answer"
@@ -67,7 +72,8 @@ struct ConversationComposer: View {
     /// The dock stays alive under the chat page and shows the same model.
     @State private var onScreen = false
     @State private var primaryPressed = false
-    private var waiting: Bool { turn?.pendingRequests.isEmpty == false }
+    @State private var undeliveredOpen = false
+    private var waiting: Bool { chatTurn?.pendingRequests.isEmpty == false }
     private var voiceWaitSubtitle: String? {
         guard speech.phase == .saved else { return nil }
         return store.serverConnection.banner?.voiceWaitSubtitle
@@ -75,9 +81,9 @@ struct ConversationComposer: View {
     private var showingVoiceRing: Bool { speech.phase == .saved && speech.showingRing && voiceWaitSubtitle == nil }
     private var showsVoiceChip: Bool { speech.phase == .failed || (speech.phase == .saved && !showingVoiceRing) }
     private var hasPendingVoice: Bool { speech.phase != .idle || model.hasPendingVoice }
-    private var canStop: Bool { (waiting || turn?.lastKnownStatus?.turnRunning == true) && !capturingSpeech }
+    private var canStop: Bool { (waiting || chatTurn?.lastKnownStatus?.turnRunning == true) && !capturingSpeech }
     private var written: Bool {
-        model.hasDraft || model.preparingPhoto || (answeringQuestion && chatTurn?.askDecision?.started == true)
+        model.hasDraft || preparingPhoto || (answeringQuestion && chatTurn?.askDecision?.started == true)
     }
     private var stopsTurn: Bool { canStop && !written }
     private var card: Bool { waiting || ConversationLayout.usesCard(model, speech, showsWaitSubtitle: speech.phase == .saved && voiceWaitSubtitle != nil) }
@@ -89,7 +95,7 @@ struct ConversationComposer: View {
         .sheet(isPresented: Binding(get: { modelSheet != nil }, set: { if !$0 { modelSheet = nil } })) {
             if let modelSheet { ConversationModelSheet(model: modelSheet, owner: owner) }
         }
-        .modifier(AttachmentPickers(picking: $picking, multiple: turn != nil))
+        .modifier(AttachmentPickers(picking: $picking, multiple: chatTurn != nil))
         .onChange(of: capturingSpeech) { _, capturing in
             if capturing { textEntry?.endEditing() }
             onCaptureChanged?(capturing)
@@ -111,18 +117,18 @@ struct ConversationComposer: View {
         }
         // One haptic for each reason that appears, whatever caused it. A sent message that the
         // server refuses later also comes back to this composer with its reason.
-        .onChange(of: model.composerError ?? chatTurn?.composerError) { _, reason in
+        .onChange(of: model.sendError ?? chatTurn?.composer.sendError) { _, reason in
             if onScreen, reason != nil { Haptics.play(.error) }
         }
         .onDisappear { onScreen = false; speech.hidden(by: inputID) }
     }
 
     @ViewBuilder private var feedback: some View {
-        if let sendError = replySendError ?? model.composerError {
-            ComposerReason(text: sendError)
+        if let sendError = replySendError ?? model.sendError {
+            ComposerReason(text: sendError).preference(key: CardErrors.self, value: replySendError.map { [$0] } ?? [])
         }
         if answeringQuestion, let chatTurn {
-            if let error = chatTurn.composerError {
+            if let error = chatTurn.composer.sendError {
                 ComposerReason(text: error)
             }
             if let error = chatTurn.error {
@@ -132,7 +138,7 @@ struct ConversationComposer: View {
                 Text(refreshError).foregroundStyle(PanelsTheme.Web.error)
             }
         }
-        if let error = (speech.phase == .failed ? nil : speech.error) ?? model.error ?? (answeringQuestion ? nil : refreshError) {
+        if let error = (speech.phase == .failed ? nil : speech.error) ?? (reviewReply ? nil : chatTurn?.error) ?? (answeringQuestion ? nil : refreshError) {
             HStack(alignment: .center) {
                 Text(error).frame(maxWidth: .infinity, alignment: .leading)
                 Button("Try again") {
@@ -140,14 +146,14 @@ struct ConversationComposer: View {
                         if speech.phase != .failed, speech.error != nil { startVoice() }
                         else {
                             await retry?()
-                            await (turn ?? model).refresh(using: store.client, transcript: true)
+                            await chatTurn?.refresh(using: store.client, transcript: true)
                         }
                     }
                 }.frame(minHeight: 44)
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
                 .accessibilityIdentifier("conversation-error")
         }
-        if !model.attachments.isEmpty || model.preparingPhoto {
+        if !model.attachments.isEmpty || preparingPhoto {
             ConversationAttachmentTray(pieces: model.attachments, inPreparation: model.filesInPreparation,
                 preparing: model.preparingDraftPhotos, conversationText: !reviewReply,
                 removeInPreparation: { model.removeInPreparation($0) }) { index in
@@ -156,13 +162,7 @@ struct ConversationComposer: View {
             }
         }
         if let statusNote {
-            HStack {
-                Text(statusNote).frame(maxWidth: .infinity, alignment: .leading)
-                if retryReply {
-                    Button("Retry reply") { Haptics.play(.tap); reply() }
-                        .frame(minHeight: 44).disabled(capturingSpeech || model.preparingPhoto)
-                }
-            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
+            Text(statusNote).frame(maxWidth: .infinity, alignment: .leading).font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
         }
     }
 
@@ -170,7 +170,7 @@ struct ConversationComposer: View {
         VStack(spacing: 0) {
             VStack(spacing: 8) { feedback }
                 .padding(.horizontal, 16)
-                .padding(.top, turn != nil && statusNote != nil ? 6 : 0)
+                .padding(.top, chatTurn != nil && statusNote != nil ? 6 : 0)
             ZStack(alignment: .bottom) {
                 if capturingSpeech {
                     Color.clear.frame(height: ConversationLayout.restingHeight)
@@ -201,7 +201,7 @@ struct ConversationComposer: View {
         }
         .onDrop(of: [.image], isTargeted: $dropTargeted) { providers in
             guard !capturingSpeech else { return false }
-            model.composerError = nil
+            model.sendError = nil
             for provider in providers { receiveImage(provider, fallbackName: "Dropped image") }
             return true
         }
@@ -296,6 +296,11 @@ struct ConversationComposer: View {
                     Spacer(minLength: 0)
                 }
                 if !capturingSpeech {
+                    if let undelivered {
+                        UndeliveredSign(undelivered: undelivered, open: $undeliveredOpen, run: act)
+                            .frame(width: 44, height: 44)
+                            .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.6)))
+                    }
                     Button { startVoice() } label: { Image(systemName: "mic").font(.system(size: min(iconSize, 28))).frame(width: 44, height: 44) }
                         .disabled(hasPendingVoice)
                         .opacity(hasPendingVoice ? 0.38 : 1)
@@ -305,6 +310,14 @@ struct ConversationComposer: View {
                 primaryButton
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
                 .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: stopsTurn)
+                .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: undelivered)
+    }
+    private func act(_ action: Undelivered.Action) {
+        switch action {
+        case .chooseModel: modelSheet = chatTurn
+        case .copyError: UIPasteboard.general.string = undelivered?.error; Haptics.play(.success)
+        default: actUndelivered(action)
+        }
     }
 
     /// The circle stays one view, so Stop turns into Send in its place. Only the touch area over it is
@@ -316,7 +329,7 @@ struct ConversationComposer: View {
             else {
                 // Each symbol stands in the circle. A new symbol would appear at the end of the circle's way.
                 ZStack {
-                    ForEach(["mic", "arrow.up", "stop.fill"], id: \.self) { symbol in
+                    ForEach(["mic", "arrow.up", "arrow.clockwise", "stop.fill"], id: \.self) { symbol in
                         Image(systemName: symbol).font(.system(size: min(iconSize, 28), weight: .medium)).opacity(symbol == primarySymbol ? 1 : 0)
                     }
                 }
@@ -338,13 +351,13 @@ struct ConversationComposer: View {
     }
 
     @ViewBuilder private var configurationControls: some View {
-        let catalog = store.modelCatalog(owner, machineID: model.presentedMachineId)
-        let backend = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
+        let catalog = store.modelCatalog(owner, machineID: chatTurn?.presentedMachineId)
+        let backend = DriverCatalog.composerBackend(chatTurn?.backendKey, in: store.drivers)
         let card = catalog.value?.backends.first { $0.id == backend }
-        Button { textEntry?.endEditing(); modelSheet = model } label: {
+        Button { textEntry?.endEditing(); modelSheet = chatTurn } label: {
             HStack(spacing: 4) {
                 ConversationBackendMark(backend: backend)
-                Text(ModelName.display(model.selectedModel, in: card) ?? "Model").lineLimit(1)
+                Text(ModelName.display(chatTurn?.selectedModel, in: card) ?? "Model").lineLimit(1)
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(minHeight: 30).overlay(Capsule().stroke(PanelsTheme.border))
         }.accessibilityLabel("Choose model")
@@ -377,7 +390,7 @@ struct ConversationComposer: View {
     var primarySymbol: String {
         switch primary {
         case .stopRecording, .stopTurn: "stop.fill"
-        case .send, .answer: "arrow.up"
+        case .send, .answer: triesAgain ? "arrow.clockwise" : "arrow.up"
         case .record: "mic"
         }
     }
@@ -400,7 +413,7 @@ struct ConversationComposer: View {
         if speech.phase == .recording { return false }
         // The second tap of a double tap on Send must not stop the turn.
         if stopsTurn { return model.sending }
-        return speech.starting || hasPendingVoice || model.sending || model.preparingPhoto ||
+        return speech.starting || hasPendingVoice || model.sending || preparingPhoto ||
             model.failedAttachment != nil || (card && replySendDisabled)
     }
 
@@ -420,28 +433,28 @@ struct ConversationComposer: View {
             reply()
         case .send:
             if sendReply != nil { reply(); return }
-            Task { if await model.send(to: owner) { Haptics.play(.success) } }
+            Task { if await chatTurn?.send(to: owner) == true { Haptics.play(.success) } }
         }
     }
 
     private func reply() {
-        model.composerError = nil
-        chatTurn?.composerError = nil
+        model.sendError = nil
+        chatTurn?.composer.sendError = nil
         sendReply?()
     }
 
     private func stopTurn() {
-        guard let turn, let id = turn.conversationID else { return }
+        guard let turn = chatTurn, let id = turn.conversationID else { return }
         Haptics.play(.press)
         Task {
             guard turn.conversationID == id else { return }
-            turn.composerError = nil
+            turn.composer.sendError = nil
             do {
                 try await store.client.interruptConversation(id)
                 await turn.refresh(using: store.client, transcript: true)
             } catch {
                 // The box can show another chat by now.
-                if turn.conversationID == id { turn.composerError = ServerActionFailure.message(error) }
+                if turn.conversationID == id { turn.composer.sendError = ServerActionFailure.message(error) }
             }
         }
     }
@@ -484,7 +497,7 @@ private final class ComposerTextView: UITextView {
 /// The focused text view owns selection and marked text, so a saved send must change its contents
 /// in place.
 private struct ComposerEditor: UIViewRepresentable {
-    let model: ConversationModel
+    let model: ComposerDraft
     let inputID: UUID
     let commandRequest: Int
     let placeholder: String
@@ -578,7 +591,7 @@ private struct ComposerEditor: UIViewRepresentable {
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            editRevision = editor.model.composerRevision
+            editRevision = editor.model.editCount
             return true
         }
 
@@ -598,7 +611,7 @@ private struct ComposerEditor: UIViewRepresentable {
             guard !applyingDraft, model.focusedEditor === self else { return }
             // UIKit reports the live text buffer, so a replacement begun before a clear must not
             // write old contents back.
-            if let editRevision, editRevision != model.composerRevision {
+            if let editRevision, editRevision != model.editCount {
                 displayDraft(model.draft)
             } else if view.text != model.draft {
                 model.draft = view.text
@@ -758,7 +771,7 @@ struct ConversationAttachmentTile: View {
 
 /// The SwiftUI paste hook exists only from iOS 27 and the Xcode 27 SDK.
 struct ImagePaste: ViewModifier {
-    let model: ConversationModel
+    let model: ComposerDraft
     /// Checked at the paste, so a change keeps the field and its keyboard.
     var enabled = true
     func body(content: Content) -> some View {
@@ -766,7 +779,7 @@ struct ImagePaste: ViewModifier {
         if #available(iOS 27.0, *) {
             content.pasteDestination(for: Data.self) { items in
                 guard enabled else { return }
-                model.composerError = nil
+                model.sendError = nil
                 for data in items { Task { await model.attach(data, type: .image, fileName: "Pasted image") } }
             } validator: { $0 }
         } else { content }
@@ -778,7 +791,7 @@ struct ImagePaste: ViewModifier {
 
 /// Anchored outside the controls so filtering does not resize the thread or cover the tray.
 struct ConversationCommands: View {
-    let model: ConversationModel
+    let model: ComposerDraft
     let id: String
     let query: String
     @State private var room: CGFloat = 0

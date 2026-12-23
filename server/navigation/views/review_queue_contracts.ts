@@ -1,4 +1,4 @@
-import type { PendingAsk } from '../../../web/src/lib/navigation/contracts.ts';
+import type { PendingAsk } from '../../shared/navigation.ts';
 import type { ReviewSkipMarks } from '../../review_skips/contracts.ts';
 
 export interface ReviewQueueProposal {

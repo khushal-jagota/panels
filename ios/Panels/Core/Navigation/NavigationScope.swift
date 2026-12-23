@@ -94,7 +94,7 @@ extension NavigationPresentation {
     func workspaceManagers(in snapshot: ViewSnapshot) -> [ManagerSummary]? {
         guard let window = snapshot.window("rail_parents") else { return nil }
         return window.members.compactMap { managersById[$0.id] }.map { manager in
-            ManagerSummary(id: manager.id, title: manager.title, projectId: manager.projectId, project: manager.project ?? "",
+            ManagerSummary(id: manager.id, title: manager.title, projectId: manager.projectId, project: manager.project,
                            settled: manager.settled, createdAt: manager.createdAt, updatedAt: manager.updatedAt,
                            awaitingReply: manager.awaitingReply ?? false, awaitingAnswer: manager.awaitingAnswer ?? false,
                            awaitingApproval: false, awaitingAgentApproval: false,
@@ -116,7 +116,7 @@ extension NavigationPresentation {
         return window.members.compactMap { member in
             guard member.kind == "manager", let row = rows[member.id], row.settled else { return nil }
             let facts = row.conversationId.flatMap { knowledge[$0] }
-            return ManagerSummary(id: member.id, title: row.title, projectId: row.projectId ?? "", project: "",
+            return ManagerSummary(id: member.id, title: row.title, projectId: row.projectId, project: nil,
                                   settled: true, createdAt: row.createdAt, updatedAt: row.updatedAt,
                                   awaitingReply: facts?.messageForOwner ?? false, awaitingAnswer: facts?.awaitingAnswer ?? false,
                                   awaitingApproval: false, awaitingAgentApproval: false,
@@ -205,6 +205,7 @@ extension NavigationTicket {
                       projectId: projectId, project: project, manager: manager, managerId: managerId, managerTitle: managerTitle,
                       awaitingReply: awaitingReply ?? false, awaitingAnswer: awaitingAnswer ?? false, awaitingApproval: awaitingApproval,
                       awaitingAgentApproval: awaitingAgentApproval, assigned: assigned, agentState: agentState ?? "idle",
+                      stageDisplay: stageDisplay,
                       conversationSignal: signal.conversationSignal)
     }
 }

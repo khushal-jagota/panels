@@ -9,7 +9,6 @@ import {
   type UploadDestination,
 } from '../conversation/attachment_uploads/contracts.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
-import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 
 export { principal };
 function destination(
@@ -84,7 +83,6 @@ export function scoped_message_attachments(
   return new AttachmentSendAdmission(
     database,
     db_path,
-    new ConversationMessageFiles(db_path),
     destination(context, target, message_id),
     [
       { piece: 'text', text: message },

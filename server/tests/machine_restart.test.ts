@@ -136,7 +136,6 @@ test.each(['socket', 'https'] as const)(
       PLAN_DB_PATH: database,
       PLAN_PORT: '0',
       PLAN_TEST_MODE: '1',
-      PLAN_EXECUTOR_ID: 'test-executor',
       PLAN_DISPATCH_ENABLED: 'false',
       PLAN_LOGS_DIR: join(root, 'logs'),
       PLAN_BACKUP_DIR: join(root, 'backups'),

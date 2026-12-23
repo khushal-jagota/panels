@@ -75,7 +75,6 @@ export async function start_production_server(
         changes: context.changes,
         media_signal: context.media_signal,
         application_revision: context.config.app_sha ?? 'unknown',
-        original_enabled: context.config.executor_id !== null,
       });
     },
     readOpenRuns: (context) => context.executor?.open_runs() ?? new Map(),
@@ -145,7 +144,7 @@ export function create_production_conversation_core(
       ),
     publish_event: (event) => context.record.live_tail.publish_event(event),
     publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
-    publish_status_changed: (id) => context.record.live_tail.views.publish_status_changed(id),
+    publish_status_changed: (id) => context.record.live_tail.publish_status_changed(id),
     dangerous_mode: () => context.database.read(read_dangerous_mode).enabled,
     emit_change: () => context.changes.emit(),
   });

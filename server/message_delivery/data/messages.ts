@@ -1,3 +1,6 @@
+import { MESSAGE_OUTCOMES, isOutcome } from '../../shared/conversation.ts';
+import { PROMPT_OUTCOMES } from '../../conversation/record/data/sender.ts';
+import { CHIEF_LABEL } from '../../shared/identity.ts';
 /**
  * The one record of each message: who sent it, its words, its place in the queue and one state.
  * Home holds a `waiting` message. `sending` means that its delivery started, and its commands say
@@ -576,7 +579,7 @@ export function steers_without_proof_of_reading(
     steers.filter((message) => {
       const taken = sql.get<{ sequence: number }>(
         "SELECT MAX(sequence) AS sequence FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND conversation_id=? " +
-          "AND kind='prompt' AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')",
+          `AND kind='prompt' AND ${PROMPT_OUTCOMES}`,
         [message.sender_message_id, conversation_id],
       )!;
       const next_in_turn = (kind: string, after: number) => {
@@ -629,12 +632,6 @@ export function read_steer_file_preparation(
 
 // ---- Settling ------------------------------------------------------------------------------
 
-const STATE_OF_EVENT: Readonly<Record<string, MessageState>> = {
-  prompt: 'delivered',
-  prompt_delivery_refused: 'refused',
-  prompt_delivery_uncertain: 'uncertain',
-  prompt_discarded: 'discarded',
-};
 const FINAL: readonly MessageState[] = ['delivered', 'refused', 'discarded'];
 
 /** The row that the chat gets for a message settles the message, in the same write. */
@@ -643,7 +640,7 @@ export function settle_message(
   conversation_id: string,
   payload: ConversationEventPayload,
 ): void {
-  const state = STATE_OF_EVENT[payload.kind];
+  const state = isOutcome(payload) ? MESSAGE_OUTCOMES[payload.kind].state : undefined;
   if (state === undefined || !('sender_message_id' in payload) || !payload.sender_message_id)
     return;
   const before = message_row(tx, conversation_id, payload.sender_message_id);
@@ -779,7 +776,7 @@ function tell_the_sender_it_failed(
       : row.recipient_kind === 'manager'
         ? `Manager ${title('managers') ?? row.recipient_id}`
         : row.recipient_kind === 'chief'
-          ? 'The Boss'
+          ? CHIEF_LABEL
           : 'its recipient';
   const why =
     reason !== null && reason in TURN_REFUSAL_TEXT
@@ -806,7 +803,7 @@ export function drop_settled_words(tx: TransactionSql): void {
       WHERE l.message_order=messages.message_order AND c.state IN ('waiting','delivered'))
     AND EXISTS (SELECT 1 FROM conversation_events e WHERE json_extract(e.payload,'$.sender_message_id')=+messages.message_id
       AND e.conversation_id=messages.conversation_id
-      AND e.kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')
+      AND e.${PROMPT_OUTCOMES}
       AND json_extract(e.payload,'$.text') IS json_extract(messages.payload,'$.text')
       AND json_extract(e.payload,'$.content') IS json_extract(messages.payload,'$.content'))`;
   tx.run(`DELETE FROM messages WHERE sender_kind IS NULL AND ${old}`);

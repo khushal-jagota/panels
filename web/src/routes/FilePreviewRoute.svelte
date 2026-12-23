@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
   import { untrack } from "svelte";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
@@ -39,7 +40,7 @@
   const chiefStart = createQuery(() => ({ ...queries.chiefConversationStartValues(), enabled: chiefOwned }));
   let owner = $derived(ticketId && ticket.data?.id === ticketId ? { kind: "ticket" as const, id: ticketId, title: ticket.data.title, conversationId: ticket.data.conversation_id, locale: ticket.data.locale }
     : currentManager ? { kind: "manager" as const, id: currentManager.id, title: currentManager.title, conversationId: currentManager.manager.conversation_id }
-    : chiefOwned && chief.data ? { kind: "chief" as const, id: "chief", title: "The Boss", conversationId: chief.data.conversation_id }
+    : chiefOwned && chief.data ? { kind: "chief" as const, id: "chief", title: CHIEF_LABEL, conversationId: chief.data.conversation_id }
     : null);
   let ownerError = $derived(ticketId ? ticket.error : managerId ? manager.error : chief.error);
   let ownerLoaded = $derived(ticketId ? ticket.isSuccess : managerId ? manager.isSuccess : chief.isSuccess);

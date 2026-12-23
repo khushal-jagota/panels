@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../shared/identity.ts';
 import { randomUUID } from 'node:crypto';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
@@ -32,7 +33,7 @@ export function list_schedules(sql: ReadSql, actor: Principal) {
 export function settings(sql: ReadSql): ScheduleGroup[] {
   const rows = sql.all<
     ScheduleRow & { manager: string }
-  >(`SELECT s.*,COALESCE(m.title,'The Boss') AS manager FROM manager_schedules s
+  >(`SELECT s.*,COALESCE(m.title,'${CHIEF_LABEL}') AS manager FROM manager_schedules s
  LEFT JOIN managers m ON s.actor_kind='manager' AND m.id=s.actor_id
  WHERE (${active}) AND (s.next_at IS NOT NULL OR s.result IN ('failed','skipped')) ORDER BY s.actor_kind,m.sidebar_position,s.actor_id,s.name`);
   const groups: ScheduleGroup[] = [];

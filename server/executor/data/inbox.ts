@@ -1,3 +1,4 @@
+import { PROMPT_OUTCOMES } from '../../conversation/record/data/sender.ts';
 import { counter } from '../logic/counters.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -304,7 +305,7 @@ function reconciled_dispatch(
     "SELECT conversation_id,kind,json_extract(payload,'$.refusal_reason') AS refusal_reason FROM conversation_events " +
       // The full kind list lets the partial sender-message index serve this lookup.
       "WHERE json_extract(payload,'$.sender_message_id')=? " +
-      "AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') " +
+      `AND ${PROMPT_OUTCOMES} ` +
       "AND kind IN ('prompt','prompt_delivery_refused') " +
       "ORDER BY CASE kind WHEN 'prompt' THEN 0 ELSE 1 END,sequence DESC LIMIT 1",
     [stored.submission_id],

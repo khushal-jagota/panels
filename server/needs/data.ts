@@ -1,3 +1,5 @@
+import { PROMPT_OUTCOMES } from '../conversation/record/data/sender.ts';
+import { CHIEF_LABEL } from '../shared/identity.ts';
 import type { CancellationOrigin } from '../conversation/cancellations.ts';
 /**
  * The one owner of the `needs` table.
@@ -473,7 +475,7 @@ export function write_delivery_failure_notice(
 
 function principal_name(sql: ReadSql, principal: Principal): string {
   if (principal.kind === 'owner') return 'User';
-  if (principal.kind === 'chief') return 'The Boss';
+  if (principal.kind === 'chief') return CHIEF_LABEL;
   const table = principal.kind === 'manager' ? 'managers' : 'tickets';
   const title = sql.get<{ title: string }>(`SELECT title FROM ${table} WHERE id=?`, [
     principal.id,
@@ -857,7 +859,7 @@ function once_delivered(sql: ReadSql, sender_message_id: string): boolean {
   return (
     sql.get(
       "SELECT 1 FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND kind='prompt' " +
-        "AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') LIMIT 1",
+        `AND ${PROMPT_OUTCOMES} LIMIT 1`,
       [sender_message_id],
     ) !== undefined
   );

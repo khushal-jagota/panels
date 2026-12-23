@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { onDestroy, untrack } from "svelte";
@@ -86,10 +87,10 @@
 
 <div class="chief-workspace-host" bind:this={root}>
 <ManagerFrame class="chief-workspace" bind:conversationState {openedFile} {onOpenFile}>
-  <HolderPageHeader owner={{kind:"chief"}} name="The Boss"
+  <HolderPageHeader owner={{kind:"chief"}} name={CHIEF_LABEL}
     machineId={chiefSettings.data?.machine_id}
     recap={chiefSettings.data && {text: chiefSettings.data.recap, updatedAt: chiefSettings.data.recap_updated_at, requestedAt: chiefSettings.data.recap_requested_at}}>
-    {#snippet title()}The Boss{/snippet}
+    {#snippet title()}{CHIEF_LABEL}{/snippet}
   </HolderPageHeader>
   <section class="manager-workers" aria-label="Workers">
     <PageTickets principal={{ kind: "chief", id: "chief" }} />
@@ -105,7 +106,7 @@
     readOnly={selectedPastConversationId !== null}
     persistenceKey={messageDraftKey({ kind: "chief", id: "chief" })}
     uploadOwner={{kind:"chief",id:"chief"}}
-    label="The Boss"
+    label={CHIEF_LABEL}
     bind:backends
     startValues={startValues.data ?? null}
     senderLabel="owner"

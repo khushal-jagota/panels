@@ -399,7 +399,10 @@ final class FirstConnectionTests: XCTestCase {
         try SharedServerAddress.store(portraits, for: "Share managers")
         let id = try NativeClientIdentity.deviceID()
 
-        let steps = DeviceErase.steps(store: store, directory: storeFolder, copies: copies, defaults: defaults, domain: suite, temporary: temporary)
+        let shares = root.appendingPathComponent("FailedShares")
+        try FailedShares.save(FailedShare(home: old, owner: .chief, message: ConversationSend(conversationId: nil, content: [.init(text: "Fictional share")],
+            senderMessageId: "share", sentAtUnixMilliseconds: 1), result: .neverLeft, note: ""), files: temporary, in: shares)
+        let steps = DeviceErase.steps(store: store, directory: storeFolder, copies: copies, defaults: defaults, domain: suite, temporary: temporary, shares: shares)
         // In the Simulator the keychain items sit in the app's settings, so look after the first step.
         try await steps[0].run()
         XCTAssertNil(try SharedServerAddress.read("Share portraits"), "The share sheet's Manager names")
@@ -411,6 +414,7 @@ final class FirstConnectionTests: XCTestCase {
         let erased = await DeviceErasePlan(marker: marker, steps: steps).run()
         XCTAssertTrue(erased)
         XCTAssertNil(store.draft(server: "a", id: "chief"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: shares.path))
         let copy = await copies.open(server: "a", id: "page")
         XCTAssertNil(copy)
         XCTAssertNil(defaults.string(forKey: "fictional.setting"))
@@ -472,8 +476,16 @@ final class HomesStub: URLProtocol, @unchecked Sendable {
     }
     private func send(_ status: Int, _ body: String, header: String? = nil) {
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: header.map { ["x-panels-server-location": $0] })!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocol(self, didLoad: withLevel(Data(body.utf8)))
         client?.urlProtocolDidFinishLoading(self)
+    }
+    /// A home that a test gives no level is a current one.
+    private func withLevel(_ body: Data) -> Data {
+        guard request.url?.path == "/api/meta",
+              var home = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              home["ios_home_compatibility_level"] == nil else { return body }
+        home["ios_home_compatibility_level"] = 2
+        return (try? JSONSerialization.data(withJSONObject: home)) ?? body
     }
     override func stopLoading() {}
 }
@@ -513,7 +525,7 @@ extension HomeChangeTests {
 
     func testAllSixUpgradeReadsAcceptTheFirstIdentity() async throws {
         let proof = #"{"state":"active","server_id":"fern","move_number":0}"#
-        HomesStub.answer { _ in .held("answer") }
+        HomesStub.answer { $0.url?.path == "/api/meta" ? .json("{}") : .held("answer") }
         let api = APIClient(baseURL: old, session: session)
         let request = try api.request(api.url("/api/devices"))
         let reads = (0..<6).map { _ in Task { try await api.data(for: request).0 } }
@@ -572,6 +584,27 @@ extension HomeChangeTests {
         XCTAssertEqual(app.baseURL, old)
         XCTAssertNil(SettingsServerAddress.selection()?.location)
         XCTAssertTrue(HomesStub.requests.allSatisfy { $0.url?.host == old.host })
+    }
+
+    /// Risk: the screen for a home that is too old keeps the app at an address that the home left.
+    func testAHomeThatIsTooOldStillLeadsToItsNewAddress() async throws {
+        try SettingsServerAddress.select(SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0)))
+        let app = AppStore(baseURL: old, session: session)
+        let active = #"{"state":"active","server_id":"fern","move_number":0}"#
+        HomesStub.answer { request in
+            request.url?.path == "/api/meta" ? .json(#"{"ios_home_compatibility_level":1}"#) : .location(200, active, Data(active.utf8).base64EncodedString())
+        }
+        _ = try? await app.client.data(for: app.client.request(app.client.url("/api/devices")))
+        for _ in 0..<400 where !app.homeCompatibility.requiresUpdate { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(app.homeCompatibility.requiresUpdate)
+        let moved = #"{"state":"moved","server_id":"fern","move_number":0,"server_url":"https://oak-home.example.ts.net:8443"}"#
+        HomesStub.answer { request in
+            request.url?.host == "oak-home.example.ts.net"
+                ? .json(#"{"state":"active","server_id":"fern","move_number":1}"#)
+                : .location(503, moved, Data(moved.utf8).base64EncodedString())
+        }
+        _ = try? await app.client.data(for: app.client.request(app.client.url("/api/updates")))
+        XCTAssertEqual(app.baseURL, new)
     }
 
     func testMovedReadDoesNotCountAsContactOrReachTheReader() async throws {

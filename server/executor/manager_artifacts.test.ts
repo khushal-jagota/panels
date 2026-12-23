@@ -214,7 +214,7 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
         stop_clients = () => Promise.all(clients.map((one) => one.stop(options()))).then(() => {});
         const credential = join(root, `${name}-credential`);
         await write_credential(credential, grant.credential);
-        await client.ensure_credential(credential);
+        await client.use_saved_credential(credential);
         const lease = await client.lease({
           identity,
           process_id: process.pid,

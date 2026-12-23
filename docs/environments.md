@@ -6,7 +6,7 @@ A Regular Staff home can run on Linux x86_64 or Apple Silicon. Each platform sup
 
 Live, staging, and Ticket servers on this VPS run as the existing `vps` account. Each has its own directories and launch environment. Provider logins stay in that user's Codex, Claude, and Antigravity homes.
 
-The [Apple review demo](../ops/panels-demo/README.md) runs as a `vps` user service that sees none of the home folder except its own read-only copy, and has no network beyond the socket it is handed. It serves fictional work from a database that resets nightly. The demo has no executor and refuses machine enrollment.
+The [Apple review demo](../ops/panels-demo/README.md) runs as a `vps` user service that sees none of the home folder except its own read-only copy, and has no network beyond the socket it is handed. It serves fictional work from a database that resets nightly. The demo has no executor and refuses machine enrollment. Review can read unread message text. Chat can read the recorded output of a finished tool call. Both reads refuse POST, and file downloads stay blocked.
 
 ```text
 ~/Deployments/Panels/current/{app,data,logs}   live: the installed release, no Git
@@ -210,6 +210,6 @@ A move of the server to another machine is one owner action ([Moving the server]
 - `server/installation/` and `server/environments/release/mac_home*.ts`: native first-home installation and sealed Mac home publication.
 - `ops/panels-environments/`: user units, timers, and the host wrapper.
 
-Named execution destinations and physical workspace identity are separate. A Ticket’s `machine_id` selects home execution or the original executor. `WorkspaceIdentity.machine_id` identifies one local physical data tree. Workspace registration binds its folder to the conversation on that destination. A display edit never rotates either identity.
+Named execution destinations and physical workspace identity are separate. A Ticket’s `machine_id` names the machine that runs its Worker. `WorkspaceIdentity.machine_id` identifies one local physical data tree. Workspace registration binds its folder to the conversation on that destination. A display edit never rotates either identity.
 
 _Last verified: 2026-11-22._

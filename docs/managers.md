@@ -29,11 +29,9 @@ Manager IDs begin with `m_`. An upgrade from the preparation release replaces th
 
 Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. The Boss is one fixed row in the `managers` table, with the ID `chief`. Its page, recap, avatar, model settings and Tickets are stored as those of a Manager. It has no goal and no project, and no list of Managers shows it. Nobody can settle, archive or delete it, and the database refuses that too. Its authority does not come from this row. It comes from [who the caller is](authority.md). Its default avatar is a steel Centurion. The Chief chooses from the same 14 colours as a Manager. The User and The Boss can change it through `PATCH /api/managers/chief`.
 
-The web app, Mac app and `panels` use `/api/managers/chief` for The Boss. A patch sets the recap or avatar. The page and its readings use `/page` and `/page/readings`. Every agent can read this page. Only the User and The Boss can edit it. A Manager page stays private to that Manager, the User and The Boss. Settings use `/settings`, `/launch-defaults` and `/skill`.
+The web app, Mac app, iPhone app and `panels` use `/api/managers/chief` for The Boss. A patch sets the recap or avatar. The page and its readings use `/page` and `/page/readings`. Every agent can read this page. Only the User and The Boss can edit it. A Manager page stays private to that Manager, the User and The Boss. Settings use `/settings`, `/launch-defaults` and `/skill`.
 
 The chat uses `/conversation` and its `/start-values`, `/send` and `/reset` actions. The recipient stays `chief`. An existing chat of The Boss keeps its model when the default changes. A Manager takes the new model on the next message. The Boss can change its backend with an existing chat. A Manager cannot.
-
-The iPhone still uses `/api/chief` for the page and chat and `/api/workers/chief-of-staff` for settings, avatar and recap. Both sets of addresses call the same code. Keep the old addresses until the updated app has sent its waiting messages.
 
 The owner or Chief can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. [Its whole home folder](executor.md#the-home-of-a-moved-manager-or-chief) goes with it. The private session of its backend stays on the old machine.
 
@@ -56,7 +54,7 @@ A package is a ready Manager for one kind of work: its name, look, goal and inst
  author's Manager ─► draft ─► User publishes ─► list service ─► Settings and website
 ```
 
-By default, a home uses only the official packages. Set `PLAN_PACKAGE_LIST_URL` to the list address to show other packages and enable publishing.
+A home reads the public list and allows publishing by default. To use only official packages and disable publishing, set `PLAN_PACKAGE_LIST_URL` to an empty string. Test mode uses only official packages unless a list address is set.
 
 The list service at `packages.regularstaff.com` holds the packages of other people. An author needs no account. The official packages also ship in each release, so a home can add them when the service is away. Only that shipped list gives the official mark. Coding is the first one (`server/packages/coding/`). The key that lets a home publish again is in the database. After the User removes a package from the list, its Manager cannot publish it again.
 

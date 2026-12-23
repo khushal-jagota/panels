@@ -6,7 +6,6 @@ import {
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
 import { once } from 'node:events';
-import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import WebSocket from 'ws';
 import type { LiveEnvelope, LiveResponse } from '../live_updates/contracts.ts';
@@ -69,7 +68,6 @@ test('a repeated first message reaches each owner once and the repeat is answere
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
     PLAN_CREDENTIAL_KEY_PATH: path + '.credential-key',
-    PLAN_EXECUTOR_ID: '',
     PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
     PLAN_APP_ROOT: resolve(import.meta.dirname, '../..'),
   }))
@@ -114,8 +112,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
               save_attempt: context.publication.save_attempt,
               publish_event: (event) => context.record.live_tail.publish_event(event),
               publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
-              publish_status_changed: (id) =>
-                context.record.live_tail.views.publish_status_changed(id),
+              publish_status_changed: (id) => context.record.live_tail.publish_status_changed(id),
             }),
           );
         },
@@ -255,11 +252,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
       });
       first_bodies.set(owner.kind, body);
       const send = () => call('POST', owner.base + '/send', body);
-      // An offline phone can still send to the old address while the web retries.
-      const concurrent = await Promise.all([
-        owner.kind === 'chief' ? call('POST', '/chief/conversation/send', body) : send(),
-        send(),
-      ]);
+      const concurrent = await Promise.all([send(), send()]);
       for (const reply of concurrent) expect(reply, owner.kind).toMatchObject({ status: 200 });
       const id = concurrent[0].body.conversation_id;
       expect(typeof id, owner.kind).toBe('string');
@@ -471,6 +464,21 @@ test('a repeated first message reaches each owner once and the repeat is answere
       });
       const send = owner.base + '/send';
       if (owner.kind === 'manager') {
+        const old = JSON.stringify({
+          ...JSON.parse(body),
+          sender_message_id: 'old-file',
+          content: [
+            { piece: 'text', text },
+            { piece: 'image', media_type: 'image/png', data: 'iVBORw0KGgo=' },
+          ],
+        });
+        expect(await call('POST', send, old, MINIMUM_SUPPORTED_BUILD)).toMatchObject({
+          status: 422,
+          body: { detail: 'This file was sent in an old way. Attach it again.' },
+        });
+        expect(
+          database.read((sql) => sql.get("SELECT 1 FROM messages WHERE message_id='old-file'")),
+        ).toBeUndefined();
         expect(await call('POST', send, body, MINIMUM_SUPPORTED_BUILD - 1)).toMatchObject({
           status: 426,
           body: { error: { code: 'ios_update_required' } },
@@ -559,8 +567,12 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // A missing HTTP response before reset must neither create nor send to a second Chief.
     const chief = owners[0];
     const first = chief.link()!;
-    expect((await call('POST', '/chief/conversation/reset')).status).toBe(200);
-    const repeated = await call('POST', '/chief/conversation/send', first_bodies.get('chief'));
+    expect((await call('POST', '/managers/chief/conversation/reset')).status).toBe(200);
+    const repeated = await call(
+      'POST',
+      '/managers/chief/conversation/send',
+      first_bodies.get('chief'),
+    );
     expect(repeated).toEqual({ status: 200, body: { conversation_id: first, fate: 'started' } });
     expect(chief.link()).toBeNull();
     expect(prompts('repeat-chief')).toEqual([{ conversation_id: first, kind: 'prompt' }]);
@@ -687,23 +699,6 @@ test('a repeated first message reaches each owner once and the repeat is answere
         ]),
       ),
     ).toEqual({ held: 1 });
-    // A file sent with a plain-HTTP message is kept for the recipient's conversation and named in its prompt.
-    const with_file = await call(
-      'POST',
-      '/messages/send',
-      JSON.stringify({
-        ...named,
-        message: 'see file',
-        message_id: 'file-send',
-        files: [{ file_name: 'notes.txt', data: Buffer.from('hello').toString('base64') }],
-      }),
-    );
-    expect(with_file).toMatchObject({ status: 200, body: { fate: 'accepted' } });
-    // The server keeps the bytes under the recipient's conversation before it delivers.
-    const folder = join(dirname(path), 'files', 'conversations', target);
-    expect(
-      readdirSync(folder).some((name) => readFileSync(join(folder, name), 'utf8') === 'hello'),
-    ).toBe(true);
     // The first request failed before selecting content. A lost response and later
     // reset cannot turn it into a first send with a configuration that now validates.
     const preflight_id = 'refused-before-destination';

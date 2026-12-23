@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { getPriority, tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { ChildProcesses, child_lifetime } from '../lifecycle/owned_processes.ts';
+import { start_blockers } from '../worker_supervision/start_safety.ts';
+import { WorkerSupervisionRuntime } from '../worker_supervision/runtime.ts';
 import { NICE } from '../worker_supervision/config.ts';
 import { LinuxWorkerProcesses } from './linux/worker_processes.ts';
 import { DarwinWorkerProcesses } from './darwin/worker_processes.ts';
@@ -59,6 +61,24 @@ test('Linux proc identities retain exact birth ticks and unreadable entries neve
   writeFileSync(join(path, '42/stat'), proc_stat());
   const native = new LinuxWorkerProcesses({ proc_root: path, clock: () => 0 });
   expect((await native.snapshot(1)).get(42)).toEqual(process_info);
+  mkdirSync(join(path, 'self'));
+  writeFileSync(join(path, 'self/cgroup'), '0::/home-a');
+  const group = (parent: string) =>
+    writeFileSync(join(path, '42/cgroup'), '0::/' + parent + '/panels-worker-' + 'b'.repeat(32));
+  const runtime = new WorkerSupervisionRuntime({ primitives: native, clock: () => 0 });
+  const blockers = () => start_blockers(runtime, path, [{ ticket_id: null, reason: 'broken' }]);
+  group('home-b');
+  expect(await blockers()).toEqual([]);
+  group('home-a');
+  expect(await blockers()).toMatchObject([
+    { ticket_id: null, reason: expect.stringContaining('PID 42') },
+  ]);
+  for (const suffix of ['', '/folder', ' (deleted)', '/worktree (deleted)']) {
+    await symlink('/machine/tickets/t_one' + suffix, join(path, '42/cwd'));
+    expect(await blockers()).toMatchObject([{ ticket_id: 't_one' }]);
+    await unlink(join(path, '42/cwd'));
+  }
+  await runtime.close();
   mkdirSync(join(path, '43'));
   writeFileSync(join(path, '43/stat'), 'unreadable');
   expect(await native.read_process(42, 1)).toEqual(process_info);

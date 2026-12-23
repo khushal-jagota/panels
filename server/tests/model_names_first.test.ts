@@ -45,7 +45,13 @@ const plan = () => JSON.parse(readFileSync(folder + 'plan.json', 'utf8'));
 const log = (line) => appendFileSync(folder + 'log', line + '\\n');
 if(process.argv.includes('logout')) process.exit(0);
 if(process.argv.includes('--version')) { console.log('1.10.0'); process.exit(0); }
-if (process.argv.includes('login') && (process.argv[1].endsWith('/pi') || process.argv[1].endsWith('/mastracode'))) {
+if (process.argv.includes('add') && process.argv[1].endsWith('/hermes')) {
+  console.log('https://portal.nousresearch.com/device?user_code=TEST-0000 enter code: TEST-0000');
+  setInterval(()=>{},1000);
+} else if (process.argv.includes('login') && process.argv[1].endsWith('/grok')) {
+  console.log('https://cursor.com/api/auth/login?test=1');
+  setInterval(()=>{},1000);
+} else if (process.argv.includes('login') && (process.argv[1].endsWith('/pi') || process.argv[1].endsWith('/mastracode'))) {
   const offer = () => {
     console.log('Open https://auth.openai.com/codex/device and '+ (process.stdin.isTTY ? 'enter' : 'Enter') +' code: TEST-0000');
     setInterval(()=>{if(!plan().hold_login) process.exit(plan().login_failed ? 1 : 0)},25);
@@ -126,7 +132,14 @@ afterEach(async () => {
   for (const close of closing.splice(0)) await close();
 });
 async function home_with(
-  kind: 'opencode' | 'factory_droid' | 'muse_code' | 'pi_coding_agent' | 'mastracode',
+  kind:
+    | 'opencode'
+    | 'factory_droid'
+    | 'muse_code'
+    | 'pi_coding_agent'
+    | 'mastracode'
+    | 'hermes_agent'
+    | 'grok_build',
   command: string,
   first: Plan,
 ) {
@@ -191,16 +204,17 @@ async function home_with(
     service = this;
     return snapshot.apply(this, input);
   });
+  const host = create_machine_adapter_host({
+    drivers,
+    environment: { HOME: folder, PATH: process.env.PATH },
+    executable_path: () => executable,
+    child_processes,
+    one_shot_children,
+    panels_server_url: 'http://127.0.0.1:9',
+    worker_supervision: null as never,
+  });
   const machine = create_machine_catalog({
-    host: create_machine_adapter_host({
-      drivers,
-      environment: { HOME: folder, PATH: process.env.PATH },
-      executable_path: () => executable,
-      child_processes,
-      one_shot_children,
-      panels_server_url: 'http://127.0.0.1:9',
-      worker_supervision: null as never,
-    }),
+    host,
     environment: probes,
     child_processes,
     one_shot_children,
@@ -269,6 +283,7 @@ async function home_with(
     log,
     executable,
     probes,
+    provider_home: host.drivers[0]!.host.home!,
     clear_log: () => rmSync(join(folder, 'log'), { force: true }),
     /** The machine's own service, after a first read. */
     snapshots: () => service!,
@@ -296,46 +311,49 @@ const both = ['low', 'high'];
 // Risk: a slow model hides the names of all the others, or its late answer starts a second agent,
 // an endless read, or shows a choice that the agent refused.
 async function names_then_levels() {
-  const models = ['now', 'slow', 'bad'];
+  const rejected_model = 'rejected-probe-model';
+  const models = ['now', 'slow', rejected_model];
   const home = await home_with('opencode', 'opencode', { models, held: ['slow'] });
   await home.relay.snapshot(home.key, { refresh: true });
-  expect(home.levels()).toEqual({ now: both, slow: null, bad: null });
+  expect(home.levels()).toEqual({ now: both, slow: null, [rejected_model]: null });
   expect(JSON.parse(home.saved()).model_read).toBe('pending');
 
   const release_slow = async (next: Plan) => {
     await vi.waitFor(() => expect(home.log().slice(-2)).toEqual(['start', 'ask slow']));
     home.plan(next);
   };
-  await release_slow({ models, refused: { bad: -32602 } });
+  await release_slow({ models, refused: { [rejected_model]: -32602 } });
   await vi.waitFor(() => expect(home.levels()).toEqual({ now: both, slow: both }));
   expect(JSON.parse(home.saved())).toMatchObject({ model_read: 'model_refused' });
-  expect(home.saved()).not.toMatch(/bad|CODE|private/);
-  expect(home.log()).toEqual(['start', 'ask slow', 'ask bad', 'stopped']);
+  expect(home.saved()).not.toMatch(new RegExp(`${rejected_model}|CODE|private`));
+  expect(home.log()).toEqual(['start', 'ask slow', `ask ${rejected_model}`, 'stopped']);
   expect(home.requests.map(({ refresh }) => refresh)).toEqual([true, false]);
   // Both reads share one limit.
   expect(home.waits[1]!).toBeLessThan(home.waits[0]!);
 
   // The next names leave out the refused choice before the agent refuses it again.
-  home.plan({ models, held: ['slow', 'bad'] });
+  home.plan({ models, held: ['slow', rejected_model] });
   await home.relay.snapshot(home.key, { refresh: true });
   expect(home.levels()).toEqual({ now: both, slow: both });
-  expect(home.saved()).not.toContain('bad');
+  expect(home.saved()).not.toContain(rejected_model);
 
   // The check before an update gets no answer about either, and forgets nothing.
-  home.plan({ models, silent: ['slow', 'bad'] });
+  home.plan({ models, silent: ['slow', rejected_model] });
   const update = { refresh: true, after_change: true, same_login: true };
   const { available_models } = await home.snapshots().snapshot(home.key, update);
   expect(available_models).toMatchObject([
     { model_id: 'now' },
     { model_id: 'slow', reasoning_effort_options: both },
   ]);
-  home.plan({ models, held: ['slow', 'bad'] });
+  home.plan({ models, held: ['slow', rejected_model] });
   await home.relay.snapshot(home.key, { refresh: true });
-  expect(home.saved()).not.toContain('bad');
+  expect(home.saved()).not.toContain(rejected_model);
 
   // The agent accepts it now, so neither the gap nor its warning stays.
   await release_slow({ models });
-  await vi.waitFor(() => expect(home.levels()).toEqual({ now: both, slow: both, bad: both }));
+  await vi.waitFor(() =>
+    expect(home.levels()).toEqual({ now: both, slow: both, [rejected_model]: both }),
+  );
   expect(JSON.parse(home.saved())).toMatchObject({ models_complete: true, diagnoses: [] });
 }
 
@@ -405,6 +423,8 @@ async function a_cancelled_check_stops_its_agent_first() {
   expect(home.log().slice(0, 4)).toEqual(['start', 'ask slow', 'stopped', 'start']);
 
   // The version lookup is cut off while the agent still reads the levels.
+  // The previous agent can still log "ask slow" after the log is cleared.
+  home.plan({ models: ['old', 'lookup'], held: ['slow', 'lookup'], stop_ms: 200 });
   home.clear_log();
   const lookup = new AbortController();
   home.probes.writable_prefixes.add('/synthetic/.local');
@@ -413,7 +433,7 @@ async function a_cancelled_check_stops_its_agent_first() {
     '/synthetic/.local/lib/node_modules/opencode-ai/bin/opencode',
   );
   home.probes.latest_released_version = async () => {
-    await vi.waitFor(() => expect(home.log()).toContain('ask slow'));
+    await vi.waitFor(() => expect(home.log()).toContain('ask lookup'));
     lookup.abort(new DOMException('over', 'TimeoutError'));
     return Promise.reject(lookup.signal.reason);
   };
@@ -423,6 +443,7 @@ async function a_cancelled_check_stops_its_agent_first() {
   // The read fails only after its agent stopped.
   expect(home.log().filter((line) => line === 'start')).toHaveLength(1);
   expect(home.log().at(-1)).toBe('stopped');
+  home.plan({ models, held: ['slow'], stop_ms: 200 });
   await snapshots().snapshot(home.key, { refresh: true });
 
   // This read stops the level read and then fails. The one behind it still asks the agent.
@@ -640,15 +661,34 @@ async function command_login_after_logout() {
   expect((await refresh()).identity?.status).toBe('unauthenticated');
 }
 
-// The switch must replace a logout only when this provider's command succeeds.
-async function provider_switch(kind: 'pi_coding_agent' | 'mastracode', command: string) {
+// A stale switch must leave a shared store intact. Pi still signs out before login.
+async function provider_switch(
+  kind: 'pi_coding_agent' | 'mastracode' | 'hermes_agent' | 'grok_build',
+  command: string,
+) {
   const models = ['cached'];
   const home = await home_with(kind, command, { models });
   const read = home.readiness;
-  expect((await read()).selectable, kind).toBe(true);
-  expect(await home.control('sign_out')).toMatchObject({ sign_in: null });
-  expect((await read(true)).login.state).toBe('signed_out');
-  for (const outcome of ['failed', 'cancelled', 'confirmed']) {
+  const store = join(home.provider_home, 'auth.json');
+  const logins = JSON.stringify({ providers: { original: {}, unrelated: { account: 'other' } } });
+  if (kind === 'pi_coding_agent' || kind === 'mastracode')
+    expect((await read()).selectable, kind).toBe(true);
+  if (kind === 'pi_coding_agent') {
+    expect(await home.control('sign_out')).toMatchObject({ sign_in: null });
+    expect((await read(true)).login.state).toBe('signed_out');
+  } else {
+    mkdirSync(home.provider_home, { recursive: true });
+    writeFileSync(store, logins);
+    expect(await home.control('sign_out')).toMatchObject({ error: { status: 503 } });
+    expect(readFileSync(store, 'utf8')).toBe(logins);
+  }
+  const outcomes =
+    kind === 'pi_coding_agent'
+      ? ['failed', 'cancelled', 'confirmed']
+      : kind === 'mastracode'
+        ? ['confirmed', 'failed', 'cancelled']
+        : ['cancelled'];
+  for (const outcome of outcomes) {
     home.plan({ models, hold_login: true });
     const { sign_in: started } = await home.control('sign_in_start');
     expect(started, kind).toMatchObject({ state: 'pending' });
@@ -663,9 +703,12 @@ async function provider_switch(kind: 'pi_coding_agent' | 'mastracode', command: 
         }),
       { timeout: 5000 },
     );
+    if (kind !== 'pi_coding_agent') expect(readFileSync(store, 'utf8')).toBe(logins);
+    if (kind === 'hermes_agent' || kind === 'grok_build') continue;
+    const signed_in = kind === 'mastracode' || outcome === 'confirmed';
     expect(await read(), kind + ' ' + outcome).toMatchObject({
-      selectable: outcome === 'confirmed',
-      login: { state: outcome === 'confirmed' ? 'signed_in' : 'signed_out' },
+      selectable: signed_in,
+      login: { state: signed_in ? 'signed_in' : 'signed_out' },
     });
   }
 }
@@ -693,6 +736,8 @@ test('the names come first, and one agent and one more read bring the levels', a
     command_login_after_logout,
     () => provider_switch('pi_coding_agent', 'pi'),
     () => provider_switch('mastracode', 'mastracode'),
+    () => provider_switch('hermes_agent', 'hermes'),
+    () => provider_switch('grok_build', 'grok'),
     factory_droid_asks_no_levels,
   ]) {
     await scenario();

@@ -9,17 +9,17 @@ enum PageAction: String, Identifiable, Sendable {
         switch self {
         case .copy: "Copy"
         case .copyLink: "Copy link"
-        case .backlog: "Backlog ticket"
-        case .resume: "Resume ticket"
+        case .backlog: "Move to backlog"
+        case .resume: "Resume"
         case .settle: "Settle"
         case .reopen: "Reopen"
         case .archive: "Archive…"
         case .restore: "Restore"
         case .moveMachine: "Move machine…"
         case .startingBranch: "Starting branch"
-        case .recheckCleanup: "Recheck Worker cleanup"
+        case .recheckCleanup: "Recheck cleanup"
         case .removeBlocker: "Remove blocker"
-        case .delete: "Delete ticket…"
+        case .delete: "Delete Worker…"
         case .deleteManager: "Delete…"
         }
     }
@@ -125,6 +125,7 @@ private struct PageActionMenu: ViewModifier {
         let action: PageAction
         let target: Principal
         var machineID: String?
+        var machineName: String?
         var id: String { "\(action.id)-\(target.id)" }
     }
 
@@ -145,7 +146,7 @@ private struct PageActionMenu: ViewModifier {
         }
     }
 
-    func run(_ action: PageAction, on target: Principal, title: String, machineID: String? = nil,
+    func run(_ action: PageAction, on target: Principal, title: String, machineID: String? = nil, machineName: String? = nil,
              client: APIClient, refresh: @escaping () async -> Void) {
         let id = target.id
         guard can(action, id) else { return }
@@ -156,7 +157,7 @@ private struct PageActionMenu: ViewModifier {
         case .copyLink:
             PageAction.copyLink(to: target, baseURL: client.baseURL)
         case .moveMachine, .startingBranch, .archive, .deleteManager:
-            opened = Opened(action: action, target: target, machineID: machineID)
+            opened = Opened(action: action, target: target, machineID: machineID, machineName: machineName)
         case .backlog, .resume:
             write(action, id, title) {
                 try await client.setTicketBacklogged(client.ticket(id), backlogged: action == .backlog)
@@ -223,7 +224,7 @@ struct RowActionSheets: ViewModifier {
                     WorkMoveSheet(owner: WorkMoveOwner(opened.target), currentMachineID: $0.machineId)
                 }
             } else {
-                WorkMoveSheet(owner: WorkMoveOwner(opened.target), currentMachineID: opened.machineID)
+                WorkMoveSheet(owner: WorkMoveOwner(opened.target), currentMachineID: opened.machineID, currentMachineName: opened.machineName)
             }
         }
     }

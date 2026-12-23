@@ -11,12 +11,20 @@ enum UserAttentionLabel {
 enum ConversationActivity: String, Codable, Sendable {
     case starting, working, waitingForYou = "waiting_for_you", background, idle, failed
     var holdsWork: Bool { self != .idle && self != .failed }
+    var busyWords: String {
+        switch self {
+        case .starting: "Starting"
+        case .waitingForYou: UserAttentionLabel.input
+        default: "Working"
+        }
+    }
 }
 /// A conversation's mark: what its agent is doing, and whether a message waits for the owner.
 struct ConversationSignal: Codable, Equatable, Sendable {
     let activity: ConversationActivity
     let messageForOwner: Bool
     var working: Bool { activity.holdsWork }
+    var spokenState: String { messageForOwner ? "Unread message" : working ? activity.busyWords : "" }
     init(activity: ConversationActivity, messageForOwner: Bool) {
         self.activity = activity
         self.messageForOwner = messageForOwner
@@ -61,6 +69,7 @@ struct TicketSummary: Codable, Identifiable, Sendable {
     var integrityError: TicketIntegrityIssue? = nil
     var locale: String? = nil
     var machineId: String? = nil
+    var machineName: String? = nil
     let id: String
     let title: String
     let workerType: String?
@@ -82,8 +91,9 @@ struct TicketSummary: Codable, Identifiable, Sendable {
     var awaitingAgentApproval: Bool
     let assigned: Bool
     var agentState: String
+    var stageDisplay: ViewTicketValue.StageDisplay? = nil
     var conversationSignal: ConversationSignal?
-    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, id, title, workerType, stage, ticketStatus, group, isBacklogged, blocked, recapPreview, activityAt, projectId, project, manager, managerId, managerTitle, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, assigned, agentState, conversationSignal }
+    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, machineName, id, title, workerType, stage, ticketStatus, group, isBacklogged, blocked, recapPreview, activityAt, projectId, project, manager, managerId, managerTitle, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, assigned, agentState, stageDisplay, conversationSignal }
 }
 protocol LiveMarkedWorker {
     var stage: String { get set }
@@ -98,8 +108,8 @@ extension TicketSummary: LiveMarkedWorker {}
 struct ManagerSummary: Codable, Identifiable, Sendable {
     let id: String
     let title: String
-    let projectId: String
-    let project: String
+    let projectId: String?
+    let project: String?
     let settled: Bool?
     let createdAt: Double
     let updatedAt: Double
@@ -167,8 +177,9 @@ struct MachineCatalog: Decodable, Sendable {
 enum TicketMachine {
     /// Older homes still send 'macos' for external machines, so both values must count.
     static func isExternal(_ locale: String?) -> Bool { locale == "external" || locale == "macos" }
-    static func name(_ locale: String?, machineId: String? = nil, machines: [MachineCatalog.Machine] = []) -> String {
-        if let machineId, let machine = machines.first(where: { $0.machineId == machineId }) { return machine.name }
+    /// `machineName` is what the home says with a Worker; it names a machine that left the list.
+    static func name(_ locale: String?, machineId: String? = nil, machineName: String? = nil, machines: [MachineCatalog.Machine] = []) -> String {
+        if let machineId, let name = machines.first(where: { $0.machineId == machineId })?.name ?? machineName { return name }
         switch locale { case "external", "macos": return "Remote machine"; case "vps": return "Home"; default: return "Machine" }
     }
     static func symbol(machineId: String?, machines: [MachineCatalog.Machine] = []) -> String {
@@ -210,15 +221,15 @@ enum TicketMachine {
         if waiting { return waitEnded && !connectionLost ? .unknown : .notReadYet }
         return .known
     }
-    static func unknownActivityText(_ locale: String?, machineId: String? = nil, machines: [MachineCatalog.Machine] = []) -> String {
-        if let machineId, let machine = machines.first(where: { $0.machineId == machineId }) {
-            return "Current activity on \(machine.name) is unknown."
+    static func unknownActivityText(_ locale: String?, machineId: String? = nil, machineName: String? = nil, machines: [MachineCatalog.Machine] = []) -> String {
+        if let machineId, let name = machines.first(where: { $0.machineId == machineId })?.name ?? machineName {
+            return "Current activity on \(name) is unknown."
         }
         return isExternal(locale) ? "Current activity on the remote machine is unknown." : "Current activity is unknown."
     }
-    static func accessibilityLabel(_ title: String, locale: String?, machineId: String? = nil, machines: [MachineCatalog.Machine] = [], health: ExecutorHealth?) -> String {
-        let machine = ", runs on " + name(locale, machineId: machineId, machines: machines)
-        let unknown = unknownActivityText(locale, machineId: machineId, machines: machines)
+    static func accessibilityLabel(_ title: String, locale: String?, machineId: String? = nil, machineName: String? = nil, machines: [MachineCatalog.Machine] = [], health: ExecutorHealth?) -> String {
+        let machine = ", runs on " + name(locale, machineId: machineId, machineName: machineName, machines: machines)
+        let unknown = unknownActivityText(locale, machineId: machineId, machineName: machineName, machines: machines)
         let activity = String(unknown.dropLast()).replacingOccurrences(of: "Current activity", with: "current activity")
         return title + machine + (activityUnknown(locale, health: health) ? ", " + activity : "")
     }
@@ -240,6 +251,7 @@ extension TicketSummary {
         integrityError = issue
         locale = try c.decodeIfPresent(String.self, forKey: .locale)
         machineId = try c.decodeIfPresent(String.self, forKey: .machineId)
+        machineName = try c.decodeIfPresent(String.self, forKey: .machineName)
         id = try required(String.self, .id, broken: "")
         title = try required(String.self, .title, broken: "")
         workerType = try c.decodeIfPresent(String.self, forKey: .workerType)
@@ -261,6 +273,7 @@ extension TicketSummary {
         awaitingAgentApproval = try required(Bool.self, .awaitingAgentApproval, broken: false)
         assigned = try required(Bool.self, .assigned, broken: false)
         agentState = try required(String.self, .agentState, broken: "errored")
+        stageDisplay = try c.decodeIfPresent(ViewTicketValue.StageDisplay.self, forKey: .stageDisplay)
         conversationSignal = try ConversationSignal.row(from: decoder)
     }
 }

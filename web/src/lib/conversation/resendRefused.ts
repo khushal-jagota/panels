@@ -56,6 +56,6 @@ export type ResendRecordedMessage = {
   available(): boolean;
   edit?(conversationId: string, content: readonly MessagePiece[]): Promise<boolean>;
   editLocal?(id: string): Promise<boolean>;
-  resend(conversationId: string, content: readonly MessagePiece[], mode: PromptDeliveryMode, refusedSequence?: number): Promise<boolean>;
+  resend(conversationId: string, content: readonly MessagePiece[], mode: PromptDeliveryMode, refusedSequence?: number, uncertainId?: string | null): Promise<boolean>;
 };
 export const RESEND_RECORDED_MESSAGE = Symbol("conversation-resend-recorded-message");

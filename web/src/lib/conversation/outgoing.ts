@@ -1,6 +1,5 @@
-import { ConversationWireError, type SentMessagePiece } from "./wire";
+import { ConversationWireError } from "./wire";
 import { PlannerFetchError } from "../api";
-import { SEND_REQUEST_LIMIT_MS } from "../requestLimit/config";
 
 /**
  * Only a 4xx server refusal means the text got nowhere; a timeout or dropped request may still
@@ -32,10 +31,3 @@ export function mintSentMessageId(sentAtUnixMilliseconds = Date.now()): string {
  * puts a frightening error on a message about to succeed.
  */
 export const SEND_DEADLINE_MILLISECONDS = 3 * 60 * 1000;
-
-export function sendRequestLimitMs(content: readonly SentMessagePiece[]): number {
-  return content.some((piece) => piece.piece === "image" || piece.piece === "file")
-    ? SEND_DEADLINE_MILLISECONDS
-    : SEND_REQUEST_LIMIT_MS;
-}
-

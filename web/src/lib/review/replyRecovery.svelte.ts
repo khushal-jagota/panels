@@ -5,7 +5,7 @@ import type { ReviewReplyComposer } from './replyComposer.svelte';
 
 /** Why a reply came back. */
 export function returnedReplyNote(fate: SentMessageFate): string {
-  if (fate.kind === 'refused') return `Not sent: ${fate.reason}`;
+  if (fate.kind === 'refused') return `Not delivered · ${fate.reason}`;
   const reason = fate.kind === 'uncertain' ? AGENT_DID_NOT_CONFIRM : 'Regular Staff did not confirm the send.';
   return `May not have arrived: ${reason} Sending it again can deliver it twice.`;
 }
@@ -13,7 +13,7 @@ export function returnedReplyNote(fate: SentMessageFate): string {
 export function watchReplyRecovery(composer: ReviewReplyComposer): void {
   let returnedText = '';
   $effect(() => {
-    const ended = composer.replies.find(reply => ['refused', 'no_answer', 'uncertain'].includes(reply.fate.kind)
+    const ended = composer.replies.find(reply => reply.fate.kind === 'refused' && !reply.restored
       && !composer.couldNotReturn(reply));
     if (!ended || composer.submitting || composer.intakeBusy) return;
     untrack(async () => {

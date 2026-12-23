@@ -14,7 +14,7 @@ import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { install_home_name } from './home_name.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import { routes } from './routes.ts';
-import { authenticate_executor } from './executor_credentials.ts';
+import { authenticate_machine_request } from '../executor/app_transport.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -311,18 +311,49 @@ test('the home identity gets a credential that the server accepts, and a new one
     expect(reply.statusCode).toBe(200);
     return reply.json() as { machine_id: string; credential: string };
   };
-  const authenticate = (credential: string) =>
-    database.write((tx) => authenticate_executor(tx, HOME_MACHINE_ID, credential, null));
+  let writes = 0;
+  app.get('/sign-in', (request) => {
+    Object.assign(request, { trustedLogin: 'fixture@example.com' });
+    return authenticate_machine_request(request, {
+      database: {
+        read: database.read,
+        close: database.close,
+        write: (work, options) => {
+          writes++;
+          return database.write(work, options);
+        },
+      },
+      config,
+    });
+  });
+  const authenticate = (credential: string, platform = process.platform) =>
+    app.inject({
+      method: 'GET',
+      url: '/sign-in',
+      headers: {
+        'x-panels-executor-id': HOME_MACHINE_ID,
+        'x-panels-executor-credential': credential,
+        'x-panels-executor-platform': platform,
+      },
+    });
   try {
     const first = await issue();
     expect(first.machine_id).toBe(HOME_MACHINE_ID);
     expect(ensure).toHaveBeenCalledWith(HOME_MACHINE_ID);
-    expect(authenticate(first.credential)).toBe(HOME_MACHINE_ID);
+    const changed = process.platform === 'linux' ? 'darwin' : 'linux';
+    for (const [platform, expected] of [
+      [process.platform, 0],
+      [process.platform, 0],
+      [changed, 1],
+      [changed, 0],
+    ] as const) {
+      writes = 0;
+      expect((await authenticate(first.credential, platform)).body).toBe(HOME_MACHINE_ID);
+      expect(writes).toBe(expected);
+    }
     const second = await issue();
-    expect(authenticate(second.credential)).toBe(HOME_MACHINE_ID);
-    expect(() => authenticate(first.credential)).toThrow(
-      'Executor credential is required or invalid',
-    );
+    expect((await authenticate(second.credential)).body).toBe(HOME_MACHINE_ID);
+    expect((await authenticate(first.credential)).statusCode).toBe(403);
   } finally {
     await app.close();
   }

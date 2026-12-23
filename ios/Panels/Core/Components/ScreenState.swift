@@ -164,28 +164,6 @@ struct ConversationSignalMark: View {
     }
 }
 
-extension ConversationStatus {
-    var waitingWords: String {
-        if pendingUserInput != nil { return UserAttentionLabel.answer }
-        if pendingPermission != nil { return UserAttentionLabel.permission }
-        return ConversationActivity.waitingForYou.busyWords
-    }
-}
-
-extension ConversationActivity {
-    var busyWords: String {
-        switch self {
-        case .starting: "Starting"
-        case .waitingForYou: UserAttentionLabel.input
-        default: "Working"
-        }
-    }
-}
-
-extension ConversationSignal {
-    var spokenState: String { messageForOwner ? "Unread message" : working ? activity.busyWords : "" }
-}
-
 extension View {
     func conversationAccessibility(label: String, signal: ConversationSignal?) -> some View {
         accessibilityElement(children: .ignore)
@@ -213,10 +191,11 @@ extension View {
 struct TicketMachineLabel: View {
     let locale: String?
     var machineId: String? = nil
+    var machineName: String? = nil
     var selectable = false
     @Environment(AppStore.self) private var store
     var body: some View {
-        let name = TicketMachine.name(locale, machineId: machineId, machines: store.machines)
+        let name = TicketMachine.name(locale, machineId: machineId, machineName: machineName, machines: store.machines)
         Label {
             if selectable {
                 PanelsSelectableText(name, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))

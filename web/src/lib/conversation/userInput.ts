@@ -5,22 +5,8 @@ import type {
   UserInputAttachment,
   UserInputQuestion
 } from "./wire";
-import { pendingUploadsAsPieces } from "./attachmentUploads/pieces";
 import type { PendingAttachment } from "./attachmentUploads/contracts";
 import { recallDraftUploads } from "./attachmentUploads/localSends";
-import { pendingFilesAsPieces, type PendingConversationFile } from "./pendingFiles";
-import { pendingImagesAsPieces, type PendingConversationImage } from "./pendingImages";
-
-export function pendingAnswerAttachments(
-  images: readonly PendingConversationImage[],
-  files: readonly PendingConversationFile[],
-  uploads: readonly PendingAttachment[] = []
-): UserInputAttachment[] {
-  return [...pendingImagesAsPieces(images), ...pendingFilesAsPieces(files), ...pendingUploadsAsPieces(uploads)].filter(
-    (piece): piece is UserInputAttachment => piece.piece === "image" || piece.piece === "file" || piece.piece === "attachment_upload"
-  );
-}
-
 /** Why an answer cannot go yet, when the agent takes words only and files are attached to it. */
 export function filesRefusedNote(
   questions: readonly UserInputQuestion[],
@@ -118,7 +104,7 @@ export type SavedUserInputDraft = {
 const userInputStorageKey = (conversationId: string, requestId: string) => `structured-answer:${conversationId}:${requestId}`;
 export function rememberUserInputDraft(conversationId: string, saved: SavedUserInputDraft): void {
   const attachmentsByQuestion = Object.fromEntries(Object.entries(saved.attachmentsByQuestion).map(([id, pieces]) => [id,
-    pieces.filter((piece) => piece.piece === "attachment_upload" || piece.piece === "video_upload")
+    pieces.filter((piece) => piece.piece === "attachment_upload")
   ]));
   writeComposerDraft(userInputStorageKey(conversationId, saved.requestId), JSON.stringify({ ...saved, attachmentsByQuestion }));
 }
@@ -133,7 +119,9 @@ export function recallUserInputDraft(conversationId: string, request: { requestI
       draft.selected[id] = Array.isArray(raw.draft.selected[id]) ? raw.draft.selected[id].filter((word: unknown) => typeof word === "string") : [];
       draft.other[id] = typeof raw.draft.other[id] === "string" ? raw.draft.other[id] : "";
       const pieces = raw.attachmentsByQuestion[id];
-      attachmentsByQuestion[id] = Array.isArray(pieces) ? pieces.filter((piece) => piece && (piece.piece === "attachment_upload" || piece.piece === "video_upload") && typeof piece.upload_id === "string") : [];
+      attachmentsByQuestion[id] = Array.isArray(pieces) ? pieces
+        .filter(piece => piece && (piece.piece === "attachment_upload" || piece.piece === "video_upload") && typeof piece.upload_id === "string")
+        .map(piece => ({ ...piece, piece: "attachment_upload" })) : [];
     }
     return { inheritedText: typeof raw.inheritedText === "string" ? raw.inheritedText : undefined,
       requestId: request.requestId, step: Number.isInteger(raw.step) ? Math.max(0, Math.min(raw.step, request.questions.length - 1)) : 0, draft, attachmentsByQuestion };

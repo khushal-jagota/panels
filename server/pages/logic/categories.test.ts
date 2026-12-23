@@ -1,10 +1,6 @@
 import { prepare_document, validate_chart } from './documents.ts';
 import { expect, test } from 'vitest';
-import type {
-  ChartBlock,
-  CategoryChartProjection,
-  MeasureValue,
-} from '../../../web/src/lib/pageKit/contracts.ts';
+import type { ChartBlock, CategoryChartProjection, MeasureValue } from '../../shared/pages.ts';
 import type { Dataset, DatasetField, DatasetResult, DatasetRow } from '../../datasets/contracts.ts';
 import type { Measure } from '../../measures/contracts.ts';
 import type { DatasetReading } from '../category_contracts.ts';

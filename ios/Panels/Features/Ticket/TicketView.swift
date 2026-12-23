@@ -54,11 +54,11 @@ struct TicketView: View {
                         })
                         artifactRow(artifacts)
                     } else if error != nil || detail.workerType == nil {
-                        LoadErrorView(message: error ?? "The Ticket workflow is unavailable.") { await load() }
+                        LoadErrorView(message: error ?? "The Worker’s workflow is unavailable.") { await load() }
                     }
                 } else if let row = store.presentation?.ticketsById[ticketID] {
                     VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-                        mastheadHead(managerId: row.managerId, managerTitle: row.managerTitle, title: row.title, locale: row.locale, machineId: row.machineId)
+                        mastheadHead(managerId: row.managerId, managerTitle: row.managerTitle, title: row.title, locale: row.locale, machineId: row.machineId, machineName: nil)
                     }
                 }
             }.frame(maxWidth: 720, alignment: .leading)
@@ -72,9 +72,9 @@ struct TicketView: View {
         .background(PanelsTheme.Web.surface).foregroundStyle(PanelsTheme.Web.text)
         .conversationNavigation(owner: .ticket(ticketID), conversationID: detail?.conversationId, refreshError: error, retry: { await load() }, textEntry: textEntry)
         .panelsRefreshable { await load(); await artifactResource.refreshNow() }
-        .screenLoadState("ticket", hasContent: detail != nil, error: error) { await load() }
+        .screenLoadState("Worker", hasContent: detail != nil, error: error) { await load() }
         .resourceDemand(resource)
-        .modifier(WorkMoveHost(owner: mover, currentMachineID: detail?.machineId, isPresented: $moveOpen))
+        .modifier(WorkMoveHost(owner: mover, currentMachineID: detail?.machineId, currentMachineName: detail?.machineName, isPresented: $moveOpen))
         .task(id: store.baseURL.absoluteString + "|" + (detail?.workerType ?? "") + "|" + String(detail?.workflow == nil)) {
             guard detail?.workflow == nil, let handle = manifestResource else { return }
             handle.acquire(); defer { handle.release() }
@@ -100,12 +100,12 @@ struct TicketView: View {
 
     private var ticketMenu: some View {
         Button { actionsOpen = true } label: { Image(systemName: "ellipsis") }
-            .accessibilityLabel("Ticket actions").accessibilityIdentifier("ticket-actions")
+            .accessibilityLabel("Worker actions").accessibilityIdentifier("ticket-actions")
     }
 
     private func masthead(_ detail: TicketDetail) -> some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-            mastheadHead(managerId: detail.managerId, managerTitle: detail.managerTitle, title: detail.title, locale: detail.locale, machineId: detail.machineId)
+            mastheadHead(managerId: detail.managerId, managerTitle: detail.managerTitle, title: detail.title, locale: detail.locale, machineId: detail.machineId, machineName: detail.machineName)
             WorkMoveLine(owner: mover) { moveOpen = true }
             if detail.recap.isEmpty {
                 PendingRecap(requestedAt: detail.recapRequestedAt)
@@ -148,7 +148,7 @@ struct TicketView: View {
         }
     }
 
-    @ViewBuilder private func mastheadHead(managerId: String?, managerTitle: String?, title: String, locale: String?, machineId: String?) -> some View {
+    @ViewBuilder private func mastheadHead(managerId: String?, managerTitle: String?, title: String, locale: String?, machineId: String?, machineName: String?) -> some View {
         HStack(spacing: 8) {
             Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
                 HStack(spacing: 6) {
@@ -169,7 +169,7 @@ struct TicketView: View {
             color: UIColor(PanelsTheme.Web.strong), lineSpacing: 1, tracking: -0.26)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("ticket-title")
-        TicketMachineLabel(locale: locale, machineId: machineId, selectable: true)
+        TicketMachineLabel(locale: locale, machineId: machineId, machineName: machineName, selectable: true)
     }
 
     @ViewBuilder private func artifactRow(_ artifacts: ArtifactPage?) -> some View {
@@ -206,7 +206,7 @@ private struct WorkerErrorCard: View {
     var body: some View {
         let command = ticket.isCommandStage ? CommandErrorPresentation(reason: reason) : nil
         let words = WorkerErrorPresentation(reason: reason, feedback: ticket.unresolvedDecisionFeedback ?? [],
-            machine: TicketMachine.name(ticket.locale, machineId: ticket.machineId, machines: store.machines))
+            machine: TicketMachine.name(ticket.locale, machineId: ticket.machineId, machineName: ticket.machineName, machines: store.machines))
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
             Button { expanded.toggle() } label: {
                 HStack {

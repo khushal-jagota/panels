@@ -1,3 +1,4 @@
+import { isMessageOutcomeRowKind } from '../../shared/conversation.ts';
 import { named_work } from '../../core/slow_tasks.ts';
 import { is_record as object } from '../../core/records.ts';
 import { isDeepStrictEqual } from 'node:util';
@@ -13,7 +14,7 @@ import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
 import { resolve_linked_media } from './linked_media.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
-import type { ConversationLiveTail } from '../live_tail.ts';
+import type { ConversationViewLiveOutput } from './live_output.ts';
 import { SUBSCRIBER_BYTE_LIMIT, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
 import { current_attention } from '../publication/attention.ts';
 import {
@@ -34,7 +35,6 @@ import type {
   ViewMessageReceipts,
   ViewPageCursor,
   ViewRetainedRange,
-  ViewRowKind,
   ViewScopeChanges,
   ViewTailChanges,
   ViewTailDelta,
@@ -58,7 +58,7 @@ export interface ConversationViewRuntime {
   readonly message_files: ConversationMessageFiles;
   readonly database: Database;
   readonly store: ConversationRecordStore;
-  readonly live_tail: ConversationLiveTail;
+  readonly live_tail: ConversationViewLiveOutput;
   readonly sse_heartbeat_ms: number;
   runtime_facts(conversation_id: string): Promise<{ running: boolean | null }>;
 }
@@ -250,10 +250,6 @@ export function view_coverage(sql: ReadSql, conversation_id: string): number {
   return row.latest_sequence;
 }
 
-function is_message_outcome(kind: ViewRowKind): kind is ViewMessageReceipt['fate'] {
-  return ['prompt', 'prompt_refused', 'prompt_uncertain', 'prompt_discarded'].includes(kind);
-}
-
 export function history_message_rows(
   sql: ReadSql,
   conversation_id: string,
@@ -269,7 +265,7 @@ export function history_message_rows(
       if (
         sequence >= first &&
         sequence <= last &&
-        (row_kind === 'agent_message' || is_message_outcome(row_kind))
+        (row_kind === 'agent_message' || isMessageOutcomeRowKind(row_kind))
       )
         messages[sequence] = row_kind;
     if (segment.last >= last) break;
@@ -303,7 +299,7 @@ export async function conversation_view_snapshot(
       sql,
       conversation_id,
       lens,
-      runtime.live_tail.views,
+      runtime.live_tail,
       {
         running: facts.running,
         attention: current_attention(sql, [conversation_id]).get(conversation_id),
@@ -443,7 +439,7 @@ export async function* conversation_view_frames(
   // One continuation per subscription. Never retain a database reader.
   let prior: ReturnType<typeof open_turn>;
   let newest: Segment | undefined;
-  const live = runtime.live_tail.views;
+  const live = runtime.live_tail;
   const turn_key = runtime.database.read((sql) => {
     const dock = live.dock;
     const view = new Selection(
@@ -461,7 +457,7 @@ export async function* conversation_view_frames(
     prior = open_turn(view, lens);
     return turn && !turn.ending_sequence ? turn.key : null;
   });
-  const subscription = runtime.live_tail.views.subscribe(conversation_id, lens, {
+  const subscription = runtime.live_tail.subscribe(conversation_id, lens, {
     transcript,
     turn_key,
   });
@@ -517,7 +513,7 @@ export async function* conversation_view_frames(
             sql,
             conversation_id,
             lens,
-            runtime.live_tail.views,
+            runtime.live_tail,
             {
               running: facts.running,
               attention: current_attention(sql, [conversation_id]).get(conversation_id),
@@ -719,7 +715,7 @@ export function createConversationViewRoutes(
         const offset = number(q.offset, 0, true);
         try {
           return ref.body_id.startsWith('live') || ref.body_id.startsWith('progress:')
-            ? runtime.live_tail.views.read_chunk(conversation_id, ref, offset)
+            ? runtime.live_tail.read_chunk(conversation_id, ref, offset)
             : runtime.database.read((sql) =>
                 read_body_chunk(sql, conversation_id, ref, offset, {
                   stopped: facts.running === false,
@@ -765,7 +761,7 @@ export function createConversationViewRoutes(
           for (const identity of new Set(identities)) {
             const sequence = message_sequence(sql, conversation_id, identity);
             const row = sequence === undefined ? undefined : view.at(sequence)?.rows.get(sequence);
-            if (row?.effect.focus_visible && is_message_outcome(row.row_kind)) {
+            if (row?.effect.focus_visible && isMessageOutcomeRowKind(row.row_kind)) {
               receipts.push({
                 sender_message_id: identity,
                 source_sequence: row.sequence,
@@ -795,7 +791,7 @@ export function createConversationViewRoutes(
         try {
           let chunks: Iterable<Uint8Array>;
           if (ref.body_id.startsWith('live') || ref.body_id.startsWith('progress:')) {
-            const source = runtime.live_tail.views.open_content(conversation_id, ref);
+            const source = runtime.live_tail.open_content(conversation_id, ref);
             chunks = (function* () {
               try {
                 let remaining = ref.byte_count;

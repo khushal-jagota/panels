@@ -79,7 +79,7 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
   const receiptsText = await receipts.text();
   expect(receipts.ok, receiptsText).toBe(true);
   expect(JSON.parse(receiptsText)).toEqual({ 'input-1': expectedAnswers });
-  const events = (await getJson(server, `/api/conversation/conversations/${conversationId}/events`)).events;
+  const events = (await getJson(server, `/api/conversation/conversations/${conversationId}/history?limit=100`)).events;
   expect(
     events.filter((event: JsonObject) => event.kind === 'user_input_answered').map((event: JsonObject) => event.payload),
   ).toEqual([{
@@ -119,10 +119,14 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   const followUp = 'Also check the iPhone draft.';
   const fileName = 'follow-up-notes.txt';
   await input.fill(followUp);
+  // A transfer changes in place. The same tile must show both the failure and the retry result.
+  await page.route('**/attachment-uploads/*/bytes', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Try again.' } }), { times: 1 });
   await box.locator('[data-conversation-file-input]').setInputFiles({
     name: fileName, mimeType: 'text/plain', buffer: Buffer.from('Notes that go with the follow-up.\n'),
   });
   const file = box.locator('.chat-att', { hasText: fileName });
+  await file.getByRole('button', { name: 'Retry' }).click({ timeout: WAIT_MS });
   const ready = async (attached = file) => {
     await expect(attached).toHaveCount(1, { timeout: WAIT_MS });
     await expect(attached.locator('.chat-att-type')).toHaveText(/^\d+ B$/, { timeout: WAIT_MS });
@@ -413,7 +417,7 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   page.on('request', (sent) => {
     if (sent.method() === 'POST' && sent.url().endsWith('/conversation/send')) messages.push(sent.url());
   });
-  const { latest_sequence: before } = await getJson(server, recordPath);
+  const before = (await getJson(server, recordPath + '/history?limit=1')).events.at(-1)?.sequence ?? 0;
   await page.locator('[data-stage-top-line] [data-page-actions]').click();
   const stopped = page.waitForResponse((response) => response.url().endsWith('/interrupt'));
   await page.locator('[data-page-action="conversation-stop"]').click();
@@ -433,7 +437,7 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await ready(answerFile);
   await ready();
   await expect(input).toHaveValue(unsent);
-  const { events } = await getJson(server, `${recordPath}/events?after=${before}`);
+  const { events } = await getJson(server, `${recordPath}/history?limit=100&after=${before}`);
   expect(events.filter((event: JsonObject) => event.kind === 'turn_ended').map((event: JsonObject) => event.payload))
     .toMatchObject([{ ending: 'interrupted' }]);
   expect(events.filter((event: JsonObject) => event.kind === 'user_input_answered')).toEqual([]);
@@ -492,7 +496,7 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   expect(await promoted.json()).toEqual({ promoted: true, fate: 'started' });
   await expect(page.locator('[data-conversation-held-row]')).toHaveCount(0, { timeout: WAIT_MS });
   expect((await getJson(server, path)).held_prompts).toEqual([]);
-  const events: JsonObject[] = (await getJson(server, path + '/events')).events;
+  const events: JsonObject[] = (await getJson(server, path + '/history?limit=100')).events;
   expect(
     events.some(
       (event) => event.kind === 'prompt_discarded' && event.payload.sender_message_id === 'sender-1',
@@ -549,7 +553,7 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
     const messageId = answered.request().postDataJSON().sender_message_id;
     expect(await answered.json()).toMatchObject({ conversation_id: conversationId, fate: 'accepted', message_id: messageId });
     await expect.poll(async () => {
-      const recorded: JsonObject[] = (await getJson(server, path + '/events')).events;
+      const recorded: JsonObject[] = (await getJson(server, path + '/history?limit=100')).events;
       const prompt = recorded.find((event) => event.kind === 'prompt' && event.payload.sender_message_id === messageId);
       return prompt === undefined ? null : prompt.payload.mode === 'steer';
     }, { timeout: WAIT_MS }).toBe(steered);
@@ -779,7 +783,7 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
       expect(read_encrypted(sql, metadata.id).ciphertext.includes(Buffer.from(secret))).toBe(false);
     }),
   );
-  const events = (await getJson(server, `/api/conversation/conversations/${conversationId}/events`)).events;
+  const events = (await getJson(server, `/api/conversation/conversations/${conversationId}/history?limit=100`)).events;
   expect(JSON.stringify(events)).not.toContain(secret);
   const delivered: string[] = (await getJson(server, `/api/test/signals/${conversationId}/delivered`)).texts;
   expect(delivered.length, JSON.stringify(delivered)).toBe(2);

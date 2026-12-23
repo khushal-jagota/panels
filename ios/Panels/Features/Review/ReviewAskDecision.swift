@@ -18,59 +18,82 @@ extension APIClient {
     var error: String?
     private(set) var readLost = false
     private(set) var selected: [String: [String]] = [:]
-    private(set) var editors: [String: ConversationModel] = [:]
+    private(set) var editors: [String: ComposerDraft] = [:]
     private(set) var preparing = false
     private(set) var owner: ConversationOwner?
     private(set) var conversationID: String?
     private var waitingSince: Double?
     private var server: String?
     private(set) var operation: OutgoingStore.Summary?
-    private(set) var savedDecline = false
-    var saved: Bool { operation.map { !$0.refused } ?? false }
-    /// The answer has just left. As with a saved approval, the question stays as it is until the
-    /// server takes the answer, and the card names a wait only when there is one.
-    private(set) var settling = false
-    @ObservationIgnored private var settles: Task<Void, Never>?
-    var deliveryUncertain: Bool { operation?.mayHaveReachedServer == true }
-    var retryTitle: String {
-        if savedDecline { return "Retry decline" }
-        guard let server, let operation, let answer = Outbox.shared.work(server, id: operation.id)?.askAnswer,
-              case .permission = answer.request, let label = answer.questions.first?.labels.first else { return "Retry saved answer" }
-        return "Retry “\(label)”"
-    }
+    @ObservationIgnored private let stateChange = MessageStateChange()
+    /// The saved answer. It stays after a refusal, so the question opens with it.
+    private(set) var savedAnswer: AskAnswer?
+    /// The saved answer was refused, or possibly arrived.
+    private(set) var undelivered: Undelivered?
+    var saved: Bool { operation != nil && undelivered == nil }
+    var unconfirmed: Bool { undelivered?.unconfirmed == true }
 
-    func retry(api: APIClient) async {
-        guard deliveryUncertain, let operation, server == LocalStore.server(api.baseURL) else { return }
+    /// The same answer goes again under its own ID, so it counts once.
+    func sendAgain(api: APIClient) async {
+        guard unconfirmed, let operation, server == LocalStore.server(api.baseURL) else { return }
         _ = await Outbox.shared.retry(operation.id, api: api)
         refreshOperation()
     }
-
-    var feedback: String? {
-        if let error { return error }
-        if deliveryUncertain || settling { return nil }
-        guard let operation else { return nil }
-        if operation.refused { return operation.note }
-        let given = savedDecline ? "Decline" : "Answer"
-        return operation.state == "sent" ? "\(given) received by the server." : "\(given) saved on this iPhone. Waiting for delivery."
+    /// What the User answered, in one line: "Rye".
+    var answerWords: String? {
+        guard let savedAnswer else { return nil }
+        if savedAnswer.isDecline { return "Declined" }
+        return savedAnswer.questions.map { question in
+            question.labels.isEmpty ? (question.attachments ?? []).compactMap(\.fileName).joined(separator: ", ")
+                : question.labels.map(InlineMarkdown.label).joined(separator: ", ")
+        }.joined(separator: ", ")
+    }
+    /// The folded question: "Rye · Answered", or "Rye · Goes when you’re back online".
+    func foldedAnswer(banner: ConnectionBannerState?) -> String? {
+        guard let operation, let answerWords else { return nil }
+        if unconfirmed { return answerWords }
+        return "\(answerWords) · \(operation.messageState(banner: banner, now: .now).line ?? "Answered")"
+    }
+    private func given(_ question: ReviewAskState.Question) -> [String] {
+        savedAnswer?.questions.first { $0.id == question.questionId }?.answers ?? []
+    }
+    /// An answer that possibly arrived stays on screen, also after its draft is gone.
+    func isChosen(_ label: String, in question: ReviewAskState.Question) -> Bool {
+        (unconfirmed ? given(question) : selected[question.questionId] ?? []).contains(label)
+    }
+    /// The choice that has the sign: the first one of a question.
+    func hasSign(_ label: String, in question: ReviewAskState.Question) -> Bool {
+        undelivered != nil && given(question).first == label && (unconfirmed || saves(question))
+    }
+    /// The permission that was refused or possibly arrived.
+    func hasSign(_ option: ReviewAskState.PermissionOption) -> Bool {
+        undelivered != nil && savedAnswer?.isDecline == false && savedAnswer?.questions.first?.answers.first == option.optionId
+    }
+    /// What the User wrote, when no choice can show that it possibly arrived.
+    func unconfirmedWords(_ question: ReviewAskState.Question) -> String? {
+        guard unconfirmed, savedAnswer?.isDecline == false else { return nil }
+        let words = given(question)
+        if let first = words.first, question.options.contains(where: { $0.label == first }) { return nil }
+        return words.first ?? answerWords
+    }
+    /// The question still shows what was refused.
+    private func saves(_ question: ReviewAskState.Question) -> Bool {
+        guard undelivered?.unconfirmed == false, let given = savedAnswer?.questions.first(where: { $0.id == question.questionId }) else { return false }
+        return given.answers == answers(for: question) && (given.attachments ?? []) == (editors[question.questionId]?.attachments ?? [])
+    }
+    /// The refused answer in the User's own words, for the sign in its box.
+    func boxSign(_ question: ReviewAskState.Question) -> Undelivered? {
+        guard saves(question), editors[question.questionId]?.hasDraft == true else { return nil }
+        return undelivered
     }
 
     func refreshOperation() {
-        defer { settle() }
-        guard let server, let conversationID, let id = state?.askIdentity else { operation = nil; savedDecline = false; return }
+        guard let server, let conversationID, let id = state?.askIdentity else { operation = nil; savedAnswer = nil; undelivered = nil; return }
         operation = try? LocalStore.shared.outgoing.summaries(server: server, conversationID: conversationID)
             .last { $0.askID == id }
-        savedDecline = operation.flatMap { Outbox.shared.work(server, id: $0.id)?.askAnswer?.isDecline } ?? false
-    }
-
-    private func settle() {
-        settles?.cancel()
-        let left = saved ? operation?.created.addingTimeInterval(ServerConnectionBannerTiming.show).timeIntervalSinceNow ?? 0 : 0
-        settling = left > 0
-        guard settling else { return }
-        settles = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(left)) } catch { return }
-            self?.settling = false
-        }
+        savedAnswer = operation.flatMap { Outbox.shared.work(server, id: $0.id)?.askAnswer }
+        undelivered = operation?.messageState(banner: nil, now: .now).undelivered
+        stateChange.schedule(operation?.nextMessageState(after: .now, hasFiles: false)) { [weak self] in self?.refreshOperation() }
     }
 
     private func draftKey(_ questionID: String) -> String {
@@ -130,7 +153,7 @@ extension APIClient {
     var foundNoAsk: Bool { loaded && permission == nil && userInput == nil }
     /// An ask taken from the view counts only while that view is recent.
     var available: Bool {
-        !saved && !deliveryUncertain && !preparing && state?.isRunning == true && state?.waiting == true && windowFreshAt.map { Self.windowAskCurrent(viewFreshAt: $0, now: .now) } ?? true
+        !saved && !unconfirmed && !preparing && state?.isRunning == true && state?.waiting == true && windowFreshAt.map { Self.windowAskCurrent(viewFreshAt: $0, now: .now) } ?? true
     }
     /// The view's ask stands in for a read only while the view's last fresh snapshot is recent.
     static func windowAskCurrent(viewFreshAt: Date?, now: Date) -> Bool {
@@ -192,8 +215,8 @@ extension APIClient {
             restoreChoices()
             if let owner, let userInput {
                 for question in userInput.questions where question.takesWords {
-                    let editor = ConversationModel()
-                    editor.restore(owner: owner, api: api, draftID: draftKey(question.questionId), savedWork: [], recoverConversationID: false)
+                    let editor = ComposerDraft()
+                    editor.restore(owner: owner, api: api, draftID: draftKey(question.questionId))
                     editors[question.questionId] = editor
                 }
             }
@@ -304,7 +327,7 @@ extension APIClient {
     private func enqueue(_ answer: AskAnswer, api: APIClient) -> Bool {
         guard let owner, server == LocalStore.server(api.baseURL) else { return false }
         refreshOperation()
-        guard !saved, !deliveryUncertain else { return false }
+        guard !saved, !unconfirmed else { return false }
         do {
             try Outbox.shared.enqueueAskAnswer(answer, owner: owner, api: api,
                 draftID: answer.request.id == userInput?.requestId ? choicesKey : nil, reviewAskWaitingSince: waitingSince)

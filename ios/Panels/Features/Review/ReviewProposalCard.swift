@@ -38,8 +38,9 @@ struct ReviewProposalCard: View {
                 if let notice {
                     ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.")
                 }
-                DecisionReason(returned: refusal?.shown(on: decision.ticket), ends: decision.finalApproval,
-                               olderHome: notice == nil ? decision.olderHome : nil)
+                if notice == nil, let olderHome = decision.olderHome, refusal?.shown(on: decision.ticket)?.homeTooOld != true {
+                    ReviewInlineNote(tone: .info, title: olderHome)
+                }
                 if let proposal = decision.proposal, let ticket = decision.ticket {
                     VStack(alignment: .leading, spacing: 12) {
                         StageHeader(label: decision.fieldLabel(item.field), reviewerTitle: notice?.reviewer) { EmptyView() } reviewer: { showsFace in
@@ -47,7 +48,7 @@ struct ReviewProposalCard: View {
                         }
                             // The words line up with the proposal. The key reaches into the corner of the card.
                             .padding(.horizontal, -12).padding(.top, -10)
-                        ProposalText(proposal: proposal, lead: true)
+                        ProposalContent(proposal: proposal, lead: true, bleed: 14)
                         CommandRunLine(proposal: proposal, ticketID: ticket.id)
                         if proposal.field == "brief" {
                             WorkerSetupLine(ticket: ticket, refresh: refresh)
@@ -138,7 +139,7 @@ struct ReviewProposalDock: View {
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
     @Environment(AppStore.self) private var store
     @State private var exit = ReviewCardExit()
-    @State private var approval: ReviewDecision.Approval?
+    @State private var approval: ReviewDecision.Snapshot?
     @State private var sheetPresented = false
     private var api: APIClient { store.client }
     /// A notice or a refusal of a proposal that no longer waits turns the decision off.
@@ -156,6 +157,7 @@ struct ReviewProposalDock: View {
                                 canReturn: decision.canReturn || decision.proposal == nil, ready: ready, approvalOff: decision.approvalOff != nil, ends: decision.finalApproval,
                                 busyAction: busyAction, error: error ?? voice.error,
                                 noteEnabled: voice.noteEnabled, accessory: voice.accessory,
+                                returned: refusal?.shown(on: decision.ticket)?.undelivered(ends: decision.finalApproval),
                                 attachments: decision.noteAttachments, takesFiles: !decision.changed, isCommandStage: decision.ticket?.isCommandStage == true,
                                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
                                 onApprove: openApproval, onSendBack: { Task { await sendBack() } })
@@ -248,7 +250,7 @@ struct ReviewProposalDock: View {
         }
     }
 
-    private func saveApproval(_ approval: ReviewDecision.Approval, ceiling: String? = nil, holder: Principal? = nil) async -> Bool {
+    private func saveApproval(_ approval: ReviewDecision.Snapshot, ceiling: String? = nil, holder: Principal? = nil) async -> Bool {
         await decision.approve(approval, api: api, ceiling: ceiling, holder: holder, isCurrent: {
             store.permitsApproval(server: approval.server, ticket: approval.ticket, proposal: approval.proposal)
         }, didSave: onHold)

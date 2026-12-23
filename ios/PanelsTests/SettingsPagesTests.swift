@@ -12,7 +12,7 @@ final class SettingsPagesTests: XCTestCase {
           {"name":"New","kind":"ticket","timing":{"zone":"UTC","times":["07:00","19:00"],"repeat":{"daily":true}},"next_at":1783148400,"last_at":null,"result":null,"reason":null}]}]
         """#
         let rows = try XCTUnwrap(APIClient.decoder().decode([ScheduleGroup].self, from: Data(json.utf8)).first).schedules
-        XCTAssertEqual(rows.map(\.line), ["Manager wake · Mondays and Fridays at 08:30 · New York", "Ticket · Once · London", "Ticket · Daily at 07:00 and 19:00 · UTC"])
+        XCTAssertEqual(rows.map(\.line), ["Manager wake · Mondays and Fridays at 08:30 · New York", "Worker · Once · London", "Worker · Daily at 07:00 and 19:00 · UTC"])
         XCTAssertEqual(rows.map(\.next), ["Next · Mon, Jul 6 at 08:30", "No further runs", "Next · Sat, Jul 4 at 07:00"])
         XCTAssertEqual(rows.map(\.last), ["Jul 2 at 08:30 · Note sent", "Jul 4 at 09:00 · Failed. The Manager is archived.", nil])
         XCTAssertEqual(rows.map(\.failed), [false, true, false])
@@ -45,6 +45,13 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertEqual(BackendRowActions([machines[1]], signsOut: true).menu, [])
         XCTAssertEqual(BackendWords.logins(machines.map { ($0.name, $0.available, $0.card) }),
                        "Signed in as ana@work.example on in · Signed out on out · Sign-in not confirmed on unsure · away is away")
+        // With `readiness`, the login is the home's: a clean model list proves none.
+        func card(_ state: String) throws -> BackendCard {
+            let json = #"{"backend_key":"codex","installed":true,"can_sign_in":true,"available_models":[{"model_id":"a"}],"diagnoses":[],"identity":null,"readiness":{"selectable":true,"reason":null,"login":{"state":"\#(state)","last_good_at":null,"stale":false,"reason":null},"models":{"last_good_at":null,"stale":false,"reason":null}}}"#
+            return try APIClient.decoder().decode(BackendCard.self, from: Data(json.utf8))
+        }
+        XCTAssertEqual(try ["signed_in", "signed_out", "unconfirmed", "unknown", "expired"].map { try card($0).login },
+                       [.in(nil), .out, .unconfirmed, .unknown, .unknown])
     }
 
     // Risk: one machine that fails stops the others, or a sign-in starts on two machines at the same time.
@@ -93,7 +100,7 @@ final class SettingsPagesTests: XCTestCase {
     // out", and a change of account leaves the machine with no login.
     @MainActor func testAChangeOfAccountGoesOnAfterASignOutThatGotNoAnswer() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [SlowMachineStub.self]
+        config.protocolClasses = [CurrentHomeStub.self, SlowMachineStub.self]
         let client = APIClient(baseURL: URL(string: "https://slow.invalid")!, session: URLSession(configuration: config))
         var requests = BackendSignInRequests.live(client, backend: "codex")
         requests.pause = { _ in await Task.yield() }
@@ -125,7 +132,7 @@ final class SettingsPagesTests: XCTestCase {
     // Risk: after a refusal the edit takes the newer text as its start, so the next save replaces that text with no warning.
     @MainActor func testARefusedSkillEditKeepsTheTypedTextAndItsStart() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [SkillStub.self]
+        config.protocolClasses = [CurrentHomeStub.self, SkillStub.self]
         let client = APIClient(baseURL: URL(string: "https://skill.invalid")!, session: URLSession(configuration: config))
         let opened = "---\nname: garden\n---\nWater daily."
         SkillStub.stored = "Changed on the web."

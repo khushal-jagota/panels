@@ -513,18 +513,19 @@ Native pushes keep system motion. Shared disclosures use the move timing and cha
 ## Usage, VPS and Settings
 
 Usage reads every machine's saved allowances, one section per backend and machine
-("Codex on Mac 1"), plus recorded local CLI token and
-cost totals for today, 7, 30 or 90 days. Provider filters apply to the totals and
+("Codex on Mac 1"), plus the recorded CLI token and cost totals of every machine for
+24 hours, 7, 30 or 90 days. The server merges those totals. The home's show first, and
+a line under the chart names each machine that they leave out. Provider filters apply to the totals and
 chart. Missing values stay unavailable and partial source reads show their issues.
 Each allowance section shows its card line as the web words it: the account and
 when the machine last answered, a sentence when the last card read failed, and one
 when the figures belong to the previous account.
 Pull-to-refresh and the toolbar refresh button ask every available machine at once
-for fresh allowances and reread local CLI records, just like Usage on the web. An
+for fresh allowances or, on Tokens and Cost, its CLI records, just like Usage on the web. An
 unavailable machine is named and keeps its last figures. Existing readings stay
 visible during refresh; a failed read keeps the previous allowance and says so.
 The toolbar refresh plays its outcome as a haptic. Pull to refresh keeps the system feedback.
-Opening the screen only reads stored values. Cost estimates are not bills.
+Opening Limits only reads stored values. Opening Tokens or Cost asks each machine without recent totals. Cost estimates are not bills.
 Settings is one list. The Regular Staff server row at its top shows what the home runs and
 its address. A tap opens the address form, and a long press copies the address. The Updates
 row opens the software update page. It says "Up to date", or names an offer or a failure.
@@ -860,18 +861,15 @@ microphone remains available while working or editing a draft.
 
 A message appears at once with no delivery label, and the outbox sends it again
 with the same ID until the server answers. The local message and its server row
-share one visual identity and position. Only a refusal shows: a "Not delivered"
-line with its reason under the message, Try again (not when the conversation lost its
-saved session: then a line says to start a new conversation), and a "…" menu with Edit, Choose
-another model when the model was the reason, Copy error and Dismiss. Suppressed
-delivery says why the message was not delivered. Only the full conversation shows
+share one visual identity and position. No words show beside a message that did not go. The bubble and one round sign at
+its left tell the state, and a tap on the bubble opens the menu with the reason: see [Offline](Offline.md#the-outbox). Only the full conversation shows
 the queue tray above the composer. The server’s machine wait reason appears above its rows. It shows three lines, or two with the keyboard up.
 Scroll for older messages, tap a line to read it, or use its X to remove it.
 An open line and its context menu offer Steer on supported backends during a turn, and Send now at any time.
-The menu can also copy the words of a queued message.
+The menu can also copy the words of a queued message, or put the message back in the box with Edit.
 Receipts settle delivery even when
 the corresponding row falls outside the loaded window. An uncertain receipt
-adds no caption to a message or Worker step and leaves Focus and Latest alone.
+gives the User's own message a gray sign after one minute, adds nothing to a Worker step, and is not new output for Latest.
 Staff messages keep their sender without a claim that the message arrived.
 System and other-agent prompts retain their sender labels in the thread and latest
 line; only owner prompts are attributed to You. Conversation pages share one refresh
@@ -1220,7 +1218,7 @@ Tailscale identity, microphone permissions, and actual APNs delivery.
 
 ## Mac execution release compatibility
 
-Ticket detail and Review identify the Ticket's machine. Navigation preserves that identity through generated Ticket wire fields and the native presentation adapter. Ticket and conversation labels use the stored machine name from the shared machines read. A rename reaches open screens through the ordinary resource refresh. Missing names retain the legacy locale label. Historical conversations use their own machine identity before the Ticket's current destination. An unknown or missing machine identity cannot authorize a working mark. Worker rows on Manager pages
+Ticket detail and Review identify the Ticket's machine. Navigation preserves that identity through generated Ticket wire fields and the native presentation adapter. Ticket and conversation labels use the stored machine name from the shared machines read. A rename reaches open screens through the ordinary resource refresh. Where that read does not have the machine, as after its removal, Ticket labels use the `machine_name` that the home sends with the Ticket. The conversation header and the live active lists do not. Missing names retain the legacy locale label. Historical conversations use their own machine identity before the Ticket's current destination. An unknown or missing machine identity cannot authorize a working mark. Worker rows on Manager pages
 use the machine catalogue for identity and scoped health for current activity. A disconnected or
 reconciling Mac retains unread messages but shows activity as unknown. The full
 conversation shows the last measured contact, rather than treating a
@@ -1274,7 +1272,7 @@ Titles, controls and compact previews show only the link label. The app keeps th
 text for edits, answers and Share delivery. Commands and code stay literal.
 
 An archived Manager's page stays readable. A line with the archive date and Restore takes the place of its
-composer. A message that waited offline is refused, and its words stay in the composer for a new Send after Restore.
+composer. A message that waited offline is refused, and its words stay in its bubble for Try again after Restore.
 
 `ManagerRetirementModel` runs an archive or a delete, with the words and the rules of the web dialog
 (`docs/managers.md`). A delete that takes the Tickets sends the `confirmation` of the numbers on screen. If the
@@ -1448,16 +1446,21 @@ It uses the same size limit and JPEG quality choices as the composer. An item th
 cannot be prepared shows a warning and stays out; the rest still send.
 
 The sheet sends while it is open and closes once the server accepts the message. It does
-not use the app's outbox, which only drains in the foreground app. A failure shows its
-reason and Try Again. Try Again reuses the first request body, with the same message
+not use the app's outbox, which only drains in the foreground app. A failure puts a
+sign in place of the check, and a tap on it shows the reason. Try again reuses the first request body, with the same message
 identity and finished uploads, so the server cannot record it twice. New text, another
-destination or a refusal makes a new message.
+destination or a refusal makes a new message. If the home is not sure that it has the message, the sheet stays open and says so.
+
+The sheet saves a failure at once with its words, files, uploads and message ID in the App Group folder `FailedShares`
+(`PanelsShareGroup` in both `Info.plist` files). The app takes it into the outbox when it opens. It then shows in its chat
+as any refused or unconfirmed message, and only a tap sends it. Without the folder, for example in an unsigned Simulator
+build, the sheet keeps nothing and does not speak of the chat. Remove erases the folder.
 
 The extension keeps its own client identity and update latch, so the server lists it as a
 second iPhone client.
 
 `PanelsShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
-and covers the Try Again rule. `ShareMemoryTests` in the same file proves that memory does not
+and covers the Try again rule. `ShareMemoryTests` in the same file proves that memory does not
 grow with the size of a file. The one-off `ShareTargetTests` walk in `PanelsReview`
 shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to
 the Chief against a test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a

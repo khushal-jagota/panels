@@ -29,7 +29,7 @@ struct StaffView: View {
                     }
                 }.listRowBackground(PanelsTheme.raised)
             } else {
-                ReadPlaceholder(label: "Reading staff…", error: workersResource.error ?? skillsResource.error) { await load() }
+                ReadPlaceholder(label: "Reading Managers and Workers…", error: workersResource.error ?? skillsResource.error) { await load() }
             }
             if let dangerousMode = dangerousModeResource.value {
                 Section {
@@ -41,7 +41,7 @@ struct StaffView: View {
                 } header: { SettingsHeading("Permissions") }.listRowBackground(PanelsTheme.raised)
             }
         }
-        .panelsNavigationTitle("Staff").panelsScreen()
+        .panelsNavigationTitle("Managers and Workers").panelsScreen()
         .resourceDemand(workersResource).resourceDemand(skillsResource).resourceDemand(managerResource)
         .resourceDemand(dangerousModeResource).resourceDemand(catalog)
         .panelsRefreshable { await load() }
@@ -65,7 +65,7 @@ struct StaffView: View {
         _ = await (workers, skills, manager, dangerousMode)
     }
 
-    private static let dangerousModeWarning = "All staff get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
+    private static let dangerousModeWarning = "The Boss, all Managers and all Workers get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
 }
 
 struct StaffMemberView: View {

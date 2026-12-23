@@ -1,4 +1,4 @@
-import type { ProviderOptionDescriptor } from '../../../web/src/lib/usage/contracts/model.ts';
+import type { ProviderOptionDescriptor } from '../../shared/usageModel.ts';
 import type { BackendModel, BackendSnapshot, CardDriver } from './contracts.ts';
 import { model_ids, type BackendStateStore } from '../backend_state.ts';
 import { model_name } from '../logic/model_name.ts';

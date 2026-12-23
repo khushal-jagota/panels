@@ -144,9 +144,6 @@ struct AppShell: View {
             for (place, path) in paths { paths[place] = AppRoute.path(path, without: deleted) }
             if destination == .manager(deleted.id) { showDestination(.chief) }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let error = LocalStore.shared.outgoingError ?? LocalStore.shared.saveError { Text(error).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
-        }
         .modifier(SharePortraits())
         .modifier(SidebarPictures())
         .modifier(RowActionSheets(actions: rowActions, store: store))
@@ -164,7 +161,9 @@ struct AppShell: View {
             if scenePhase == .active { await store.serverConnection.watchNetwork() }
         }
         .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
-            if scenePhase == .active { await Outbox.shared.run(api: store.client) }
+            guard scenePhase == .active else { return }
+            await Outbox.shared.takeFailedShares()
+            await Outbox.shared.run(api: store.client)
         }
         // The Sidebar's cards join the scope first and stay in it, so opening the Sidebar never
         // changes the stream.

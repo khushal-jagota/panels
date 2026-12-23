@@ -44,9 +44,9 @@ enum ConversationItemPresentation {
         let fromLabel = nameFromSenderLabel(senderLabel ?? "")
         if !fromLabel.isEmpty { return fromLabel }
         switch principal?.kind {
-        case "ticket": return "Ticket \(principal!.id)"
+        case "ticket": return "Worker \(principal!.id)"
         case "manager": return "Manager \(principal!.id)"
-        default: return principal?.id ?? "another staff member"
+        default: return principal?.id ?? "another Manager or Worker"
         }
     }
 
@@ -105,7 +105,7 @@ enum ConversationItemPresentation {
         let plain = reason.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: #"(?i)^(?:not delivered\b[\s·:.]*)+"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
-        guard !plain.isEmpty else { return "Not delivered. The staff member did not receive it." }
+        guard !plain.isEmpty else { return "Not delivered. The Manager or Worker did not receive it." }
         let sentence = plain.prefix(1).uppercased() + plain.dropFirst()
         return "Not delivered. \(sentence)\(sentence.last.map { ".!?".contains($0) } == true ? "" : ".")"
     }
@@ -120,7 +120,7 @@ enum ConversationItemPresentation {
     }
 
     static func stepDecision(_ decision: ConversationBody.StepDecision) -> ConversationItemLine {
-        let name = RoleName.title(decision.decidedBy.kind, fallback: "Staff")
+        let name = RoleName.title(decision.decidedBy.kind, fallback: "Manager or Worker")
         let approved = decision.decision == "approve"
         return ConversationItemLine(mark: .icon(approved ? .check : .sendBack),
             label: (approved ? "Approved " : "Sent back ") + decision.fieldLabel, preview: "by \(name)")
@@ -162,7 +162,7 @@ enum ConversationItemPresentation {
     }
 
     static func ticketCreated(_ title: String, deleted: Bool) -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.ticket), label: deleted ? "Ticket deleted" : "Ticket created", preview: title)
+        ConversationItemLine(mark: .icon(.ticket), label: deleted ? "Worker deleted" : "Worker created", preview: title)
     }
 
     static func ask(_ body: ConversationBody, current: Bool, activityUnknown: Bool, machine: String?) -> ConversationItemLine {
@@ -239,11 +239,10 @@ enum ConversationItemPresentation {
         var detail: String?
         var offersAnotherModel: Bool
     }
-    static let savedSessionMissing = "The saved session is missing. Start a new conversation to go on."
     static func turnFailure(_ errorSummary: String?, focus: Bool = false, savedSessionMissing: Bool = false) -> TurnFailure {
         let said = errorSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
         if savedSessionMissing {
-            return TurnFailure(reason: Self.savedSessionMissing, detail: said?.isEmpty == false ? said : nil, offersAnotherModel: false)
+            return TurnFailure(reason: ConversationDelivery.savedSessionMissing, detail: said?.isEmpty == false ? said : nil, offersAnotherModel: false)
         }
         let causes: [(String, String, Bool)] = [
             (#"(?i)rate[ _-]?limit|usage limit|quota|too many requests|\b429\b"#, "The model's rate limit was reached", true),
@@ -287,15 +286,6 @@ enum ConversationItemPresentation {
     static func undeliveredLine(_ note: String) -> (failed: Bool, words: String) {
         guard let range = note.range(of: #"^Not (?:delivered|sent)(?:\s*·\s*)?"#, options: .regularExpression) else { return (false, note) }
         let reason = note[range.upperBound...].trimmingCharacters(in: .whitespaces)
-        let head = note.hasPrefix("Not sent") ? "Not sent" : "Not delivered"
-        return (true, reason.isEmpty ? head : "\(head) · " + reason.prefix(1).uppercased() + reason.dropFirst())
-    }
-    static func offersAnotherModel(reason: String?, note: String, savedSessionMissing: Bool) -> Bool {
-        if savedSessionMissing { return false }
-        if let reason { return reason == "model_resolution_failed" || reason == "backend_did_not_start" }
-        let lowered = note.lowercased()
-        // Messages that failed before the app took the web's words keep the old words.
-        let words = ["model_resolution_failed", "backend_did_not_start"].map { ConversationDelivery.refusalText($0) }
-        return (words + ["backend could not start", "model is unavailable"]).contains { lowered.contains($0) }
+        return (true, reason.isEmpty ? "Not delivered" : "Not delivered · " + reason.prefix(1).uppercased() + reason.dropFirst())
     }
 }

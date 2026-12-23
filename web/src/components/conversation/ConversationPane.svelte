@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unreadMessage } from "../../../../server/shared/conversation";
   import { arrive, leave } from "../../lib/motion/presence";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import ConversationHistoryPicker from "./ConversationHistoryPicker.svelte";
@@ -220,7 +221,7 @@
     onDeclineUserInput?: () => Promise<boolean> | boolean | void;
     onCancelTurn?: () => void;
     /** ``forEdit``: Edit took the message back to the composer (no "Discarded" row). */
-    onDiscardHeldPrompt?: (messageId: string, operationId?: string) => Promise<boolean | void> | void;
+    onDiscardHeldPrompt?: (messageId: string, operationId?: string, origin?: string) => Promise<boolean | void> | void;
     onStopDrawingHeldPrompt?: (senderMessageId: string) => Promise<void> | void;
     onSendHeldPromptAgain?: (senderMessageId: string) => Promise<void> | void;
     onPromoteHeldPrompt?: (
@@ -376,7 +377,7 @@
     return () => { stageConversation.options = []; };
   });
   let unreadPreview = $derived(dockPreviewText(reader?.status
-    ? reader.status.rest.latest_owner_message_sequence > ownerReadThroughSequence
+    ? unreadMessage(reader.status.rest.latest_owner_message_sequence, ownerReadThroughSequence)
       ? reader.status.rest.latest_owner_message_preview : null
     : latestUnreadReply(rows, ownerReadThroughSequence)));
 
