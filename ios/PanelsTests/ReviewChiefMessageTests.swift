@@ -212,7 +212,8 @@ import XCTest
         XCTAssertEqual(page.composer.draft, "Keep these words")
         XCTAssertEqual(page.composer.attachments, [file])
         let server = LocalStore.server(api.baseURL), reopened = LocalStore(url: url)
-        let draft = try reopened.outgoing.captureDraft(server: server, id: ReviewChiefMessageModel.chiefDraftID)
+        // The name under which older builds saved a draft to The Boss.
+        let draft = try reopened.outgoing.captureDraft(server: server, id: "conversation:/api/chief/conversation")
         XCTAssertEqual(draft.text?.payload, Data("Keep these words".utf8))
         let files = try JSONDecoder().decode([ConversationSend.Piece].self, from: XCTUnwrap(draft.attachments?.payload))
         XCTAssertEqual(files.map(\.fileName), ["note.txt"])
@@ -314,7 +315,7 @@ private final class ReviewChiefState: @unchecked Sendable {
                 sent.append(body)
                 value = status == 422 ? ["detail": "unsupported or invalid conversation image"]
                     : ["fate": outcome, "conversation_id": body["conversation_id"] ?? NSNull()]
-            } else if path == "/api/chief/conversation" {
+            } else if path == "/api/managers/chief/conversation" {
                 pointers += 1
                 value = ["conversation_id": current as Any? ?? NSNull()]
             } else if path.hasSuffix("/view/receipts") {
@@ -335,7 +336,7 @@ private final class ReviewChiefProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         do {
             let data = try Self.state.response(request)
-            if request.url?.path == "/api/chief/conversation", Self.state.delayPointer {
+            if request.url?.path == "/api/managers/chief/conversation", Self.state.delayPointer {
                 Self.state.holdPointer { self.deliver(data) }
             } else { deliver(data) }
         } catch { client?.urlProtocol(self, didFailWithError: error) }

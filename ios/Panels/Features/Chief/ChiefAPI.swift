@@ -23,7 +23,7 @@ extension ChiefRosterEntry {
 enum ChiefResources {
     static let machines = ResourceRegistration<MachineCatalog>(key: "/api/machines", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     static let roster = ResourceRegistration<ChiefRoster>(key: "/api/workers")
-    static let settings = ResourceRegistration<ChiefDetail>(key: "/api/workers/chief-of-staff/settings")
+    static let settings = ResourceRegistration<ChiefDetail>(key: "/api/managers/chief/settings")
     static func executorHealth(_ machineId: String) -> ResourceRegistration<ExecutorHealth> {
         ResourceRegistration(key: "/api/executor/health?machine_id=\(machineId)", versioned: false,
                              signalRefreshInterval: ResourceLimits.fallbackSeconds, discardOnFailure: { _ in true })

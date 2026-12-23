@@ -694,7 +694,7 @@ import XCTest
         RefreshProtocol.state.withLock { $0.paths = []; $0.failure = nil; $0.supportsVersions = false }
         await handle.refresh()
         XCTAssertEqual(handle.value?.label, "Chief 1")
-        XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths }, ["/api/resource-body", "/api/workers/chief-of-staff/settings"], "Only explicit unsupported endpoints use fallback")
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths }, ["/api/resource-body", "/api/managers/chief/settings"], "Only explicit unsupported endpoints use fallback")
         RefreshProtocol.state.withLock { $0.paths = []; $0.supportsVersions = true }
         let body = try await ResourceTransport.live.read(api, ChiefResources.settings.key, true)
         let object = try JSONSerialization.jsonObject(with: body.data)
@@ -744,7 +744,7 @@ import XCTest
         chief.entry.lastAttempt = .distantPast; updates.entry.lastAttempt = .distantPast
         await store.readSettings(probing: true)
         XCTAssertTrue(store.errors.isEmpty)
-        XCTAssertTrue(RefreshProtocol.state.withLock { $0.paths.contains("/api/workers/chief-of-staff/settings") })
+        XCTAssertTrue(RefreshProtocol.state.withLock { $0.paths.contains("/api/managers/chief/settings") })
         XCTAssertTrue(RefreshProtocol.state.withLock { $0.paths.contains("/api/updates") })
     }
 
@@ -1113,14 +1113,14 @@ private struct RefreshFixture {
         }
         if url.path == "/api/resource-versions" {
             if !supportsVersions { throw APIError(status: 404, message: "Not Found") }
-            return try JSONSerialization.data(withJSONObject: ["epoch": epoch, "resources": [["key": "/api/workers/chief-of-staff/settings", "revision": revision]]])
+            return try JSONSerialization.data(withJSONObject: ["epoch": epoch, "resources": [["key": "/api/managers/chief/settings", "revision": revision]]])
         }
         let key = url.path == "/api/resource-body" ? URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.first!.value! : url.path
         readKeys.append(key)
         if url.path == "/api/resource-body", !supportsVersions { throw APIError(status: 404, message: "Not Found") }
         let body: Any
         switch key {
-        case "/api/workers/chief-of-staff/settings": body = ["future_field": "preserved", "employee_id": "chief", "label": "Chief " + revision, "recap": "", "skill": ["name": "chief", "description": "", "markdown_body": ""], "launch_defaults": ["employee_backend": "codex"]] as [String: Any]
+        case "/api/managers/chief/settings": body = ["future_field": "preserved", "employee_id": "chief", "label": "Chief " + revision, "recap": "", "skill": ["name": "chief", "description": "", "markdown_body": ""], "launch_defaults": ["employee_backend": "codex"]] as [String: Any]
         case "/api/conversation/backends":
             if let backendsFailure { throw URLError(backendsFailure) }
             let cards: [[String: Any]] = ["claude", "codex"].map { backend in
@@ -1237,6 +1237,22 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         shared.start(); await handle.entry.restoring?.value
         XCTAssertEqual(handle.value, "Saved display")
         XCTAssertTrue(handle.isStale)
+        handle.release(); shared.stop()
+    }
+
+    /// Risk: an offline start after the update shows an empty Boss page, because older builds filed
+    /// it under the old address.
+    func testBossPageSavedUnderTheOldAddressShowsAtAnOfflineStart() async throws {
+        let cache = LocalStore(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("owner.store"))
+        let old = "/api/chief/page", server = "https://refresh.invalid"
+        let saved = ResourceCacheEnvelope(schemaIdentity: ResourceCacheEnvelope.schema, server: server,
+                                          key: old, data: Data("\"Saved display\"".utf8), epoch: "e", revision: "1")
+        try await cache.cacheResponse(server: server, id: "resource-body:v1:" + old, data: JSONEncoder().encode(saved))
+        let transport = OwnerTransport(); await transport.failReads()
+        let shared = owner(transport, cacheStore: cache, api: APIClient(baseURL: URL(string: server)!, session: RefreshProtocol.session))
+        let handle = shared.handle(ResourceRegistration<String>(key: PageResources.holder(.chief).key))
+        handle.acquire(); await handle.entry.restoring?.value
+        XCTAssertEqual(handle.value, "Saved display")
         handle.release(); shared.stop()
     }
 

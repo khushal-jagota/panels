@@ -297,7 +297,7 @@ struct APIClient: MessageTransport {
     }
     func ticketField(_ id: String, field: String) async throws -> TicketFieldBody { try await get("/api/tickets/\(id)/workspace/fields/\(field)") }
     func manager(_ id: String) async throws -> ManagerDetail { try await get("/api/managers/\(id)/workspace") }
-    func chiefConversation() async throws -> ConversationReference { try await get("/api/chief/conversation") }
+    func chiefConversation() async throws -> ConversationReference { try await get(ConversationOwner.chief.path) }
 }
 
 enum TicketFilter: String, CaseIterable, Sendable { case active, backlogged, done }

@@ -3,7 +3,7 @@ import Observation
 
 @MainActor @Observable final class ReviewChiefMessageModel {
     static let attemptDraftID = "review-chief-attempt"
-    static let chiefDraftID = "conversation:" + ConversationOwner.chief.path
+    static let chiefDraftID = "conversation:" + ConversationOwner.chief.savedName
     let composer: ConversationModel
     private let outbox: Outbox
     private(set) var attempt: OutgoingStore.Summary?

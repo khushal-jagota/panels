@@ -15,7 +15,7 @@
   "cases": [
     {
       "kind": "chief",
-      "path": "/api/chief/page",
+      "path": "/api/managers/chief/page",
       "expected_revision": 4
     },
     {

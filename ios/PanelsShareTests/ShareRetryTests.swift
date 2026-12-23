@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import Network
 import XCTest
 @testable import Panels
@@ -58,6 +59,10 @@ import XCTest
         await other.load([])
         XCTAssertEqual(other.destination, .choose)
         XCTAssertFalse(other.canSend)
+
+        // iOS still holds the suggestion for The Boss that an older build made.
+        let older = SHA256.hash(data: Data((client.baseURL.absoluteString + "\n/api/chief/conversation").utf8))
+        XCTAssertEqual(open(older.map { String(format: "%02x", $0) }.joined()).destination, .chief)
 
         let manual = open(id)
         manual.destination = .chief
@@ -331,7 +336,7 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
             body = Data(#"{"server_id":"fern","move_number":0,"state":"active"}"#.utf8)
         } else if path == "/api/meta" {
             body = Data(#"{"ios_home_compatibility_level":\#(Self.level)}"#.utf8)
-        } else if path == "/api/chief/conversation/send" {
+        } else if path == "/api/managers/chief/conversation/send" {
             Self.sends.append(Self.body(of: request))
             if let failure = Self.nextSendFailure {
                 Self.nextSendFailure = nil
