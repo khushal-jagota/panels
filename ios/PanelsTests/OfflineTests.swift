@@ -1950,6 +1950,7 @@ import UserNotifications
     func testQueuedEditFillsTheBoxOnceAlsoAfterALostReplyAndARestart() async throws {
         let queue = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"held","sender_message_id":"desk","text":"Queued words"}]}"#
         OfflineProtocol.state.configuration = queue
+        OfflineProtocol.state.setTicketConversation("conversation")
         var (model, _) = chat()
         model.applyConfiguration(try configuration(queue))
         model.composer.draft = "Typed before"
@@ -1971,6 +1972,40 @@ import UserNotifications
         OfflineProtocol.state.heldChange = #"{"discarded":false}"#
         await model.editQueued(try XCTUnwrap(model.heldPrompts.first), owner: .ticket("ticket"), using: api)
         XCTAssertEqual(model.composer.draft, "Typed before\n\nQueued words")
+    }
+
+    /// Risk: a new conversation makes the home refuse the repeated edit, and the phone deletes the
+    /// only copy of words that wait in no queue.
+    func testQueuedEditThatANewConversationRefusesPutsTheWordsInTheBoxOnce() async throws {
+        let model = try await refusedEditAfterANewConversation(queue: #"{"backend_key":"codex","held_prompts":[]}"#)
+        await model.readConfiguration(.ticket("ticket"), using: api)
+        XCTAssertEqual(model.composer.draft, "Typed before\n\nQueued words")
+    }
+
+    /// Risk: the same refusal for a message that moved to the new conversation puts its words in the
+    /// box too, so that they go twice.
+    func testQueuedEditRefusedForAMessageThatStillWaitsLeavesItThere() async throws {
+        let model = try await refusedEditAfterANewConversation(queue: Self.queuedWords)
+        XCTAssertEqual(model.composer.draft, "Typed before")
+        XCTAssertEqual(model.heldPrompts.map(\.senderMessageId), ["desk"])
+    }
+
+    private static let queuedWords = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"held","sender_message_id":"desk","text":"Queued words"}]}"#
+
+    /// Edit loses its answer, the Worker gets a new conversation, and the home refuses the repeat.
+    private func refusedEditAfterANewConversation(queue: String) async throws -> ConversationModel {
+        OfflineProtocol.state.configuration = Self.queuedWords
+        let (model, _) = chat()
+        model.applyConfiguration(try configuration(Self.queuedWords))
+        model.composer.draft = "Typed before"
+        await model.editQueued(try XCTUnwrap(model.heldPrompts.first), owner: .ticket("ticket"), using: api)
+        OfflineProtocol.state.setTicketConversation("next")
+        OfflineProtocol.state.heldStatus = 409
+        OfflineProtocol.state.heldChange = #"{"error":{"message":"the conversation is not the Ticket's active conversation"}}"#
+        OfflineProtocol.state.configuration = queue
+        model.selectConversation("next")
+        await model.readConfiguration(.ticket("ticket"), using: api)
+        return model
     }
 
     /// Risk: a message from Review that the home took and refused later, or one that possibly
@@ -3760,6 +3795,7 @@ private final class OfflineState: @unchecked Sendable {
         var viewItems: [[String: Any]] = []
         var viewStatus: [String: Any]?
         var heldChange: String?
+        var heldStatus = 200
         var queuedEditIDs: [String] = []
         var configuration: String?
         var viewReceipts: [String: String] = [:]
@@ -3825,6 +3861,7 @@ private final class OfflineState: @unchecked Sendable {
     var viewItems: [[String: Any]] { get { value(\.viewItems) } set { store(\.viewItems, newValue) } }
     var viewStatus: [String: Any]? { get { value(\.viewStatus) } set { store(\.viewStatus, newValue) } }
     var heldChange: String? { get { value(\.heldChange) } set { store(\.heldChange, newValue) } }
+    var heldStatus: Int { get { value(\.heldStatus) } set { store(\.heldStatus, newValue) } }
     var configuration: String? { get { value(\.configuration) } set { store(\.configuration, newValue) } }
     var viewReceipts: [String: String] { get { value(\.viewReceipts) } set { store(\.viewReceipts, newValue) } }
     var viewReceiptSequences: [String: Int] { get { value(\.viewReceiptSequences) } set { store(\.viewReceiptSequences, newValue) } }
@@ -3879,6 +3916,13 @@ private final class OfflineState: @unchecked Sendable {
             }
         }
     }
+    func setTicketConversation(_ id: String) {
+        lock.withLock {
+            var value = try! JSONSerialization.jsonObject(with: values.ticket) as! [String: Any]
+            value["conversation_id"] = id
+            values.ticket = try! JSONSerialization.data(withJSONObject: value)
+        }
+    }
     func bumpProposalID() {
         lock.withLock {
             var value = try! JSONSerialization.jsonObject(with: values.ticket) as! [String: Any]
@@ -3896,6 +3940,7 @@ private final class OfflineState: @unchecked Sendable {
             let refusalQuestion = path.hasSuffix("/view/receipts") || path.contains("/owner-sends/")
             if refusalQuestion, values.refusalQuestionStatus != 200 { return values.refusalQuestionStatus }
             if path.contains("/owner-sends/") { return values.replyStatus }
+            if path.contains("/held-prompts/") { return values.heldStatus }
             if path.hasSuffix("voice-transcriptions") { return values.voiceStatus }
             return path.hasSuffix("/send") ? values.messageStatus : Self.isAskAnswer(path) ? values.answerStatus : 200
         }
