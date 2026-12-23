@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkDismissals, draft, openOffer } from './update_confirmation.ts';
+import { checkIPhoneDraft, seedIPhoneDraft } from './iphone_draft.ts';
 import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
@@ -197,7 +198,7 @@ try {
   function launch() {
     const child = spawn(executable, ['--remote-debugging-port=18770', '--use-mock-keychain',
       '--password-store=basic', '--mute-audio', '-ApplePersistenceIgnoreState', 'YES']);
-    log(`launched A with PID ${child.pid}`);
+    log(`launched ${installedVersion()} with PID ${child.pid}`);
     child.stdout.on('data', value => log(String(value)));
     child.stderr.on('data', value => log(String(value)));
     child.on('exit', (code, signal) => log(`PID ${child.pid} exited with ${code ?? signal}`));
@@ -262,9 +263,9 @@ try {
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
     await page.reload();
     await page.locator('html[data-panels-ready]').waitFor();
-    await page.evaluate(() => sessionStorage.setItem('panels:composer-draft:owner:chief', 'proof draft before the iPhone update'));
-    await page.reload();
-    await page.locator('html[data-panels-ready]').waitFor();
+    await seedIPhoneDraft(page);
+    await checkIPhoneDraft(page, 'before restart');
+    log('Exact iPhone draft verified before restart.');
     assertStillA();
     feed = releases.c;
     stage = 'server';
@@ -280,9 +281,6 @@ try {
     log('machine completed selected build');
     await until(() => page.url().startsWith('panels://update/'), 'the Mac app taking the confirmation', 60_000);
     await page.screenshot({ path: join(evidence, 'iphone-adopted.png') });
-    const indexed = join(resources, 'IndexedDB');
-    const kept = execFileSync('/usr/bin/grep', ['-rl', 'proof draft before the iPhone update', indexed], { encoding: 'utf8' });
-    log(`restart copy written: ${kept.trim()}`);
   } else if (combined) {
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
   } else {
@@ -412,6 +410,16 @@ try {
     [`native install requested for ${releases.c.version}`]);
   assert.deepEqual(output().match(/macOS staged [^\n]+/g), [`macOS staged ${releases.c.version}`]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+  if (iphone) {
+    // The native installer controls the relaunch arguments. Reopen verified C with the debugging port.
+    process.kill(relaunch[0]!, 'SIGTERM');
+    await until(() => processIds().length === 0, 'full exit of C');
+    launch();
+    page = await connect();
+    await page.waitForURL('panels://app/**');
+    await checkIPhoneDraft(page, 'after restart');
+    log('Exact iPhone draft verified after restart in C.');
+  }
   log(`PASS installed ${installedVersion()} and relaunched once from PID ${app.pid} to ${relaunch[0]}`);
 } finally {
   console.log(readFileSync(logPath, 'utf8'));

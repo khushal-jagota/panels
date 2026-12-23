@@ -12,6 +12,10 @@ on:
     paths: ['desktop/**', 'web/**', 'server/**', 'assets/**', 'static/**', 'tests/e2e/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
     inputs:
+      replay_iphone:
+        description: Run only iphone with the signed builds from run 51246507085 (c2355b1f5)
+        type: boolean
+        default: false
       private_feed_url:
         description: Private generic feed for the signed proof builds (no release is published)
         required: true
@@ -26,6 +30,7 @@ permissions:
   contents: read
 jobs:
   app-checks:
+    if: ${{ !inputs.replay_iphone }}
     name: Desktop app checks (Linux, Node 22)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -95,7 +100,7 @@ jobs:
   signed-mac-app:
     name: Signed and notarized Mac app
     # Pull requests skip it: notarization takes minutes, and the Linux job checks the app.
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !inputs.replay_iphone
     runs-on: macos-15
     # One group for each branch and build kind, so the builds of a manual run cannot cancel
     # each other or a release. A Mac job that runs is never cancelled. Only the newest job
@@ -229,13 +234,19 @@ jobs:
   signed-update-proof:
     name: Signed Mac update proof (${{ matrix.scenario }})
     needs: signed-mac-app
-    if: github.event_name == 'workflow_dispatch' && inputs.private_feed_url == 'http://127.0.0.1:18769/'
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      inputs.private_feed_url == 'http://127.0.0.1:18769/' &&
+      (inputs.replay_iphone || needs.signed-mac-app.result == 'success')
+    permissions:
+      contents: read
+      actions: read
     runs-on: macos-15
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        scenario: [combined, mac-only, failed-signature, quit, late, quit-late, disconnect, iphone]
+        scenario: ${{ fromJSON(inputs.replay_iphone && '["iphone"]' || '["combined", "mac-only", "failed-signature", "quit", "late", "quit-late", "disconnect", "iphone"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -245,6 +256,8 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
+          github-token: ${{ inputs.replay_iphone && github.token || '' }}
+          run-id: ${{ inputs.replay_iphone && '51246507085' || github.run_id }}
           pattern: panels-desktop-mac-proof-*
           path: ${{ runner.temp }}/proof-builds
       - name: Exercise the signed install and relaunch
