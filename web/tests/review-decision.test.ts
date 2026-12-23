@@ -4,6 +4,7 @@
  * no reason. The fake server below keeps receipts like the real one, so a test asks how often a
  * decision counted, not which calls were made. `server/tests` proves the receipts themselves.
  */
+import { tabStorage } from "./support/tabStorage";
 import { get } from "svelte/store";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReviewDecision } from "../src/lib/review/decision";
@@ -413,7 +414,16 @@ it("says so when a decision cannot be saved, sends nothing, and writes nothing a
 it("sends the files of a decision after a restart, and gives them back with a refused one", async () => {
   const file = { piece: "attachment_upload" as const, upload_id: "upload-1" };
   const withFile: ReviewDecision = { action: "send_back", body: { proposal_id: 2, message: "See this.", attachments: [file] } };
+  tabStorage();
   const closed = await open(false);
+  const files = await import("../src/lib/outbox/files");
+  const { read, nameOf } = await import("../src/lib/outbox/storage");
+  const local = { id: 1, fileKey: "note", fileName: "note.txt", file: new File(["note"], "note.txt"),
+    byteCount: 4, mediaType: "text/plain", receivedBytes: 4, phase: "ready" as const, uploadId: file.upload_id,
+    destination: { kind: "ticket" as const, id: "ticket", expected_conversation_id: null } };
+  files.rememberAttachmentFile(local);
+  await files.saveAttachmentFiles([local]);
+  const key = nameOf("file", local.fileKey);
   await closed.submitReviewDecision("ticket", "plan", withFile);
   closed.close();
   fate = ["refused"];
@@ -421,7 +431,19 @@ it("sends the files of a decision after a restart, and gives them back with a re
   await settle();
   expect(app.returned()).toHaveLength(1);
   expect(await app.decisionAttachments(app.returned()[0])).toEqual([file]);
-  expect(await app.submitReviewDecision("ticket", "plan", withFile)).toBe("went_through");
+  expect(await read(key)).toBeDefined();
+  const reopened = await import("../src/lib/outbox/files");
+  reopened.rememberAttachmentFile(local);
+  fate = ["lost_after"];
+  expect(await app.submitReviewDecision("ticket", "plan", withFile)).toBe("waiting");
+  await reopened.flushFiles();
+  expect(await read(key)).toBeDefined();
+  app.close();
+  await settle(1);
+  await open(true);
+  await settle();
+  await (await import("../src/lib/outbox/files")).flushFiles();
+  expect(await read(key)).toBeUndefined();
   expect(counted).toEqual([expect.objectContaining({ attachments: [file] })]);
   expect(stored.size).toBe(0);
 });

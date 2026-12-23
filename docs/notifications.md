@@ -47,7 +47,7 @@ A message push names its sender and shows a short plain-text preview. An approva
 
 The browser and iPhone Settings change the same preferences. A failed save keeps the confirmed value and shows an error. On the iPhone the error and Try again take the place of that switch's description, so no row moves. A preference change affects future edges and does not replay the past.
 
-Regular Staff can be installed from the browser. Pushes need HTTPS outside localhost, and on iPhone or iPad they work from the installed Home Screen app. The service worker only handles pushes. It does not cache the app, and there is no offline copy.
+Regular Staff can be installed from the browser. Pushes need HTTPS outside localhost, and on iPhone or iPad they work from the installed Home Screen app. The service worker handles pushes and tells the outbox when only one window is open. It does not cache the app, and there is no offline copy.
 
 ## Decisions that shape it
 

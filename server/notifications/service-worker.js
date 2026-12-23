@@ -58,3 +58,11 @@ self.addEventListener("notificationclick", (event) => {
     })
   );
 });
+
+// A second window can have a draft that only its session storage can see.
+self.addEventListener("message", (event) => {
+  if (event.data !== "check-outbox-windows" || !event.ports[0]) return;
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+    event.ports[0].postMessage(windows.length === 1 && windows[0].id === event.source.id);
+  }));
+});

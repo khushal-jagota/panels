@@ -87,6 +87,9 @@
     if (!mounted || !pieces.length || hasAttachments) return;
     const key = `proposal:${ticketId}:${proposal.proposal_id}`;
     revisionUploads = editUploads(key, { kind: "ticket", id: ticketId, expected_conversation_id: conversationId }, pieces);
+    for (const file of revisionUploads) {
+      if (file.uploadId) file.fileKey ??= saved.fileKeys?.[file.uploadId];
+    }
     publishAttachmentDraft(key, revisionUploads);
     resumeDraftUploads(key, revisionUploads);
   }
