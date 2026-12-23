@@ -15,6 +15,12 @@ export interface WorkerProcessPrimitives {
   host_boot(deadline: number): Promise<LocalHostBootIdentity>;
   /** A known launch PID needs only its own entry. Discovery still requires the whole table. */
   read_process?(pid: number, deadline: number): Promise<WorkerProcess | null>;
+  worker_identity?(
+    pid: number,
+    root: string,
+    tokens: ReadonlySet<string>,
+    legacy: boolean,
+  ): { ticket_id?: string; token?: string } | null;
   snapshot(deadline: number): Promise<ReadonlyMap<number, WorkerProcess>>;
   is_absent(process: WorkerProcess, deadline: number): Promise<boolean>;
   signal(process: WorkerProcess, signum: number, deadline: number): Promise<boolean>;

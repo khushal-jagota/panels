@@ -1,3 +1,4 @@
+import { start_blockers, type Problem } from './start_safety.ts';
 import { accessSync, constants, statSync } from 'node:fs';
 import { lstat, mkdir, readdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -114,13 +115,19 @@ export class WorkerSupervisor {
       if (!info.isDirectory() || info.uid !== process.getuid!() || (info.mode & 0o077) !== 0)
         throw new Error(`${words.subject} process record root must be private and owned`);
       const context = await runtime.context(runtime.clock() + INSPECTION_SECONDS);
+      const problems: Problem[] = [];
       for (const name of (await readdir(root)).filter((name) => name.endsWith('.json')).sort()) {
         const prior = join(root, name);
         let previous: WorkerProcessRecord | null;
         try {
           previous = await records.read_for_cleanup(prior, runtime, ticket_id);
         } catch (error) {
-          if (worker_ticket_id !== null) throw error;
+          if (!(error instanceof records.InvalidProcessRecord)) throw error;
+          problems.push({
+            ticket_id: error.ticket_id ?? null,
+            reason: error.message,
+            record_path: prior,
+          });
           continue;
         }
         if (!previous) continue;
@@ -147,6 +154,13 @@ export class WorkerSupervisor {
         }
         const stopped = await stop_record(prior, { runtime, context });
         if (!stopped.complete) throw new Error(stopped.reason);
+      }
+      if (worker_ticket_id !== null && problems.length) {
+        const blockers = await start_blockers(runtime, root, problems);
+        const blocker = blockers.find(
+          (item) => item.ticket_id === null || item.ticket_id === ticket_id,
+        );
+        if (blocker) throw new Error(blocker.reason);
       }
       const owner = runtime.jobs
         ? null

@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { process_identity } from '../../worker_supervision/logic/process_identity.ts';
+import { readFileSync, readlinkSync, statSync, readdirSync, writeFileSync } from 'node:fs';
 import { getPriority, setPriority } from 'node:os';
 import { join } from 'node:path';
 import type { LocalHostBootIdentity } from '../../conversation/local_child_contracts.ts';
@@ -70,6 +71,32 @@ export class LinuxWorkerProcesses implements WorkerProcessPrimitives {
   async read_process(pid: number, deadline: number): Promise<WorkerProcess | null> {
     if (this.#clock() >= deadline) throw new Error('Worker inspection deadline expired');
     return this.#read(pid);
+  }
+  worker_identity(pid: number, root: string, tokens: ReadonlySet<string>, legacy: boolean) {
+    const dir = join(this.#proc_root, String(pid));
+    try {
+      if (statSync(dir).uid !== process.getuid!()) return null;
+      const token = readFileSync(join(dir, 'cgroup'), 'utf8').match(
+        /\/panels-worker-([a-f0-9]{32})(?:\/|$)/m,
+      )?.[1];
+      if (token && !tokens.has(token) && !legacy) return null;
+      let folder: string | undefined,
+        environment = Buffer.alloc(0) as Buffer;
+      try {
+        folder = readlinkSync(join(dir, 'cwd'));
+      } catch {
+        /* A deleted directory need not resolve. */
+      }
+      try {
+        environment = readFileSync(join(dir, 'environ'));
+      } catch {
+        /* A group can still identify a live process. */
+      }
+      return process_identity(environment, root, tokens, legacy, token, folder);
+    } catch (error) {
+      if (['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '')) return null;
+      throw error;
+    }
   }
   async snapshot(deadline: number): Promise<ReadonlyMap<number, WorkerProcess>> {
     const found = new Map<number, WorkerProcess>();

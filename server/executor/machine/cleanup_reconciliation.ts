@@ -1,3 +1,8 @@
+import {
+  retry_inspection,
+  start_blockers,
+  type Problem,
+} from '../../worker_supervision/start_safety.ts';
 import { join } from 'node:path';
 import { INSPECTION_SECONDS } from '../../worker_supervision/config.ts';
 import { cleanup_uncertainties, failure_message } from '../../worker_supervision/inspection.ts';
@@ -18,6 +23,7 @@ export { LEGACY_CLEANUP_RECEIPT } from './legacy_worker_cleanup.ts';
 export function legacy_notice(
   run: string,
   dependencies: Pick<CleanupReconciliationDependencies, 'runtime' | 'files' | 'inspect_legacy'>,
+  unresolved: number[] = [],
 ): Promise<string | null> {
   return dependencies.runtime.operation(async () => {
     const receipt = await read_record(dependencies.files, join(run, LEGACY_CLEANUP_RECEIPT));
@@ -26,10 +32,11 @@ export function legacy_notice(
       return 'The legacy cleanup receipt is unreadable';
     const targets = legacy_targets(receipt.targets);
     const deadline = dependencies.runtime.clock() + INSPECTION_SECONDS;
-    const unresolved: number[] = [];
+
     for (const target of targets) {
       try {
-        if (await dependencies.inspect_legacy(target, deadline)) unresolved.push(target.process_id);
+        if (await retry_inspection(() => dependencies.inspect_legacy(target, deadline)))
+          unresolved.push(target.process_id);
       } catch (error) {
         console.warn(
           `Legacy Worker process inspection failed pid=${target.process_id}:`,
@@ -51,6 +58,9 @@ export function snapshot_cleanup(
 ): Promise<ExecutorCleanupSnapshot> {
   return dependencies.runtime.operation(async () => {
     const notices: string[] = [];
+    const problems: Problem[] = [];
+    const legacy: number[] = [];
+    let journal_failure: string | undefined;
     const sources = new Map<string, CleanupSource>();
     let modern: ChildReference[] = [],
       stopped: ChildReference[] = [];
@@ -63,19 +73,20 @@ export function snapshot_cleanup(
       });
     }
     try {
-      const evidence = await dependencies.read_commands({
-        ticket_id: options.ticket_id,
-        source: options.source,
-      });
+      const evidence = await retry_inspection(() =>
+        dependencies.read_commands({
+          ticket_id: options.ticket_id,
+          source: options.source,
+        }),
+      );
       for (const entry of evidence.sources) sources.set(reference_key(entry.source), entry);
       modern = evidence.modern;
       stopped = evidence.stopped;
-      for (const { ticket_id, reason } of evidence.problems) {
-        if (ticket_id) add(ticket_id, '', reason);
-        else notices.push(reason);
-      }
+      problems.push(...evidence.problems);
     } catch (error) {
-      notices.push(`Worker source evidence is unavailable: ${failure_message(error)}`);
+      journal_failure = `Worker source evidence is unavailable after three attempts: ${failure_message(error)}`;
+      notices.push(journal_failure);
+      console.warn(journal_failure);
     }
     const observed_records = new Set<string>();
     const live = (source: { executor_incarnation: string | null; child_id: string }): boolean =>
@@ -106,8 +117,7 @@ export function snapshot_cleanup(
     })) {
       if (uncertain.ticket_id !== null && uncertain.conversation_id !== null)
         add(uncertain.ticket_id, uncertain.conversation_id, uncertain.reason);
-      else if (uncertain.ticket_id !== null) add(uncertain.ticket_id, '', uncertain.reason);
-      else notices.push(uncertain.reason);
+      else problems.push(uncertain);
     }
     const source_evidence = [...sources.values()];
     let legacy_attempted = false;
@@ -118,21 +128,33 @@ export function snapshot_cleanup(
         join(paths.run, LEGACY_CLEANUP_RECEIPT),
       );
       legacy_attempted = receipt?.version === 1 && receipt.attempted === true;
-      const notice =
-        options.ticket_id === undefined ? await legacy_notice(paths.run, dependencies) : null;
-      if (notice !== null) notices.push(notice);
+      const notice = receipt ? await legacy_notice(paths.run, dependencies, legacy) : null;
+      if (notice !== null) problems.push({ ticket_id: null, reason: notice });
     } catch {
       const reason = `Cannot read Worker cleanup receipt ${join(paths.run, LEGACY_CLEANUP_RECEIPT)}`;
       console.warn(reason);
-      notices.push(reason);
+      problems.push({ ticket_id: null, reason });
       legacy_attempted = false;
     }
-    if (notices.length) {
-      const tickets =
-        options.ticket_id === undefined
-          ? new Set(source_evidence.map((entry) => entry.ticket_id))
-          : [options.ticket_id];
-      for (const ticket of tickets) add(ticket, '', notices.join(' '));
+    for (const problem of problems) if (problem.ticket_id === null) notices.push(problem.reason);
+    const blockers = await start_blockers(
+      dependencies.runtime,
+      join(paths.run, 'worker-processes'),
+      problems,
+      legacy,
+    );
+    if (journal_failure) blockers.push({ ticket_id: null, reason: journal_failure });
+    for (const { ticket_id, reason } of blockers) {
+      if (ticket_id === null) {
+        notices.push(reason);
+        console.warn(reason);
+        const tickets =
+          options.ticket_id === undefined
+            ? new Set(source_evidence.map((entry) => entry.ticket_id))
+            : [options.ticket_id];
+        for (const ticket of tickets) add(ticket, '', reason);
+      } else if (options.ticket_id === undefined || options.ticket_id === ticket_id)
+        add(ticket_id, '', reason);
     }
     const modern_keys = new Set(modern.map(reference_key));
     const stopped_keys = new Set(stopped.map(reference_key));
