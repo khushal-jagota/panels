@@ -21,13 +21,13 @@ private struct PickedVideo: Transferable, Sendable {
 }
 
 struct AttachmentPicking {
-    var draft: ConversationModel?
+    var draft: ComposerDraft?
     var photos = false, camera = false, files = false
 }
 
 /// The menu only opens a picker. `AttachmentPickers` shows it, on a view that outlives this one.
 struct AttachmentMenu<Trigger: View>: View {
-    let model: ConversationModel
+    let model: ComposerDraft
     @Binding var picking: AttachmentPicking
     var command: (() -> Void)? = nil
     @ViewBuilder let trigger: () -> Trigger
@@ -142,18 +142,18 @@ struct AttachmentPickers: ViewModifier {
                         }
                     }
                 }
-            } catch { model.composerError = error.localizedDescription }
+            } catch { model.sendError = error.localizedDescription }
         }
     }
 
-    private func attaching(to model: ConversationModel, _ work: @escaping @MainActor () async -> Void) {
-        model.composerError = nil
+    private func attaching(to model: ComposerDraft, _ work: @escaping @MainActor () async -> Void) {
+        model.sendError = nil
         let failures = model.attachments.filter { $0.preparationError != nil }.count
         Task {
             if multiple { model.importsInFlight += 1 }
             defer { if multiple { model.importsInFlight -= 1 } }
             await work()
-            if model.composerError == nil, model.attachments.filter({ $0.preparationError != nil }).count > failures { Haptics.play(.error) }
+            if model.sendError == nil, model.attachments.filter({ $0.preparationError != nil }).count > failures { Haptics.play(.error) }
         }
     }
 }

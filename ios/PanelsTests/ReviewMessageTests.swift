@@ -155,7 +155,6 @@ import XCTest
         await decision.load(item: item(), api: api)
         XCTAssertNil(decision.error)
         XCTAssertEqual(decision.attempt?.id, work.id)
-        XCTAssertEqual(decision.composer.outgoing.first?.id, work.id)
         XCTAssertEqual(reads, 1)
         // These getters also run when SwiftUI retains the hidden Review subtree.
         for _ in 0..<100 {
@@ -551,7 +550,7 @@ import XCTest
         func open() -> ConversationModel {
             let chat = ConversationModel()
             chat.selectConversation("spoken")
-            chat.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
+            chat.restore(owner: .chief, api: api)
             return chat
         }
         let dock = open()
@@ -580,11 +579,11 @@ import XCTest
         func open() -> ConversationModel {
             let chat = ConversationModel()
             chat.selectConversation("spoken")
-            chat.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
+            chat.restore(owner: .chief, api: api)
             return chat
         }
         let chat = open()
-        chat.draft = "Chat words"
+        chat.composer.draft = "Chat words"
         let generation = chat.beginTail()
         _ = await chat.applyTail(.snapshot(snapshot), using: api)
         let request = try XCTUnwrap(chat.pendingRequests.first)
@@ -611,7 +610,7 @@ import XCTest
         await restored.loadChat(request, id: "spoken", owner: .chief, api: api)
         XCTAssertEqual(restored.userInput?.questions.first?.question, "Which colour?")
         XCTAssertEqual(restored.editors["colour"]?.draft, "Green")
-        XCTAssertEqual(other.draft, "Chat words")
+        XCTAssertEqual(other.composer.draft, "Chat words")
         XCTAssertEqual(other.effectiveDeliveryMode, "queue")
         let wrong = ReviewAskDecision()
         await wrong.loadChat(.init(kind: request.kind, requestId: "other", rowKey: "row", sourceSequence: 9),
@@ -662,10 +661,10 @@ import XCTest
         ask.pendingAsk = .init(isRunning: true, pendingPermissionAsk: nil,
                                pendingUserInput: .init(requestId: "palette", questions: [style, colours, file]))
         let chat = ConversationModel()
-        chat.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
+        chat.restore(owner: .chief, api: api)
         chat.selectConversation("c")
-        chat.draft = "Unsent follow-up"
-        chat.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "route.txt")]
+        chat.composer.draft = "Unsent follow-up"
+        chat.composer.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "route.txt")]
         let current = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
             #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"palette","row_key":"input","source_sequence":2}}"#.utf8))
         chat.status = current
@@ -683,7 +682,7 @@ import XCTest
         decision.wordsChanged(in: colours)
         decision.chatQuestionIndex = 1
         chat.endTail(generation: chat.beginTail())
-        chat.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
+        chat.restore(owner: .chief, api: api)
         XCTAssertEqual(chat.pendingRequests, current.requests)
         XCTAssertTrue(chat.askDecision === decision)
         chat.status = current
@@ -691,7 +690,7 @@ import XCTest
         XCTAssertEqual(chat.askDecision?.answers(for: colours), ["Blue", "Ochre"])
         chat.status?.pendingUserInput = nil
         XCTAssertNil(chat.askDecision)
-        XCTAssertEqual(chat.draft, "Unsent follow-up")
+        XCTAssertEqual(chat.composer.draft, "Unsent follow-up")
         XCTAssertFalse(decision.complete)
         decision.editors["file"]?.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt"),
                                                  .init(piece: "image", data: Self.pixel, mediaType: "image/png", fileName: "photo.png")]
@@ -700,14 +699,14 @@ import XCTest
         await reopened.load(item: ask, api: api, viewFreshAt: .now)
         XCTAssertEqual(reopened.answers(for: colours), ["Blue", "Ochre"])
         XCTAssertTrue(reopened.complete)
-        chat.reloadDraft()
-        XCTAssertEqual(chat.draft, "Unsent follow-up")
-        XCTAssertEqual(chat.attachments.first?.fileName, "route.txt")
+        chat.composer.reloadDraft()
+        XCTAssertEqual(chat.composer.draft, "Unsent follow-up")
+        XCTAssertEqual(chat.composer.attachments.first?.fileName, "route.txt")
         XCTAssertEqual(chat.resetWarning(), "This ends the current one. Your draft stays.")
         chat.selectConversation(nil)
-        chat.reloadDraft()
-        XCTAssertEqual(chat.draft, "Unsent follow-up")
-        XCTAssertEqual(chat.attachments.first?.data, "YWJj")
+        chat.composer.reloadDraft()
+        XCTAssertEqual(chat.composer.draft, "Unsent follow-up")
+        XCTAssertEqual(chat.composer.attachments.first?.data, "YWJj")
         let sent = await reopened.sendAnswer(api: api)
         XCTAssertTrue(sent)
         XCTAssertEqual(reopened.foldedAnswer(banner: .offline), "Dark, Blue, Ochre, sample.txt, photo.png · Goes when you’re back online")
@@ -959,14 +958,14 @@ import XCTest
         let decision = ReviewMessageDecision()
         await decision.load(item: item(current: false), api: api)
         XCTAssertTrue(decision.historical)
-        XCTAssertEqual(decision.composer.conversationID, "c")
+        XCTAssertEqual(decision.composer.voiceDraftID, "review-message:c")
         decision.composer.draft = "Keep historical draft"
         let sent = await decision.send()?.value ?? false
         XCTAssertFalse(sent)
         XCTAssertTrue(ReviewMessageProtocol.state.bodies.isEmpty)
 
         let probe = PhotoPreparationProbe()
-        let active = ReviewMessageDecision(composer: ConversationModel(imageWorkStarted: { probe.observe() }))
+        let active = ReviewMessageDecision(composer: ComposerDraft(imageWorkStarted: { probe.observe() }))
         await active.load(item: item(), api: api)
         active.composer.draft = "Keep the reply when this address changes"
         #if SWIFT_PACKAGE
@@ -1007,7 +1006,7 @@ import XCTest
         XCTAssertEqual(decision.messages.count, 65)
         XCTAssertEqual(decision.through, 66)
         XCTAssertEqual(ReviewMessageProtocol.state.unreadReads, reads)
-        XCTAssertEqual(decision.composer.conversationID, "c")
+        XCTAssertEqual(decision.composer.voiceDraftID, "review-message:c")
         XCTAssertEqual(decision.composer.draft, "Keep this old-conversation draft")
         XCTAssertEqual(decision.composer.attachments.first?.fileName, "note.txt")
         let sent = await decision.send()?.value ?? false

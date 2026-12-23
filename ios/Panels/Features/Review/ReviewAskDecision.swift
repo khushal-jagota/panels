@@ -18,7 +18,7 @@ extension APIClient {
     var error: String?
     private(set) var readLost = false
     private(set) var selected: [String: [String]] = [:]
-    private(set) var editors: [String: ConversationModel] = [:]
+    private(set) var editors: [String: ComposerDraft] = [:]
     private(set) var preparing = false
     private(set) var owner: ConversationOwner?
     private(set) var conversationID: String?
@@ -215,8 +215,8 @@ extension APIClient {
             restoreChoices()
             if let owner, let userInput {
                 for question in userInput.questions where question.takesWords {
-                    let editor = ConversationModel()
-                    editor.restore(owner: owner, api: api, draftID: draftKey(question.questionId), savedWork: [], recoverConversationID: false)
+                    let editor = ComposerDraft()
+                    editor.restore(owner: owner, api: api, draftID: draftKey(question.questionId))
                     editors[question.questionId] = editor
                 }
             }

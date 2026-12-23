@@ -551,7 +551,7 @@ import UniformTypeIdentifiers
 
         _ = DecisionGuidance.restoreNote(server: LocalStore.server(api.baseURL), ticketID: ticket.id, proposal: next)
         note.restore(owner: .ticket(ticket.id), api: api,
-                     draftID: DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: next) + ":guidance", recoverConversationID: false)
+                     draftID: DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: next) + ":guidance")
         XCTAssertTrue(note.preparingPhoto, "The note still waits for its files")
         do { _ = try await note.preparedContent(); XCTFail("No decision leaves without a file that is in preparation") }
         catch { XCTAssertTrue(error is CancellationError) }

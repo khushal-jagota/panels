@@ -152,7 +152,7 @@ struct ReviewFailedRead: Equatable {
     private var draftServer: String?
     private var draftIdentity: String?
     var revisionDraftID: String? { draftIdentity.map { $0 + ":guidance" } }
-    let noteAttachments = ConversationModel()
+    let noteAttachments = ComposerDraft()
     private var restoringDrafts = false
     private var takesRefused = false
     private func persistDraft(_ text: String, old: String, suffix: String) {
@@ -167,7 +167,7 @@ struct ReviewFailedRead: Equatable {
         draftServer = server; draftIdentity = id
         revisionDraft = DecisionGuidance.restoreNote(server: server, ticketID: ticket.id, proposal: proposal, discard: discard,
                                                      takesRefused: takesRefused)
-        noteAttachments.restore(owner: .ticket(ticket.id), api: api, draftID: id + ":guidance", recoverConversationID: false)
+        noteAttachments.restore(owner: .ticket(ticket.id), api: api, draftID: id + ":guidance")
         if takesRefused { noteAttachments.reloadDraft() }
         takesRefused = false
         restoringDrafts = false
@@ -187,7 +187,7 @@ struct ReviewFailedRead: Equatable {
         restoringDrafts = true
         draftServer = server; draftIdentity = id
         revisionDraft = LocalStore.shared.draft(server: server, id: id + ":guidance") ?? ""
-        noteAttachments.restore(owner: .ticket(item.ticketId), api: api, draftID: id + ":guidance", recoverConversationID: false)
+        noteAttachments.restore(owner: .ticket(item.ticketId), api: api, draftID: id + ":guidance")
         restoringDrafts = false
     }
     private func preparedAttachments() async -> [ConversationSend.Piece]? {

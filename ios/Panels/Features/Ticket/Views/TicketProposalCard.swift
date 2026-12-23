@@ -15,7 +15,7 @@ import Observation
     var savedDecision: OutgoingStore.Summary?
     var returned: ReturnedDecision? { savedDecision.flatMap { $0.refused ? ReturnedDecision($0) : nil } }
     var snapshot: Snapshot?
-    let noteAttachments = ConversationModel()
+    let noteAttachments = ComposerDraft()
     private var server: String?
     private var identity: String?
     var noteDraftID: String? { identity.map { $0 + ":guidance" } }
@@ -48,7 +48,7 @@ import Observation
             // The version that opens takes a refused decision with its note. One that is open
             // when the refusal arrives stays as it is.
             guidance = DecisionGuidance.restoreNote(server: nextServer, ticketID: presentation.ticket.id, proposal: proposal, takesRefused: true)
-            noteAttachments.restore(owner: .ticket(presentation.ticket.id), api: api, draftID: nextIdentity + ":guidance", recoverConversationID: false)
+            noteAttachments.restore(owner: .ticket(presentation.ticket.id), api: api, draftID: nextIdentity + ":guidance")
             restoring = false
             busyAction = nil; error = nil; snapshot = nil; preparing = false
         }
