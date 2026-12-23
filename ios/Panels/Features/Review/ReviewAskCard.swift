@@ -160,6 +160,7 @@ struct AgentAskForm: View {
             if let note = decision.feedback ?? (decision.deliveryUncertain ? nil : refusal) {
                 InlineProse(note).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
                     .foregroundStyle(decision.saved ? PanelsTheme.Web.secondary : PanelsTheme.Web.error)
+                    .cardError(note)
                 if !decision.loaded {
                     Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
                 }

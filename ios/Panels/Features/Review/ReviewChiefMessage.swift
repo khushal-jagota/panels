@@ -15,7 +15,7 @@ struct ReviewChiefMessage: View {
                 replySendDisabled: message.sendBlocked, statusNote: message.note)
                 .disabled(message.busy)
             if let error = message.storageError ?? message.error {
-                Text(error).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error)
+                Text(error).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error).cardError(error)
             }
             if message.storageError != nil {
                 Button("Retry") { message.refreshAttempt() }

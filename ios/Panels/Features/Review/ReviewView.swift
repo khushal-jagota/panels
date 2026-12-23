@@ -19,6 +19,7 @@ struct ReviewView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openRoute) private var openRoute
     @State private var cardHeight: CGFloat = 180
+    @State private var cardErrors: [String] = []
     private var server: String { LocalStore.server(store.baseURL) }
     private var snapshotCurrent: Bool { savedWork.key == ReviewSavedWork.Key(server: server, revision: LocalStore.shared.outgoingRevision(server)) }
 
@@ -35,6 +36,7 @@ struct ReviewView: View {
                 if shown == nil { topBar(textEntry) }
                 content(textEntry)
             }
+            .onPreferenceChange(CardErrors.self) { cardErrors = $0 }
         }
         .sheet(item: $actionItem) { item in
             switch item.owningTicketID.map(ConversationOwner.ticket) ?? item.owner {
@@ -112,6 +114,7 @@ struct ReviewView: View {
         }
         .padding(.leading, 72).padding(.trailing, 14)
         .frame(minHeight: 52)
+        SaveErrorLine(shownOnCards: cardErrors)
     }
     @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool, skip: (() -> Void)?, locked: Bool) -> some View {
         HStack(spacing: 8) {
