@@ -120,9 +120,14 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expect(sidebar).toBeVisible();
   await expect(sidebar.locator(`[data-ticket-id="${ticketId}"], [data-ticket-id="${sibling.id}"]`)).toHaveCount(0);
   await expect(backlogGroup.locator('[data-ticket-id]')).toHaveCount(2);
+  const preview = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
   await deferredRow.hover();
+  await expect(preview).toContainText(ticket.title);
+  await children.locator(`[data-ticket-id="${sibling.id}"]`).hover();
+  await expect(preview).toContainText(sibling.title);
+  await backlogGroup.locator('.group-head').hover();
+  await expect(preview).toHaveCount(0);
   await deferredRow.focus();
-  await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"]')).toHaveCount(0);
   // Risk (#1912): a page waits for its read before it draws. Risk: a page that opens again shows
   // the title of its last copy beside a newer one in the sidebar.
   const renamed = 'Renamed while its page was closed';

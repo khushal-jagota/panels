@@ -10,6 +10,7 @@
   import { queries } from "../lib/queryCatalogue";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { colourStep } from "../lib/stage/seams";
+  import { getPageWorkerPreview } from "../lib/navigation/views/holderPreview.svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardGroups, ticketsCardWindow, type TicketsCardGroup } from "../lib/ticketsCard";
   import { workItemTicketOrder, type WorkItemTicketFacts } from "../lib/workItemPresentation";
@@ -23,6 +24,7 @@
   type Group = TicketsCardGroup<WorkItemTicketFacts, ViewWindow>;
   type Page = { anchor: string | null; direction: "before" | "after" };
 
+  const pageWorkerPreview = getPageWorkerPreview();
   const navigation = navigationApplication();
   let effective = $state.raw<import("../lib/navigation/knowledge").EffectiveNavigationView | undefined>(untrack(() => navigation?.selectors.effective ?? undefined));
   $effect(() => { const view = navigation?.selectors.effective; if (view) effective = view; });
@@ -116,7 +118,7 @@
                   </div>
                 {:else}
                   {#each group.tickets as ticket (ticket.id)}
-                    <a class="page-line ticket" href={ticketHref(ticket)} data-ticket-id={ticket.id}
+                    <a use:pageWorkerPreview={ticket.id} class="page-line ticket" href={ticketHref(ticket)} data-ticket-id={ticket.id}
                       data-terminal={ticket.terminal} data-machine-id={ticket.machine_id} data-locale={ticket.locale}
                       data-unread={ticket.conversation_signal?.message_for_owner === true}>
                       <span class="page-name">{linkLabels(ticket.title)}</span>

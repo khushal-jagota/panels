@@ -8,7 +8,7 @@
   import { createScrollWindowCoordinator } from "../lib/navigation/views/scrollWindowRestoration";
   import type { ViewWindowRequest } from "../lib/navigation/contracts";
   import type { PreviewHolder } from "../lib/linkPreview/describe";
-  import { holderPreview } from "../lib/navigation/views/holderPreview.svelte";
+  import { holderPreview, setPageWorkerPreview } from "../lib/navigation/views/holderPreview.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
   import { untrack, tick, onDestroy } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
@@ -253,6 +253,21 @@
     if (restoringFocus) return;
     hover.enter(value, immediate);
   }
+  setPageWorkerPreview((target, id) => {
+    const enter = (event: PointerEvent) => {
+      if (event.pointerType === "touch" || !matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+      const worker = workspace?.ticketsById.get(id);
+      if (worker) hoverWorkerRow(target, worker);
+    };
+    target.addEventListener("pointerenter", enter);
+    target.addEventListener("pointerleave", hover.leave);
+    return { destroy() {
+      target.removeEventListener("pointerenter", enter);
+      target.removeEventListener("pointerleave", hover.leave);
+      if (hoverTarget === target) dismissHover();
+    } };
+  });
+  const pageTicketRow = $derived(Boolean(hoverTarget && !railElement?.contains(hoverTarget)));
   function dismissHover(chosen = false): void {
     hover.dispose(); hoverVisible = false;
     if (!chosen) return;
@@ -515,7 +530,7 @@
     </div>
 </section>
 
-<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onHeadlineOpen={dismissHover} />
+<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} {pageTicketRow} rail={pageTicketRow ? hoverTarget : railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onHeadlineOpen={dismissHover} />
 <style>
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }
   /* Keep the rail's isolated wash layers above pane content without moving native controls out of DOM order. */
