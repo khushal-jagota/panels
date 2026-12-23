@@ -93,7 +93,7 @@ struct ManagerRetirementQuestion: View {
         }
         note(ManagerRetirementWords.question(model.action, facts), ManagerRetirementWords.explanation(model.action, facts))
         if archives, facts.open > 0 {
-            Section { holderRow("Move \(ManagerRetirementWords.tickets(facts.open, "open")) to", facts) } footer: {
+            Section { holderRow("Move \(ManagerRetirementWords.tickets(facts.open, "unfinished")) to", facts) } footer: {
                 Text(ManagerRetirementWords.workersGoOn(.archive, facts))
             }
         } else if !archives, facts.total > 0 {
@@ -143,7 +143,7 @@ struct ManagerRetirementQuestion: View {
                     .buttonStyle(.borderless).foregroundStyle(.primary).accessibilityAddTraits(selected == true ? .isSelected : [])
             }
             Spacer(minLength: 0)
-            Picker("Who takes the Tickets", selection: Binding(get: { model.holder }, set: { holder in choose { model.move(to: holder) } })) {
+            Picker("Who takes the Workers", selection: Binding(get: { model.holder }, set: { holder in choose { model.move(to: holder) } })) {
                 Text(RoleName.boss).tag("chief")
                 ForEach(facts.others) { Text(InlineMarkdown.label($0.title)).tag($0.id) }
             }.pickerStyle(.menu).labelsHidden().tint(PanelsTheme.muted).accessibilityIdentifier("manager-retirement-holder")

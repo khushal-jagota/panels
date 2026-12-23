@@ -67,7 +67,7 @@ final class NotificationDeliveryTests: XCTestCase {
         assertValue(preference, "1")
 
         app.backButton.tap()
-        app.buttons["Staff"].tap()
+        app.buttons["Managers and Workers"].tap()
         let dangerous = app.switches["settings-dangerous-mode"]
         for _ in 0..<4 where !dangerous.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
         reveal(dangerous, in: app)

@@ -164,28 +164,6 @@ struct ConversationSignalMark: View {
     }
 }
 
-extension ConversationStatus {
-    var waitingWords: String {
-        if pendingUserInput != nil { return UserAttentionLabel.answer }
-        if pendingPermission != nil { return UserAttentionLabel.permission }
-        return ConversationActivity.waitingForYou.busyWords
-    }
-}
-
-extension ConversationActivity {
-    var busyWords: String {
-        switch self {
-        case .starting: "Starting"
-        case .waitingForYou: UserAttentionLabel.input
-        default: "Working"
-        }
-    }
-}
-
-extension ConversationSignal {
-    var spokenState: String { messageForOwner ? "Unread message" : working ? activity.busyWords : "" }
-}
-
 extension View {
     func conversationAccessibility(label: String, signal: ConversationSignal?) -> some View {
         accessibilityElement(children: .ignore)

@@ -3114,7 +3114,7 @@ import UserNotifications
         let declined = try outbox.enqueueAskAnswer(decline(draftID: "answer:colour"), owner: .ticket("ticket"), api: api)
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: declined)?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: declined)?.note, "Not sent · The staff member did not take the decline. The question still waits.")
+        XCTAssertEqual(outbox.work(server, id: declined)?.note, "Not sent · The decline was not taken. The question still waits.")
         XCTAssertEqual(store.draft(server: server, id: "answer:colour"), "Blue")
         OfflineProtocol.state.answerFate = "applied"
         let answered = try outbox.enqueueAskAnswer(question, owner: .ticket("ticket"), api: api)
@@ -3150,7 +3150,7 @@ import UserNotifications
         await outbox.drain(api: api)
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty, "Another waiting ask may hide this one")
         XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent · The staff member did not take the answer. The question still waits.")
+        XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent · The answer was not taken. The question still waits.")
         XCTAssertEqual(store.draft(server: server, id: draftID), "  Blue  ")
         store.saveDraft("A newer draft", server: server, id: draftID)
 

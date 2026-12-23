@@ -9,17 +9,17 @@ enum PageAction: String, Identifiable, Sendable {
         switch self {
         case .copy: "Copy"
         case .copyLink: "Copy link"
-        case .backlog: "Backlog ticket"
-        case .resume: "Resume ticket"
+        case .backlog: "Move to backlog"
+        case .resume: "Resume"
         case .settle: "Settle"
         case .reopen: "Reopen"
         case .archive: "Archive…"
         case .restore: "Restore"
         case .moveMachine: "Move machine…"
         case .startingBranch: "Starting branch"
-        case .recheckCleanup: "Recheck Worker cleanup"
+        case .recheckCleanup: "Recheck cleanup"
         case .removeBlocker: "Remove blocker"
-        case .delete: "Delete ticket…"
+        case .delete: "Delete Worker…"
         case .deleteManager: "Delete…"
         }
     }

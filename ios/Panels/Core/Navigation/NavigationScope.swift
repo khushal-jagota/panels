@@ -205,6 +205,7 @@ extension NavigationTicket {
                       projectId: projectId, project: project, manager: manager, managerId: managerId, managerTitle: managerTitle,
                       awaitingReply: awaitingReply ?? false, awaitingAnswer: awaitingAnswer ?? false, awaitingApproval: awaitingApproval,
                       awaitingAgentApproval: awaitingAgentApproval, assigned: assigned, agentState: agentState ?? "idle",
+                      stageDisplay: stageDisplay,
                       conversationSignal: signal.conversationSignal)
     }
 }

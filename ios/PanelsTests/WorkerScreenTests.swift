@@ -117,6 +117,33 @@ final class WorkerScreenTests: XCTestCase {
         row.agentState = "running_command"
         row.group = "done"
         XCTAssertNil(mark())
+
+        row.group = "awaiting_answer"
+        XCTAssertEqual(mark(), .answer)
+        XCTAssertEqual(mark()?.spokenLabel, UserAttentionLabel.answer)
+        let permissionDisplay = ViewTicketValue.StageDisplay(label: UserAttentionLabel.permission, mark: "current-waiting")
+        XCTAssertEqual(TicketRowMark.visible(for: row, health: nil, stageDisplay: permissionDisplay), .permission)
+        XCTAssertEqual(TicketRowMark.visible(for: row, health: nil, stageDisplay: permissionDisplay)?.spokenLabel, UserAttentionLabel.permission)
+        XCTAssertEqual(WorkerGroup.agent.title, "Worker owned")
+    }
+
+    func testWaitingWordsShowNewestOpenAskOrGeneralInputLabel() {
+        let rest = ConversationStatus.Rest(latestHappened: nil, latestOwnerMessageSequence: nil, latestTool: nil,
+                                           permissionTitleExcerpt: nil, planProgress: .init(currentTextExcerpt: nil))
+        let olderQuestion = ConversationStatus.RequestIdentity(kind: "user_input", requestId: "q1", rowKey: "r1", sourceSequence: 10)
+        let newerPermission = ConversationStatus.RequestIdentity(kind: "permission", requestId: "p1", rowKey: "r2", sourceSequence: 12)
+        let newerQuestion = ConversationStatus.RequestIdentity(kind: "user_input", requestId: "q2", rowKey: "r3", sourceSequence: 15)
+
+        let permissionNewest = ConversationStatus(authority: "current", turnRunning: true, liveOutput: nil, rest: rest,
+                                                  pendingPermission: newerPermission, pendingUserInput: olderQuestion, activity: .waitingForYou)
+        XCTAssertEqual(permissionNewest.waitingWords, UserAttentionLabel.permission)
+
+        let questionNewest = ConversationStatus(authority: "current", turnRunning: true, liveOutput: nil, rest: rest,
+                                                pendingPermission: newerPermission, pendingUserInput: newerQuestion, activity: .waitingForYou)
+        XCTAssertEqual(questionNewest.waitingWords, UserAttentionLabel.answer)
+
+        let neither = ConversationStatus(authority: "current", turnRunning: true, liveOutput: nil, rest: rest, activity: .waitingForYou)
+        XCTAssertEqual(neither.waitingWords, UserAttentionLabel.input)
     }
 
     func testWorkerOrderUsesActivityBeforeTitleAndPreservesSignal() throws {
