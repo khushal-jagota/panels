@@ -12,7 +12,7 @@ It is a Cloudflare Worker with one D1 database, in the Cloudflare account that a
 
 ## First setup
 
-A home uses only the official packages by default. Set `PLAN_PACKAGE_LIST_URL` to the list address to enable the other packages and Publish.
+The public list is the default outside test mode. Set `PLAN_PACKAGE_LIST_URL` to use a private copy or set it to an empty string to disable the list and Publish.
 
 Use the newest green `staging`. Run the private check below before going live. Wait for the User to approve launch with the website. Run these commands in `package_list/` on VPS 1.
 
@@ -41,7 +41,7 @@ npx wrangler deploy
 
 If Wrangler asks to replace an existing record, stop. The deploy creates the address, certificate and daily cleanup.
 
-4. Run the check below. Start a private home with `PLAN_PACKAGE_LIST_URL=https://packages.regularstaff.com`. Open Settings → Packages and check that the list has no error. To enable the list in the release, change the fallback for `package_list_url` in `server/core/config.ts` from `''` to `test_mode ? '' : 'https://packages.regularstaff.com'` in a pull request to `staging`.
+4. Run the check below. Start a private home with `PLAN_PACKAGE_LIST_URL=https://packages.regularstaff.com`. Open Settings → Packages and check that the list has no error.
 
 ## Check the list
 
