@@ -1,33 +1,7 @@
 import { friendlyFileType } from "../../../lib/fileTypes";
 import type { PendingAttachment } from "../../../lib/conversation/attachmentUploads/contracts";
-import type { PendingConversationImage } from "../../../lib/conversation/pendingImages";
-import type { PendingConversationFile } from "../../../lib/conversation/pendingFiles";
 
-export type ComposerAttachmentReference = Readonly<{ kind: "image" | "file" | "upload"; id: number }>;
-export type ComposerAttachment =
-  | { kind: "image"; value: PendingConversationImage }
-  | { kind: "file"; value: PendingConversationFile }
-  | { kind: "upload"; value: PendingAttachment };
-
-export function orderedComposerAttachments(
-  order: readonly ComposerAttachmentReference[],
-  images: readonly PendingConversationImage[],
-  files: readonly PendingConversationFile[],
-  uploads: readonly PendingAttachment[] = []
-): ComposerAttachment[] {
-  return order.flatMap((reference): ComposerAttachment[] => {
-    if (reference.kind === "image") {
-      const image = images.find((candidate) => candidate.id === reference.id);
-      return image ? [{ kind: "image", value: image }] : [];
-    }
-    if (reference.kind === "upload") {
-      const upload = uploads.find(candidate => candidate.id === reference.id);
-      return upload ? [{kind: "upload", value: upload}] : [];
-    }
-    const file = files.find((candidate) => candidate.id === reference.id);
-    return file ? [{ kind: "file", value: file }] : [];
-  });
-}
+export type ComposerAttachment = PendingAttachment;
 
 export function attachmentKindLabel(fileName: string, mediaType = ""): string {
   return friendlyFileType(fileName, mediaType);

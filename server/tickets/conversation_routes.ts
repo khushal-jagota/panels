@@ -16,7 +16,6 @@ import {
   delivery_fate_json,
 } from '../conversation/http.ts';
 import { attachment_send_admission } from '../conversation/attachment_send_admission.ts';
-import { ConversationMessageFiles as FileConversationMessageFiles } from '../conversation/record/message_files.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import type { ConversationStartValues } from '../runtime/logic/conversation_start_resolution.ts';
 import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
@@ -65,7 +64,6 @@ async function resolve_configuration(
   };
 }
 export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
-  const files = new FileConversationMessageFiles(services.config.db_path);
   app.post<{ Params: { ticket_id: string } }>(
     '/tickets/:ticket_id/recheck-worker-cleanup',
     async (request) => {
@@ -264,7 +262,6 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
           const admission = attachment_send_admission(
             services.database,
             services.config.db_path,
-            files,
             body.content,
             body.sender_message_id,
             { kind, id: target.id, expected_conversation_id: body.conversation_id },
@@ -279,10 +276,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
             target,
             admission !== null
               ? (id) => admission.content(id)
-              : (id) =>
-                  conversation_message_content(files, id, body.content, {
-                    sender_message_id: body.sender_message_id,
-                  }),
+              : async (id) => conversation_message_content(id, body.content),
             body.mode,
             {
               admission,

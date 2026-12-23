@@ -17,8 +17,8 @@ function video(): PendingAttachment {
   return {id: 1, fileName: file.name, byteCount: 100, mediaType: file.type, destination: {...destination}, receivedBytes: 0, phase: "uploading", file};
 }
 function draft(attachment?: PendingAttachment, text = "captured words"): ComposerDraft {
-  return {text, pendingImages: [], pendingFiles: [], pendingUploads: attachment ? [attachment] : [],
-    attachmentOrder: attachment ? [{kind: "upload", id: attachment.id}] : [], runSelection: {backendKey: "codex", model: "first-model", reasoningEffort: "high"}, compositionRevision: 3};
+  return {text, pendingUploads: attachment ? [attachment] : [],
+    runSelection: {backendKey: "codex", model: "first-model", reasoningEffort: "high"}, compositionRevision: 3};
 }
 /** A composer send waiting in the ledger, as the conversation makes it. */
 function entry(attachment?: PendingAttachment, messageId = "first", sentAt = 1): SentMessage {
@@ -141,12 +141,12 @@ describe("video attachment send intent", () => {
     await ledger.add({...pending, fate: {kind: "waiting", paused: "Kept"}});
     const attempt = pending.composerAttempt!;
     const newer = {...attempt.draftAfterSend, text: "new words", compositionRevision: 4};
-    const result = restoreRefusedComposerSend(newer, attempt, 1, 1, 0);
+    const result = restoreRefusedComposerSend(newer, attempt, 0);
     expect(result.restored).toBe(false); expect(result.draft.text).toBe("new words");
     await ledger.apply({kind: "remove", messageId: pending.messageId});
     attachment.uploadId = "ready-token"; attachment.phase = "ready";
     await ledger.pump(); expect(ids()).toEqual([]);
-    const restoration = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, 1, 1, 0);
+    const restoration = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, 0);
     expect(restoration.restored).toBe(true); expect(restoration.draft.text).toBe("captured words");
     expect(restoration.draft.pendingUploads?.[0]?.uploadId).toBe("ready-token");
   });

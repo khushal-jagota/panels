@@ -173,7 +173,7 @@ The conversation and its Review reply share a draft in the same tab. An upload c
 
 Each file can be up to 250 MiB. Files that are not sent yet can hold 10 GiB in total, and a sent file leaves that total. The server always keeps 5 GiB of disk free. When an upload would pass that, it is refused and says that the disk is full.
 
-When the conversation refuses a message, it keeps the files. **Try again** and **Edit** use those stored files: the server copies each one into a new upload, so any file that went once can go again. The server also still accepts small files inside a message, because the installed iPhone app sends them that way.
+When the conversation refuses a message, it keeps the files. **Try again** and **Edit** use those stored files: the server copies each one into a new upload, so any file that went once can go again. New messages, answers and decisions carry upload references. If an old request carries file bytes, the server refuses the whole request and asks the sender to attach the file again. Saved messages still open their original files.
 
 Claude receives each picture inline with its local file path, even during a turn. Regular Staff keeps the path out of the chat record.
 

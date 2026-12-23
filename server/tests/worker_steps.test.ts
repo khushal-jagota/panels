@@ -583,7 +583,11 @@ test('an explicit restart recovers an archived send-back with no receipt evidenc
     attachments: [{ piece: 'image', data: png, media_type: 'image/png', file_name: 'shot.png' }],
   };
   db.write((tx) => {
-    apply_decision(tx, ticket.id, 'op-with-picture', command, OWNER, now);
+    const { attachments, ...note } = command;
+    apply_decision(tx, ticket.id, 'op-with-picture', note, OWNER, now);
+    tx.run("UPDATE api_operations SET command_json=? WHERE operation_id='op-with-picture'", [
+      JSON.stringify({ ...note, attachments }),
+    ]);
     tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]);
   });
   const awaiting = read(db, ticket.id);

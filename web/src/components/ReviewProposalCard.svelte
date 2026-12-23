@@ -32,8 +32,6 @@
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
-  import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
-  import type { PendingConversationImage } from "../lib/conversation/pendingImages";
   import { voiceNoteInBox } from "../lib/conversation/voiceNotes.svelte";
 
   let {
@@ -71,8 +69,6 @@
     decisionActions?: Snippet;
   } = $props();
 
-  let revisionImages = $state<PendingConversationImage[]>([]);
-  let revisionFiles = $state<PendingConversationFile[]>([]);
   let revisionUploads = $state<PendingAttachment[]>([]);
   let attachmentReadBusy = $state(false);
   let decisionKey = $state<string | null>(null);
@@ -249,7 +245,7 @@
               onAccept={announceResolved}
               onScope={async (body) => { await write(`/api/tickets/${ticketId}`, { method:"PATCH", body }); }}
               onReturn={announceResolved}
-              {revisionEditor} {composerOnly} bind:revisionImages bind:revisionFiles bind:revisionUploads bind:attachmentReadBusy holdDecisions={voice.state.phase !== "idle"} />
+              {revisionEditor} {composerOnly} bind:revisionUploads bind:attachmentReadBusy holdDecisions={voice.state.phase !== "idle"} />
             {/key}
           {:else if decisionActions}{@render decisionActions()}
           {/if}
@@ -266,8 +262,6 @@
             uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: cardDetail?.conversation_id ?? null }}
             bind:uploads={revisionUploads}
             bind:value={note.text}
-            bind:images={revisionImages}
-            bind:files={revisionFiles}
             bind:intakeBusy={attachmentReadBusy}
             attachmentsHidden={isCommandStage(cardDetail)}
             placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}

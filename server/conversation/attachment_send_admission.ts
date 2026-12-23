@@ -9,8 +9,8 @@ import {
   type MediaSize,
   type MessageContent,
 } from './message_content.ts';
-import type { ConversationMessageFiles, KeptMessageFile } from './message_files.ts';
-import { conversation_message_content, inline_image_budget, type SentPiece } from './http.ts';
+import type { KeptMessageFile } from './message_files.ts';
+import { conversation_message_content, type SentPiece } from './http.ts';
 import { ConversationStorePrimitives } from './record/data/store.ts';
 import {
   PromptEventPayload,
@@ -33,7 +33,6 @@ import { MAX_CONVERSATION_IMAGE_BYTES } from './file_validation.ts';
 
 export class AttachmentSendAdmission implements MessageAdmission {
   private readonly service: AttachmentUploadService;
-  private readonly files: ConversationMessageFiles;
   private readonly store: ConversationStorePrimitives;
   private readonly destination: UploadDestination;
   private readonly sent: SentPiece[];
@@ -42,12 +41,11 @@ export class AttachmentSendAdmission implements MessageAdmission {
   private readonly sender: Principal;
   private checked = new Map<string, CheckedAttachmentUpload>();
   private content_prepared = false;
-  private inline_budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES };
+  private readonly inline_budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES };
 
   constructor(
     database: Database,
     db_path: string,
-    files: ConversationMessageFiles,
     destination: UploadDestination,
     sent: SentPiece[],
     sender_message_id: string,
@@ -56,7 +54,6 @@ export class AttachmentSendAdmission implements MessageAdmission {
     service?: AttachmentUploadService,
   ) {
     this.service = service ?? new AttachmentUploadService(database, db_path);
-    this.files = files;
     this.store = new ConversationStorePrimitives(database);
     this.destination = destination;
     this.sent = sent;
@@ -66,13 +63,10 @@ export class AttachmentSendAdmission implements MessageAdmission {
   }
 
   async preflight(current_conversation_id: string | null): Promise<MessageDeliveryResult | null> {
-    const uploads = this.sent.filter(
-      (piece) => piece.piece === 'video_upload' || piece.piece === 'attachment_upload',
-    );
+    const uploads = this.sent.filter((piece) => piece.piece === 'attachment_upload');
     try {
       this.service.database.write((tx) => {
         for (const upload of uploads) {
-          if (upload.piece !== 'video_upload' && upload.piece !== 'attachment_upload') continue;
           if (this.checked.has(upload.upload_id))
             throw new HttpError(422, 'An upload can appear only once in a message.');
           this.checked.set(
@@ -131,11 +125,8 @@ export class AttachmentSendAdmission implements MessageAdmission {
   }
 
   async content(conversation_id: string): Promise<MessageContent> {
-    this.inline_budget = inline_image_budget(this.sent);
-    const content = await conversation_message_content(this.files, conversation_id, this.sent, {
-      sender_message_id: this.sender_message_id,
-      attachment_admission: this,
-    });
+    this.inline_budget.remaining = MAX_CONVERSATION_IMAGE_BYTES;
+    const content = conversation_message_content(conversation_id, this.sent, this);
     this.content_prepared = true;
     return content;
   }
@@ -183,22 +174,17 @@ export class AttachmentSendAdmission implements MessageAdmission {
 export function attachment_send_admission(
   database: Database,
   db_path: string,
-  files: ConversationMessageFiles,
   sent: SentPiece[],
   sender_message_id: string | null,
   destination: UploadDestination,
   recipient: Principal,
   sender: Principal,
 ): AttachmentSendAdmission | null {
-  const uploads = sent.filter(
-    (piece) => piece.piece === 'video_upload' || piece.piece === 'attachment_upload',
-  );
-  if (!uploads.length) return null;
+  if (!sent.some((piece) => piece.piece === 'attachment_upload')) return null;
   if (!sender_message_id) throw new HttpError(422, 'attachments require sender_message_id');
   return new AttachmentSendAdmission(
     database,
     db_path,
-    files,
     destination,
     sent,
     sender_message_id,

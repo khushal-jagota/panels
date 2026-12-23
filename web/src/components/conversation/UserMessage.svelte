@@ -51,7 +51,7 @@
     const media = localMediaOf(attachment);
     return media && { ...media, progress: upload?.files[index]?.progress ?? null };
   }));
-  const isUploadPiece = (piece: (typeof content)[number]) => piece.piece === 'attachment_upload' || piece.piece === 'video_upload';
+  const isUploadPiece = (piece: (typeof content)[number]) => piece.piece === 'attachment_upload';
   const storedPieces = $derived(content.flatMap((piece, at) => piece.piece === 'image' || piece.piece === 'file' ? [at] : []));
   const drawsLocalMedia = $derived(localMedia.some(Boolean) && storedPieces.length === 0);
   const displayedContent = $derived.by(() => {

@@ -5,9 +5,8 @@ export const HISTORY_PAGE_BODY_BYTES = 128 * 1024;
 export const TOOL_DETAIL_CHARACTERS = 1024;
 export const WRITE_LOCK_RETRY_MILLISECONDS = 50;
 
-export const MAX_CONVERSATION_MESSAGE_IMAGE_BYTES = 3 * 1024 * 1024;
-export const MAX_CONVERSATION_IMAGE_BYTES = MAX_CONVERSATION_MESSAGE_IMAGE_BYTES;
-export const MAX_CONVERSATION_MESSAGE_FILE_BYTES = 10 * 1024 * 1024;
+// The agent receives small images directly and larger ones as files.
+export const MAX_CONVERSATION_IMAGE_BYTES = 3 * 1024 * 1024;
 export const MEDIA_TYPES: Readonly<Record<string, string>> = {
   '.pdf': 'application/pdf',
   '.txt': 'text/plain',

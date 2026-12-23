@@ -20,10 +20,8 @@
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import RequestRecapAction from "./RequestRecapAction.svelte";
   import SkeletonRegion from "./SkeletonRegion.svelte";
-  import { releasePendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
   import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
-  import { clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
-  import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
+  import { pendingUploadsAsPieces, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import DeclineConfirm from "./conversation/DeclineConfirm.svelte";
   import { recallDraftUploads } from "../lib/conversation/attachmentUploads/localSends";
@@ -51,7 +49,6 @@
     completeUserInputAnswers,
     declineLosesAnswer,
     filesRefusedNote,
-    pendingAnswerAttachments,
     emptyUserInputDraft,
     finishUserInputDraft,
     recallUserInputDraft,
@@ -89,11 +86,10 @@
   let draft = $state<UserInputDraft>(emptyUserInputDraft());
   let savedDraft: SavedUserInputDraft | null = null;
   let draftRequestId = $state("");
-  let attachmentDrafts = $state<Record<string, { images: PendingConversationImage[]; files: PendingConversationFile[]; uploads: PendingAttachment[]; busy: boolean }>>({});
+  let attachmentDrafts = $state<Record<string, { uploads: PendingAttachment[]; busy: boolean }>>({});
   let attachmentReadBusy = $derived(Object.values(attachmentDrafts).some((value) => value.busy));
   function releaseAttachments(): void {
-    for (const [questionId, entry] of Object.entries(attachmentDrafts)) {
-      releasePendingImages(entry.images);
+    for (const questionId of Object.keys(attachmentDrafts)) {
       clearAttachmentDraft(reviewUploadDraftKey(conversationId, draftRequestId, questionId));
     }
     attachmentDrafts = {};
@@ -115,7 +111,7 @@
         ? executorAnswerAvailable(view, "user_input", userInput.request_id)
         : false
   );
-  let answerAttachments = $derived(Object.fromEntries(Object.entries(attachmentDrafts).map(([id, entry]) => [id, pendingAnswerAttachments(entry.images, entry.files, entry.uploads)])));
+  let answerAttachments = $derived(Object.fromEntries(Object.entries(attachmentDrafts).map(([id, entry]) => [id, pendingUploadsAsPieces(entry.uploads)])));
   let answers = $derived(userInput ? completeUserInputAnswers(draft, userInput.questions, answerAttachments) : null);
   let filesNote = $derived(userInput ? filesRefusedNote(userInput.questions, answerAttachments) : null);
   let detail = $derived(readableConversationDetail(permission?.detail));
@@ -140,7 +136,7 @@
     const questions = next.pending_user_input?.questions ?? [];
     savedDraft = id ? recallUserInputDraft(conversationId, { requestId: id, questions }) : null;
     draft = savedDraft?.draft ?? emptyUserInputDraft();
-    attachmentDrafts = Object.fromEntries(questions.map((question) => [question.question_id, { images: [], files: [], uploads: [], busy: false }]));
+    attachmentDrafts = Object.fromEntries(questions.map((question) => [question.question_id, { uploads: [], busy: false }]));
   }
 
   async function load(initial = false): Promise<void> {
@@ -158,7 +154,7 @@
   }
   onMount(() => {
     void load(true);
-    return () => { destroyed = true; for (const entry of Object.values(attachmentDrafts)) releasePendingImages(entry.images); };
+    return () => { destroyed = true; };
   });
 
   /** The ask that the server took an answer for. The card can stay for a moment after
@@ -313,8 +309,6 @@
                     draftKey={reviewUploadDraftKey(conversationId, draftRequestId, question.question_id)}
                     uploadDestination={{ kind: "conversation", id: conversationId, expected_conversation_id: conversationId }}
                     bind:uploads={attachmentDraft.uploads}
-                    bind:images={attachmentDraft.images}
-                    bind:files={attachmentDraft.files}
                     bind:intakeBusy={attachmentDraft.busy}
                     onError={(problem) => { error = problem; }}
                     bind:value={

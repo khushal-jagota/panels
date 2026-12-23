@@ -318,6 +318,10 @@ export class SentMessageLedger {
 
   async #deliver(messageId: string, message: SentMessage, body: OwnerSendBody, transport: SentMessageTransport): Promise<SentMessageFate | null> {
     try {
+      if (body.content.some(piece => "data" in piece)) {
+        await this.apply({ kind: "refused", messageId, local: true, reason: "Edit this saved message to upload its files." });
+        return this.find(messageId)?.fate ?? null;
+      }
       const answer = await transport(body);
       await this.apply({ kind: "answer", messageId, answer });
       const answered = this.find(messageId) ?? message;

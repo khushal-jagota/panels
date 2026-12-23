@@ -280,6 +280,26 @@ export function createRecordedConversationRoutes(
         );
       },
     );
+    app.get<{ Params: { conversation_id: string; sequence: string } }>(
+      '/conversations/:conversation_id/events/:sequence/detail',
+      async (request) => {
+        const fields = new Fields({ sequence: request.params.sequence }, ['path']);
+        const sequence = fields.integer('sequence');
+        fields.finish();
+        const id = request.params.conversation_id;
+        const record = require_conversation(runtime, id);
+        const event = runtime.record.store.read_event(id, sequence!);
+        if (event === null && runtime.record.store.sequence_expired(id, sequence!))
+          throw new PlannerError('diagnostic_expired', 'This diagnostic detail expired.');
+        if (!(event?.payload instanceof ToolCallFinishedEventPayload))
+          throw new HttpError(404, `conversation ${id} has no finished tool call at ${sequence}`);
+        return {
+          detail: readable_tool_call_detail(event.payload.detail, {
+            backend_key: record.backend_key,
+          }),
+        };
+      },
+    );
     app.get<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/history',
       (request) => {
@@ -407,26 +427,6 @@ export function createConversationRoutes(
         })),
       }),
     );
-    app.get<{ Params: { conversation_id: string; sequence: string } }>(
-      '/conversations/:conversation_id/events/:sequence/detail',
-      async (request) => {
-        const fields = new Fields({ sequence: request.params.sequence }, ['path']);
-        const sequence = fields.integer('sequence');
-        fields.finish();
-        const id = request.params.conversation_id;
-        const record = require_conversation(runtime, id);
-        const event = runtime.record.store.read_event(id, sequence!);
-        if (event === null && runtime.record.store.sequence_expired(id, sequence!))
-          throw new PlannerError('diagnostic_expired', 'This diagnostic detail expired.');
-        if (!(event?.payload instanceof ToolCallFinishedEventPayload))
-          throw new HttpError(404, `conversation ${id} has no finished tool call at ${sequence}`);
-        return {
-          detail: readable_tool_call_detail(event.payload.detail, {
-            backend_key: record.backend_key,
-          }),
-        };
-      },
-    );
     for (const preview of [false, true]) {
       app.route<{ Params: { conversation_id: string; stored_file_id: string } }>({
         method: ['GET', 'HEAD'],
@@ -482,7 +482,6 @@ export function createConversationRoutes(
           const admission = attachment_send_admission(
             services.database,
             services.config.db_path,
-            runtime.core.options.message_files,
             body.content,
             body.sender_message_id,
             { kind: 'conversation', id, expected_conversation_id: id },
@@ -493,12 +492,7 @@ export function createConversationRoutes(
             await admission?.preflight(id);
             const content = admission
               ? await admission.content(id)
-              : await conversation_message_content(
-                  runtime.core.options.message_files,
-                  id,
-                  body.content,
-                  { sender_message_id: body.sender_message_id },
-                );
+              : conversation_message_content(id, body.content);
             const fate = await runtime.core.send(id, content, {
               sender_label: body.sender_label,
               sender: services.identity(request).principal,
@@ -628,7 +622,6 @@ export function createConversationRoutes(
         answerable_conversation(runtime, request.params.conversation_id, operation_id);
         const attached = await answer_error(() =>
           keep_answer_attachments(
-            runtime.core.options.message_files,
             request.params.conversation_id,
             request_id!,
             operation_id,

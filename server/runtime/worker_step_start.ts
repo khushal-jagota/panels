@@ -28,12 +28,10 @@ import {
 import { text_message_content, type MessagePiece } from '../conversation/message_content.ts';
 import { MAX_CONVERSATION_IMAGE_BYTES } from '../conversation/file_validation.ts';
 import type { CheckedAttachmentUpload } from '../conversation/attachment_uploads/contracts.ts';
-import { decision_attachment_admission } from './decision_attachment_admission.ts';
 import {
-  conversation_message_content,
-  inline_image_budget,
-  type SentPiece,
-} from '../conversation/http.ts';
+  decision_attachments_content,
+  type SavedDecisionAttachment,
+} from './decision_attachment_admission.ts';
 import type { ConversationMessageFiles } from '../conversation/message_files.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
@@ -125,9 +123,9 @@ function step_decisions(
   }
   return recorded;
 }
-function decision_attachments(command_json: string | null): SentPiece[] {
+function decision_attachments(command_json: string | null): SavedDecisionAttachment[] {
   if (command_json === null) return [];
-  const command = JSON.parse(command_json) as { attachments?: SentPiece[] };
+  const command = JSON.parse(command_json) as { attachments?: SavedDecisionAttachment[] };
   return command.attachments ?? [];
 }
 function opener_outcome(fate: PromptDeliveryFate): step_attempts.StepOpenerOutcome {
@@ -299,9 +297,15 @@ async function _admitted_start_ready_worker_step(
           database,
           ticket_id,
           async (sending_into) => {
-            inline_budget.remaining = inline_image_budget(
-              feedback.flatMap((row) => decision_attachments(row.decision?.command_json ?? null)),
-            ).remaining;
+            const saved = feedback.flatMap((row) =>
+              decision_attachments(row.decision?.command_json ?? null),
+            );
+            const archived_bytes = saved.reduce(
+              (total, piece) =>
+                total + (piece.piece === 'image' ? Buffer.byteLength(piece.data, 'base64') : 0),
+              0,
+            );
+            inline_budget.remaining = Math.max(0, MAX_CONVERSATION_IMAGE_BYTES - archived_bytes);
             // Read the complete current Brief after any wait for conversation setup.
             const prompt = database.read((sql) => {
               const current_ticket = tickets_data.read_ticket(sql, ticket_id);
@@ -340,18 +344,18 @@ async function _admitted_start_ready_worker_step(
               if (options.message_files === undefined)
                 throw new Error('decision attachments need the conversation file service');
               attachments.push(
-                ...(await conversation_message_content(options.message_files, sending_into, sent, {
-                  sender_message_id: feedback_identity_prefix + row.decision_id,
-                  attachment_admission: decision_attachment_admission(
-                    options.upload_service,
-                    ticket_id,
-                    row.decision_id,
-                    { kind: row.decision.actor_kind, id: row.decision.actor_id },
-                    sent,
-                    upload_checks,
-                    inline_budget,
-                  ),
-                })),
+                ...(await decision_attachments_content(
+                  options.message_files,
+                  sending_into,
+                  feedback_identity_prefix + row.decision_id,
+                  options.upload_service,
+                  ticket_id,
+                  row.decision_id,
+                  { kind: row.decision.actor_kind, id: row.decision.actor_id },
+                  sent,
+                  upload_checks,
+                  inline_budget,
+                )),
               );
             }
             return [...text, ...attachments];

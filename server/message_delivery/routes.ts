@@ -2,9 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
-import { conversation_message_content, delivery_fate_json } from '../conversation/http.ts';
-import type { SentPiece } from '../conversation/http.ts';
-import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
+import { delivery_fate_json } from '../conversation/http.ts';
 import { DEFAULT_DELIVERY_MODE, type PromptDeliveryMode } from '../conversation/contracts.ts';
 import { MessageAcceptedForDelivery, MessageRecordedToOwner } from './contracts.ts';
 import type { MessageDeliveryResult } from './contracts.ts';
@@ -43,21 +41,6 @@ export function message_delivery_mode(body: Record<string, unknown>): PromptDeli
     throw new PlannerError('validation', 'mode must be queue, steer, or send_now', { mode });
   return mode as PromptDeliveryMode;
 }
-export function message_files(raw: unknown): { file_name: string; data: string }[] {
-  if (raw === undefined) return [];
-  if (!Array.isArray(raw)) throw new PlannerError('validation', 'files must be a list');
-  return raw.map((item) => {
-    if (
-      item === null ||
-      typeof item !== 'object' ||
-      typeof (item as Record<string, unknown>).file_name !== 'string' ||
-      typeof (item as Record<string, unknown>).data !== 'string'
-    )
-      throw new PlannerError('validation', 'each file needs a file_name and base64 data');
-    const { file_name, data } = item as { file_name: string; data: string };
-    return { file_name, data };
-  });
-}
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   if (services.uploads !== undefined) {
     const uploads = services.uploads;
@@ -81,10 +64,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const message = message_text(request.body.message);
     const mode = message_delivery_mode(request.body);
     if (!services.conversationSystem) throw new Error('conversation system is unavailable');
-    const files = message_files(request.body.files);
+    if ('files' in request.body)
+      throw new PlannerError('validation', 'Send files through attachment uploads.');
     const context = services.identity(request);
-    if (files.length && recipient.kind === 'owner')
-      throw new PlannerError('validation', 'Files cannot be sent to the User');
     const sent_message_id =
       typeof request.body.message_id === 'string' ? request.body.message_id : null;
     const admission = scoped_message_attachments(
@@ -96,18 +78,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       sent_message_id,
       request.body.attachment_upload_ids,
     );
-    if (admission !== null && files.length)
-      throw new PlannerError('validation', 'Choose one attachment format.');
-    const content = (conversation_id: string) =>
-      conversation_message_content(
-        new ConversationMessageFiles(services.config.db_path),
-        conversation_id,
-        [
-          { piece: 'text', text: message },
-          ...files.map((file): SentPiece => ({ piece: 'file', ...file, media_type: '' })),
-        ],
-        { sender_message_id: sent_message_id },
-      );
     const send = (options?: SendMessageOptions) =>
       send_message(
         services.conversationSystem!,
@@ -115,7 +85,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         services.clock,
         context,
         recipient,
-        admission?.content.bind(admission) ?? (files.length ? content : message),
+        admission?.content.bind(admission) ?? message,
         mode as PromptDeliveryMode,
         { ...options, admission },
       );

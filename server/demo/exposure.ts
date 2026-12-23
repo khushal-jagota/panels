@@ -43,6 +43,8 @@ const reads = new Set([
   '/api/notifications/settings',
   '/api/notifications/preferences',
   conversation,
+  conversation + '/unread-messages',
+  conversation + '/events/:sequence/detail',
   conversation + '/view',
   conversation + '/view/pages',
   conversation + '/view/body',
