@@ -3,7 +3,7 @@ import { supervisor_agent_key, supervisor_with_id } from '../../managers/supervi
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
-import { chmod, mkdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, lutimes, mkdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { expect } from 'vitest';
@@ -46,6 +46,15 @@ function tree(root: string): Record<string, unknown[]> {
   };
   visit('');
   return found;
+}
+/**
+ * A move keeps a date to about a microsecond, so a real date near a half millisecond can round to
+ * another millisecond. Call this before the move reads the home for its list.
+ */
+async function fix_dates(root: string): Promise<void> {
+  for (const path of Object.keys(tree(root)))
+    if (lstatSync(join(root, path)).mtimeMs !== OLD_DATE * 1000)
+      await lutimes(join(root, path), OLD_DATE, OLD_DATE);
 }
 interface Options {
   root: string;
@@ -302,7 +311,10 @@ export async function check_home_moves(options: Options): Promise<void> {
     await write(to, 'CLAUDE.md', 'an old memory of the new machine');
     await write(to, 'rules/git.md', 'Never push on Sunday.');
     await write(to, 'only-here.md', 'only on the new machine');
-    await move(a, b, async () => write(from, 'logs/tools.md', '- the last problem'));
+    await move(a, b, async () => {
+      await write(from, 'logs/tools.md', '- the last problem');
+      await fix_dates(from);
+    });
     expect(sent).not.toContain('CLAUDE.md');
     expect(sent.filter((path) => path.startsWith('artifacts/'))).toHaveLength(1);
     expect(sent).toContain('logs/tools.md');
@@ -430,6 +442,7 @@ export async function check_home_moves(options: Options): Promise<void> {
     await writeFile(join(to, 'CLAUDE.md'), 'a newer memory');
     await rm(join(to, 'ideas/gone'));
     await rm(join(to, 'logs/tools.md'));
+    await fix_dates(to);
     const newest = tree(to);
     sent.length = 0;
     await move(b, a);
