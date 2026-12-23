@@ -7,7 +7,6 @@
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
-  /** One composer and viewport survive movement between the reserved dock and full conversation. */
   import {compareItems,type ConversationViewReader,type ViewReaderAnchor} from '../../lib/conversation/view/reader.svelte';
   import { tick, setContext, type Snippet } from "svelte";
   import { registerShortcut } from "../../lib/keyboard/layer.svelte";
@@ -139,27 +138,20 @@
     uploadDestination?: UploadDestination | null;
     transcriptLoading?: boolean;
     conversationId: string;
-    /** Who this conversation is with, in the page's own words ("Vylo pricing and launch",
-     *  "Coding worker"), for the opened pane's top bar. Without it the role names it. */
     title?: string | null;
-    /** Who does the work, in a quieter voice after the title (a ticket's "Coding worker"). */
     subtitle?: string | null;
-    /** The owning Ticket's Worker being prepared; the status line says so until a turn runs. */
     workerSetup?: import("../../lib/navigation/contracts").WorkerSetup | null;
     /** The owning Ticket's stage runs its command; the status line says so while no turn runs. */
     runningCommand?: boolean;
     roleLabel?: "Worker" | "Manager" | "Chief";
     backendKey?: ConversationBackendKey | null;
-    /** The machine the conversation runs on, for a Sign in pressed in a failed turn. Null: the home. */
     machineId?: string | null;
     /** Whether there is a conversation yet, which is what fixes its backend. Holding an id
      *  is not one existing, so only whoever has read the record can say. */
     conversationExists?: boolean;
     workspaceFolder?: string | null;
     rows?: readonly TranscriptRow[];
-    /** Rows this lens draws. The complete rows still own turn structure. */
     visibleRows?: readonly TranscriptRow[] | null;
-    /** Messages this browser has sent that the record does not have yet, oldest first. */
     outgoingMessages?: readonly SentMessage[];
     withdrawnDisplayIds?: ReadonlySet<string>;
     running?: boolean;
@@ -185,24 +177,16 @@
     onRetryModelChoices?: () => Promise<void>;
     onPreviewRunSelection?: (selection: RunSelection | null) => void;
     models?: readonly BackendModel[];
-    /** Every backend this machine reported. The composer's rail chooses from them while
-     *  there is no conversation to be fixed to one. */
     backends?: readonly BackendSnapshot[];
-    /** The label this pane sends under, so your own messages are not labelled as yours. */
     ownSenderLabel?: string | null;
     effortOptions?: readonly string[];
-    /** The typed text shortcuts this conversation offers in the composer. */
     composerCatalog?: readonly ComposerCatalogEntry[];
-    /** What a conversation started from here would run on, for the composer to show while
-     *  there is none. Its owner resolved them; nothing here reads them. */
     startsOnModel?: string | null;
     startsOnReasoningEffort?: string | null;
-    /** The destination's sent-message ledger, for the composer's own sends. */
     sentMessages?: SentMessageLedger | null;
     supportsSteer?: boolean;
     fateNote?: string | null;
     errorNote?: string | null;
-    /** Why a send from the dock was not delivered, said under the composer. */
     undeliveredReason?: string | null;
     connectionTrouble?: boolean;
     composerPlaceholder?: string;
@@ -212,26 +196,14 @@
     /** A historical transcript is visible through this single boundary. No mutation
      *  control is rendered inside it. */
     readOnly?: boolean;
-    /** Why this conversation takes no message, when it is not a past one. */
     readOnlyNotice?: Snippet;
-    /** The owner's earlier conversations, for the options menu to offer beside its own
-     *  actions. Empty for an owner that keeps one, and then no picker is drawn. */
     historyOwner?: {kind:HistoryOwnerKind;id:string};
     pastConversations?: readonly PastConversation[];
-    /** What the picker is called to a screen reader, in the owner's own words. */
     pastConversationsLabel?: string;
-    /** Which earlier conversation the owner is reading, or null for the current one.
-     *  The owner opens what this names; nothing here reads it back. */
     selectedPastConversationId?: string | null;
-    /** How far through the record this person has read, from the conversation view. */
     ownerReadThroughSequence?: number;
-    /** Which projection of this conversation record is visible. */
     lens?: ConversationLens;
-    /** How far open the conversation is, or null for a page that is not making a layer of
-     *  it. The page sets what it opens in; this writes back when the person moves it. */
     conversationState?: ConversationState | null;
-    /** A decision for the person that the page shows above the dock (a proposal awaiting
-     *  their approval). The dock's line then says the conversation waits on them. */
     waitingOnPage?: "approval" | null;
     /** The page shows what the message changes, so a sent message must not cover it. */
     answerShowsOnPage?: boolean;
@@ -247,9 +219,7 @@
     onSubmitUserInput?: (answers: UserInputAnswers) => Promise<boolean> | boolean | void;
     onDeclineUserInput?: () => Promise<boolean> | boolean | void;
     onCancelTurn?: () => void;
-    /** Throw away one message that is still waiting for the agent, by its own id. */
     /** ``forEdit``: Edit took the message back to the composer (no "Discarded" row). */
-    /** Resolves with false when the server did not discard the message. */
     onDiscardHeldPrompt?: (messageId: string, operationId?: string, origin?: string) => Promise<boolean | void> | void;
     onStopDrawingHeldPrompt?: (senderMessageId: string) => Promise<void> | void;
     onSendHeldPromptAgain?: (senderMessageId: string) => Promise<void> | void;
@@ -288,15 +258,12 @@
   // What the agent is doing, as the server says it. Before the live status arrives, the
   // conversation's record says only whether a turn runs. Stop and the composer follow the turn.
   let activity = $derived(reader?.status ? reader.status.activity : running ? "working" as const : "idle" as const);
-  // The dock has an activity header. Full conversation has the turn head.
   let rowsForLens = $derived(visibleRows ?? rows);
 
   let turnStartedAt = $derived(reader?.status
     ? reader.workStartedAt
     : reader?.pages.flatMap(page => page.items).filter(item => item.kind === "turn").sort(compareItems).at(-1)?.started_at_unix_milliseconds ?? null);
 
-  // The opened pane's top bar says who the conversation is with and what it is doing. At rest
-  // the bar is not drawn: the dock's status line says the same there.
   let headTitle = $derived(paneTitleFor(title, roleLabel));
   const headElapsed = elapsedTurnTime(() => (running || activity === "background") && !activityUncertain ? turnStartedAt : null);
   // Only the first copy of the code has a clock. The other setup steps take seconds.
@@ -306,7 +273,6 @@
   let headFailure = $derived(outgoingMessages.length > 0 ? null : paneFailureFrom(reader?.status
     ? { lastBoundaryFailed: reader.status.rest.last_boundary_failed, latestKind: reader.status.rest.latest_happened?.kind ?? null }
     : { lastBoundaryFailed: lastTurnFailedFrom(rows), latestKind: rows.at(-1)?.kind ?? null }));
-  // The newest thing that happened is the turn being stopped: "Stopped" until the next turn.
   let headInterrupted = $derived(outgoingMessages.length > 0 ? false : interruptedFrom(reader?.status
     ? reader.status.rest.latest_happened as { kind: string; ending?: string } | null
     : rows.findLast(row => row.kind === "turn_ended" || row.kind === "turn_stopped" || row.kind === "prompt") as { kind: string; ending?: string } | undefined));
@@ -329,7 +295,6 @@
     };
   }
   let headStatus = $derived(paneHeadStatus(stateFacts()));
-  /** The dock's line: setting up, working, waiting on the person, idle or machine offline. */
   let dockStatus = $derived(dockStatusFrom({
     conversation: stateFacts(),
     offline: activityUncertain,
@@ -348,15 +313,12 @@
   // A model list that could not be read because the machine is not connected is that same
   // machine state, which the dock already says. The model picker keeps the sentence and its
   // retry; the red line under the box is kept for failures nothing else explains.
-  /** v11 (4): Edit on a queued message: it leaves the queue, and its words come back to the
-   *  composer (after anything already written there). */
   let composerHandle = $state<ReturnType<typeof ConversationComposer> | null>(null);
   const controller = new ThreadController(() => lens === "focus");
   let viewport = $state<ReturnType<typeof ConversationViewport>>();
   const messages = $derived(controller.messages(outgoingMessages, withdrawnDisplayIds));
   const queuedMessages = $derived(messages.queue);
   const hasNewOutgoing = $derived(messages.transcript.some(message => !message.restored));
-  /** Whether the conversation is known to hold anything before the new sends. */
   const hasHistory = $derived(reader === null ? rows.length > 0 : reader.entryPhase === 'loading' || reader.pages.some(page => page.items.length > 0));
   const transcriptHidden = $derived(hiddenTranscript({ placementReady, entryPhase: reader?.entryPhase ?? null, newOutgoing: hasNewOutgoing, history: hasHistory }));
   const sendActions: TranscriptSendActions = {
@@ -389,18 +351,12 @@
     opensIt: conversationState === "rest",
     label: conversationState === "rest" ? "Open the conversation full height" : "Close the conversation"
   });
-  /** In the wide layout the Stage carries the open conversation: the top line names it, the
-   *  page's ••• menu holds its options, and the dock's row holds Focus / Full and Close. A
-   *  phone keeps the conversation's own head and its ••• menu. */
   let inStage = $derived(wideLayout.current && conversationState !== null);
-  // An open conversation stands over the page, so the top line names the page.
   $effect(() => {
     if (!inStage || conversationState !== "opened") return;
     stageConversation.opened = true;
     return () => { stageConversation.opened = false; };
   });
-  /** The earlier conversations, opened from the page's ••• menu: mounted on first use, its
-   *  panel at the menu's button. */
   let stageHistoryAnchor = $state<HTMLElement | null>(null);
   let stageHistoryPicker = $state<ListboxPickerController>();
   async function openStageHistory(): Promise<void> {
@@ -435,8 +391,6 @@
 
   }
 
-  // ⌘J opens and closes the conversation, and opening puts the caret in its composer. F
-  // switches Focus and Full while it is open. Both belong to a pane on screen.
   const paneOnScreen = (): boolean => paneElement !== null && paneElement.offsetParent !== null;
   $effect(() => registerShortcut({
     id: "conversation",
@@ -466,7 +420,6 @@
       menuButton?.focus();
       return;
     }
-    // Escape returns full conversation to the dock. A full-container pane stays open.
     if (conversationState === "opened") {
       event.preventDefault();
       conversationState = "rest";
@@ -474,7 +427,6 @@
     }
   }
 
-  /** Preview and Return share one action and restore focus to the corresponding control. */
   function moveThroughTheStates(): void {
     const restoreControlFocus = document.activeElement instanceof HTMLElement
       && paneElement?.contains(document.activeElement)
@@ -484,10 +436,10 @@
     if (restoreControlFocus) void tick().then(() => paneElement?.querySelector<HTMLButtonElement>("[data-conversation-state-control]")?.focus({ preventScroll: true }));
   }
 
-  /** On a phone the owner types in the open conversation, which stands directly above the
-   *  keyboard, never in the dock over a page the browser scrolls to show the field. The
-   *  person's own focus decides, not only a tap on the field: a phone can move a near-miss
-   *  tap's focus onto it. */
+  /**
+   * On a phone, focus rather than only a tap opens the conversation, because a phone can move a
+   * near-miss tap's focus onto the field.
+   */
   function openForWritingOnAPhone(): void {
     if (conversationState === "rest" && window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches) conversationState = "opened";
   }
@@ -503,7 +455,6 @@
     closeMenu();
   }
 
-  /** The picker's value for the conversation the owner is on now, which has no id here. */
   const CURRENT_CONVERSATION = "__current__";
 
   function pastConversationName(entry: PastConversation): string {
@@ -532,8 +483,6 @@
     </span>
   {/if}
 {/snippet}
-<!-- The conversation's options, in its own head on a phone. The wide layout hands them to the
-     page's ••• menu (stageOptions). -->
 {#snippet optionsMenu()}
   {#if !readOnly || historyOwner || pastConversations.length > 0 || workspaceFolder}
     <div class="chat-overflow" bind:this={menuElement} {@attach contextMenu("[data-conversation-pane]", (at) => { point = at; menuOpen = true; })}>
@@ -558,8 +507,6 @@
           {#if !readOnly}
             <div class="chat-overflow-actions" role="menu" aria-label="Conversation">
               {#if running && onStop}
-                <!-- v14 (2): while a turn is open (working, or waiting on an ask) the menu
-                     leads with Stop; an ask has no Stop button of its own. -->
                 <button
                   type="button"
                   class="chat-overflow-item"
@@ -617,8 +564,6 @@
             </label>
           {/if}
           {#if workspaceFolder}
-            <!-- A fact, not an action: where the agent works. The path wraps, because
-                 either truncated end can be the part that identifies it. -->
             <div class="chat-overflow-section chat-overflow-fact" data-conversation-workspace>
               <span class="chat-overflow-label">Workspace</span>
               <div class="chat-overflow-fact-row">
@@ -660,9 +605,6 @@
         <span class="chat-head-title" data-conversation-title title={headTitle} use:fittedTitle={headTitle}>{headTitle}</span>
       </span>
       {#if headStatus}
-        <!-- One derived state (conversationState), the same the dock's line reads. -->
-        <!-- The shared system line, its mark inline beside the title: "Setting up"
-             with a spinner, "Machine offline" with a still dot, the dock's words (A4). -->
         <span class="cv-state" data-conversation-head-status={headStatus.state}
           role="status" title={headStatus.text}>
           <SystemLine mark={headStatus.mark === "spinner" ? "spinner" : headStatus.mark === null ? null : "dot"}>{headStatus.text}</SystemLine>
@@ -673,7 +615,6 @@
     <ConversationLensSwitch bind:lens />
     <div class="chat-head-right">
       {#if stateControl !== null && conversationState !== "rest"}
-        <!-- "Close" returns to the dock: a quiet text button, the label alone. -->
         <button
           type="button"
           class="chat-head-collapse"
@@ -740,7 +681,6 @@
 
   </div>
 
-  <!-- Activity and the latest unread preview belong to the dock surface above the input. -->
   {#if conversationState === "rest" || (inStage && conversationState === "opened")}
     <ConversationDockRow opened={conversationState === "opened"} preview={unreadPreview} status={dockStatus} bind:lens {notices}
       askBelow={ask !== null || userInput !== null} onToggle={moveThroughTheStates} />
@@ -750,8 +690,6 @@
       hideTrigger anchor={stageHistoryAnchor} bind:controller={stageHistoryPicker} />
   {/if}
 
-  <!-- The way back to the newest line is a 32px round icon button centred on the column,
-       8px above the composer. The slot takes no room in the flow. -->
   {#if jump && conversationState !== "rest"}
   <div class="cv-status-slot" data-conversation-status-slot>
       <button
@@ -839,8 +777,6 @@
 <style>
   .conversation-reader { display:flex; flex-direction:column; flex:1; min-height:0; position:relative; }
   .conversation-transcript-placeholder { position:absolute; inset:0; display:flex; pointer-events:none; }
-  /* An empty conversation is the composer in its normal bottom place, as in every other
-     state, and an empty canvas above it. */
   .conversation-reader[hidden] { display:none; }
   .conversation-transcript-region { display:flex; flex:1; min-height:0; min-width:0; }
   /* While an ask is open (a question, a permission or a key request), a transcript shorter than
@@ -855,7 +791,6 @@
     container-type: inline-size;
     container-name: conversation-pane;
   }
-  /* The stack under the transcript (status slot, composer) has no gap of its own. */
   :global(.conversation-layer [data-conversation-pane]) { gap: 0; }
   /* Rest keeps the same child viewport mounted, but gives its head and thread no display. */
   :global([data-conversation-pane][data-conversation-state="rest"] .chat-head),
@@ -863,8 +798,6 @@
     display: none;
   }
 
-  /* --- Header: title, state, lens, collapse, options. 56 tall; space, not a rule, sets it
-     off from the transcript. The title keeps at least 24px from the lens control. */
   .chat-head-identity {
     display: flex;
     flex: 1 1 auto;
@@ -874,7 +807,6 @@
     min-width: 0;
     overflow: hidden;
   }
-  /* The ticket's title alone, one line, ellipsized, 17/24: answer headings are smaller. */
   .chat-head-name { display: flex; align-items: baseline; min-width: 0; flex: 0 1 auto; }
   .chat-head-title {
     flex: 0 1 auto;
@@ -910,8 +842,6 @@
   }
   .cv-state :global(.cv-system-line-words) { overflow: hidden; text-overflow: ellipsis; }
 
-  /* "Close" is the dock's "Open" without the arrow: a quiet text control, 32 high, no fill and
-     no edge at rest, a fill on hover. */
   .chat-head-collapse {
     flex: none;
     display: inline-flex;

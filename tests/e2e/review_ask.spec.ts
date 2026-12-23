@@ -107,7 +107,6 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     await decline.click();
     await expect(shown.locator('[data-review-ask="question"]')).toHaveCount(0);
     expect(declines).toHaveLength(2);
-    // Answering the question does not decide the proposal: the card stays for it.
     await expect(shown.locator('[data-accept]')).toBeVisible();
     const note = shown.locator('[data-review-revision-input]');
     const decisions = '**/decision-operations/*';

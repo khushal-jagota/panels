@@ -3,8 +3,6 @@ import XCTest
 @testable import Panels
 
 @MainActor final class ReviewChiefMessageTests: XCTestCase {
-    /// The final page shares Chief's ordinary draft. A saved message clears only the draft
-    /// it was taken from, at once, and goes to Chief's current conversation without a pointer read.
     func testSavedMessageClearsOnlyItsOwnDraftAtOnceAndLandsOnce() async throws {
         let api = makeAPI()
         ReviewChiefProtocol.state.reset(pointer: "original")
@@ -64,16 +62,16 @@ import XCTest
         page.refreshAttempt()
         let first = try XCTUnwrap(page.attempt?.id)
         XCTAssertEqual(page.attempt?.state, "failed")
-        XCTAssertTrue(page.attempt?.note.lowercased().contains("photo") == true)
+        XCTAssertEqual(page.attempt?.note, "Not sent · Server returned HTTP 422.")
         XCTAssertEqual(page.note, page.attempt?.note)
         XCTAssertFalse(page.sendBlocked)
         page.composer.reloadDraft()
         XCTAssertEqual(page.composer.draft, "Keep refused words")
         XCTAssertEqual(page.composer.attachments.count, 1)
         let submitted = try XCTUnwrap(ReviewChiefProtocol.state.posts.first?["content"] as? [[String: Any]])
-        XCTAssertEqual(submitted.last?["media_type"] as? String, "image/jpeg")
-        XCTAssertEqual(submitted.last?["file_name"] as? String, "Saved.jpg")
-        XCTAssertNotEqual(submitted.last?["data"] as? String, heic.base64EncodedString())
+        XCTAssertEqual(submitted.last?["upload_id"] as? String, "upload-1")
+        XCTAssertNil(submitted.last?["data"])
+        XCTAssertEqual(ReviewChiefProtocol.state.uploads.fileNames, ["Saved.jpg"], "The photo goes out as a JPEG")
         let restored = ReviewChiefMessageModel()
         restored.restore(api: api)
         XCTAssertEqual(restored.attempt?.id, first)
@@ -132,7 +130,7 @@ import XCTest
     func testUnsettledRetryResendsOriginalAndLeavesNewerDraft() async throws {
         let api = makeAPI()
         ReviewChiefProtocol.state.reset(pointer: "original")
-        ReviewChiefProtocol.state.fate = "accepted"
+        ReviewChiefProtocol.state.fate = "uncertain"
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let outbox = Outbox(store: LocalStore(url: directory.appendingPathComponent("phone.store")))
@@ -149,10 +147,18 @@ import XCTest
         page.restore(api: api)
         page.composer.draft = "Newer words"
         XCTAssertTrue(page.canRetrySend)
+        XCTAssertTrue(page.sendBlocked, "The server may hold this message, so a new one waits")
+        XCTAssertEqual(page.note, ConversationDelivery.unconfirmedNote)
         page.retrySend()
         await outbox.drain(api: api)
         page.refreshAttempt()
         XCTAssertEqual(page.attempt?.state, "sent")
+        XCTAssertEqual(page.attempt?.note, ConversationDelivery.unconfirmedNote)
+        XCTAssertNil(page.note)
+        let restored = ReviewChiefMessageModel(outbox: outbox)
+        restored.restore(api: api)
+        XCTAssertNil(restored.note)
+        XCTAssertFalse(restored.canRetrySend)
         XCTAssertEqual(page.composer.draft, "Newer words")
         XCTAssertEqual(ReviewChiefProtocol.state.posts.count, 1)
         let post = try XCTUnwrap(ReviewChiefProtocol.state.posts.first)
@@ -162,19 +168,51 @@ import XCTest
         XCTAssertEqual(content.last?["data"] as? String, file.data)
     }
 
+    /// Risk: a video upload that failed for good is treated as a message the server may hold,
+    /// so the Boss page blocks new words and says that delivery is not confirmed.
+    func testFailedUploadLeavesTheBossPageOpenForANewMessage() async throws {
+        let api = makeAPI()
+        ReviewChiefProtocol.state.reset(pointer: "original")
+        ReviewChiefProtocol.state.fate = "accepted"
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outbox = Outbox(store: LocalStore(url: directory.appendingPathComponent("phone.store")))
+        let server = LocalStore.server(api.baseURL)
+        let work = PendingWork(id: "upload", created: .now, kind: .message, owner: .chief,
+            message: ConversationSend(conversationId: nil, content: [.init(text: "First words")], senderMessageId: "upload", sentAtUnixMilliseconds: 123),
+            draftID: ReviewChiefMessageModel.attemptDraftID)
+        try outbox.store.outgoing.enqueue(work, server: server)
+        _ = try outbox.store.outgoing.countUnsettledAttempt(server: server, id: "upload", bound: 1, note: Outbox.droppedUploadNote)
+        let page = ReviewChiefMessageModel(outbox: outbox)
+        page.restore(api: api)
+        XCTAssertEqual(page.note, Outbox.droppedUploadNote)
+        XCTAssertTrue(page.canRetrySend)
+        XCTAssertFalse(page.sendBlocked)
+        page.composer.draft = "Newer words"
+        let sent = await page.send()
+        XCTAssertTrue(sent)
+        for _ in 0..<200 where ReviewChiefProtocol.state.posts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(ReviewChiefProtocol.state.posts.count, 1)
+        let post = try XCTUnwrap(ReviewChiefProtocol.state.posts.first)
+        XCTAssertNotEqual(post["sender_message_id"] as? String, "upload")
+        XCTAssertEqual((post["content"] as? [[String: Any]])?.first?["text"] as? String, "Newer words")
+    }
+
     func testFailedLocalSaveKeepsVisibleAndSavedDraft() async throws {
         let api = makeAPI()
         ReviewChiefProtocol.state.reset(pointer: "original")
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("phone.store")
-        let store = LocalStore(url: url, beforeSave: { throw CocoaError(.fileWriteUnknown) })
+        var refuses = false
+        let store = LocalStore(url: url, beforeSave: { if refuses { throw CocoaError(.fileWriteUnknown) } })
         let page = ReviewChiefMessageModel(outbox: Outbox(store: store))
         page.restore(api: api)
         let file = ConversationSend.Piece(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt")
         page.composer.draft = "Keep these words"
         page.composer.attachments = [file]
 
+        refuses = true
         let sent = await page.send()
         XCTAssertFalse(sent)
         XCTAssertNotNil(page.error)
@@ -184,7 +222,9 @@ import XCTest
         let server = LocalStore.server(api.baseURL), reopened = LocalStore(url: url)
         let draft = try reopened.outgoing.captureDraft(server: server, id: ReviewChiefMessageModel.chiefDraftID)
         XCTAssertEqual(draft.text?.payload, Data("Keep these words".utf8))
-        XCTAssertEqual(try JSONDecoder().decode([ConversationSend.Piece].self, from: XCTUnwrap(draft.attachments?.payload)), [file])
+        let files = try JSONDecoder().decode([ConversationSend.Piece].self, from: XCTUnwrap(draft.attachments?.payload))
+        XCTAssertEqual(files.map(\.fileName), ["note.txt"])
+        XCTAssertEqual(files.map(\.savedBytes), [Data("abc".utf8)])
         XCTAssertTrue(try reopened.outgoing.allSummaries(server: server).isEmpty)
         XCTAssertTrue(ReviewChiefProtocol.state.posts.isEmpty)
     }
@@ -244,6 +284,8 @@ private final class ReviewChiefState: @unchecked Sendable {
     private var pointers = 0
     private var pointerDelivery: (@Sendable () -> Void)?
     private var status = 200
+    private var stubUploads = StubUploads()
+    var uploads: StubUploads { lock.withLock { stubUploads } }
     var pointerSuspended: Bool { lock.withLock { pointerDelivery != nil } }
     func holdPointer(_ delivery: @escaping @Sendable () -> Void) { lock.withLock { pointerDelivery = delivery } }
     func releasePointer() {
@@ -259,9 +301,10 @@ private final class ReviewChiefState: @unchecked Sendable {
     var posts: [[String: Any]] { lock.withLock { sent } }
     var receiptPaths: [String] { lock.withLock { reads } }
     var postStatus: Int { get { lock.withLock { status } } set { lock.withLock { status = newValue } } }
-    func reset(pointer: String?) { lock.withLock { current = pointer; outcome = "uncertain"; received = nil; queued = false; sent = []; reads = []; delay = false; pointers = 0; pointerDelivery = nil; status = 200 } }
+    func reset(pointer: String?) { lock.withLock { current = pointer; outcome = "uncertain"; received = nil; queued = false; sent = []; reads = []; delay = false; pointers = 0; pointerDelivery = nil; status = 200; stubUploads = StubUploads() } }
     func response(_ request: URLRequest) throws -> Data {
         try lock.withLock {
+            if let answer = try stubUploads.answer(request) { return answer }
             let path = request.url!.path
             let value: [String: Any]
             if request.httpMethod == "POST" {
@@ -277,7 +320,6 @@ private final class ReviewChiefState: @unchecked Sendable {
                 }
                 let body = try JSONSerialization.jsonObject(with: data) as! [String: Any]
                 sent.append(body)
-                // An uncertain first send deliberately supplies no destination.
                 value = status == 422 ? ["detail": "unsupported or invalid conversation image"]
                     : ["fate": outcome, "conversation_id": body["conversation_id"] ?? NSNull()]
             } else if path == "/api/chief/conversation" {
@@ -307,7 +349,7 @@ private final class ReviewChiefProtocol: URLProtocol, @unchecked Sendable {
         } catch { client?.urlProtocol(self, didFailWithError: error) }
     }
     private func deliver(_ data: Data) {
-        let status = request.httpMethod == "POST" ? Self.state.postStatus : 200
+        let status = request.url?.path.hasSuffix("/send") == true ? Self.state.postStatus : 200
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)

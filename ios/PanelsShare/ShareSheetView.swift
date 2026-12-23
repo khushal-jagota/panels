@@ -3,11 +3,11 @@ import SwiftUI
 private typealias Palette = PanelsTheme.Web
 
 private extension PanelsTheme.Web {
-    static let tile = Color(dark: 0x222222, light: 0xf1e4d4)
-    static let iconFill = Color(dark: 0x262626, light: 0xecdecd)
-    // Over a dark scrim on a photo in both appearances.
+    static let tile = Color(dark: 0x222222, light: Paper.well)
+    static let iconFill = Color(dark: 0x262626, light: Paper.control)
     static let ringTrack = Color(hex: 0x4a4a4a)
     static let ringHead = Color(hex: 0xd9d9d9)
+    static let scrimError = Color(hex: 0xf0c9c6)
 }
 
 struct ShareSheetView: View {
@@ -135,7 +135,7 @@ struct ShareSheetView: View {
             Color.black.opacity(0.45).overlay { ShareRing(track: Palette.ringTrack, head: Palette.ringHead) }
         } else if item.error != nil {
             Color.black.opacity(0.55).overlay {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: icon)).foregroundStyle(Palette.errorText)
+                Image(systemName: "exclamationmark.triangle").font(.system(size: icon)).foregroundStyle(Palette.scrimError)
             }
         }
     }
@@ -151,7 +151,7 @@ struct ShareSheetView: View {
             Text(InlineMarkdown.label(item.text ?? "")).font(.system(size: 15)).foregroundStyle(Palette.text).lineLimit(6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14).padding(.vertical, 12)
-                .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))
+                .panelsCard(Palette.surface2, radius: 12)
         case .link where item.error == nil:
             let host = Self.host(item.text)
             row(title: item.title.map(InlineMarkdown.label) ?? host, detail: item.title == nil ? nil : host, failed: false) {
@@ -176,7 +176,7 @@ struct ShareSheetView: View {
             Spacer(minLength: 0)
         }
         .padding(10).frame(minHeight: 64)
-        .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))
+        .panelsCard(Palette.surface2, radius: 12)
     }
 
     private static func host(_ link: String?) -> String {
@@ -188,13 +188,13 @@ struct ShareSheetView: View {
 
     private var destinations: some View {
         VStack(spacing: 0) {
-            destination("The Boss", .chief)
+            destination(RoleName.boss, .chief)
             ForEach(model.managers) { manager in
                 Palette.border.frame(height: 1)
                 destination(InlineMarkdown.label(manager.title), .manager(manager))
             }
         }
-        .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))
+        .panelsCard(Palette.surface2, radius: 12)
         .disabled(model.isBusy)
     }
 
@@ -243,7 +243,7 @@ struct ShareSheetView: View {
             .padding(12)
             .frame(minHeight: 44)
             .background(Palette.composer, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.accent.opacity(noteFocused ? 0.6 : 0), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(noteFocused ? Palette.accent.opacity(0.6) : PanelsTheme.cardEdge, lineWidth: 1))
             .disabled(model.isBusy)
     }
 
@@ -281,7 +281,6 @@ struct ShareSheetView: View {
     }
 }
 
-/// The app's ring: a light head turning on a dark track.
 private struct ShareRing: View {
     let track: Color
     let head: Color

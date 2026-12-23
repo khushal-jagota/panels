@@ -35,7 +35,6 @@ import type { CardFacts } from './presentation.ts';
 import { BACKEND_READ_ANSWER_LIMIT_SECONDS } from './configuration.ts';
 /** A page makes a random UUID for each install that a person asks for. */
 const INSTALL_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-/** Explicit in-process test adapters supply their own card hooks. */
 function card_facts(runtime: BackendHttpRuntime, key: string, home = true): CardFacts {
   return {
     driver: runtime.driver_of(key),
@@ -81,12 +80,15 @@ async function cards_in_time(
   source: BackendSnapshotSource,
   refresh: boolean,
   time: { readonly ended: AbortSignal; readonly signal: AbortSignal },
+  advisory = false,
 ): Promise<BackendSnapshot[]> {
   return Promise.all(
     runtime.backend_ids.map(async (key) => {
       try {
         return await source.snapshot(key, {
           refresh,
+          after_change: refresh,
+          ...(advisory ? { discover_update_advisory: true } : {}),
           signal: time.signal,
         });
       } catch (error) {
@@ -231,7 +233,6 @@ export async function refresh_backend_usage(
   signal?: AbortSignal,
 ): Promise<{ result: BackendUsageResult; snapshot: BackendSnapshot | null }> {
   if (runtime.machine_backends === undefined) {
-    // A card read that fails stops the allowance read beside it.
     const controller = new AbortController();
     const both = AbortSignal.any([controller.signal, ...(signal ? [signal] : [])]);
     const usage = runtime.backend_usage.refresh(backend_key, { signal: both });
@@ -257,7 +258,6 @@ export async function refresh_backend_usage(
   const source = runtime.machine_catalog(machine_id);
   if (source === null || runtime.machine_backends(machine_id)?.available !== true) {
     const result = keep_machine_unavailable(runtime, machine_id, backend_key);
-    // An away machine still answers with its saved card, which its screens mark as away.
     const snapshot =
       source === null ? null : await source.snapshot(backend_key, { refresh: true, signal });
     return { result, snapshot };
@@ -348,6 +348,7 @@ async function refresh_changed_provider(
     await runtime.machine_catalog(machine_id)?.snapshot(request.backend_key as BackendInstanceId, {
       refresh: true,
       after_change: true,
+      ...(request.operation === 'sign_out' ? { signed_out: true } : {}),
       signal,
     });
   }
@@ -384,7 +385,6 @@ function refresh(raw: unknown): boolean {
   const values = scalarQueries(object(raw) ? raw : {});
   return values.refresh === undefined ? false : boolean(values.refresh, ['query', 'refresh']);
 }
-/** The backend's sign-in, with the member the route calls. Otherwise 404. */
 function sign_in_service(
   runtime: BackendHttpRuntime,
   raw: unknown,
@@ -505,7 +505,13 @@ export function createBackendRoutes(
           : runtime.machine_catalog(machine_id);
       if (!source) throw new HttpError(503, 'The selected machine is unavailable.');
       const refresh_requested = refresh(request.query);
-      const snapshots = await cards_in_time(runtime, source, refresh_requested, time);
+      const snapshots = await cards_in_time(
+        runtime,
+        source,
+        refresh_requested,
+        time,
+        refresh_requested && !(object(request.query) && request.query.versioned),
+      );
       return answer(
         request,
         { machine_id },

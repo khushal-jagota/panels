@@ -1,18 +1,14 @@
 import Foundation
 import Observation
 
-/// One share: what came in, where it goes, and the send.
 @MainActor @Observable final class ShareModel {
     enum Destination: Hashable { case choose, chief, manager(ShareManager) }
-    /// `waiting` is a pressed Send that waits for a photo or video to finish preparing.
     enum Phase: Equatable { case ready, waiting, sending, failed(String) }
 
     let client: ShareClient?
     var items: [ShareItem] = []
     var message = "" { didSet { if message != oldValue { resetDelivery() } } }
-    /// The last list the sheet saw for this home, until the fresh one arrives.
     private(set) var managers: [ShareManager] = []
-    /// Why the list is missing or stale, when the sheet must say so.
     private(set) var managersNote: String?
     private var pendingSuggestion: String?
     var destination: Destination = .chief {
@@ -26,15 +22,16 @@ import Observation
     /// One identity for this message at this destination, so Try Again cannot send it twice.
     private var senderMessageID = UUID().uuidString
     private var sentAt = Date()
-    /// Finished video uploads, kept when a later upload fails.
+    /// Uploads are kept through a failed transfer.
     private var uploads: [String: String] = [:]
     /// Try Again reuses the first POST body, because the server can already hold the message.
     private var frozenBody: ConversationSendBody?
+    /// A send of this message got no answer, so the server can already hold it.
+    private var mayHaveArrived = false
     @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private let saved: SavedShareManagers
     @ObservationIgnored private let finish: () -> Void
 
-    /// No client means the app has not published a home address yet.
     init(client: ShareClient?, suggestion: String? = nil, saved: SavedShareManagers = .shared, finish: @escaping () -> Void) {
         self.client = client
         self.saved = saved
@@ -56,13 +53,11 @@ import Observation
     var destinationName: String {
         switch destination {
         case .choose: ""
-        case .chief: "The Boss"
+        case .chief: RoleName.boss
         case .manager(let manager): InlineMarkdown.label(manager.title)
         }
     }
-    /// Sending, or waiting to send: the note and the destinations hold still.
     var isBusy: Bool { phase == .waiting || phase == .sending }
-    /// The kind of the first item still preparing, which a waiting Send names.
     var preparingKind: ShareItem.Kind? { items.first { $0.preparing }?.kind }
 
     var canSend: Bool {
@@ -70,8 +65,6 @@ import Observation
         return !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || items.contains { $0.error == nil }
     }
 
-    /// Shows every shared item at once, then prepares them while the Manager list refreshes.
-    /// Neither holds Send.
     func load(_ providers: [NSItemProvider], titles: [String?] = []) async {
         guard let client else { return }
         let placeholders = ShareItems.placeholders(providers)
@@ -87,6 +80,7 @@ import Observation
 
     private func refreshManagers(_ client: ShareClient) async {
         do {
+            let client = try await client.current()
             let fresh = try await client.activeManagers()
             managers = fresh
             managersNote = nil
@@ -140,6 +134,7 @@ import Observation
         case .manager(let manager): owner = .manager(manager.id); destinationID = manager.id
         }
         do {
+            let client = try await client.current()
             let body: ConversationSendBody
             if let frozenBody { body = frozenBody }
             else {
@@ -149,8 +144,8 @@ import Observation
                 var finished = uploads
                 let pieces: [ConversationSend.Piece]
                 do {
-                    pieces = try await client.resolveVideos(included.compactMap(\.piece),
-                        destination: VideoUploadDestination(kind: owner == .chief ? "chief" : "manager", id: destinationID, expectedConversationId: nil),
+                    pieces = try await client.uploadFiles(included.compactMap(\.piece), in: ShareFiles.directory,
+                        destination: UploadDestination(kind: owner == .chief ? "chief" : "manager", id: destinationID, expectedConversationId: nil),
                         uploads: &finished)
                     uploads = finished
                 } catch { uploads = finished; throw error }
@@ -160,7 +155,13 @@ import Observation
                 body = try ConversationSendBody(outgoing)
                 frozenBody = body
             }
-            let delivery = try await client.sendConversation(owner, body: body)
+            let checked = try await client.checkedForSend()
+            let delivery: ConversationDelivery
+            do { delivery = try await checked.sendConversation(owner, body: body) }
+            catch {
+                if ServerConnectionFailure(error) == .uncertain || (error as? APIError)?.homeDidNotAnswer == true { mayHaveArrived = true }
+                throw error
+            }
             switch delivery.fate {
             case "refused":
                 phase = .failed("Not delivered: " + ConversationDelivery.refusalText(delivery.refusalReason) + ".")
@@ -178,18 +179,18 @@ import Observation
                 ShareFiles.clear()
                 finish()
             }
-        } catch is URLError {
-            phase = .failed("Not sent. Your home could not be reached.")
         } catch {
-            phase = .failed("Not sent. " + error.localizedDescription)
+            let result = mayHaveArrived ? ConversationDelivery.unconfirmedNote + "." : "Not sent."
+            if ServerConnectionFailure(error) == nil { phase = .failed(result + " " + error.localizedDescription) }
+            else { phase = .failed(mayHaveArrived ? result : result + " Your home could not be reached.") }
         }
     }
 
-    /// A refused message, or one with new text or another destination, is a new message.
     private func resetDelivery() {
         senderMessageID = UUID().uuidString
         sentAt = Date()
         uploads = [:]
         frozenBody = nil
+        mayHaveArrived = false
     }
 }

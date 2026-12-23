@@ -55,8 +55,7 @@ export function signInOutcome(signIn: BackendSignIn | null, label: string): stri
 /**
  * Where a backend's login stands on one machine.
  *
- * - `in`: the card names a working login. An ACP agent's card names no account at all, so a
- *   clean model list counts, as the machine's sign-in engine also counts it.
+ * - `in`: the card names a working login. A model list alone says nothing about login.
  * - `out`: the agent says it is signed out.
  * - `unconfirmed`: a saved login Regular Staff cannot confirm, with the reason (an expired
  *   Codex token). A new sign-in fixes it.
@@ -67,14 +66,19 @@ export type MachineLogin =
   | { state: "out" | "unconfirmed" | "unknown" };
 export function machineLogin(snapshot: BackendSnapshot): MachineLogin {
   const identity = snapshot.identity;
+  if (snapshot.readiness) {
+    switch (snapshot.readiness.login.state) {
+      case "signed_in": return { state: "in", account: identity?.account_label ?? null };
+      case "signed_out": return { state: "out" };
+      case "unconfirmed": return { state: "unconfirmed" };
+      default: return { state: "unknown" };
+    }
+  }
   if (identity?.status === "authenticated") return { state: "in", account: identity.account_label };
   if (identity?.status === "unauthenticated") return { state: "out" };
   if (identity?.status === "unknown") return identity.detail ? { state: "unconfirmed" } : { state: "unknown" };
-  return snapshot.available_models.length > 0 && snapshot.diagnoses.length === 0
-    ? { state: "in", account: null } : { state: "unknown" };
+  return { state: "unknown" };
 }
-/** Whether a sign-in is the remedy on this machine: the agent is signed out, or its login
- *  cannot be confirmed. */
 export function machineNeedsSignIn(snapshot: BackendSnapshot): boolean {
   const state = machineLogin(snapshot).state;
   return state === "out" || state === "unconfirmed";
@@ -83,7 +87,6 @@ export function machineNeedsSignIn(snapshot: BackendSnapshot): boolean {
 export type MachineLoginEntry = {
   name: string;
   available: boolean;
-  /** The backend's card on that machine; undefined when the machine does not run it. */
   snapshot: BackendSnapshot | undefined;
 };
 function names(list: readonly string[]): string {

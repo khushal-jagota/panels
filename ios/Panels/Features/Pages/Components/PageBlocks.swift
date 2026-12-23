@@ -23,7 +23,9 @@ private struct PageBlock: View {
         switch block.type {
         case "text": text(block["text"].text, markdown: true)
         case "chart": PageChart(block: block, session: session)
-        case "checklist": PageChecklist(block: block, session: session, supplementary: true)
+        case "checklist":
+            // Block IDs are local to the page. Back retains the same holder and item.
+            PageChecklist(block: block, session: session, supplementary: true).id(session.holder)
         case "grid": PageBlocks(blocks: block["blocks"].array, session: session)
         case "section":
             VStack(alignment: .leading, spacing: 20) {
@@ -44,10 +46,10 @@ private struct PageBlock: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .top) {
                             text(item["label"].text).panelsScaledFont(size: 15)
-                            if let change = item["change"].string { text(change).panelsScaledFont(size: 11).foregroundStyle(PanelsTheme.PageKit.tone(item["tone"].text)).padding(6).background(PanelsTheme.PageKit.raised, in: Capsule()) }
+                            if let change = item["change"].string { text(change).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.PageKit.tone(item["tone"].text)).padding(6).background(PanelsTheme.PageKit.raised, in: Capsule()) }
                         }
                         text(item["value"].text).panelsScaledFont(size: 24, relativeTo: .title, weight: .medium)
-                        if let hint = item["hint"].string { text(hint).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint) }
+                        if let hint = item["hint"].string { text(hint).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint) }
                     }.modifier(PagePanel())
                 }
             }
@@ -55,7 +57,7 @@ private struct PageBlock: View {
             VStack(alignment: .leading, spacing: 20) {
                 ForEach(Array(block["items"].array.enumerated()), id: \.offset) { index, item in
                     VStack(alignment: .leading, spacing: 8) {
-                        text(item["label"].text).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint)
+                        text(item["label"].text).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint)
                         text(item["value"].text).font(.subheadline).foregroundStyle(PanelsTheme.muted)
                     }
                 }
@@ -117,15 +119,8 @@ private struct PageTable: View {
     @State private var sortColumn: Int?
     @State private var ascending = true
     private var rows: [(Int, PageJSON)] {
-        let indexed = Array(cells.enumerated()).map { ($0.offset, $0.element) }
-        guard let sortColumn else { return indexed }
-        return indexed.sorted { a, b in
-            let left = a.1.array.indices.contains(sortColumn) ? a.1.array[sortColumn].text : ""
-            let right = b.1.array.indices.contains(sortColumn) ? b.1.array[sortColumn].text : ""
-            let result = InlineMarkdown.label(left).compare(InlineMarkdown.label(right), options: [.numeric, .caseInsensitive])
-            if result == .orderedSame { return a.0 < b.0 }
-            return ascending ? result == .orderedAscending : result == .orderedDescending
-        }
+        guard let sortColumn else { return cells.enumerated().map { ($0.offset, $0.element) } }
+        return PagePresentation.sortedRows(cells, column: sortColumn, ascending: ascending)
     }
     private var readingColumn: Int? {
         block["columns"].array.indices.dropFirst().last { index in
@@ -145,7 +140,7 @@ private struct PageTable: View {
                             HStack(spacing: 6) {
                                 PageReadText(value: column.text)
                                 Button { Haptics.play(.selection); if sortColumn == index { ascending.toggle() } else { sortColumn = index; ascending = true } } label: { Image(systemName: sortColumn == index ? (ascending ? "arrow.up" : "arrow.down") : "arrow.up.arrow.down") }.accessibilityLabel("Sort by " + InlineMarkdown.label(column.text))
-                            }.fixedSize().font(.caption).padding(.vertical, 10)
+                            }.fixedSize().font(PanelsTheme.TypeScale.small).padding(.vertical, 10)
                                 .accessibilityIdentifier("table-column-" + block.id + "-" + String(index))
                         }
                     }
@@ -174,7 +169,7 @@ private struct PageTable: View {
         HStack(spacing: 4) {
             if block["cell_tones"].array.indices.contains(rowIndex), block["cell_tones"].array[rowIndex].array.indices.contains(column), let tone = block["cell_tones"].array[rowIndex].array[column].string { Circle().fill(PanelsTheme.PageKit.tone(tone)).frame(width: 4, height: 4) }
             PageReadText(value: cell.text)
-                .panelsScaledFont(size: column == 0 || column == readingColumn ? 13 : 11, weight: column == 0 ? .medium : .regular)
+                .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: column == 0 ? .medium : .regular)
                 .foregroundStyle(column == 0 || column == readingColumn ? PanelsTheme.strong : PanelsTheme.PageKit.faint)
                 .monospacedDigit()
         }

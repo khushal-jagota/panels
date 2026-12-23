@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Web Ticket marks use a half-turn arc. Other rings use a quarter turn.
 struct RingSpinner: View {
     enum Size {
         case ticket, item, focus, compact, small, regular
@@ -19,7 +18,6 @@ struct RingSpinner: View {
     private let label: String?
     let size: Size
     let color: Color
-    /// A ring that is drawn but does not turn, such as for activity the phone cannot confirm.
     let still: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -54,8 +52,6 @@ private struct RingSpinnerRepresentable: UIViewRepresentable {
     }
 }
 
-/// Also used inside the native refresh control, so pulling and inline loading
-/// have exactly the same drawing and animation. No display timer is needed.
 final class RingSpinnerUIView: UIView {
     private let track = CAShapeLayer()
     private let arc = CAShapeLayer()
@@ -113,8 +109,6 @@ final class RingSpinnerUIView: UIView {
             spin.duration = PanelsTheme.Motion.loopSpin
             spin.repeatCount = .infinity
             spin.timingFunction = CAMediaTimingFunction(name: .linear)
-            // Every ring turns in step, as on the web: start this one where the shared clock is
-            // in its turn, so a ring that appears later points the same way as the rest.
             spin.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: spin.duration)
             layer.add(spin, forKey: "panels-ring-spin")
         }

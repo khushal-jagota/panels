@@ -1,59 +1,74 @@
 import SwiftUI
 import UIKit
 
-/// The server row and the places that live behind the Settings gear, above Settings itself.
+/// Every row of the Settings list: the home and its updates, then the pages in three groups.
 struct SettingsPlaces: View {
     @Environment(AppStore.self) private var store
+    @State private var showingServer = false
+
     var body: some View {
         Section {
-            LabeledContent {
-                let sha = store.updateStatus?.appSha ?? ""
-                MoreSelectableText(store.connection == "Following changes"
-                     ? (sha.isEmpty ? "Connected" : "Running \(sha.prefix(7))")
-                     : store.connection, style: .footnote, color: Color(uiColor: .secondaryLabel))
-            } label: {
-                Label {
-                    MoreSelectableText("Regular Staff server")
-                } icon: {
-                    Image(systemName: "server.rack")
-                }
-            }
-            .accessibilityIdentifier("settings.deployment")
-            .accessibilityElement(children: .contain)
+            serverRow
             updatesRow
         }.listRowBackground(PanelsTheme.raised)
         Section {
-            place("Devices", symbol: "iphone", route: .devices)
+            place("Appearance", symbol: "circle.lefthalf.filled", route: .settingsPage(.appearance))
+            place("Notifications", symbol: "bell", route: .settingsPage(.notifications))
+        }.listRowBackground(PanelsTheme.raised)
+        Section {
+            place("Staff", symbol: "person", route: .settingsPage(.staff))
+            place("Worker types", symbol: "square.3.layers.3d", route: .settingsPage(.workerTypes))
+            place("Schedules", symbol: "clock", route: .settingsPage(.schedules))
+            place("Archived", symbol: "archivebox", route: .settingsPage(.archived))
+        }.listRowBackground(PanelsTheme.raised)
+        Section {
             place("Usage", symbol: "chart.bar", route: .usage)
-            place("Diagnostics", symbol: "server.rack", route: .vps)
+            place("Devices", symbol: "iphone", route: .devices)
+            place("Machines", symbol: "desktopcomputer", route: .settingsPage(.machines))
+            place("Backends", symbol: "terminal", route: .settingsPage(.backends))
+            place("Diagnostics", symbol: "waveform.path.ecg", route: .vps)
+        }.listRowBackground(PanelsTheme.raised)
+    }
+
+    /// What this home runs and where it is. A tap opens the address form; a long press copies
+    /// the whole address.
+    private var serverRow: some View {
+        let sha = store.updateStatus?.appSha ?? ""
+        let state = switch store.viewState {
+        case .opening: "Connecting"
+        case .reopening: "Reconnecting"
+        case .current: sha.isEmpty ? "Connected" : "Running \(sha.prefix(7))"
+        }
+        let host = store.baseURL.host ?? store.baseURL.absoluteString
+        return Button { showingServer = true } label: {
+            SettingsRow("Regular Staff server", symbol: "server.rack", detail: "\(state) · \(host)") { SettingsChevron() }
+                .contentShape(Rectangle())
+        }
+        .foregroundStyle(PanelsTheme.text)
+        .systemCopyText(store.baseURL.absoluteString)
+        .accessibilityIdentifier("settings.deployment")
+        .sheet(isPresented: $showingServer) {
+            ServerAddressSheet(initialAddress: store.baseURL.absoluteString, save: store.changeTypedHome)
         }
     }
 
     /// The one Settings row that tells of an offer or a failed update.
     private var updatesRow: some View {
         let status = store.updateStatus
-        let detail = status?.settingsDetail
-        return NavigationLink(value: AppRoute.updates) {
-            HStack(spacing: PanelsTheme.Space.md) {
-                Label("Updates", systemImage: "arrow.triangle.2.circlepath")
-                Spacer(minLength: PanelsTheme.Space.sm)
+        let detail = status?.settingsDetail ?? (status?.state == "up_to_date" ? "Up to date" : nil)
+        return SettingsLink(route: .updates, copies: ["Updates", detail].compactMap { $0 }.joined(separator: " · ")) {
+            SettingsRow("Updates", symbol: "arrow.clockwise") {
                 if let detail {
                     Text(detail).font(PanelsTheme.TypeScale.small)
                         .foregroundStyle(status?.settingsNeedsAttention == true ? PanelsTheme.error : PanelsTheme.faint)
                 }
-            }.padding(.vertical, PanelsTheme.Space.xs)
+            }
         }
         .accessibilityIdentifier("settings.updates")
-        .systemCopyText(["Updates", detail].compactMap { $0 }.joined(separator: " · "))
     }
 
     private func place(_ title: String, symbol: String, route: AppRoute) -> some View {
-        NavigationLink(value: route) {
-            Label(title, systemImage: symbol)
-                .padding(.vertical, PanelsTheme.Space.xs)
-        }
-        .listRowBackground(PanelsTheme.raised)
-        .systemCopyText(title)
+        SettingsLink(route: route, copies: title) { SettingsRow(title, symbol: symbol) }
     }
 }
 
@@ -104,7 +119,7 @@ struct MoreSelectableValue: View {
 
     var body: some View {
         LabeledContent {
-            MoreSelectableText(value, color: Color(uiColor: .secondaryLabel), monospacedDigits: monospacedDigits)
+            MoreSelectableText(value, color: PanelsTheme.quietLabel, monospacedDigits: monospacedDigits)
         } label: {
             MoreSelectableText(title, monospacedDigits: monospacedDigits)
         }
@@ -121,6 +136,6 @@ struct MoreUnavailableText: View {
     var body: some View {
         let defaults = UIContentUnavailableConfiguration.empty()
         let properties = secondary ? defaults.secondaryTextProperties : defaults.textProperties
-        MoreSelectableText(text, color: Color(uiColor: properties.color), nativeFont: properties.font)
+        MoreSelectableText(text, color: secondary ? Color(dark: Color(uiColor: properties.color), light: PanelsTheme.quietLabel) : Color(uiColor: properties.color), nativeFont: properties.font)
     }
 }

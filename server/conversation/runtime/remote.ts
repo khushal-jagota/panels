@@ -80,7 +80,6 @@ import { settle_cancelled_steers } from './interrupted_steers.ts';
 import { read_safe_backend_failure } from '../backends/safe_failures.ts';
 import { take_backend_event_with_receipt } from './backend_events.ts';
 
-/** Undefined for a key with no live instance, such as a saved conversation on a removed driver. */
 export function child_factory_for(
   host: SqliteProcessConversationSystem,
   key: string,
@@ -98,7 +97,6 @@ export function retained_factory(
     : null;
 }
 type AdoptedRun = Omit<RetainedBackendRun, 'turn'> & { readonly turn: TurnToken };
-/** `runs` is the factory's run list when the caller already read it. */
 function admitted_runs(
   factory: BackendChildFactory | undefined,
   runs: readonly RetainedBackendRun[] = retained_factory(factory)?.retained_runs() ?? [],
@@ -317,7 +315,6 @@ async function end_turn_after_no_turn_refusal(
     })(),
   );
 }
-/** `runs` is the run list of the conversation's factory when the caller already read it. */
 export function restore_retained_run(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -430,7 +427,6 @@ export function initialize_retained_runs(
   }
   return adopted;
 }
-/** Observe the retained native command and restore any correlated recipient receipt. */
 function resume_pending_admission(
   host: SqliteProcessConversationSystem,
   state: ConversationState,

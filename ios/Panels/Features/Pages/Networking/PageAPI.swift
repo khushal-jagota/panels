@@ -2,7 +2,6 @@ import Foundation
 
 extension APIClient {
     func holderPage(_ holder: PageHolder) async throws -> HolderPage { try await get(holder.pagePath) }
-    func holderReadings(_ holder: PageHolder) async throws -> PageReadings { try await get(holder.pagePath + "/readings") }
     func saveHolderPage(_ holder: PageHolder, patch: PageJSON) async throws -> HolderPage {
         try await jsonRequest(holder.pagePath, method: "PATCH", body: patch)
     }
@@ -14,7 +13,7 @@ extension APIClient {
         try await jsonRequest("/api/measures/\(id)/manual-writes", method: "POST", body: command)
     }
     func jsonRequest<Body: Encodable, Response: Decodable & Sendable>(_ path: String, method: String, body: Body) async throws -> Response {
-        var request = try self.request(try url(path)); request.httpMethod = method; request.timeoutInterval = 25
+        var request = try self.request(try url(path)); request.httpMethod = method; request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
         request.httpBody = try encoder.encode(body)

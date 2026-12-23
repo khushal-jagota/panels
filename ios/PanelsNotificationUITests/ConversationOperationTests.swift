@@ -1,7 +1,6 @@
 import XCTest
 import UIKit
 
-/// Native editing, interactive Back, Paste and Send need the app. Model tests own delivery policy.
 final class ConversationOperationTests: XCTestCase {
     @MainActor func testOperationsAgainstLocalStub() async throws {
         continueAfterFailure = false
@@ -39,9 +38,8 @@ final class ConversationOperationTests: XCTestCase {
         let attachment = composer.descendants(matching: .any).matching(identifier: "conversation-attachment").firstMatch
         XCTAssertTrue(attachment.waitForExistence(timeout: 5))
         capture(app, "chat-draft-keyboard-open")
-        let thread = app.scrollViews["conversation-thread"]
+        let thread = app.collectionViews["conversation-thread"]
         XCTAssertTrue(thread.waitForExistence(timeout: 5))
-        // The gutter is inert. Message prose stays selectable and is not a dismissal target.
         thread.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "An inert chat tap must end editing")
         XCTAssertEqual(input.value as? String, "Route X")
@@ -56,7 +54,6 @@ final class ConversationOperationTests: XCTestCase {
         XCTAssertEqual(input.value as? String, "Route X")
         XCTAssertTrue(attachment.exists)
         capture(app, "chat-canceled-back-keeps-editing")
-        // Replacing a selected word with itself used to leave the sent text editable.
         let font = UIFont.preferredFont(forTextStyle: .subheadline)
         let x = ("Route " as NSString).size(withAttributes: [.font: font]).width + font.pointSize / 3
         input.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))

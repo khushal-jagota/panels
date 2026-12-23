@@ -4,7 +4,6 @@ import { BackendUpdates } from '../executor/machine/catalog/backend_updates.ts';
 import { run_backend_request } from '../executor/backend_controls.ts';
 import { VersionWatch } from '../executor/machine/catalog/version_watch.ts';
 import { with_previous_catalog } from '../conversation/snapshot/logic/catalog.ts';
-/** Snapshot service ordering does not need a provider process or an HTTP host. */
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { expect, test, vi } from 'vitest';
 import {
@@ -236,7 +235,6 @@ test('all eight backend routes require the conversation runtime before validated
     await app.close();
   }
 });
-/** One card source per built-in id, each answering with the scripted probe's card. */
 function sources_of(
   probe: (key: BackendInstanceId, context: StatusProbeContext) => Promise<BackendSnapshot>,
 ): BackendCardSource[] {
@@ -640,13 +638,18 @@ import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { readFileSync } from 'node:fs';
 import { run as run_recorded_probes } from '../conversation/snapshot/testing/probe_comparison.ts';
 import { snapshot_json } from '../conversation/snapshot/presentation.ts';
-/** A home card with its built-in driver's rules and no sign-in or allowance usage. */
-const card_json = (card: BackendSnapshot) =>
-  snapshot_json(card, null, {
+const card_json = (card: BackendSnapshot) => {
+  const { readiness, ...legacy } = snapshot_json(card, null, {
     driver: built_in_driver_of(card.backend_key) ?? null,
     can_sign_in: false,
     reports_allowance_usage: false,
   });
+  expect(readiness.selectable).toBe(
+    card.installed && card.identity?.status !== 'unauthenticated' && !!card.available_models.length,
+  );
+  if (!readiness.selectable) expect(readiness.reason).toMatch(/\.$/);
+  return legacy;
+};
 import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
 import type { CommandOutcome } from '../conversation/snapshot/contracts.ts';
 import {
@@ -688,7 +691,6 @@ const recorded_codex_catalog = (complete: boolean): CodexModelCatalog => ({
   default_reasoning_effort: 'medium',
   complete,
 });
-/** The probe_comparison machines, as the Python comparison describes them. */
 function recorded_probe_cases() {
   const codex = {
     backend: parse_backend_instance_id('codex'),
@@ -776,7 +778,6 @@ function recorded_login(account_label: string, last_refresh: string): CodexLogin
     everything_a_card_reads: () => [generation, false, true, true, false],
   };
 }
-/** The one construction a pipeline change may rewrite: recorded machine, login and catalogs. */
 function recorded_card_service(options: {
   readonly environment: RecordingBackendProbeEnvironment;
   readonly login: () => CodexLoginStanding | null;
@@ -1074,7 +1075,6 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
     );
     expect(vps_probes).toBe(2);
 
-    // Unrelated .claude.json churn and profileFetchedAt do not re-probe.
     writeFileSync(
       vps_paths.claude_json_path,
       JSON.stringify({
@@ -1090,7 +1090,6 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
     await vps_service.snapshot(claude);
     expect(vps_probes).toBe(2);
 
-    // Changing .credentials.json metadata invalidates without reading contents.
     utimesSync(vps_paths.credentials_path, new Date(2_000_000), new Date(2_000_000));
     await vps_service.snapshot(claude);
     expect(vps_probes).toBe(3);
@@ -1225,7 +1224,6 @@ test('machine catalogs notice account changes and same-timestamp upgrades before
       { timeout: 4000 },
     );
     expect(environment.commands).toEqual([[path, '--version']]);
-    // The same launcher now points through a different directory without a file write.
     version = '3.0.0';
     environment.outcomes.set(JSON.stringify([path, '--version']), recorded(version));
     writeFileSync(join(folder, 'second/tool'), 'next');
@@ -1279,14 +1277,12 @@ test('home BackendSnapshotService invalidates kept cards when executable real_pa
   expect(probes).toBe(1);
   expect(environment.commands).toEqual([]);
 
-  // In-place binary update changes mtimeMs.
   version = '1.5.11';
   environment.modified_times.set('/synthetic/versions/1.5.10/agy', 2000);
   expect((await service.snapshot(antigravity)).version).toBe('1.5.11');
   expect(probes).toBe(2);
   expect(environment.commands).toEqual([]);
 
-  // Symlink swap changes real_path.
   version = '1.5.12';
   environment.real_paths.set('/synthetic/bin/agy', '/synthetic/versions/1.5.12/agy');
   environment.modified_times.set('/synthetic/versions/1.5.12/agy', 2000);

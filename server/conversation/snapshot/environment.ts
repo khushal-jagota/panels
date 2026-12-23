@@ -2,7 +2,6 @@ import { remove_dead_runs, retain_release } from './releases.ts';
 import { readdir } from 'node:fs/promises';
 import { local_command, machine_configuration } from '../../drivers/core/machine_configuration.ts';
 import { is_record } from '../../core/records.ts';
-/** Production machine I/O stays outside card and route policy. */
 import {
   FIRST_INSTALL,
   RELEASE_COPY,
@@ -42,7 +41,6 @@ export const expand = (value: string, environment: Readonly<NodeJS.ProcessEnv> =
   const home = environment.HOME ?? homedir();
   return value === '~' ? home : value.startsWith('~/') ? join(home, value.slice(2)) : value;
 };
-/** The executable an override variable names, unless it names the ignored path under PLAN_APP_ROOT. */
 export function executable_override(
   executable: DriverManifest['executable'],
   environment: Readonly<NodeJS.ProcessEnv>,
@@ -79,7 +77,7 @@ function file_owner(path: string): number | null {
   try {
     return statSync(path).uid;
   } catch {
-    return null; // The file went away.
+    return null;
   }
 }
 function executable_file(path: string): boolean {
@@ -88,7 +86,7 @@ function executable_file(path: string): boolean {
     accessSync(path, constants.X_OK);
     return true;
   } catch {
-    return false; // Not an executable file.
+    return false;
   }
 }
 // Follow the managed link only in place of its original package. A different native tool

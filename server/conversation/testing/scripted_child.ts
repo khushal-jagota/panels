@@ -1,4 +1,3 @@
-/** Thin seam adapter to the shared scripted process. Test hosts alone import this. */
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -69,7 +68,6 @@ export class ScriptedChild implements BackendChild {
       try {
         const frame = JSON.parse(line) as ScriptedFrame;
         if ('event' in frame) {
-          // Invoke immediately, but keep parsing replies while a report awaits a receipt.
           const task = Promise.resolve(sink.report(frame.turn, decode_scripted_event(frame.event)));
           this.#event_reports.add(task);
           void task.then(
@@ -301,7 +299,6 @@ export class ScriptedChild implements BackendChild {
     }
   }
 
-  /** Simulate process loss and clean up only this adapter's exact child process. */
   async terminate(signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
     this.#child.kill(signal);
     await this.#exit;

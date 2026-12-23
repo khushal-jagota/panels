@@ -9,7 +9,6 @@ import { messageContentText } from './wire';
 import type { ConversationViewStatus } from './view/contracts';
 import { shown_question, type ConversationActivity } from '../../../../server/conversation/activity.ts';
 
-/** Only the newest addressed reply supplies the preview, including attachment-only replies. */
 export function latestUnreadReply(rows: readonly TranscriptRow[], readThrough: number): string | null {
   for (let index = rows.length - 1; index >= 0; index--) {
     const row = rows[index];
@@ -21,7 +20,6 @@ export function latestUnreadReply(rows: readonly TranscriptRow[], readThrough: n
 }
 
 const parser = unified().use(remarkParse).use(remarkGfm);
-/** Plain text keeps block boundaries without turning a closed dock into another renderer. */
 export function dockPreviewText(source: string | null | undefined): string | null {
   if (!source?.trim()) return null;
   const tree = parser.parse(source);
@@ -38,8 +36,6 @@ export function dockPreviewText(source: string | null | undefined): string | nul
 
 type PaneRole = 'Worker' | 'Manager' | 'Chief';
 const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Worker', Manager: 'Manager', Chief: 'The Boss' };
-/** Who the opened conversation is with, for its top bar: the owner's own name for it when the
- * page gave one, else the role the pane already knows. Never blank, never invented. */
 export function paneTitleFor(title: string | null | undefined, role: PaneRole): string {
   return linkLabels(title?.trim() || ROLE_TITLES[role]);
 }
@@ -50,9 +46,7 @@ export function paneTitleFor(title: string | null | undefined, role: PaneRole): 
  * do. A message sent after a failure is the person moving on, and the failure goes with it. */
 export type PaneFailure = 'turn_failed' | 'not_delivered';
 export function paneFailureFrom(facts: {
-  /** The newest turn boundary (a turn ending or a message starting one) is a failed ending. */
   lastBoundaryFailed: boolean;
-  /** The kind of the newest thing that happened, as the dock reads it. */
   latestKind: string | null;
 }): PaneFailure | null {
   if (facts.latestKind === 'prompt_refused') return 'not_delivered';
@@ -60,8 +54,6 @@ export function paneFailureFrom(facts: {
   return null;
 }
 
-/** Whether the newest thing that happened is the turn being stopped: a turn that ended
- * interrupted, or one the record says stopped. It holds until the next turn starts. */
 export function interruptedFrom(latest: { kind: string; ending?: string } | null | undefined): boolean {
   if (!latest) return false;
   return latest.kind === 'turn_stopped' || (latest.kind === 'turn_ended' && latest.ending === 'interrupted');
@@ -75,30 +67,21 @@ export type ConversationStateKind =
   | 'offline' | 'read-only';
 export type ConversationStateReading = {
   state: ConversationStateKind;
-  /** The words the header and the dock say. Empty for idle. */
   text: string;
-  /** Which mark is drawn: spinner, accent dot, alert, stop square, or nothing. */
   mark: 'spinner' | 'dot' | 'alert' | 'stop' | null;
 };
 export type ConversationStateFacts = {
   readOnly: boolean;
   activityUncertain: boolean;
-  /** What the agent is doing now, as the server says it. Null while no one can say. */
   activity: ConversationActivity | null;
-  /** What the running turn asks the person for, in the ask's own words ("Needs User permission"). One wording per state: the ask card, the dock's line and the sidebar. */
   waitingFor?: AskWaitingFor;
-  /** A decision on the page waits on the person, apart from the conversation. */
   waitingOnPage?: 'approval' | null;
-  /** The Ticket's Worker is being prepared: a Ticket fact, often before any conversation. */
   workerSetup: boolean;
   firstCopy?: boolean;
   /** The Ticket's stage runs its command, and the Worker has no part in it. */
   runningCommand?: boolean;
-  /** How long the running turn has taken, formatted, or null while that is not known. */
   elapsed: string | null;
-  /** What went wrong last, or null. */
   failure?: PaneFailure | null;
-  /** The newest thing that happened is the turn being stopped. */
   interrupted?: boolean;
 };
 
@@ -121,7 +104,6 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   return { state: 'idle', text: '', mark: null };
 }
 
-/** Which ask the running turn waits on, as the conversation's status names it. */
 export type AskWaitingFor = 'approval' | 'answer' | null;
 export function askWaitingFor(status: Pick<ConversationViewStatus, 'pending_permission' | 'pending_user_input'> | null | undefined): AskWaitingFor {
   if (!status) return null;
@@ -133,7 +115,6 @@ export function askWaitingFor(status: Pick<ConversationViewStatus, 'pending_perm
   return question === null ? null : question.kind === 'permission' ? 'approval' : 'answer';
 }
 
-/** The words for a conversation waiting on the person, the same words its ask card leads with. */
 export function waitingWords(kind: AskWaitingFor): string {
   return kind === 'approval' ? USER_PERMISSION
     : kind === 'answer' ? USER_ANSWER
@@ -143,7 +124,6 @@ export function waitingWords(kind: AskWaitingFor): string {
 const HEAD_STATES: ReadonlySet<ConversationStateKind> = new Set(['working', 'running-command', 'setting-up', 'offline', 'read-only']);
 export type PaneHeadStatus = ConversationStateReading;
 export function paneHeadStatus(facts: ConversationStateFacts): PaneHeadStatus | null {
-  // The open thread draws the failure at the message or turn. Its clock still runs.
   const reading = conversationState({ ...facts, waitingOnPage: null, failure: facts.activity === 'background' ? null : facts.failure });
   return HEAD_STATES.has(reading.state) ? reading : null;
 }

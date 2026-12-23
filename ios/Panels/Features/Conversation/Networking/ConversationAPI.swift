@@ -1,6 +1,28 @@
 import Foundation
 
+struct ReplyOutcome: Decodable, Sendable {
+    let outcome: String
+    let refusalReason: String?
+    let reason: String?
+    /// Home sends this iPhone a push of the refusal. An older home does not say.
+    let refusalHasPush: Bool?
+}
+
 extension APIClient: ConversationServing {
+    func replyOutcome(owner: ConversationOwner, messageID: String) async throws -> ReplyOutcome? {
+        struct Response: Decodable, Sendable { let outcome: ReplyOutcome? }
+        let kind: String, id: String
+        switch owner {
+        case .chief: (kind, id) = ("chief", "chief")
+        case .manager(let value): (kind, id) = ("manager", value)
+        case .ticket(let value): (kind, id) = ("ticket", value)
+        }
+        let response: Response = try await get("/api/conversation/owner-sends/\(messageID)", query: [
+            .init(name: "owner_kind", value: kind), .init(name: "owner_id", value: id)
+        ])
+        return response.outcome
+    }
+
     func markConversationRead(_ id: String, through: Int) async throws -> Int {
         struct Body: Encodable { let throughSequence: Int }
         struct Response: Decodable { let ownerReadThroughSequence: Int }
@@ -8,12 +30,12 @@ extension APIClient: ConversationServing {
         return try Self.decoder().decode(Response.self, from: data).ownerReadThroughSequence
     }
 
-    func changeHeldPrompt(_ id: String, heldID: String, discard: Bool) async throws -> ConversationHeldChange {
-        let path = "/api/conversation/conversations/\(id)/held-prompts/\(heldID)" + (discard ? "" : "/promote")
+    func changeHeldPrompt(_ id: String, heldID: String, change: ConversationQueueChange) async throws -> ConversationHeldChange {
+        let path = "/api/conversation/conversations/\(id)/held-prompts/\(heldID)" + (change == .discard ? "" : "/promote")
         var request = try self.request(try url(path))
-        request.httpMethod = discard ? "DELETE" : "POST"
-        if !discard {
-            request.httpBody = Data(#"{"mode":"steer"}"#.utf8)
+        request.httpMethod = change == .discard ? "DELETE" : "POST"
+        if change != .discard {
+            request.httpBody = Data((change == .steer ? #"{"mode":"steer"}"# : #"{"mode":"send_now"}"#).utf8)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let (data, response) = try await self.data(for: request)
@@ -38,6 +60,17 @@ extension APIClient: ConversationServing {
         let encoded = String(decoding: try JSONEncoder().encode(messageIDs), as: UTF8.self)
         let result: Receipts = try await get("/api/conversation/conversations/\(id)/view/receipts", query: [.init(name: "message_ids", value: encoded)])
         return result.receipts
+    }
+    func ownerSendOutcome(_ owner: ConversationOwner, messageID: String) async throws -> OwnerSendOutcome? {
+        struct Response: Decodable { let outcome: OwnerSendOutcome? }
+        let (kind, ownerID) = switch owner {
+        case .chief: ("chief", "chief")
+        case .manager(let id): ("manager", id)
+        case .ticket(let id): ("ticket", id)
+        }
+        let (data, _) = try await responseData("/api/conversation/owner-sends/\(messageID)",
+            query: [.init(name: "owner_kind", value: kind), .init(name: "owner_id", value: ownerID)])
+        return try Self.decoder().decode(Response.self, from: data).outcome
     }
     func conversationPage(_ id: String, cursor: ConversationCursor) async throws -> ConversationPage {
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
@@ -70,7 +103,7 @@ extension APIClient: ConversationServing {
             let chunk: ConversationBodyChunk = try await get("/api/conversation/conversations/\(id)/view/body", query: [.init(name: "reference", value: encoded), .init(name: "offset", value: String(offset))])
             text += chunk.text
             guard let next = chunk.nextOffset else { break }
-            guard next > offset, text.utf8.count < 2_000_000 else { throw APIError(status: 0, message: "Message is too large. Open it on the web.") }
+            guard next > offset, text.utf8.count < ConversationRetention.oversizedBodyLimit else { throw APIError(status: 0, message: "Message is too large. Open it on the web.") }
             offset = next
         } while true
         return text
@@ -78,12 +111,8 @@ extension APIClient: ConversationServing {
 }
 
 extension APIClient {
-    // The subscription declares Full-mode live-output demand to the server. Its frames
-    // carry the window and its changes, decoded off the main actor; nothing is
-    // dropped, because a missing change frame is a gap. Cancelling the view task also
-    // ends the subscription.
-    /// The subscription's parameters. Supplying retained ranges requires an admitted cursor.
-    /// Without `after`, the server intentionally starts with a new timeline-only snapshot.
+    // Live-output frames must not be dropped, because a missing change frame is a gap, and
+    // cancelling the view task must end the subscription.
     func conversationTailParams(lens: ConversationLens, transcript: Bool, ranges: [ConversationRetainedRange], after: Int?) throws -> [String: String] {
         var params = ["lens": lens.rawValue, "transcript": String(transcript)]
         if let after { params["after"] = String(after) }
@@ -93,8 +122,8 @@ extension APIClient {
         }
         return params
     }
-    // A reconnect serializes every retained range. Keep that work off the
-    // scroll view's executor, just like the frame decoding in liveEvents.
+    // A reconnect serializes every retained range, so keep that work off the scroll view's
+    // executor.
     func conversationTail(_ id: String, lens: ConversationLens, transcript: Bool = true, ranges: [ConversationRetainedRange] = [], after: Int? = nil) async -> AsyncThrowingStream<ConversationTailFrame, Error> {
         let params: [String: String]
         do { params = try conversationTailParams(lens: lens, transcript: transcript, ranges: ranges, after: after) }
@@ -104,7 +133,6 @@ extension APIClient {
 }
 
 extension APIClient {
-    /// Sends one ask answer under its operation ID. Returns the fate: applied, saved or refused.
     func answerAsk(_ answer: AskAnswer, operationID: String) async throws -> String {
         let path: String
         var body: [String: Any] = ["operation_id": operationID]
@@ -120,11 +148,11 @@ extension APIClient {
             for question in answer.questions {
                 var entry: [String: Any] = ["answers": question.answers]
                 if let attachments = question.attachments, !attachments.isEmpty {
-                    guard attachments.allSatisfy({ $0.localVideo == nil && $0.preparationError == nil }) else {
+                    guard attachments.allSatisfy({ $0.savedFile == nil && $0.preparationError == nil }) else {
                         throw APIError(status: 0, message: "An attachment is not ready.")
                     }
-                    // The answer route takes only these four fields on a picture or file, so
-                    // a photo's size stays on the phone. Uploads carry theirs.
+                    // The answer route takes no size on a photo with its bytes inside. An older
+                    // build saved such answers.
                     let wire = attachments.map { piece in
                         var piece = piece
                         if piece.uploadId == nil { piece.width = nil; piece.height = nil }
@@ -135,18 +163,19 @@ extension APIClient {
                 answers[question.id] = entry
             }
             body["answers"] = answers
+        case .decline(let requestID):
+            path = "user-input-declines"; body["request_id"] = requestID
         }
         var request = try self.request(try url("/api/conversation/conversations/\(answer.conversationID)/\(path)"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
         struct Response: Decodable { let fate: String }
         return try Self.decoder().decode(Response.self, from: data).fate
     }
-    /// The saved fate of an answer, or nil when the server saved none.
     func askAnswerReceipt(conversationID: String, operationID: String) async throws -> String? {
         struct Receipt: Decodable { let operationId: String; let fate: String }
         struct Response: Decodable { let receipt: Receipt? }
@@ -159,13 +188,12 @@ extension APIClient {
 }
 
 extension APIClient: CredentialRequestServing {
-    /// The owner's private path for one request (server/credentials/requests/routes.ts).
     /// Only a save carries a body, and no error text repeats it.
     func credentialRequest(_ requestID: String, _ action: CredentialRequestAction, save: CredentialSave?) async throws -> ConversationBody {
         let id = requestID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(.init(charactersIn: "/"))) ?? requestID
         var request = try self.request(try url("/api/credentials/requests/\(id)/\(action.rawValue)"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         if let save {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try save.json()
@@ -188,5 +216,27 @@ extension APIClient: CredentialRequestServing {
         }
         do { return try Self.decoder().decode(ConversationBody.self, from: data) }
         catch { throw CredentialRequestFailure(message: "The result could not be read. Check the conversation before another attempt.", stale: false) }
+    }
+}
+
+struct ConversationCommand: Decodable, Sendable {
+    let kind: String
+    let displayText: String
+    let insertionText: String
+    let description: String
+}
+
+extension APIClient {
+    func commands(_ id: String) async throws -> [ConversationCommand] {
+        struct Catalog: Decodable { let composerCatalog: [ConversationCommand] }
+        let result: Catalog = try await get("/api/conversation/conversations/\(id)/composer-catalog")
+        return result.composerCatalog.filter { $0.kind == "command" }
+            .sorted { $0.displayText.localizedStandardCompare($1.displayText) == .orderedAscending }
+    }
+
+    func resetConversation(_ owner: ConversationOwner) async throws -> String? {
+        struct Result: Decodable { let conversationId: String? }
+        let data = try await reviewWrite(owner.path + "/reset", body: [String: String]())
+        return try Self.decoder().decode(Result.self, from: data).conversationId
     }
 }

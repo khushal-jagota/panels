@@ -1,6 +1,5 @@
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
-/** Real file operations with one virtual transfer timer and narrow OS-failure seams. */
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { existsSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
@@ -414,7 +413,6 @@ test('a synced Ticket file is served once its bytes match, and leaves on removal
   const served = join(dirname(path), 'files/tickets/ticket-1', file.relative_path);
   await send(file, content);
   expect(readFileSync(served)).toEqual(Buffer.from(content));
-  // The hashing thread refuses changed bytes of the right length. The served copy stays.
   await expect(send(file, Buffer.alloc(content.byteLength, 'x'))).rejects.toMatchObject({
     code: 'validation',
     message: 'upload is short or corrupt',
@@ -440,7 +438,6 @@ test('a synced Ticket file is served once its bytes match, and leaves on removal
     code: 'validation',
     message: 'Only files in the artifacts and logs folders transfer',
   });
-  // A Ticket's logs transfer beside its artifacts.
   const logs = { ...manifest, relative_path: 'logs/tools.md' };
   await send(logs, content);
   expect(readFileSync(join(dirname(path), 'files/tickets/ticket-1/logs/tools.md'))).toEqual(

@@ -89,7 +89,7 @@ export interface LaunchStep {
   readonly step: string;
   readonly at: number;
 }
-/** Optional fields retain readable historical v1 journals. Inspectors validate authority. */
+/** Optional fields retain readable historical v1 journals. */
 export interface WorkerProcessRecord {
   readonly version: 1;
   readonly ticket_id: string;
@@ -129,9 +129,7 @@ export interface WorkerProcessRecord {
   unattributed_session_members?: WorkerProcess[];
   launchd?: WorkerJobIdentity;
   launchd_socket_directory?: string;
-  /** App-launcher launch steps in order, each with its wall-clock time in milliseconds. */
   launch_steps?: LaunchStep[];
-  /** The app-launcher launch step that was under way when the launch failed. */
   launch_failed_step?: string;
   /** Absent means true: every record older than this field is a Worker's. */
   readonly worker_priority?: boolean;

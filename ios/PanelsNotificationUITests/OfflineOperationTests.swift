@@ -1,16 +1,11 @@
 import XCTest
 
-/// Real SwiftUI controls against the localhost fixture, which drops connections and,
-/// separately, drops replies after it has done the write. Each action looks done at
-/// once and lands exactly once. A refused message offers Try Again.
 final class OfflineOperationTests: XCTestCase {
-    /// What the old outbox showed. None of it may appear now.
     private static let removedNotes = [
         "Waiting for connection", "Sent", "Queued on server", "Delivery uncertain",
         "Delivery uncertain · check before another attempt", "Sending…", "Approved", "Sent back",
         "Send again", "Keep waiting", "Check delivery", "Regular Staff can’t reach the server.",
     ]
-    /// Read notes carry the error after their prefix, so they are matched by their start.
     private static let removedReadNotes = ["Couldn’t refresh", "Couldn’t load"]
 
     @MainActor func testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses() async throws {
@@ -23,27 +18,23 @@ final class OfflineOperationTests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         app.openSidebar(timeout: 12)
-        // The Sidebar's Chief card; it exists while the Sidebar is open.
         let chief = app.buttons["sidebar-chief"]
         XCTAssertTrue(chief.waitForExistence(timeout: 12))
         app.buttons["sidebar-review"].tap()
         enterCards(app)
         XCTAssertTrue(app.buttons["review.approve"].waitForExistence(timeout: 10))
-        // Preload the three proposal cards and their manifests before losing connectivity.
         try await Task.sleep(for: .seconds(3))
         app.openDestination("sidebar-chief")
         let input = app.textViews["conversation-input"]
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         try await Task.sleep(for: .seconds(2))
 
-        // 1. The server drops every connection: a message, an approval and a send back.
         try await proof(base, "offline")
         input.tap(); input.typeText("Saved on the train")
         app.buttons["Send message"].tap()
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 5)); line.tap()
         XCTAssertTrue(transcriptMessage(app, "Saved on the train").waitForExistence(timeout: 5))
-        // Capture the full conversation inside AppShell without changing its draft.
         let composer = app.otherElements["conversation-composer-region"]
         let conversationInput = composer.descendants(matching: .any).matching(identifier: "conversation-input").firstMatch
         XCTAssertTrue(conversationInput.waitForExistence(timeout: 8))
@@ -51,7 +42,6 @@ final class OfflineOperationTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
         capture(app, "owned-host-conversation-keyboard")
         assertQuiet(app, "offline message")
-        // The conversation page goes back to the Chief page; the Sidebar leads to Review.
         app.backButton.tap()
         XCTAssertTrue(app.readableText("Chief of Staff").waitForExistence(timeout: 8))
         app.openDestination("sidebar-review")
@@ -59,20 +49,17 @@ final class OfflineOperationTests: XCTestCase {
         let approve = app.buttons["review.approve"]
         XCTAssertTrue(approve.waitForExistence(timeout: 10))
         approve.tap()
-        // The fixture's next stage is Done: approval is one tap.
         let sendBack = app.buttons["review.sendBack"]
         XCTAssertTrue(sendBack.waitForExistence(timeout: 8))
         sendBack.tap()
         let guidanceAny = app.descendants(matching: .any).matching(identifier: "review.revision").firstMatch
         XCTAssertTrue(guidanceAny.waitForExistence(timeout: 5))
         guidanceAny.tap(); guidanceAny.typeText("Keep this send-back guidance")
-        // The note stays pinned; the same action now submits it.
         sendBack.tap()
         assertQuiet(app, "offline decisions")
         app.terminate(); app.launch()
-        // After this relaunch the app draws at once, but XCTest's accessibility snapshot of
-        // the hosted content can stay empty until the scene is activated again. A trip
-        // to the Home Screen refreshes it.
+        // XCTest's accessibility snapshot can stay empty after relaunch until the scene is
+        // activated again.
         var found = app.sidebarButton.waitForExistence(timeout: 8)
         for _ in 0..<3 where !found {
             XCUIDevice.shared.press(.home)
@@ -84,7 +71,6 @@ final class OfflineOperationTests: XCTestCase {
         app.buttons["sidebar-review"].tap()
         enterCards(app)
         XCTAssertTrue(element(app, containing: "Record offline").waitForExistence(timeout: 5), "Cached Review did not restore the remaining ask offline")
-        // The old cover appeared on activation after a failed read. Stay offline a while.
         XCUIDevice.shared.press(.home)
         app.activate()
         for second in 0..<15 {
@@ -103,7 +89,6 @@ final class OfflineOperationTests: XCTestCase {
         XCTAssertTrue(delivery.decisionPosts.values.allSatisfy { $0 == 1 }, "A decision was submitted twice: \(delivery.decisionPosts)")
         assertQuiet(app, "after reconnect")
 
-        // 1b. A mark read needs the live conversation; its write connection is dropped.
         try await proof(base, "drop/read")
         try await proof(base, "agent-message")
         chief.tap()
@@ -118,7 +103,6 @@ final class OfflineOperationTests: XCTestCase {
         XCTAssertTrue(app.readableText("Chief of Staff").waitForExistence(timeout: 8))
         app.openSidebar()
 
-        // 2. The server does each write, then drops the reply: message, approval, read.
         try await proof(base, "lose/message,decision,read")
         try await proof(base, "agent-message")
         XCTAssertTrue(chief.waitForExistence(timeout: 8)); chief.tap()
@@ -161,7 +145,6 @@ final class OfflineOperationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(delivery.readAttempts["3"] ?? 0, 2, "The read was not sent again")
         assertQuiet(app, "after lost responses")
 
-        // 3. A refused message says "Not delivered"; Try again sends it once with a new ID.
         try await proof(base, "refuse/message")
         app.openSidebar()
         XCTAssertTrue(chief.waitForExistence(timeout: 8)); chief.tap()
@@ -237,14 +220,13 @@ final class OfflineOperationTests: XCTestCase {
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
     }
     @MainActor private func transcriptMessage(_ app: XCUIApplication, _ text: String) -> XCUIElement {
-        app.scrollViews["conversation-thread"].readableTexts.matching(
+        app.collectionViews["conversation-thread"].readableTexts.matching(
             NSPredicate(format: "label == %@ OR value == %@", text, text)
         ).firstMatch
     }
     @MainActor private func element(_ app: XCUIApplication, containing text: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
     }
-    /// No cover screen and no outbox status note, anywhere on screen.
     @MainActor private func assertQuiet(_ app: XCUIApplication, _ moment: String) {
         XCTAssertFalse(app.otherElements["connection-banner.unreachable"].exists, "The can’t-reach banner appeared: \(moment)")
         let notes = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@ OR value IN %@", Self.removedNotes, Self.removedNotes))

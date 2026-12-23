@@ -1,4 +1,3 @@
-/** Machine-scoped control requests share the authenticated mailbox and its journal. */
 import type { SqliteCommandMailbox } from './home_mailbox.ts';
 import type { MachinePresenceService } from './home_presence.ts';
 import type { BackendRequest, JsonObject } from './wire.generated.ts';

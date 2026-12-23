@@ -49,6 +49,12 @@ persist tokens as permanent identifiers. An enabled server integration upserts a
 fresh token on launch, handles rotation and server changes, and exposes failure
 and an explicit retry. A token is never printed in logs.
 
+Turn off on that page stops the notifications of this iPhone and ends its Lock Screen card.
+It is a choice of the phone, not of one home, so it holds after a new start, an app update and
+a change of home. The app asks the home in use to revoke the registration. A home that does not
+answer gets the request again at each start and each return to the app, and the page says that
+a notification can still arrive. Turn on registers the phone again. Remove clears the choice.
+
 The notification delegate is installed at launch. Alerts appear as banners, in
 Notification Center, and with sound while the app is foreground. Tapping opens a
 known native route. A pending tap survives the shell's initial creation. Opening
@@ -60,8 +66,9 @@ device authentication. It needs no notification extension or extra entitlement.
 iOS launches the app in the background for this action, including after termination.
 The delegate reads the selected server without a SwiftUI scene. It refuses a reply
 for another server or a payload without its original conversation and recipient.
-If the app refuses a reply or cannot save it, a local alert says that the reply
-was not sent and asks the user to open Regular Staff.
+If the phone cannot save the reply, it shows “Reply not saved” and “Write it again
+in (conversation name).” A tap opens the original conversation if known. An invalid
+or mismatched target falls back to Review on the selected home. A tap never changes homes.
 
 The app saves the reply through the ordinary durable outbox before it sends or
 completes the action. The notification identity, original message, recipient,
@@ -71,7 +78,25 @@ a replacement conversation. The same outbox, transport and compatibility gate ap
 to replies from a notification. The delegate allows at most 15 seconds for its
 delivery attempt. An unfinished reply is sent again with the same identity the next
 time the app is in the foreground; there is no other background retry. Finished
-work expires after a day; a refused reply stays until the user acts on it.
+work expires after a day. A refused reply stays until the User acts on it.
+
+Only for notification replies, the outbox reads the final result from
+`/api/conversation/owner-sends/<message>` after acceptance, on return to the app
+and on its retry timer. During the 15-second action, only the pending reply gets
+repeat reads. A read has its own slot so both send slots stay available.
+Reads stop at a final result, HTTP 404 or one day. A withdrawal without a reason
+ends quietly. A discard with a reason offers retry. If the app
+is suspended, home sends the refusal as a push. For this the reply carries
+`notification_name`, the name on the alert that it answers. The push has the
+words, tap and identifier of the alert below. The result says `refusal_has_push`
+when home has a push for this iPhone, and then the app posts no alert of its own.
+With an older home, a late refusal waits until the next run.
+A refusal shows “Reply not delivered” with the original sender name or “Regular Staff”.
+The alert contains no reply text or reason. Its identifier is `reply-failed-<message>`.
+A tap opens the full original conversation. A replaced conversation opens as history.
+The phone skips the alert when that conversation is visible and clears it when
+the failure leaves the outbox. A retry can fail again. Waiting and unconfirmed
+replies stay quiet. “Reply may not have arrived” waits for the chat to show this state.
 
 Settings → Notifications exposes switches for the same event preferences as the
 web. A successful save uses the server response. A failed save retains the last
@@ -126,6 +151,8 @@ app saves each registration, with the device ID that the home knows, before the 
 the phone. A home that is off during the change stays on that list. The app tells the person
 once, and asks the home again at each start and each return to the app. Until that home
 answers, or removes this iPhone from its Devices list, its notifications can still arrive.
+Remove keeps nothing on the phone. The app asks each other home on that list once, from memory,
+and the erase does not wait. A home that does not answer then can still send its notifications.
 The old address and the new one can be the same home, which keeps one token for both. So the
 app registers again after each stop that succeeded. In that case, Remove erases this iPhone.
 Remove on the Devices list also deletes every iPhone token that has no device ID, from builds
@@ -182,6 +209,7 @@ Keep the whole APNs payload under 4 KB. No badge is sent until the server owns a
 correct authoritative count. `server_url` must be the canonical HTTPS origin the
 app uses, without credentials, query or fragment. Supported routes:
 
+- `/#/` opens the Review summary for update failures, backup failures and stall alerts for several Tickets.
 - `/#/review` opens Review at its root; `/#/review?ticket=t_42` opens that ticket on top of Review,
   matching Review’s Open ticket; its current proposal is shown there. There is one pending proposal per ticket.
 - `/#/workspace/t_42` opens a ticket on top of Review.
@@ -352,7 +380,8 @@ tests cannot prove that the system exposes the Reply action or launches its call
 The same one-off loopback host also checks the visible approval text and preference
 switches. Its operation ledger records local preference writes and replies. It can
 lose a reply response; after relaunch the phone sends it again with the same identity,
-and the ledger shows one accepted reply.
+and the ledger shows one accepted reply. The same walk refuses a fourth reply,
+taps the local alert and captures the conversation.
 No real backend messages or APNs registrations are enabled.
 
 The DEBUG `--conversation-stub` launch option selects and saves the loopback server
@@ -373,3 +402,14 @@ task bundle. It holds the lane lock
 and does not boot, erase, or shut down a Simulator. It surveys its loopback port
 and stops its own host when the review exits. The current Ticket records measured
 execution cost and evidence. Keep result bundles and build output outside artifacts.
+
+A notification never selects a home. If its reply address differs, the phone checks the
+saved home for a move and verifies the destination before matching the reply. A verified
+move carries the push registration to the new address without sending a revoke to the old
+one. A required app update keeps the reply queued. The share sheet reads the published
+selection again before a send, including a retry from a sheet that was already open.
+
+A reply to a notification from before the move uses the verified current address.
+Its original address stays in the reply ID so that a repeated callback matches the
+same message. The open app picks up the address saved by a background reply, including
+when the app returns to the foreground. Live Activity reports use the new client.

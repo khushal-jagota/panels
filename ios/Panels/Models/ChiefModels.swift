@@ -4,6 +4,8 @@ struct ChiefDetail: Codable, Sendable {
     let employeeId: String
     let label: String
     let recap: String
+    var recapRequestedAt: Double? = nil
+    var machineId: String? = nil
     let skill: ManagedSkill
     let launchDefaults: EmployeeConfiguration
 }

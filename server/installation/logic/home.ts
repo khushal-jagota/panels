@@ -4,7 +4,6 @@ import { is_record } from '../../core/records.ts';
 import { timezone } from '../../measures/logic/dates.ts';
 import type { HomeInstallHost, HomeInstallRequest, HomeInstallSubmission } from '../contracts.ts';
 
-/** One required request text field: present, non-empty, and without NUL. */
 export function request_text(value: Record<string, unknown>, name: string): string {
   const item = value[name];
   if (typeof item !== 'string' || !item || item.includes('\0'))
@@ -23,7 +22,6 @@ export function request_service(value: Record<string, unknown>): string {
     throw new Error('Use a valid service name');
   return service;
 }
-/** The fields of a sealed release installation that the first install and a move share. */
 export function release_install_fields(
   value: Record<string, unknown>,
 ): Omit<HomeInstallRequest, 'isolated_providers' | 'skip_command_link'> {

@@ -275,7 +275,6 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
       disposition: 'uncertain',
       result: { complete: false },
     });
-    // Stop reaches an empty native owner. The retained assignment still names its exact identity.
     expect(
       await run({
         command_id: 'stop',

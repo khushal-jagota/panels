@@ -1,4 +1,3 @@
-/** Durable decorations of backend cards share the existing database write door. */
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import type { SelectionChange } from './logic/run_choice.ts';
@@ -29,7 +28,6 @@ import {
 export class BackendStateStore {
   private readonly database: Database;
   private readonly capability_sources = new Map<string, string>();
-  /** The one usage refresh of this server. */
   readonly usage_refresh = new UsageRefreshRun(usage_refresh_pair_key);
   constructor(database: Database) {
     this.database = database;
@@ -46,7 +44,6 @@ export class BackendStateStore {
   read_usage(backend_key: BackendInstanceId, machine_id?: string): CachedBackendUsage | null {
     return this.database.read((sql) => backend_card_state(sql).read_usage(backend_key, machine_id));
   }
-  /** The account this machine's backend signs in to, with its figures and refresh state. */
   read_account_usage(backend_key: BackendInstanceId, machine_id?: string): UsageAccount | null {
     return this.database.read((sql) =>
       backend_card_state(sql, this.usage_refresh.view()).read_account_usage(
@@ -611,15 +608,31 @@ export function write_model_enablement(
 /** A reconnect or a new provider snapshot invalidates capability observations, not unrelated writes. */
 export function capability_source(sql: ReadSql, machine_id: string, backend_key: string): string {
   const presence = read_presence(sql, machine_id);
+  const saved = sql.get<{ snapshot_json: string }>(
+    'SELECT snapshot_json FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?',
+    [machine_id, backend_key],
+  )?.snapshot_json;
+  // Read health changes the picker body, but cannot change machine capabilities.
+  const source = saved ? JSON.parse(saved) : null;
+  if (source) {
+    for (const field of [
+      'login_good_at',
+      'models_good_at',
+      'login_failed',
+      'models_failed',
+      'version_failed',
+      'advisory_failed',
+      'advisory_pending',
+      'discard_previous',
+    ])
+      delete source[field];
+  }
   return JSON.stringify([
     presence?.executor_incarnation ?? null,
     presence?.continuous_since_ms ?? null,
     presence?.identity?.connection_generation ?? null,
     presence?.lease?.driver_kinds ?? [],
-    sql.get<{ snapshot_json: string }>(
-      'SELECT snapshot_json FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?',
-      [machine_id, backend_key],
-    )?.snapshot_json ?? null,
+    source ? JSON.stringify(source) : null,
   ]);
 }
 export function backend_card_state(sql: ReadSql, usage_refresh: UsageRefreshView | null = null) {

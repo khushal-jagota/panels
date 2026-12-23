@@ -1,10 +1,3 @@
-/** The transcript's row shapes and the words the pane says about them.
- *
- * The server builds the rows (`server/conversation/views`). This file holds their shape,
- * the sentences for refusals, failed turns, dead asks and durations, and the small readers
- * that find a live ask or input in rows the pane already holds.
- */
-
 import type {
   AutomaticCompactionResult,
   ConversationTurnEnding,
@@ -35,9 +28,7 @@ export type TranscriptRow =
       sequence: number;
       createdAt: number;
       taskDescription: string;
-      /** How the task ended, or null while it runs. */
       taskStatus: string | null;
-      /** The task is a subagent (Codex runs one as a background task). */
       launchesSubagent: boolean;
     }
   | { key: string; kind: "background_task_ended"; sequence: number; createdAt: number; taskDescription: string; taskStatus: string }
@@ -50,15 +41,13 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
-      /** Who sent it, when the record names them: another agent's message reads as
-       *  "Message received", the person's own as their bubble. */
       sender?: ViewPrincipal | null;
       mode: PromptDeliveryMode;
-      /** The instant the person pressed send, in unix milliseconds by the sender's own
-       *  clock — or the whole second the row was written in, for the messages whose
-       *  senders minted no instant. */
+      /**
+       * The sent time is the sender's own clock in milliseconds, or a whole second for senders
+       * that minted no instant.
+       */
       sentAtUnixMilliseconds: number;
-      /** The decisions and Worker brief of a prompt that opens a Ticket's Worker step. */
       workerStep?: ViewWorkerStepOpener | null;
     }
   | {
@@ -69,8 +58,6 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
-      /** Who sent it, when the record names them: another agent's message reads as
-       *  "Message received", the person's own as their bubble. */
       sender?: ViewPrincipal | null;
       /** What the sender chose, so sending it again repeats that. */
       requestedMode?: PromptDeliveryMode;
@@ -79,7 +66,6 @@ export type TranscriptRow =
       refusalCode?: RefusalCode;
       /** Only a new conversation can continue. Sending again or another model cannot help. */
       savedSessionMissing?: boolean;
-      /** Present when the refused prompt opened a Ticket's Worker step. */
       workerStep?: ViewWorkerStepOpener | null;
     }
   | {
@@ -90,10 +76,7 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
-      /** Who sent it, when the record names them: another agent's message reads as
-       *  "Message received", the person's own as their bubble. */
       sender?: ViewPrincipal | null;
-      /** Present when a Worker step's opener may not have arrived. */
       workerStep?: ViewWorkerStepOpener | null;
     }
   | {
@@ -104,8 +87,6 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
-      /** Who sent it, when the record names them: another agent's message reads as
-       *  "Message received", the person's own as their bubble. */
       sender?: ViewPrincipal | null;
     }
   | {
@@ -125,7 +106,6 @@ export type TranscriptRow =
       createdAt: number;
       content: readonly MessagePiece[];
       recipient: ViewPrincipal;
-      /** Why Panels could not deliver it, or null when it was delivered or queued. */
       deliveryFailure: string | null;
     }
   | {
@@ -137,19 +117,18 @@ export type TranscriptRow =
       title: string;
       toolKind: string;
       detail: string | null;
-      /** The detail the call's start carried, kept when the finish replaces `detail` with
-       *  what the tool gave back. A backend that puts the call's own arguments here is
-       *  saying what this call was asked to do, which is the thing that says which call it
-       *  was — and it must not disappear the moment the call ends. */
+      /**
+       * The start's detail must be kept before the finish replaces detail, or the call loses the
+       * arguments that say which call it was.
+       */
       startedDetail: string | null;
-      /** Where the whole output is, when `detail` holds only the start of it. The finish
-       *  row's own position, which is not this row's: a finish is drawn into the line its
-       *  start opened, and that line keeps the start's sequence. Null means `detail` is
-       *  the whole of what the tool printed. */
+      /**
+       * This is the finish row's own position, not this row's, because the line keeps the start's
+       * sequence.
+       */
       cappedDetailSequence: number | null;
       status: "running" | "completed" | "failed";
       progress: string | null;
-      /** The call runs a subagent, which stands as its own row rather than a step. */
       launchesSubagent?: boolean;
     }
   | {
@@ -165,7 +144,6 @@ export type TranscriptRow =
       state: PermissionAskState;
       deadReason: PermissionAskDeadReason | null;
       answeredOptionLabel: string | null;
-      /** Dangerous mode gave the answer. No person chose it. */
       answeredByDangerousMode?: boolean;
       answerFate?: "saved" | "applied" | "unconfirmed";
     }
@@ -202,15 +180,12 @@ export type TranscriptRow =
       cachedInputTokens: number | null;
       costUsd: number | null;
     }
-  /** Where the backend cut the thread. Drawn as the seam it is, so a reader knows why
-   *  what came before has gone rather than thinking the agent forgot. */
   | { key: string; kind: "context_compacted"; sequence: number; createdAt: number }
   | { key: string; kind: "safety_check_refused"; sequence: number; createdAt: number; toolCallId: string; toolName: string; reason: string | null }
   | { key: string; kind: "command_reply"; sequence: number; createdAt: number; replyText: string }
   | { key: string; kind: "system_notice"; sequence: number; createdAt: number; noticeText: string }
   | { key: string; kind: "ticket_created"; sequence: number; createdAt: number; ticketId: string; title: string }
   | { key: string; kind: "package_drafted"; sequence: number; createdAt: number; managerId: string; title: string }
-  /** A proposal this agent filed, or a decision it made on one. */
   | { key: string; kind: "proposal_filed"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string }
   | { key: string; kind: "proposal_decided"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string; decision: "approve" | "send_back" }
   | {
@@ -234,7 +209,6 @@ export type TranscriptRow =
   /** Agent text that is still arriving. Replaced by its row, never kept beside it. */
   | { key: string; kind: "streaming_agent_message"; sequence: number; createdAt: number; text: string };
 
-/** A row that answers for one sent message. */
 export type PromptRow = Extract<TranscriptRow, { kind: MessageOutcomeRowKind }>;
 export function isPromptRow(row: TranscriptRow): row is PromptRow {
   return isMessageOutcomeRowKind(row.kind);
@@ -279,26 +253,15 @@ export function refusalSentence(reason: PromptDeliveryRefusalReason, detail?: st
   return detail?.trim() || REFUSAL_SENTENCES[reason] || "the backend could not receive the message";
 }
 
-/** Why a Worker step did not reach the Worker, in its plain words. The backend's own words stay
- *  behind the line, for its hover and Copy error. */
 export function workerStepRefusal(reason: PromptDeliveryRefusalReason): string {
   if (reason === "backend_did_not_start") return "the Worker did not start";
   if (reason === "model_resolution_failed") return "the Worker's model is unavailable";
   return REFUSAL_SENTENCES[reason] ?? "the Worker could not receive it";
 }
 
-/** What a message that was taken back before anything received it says about itself. The
- *  thread says it beside the message, and the rest line says it on its own. */
 export const PROMPT_DISCARDED_SENTENCE = "discarded without being delivered";
 export const AUTOMATIC_COMPACTION_NOT_CONFIRMED_SENTENCE = "context was not compacted";
 
-/** A line in the thread that says what happened to a turn or a message, rather than
- *  anything anybody said. Every one of them is drawn the same way: a mark in its tone, a
- *  plain sentence a person can act on, and, when the backend said something more exact,
- *  that exact text beneath it, quieter, so nothing it said is lost.
- *
- *  `stopped` is a turn that ended before it finished, by the person's hand or with no
- *  ending recorded: not a problem, but more than a turn's ordinary metadata. */
 export type TranscriptStatus = {
   tone: "error" | "warning" | "stopped" | "neutral";
   title: string;
@@ -306,8 +269,6 @@ export type TranscriptStatus = {
   /** What the person can do now, in plain words, when the product knows a real next step.
    *  It is said, not offered as a control: only things the person can actually do. */
   next?: string | null;
-  /** v9 (7): the card's words when its one button says the rest (a rate limit: "The
-   *  model's rate limit was reached. It resets in 41m."). */
   brief?: string | null;
   /** Whether the backend's own words are shown open. They are when the sentence above
    *  could not name a cause, so the words are the only explanation there is. */
@@ -328,9 +289,8 @@ const SAVED_SESSION_MISSING_NEXT = "If this is the active conversation, use Edit
 /** The plain reason a turn failed, read from the backend's own words, and what the person
  *  can do about it. Only causes those words name are said; anything else is said as an
  *  error, and the words stay beneath. */
-/** A failure that a new sign-in fixes. Its status offers Sign in, which opens the sign-in sheet
- *  for the conversation's backend with only its machine ticked. */
-const SIGNED_OUT = /unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|signed out|sign[ -]?in/i;
+// Direct provider failures and the drivers' own sign-in guidance. Tool output can contain a 401.
+const SIGNED_OUT = /^(?:401 unauthori[sz]ed\.?$|(?:the )?provider (?:returned |rejected )?(?:401 unauthori[sz]ed|authentication failed)\.?$|[\w .-]+ is signed out: it has a saved login and the server rejected it\.|([\w .-]+) is not signed in\. Sign in to \1 from Regular Staff\.|[^\n]*\. Or sign in from Settings → Backends in Regular Staff\.$)/i;
 const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, ("choose-model" | "sign-in" | null)?][] = [
   [/Agent output exceeded the 50 MiB line limit\./, "Agent output exceeded the 50 MiB line limit. Regular Staff closed the connection.", () => "Send a message to try again."],
   [/The installed agent CLI rejected resume without history\./, "The installed agent CLI rejected resume without history. Update the CLI to resume this conversation.", () => "Update the CLI, then send a message to try again."],
@@ -341,9 +301,10 @@ const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, (
 ];
 const TURN_FAILURE_UNNAMED = "The turn stopped because of an error.";
 
-/** When a limit lifts is the one next step a rate limit has. The provider says it relative
- *  to the failure ("resets in 41m"), so it is quoted as the provider's, never restated as
- *  a countdown from now. */
+/**
+ * The provider's reset time is relative to the failure, so quote it as the provider's and never
+ * restate it as a countdown from now.
+ */
 function rateLimitResetsWhen(said: string): string | null {
   return /\bresets? ((?:in|at) [^()\n;,]+?)\s*(?:\)|$|[;,\n]|\.\s)/i.exec(said)?.[1]?.trim() ?? null;
 }
@@ -354,8 +315,6 @@ function rateLimitNextStep(said: string): string {
     : "Send a message once the limit resets, or choose another model.";
 }
 
-/** v9 (7): a rate-limited turn's card says the cause and when it lifts; its button
- *  ("Choose another model") and Details say the rest. */
 export function rateLimitBrief(said: string): string {
   const when = rateLimitResetsWhen(said);
   return when ? `The model's rate limit was reached. It resets ${when}.` : "The model's rate limit was reached.";
@@ -367,12 +326,9 @@ export function turnFailureSentence(errorSummary: string | null): string {
   return TURN_FAILURE_UNNAMED;
 }
 
-/** How a turn's ending is drawn in the thread, or null when it draws nothing. */
 export function turnEndingStatus(
   ending: ConversationTurnEnding,
   errorSummary: string | null,
-  /** How long the turn ran, when its head is known. A stopped turn then says it in its one
-   *  line ("Stopped after 8m 45s"), and no head says it again above. */
   durationSeconds: number | null = null,
   savedSessionMissing = false
 ): TranscriptStatus | null {
@@ -399,9 +355,6 @@ export function turnEndingStatus(
   return null;
 }
 
-/** A status's reason in one short phrase, for the line "This turn failed · <reason>" or
- *  "Not delivered · <reason>": the brief when there is one, otherwise the cause the title
- *  names, without its lead-in and its full stop. */
 export function statusReason(status: Pick<TranscriptStatus, "title" | "brief">): string {
   const said = (status.brief ?? status.title)
     .replace(/^Not delivered[.:]\s*/, "")
@@ -412,15 +365,12 @@ export function statusReason(status: Pick<TranscriptStatus, "title" | "brief">):
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
-/** A turn the record never wrote an ending for, in the same family. */
 export const TURN_STOPPED_STATUS: TranscriptStatus = {
   tone: "stopped",
   title: "Stopped before it finished",
   detail: null
 };
 
-/** What the person can do about a message that was turned away, by why it was. A reason
- *  with nothing the person can do about it says nothing more. */
 const STEER_REFUSED_NEXT_STEP = "Send it again with Queue, so it goes in after this turn.";
 const REFUSAL_NEXT_STEPS: Partial<Record<PromptDeliveryRefusalReason, string>> = {
   model_resolution_failed: "Choose another model in the composer, then send it again.",
@@ -459,7 +409,6 @@ const RESEND_NEXT_STEPS: Partial<Record<PromptDeliveryRefusalReason, string>> = 
   command_cannot_join_running_turn: WHILE_A_TURN_RUNS
 };
 
-/** Whether a message refused for this reason offers Resend. */
 export function refusalOffersResend(reason: PromptDeliveryRefusalReason, savedSessionMissing = false): boolean {
   return !savedSessionMissing && RESEND_NEXT_STEPS[reason] !== undefined;
 }
@@ -492,7 +441,6 @@ export function promptOutcomeStatus(
     title: messageNotDelivered(plain),
     detail: row.sentence.trim() !== "" && row.sentence !== plain ? row.sentence : null,
     next: (resendable ? RESEND_NEXT_STEPS[row.reason] : undefined) ?? REFUSAL_NEXT_STEPS[row.reason] ?? null,
-    // Where the next step names another model, the callout offers it as a control.
     action: row.reason === "backend_did_not_start" && SIGNED_OUT.test(row.sentence) ? "sign-in"
       : row.reason === "model_resolution_failed" || row.reason === "backend_did_not_start" ? "choose-model" : null
   };
@@ -517,8 +465,6 @@ export function askDeadSentence(reason: PermissionAskDeadReason | null): string 
 /** The pane's own words for a turn whose ending the record will never contain. */
 export const TURN_STOPPED_SENTENCE = "turn stopped without an ending";
 
-// --- the thread, once the work is put in its place ------------------------------------------
-
 export type ToolCallRow = Extract<TranscriptRow, { kind: "tool_call" }>;
 
 /** A length of time, in the one format this pane says them in.
@@ -536,35 +482,28 @@ export function formatDuration(seconds: number): string {
   return remainder === 0 ? `${minutes}m` : `${minutes}m ${remainder}s`;
 }
 
-/** How long a turn's work took. A turn too short to measure claims no length at all. */
 export function workedSentence(durationSeconds: number | null): string {
   if (durationSeconds === null || durationSeconds <= 0) return "Worked";
   return `Worked for ${formatDuration(durationSeconds)}`;
 }
 
-/** How far past the second the counter's tick is aimed.
- *
- * A timer asked for exactly the boundary can fire a hair before it, read the second it
- * has not quite reached, and show the same number twice — then skip one catching up.
+/**
+ * A timer aimed exactly at a second can fire early and repeat a number, so the tick is aimed 20
+ * ms past it.
  */
 export const LIVE_COUNTER_TICK_MARGIN_MILLISECONDS = 20;
 
-/** How long a turn has been running, in the whole seconds the counter says.
- *
- * One subtraction and one floor. Flooring the two instants separately — the clock to its
- * own second, the start to its own — is what made the number repeat and skip: the second
- * it crossed had nothing to do with the moment the turn began.
+/**
+ * Take one difference and then floor it; flooring each instant separately makes the counter
+ * repeat and skip.
  */
 export function elapsedSecondsSince(startedAtUnixMilliseconds: number, now: number): number {
   return Math.max(0, Math.floor((now - startedAtUnixMilliseconds) / 1_000));
 }
 
-/** How long until the counter's next tick, measured from the start rather than from now.
- *
- * Every wait is worked out from the instant the turn began, so the ticks land on that
- * instant's own seconds instead of the wall clock's. It also means nothing accumulates: a
- * tab whose timers were throttled while it was in the background comes back to the right
- * number rather than to the number of ticks it managed to fire.
+/**
+ * Ticks are worked out from the turn's start, so a tab with throttled background timers still
+ * comes back to the right number.
  */
 export function millisecondsUntilNextSecond(
   startedAtUnixMilliseconds: number,
@@ -575,7 +514,6 @@ export function millisecondsUntilNextSecond(
   return 1_000 - pastTheSecond + LIVE_COUNTER_TICK_MARGIN_MILLISECONDS;
 }
 
-/** What the seam where the backend cut the thread says. */
 export const CONTEXT_COMPACTED_SENTENCE = "Context compacted";
 
 /** The label over a prompt bubble, or nothing when it would only say "you".
@@ -591,8 +529,6 @@ export function promptLabelFor(
   return ownSenderLabel !== null && senderLabel === ownSenderLabel ? null : senderLabel;
 }
 
-/** Whether the person wrote this message: it is drawn as their bubble, with its time and
- *  Copy row. A message from another agent or from Panels is one item row instead. */
 export function isOwnMessage(
   sender: { kind: string } | null | undefined,
   senderLabel: string,
@@ -618,7 +554,6 @@ export function liveAskFrom(rows: readonly TranscriptRow[]): Extract<
   return null;
 }
 
-/** The structured question request currently waiting, reconstructed from durable rows. */
 export function liveUserInputFrom(rows: readonly TranscriptRow[]): Extract<
   TranscriptRow,
   { kind: "user_input" }
@@ -636,8 +571,6 @@ export function messageCopyText(content: readonly { piece: string; text?: string
   return content.flatMap(piece => piece.piece === "text" && typeof piece.text === "string" && piece.text.trim() ? [piece.text] : []).join("\n\n");
 }
 
-/** When a message was recorded, read the way a thread reads it: the time alone today,
- *  the day and time before that. Null when the record holds no time. */
 export function messageTimeLabel(createdAtUnixSeconds: number | null | undefined, now: Date = new Date()): { short: string; clock: string; full: string; iso: string } | null {
   if (typeof createdAtUnixSeconds !== "number" || !Number.isFinite(createdAtUnixSeconds) || createdAtUnixSeconds <= 0) return null;
   const at = new Date(createdAtUnixSeconds * 1000);

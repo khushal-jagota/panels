@@ -58,24 +58,15 @@
     onReturn: (waits: boolean) => Promise<unknown>;
     canReturn?: boolean;
     disabled?: boolean;
-    /** The Review screen's voice-enabled note field beside the decision controls.
-     *  What is written there goes with Send back, and with Approve. */
     revisionEditor?: Snippet<[() => void, boolean, ReturnType<typeof proposalNote>]>;
-    /** Pictures and files attached beside the note. They go with Send back, and with Approve. */
     revisionImages?: PendingConversationImage[];
     revisionFiles?: PendingConversationFile[];
-    /** Pictures or files are still being read: the decisions wait for them. */
     attachmentReadBusy?: boolean;
-    /** The line is being spoken into: Send back and Approve wait for its words to land. */
     holdDecisions?: boolean;
     returnUnavailableReason?: string;
     briefDetail?: TicketDetail;
-    /** Only the note and the decisions: no stage line, approver line or proposal text. Used where the
-     *  proposal's own text is already on another screen and this stands in for a conversation composer. */
     composerOnly?: boolean;
     step?: boolean;
-    /** Actions about the queue rather than the proposal (Skip, Open ticket): they come before
-     *  the decision group in the row's right-hand run. */
     utilityActions?: Snippet;
   } = $props();
   let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; close: () => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
@@ -186,8 +177,6 @@
     }), message, onReturn);
   }
   let revisionSlot = $state<HTMLElement | null>(null);
-  // Send back needs a note. Asked for with none, the note takes the caret and says so, until
-  // something is written in it.
   let askingForNote = $state(false);
   $effect(() => { if (note.text.trim() || hasAttachments) askingForNote = false; });
   function sendItBack(): void {
@@ -260,9 +249,6 @@
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}
   </div>
-  <!-- Every button row sits at the right, the most important action furthest right, as in a
-       macOS dialog: the actions about the queue (Skip, Open ticket), 16px, then the decision
-       group, Send back and Approve last. -->
   <div class="actions" data-made={made ? "" : undefined}>
     {#if utilityActions}<div class="utilities">{@render utilityActions()}</div>{/if}
     <div class="decision" bind:this={decisionRow} onanimationend={() => decisionRow?.classList.remove("flash")}>
@@ -309,11 +295,7 @@
   {/if}
 </section>
 <style>
-  /* THE CARD (page system). Its actions are the one Button, in one row at the card's right:
-     the ghost actions about the queue, 16px, then the decision group (secondary, then primary),
-     the most important furthest right; 8px between buttons. */
   .worker-proposal { --decision-button-height:var(--button-main-height); padding:var(--page-card-pad); background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
-  /* Standing in for the conversation composer: the note and decisions sit bare, like it does. */
   .worker-proposal.composer-only { padding:0; background:none; box-shadow:none; border:0; border-radius:0; }
   .worker-proposal.composer-only > .revision { margin-top:0; }
   /* The header of a Ticket page's step: the stage at the left, its Reviewer key at the right. */
@@ -329,12 +311,8 @@
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
   .return-unavailable { color:var(--tone-tertiary); font-size:var(--type-small); margin:var(--space-2) 0 0; }
   .revision { margin-top:var(--space-5); min-width:0; }
-  /* Send back asked for a note that is not there: the note's edge takes the accent until it is written. */
   .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }
-  /* The decision's own buttons are never smaller than staging's (37px tall, 18px either side). */
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
-  /* Approve and Send back turn cobalt on hover; at rest both keep the secondary fill. */
-  /* The decision marks, a return arrow and a tick, are drawn in the label's colour at the app's icon stroke. */
   .decision :global(.button:is([data-accept], [data-send-back]) svg) { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
   .decision :global(.button:is([data-accept], [data-send-back]):hover:not(:disabled)) { background:var(--control-decision-fill-hover); color:var(--control-lit-ink); }
   .decision-earlier { grid-column:1 / -1; margin-top:var(--space-5); }
@@ -373,8 +351,6 @@
   :is(.worker-proposal, .step-content):has(> .revision) > .actions[data-made] { grid-column:1 / -1; margin-top:var(--space-3); }
   .step-content:has(> .revision) > .actions[data-made] { padding-left:calc(var(--list-inset) - var(--page-card-pad) - var(--border-hairline)); }
   .revision[hidden] { display:none; }
-  /* Beside the note the decisions take the composer's own rest height and corner (one source in
-     tokens.css), so their edges and shapes line up whatever the composer's size. */
   :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
   @media (max-width:720px) {
     :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }

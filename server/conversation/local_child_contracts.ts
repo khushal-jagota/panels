@@ -1,4 +1,3 @@
-/** Durable evidence identifies one local child, independently of its live handle. */
 export interface LocalChildIdentity {
   readonly pid: number;
   readonly birth: string;

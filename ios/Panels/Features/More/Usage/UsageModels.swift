@@ -1,7 +1,8 @@
 import Foundation
 
-// Wire projection of conversation/usage/contracts/usage.py (T3 contract v5).
 struct RecordedUsageSummary: Decodable, Sendable {
+    // The server omits empty hours and does not echo the request bounds.
+    var hourlyStart: Date? = nil
     let contractVersion: Int
     let readAt: String
     let timeZone: String
@@ -19,6 +20,7 @@ struct RecordedUsageSummary: Decodable, Sendable {
     }
     struct Bucket: Decodable, Sendable {
         let day: String
+        let hourStart: String?
         let provider: String
         let totals: Tokens
         let costUsd: Double
@@ -34,7 +36,6 @@ struct RecordedUsageSummary: Decodable, Sendable {
     }
     struct Pricing: Decodable, Sendable { let status: String; let source: String; let fetchedAt: String? }
 }
-// Presentation data for the existing native Tokens/Cost surfaces.
 struct UsageSummary: Sendable {
     let days: Int
     let timezone: String
@@ -50,18 +51,38 @@ struct UsageSummary: Sendable {
         providers = Set(wire.buckets.map(\.provider)).sorted().map { provider in
             UsageMetrics(wire.buckets.filter { $0.provider == provider }, provider: provider)
         }
-        let format = DateFormatter(); format.locale = Locale(identifier: "en_US_POSIX")
-        var dayCalendar = Calendar(identifier: .gregorian); dayCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        format.calendar = dayCalendar; format.timeZone = dayCalendar.timeZone
-        format.dateFormat = "yyyy-MM-dd"
-        let first = format.date(from: wire.sinceDay)
-        let dates = (0..<max(1, days)).compactMap { offset in
-            first.flatMap { dayCalendar.date(byAdding: .day, value: offset, to: $0) }.map { format.string(from: $0) }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.calendar = Calendar(identifier: .gregorian)
+        let slots: [(start: String, label: String)]
+        if let start = wire.hourlyStart {
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            format.timeZone = TimeZone(identifier: wire.timeZone)
+            format.dateFormat = "MMM d, HH:mm"
+            let hours = (0..<24).map { start.addingTimeInterval(Double($0) * 3600) }
+            let labels = hours.map { format.string(from: $0) }
+            let counts = Dictionary(grouping: labels, by: { $0 })
+            format.dateFormat = "z"
+            slots = zip(hours, labels).map { date, label in
+                let repeated = (counts[label]?.count ?? 0) > 1
+                return (iso.string(from: date), repeated ? label + " " + format.string(from: date) : label)
+            }
+        } else {
+            format.timeZone = TimeZone(secondsFromGMT: 0)
+            format.dateFormat = "yyyy-MM-dd"
+            let first = format.date(from: wire.sinceDay)
+            slots = (0..<days).compactMap { offset in
+                guard let date = first?.addingTimeInterval(Double(offset) * 86_400) else { return nil }
+                let day = format.string(from: date)
+                return (day, day)
+            }
         }
-        periods = dates.map { day in
-            let buckets = wire.buckets.filter { $0.day == day }
+        let grouped = Dictionary(grouping: wire.buckets) { $0.hourStart ?? $0.day }
+        periods = slots.map { slot in
+            let buckets = grouped[slot.start] ?? []
             let value = UsageMetrics(buckets)
-            return UsagePeriod(start: day, label: day, totalTokens: value.totalTokens, costUsd: value.costUsd,
+            return UsagePeriod(start: slot.start, label: slot.label, totalTokens: value.totalTokens, costUsd: value.costUsd,
                 providers: Set(buckets.map(\.provider)).sorted().map { provider in
                     UsageMetrics(buckets.filter { $0.provider == provider }, provider: provider)
                 })
@@ -94,7 +115,8 @@ struct UsageMetrics: Sendable {
         let creation = buckets.reduce(0) { $0 + $1.totals.cacheCreationTokens }
         let output = buckets.reduce(0) { $0 + $1.totals.outputTokens }
         inputTokens = input; cachedInputTokens = cached; cacheCreationTokens = creation; outputTokens = output
-        // Reasoning is already part of output; match the web without counting it twice.
+        // Reasoning tokens are already included in output tokens, so they must not be counted
+        // again.
         totalTokens = input + cached + creation + output
         costUsd = buckets.reduce(0) { $0 + $1.costUsd }
         estimatedCostUsd = buckets.filter { $0.costSource == "modelPriced" }.reduce(0) { $0 + $1.costUsd }
@@ -117,11 +139,8 @@ struct UsageSource: Sendable {
     let state: String
     let issues: [String]
 }
-/// `GET /api/conversation/usage/accounts`: usage by account, the same reading as the web page
-/// and the model popover. Machines never appear.
 struct UsageAccounts: Decodable, Sendable {
     let refresh: Refresh
-    /// The freshest figures of any account.
     let observedAt: String?
     let accounts: [Account]
     struct Refresh: Decodable, Sendable { let running: Bool; let accountsChecking: Int; let accountsInRun: Int }
@@ -131,12 +150,9 @@ struct UsageAccounts: Decodable, Sendable {
         let backendKey: String
         let accountLabel: String?
         let plan: String?
-        /// Nil: no figures yet.
         let observedAt: String?
         let windows: [Window]
-        /// A refresh is asking for this account now.
         let checking: Bool
-        /// Every machine's newest refresh for this account failed.
         let failure: Failure?
     }
     struct Window: Decodable, Sendable {
@@ -145,43 +161,21 @@ struct UsageAccounts: Decodable, Sendable {
         let usedPercent: Double
         let remainingPercent: Int?
         let resetsAt: String?
-        /// The model this limit covers, as "Fable"; nil for the account's own limits.
         let modelScope: String?
 
-        /// Older homes and saved responses carry only the percentage used.
+        /// Older homes and saved responses carry only the percentage used, so the fallback must
+        /// stay.
         var displayedPercentLeft: Int {
             remainingPercent ?? Int((100 - min(100, max(0, usedPercent))).rounded())
         }
     }
     struct Failure: Decodable, Sendable {
-        /// `unavailable`, `unauthenticated` or `failed`.
         let outcome: String
-        /// "not signed in".
         let reason: String
     }
 }
 
 extension APIClient {
-    func usage(days: Int, now: Date = .now, timeZone: TimeZone = .current) async throws -> UsageSummary {
-        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
-        func day(_ date: Date) -> String {
-            let parts = calendar.dateComponents([.year, .month, .day], from: date)
-            return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
-        }
-        let start = calendar.date(byAdding: .day, value: -(days - 1), to: now)!
-        let wire: RecordedUsageSummary = try await get("/api/conversation/usage/summary", query: [
-            .init(name: "sinceDay", value: day(start)),
-            .init(name: "untilDay", value: day(now)),
-            .init(name: "timeZone", value: timeZone.identifier), .init(name: "resolution", value: "day")])
-        guard wire.contractVersion == 5 else { throw APIError(status: 0, message: "Usage format changed. Update the app to read it.") }
-        return UsageSummary(wire, days: days)
-    }
-    func usageAccounts() async throws -> UsageAccounts { try await get("/api/conversation/usage/accounts") }
-}
-
-extension APIClient {
-    /// The one refresh, as on the web: every machine and account. A second caller joins the run
-    /// under way. It answers as the run starts; the accounts read follows the run.
     func refreshUsageAccounts() async throws {
         let (data, response) = try await usageRefreshRequest("/api/conversation/usage/refresh")
         try Self.validate(response, data: data)
@@ -193,7 +187,7 @@ extension APIClient {
     private func usageRefreshRequest(_ path: String, query: [URLQueryItem] = []) async throws -> (Data, URLResponse) {
         var request = try self.request(try url(path, query: query))
         request.httpMethod = "POST"
-        request.timeoutInterval = 120
+        request.timeoutInterval = RequestLimits.extended
         return try await self.data(for: request)
     }
 }
@@ -215,10 +209,28 @@ enum UsagePresentation {
     static func fraction(_ percent: Double) -> Double { min(1, max(0, percent / 100)) }
     /// The web's warning threshold: 10% or less left.
     static func nearlySpent(_ usedPercent: Double) -> Bool { usedPercent >= 90 }
-    /// "5d 8h", "2h 44m", "44m". Nil when the provider names no reset.
-    static func resetsIn(_ text: String?, now: Date = .now) -> String? {
-        guard let text, let date = date(text) else { return nil }
-        let left = max(0, date.timeIntervalSince(now))
+    struct Limit {
+        let percentLeft: Int?
+        let nearlySpent: Bool
+        let time: String?
+        var fullTime: String? { percentLeft == nil ? "reset" : time.map { "resets \($0)" } }
+        var figure: String { percentLeft.map { "\($0)% left" } ?? "—" }
+        var voiceOver: String {
+            guard percentLeft != nil else { return "This limit has reset. No new reading yet." }
+            return time.map { "\(figure), resets in \($0)" } ?? figure
+        }
+    }
+
+    static func limit(_ window: UsageAccounts.Window, now: Date) -> Limit {
+        let seconds = window.resetsAt.flatMap { date($0) }?.timeIntervalSince(now)
+        if let seconds, seconds <= 0 {
+            return Limit(percentLeft: nil, nearlySpent: false, time: "reset")
+        }
+        return Limit(percentLeft: window.displayedPercentLeft, nearlySpent: nearlySpent(window.usedPercent),
+                     time: seconds.map(countdown))
+    }
+
+    private static func countdown(_ left: TimeInterval) -> String {
         // Round once, then split, so a reset never reads "20h 60m".
         if left >= 86_400 {
             let hours = Int((left / 3_600).rounded())
@@ -228,32 +240,22 @@ enum UsagePresentation {
         if minutes < 60 { return "\(minutes)m" }
         return minutes % 60 > 0 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes / 60)h"
     }
-    /// "just now", "12 min ago", "3 h ago", "2 d ago".
     static func ago(_ text: String, now: Date = .now) -> String {
         guard let date = date(text) else { return "" }
-        let minutes = Int((now.timeIntervalSince(date) / 60).rounded())
-        if minutes < 1 { return "just now" }
-        if minutes < 60 { return "\(minutes) min ago" }
-        let hours = Int((Double(minutes) / 60).rounded())
-        return hours < 48 ? "\(hours) h ago" : "\(Int((Double(hours) / 24).rounded())) d ago"
+        return AgeText.ago(date, now: now)
     }
-    /// "Couldn’t refresh · figures from 3 h ago", or the reason when there are no figures.
     static func failureNote(_ account: UsageAccounts.Account, now: Date = .now) -> String? {
         guard let failure = account.failure else { return nil }
         return account.observedAt.map { "Couldn’t refresh · figures from \(ago($0, now: now))" } ?? "Couldn’t refresh · \(failure.reason)"
     }
-    /// The line above the ledger: progress while a refresh runs, else the one observed time.
     static func observedLine(_ value: UsageAccounts, now: Date = .now) -> String {
         if value.refresh.running { return "Checking \(value.refresh.accountsChecking) of \(value.refresh.accountsInRun) accounts…" }
         return value.observedAt.map { "Observed \(ago($0, now: now))" } ?? ""
     }
-    /// One model's limits in the Sidebar's Usage card, as on the desktop: the account's own
-    /// limits first, then each model under its heading. A row drops its " · Model" ending.
     struct WindowGroup {
         let modelScope: String?
         let rows: [(window: UsageAccounts.Window, label: String)]
     }
-    /// Groups in the server's order, the unscoped group first; rows keep the server's order.
     static func windowGroups(_ windows: [UsageAccounts.Window]) -> [WindowGroup] {
         var scopes: [String?] = [nil]
         var rows: [String?: [(window: UsageAccounts.Window, label: String)]] = [:]
@@ -265,48 +267,97 @@ enum UsagePresentation {
         }
         return scopes.compactMap { scope in rows[scope].map { WindowGroup(modelScope: scope, rows: $0) } }
     }
-    /// "#d97757" as a number. Nil for anything else.
     static func hexColor(_ hex: String?) -> UInt32? {
         guard let hex, hex.hasPrefix("#"), hex.count == 7 else { return nil }
         return UInt32(hex.dropFirst(), radix: 16)
     }
 }
 
+/// Only a selection or refresh advances the clock. A redraw reuses the same request.
+@MainActor struct UsageWindow {
+    private(set) var days: Int
+    private(set) var request: ResourceRegistration<RecordedUsageSummary>
+    private var previous: (server: String, summary: UsageSummary)?
+
+    init(days: Int = 1, now: Date = .now, timeZone: TimeZone = .current) {
+        self.days = days
+        request = UsageResources.summary(days: days, now: now, timeZone: timeZone)
+    }
+
+    func summary(_ value: RecordedUsageSummary?, server: String) -> UsageSummary? {
+        if let value { return UsageSummary(value, days: days) }
+        return previous?.server == server ? previous?.summary : nil
+    }
+
+    mutating func select(_ days: Int, current: RecordedUsageSummary?, server: String,
+                         now: Date = .now, timeZone: TimeZone = .current) {
+        let next = UsageResources.summary(days: days, now: now, timeZone: timeZone)
+        guard next.key != request.key else { return }
+        if days != self.days { previous = nil }
+        else if let current { previous = (server, UsageSummary(current, days: days)) }
+        self.days = days
+        request = next
+    }
+}
+
 enum UsageResources {
-    /// Its revision covers the running refresh, so each account settles as its machines answer.
     static let accounts = ResourceRegistration<UsageAccounts>(key: "/api/conversation/usage/accounts")
-    // Only the current selection is retained. A local day can be 23 or 25 hours.
+    /// The refresh answers as the run starts, and each account then settles as its machines
+    /// answer.
+    @MainActor static func refreshAccounts(using client: APIClient, in resources: ResourceOwner) async -> [String]? {
+        let server = resources.server
+        var failures: [String] = []
+        do { try await client.refreshUsageAccounts() } catch { failures.append(ServerActionFailure.message(error)) }
+        guard resources.server == server else { return nil }
+        let read = resources.handle(accounts)
+        resources.invalidate([read.key])
+        await read.refresh()
+        guard resources.server == server, !Task.isCancelled else { return nil }
+        if let failure = read.error { failures.append(failure) }
+        return failures
+    }
+    // A local day can be 23 or 25 hours.
     final class CachedSummary {
         let days: Int
         let timeZone: TimeZone
-        let day: DateInterval
+        let validity: DateInterval
         let registration: ResourceRegistration<RecordedUsageSummary>
-        init(days: Int, timeZone: TimeZone, day: DateInterval, registration: ResourceRegistration<RecordedUsageSummary>) {
-            self.days = days; self.timeZone = timeZone; self.day = day; self.registration = registration
+        init(days: Int, timeZone: TimeZone, validity: DateInterval, registration: ResourceRegistration<RecordedUsageSummary>) {
+            self.days = days; self.timeZone = timeZone; self.validity = validity; self.registration = registration
         }
     }
     @MainActor private(set) static var cachedSummary: CachedSummary?
     @MainActor static func summary(days: Int, now: Date = .now, timeZone: TimeZone = .current) -> ResourceRegistration<RecordedUsageSummary> {
         if let cached = cachedSummary, cached.days == days, cached.timeZone == timeZone,
-           now >= cached.day.start, now < cached.day.end { return cached.registration }
+           now >= cached.validity.start, now < cached.validity.end { return cached.registration }
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
         func day(_ date: Date) -> String {
             let parts = calendar.dateComponents([.year, .month, .day], from: date)
             return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
         }
-        let start = calendar.date(byAdding: .day, value: -(days - 1), to: now)!
+        let hourly = days == 1
+        let validity = calendar.dateInterval(of: hourly ? .minute : .day, for: now)!
+        let end = validity.start
+        let start = hourly ? end.addingTimeInterval(-86_400) : calendar.date(byAdding: .day, value: 1 - days, to: end)!
         var parts = URLComponents()
         parts.path = "/api/conversation/usage/summary"
         parts.queryItems = [.init(name: "sinceDay", value: day(start)),
-                            .init(name: "untilDay", value: day(now)),
-                            .init(name: "timeZone", value: timeZone.identifier), .init(name: "resolution", value: "day")]
+                            .init(name: "untilDay", value: day(end)),
+                            .init(name: "timeZone", value: timeZone.identifier), .init(name: "resolution", value: hourly ? "hour" : "day")]
+        if hourly {
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            parts.queryItems?.append(URLQueryItem(name: "sinceTime", value: iso.string(from: start)))
+            parts.queryItems?.append(URLQueryItem(name: "untilTime", value: iso.string(from: end)))
+        }
         let registration = ResourceRegistration<RecordedUsageSummary>(key: parts.string!, versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds, decode: { data in
-            let wire = try APIClient.decoder().decode(RecordedUsageSummary.self, from: data)
+            var wire = try APIClient.decoder().decode(RecordedUsageSummary.self, from: data)
             guard wire.contractVersion == 5 else { throw APIError(status: 0, message: "Usage format changed. Update the app to read it.") }
+            wire.hourlyStart = hourly ? start : nil
             return wire
         })
         cachedSummary = CachedSummary(days: days, timeZone: timeZone,
-                                      day: calendar.dateInterval(of: .day, for: now)!, registration: registration)
+                                      validity: validity, registration: registration)
         return registration
     }
 }

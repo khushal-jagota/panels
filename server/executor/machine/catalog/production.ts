@@ -1,20 +1,24 @@
+import { createHash } from 'node:crypto';
 import { BackendUpdates } from './backend_updates.ts';
 import { VersionWatch } from './version_watch.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { run_backend_request } from '../../backend_controls.ts';
-/** Standalone machine catalogs reuse each driver's probes without a VPS database or login service. */
+import { identity } from '../../../conversation/snapshot/identity.ts';
 import { BackendSnapshotService } from '../../../conversation/snapshot/service.ts';
 import { SubprocessBackendProbeEnvironment } from '../../../conversation/snapshot/environment.ts';
 import type {
   BackendProbeEnvironment,
   BackendSnapshot,
 } from '../../../conversation/snapshot/contracts.ts';
-import { ModelCatalogCleanupFailed } from '../../../conversation/backends/catalog_cleanup.ts';
+import {
+  ModelCatalogCleanupFailed,
+  ModelProbeUnavailable,
+} from '../../../conversation/backends/catalog_cleanup.ts';
 import type { ExecutorCatalogCustody } from '../../../drivers/core/executor.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { MachineAdapterHost } from '../adapters.ts';
-import { MachineCatalog, ModelProbeUnavailable } from './index.ts';
+import { MachineCatalog } from './index.ts';
 import { constants } from 'node:os';
 import { built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
@@ -36,7 +40,6 @@ export function create_machine_catalog(options: {
   readonly on_failure: (error: Error) => void;
   readonly environment?: BackendProbeEnvironment;
   readonly now?: () => Date;
-  /** This machine's recorded usage. The catalog stops it with its sources. */
   readonly recorded_usage?: UsageService;
   readonly github?: GitHubMachine;
 }): MachineCatalog {
@@ -127,10 +130,8 @@ export function create_machine_catalog(options: {
       signal,
     });
     const identity = card.identity;
-    // An ACP agent's card names no account. A clean model list is the sign that its login works.
-    const works = card.available_models.length > 0 && card.diagnoses.length === 0;
     return {
-      status: identity?.status ?? (works ? 'authenticated' : 'unknown'),
+      status: identity?.status ?? 'unknown',
       account_label: identity?.account_label ?? null,
     };
   };
@@ -145,11 +146,26 @@ export function create_machine_catalog(options: {
             environment: driver.host.environment,
             home: driver.host.home,
             executable: () => driver.host.executable,
+            executable_stamp: () => {
+              const path = environment.real_path(driver.host.executable);
+              return JSON.stringify([path, environment.modified_time_ms?.(path)]);
+            },
             child_processes: options.child_processes,
             read_login: (signal) => read_login(driver.instance_id, signal),
           });
     return {
       instance_id: driver.instance_id,
+      // Reusing the same driver ID after changing its private home must not reuse its old list.
+      profile_key: createHash('sha256')
+        .update(
+          JSON.stringify([
+            driver.host.environment.HOME,
+            driver.host.home,
+            driver.host.environment.XDG_DATA_HOME,
+            driver.manifest.home && driver.host.environment[driver.manifest.home.environment_name],
+          ]),
+        )
+        .digest('hex'),
       executable_name: driver.manifest.executable.name,
       home: driver.manifest.home,
       account_install: driver.manifest.account_install,
@@ -183,13 +199,16 @@ export function create_machine_catalog(options: {
     environment,
     now: options.now,
     machine_catalog: true,
-    sources: sources.map(({ instance_id, executable_name, home, account_install, source }) => ({
-      instance_id,
-      executable_name,
-      home,
-      account_install,
-      status: source.status,
-    })),
+    sources: sources.map(
+      ({ instance_id, profile_key, executable_name, home, account_install, source }) => ({
+        instance_id,
+        profile_key,
+        executable_name,
+        home,
+        account_install,
+        status: source.status,
+      }),
+    ),
   });
   async function release(backend: string, action: () => Promise<void> | undefined) {
     try {
@@ -232,8 +251,8 @@ export function create_machine_catalog(options: {
       closed = true;
       const reason = new DOMException('Mac catalogs stopped.', 'AbortError');
       for (const controller of controllers) controller.abort(reason);
-      // Start the invocation barrier, but retry failed native closes before
-      // joining it: its process-close wait can depend on exactly that retry.
+      // Retry failed native closes before joining the barrier, since its wait depends on that
+      // retry.
       environment_stop ??= Promise.allSettled([
         Promise.resolve().then(() => environment.shutdown?.()),
       ]);
@@ -267,10 +286,45 @@ export function create_machine_catalog(options: {
  */
 function with_sign_in(
   source: ExecutorCatalogSource,
-  manifest: Pick<DriverManifest, 'sign_in'>,
+  manifest: Pick<DriverManifest, 'sign_in' | 'status_recipe'>,
   engine: SignInEngine | null,
 ): ExecutorCatalogSource {
   if (engine === null) return source;
+  const recipe = manifest.sign_in;
+  if (
+    recipe &&
+    !manifest.status_recipe.identity_arguments &&
+    !(recipe.kind === 'command' && recipe.keeps_running)
+  ) {
+    // A completed but unverified attempt changes the scope of the next read.
+    // It does not contribute login evidence. A direct provider answer always wins.
+    const status = source.status;
+    return {
+      ...source,
+      sign_in: engine,
+      status: {
+        ...status,
+        freshness_key: (now) =>
+          JSON.stringify([status.freshness_key?.(now), engine.command_login()]),
+        async probe(context) {
+          const login = engine.command_login();
+          const card = await status.probe(context);
+          if (!login || login.status === 'unknown' || !card.installed) return card;
+          if (
+            card.identity &&
+            (card.identity.status !== 'unknown' || login.status !== 'unauthenticated')
+          )
+            return card;
+          return {
+            ...card,
+            identity: identity(login.status),
+            login_good_at: login.at,
+            login_failed: false,
+          };
+        },
+      },
+    };
+  }
   if (manifest.sign_in !== undefined) return { ...source, sign_in: engine };
   const own = source.sign_in;
   if (own === undefined || engine.sign_out === undefined) return source;

@@ -3,7 +3,11 @@ import XCTest
 
 final class ModelDecodingTests: XCTestCase {
     private func decode<T: Decodable>(_ name: String, as type: T.Type) throws -> T {
+        #if SWIFT_PACKAGE
+        let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures"))
+        #else
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "json"))
+        #endif
         return try APIClient.decoder().decode(type, from: Data(contentsOf: url))
     }
     func testLiveWorkspaceSummariesPreserveGroupingAndPagination() throws {

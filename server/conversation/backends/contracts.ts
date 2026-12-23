@@ -126,7 +126,6 @@ export class BackendSteerAccepted {
 }
 export class BackendSteerRefused {
   readonly refusal_reason: PromptDeliveryRefusalReason;
-  /** The backend's own text for this refusal, when it gave one. */
   readonly refusal_detail: string | null;
   constructor(values: {
     refusal_reason: PromptDeliveryRefusalReason;
@@ -372,7 +371,6 @@ export class VendorSessionCursorRebound {
     this.vendor_session_cursor = values.vendor_session_cursor;
   }
 }
-/** A persistent system line, including notices outside a model turn. */
 export class SystemNoticeReported {
   readonly notice_text: string;
   constructor(values: { notice_text: string }) {
@@ -471,10 +469,7 @@ export interface BackendEventSink {
     signal?: AbortSignal,
     options?: { native_timer: boolean },
   ): Promise<TurnToken | null>;
-  /**
-   * The core applies the Ticket rule to native timer turns and decodes `NativeTimersReported`.
-   * Without it, a refused timer turn may only mean an older home, so the child lets it run.
-   */
+  /** A refused timer turn may only mean an older home, so the child lets it run. */
   admits_native_timers?(): boolean;
   report(turn: TurnToken | null, event: BackendEventValue): Promise<void>;
   record_local_child_supervision?(path: string): Promise<void>;
@@ -493,13 +488,11 @@ export interface PendingCancellation {
 export interface UnreadSteers {
   readonly unread_steers: readonly string[];
 }
-/** Machine-local context for a new or resumed session, including unprompted turns. */
 export interface SessionNotice {
   readonly text: string;
   delivered(): void;
 }
 export interface BackendChild {
-  /** For a start without a model, the session's choice followed by any equivalent aliases. */
   readonly default_model_ids?: readonly string[];
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;
@@ -546,7 +539,6 @@ export interface BackendChild {
       sender_content: MessageContent;
       sender_message_count?: number;
       mode: PromptDeliveryMode;
-      /** The whole model and effort to run this turn with, or null to keep what runs. */
       selection_change: SelectionChange | null;
       automatic_compaction?: boolean;
     },

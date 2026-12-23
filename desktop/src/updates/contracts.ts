@@ -51,6 +51,10 @@ export interface ConfirmedUpdate {
   retryStep: UpdateStep | 'status' | null;
 }
 
+export type AttemptProgress =
+  | { at: 'server' | 'failed' | 'replaced' | 'finished' }
+  | { at: 'machines'; rows: (MachineUpdateState | undefined)[] };
+
 export interface UpdateStore {
   load(address: string | null): ConfirmedUpdate | null;
   save(record: ConfirmedUpdate): void;

@@ -1,4 +1,3 @@
-/** Event JSON encoding and the legacy stored-payload decoder. */
 import { is_record } from '../../core/records.ts';
 import * as E from '../events.ts';
 import {

@@ -1,5 +1,4 @@
 import { recipient_delivery_settlements } from '../../message_delivery/lifetime.ts';
-/** Native operation tracking, quiescence, and conversation core shutdown. */
 import { observe_shutdown, is_shutdown_business_cancellation } from '../shutdown.ts';
 import { detach_children } from './maintenance.ts';
 import { cancel_no_turn_fallback, type ConversationState } from './state.ts';

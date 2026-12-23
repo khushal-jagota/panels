@@ -316,7 +316,6 @@ export function model_replaced_notice(
   };
 }
 
-/** One scanner retains Panels' deferred notices to agents and their admission identities. */
 export class AgentNotices {
   readonly #host: SqliteProcessConversationSystem;
   readonly #pending = new Map<
@@ -450,7 +449,6 @@ export function tell_agent_about_lost_background_tasks(
     );
 }
 
-/** A stopped child takes its background tasks and its timer slot with it. */
 export async function session_ended_with_child(
   host: SqliteProcessConversationSystem,
   state: ConversationState,

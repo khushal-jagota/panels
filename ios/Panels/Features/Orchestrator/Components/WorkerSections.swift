@@ -1,24 +1,6 @@
 import SwiftUI
 import UIKit
 
-struct WorkerSections<T: GroupedWorker>: View {
-    let tickets: [T]
-    let markColour: Color
-    var showHistory = true
-    var body: some View {
-        VStack(spacing: PanelsTheme.Space.sm) {
-            ForEach(WorkerGroup.allCases.filter { showHistory || ($0 != .backlogged && $0 != .done) }) { group in
-                let rows = WorkerGroup.ordered(tickets.filter { WorkerGroup.classify($0) == group })
-                if !rows.isEmpty || (showHistory && (group == .backlogged || group == .done)) {
-                    WorkerDisclosure(group: group, count: rows.count, unreadCount: rows.filter { $0.conversationSignal?.messageForOwner == true }.count, initiallyExpanded: group.initiallyExpanded) {
-                        WorkerRows(tickets: rows, markColour: markColour)
-                    }
-                }
-            }
-        }
-    }
-}
-
 struct WorkerDisclosure<Content: View>: View {
     let group: WorkerGroup
     let count: Int
@@ -46,7 +28,7 @@ struct WorkerDisclosure<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .foregroundStyle(PanelsTheme.muted)
                 .padding(.horizontal, AgentPageLayout.rowInset).frame(minHeight: 44)
-                .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+                .panelsCard(PanelsTheme.raised, radius: PanelsTheme.Radius.md)
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .accessibilityLabel("\(group.title), \(count) Tickets, \(unreadCount) unread")
@@ -64,33 +46,45 @@ struct WorkerDisclosure<Content: View>: View {
 struct WorkerRows<T: GroupedWorker>: View {
     let tickets: [T]
     let markColour: Color
+    let refresh: () async -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppStore.self) private var store
+    @Environment(ReviewSavedWork.self) private var savedWork: ReviewSavedWork?
+    private var decidedTickets: Set<String> {
+        ReviewSavedWork.decidedTickets(in: store.review?.items ?? [], decisions: savedWork?.decisions(LocalStore.server(store.baseURL)) ?? [])
+    }
+    @Environment(RowActions.self) private var actions
     var body: some View {
+        let decided = decidedTickets
         VStack(spacing: 0) {
             if tickets.isEmpty {
                 Text("No Tickets").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.md)
             }
             ForEach(tickets) { ticket in
-                let mark = TicketRowMark.visible(for: ticket, health: store.executorHealth)
-                let group = WorkerGroup.classify(ticket).title
-                let repeatsMark = group == mark?.spokenLabel
+                let mark = TicketRowMark.visible(for: ticket, health: store.executorHealth(ticket.machineId), decided: decided.contains(ticket.id))
+                let group = WorkerGroup.classify(ticket)
+                let repeatsMark = group.title == mark?.spokenLabel
                 let title = InlineMarkdown.label(ticket.title)
-                let spoken = repeatsMark ? title : "\(title), \(group)"
+                let spoken = repeatsMark ? title : "\(title), \(group.title)"
                 NavigationLink(value: AppRoute.ticket(ticket.id)) {
                     HStack(alignment: .center, spacing: PanelsTheme.Space.md) {
-                        TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId)
+                        TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId).labelStyle(.iconOnly).frame(minWidth: 20)
                         Text(title).font(PanelsTheme.TypeScale.body)
                             .foregroundStyle((ticket.awaitingApproval || ticket.awaitingAnswer || ticket.assigned || ticket.agentState == "errored" || ticket.conversationSignal?.messageForOwner == true) ? PanelsTheme.strong : PanelsTheme.faint)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                         TicketActivityMark(mark: mark, colour: markColour)
                     }.padding(.horizontal, AgentPageLayout.rowInset).padding(.vertical, PanelsTheme.Space.sm)
                         .frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).systemCopyText(title).accessibilityIdentifier("worker-\(ticket.id)")
+                }.buttonStyle(.plain)
+                    .accessibilityIdentifier("worker-\(ticket.id)")
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(TicketMachine.accessibilityLabel(spoken, locale: ticket.locale, machineId: ticket.machineId, machines: store.machines, health: store.executorHealth))
+                    .accessibilityLabel(TicketMachine.accessibilityLabel(spoken, locale: ticket.locale, machineId: ticket.machineId, machines: store.machines, health: store.executorHealth(ticket.machineId)))
                     .accessibilityValue(mark?.spokenLabel ?? "")
+                    .pageActionMenu(PageAction.ticketMenu(group), can: { actions.can($0, ticket.id) }) {
+                        actions.run($0, on: Principal(kind: "ticket", id: ticket.id), title: title, machineID: ticket.machineId, client: store.client, refresh: refresh)
+                    }
+                    .opacity(actions.isBusy(ticket.id) ? 0.45 : 1).disabled(actions.isBusy(ticket.id))
             }
         }
     }
@@ -105,7 +99,7 @@ private struct TicketActivityMark: View {
             switch mark {
             case .message, .answer:
                 Circle().fill(colour).frame(width: 8, height: 8)
-            case .working, .settingUp:
+            case .working, .runningCommand, .settingUp:
                 RingSpinner(size: .ticket, color: PanelsTheme.Web.tertiary)
             case .review, .agentReview, .paired, .errored:
                 let agent = mark == .agentReview
@@ -117,7 +111,8 @@ private struct TicketActivityMark: View {
         }.frame(width: 14, height: 14)
     }
 
-    // The 24-unit paths from DestinationIcon (Review), PairedIcon and TicketMark on web.
+    // These 24-unit icon paths are copied from the web's DestinationIcon, PairedIcon and
+    // TicketMark and must stay in step.
     private var icon: Path {
         Path { path in
             switch mark {

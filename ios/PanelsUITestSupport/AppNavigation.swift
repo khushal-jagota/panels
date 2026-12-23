@@ -1,6 +1,5 @@
 import XCTest
 
-/// Moves through the app as the owner does: the Sidebar for destinations, the native bar for Back.
 extension XCUIApplication {
     /// UIKit exposes read-only text as a value; SwiftUI exposes it as a label.
     func readableText(_ text: String) -> XCUIElement {
@@ -10,11 +9,10 @@ extension XCUIApplication {
     }
 
     var sidebarButton: XCUIElement { buttons["sidebar-button"] }
-    /// The system Back button: the first button of a pushed page's bar. Its label is the
-    /// previous page's title, or "Back" when that page has none.
+    /// The system Back button is the first button of a pushed page's bar, labelled with the
+    /// previous page's title or "Back".
     var backButton: XCUIElement { navigationBars.firstMatch.buttons.firstMatch }
 
-    /// Opens a Sidebar destination by identifier: sidebar-review, sidebar-chief or sidebar-settings.
     func openDestination(_ identifier: String, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
         openSidebar(timeout: timeout, file: file, line: line)
         let item = buttons[identifier]
@@ -23,7 +21,6 @@ extension XCUIApplication {
         XCTAssertTrue(item.waitForNonExistence(timeout: timeout), "The Sidebar did not close", file: file, line: line)
     }
 
-    /// Opens the Manager whose Sidebar card label contains `title`.
     func openManager(titled title: String, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
         openSidebar(timeout: timeout, file: file, line: line)
         let card = buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'sidebar-manager-' AND label CONTAINS %@", title)).firstMatch
@@ -32,7 +29,6 @@ extension XCUIApplication {
         XCTAssertTrue(card.waitForNonExistence(timeout: timeout), "The Sidebar did not close", file: file, line: line)
     }
 
-    /// Enter the available pass from the summary, or wait for the card already on screen.
     func openReviewCards(timeout: TimeInterval = 12, file: StaticString = #filePath, line: UInt = #line) {
         let skip = buttons["review.skip"]
         let back = buttons["review.return"]
@@ -45,6 +41,16 @@ extension XCUIApplication {
         XCTAssertTrue(skip.waitForExistence(timeout: timeout), "Review stayed on its summary", file: file, line: line)
     }
 
+    /// `typeText` can hide the keyboard on the screen, as a hardware keyboard does, so a test
+    /// that checks where the keyboard goes next must tap the keys.
+    func tapKeys(_ word: String, file: StaticString = #filePath, line: UInt = #line) {
+        let keyboard = keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "No keyboard on the screen", file: file, line: line)
+        for letter in word {
+            keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", String(letter))).firstMatch.tap()
+        }
+    }
+
     func openSidebar(timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(sidebarButton.waitForExistence(timeout: timeout), "No Sidebar button: not on a root page", file: file, line: line)
         sidebarButton.tap()
@@ -52,10 +58,9 @@ extension XCUIApplication {
     }
 }
 
-/// Read the same visible prose from either native read-only accessibility role.
 extension XCUIElement {
-    /// Read-only prose can use native selectable text or SwiftUI static text.
-    /// Keep one lazy query so a wait can observe either accessibility role.
+    /// Read-only prose can be native selectable text or SwiftUI static text, so a wait must
+    /// observe either accessibility role.
     var readableTexts: XCUIElementQuery {
         descendants(matching: .any).matching(NSPredicate(
             format: "elementType == %lu OR elementType == %lu",
@@ -67,8 +72,7 @@ extension XCUIElement {
     var readableContent: String { label.isEmpty ? (value as? String ?? "") : label }
 }
 
-/// Fakes the phone's network or Tailscale tunnel in an app launched with
-/// `--connection-test-hooks` against a loopback stub. The names match `ConnectionTestHooks`.
+/// The names match `ConnectionTestHooks`.
 enum ConnectionHook: String {
     case networkOff = "app.panels.test.network.off"
     case networkOn = "app.panels.test.network.on"

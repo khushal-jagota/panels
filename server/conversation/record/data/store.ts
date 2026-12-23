@@ -164,7 +164,6 @@ function worker_step_ticket(
   );
 }
 
-/** Common record reads and reservation primitives shared by the complete store. */
 export class ConversationStorePrimitives {
   protected readonly database: Database;
   protected readonly integer_now: () => number;
@@ -437,7 +436,6 @@ export class ConversationStorePrimitives {
         ) !== undefined,
     );
   }
-  /** The saved answer row that carries this operation ID, if any. */
   answer_operation_outcome(
     conversation_id: string,
     operation_id: string,
@@ -452,7 +450,6 @@ export class ConversationStorePrimitives {
       return row === undefined ? null : stored_event(row);
     });
   }
-  /** Conversations with a permission ask that waits for an answer. */
   conversations_with_waiting_permission_asks(): readonly string[] {
     return this.database.read((sql) =>
       sql
@@ -464,7 +461,6 @@ export class ConversationStorePrimitives {
         .map((row) => row.conversation_id),
     );
   }
-  /** The recorded permission ask with this Panels ask ID, if any. */
   permission_ask(conversation_id: string, ask_id: string): StoredConversationEvent | null {
     return this.newest_question(conversation_id, 'permission_asked', [ask_id]);
   }
@@ -485,7 +481,6 @@ export class ConversationStorePrimitives {
       return row === undefined ? null : stored_event(row);
     });
   }
-  /** Whether Dangerous mode already gave this ask back to people. */
   dangerous_mode_released(conversation_id: string, ask_id: string): boolean {
     return this.database.read(
       (sql) =>
@@ -997,7 +992,6 @@ export class ConversationStore
   conversations_due_for_automatic_compaction(options: {
     due_at_or_before: number;
     activity_after: number;
-    /** Ask about this conversation only. */
     conversation_id?: string;
   }): readonly string[] {
     return this.database.read((sql) =>
@@ -1043,7 +1037,6 @@ export class ConversationStore
     return this.#write((tx) => {
       const discarded: PromptDiscardedEventPayload[] = [];
       const decisions = messages.map((message) => {
-        // A held message that carries a need goes only while the need still wants it.
         const validate = this.#participants.pre_dispatch_validate;
         const decision =
           validate === undefined
@@ -1052,7 +1045,6 @@ export class ConversationStore
         let reason = decision.suppression_reason;
         const memory_notice =
           this.#participants.is_memory_notice?.(message.sender_message_id) ?? false;
-        // An idle compaction and a direct message start a turn only where the owner's rule allows.
         const may_start_turn = this.#participants.may_start_turn;
         if (reason === null && may_start_turn !== undefined) {
           if (options.automatic_compaction)
@@ -1295,7 +1287,6 @@ export class ConversationStore
     return new Set(this.read_live_background_task_ids().keys());
   }
 
-  /** Why the Ticket rule refuses Panels' own work here, such as a timer turn, or null. */
   native_timer_turn_refusal(tx: ReadSql, conversation_id: string): string | null {
     return this.#participants.may_start_turn?.(tx, conversation_id, null, 'native_timer') ?? null;
   }
@@ -1324,7 +1315,6 @@ export class ConversationStore
     });
   }
 
-  /** Each slot, with the Ticket rule's refusal of timer turns there, or null. */
   read_native_timer_slots(): ReadonlyMap<string, string | null> {
     return this.database.read(
       (sql) =>
@@ -1413,7 +1403,6 @@ export class ConversationStore
       synchronously(() => reconcile(tx, this.integer_now(), { open_runs }));
     } else {
       // Deployment reconciliation imports evidence before rotating the epoch.
-      // The standalone record still claims a fresh epoch when that owner is absent.
       tx.run(
         'INSERT INTO conversation_runtime_epoch VALUES (1,?) ON CONFLICT(singleton) ' +
           'DO UPDATE SET epoch=excluded.epoch',

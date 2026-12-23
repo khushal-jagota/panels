@@ -453,7 +453,6 @@ async function remote_fixture(
     );
   } else await f.start();
   if (scenario === 'after_stop') {
-    // The original child retired and the replacement loaded the session before this write.
     const { record_cancellation, finish_cancellation } =
       await import('../conversation/cancellations.ts');
     const turn = { conversation_id: 'core', turn_number: 1 };
@@ -804,7 +803,6 @@ test('a native no-turn refusal crosses the steer barrier and leaves a newer turn
       sender_message_id: 'more',
       mode: 'steer',
     });
-    // The refusal alone leaves turn one running. The wait ends it and starts the queued message.
     expect(state.running_turn?.token.turn_number).toBe(token.turn_number);
     await vi.advanceTimersByTimeAsync(60_001);
     await vi.waitFor(() =>
@@ -904,7 +902,6 @@ test('a no-turn steer refusal waits for the real ending before the core ends the
     expect((await f.send('queued', 'queued')).constructor.name).toBe('PromptDeliveryQueued');
   const wait = () => vi.advanceTimersByTimeAsync(NO_TURN_STEER_FALLBACK_SECONDS * 1000 + 1);
 
-  // The real ending arrives inside the limit: one completed ending, the message once.
   await run(async (f, refuse) => {
     const token = f.state.running_turn!.token;
     await queue_message(f);
@@ -918,7 +915,6 @@ test('a no-turn steer refusal waits for the real ending before the core ends the
     expect(f.prompts).toHaveLength(2);
   });
 
-  // No ending arrives: the core ends the turn as completed, and late closing events are kept.
   await run(async (f, refuse) => {
     const token = f.state.running_turn!.token;
     await queue_message(f);
@@ -948,7 +944,6 @@ test('a no-turn steer refusal waits for the real ending before the core ends the
     expect(f.prompts).toHaveLength(2);
   });
 
-  // The real ending came first: the later refusal changes nothing.
   await run(async (f, refuse) => {
     await queue_message(f);
     await f.core.take_backend_event(
@@ -1028,7 +1023,6 @@ test.each(['refused', 'uncertain'] as const)(
       expect(promoted?.constructor.name).toBe(
         steer_fate === 'refused' ? 'PromptDeliveryQueued' : 'PromptDeliveryUncertain',
       );
-      // The definite native failure of the earlier prompt reaches the core and ends its turn.
       await publish(f.command, {
         command_id: f.command.command_id,
         child: f.reference,
@@ -1053,7 +1047,6 @@ test.each(['refused', 'uncertain'] as const)(
         );
         await vi.waitFor(() => expect(recap_rows()).toEqual(['prompt']));
         expect(await f.core.held_prompts('core')).toEqual([]);
-        // A late copy of the same native refusal changes nothing.
         await publish(steer_command!, steer_outcome!);
         await f.core.wait_until_quiescent();
         expect(recap_rows()).toEqual(['prompt']);
@@ -1476,7 +1469,6 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     const next_conversation_id = read(f.database, ticket.id).conversation_id;
     expect(next_conversation_id).toBeTruthy();
     expect(next_conversation_id).not.toBe(first_conversation_id);
-    // The restart unlinked the old conversation. The fresh step started the next one.
     expect(restarted.conversation_id).toBeNull();
     expect(await f.core.is_running(first_conversation_id)).toBe(false);
     expect(await f.core.is_running(next_conversation_id!)).toBe(true);
@@ -1813,7 +1805,6 @@ test('attachment answers refuse old or unknown executor identity before any nati
       executor_incarnation: answer.child.executor_incarnation,
       connection_generation: 0,
     });
-    // A current peer passes capability admission and reaches the ordinary core attachment guard.
     await expect(runs.save_answer(command)).rejects.toThrow('require attached conversations');
     // A decline is admitted in the transaction that inserts it, against the stored lease. An
     // executor that is replaced, or that does not advertise declines, takes no command.
@@ -1979,7 +1970,7 @@ test('a retained admission after Stop releases the next queued message without r
           },
           target,
         )
-        .catch(() => {}); // The original observer detached before the result.
+        .catch(() => {});
     await accept(f.command);
     await vi.waitFor(() =>
       expect(restarted.store.sender_message_outcome('core', 'sender')?.payload.kind).toBe('prompt'),
@@ -2491,7 +2482,6 @@ test('a retained prompt observer preserves the terminal refusal already recorded
         ['core:sender'],
       ),
     )!.payload;
-    // Recovery wins the local receipt race before the retained native observer writes.
     restarted.store.append_events('core', [
       refused_row(
         f.database.read((sql) => decode_message(sql, 'core', payload)),

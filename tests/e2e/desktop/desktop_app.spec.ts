@@ -41,7 +41,6 @@ test.use({
 });
 
 
-/** An address where nothing listens. */
 async function closedAddress(): Promise<string> {
   const listener = createServer();
   await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
@@ -58,7 +57,6 @@ async function pageUrl(page: Page): Promise<string> {
   return page.evaluate(() => location.href);
 }
 
-/** The session the screens saved for the next launch, as text, or '' before the first save. */
 async function savedSession(page: Page): Promise<string> {
   return page.evaluate(
     () =>
@@ -209,7 +207,6 @@ test('the screens reach the server through the app, and links leave it', async (
     })
   ).id as string;
 
-  // Even when a local server answers, the app asks the person first.
   const desktop = await launchDesktopApp({ localServerAddress: server.base });
   try {
     const page = desktop.window;
@@ -253,7 +250,6 @@ test('the screens reach the server through the app, and links leave it', async (
     const nativeRequests = () => desktop.app.evaluate(() =>
       (globalThis as { nativeRequests?: NativeRequest[] }).nativeRequests ?? []);
 
-    // Read: the ticket screen shows the server's ticket.
     await page.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
     const title = page.locator('.ticket-title');
     await expect(title).toHaveText('Desktop ticket before the change', { timeout: WAIT_MS });
@@ -274,7 +270,6 @@ test('the screens reach the server through the app, and links leave it', async (
       await expect(page.locator('[data-page-actions-menu]')).toHaveCount(0);
     });
 
-    // Live: a change made elsewhere reaches the open screen without a reload.
     await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Desktop ticket after the change' });
     await expect(title).toHaveText('Desktop ticket after the change', { timeout: WAIT_MS });
 
@@ -293,7 +288,6 @@ test('the screens reach the server through the app, and links leave it', async (
       console.log(`DESKTOP_WAKE_RECONNECT_MS ${Math.round(performance.now() - started)}`);
     });
 
-    // Write: a write from the screens' own relative path passes the server's rules.
     const write = await page.evaluate(async (ticket) => {
       const response = await fetch('/api/tickets', {
         method: 'POST',
@@ -348,7 +342,6 @@ test('the screens reach the server through the app, and links leave it', async (
       expect(JSON.stringify(await api.get(server, '/api/tickets?detail=summary'))).not.toContain('Ticket written by a foreign page');
     }, { timeout: WAIT_MS * 3 });
 
-    // Links that leave the app go to the browser, and the app stays on its screens.
     const brief = page.locator('[data-stage-state][data-field="brief"]');
     await brief.locator('.step').click();
     await brief.locator('[data-markdown-inline-edit] a').click();
@@ -556,17 +549,14 @@ test('the screens reach the server through the app, and links leave it', async (
       const nativeIdentity = identities[0];
       expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 8, device_id: expect.any(String) });
       for (const identity of identities) expect(identity).toEqual(nativeIdentity);
-      // The bridge hands the page the same address and identity, for its own WebSocket.
       expect(await page.evaluate(() => (window as unknown as { panels: { liveConnection(): Promise<unknown> } }).panels.liveConnection()))
         .toEqual({ address: server.base, identity: nativeIdentity });
-      // The server received and retained these facts, independent of the observation above.
       expect(withDatabase(server, (db) => db.read((sql) => sql.get<{ identity_json: string }>(
         "SELECT identity_json FROM client_versions WHERE kind='desktop' AND device_id=?", [nativeIdentity.device_id],
       )))?.identity_json).toBe(JSON.stringify(nativeIdentity));
     }, { timeout: WAIT_MS * 3 });
 
     await test.step('a stopped server produces a network failure', async () => {
-      // With the server gone, a request fails as a network error, so live streams reconnect.
       await stopServer(server);
       const failure = await page.evaluate(() =>
         fetch('/api/meta').then((response) => `HTTP ${response.status}`, (error: Error) => error.name),
@@ -630,13 +620,11 @@ test('a link in a message opens in the browser, and a page of the connected serv
     await press(0);
     await expect.poll(desktop.openedOutside, { timeout: WAIT_MS }).toEqual(['https://panels.example.org:8473/']);
 
-    // The connected server's own page opens in the app, not in the browser.
     await press(1);
     await expect.poll(() => pageUrl(page), { timeout: WAIT_MS }).toBe(`panels://app/#/workspace/${otherId}`);
     await expect(page.locator('.ticket-title')).toHaveText('Ticket the link opens', { timeout: WAIT_MS });
     expect(await desktop.openedOutside()).toEqual(['https://panels.example.org:8473/']);
 
-    // A link the app cannot open says so.
     await page.evaluate(() => window.open('ftp://files.example.org/report', '_blank'));
     await expect
       .poll(() => desktop.app.evaluate(() => (globalThis as { shownDialogs?: string[] }).shownDialogs ?? []), { timeout: WAIT_MS })
@@ -675,7 +663,6 @@ test('setup works offline, and the app keeps an address and window place', async
     await first.app.close();
   }
 
-  // The second start uses the stored address, and the window opens where it was left.
   const second = await launchDesktopApp({ localServerAddress: nothing, userData: first.userData });
   try {
     await waitForScreens(second.window, WORKSPACE);
@@ -686,7 +673,6 @@ test('setup works offline, and the app keeps an address and window place', async
   }
 });
 
-/** What the test reads of an Electron notification the app tried to show. */
 type RecordedNotification = { title: string; body: string; emit(event: 'click'): boolean };
 
 // Only the built app against a live server can prove the native path: Electron's network
@@ -765,7 +751,6 @@ test('the app reopens with the last session, marks it until the server replaces 
     await expect(title(first.window)).toHaveText('Saved ticket before the change', { timeout: WAIT_MS });
     await expect.poll(() => savedSession(first.window), { timeout: WAIT_MS }).toContain('Saved ticket before the change');
     // Risk: session storage ends with the process, so an update restart loses an unsaved draft.
-    // The app asks the screens to keep their edits before a restart, as an update does.
     await first.window.locator('[data-conversation-input]').first().fill('draft kept across the restart');
     // Risk: a skip that waits in the outbox is lost in the restart, and its card comes back. One
     // waits for this server, and one for another server that must not get it here.
@@ -780,8 +765,6 @@ test('the app reopens with the last session, marks it until the server replaces 
     await first.app.close();
   }
 
-  // With the server up, the app reopens on the same Ticket, the server's newer title
-  // replaces the saved one, and the mark for saved data clears.
   await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Saved ticket after the change' });
   const second = await launchDesktopApp({ localServerAddress: nothing, userData: first.userData });
   try {
@@ -815,7 +798,6 @@ test('the app reopens with the last session, marks it until the server replaces 
     await second.app.close();
   }
 
-  // With the server gone, the last session still shows at once, with its mark.
   const other = await serverFactory({ appRoot: desktopScreensRoot });
   const otherTicket = (await api.post(other, '/api/tickets', newTicket('Ticket of the other server'))).id as string;
   await stopServer(server);
@@ -843,11 +825,9 @@ test('the app reopens with the last session, marks it until the server replaces 
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
     await expect(railRow(page)).toBeVisible();
     await expect(page.locator('[data-shell-status]:visible')).toContainText("Can't reach Regular Staff", { timeout: WAIT_MS });
-    // The desktop warning replaces the navigation detail in this state.
     await expect(page.locator('[data-shell-status]:visible [data-out]')).toHaveCount(0);
     await captureSuccess(page, 'desktop-last-session-offline.png');
 
-    // Another server has other Tickets, so nothing of the last session shows under it.
     await third.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.loadURL('panels://setup/'));
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });

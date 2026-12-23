@@ -152,19 +152,48 @@ final class ConversationOperationTests: XCTestCase {
         app.launch()
         XCTAssertTrue(line.waitForExistence(timeout: 8))
         try await proof(base, "recovery")
-        let recoveryLine = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Panels deployment recovery:'")).firstMatch
+        let recoveryLine = app.buttons.matching(NSPredicate(format: "identifier == 'conversation-line' AND label CONTAINS 'Idle'")).firstMatch
         XCTAssertTrue(recoveryLine.waitForExistence(timeout: 5))
         capture(app, "recovery-system-rest-line")
         line.tap()
-        XCTAssertTrue(app.readableText("Panels deployment recovery").waitForExistence(timeout: 5))
+        let systemMessage = app.descendants(matching: .any)["conversation-panels-message"].firstMatch
+        XCTAssertTrue(systemMessage.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.readableText("Inspect the interrupted work and continue the current authorized step.").exists)
         XCTAssertFalse(app.readableText("User: Inspect the interrupted work and continue the current authorized step.").exists)
         capture(app, "recovery-system-transcript")
-        XCTAssertTrue(app.readableText("Panels deployment recovery").isHittable)
+        XCTAssertTrue(systemMessage.isHittable)
         close.tap()
         // Both cases share the persisted draft in this loopback host.
         input.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
         input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Large text draft".count))
         XCTAssertEqual(input.value as? String, "")
+        app.terminate()
+        try await proof(base, "queue")
+        app.launch()
+        XCTAssertTrue(line.waitForExistence(timeout: 8))
+        line.tap()
+        let photo = app.buttons["Garden.png"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        photo.tap()
+        let steer = app.buttons["Steer"]
+        XCTAssertTrue(steer.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.readableText("Skip the appendix").waitForExistence(timeout: 8))
+        capture(app, "queue")
+        continueAfterFailure = true
+        XCTAssertFalse(steer.isEnabled)
+        XCTAssertTrue(photo.exists)
+        XCTAssertTrue(app.readableText("discarded without being delivered").exists)
+        let code = app.readableText("Run this check:")
+        XCTAssertTrue(app.buttons.matching(identifier: "Copy").allElementsBoundByIndex.contains {
+            $0.isHittable && $0.frame.midY > code.frame.midY
+        })
+        input.tap()
+        input.typeText("Garden")
+        app.buttons["Add attachment or command"].tap()
+        app.buttons["Command"].tap()
+        input.typeText("plan ")
+        capture(app, "command")
+        XCTAssertEqual(input.value as? String, "/plan Garden")
         app.terminate()
     }
 
@@ -250,6 +279,10 @@ final class ConversationOperationTests: XCTestCase {
 
         let cards = app.descendants(matching: .any).matching(identifier: "credential-card")
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5), "A pending key request draws no card in Chat")
+        // The chat opens at its end, so the first of the three cards is above the screen.
+        let firstCard = app.readableText("Read pull request counts for the Chief page charts.")
+        for _ in 0..<5 where !(firstCard.exists && firstCard.isHittable) { app.collectionViews["conversation-thread"].swipeDown() }
+        XCTAssertTrue(firstCard.isHittable, "The first key card does not come into view")
         let secret = app.secureTextFields["credential-secret"].firstMatch
         XCTAssertTrue(secret.waitForExistence(timeout: 5))
         let save = app.buttons["credential-save"].firstMatch

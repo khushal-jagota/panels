@@ -85,22 +85,23 @@ describe("drivers, marks and reasoning in the picker", () => {
         identity: { status: "unauthenticated", account_label: null, detail: null, login_command: null } })
     ];
     const view = resolveModelPicker({ ...input, backends });
-    expect(view.backends.map(({ key, name, mark }) => [key, name, mark.kind])).toEqual([
+    expect(view.backends.filter(b => !b.reason).map(({ key, name, mark }) => [key, name, mark.kind])).toEqual([
       ["codex", "Codex", "icon"], ["local", "My agent", "icon"]
     ]);
     expect(view.backendName).toBe("Codex");
     expect(view.backendMark).toEqual(view.backends[0].mark);
     const locked = resolveModelPicker({ ...input, backends, backendKey: "local", backendLocked: true });
-    expect(locked.backends.map(b => b.key)).toEqual(["codex", "local"]);
+    expect(locked.backends.filter(b => !b.reason).map(b => b.key)).toEqual(["codex", "local"]);
     expect(locked.backendLocked).toBe(true);
     const executor = card({backend_key:"antigravity", available_models:installed.available_models});
     const pickerFor = (status: "authenticated" | "unauthenticated") => resolveModelPicker({
       ...input, backendLocked:true, backends:[codex,{...executor,identity:{status, account_label:null,detail:null,login_command:null}}]
-    }).backends.map(b=>b.key);
+    }).backends.filter(b=>!b.reason).map(b=>b.key);
     expect(pickerFor("authenticated")).toEqual(["codex","antigravity"]);
     expect(pickerFor("unauthenticated")).toEqual(["codex"]);
     const signedOut = resolveModelPicker({ ...input, backends, backendKey: "signed-out" });
-    expect(signedOut.models).toEqual([]);
+    expect(signedOut.models).toEqual([{value:"machine-choice",name:"My agent"}]);
+    expect(signedOut.backends.find(b => b.key === "signed-out")?.reason).toBe(signedOut.emptyReason);
     expect(signedOut.emptyReason).toBe("Signed-out is not signed in.");
   });
 

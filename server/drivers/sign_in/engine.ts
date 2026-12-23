@@ -1,11 +1,5 @@
-/**
- * The one sign-in engine. It signs an agent in and out on this machine from the recipe in the
- * agent's manifest: it runs the agent's own login out of sight, shows the link and code the
- * agent prints, hands back a pasted code or address, and confirms through the status probe.
- *
- * The pasted text carries a one-time code. The engine never logs, stores or returns it, and it
- * never logs the agent's output.
- */
+/** The pasted text carries a one-time code that the engine must never log, store or return. */
+import { setTimeout as pause } from 'node:timers/promises';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,6 +13,7 @@ import { observe_promise } from '../../core/promise_observer.ts';
 import type { OwnedChildProcesses, StopOptions } from '../../lifecycle/contracts.ts';
 import { spawn_owned_process } from '../../lifecycle/owned_processes.ts';
 import type { OwnedProcess } from '../../lifecycle/owned_processes.ts';
+import { authentication_state } from '../acp/authentication.ts';
 import { AcpClient } from '../acp/client.ts';
 import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from '../acp/configuration.ts';
 import { driver_environment } from '../core/environment.ts';
@@ -40,15 +35,10 @@ import type {
 } from '../core/sign_in.ts';
 
 export interface SignInEngineBounds {
-  /** From launch until the agent has printed its link and code. */
   readonly link_seconds: number;
-  /** How long a started sign-in stays in force. */
   readonly session_seconds: number;
-  /** From handing over the paste until the agent has exchanged it and exited. */
   readonly exchange_seconds: number;
-  /** The whole sign-out. */
   readonly sign_out_seconds: number;
-  /** Between status reads while an agent that keeps running waits for approval. */
   readonly status_poll_seconds: number;
 }
 export const SIGN_IN_ENGINE_BOUNDS: SignInEngineBounds = {
@@ -58,21 +48,18 @@ export const SIGN_IN_ENGINE_BOUNDS: SignInEngineBounds = {
   sign_out_seconds: 60,
   status_poll_seconds: 10,
 };
-/** What the status probe says about the login on this machine. */
 export interface SignInReading {
   readonly status: 'authenticated' | 'unauthenticated' | 'unknown';
   readonly account_label: string | null;
 }
 export interface SignInEngineHost {
-  /** The agent's label, for what the person reads. */
   readonly label: string;
   readonly manifest: Pick<DriverManifest, 'home' | 'sign_in' | 'sign_out'>;
-  /** The machine's provider environment, with this driver's home already resolved in it. */
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly home: string | null;
   executable(): string;
+  executable_stamp?(): string;
   readonly child_processes: OwnedChildProcesses;
-  /** A fresh status probe of this agent on this machine. */
   read_login(signal: AbortSignal): Promise<SignInReading>;
   readonly platform?: NodeJS.Platform;
   now?(): Date;
@@ -88,7 +75,6 @@ const TERMINAL_ROWS = 50;
 // eslint-disable-next-line no-control-regex
 const ESCAPES = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]|\r/g;
 
-/** The agent's output as plain text: terminal escapes and carriage returns removed. */
 export function plain_output(text: string): string {
   return text.replace(ESCAPES, '');
 }
@@ -116,7 +102,6 @@ export function in_terminal(argv: readonly string[], platform: NodeJS.Platform):
 
 /** How long a killed login has to be gone before its ordinary stop goes on. */
 const KILLED_EXIT_MS = 5000;
-/** An escape sequence that the end of a chunk cut short. */
 const CUT_ESCAPE = /\x1b(?:\][^\x07\x1b]*\x1b?|\[[0-?]*[ -/]*)?$/;
 /** The first match, only when more output follows it, so a chunk boundary did not cut it. */
 function followed(pattern: RegExp, text: string): RegExpExecArray | null {
@@ -126,20 +111,17 @@ function followed(pattern: RegExp, text: string): RegExpExecArray | null {
 /** How long the agent must stay quiet before a link at the end of its output counts. */
 const QUIET_MS = 500;
 
-/** What the agent printed for the person to open, and the code to type there. */
 export interface Offer {
   readonly link: string;
   readonly code: string | null;
 }
 /**
- * Reads the agent's output for its link and code, and answers its prompts in order. Each
- * prompt is looked for only in the output after the previous answer, so an answer is never
+ * Each prompt is looked for only in the output after the previous answer, so an answer is never
  * sent twice for one screen.
  */
 export class OutputReader {
   private readonly recipe: Pick<CommandSignInRecipe, 'link' | 'code' | 'answers'>;
   private text = '';
-  /** An escape sequence cut at the end of a chunk, kept until the rest arrives. */
   private held = '';
   private answered_until = 0;
   private next_answer = 0;
@@ -148,7 +130,6 @@ export class OutputReader {
   constructor(recipe: Pick<CommandSignInRecipe, 'link' | 'code' | 'answers'>) {
     this.recipe = recipe;
   }
-  /** Adds output, and returns the answers it calls for. */
   add(chunk: string): string[] {
     const joined = this.held + chunk;
     const cut = CUT_ESCAPE.exec(joined);
@@ -167,7 +148,6 @@ export class OutputReader {
       if (match === null) break;
       this.answered_until += match.index + match[0].length;
       this.next_answer += 1;
-      // `$1` sends what the prompt's first group read, such as a menu number.
       sends.push(answer.send.replace(/\$(\d)/g, (_, group: string) => match[Number(group)] ?? ''));
     }
     this.link ??= followed(this.recipe.link, this.text)?.[0] ?? null;
@@ -176,9 +156,8 @@ export class OutputReader {
     return sends;
   }
   /**
-   * The link and code once the agent has printed all the recipe asks for. A link or code at the
-   * very end of the output may still be cut, so it counts only once more output follows it, or
-   * once the agent has gone quiet (`quiet`).
+   * A link or code at the very end of the output may be cut, so it counts only after more output
+   * or once the agent goes quiet.
    */
   offer(quiet = false): Offer | null {
     if (quiet) {
@@ -196,7 +175,6 @@ function single_parameter(url: URL, name: string): string | null {
   const values = url.searchParams.getAll(name);
   return values.length === 1 && values[0] !== '' ? values[0]! : null;
 }
-/** The link's state, or null when the link does not return to the paste's address. */
 export function link_state(link: string, paste: SignInPaste & { kind: 'address' }): string | null {
   if (!URL.canParse(link)) return null;
   const url = new URL(link);
@@ -209,7 +187,6 @@ export type PasteReading =
   | { readonly kind: 'accepted' }
   | { readonly kind: 'denied' };
 const NOT_THIS_SIGN_IN = 'That address does not belong to this sign-in.';
-/** Whether a pasted text is one this sign-in can hand to the agent. */
 export function read_paste(text: string, paste: SignInPaste, state: string | null): PasteReading {
   const refused = (reason: string) => ({ kind: 'refused', reason }) as const;
   // A newline would reach the agent's input as a second answer.
@@ -242,13 +219,10 @@ export function read_paste(text: string, paste: SignInPaste, state: string | nul
   return one_error ? { kind: 'denied' } : { kind: 'accepted' };
 }
 
-/** One run of the agent, in its own directory. */
 interface Run {
   readonly owned: OwnedProcess;
   readonly exit_code: Promise<number | null>;
-  /** Sends one answer line, ended as the agent's input expects. */
   send(line: string): Promise<void>;
-  /** Stops the agent and removes its directory. May be called again. */
   stop(options?: StopOptions): Promise<void>;
 }
 async function start_run(
@@ -315,7 +289,6 @@ async function start_run(
   };
 }
 
-/** Sends the answers the output called for, in order, once the run exists. */
 class Answering {
   private run: Run | null = null;
   private waiting: string[] = [];
@@ -356,7 +329,6 @@ function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** An ACP connection to a short-lived agent, for `authenticate` and `logout`. */
 async function with_acp<T>(
   host: SignInEngineHost,
   args: readonly string[],
@@ -427,18 +399,15 @@ interface Session {
   readonly started_at: Date;
   readonly deadline_at: Date;
   readonly offer: Offer;
-  /** The link's state for an address paste. */
   readonly state_token: string | null;
-  /** Hands the paste to the agent and waits for its answer. Absent: nothing is pasted. */
   readonly hand: ((text: string) => Promise<'accepted' | 'refused' | 'late'>) | null;
-  /** Settles once the agent finishes by itself. Resolves true when it reports success. */
   readonly finished: Promise<boolean>;
   stop(options?: StopOptions): Promise<void>;
   state: SignInState;
   detail: string | null;
   account_label: string | null;
   reaper: ReturnType<typeof setTimeout> | null;
-  poller: ReturnType<typeof setInterval> | null;
+  observer: { controller: AbortController; finished: Promise<void> } | null;
 }
 
 /** One sign-in in force at a time on this machine. Every change of state happens under one lock. */
@@ -448,6 +417,24 @@ export class SignInEngine implements DriverSignInController {
   private readonly shutting_down = new AbortController();
   private stop_options: StopOptions | undefined;
   private session: Session | null = null;
+  private command_stamp?: string;
+  private command_result?: {
+    status: SignInReading['status'];
+    at: string;
+    stamp: string | undefined;
+  };
+  command_login() {
+    if (this.command_result && this.command_result.stamp !== this.host.executable_stamp?.())
+      this.command_result = undefined;
+    return this.command_result;
+  }
+  private record_command(status: SignInReading['status']) {
+    this.command_result = {
+      status,
+      at: (this.host.now?.() ?? new Date()).toISOString(),
+      stamp: this.command_stamp,
+    };
+  }
   private lock: Promise<void> = Promise.resolve();
   readonly sign_out?: () => Promise<void>;
 
@@ -518,7 +505,6 @@ export class SignInEngine implements DriverSignInController {
       return this.confirm(session);
     });
   }
-  /** Ends the sign-in in force and stops its agent, within the shutdown deadline. */
   async shutdown(options?: StopOptions): Promise<void> {
     this.stop_options ??= options;
     if (!this.shutting_down.signal.aborted)
@@ -575,6 +561,7 @@ export class SignInEngine implements DriverSignInController {
     const recipe = this.host.manifest.sign_in;
     if (recipe === undefined)
       throw new SignInUnavailable(`${this.host.label} cannot sign in from Regular Staff.`);
+    this.command_stamp = this.host.executable_stamp?.();
     const begun =
       recipe.kind === 'command' ? await this.start_command(recipe) : await this.start_acp(recipe);
     const started_at = (this.host.now ?? (() => new Date()))();
@@ -587,7 +574,7 @@ export class SignInEngine implements DriverSignInController {
       detail: null,
       account_label: null,
       reaper: null,
-      poller: null,
+      observer: null,
     };
     this.session = session;
     session.reaper = setTimeout(
@@ -598,11 +585,17 @@ export class SignInEngine implements DriverSignInController {
       (succeeded) => this.finished_by_itself(session, succeeded),
       () => this.finished_by_itself(session, false),
     );
-    if (recipe.kind === 'command' && recipe.keeps_running && begun.hand === null)
-      session.poller = setInterval(
-        () => void this.poll_login(session),
-        this.bounds.status_poll_seconds * 1000,
-      );
+    const logout = this.host.manifest.sign_out;
+    if (
+      recipe.kind === 'command' &&
+      recipe.keeps_running &&
+      begun.hand === null &&
+      logout?.kind === 'acp'
+    ) {
+      const controller = new AbortController();
+      const finished = this.watch_login(session, logout.arguments, controller.signal);
+      session.observer = { controller, finished };
+    }
     return this.view(session);
   }
 
@@ -669,7 +662,6 @@ export class SignInEngine implements DriverSignInController {
         );
       }
     }
-    // Once a paste is handed over, the agent's own exit is its answer to it.
     let handed = false;
     const hand =
       recipe.paste === undefined
@@ -688,13 +680,11 @@ export class SignInEngine implements DriverSignInController {
       offer,
       state_token,
       hand,
-      // An agent that takes a paste and stops before one arrives has ended the sign-in.
       finished: run.exit_code.then((code) => (handed ? new Promise<never>(() => {}) : code === 0)),
       stop: (options) => run.stop(options),
     };
   }
 
-  /** ACP `authenticate` that returns a link and code, then completes once they are approved. */
   private async start_acp(recipe: AcpDelegatedSignInRecipe): Promise<Omit<Session, Mutable>> {
     const signal = this.within(this.bounds.link_seconds);
     try {
@@ -722,8 +712,8 @@ export class SignInEngine implements DriverSignInController {
             throw new Error(`${this.host.label} did not hand over a sign-in link.`);
           const completing = client.request(
             'authenticate',
-            // Vibe reads only declared fields and the flattened `_meta`, so these must sit there.
-            // At the top level it drops them, starts again and abandons the code shown.
+            // Vibe reads only declared fields and the flattened _meta, and drops these at the top
+            // level.
             { methodId: recipe.method_id, _meta: { action: 'complete', attemptId: attempt } },
             { signal: this.within(this.bounds.session_seconds) },
           );
@@ -750,7 +740,7 @@ export class SignInEngine implements DriverSignInController {
     void this.with_lock(async () => {
       if (this.session !== session || !this.waiting(session)) return;
       // A run waiting for a paste that stops by itself has ended the sign-in, whatever its code.
-      if (!succeeded || session.state !== 'pending') {
+      if (!succeeded || session.state !== 'pending' || session.observer) {
         await this.settle(
           session,
           'ended',
@@ -758,31 +748,73 @@ export class SignInEngine implements DriverSignInController {
         );
         return;
       }
+      const recipe = this.host.manifest.sign_in;
+      if (recipe?.kind === 'command' && recipe.confirms_on_exit) {
+        this.record_command('authenticated');
+        if (!this.command_login()) {
+          await this.settle(
+            session,
+            'unconfirmed',
+            `${this.host.label} reported a sign-in, but Regular Staff could not confirm it.`,
+          );
+          return;
+        }
+        await this.settle(session, 'confirmed', 'Signed in.');
+        return;
+      }
       await this.confirm(session);
     }).catch(() => console.warn(`${this.host.label} sign-in: settlement failed`));
   }
-  private async poll_login(session: Session): Promise<void> {
-    let reading: SignInReading;
+  /** One supervised connection for this attempt. A pre-existing login proves nothing. */
+  private async watch_login(
+    session: Session,
+    args: readonly string[],
+    cancel: AbortSignal,
+  ): Promise<void> {
+    const signal = AbortSignal.any([cancel, this.within(this.bounds.session_seconds)]);
+    const limit = () => AbortSignal.any([signal, this.within(this.bounds.status_poll_seconds)]);
     try {
-      reading = await this.host.read_login(this.within(this.bounds.status_poll_seconds * 3));
+      await with_acp(
+        this.host,
+        args,
+        signal,
+        () => this.stop_options,
+        async (client, close) => {
+          try {
+            const info = await initialize(client, undefined, limit());
+            if (!info.agentCapabilities?.auth?.status) return;
+            let signed_out = false;
+            while (!signal.aborted) {
+              const state = await authentication_state(client, limit());
+              if (state === 'unauthenticated') signed_out = true;
+              if (state === 'authenticated' && signed_out && !signal.aborted) {
+                void this.with_lock(async () => {
+                  if (this.session === session && session.state === 'pending' && !signal.aborted)
+                    await this.settle(session, 'confirmed', 'Signed in.');
+                }).catch(() => console.warn('Sign-in settlement failed.'));
+                return;
+              }
+              await pause(this.bounds.status_poll_seconds * 1000, undefined, { signal });
+            }
+          } finally {
+            await close();
+          }
+        },
+      );
     } catch {
-      return;
+      // An unavailable status channel leaves the terminal and its original deadline alone.
     }
-    // Only a positive reading confirms. A failed status read is `unknown`, and confirming on it
-    // would stop an agent that still waits for the person to approve.
-    if (reading.status !== 'authenticated') return;
-    await this.with_lock(async () => {
-      if (this.session !== session || session.state !== 'pending') return;
-      await this.settle(session, 'confirmed', 'Signed in.', reading.account_label);
-    }).catch(() => console.warn(`${this.host.label} sign-in: settlement failed`));
   }
-  /** The agent reported a sign-in. The status probe says whether a new session sees it. */
   private async confirm(session: Session): Promise<SignInSession> {
     await session.stop(this.stop_options);
+    // Only a completed attempt can supersede an earlier logout. Do not feed that
+    // old refusal back into the check for this attempt.
+    this.command_result = undefined;
     let reading: SignInReading;
     try {
       reading = await this.host.read_login(this.within(this.bounds.exchange_seconds));
     } catch {
+      this.record_command('unknown');
       return this.settle(
         session,
         'unconfirmed',
@@ -791,6 +823,7 @@ export class SignInEngine implements DriverSignInController {
     }
     if (reading.status === 'authenticated')
       return this.settle(session, 'confirmed', 'Signed in.', reading.account_label);
+    this.record_command(reading.status);
     return this.settle(
       session,
       'unconfirmed',
@@ -812,9 +845,10 @@ export class SignInEngine implements DriverSignInController {
     account_label: string | null = null,
   ): Promise<SignInSession> {
     if (session.reaper !== null) clearTimeout(session.reaper);
-    if (session.poller !== null) clearInterval(session.poller);
+    session.observer?.controller.abort();
+    await session.observer?.finished;
     session.reaper = null;
-    session.poller = null;
+    session.observer = null;
     session.state = state;
     session.detail = detail;
     session.account_label = account_label;
@@ -835,7 +869,11 @@ export class SignInEngine implements DriverSignInController {
             `Regular Staff could not sign ${this.host.label} out: ${reason(error)}`,
           );
       }
-      // A confirmed sign-in no longer describes the login.
+      const recipe = this.host.manifest.sign_in;
+      if (recipe && !(recipe.kind === 'command' && recipe.keeps_running)) {
+        this.command_stamp = this.host.executable_stamp?.();
+        this.record_command('unauthenticated');
+      }
       this.session = null;
     });
   }
@@ -900,7 +938,6 @@ export class SignInEngine implements DriverSignInController {
     }
   }
 }
-/** Session fields that change after it starts. */
 type Mutable =
   | 'session_id'
   | 'started_at'
@@ -909,4 +946,4 @@ type Mutable =
   | 'detail'
   | 'account_label'
   | 'reaper'
-  | 'poller';
+  | 'observer';

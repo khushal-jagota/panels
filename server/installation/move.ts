@@ -57,8 +57,8 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /**
- * Write the held marker into the staged folder before it moves in. A failed attempt leaves it
- * there, so a retry of the same move accepts the same marker and refuses any other.
+ * A failed attempt must leave the held marker in place, so a retry of the same move accepts it
+ * and refuses any other.
  */
 function write_held_marker(directory: number, content: string): void {
   let fd: number;

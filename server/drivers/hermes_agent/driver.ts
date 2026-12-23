@@ -42,7 +42,6 @@ export const hermes_agent_driver: AgentDriver<null> = {
       native_update_command: ['hermes', 'update', '--yes', '--no-gateway-restart'],
       manual_only_detail: 'Update Hermes Agent on the machine that runs it.',
     },
-    // Nous Portal is Hermes' own sign-in.
     sign_in: {
       kind: 'command',
       arguments: ['auth', 'add', 'nous', '--type', 'oauth', '--no-browser'],

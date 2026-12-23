@@ -1,30 +1,20 @@
 import SwiftUI
 import UIKit
 
-/// Inline notes use the same inset as decision notes.
 extension View {
     func conversationNote() -> some View {
         padding(.leading, 24).padding(.bottom, 8)
     }
 }
 
-/// One conversation item: a row that reads as one sentence, icon · label · preview, and,
-/// when it has more to say, the card it opens into (items/ConversationItem.svelte).
-///
-/// The label is narration ink and the preview system ink, both regular weight. While the
-/// thing runs or waits, the ring takes the icon's slot. The line and its details share
-/// one surface, which grows down from the line and shrinks back to it.
 struct ConversationItemRow<Details: View>: View {
     let line: ConversationItemLine
     var focusBubble = false
     var turning = true
-    /// A step inside a run's card: 28 tall, flush with the card.
     var nested = false
-    /// Whether the row opens. A row with nothing to open is a still line.
     var opens = true
     @Binding var open: Bool
     var copyText: (() -> String)? = nil
-    /// Where a row that goes somewhere goes (a Ticket the agent created).
     var link: AppRoute? = nil
     var note: String? = nil
     @ViewBuilder var details: () -> Details
@@ -35,6 +25,8 @@ struct ConversationItemRow<Details: View>: View {
     @ScaledMetric(relativeTo: .footnote) private var nestedHeight = PanelsTheme.Item.nestedRowHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openRoute) private var openRoute
+    @Environment(\.screenTextEntry) private var textEntry
 
     private var isOpen: Bool { opens && open }
 
@@ -44,7 +36,7 @@ struct ConversationItemRow<Details: View>: View {
         let fill = nested ? PanelsTheme.Item.control : PanelsTheme.Item.well
         VStack(alignment: .leading, spacing: 0) {
             row
-            if let note, !note.isEmpty { Text(note).conversationNote() }
+            if let note, !note.isEmpty { Text(note).font(ConversationTypography.body).conversationNote() }
             if opens && (drawn || open) {
                 details()
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -62,6 +54,13 @@ struct ConversationItemRow<Details: View>: View {
                 .fill(focusBubble ? PanelsTheme.Focus.bubble : isOpen ? fill : .clear)
                 // Shrink only the surface. The output keeps its line breaks until it disappears.
                 .frame(width: compact ? bubbleWidth : nil)
+                .overlay {
+                    if focusBubble {
+                        RoundedRectangle(cornerRadius: compact ? PanelsTheme.Focus.radius : radius,
+                                         style: compact ? .circular : .continuous).strokeBorder(PanelsTheme.cardEdge)
+                            .frame(width: compact ? bubbleWidth : nil)
+                    }
+                }
                 .padding(.horizontal, compact ? 8 : 0)
         }
         .overlay(alignment: .topTrailing) {
@@ -82,8 +81,11 @@ struct ConversationItemRow<Details: View>: View {
 
     @ViewBuilder private var row: some View {
         if let link {
-            // A link leaves the thread. It must not stop following, or Back returns short of the newest line.
-            NavigationLink(value: link) { sentence }.buttonStyle(ConversationItemPressStyle(holds: false))
+            // A link leaving the thread must not stop following, or Back returns short of the
+            // newest line.
+            Button {
+                if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(link) } } else { openRoute(link) }
+            } label: { sentence }.buttonStyle(ConversationItemPressStyle(holds: false))
                 .accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isLink)
         } else if opens {
             Button {
@@ -111,7 +113,6 @@ struct ConversationItemRow<Details: View>: View {
     }
 
     private var standardSentence: some View {
-        // At accessibility sizes the preview goes under the label, so neither is cut to a word.
         let stacked = dynamicTypeSize.isAccessibilitySize
         return HStack(alignment: stacked ? .top : .center, spacing: 8) {
             Group {
@@ -128,7 +129,7 @@ struct ConversationItemRow<Details: View>: View {
                 Text($0).modifier(PreviewFont(literal: line.previewLiteral)).foregroundStyle(PanelsTheme.Item.system)
             }
             let ended = line.ended.map {
-                Text($0).panelsScaledFont(size: PanelsTheme.Item.captionSize, relativeTo: .caption)
+                Text($0).panelsScaledFont(size: PanelsTheme.Item.captionSize, relativeTo: .footnote)
                     .monospacedDigit().foregroundStyle(PanelsTheme.Item.system)
             }
             if stacked {
@@ -170,7 +171,7 @@ struct ConversationItemRow<Details: View>: View {
 
     private struct PreviewFont: ViewModifier {
         let literal: Bool
-        @ScaledMetric(relativeTo: .caption) private var monoSize = PanelsTheme.Item.captionSize
+        @ScaledMetric(relativeTo: .footnote) private var monoSize = PanelsTheme.Item.captionSize
         func body(content: Content) -> some View {
             if literal { content.font(.system(size: monoSize, design: .monospaced)) } else { content }
         }
@@ -178,14 +179,11 @@ struct ConversationItemRow<Details: View>: View {
 }
 
 extension ConversationItemRow where Details == EmptyView {
-    /// A still row: nothing to open.
     init(line: ConversationItemLine, focusBubble: Bool = false, turning: Bool = true, nested: Bool = false, copyText: (() -> String)? = nil, link: AppRoute? = nil) {
         self.init(line: line, focusBubble: focusBubble, turning: turning, nested: nested, opens: false, open: .constant(false), copyText: copyText, link: link) { EmptyView() }
     }
 }
 
-/// A pressed row fills with the control colour and its label lightens, as the web's hover.
-/// A row that opens in place holds the thread. A row that leaves the thread does not.
 struct ConversationItemPressStyle: PrimitiveButtonStyle {
     var holds = true
     @Environment(\.conversationRowTap) private var rowTap
@@ -202,9 +200,6 @@ struct ConversationItemPressStyle: PrimitiveButtonStyle {
     }
 }
 
-/// The full conversation's hold for a tap. A button in the thread calls it before it acts, so the
-/// thread stops following its bottom edge and what the tap opens grows below the tapped row.
-/// A link that leaves the thread does not call it.
 @MainActor struct ConversationRowTap {
     let hold: () -> Void
 }
@@ -213,7 +208,6 @@ extension EnvironmentValues {
     @Entry var conversationRowTap: ConversationRowTap? = nil
 }
 
-/// The look of a plain button, for every button in the thread without a style of its own.
 struct ConversationThreadButtonStyle: PrimitiveButtonStyle {
     @Environment(\.conversationRowTap) private var rowTap
     func makeBody(configuration: Configuration) -> some View {
@@ -222,8 +216,6 @@ struct ConversationThreadButtonStyle: PrimitiveButtonStyle {
     }
 }
 
-/// The words inside an open card: 13 points in the card's quiet ink, with the same space
-/// above as below.
 struct ConversationItemWords<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
@@ -244,10 +236,9 @@ struct PanelsSelectableTextWrapper: View {
     }
 }
 
-/// A command's or a tool's output inside an open card: mono, capped in height, scrolling in place.
 struct ConversationItemOutput: View {
     let text: String
-    @ScaledMetric(relativeTo: .caption) private var size = PanelsTheme.Item.outputSize
+    @ScaledMetric(relativeTo: .footnote) private var size = PanelsTheme.Item.outputSize
     var body: some View {
         ScrollView(.vertical) {
             PanelsSelectableText(text, font: .monospacedSystemFont(ofSize: size, weight: .regular), color: UIColor(PanelsTheme.Item.quiet))
@@ -260,8 +251,6 @@ struct ConversationItemOutput: View {
     }
 }
 
-/// The thread's one system line: a mark in a 16-point slot, then the words, in system ink
-/// at 13 points (SystemLine.svelte).
 struct ConversationStatusLineView<Actions: View>: View {
     let line: ConversationStatusLine
     var turning = true

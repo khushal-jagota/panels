@@ -25,7 +25,6 @@ export const SCREEN_RECOVERY_URL = `panels://${SCREEN_RECOVERY_HOST}/`;
 export const SCREENS_URL = `panels://${SCREENS_HOST}/`;
 export const ADDRESS_PAGE_URL = `panels://${ADDRESS_PAGE_HOST}/`;
 
-/** The packed bundle: `web/dist`, `assets` and `static`, and the address page. */
 export const PACKED = join(__dirname, 'packed');
 let presentation: ScreenPresentation = { root: PACKED, appSha: null, serverUpdate: false, screenRecovery: null };
 export function selectScreenPresentation(value: ScreenPresentation): void { presentation = value; }
@@ -102,12 +101,8 @@ function isForwarded(url: URL): boolean {
 }
 
 /**
- * Only the app's own pages may write through the forward.
- *
- * A page from another site can run inside the app, for example in an artifact frame. Its
- * requests to the app scheme carry no Origin header, so neither the forward nor the
- * server could tell them from the screens' own. Here Electron names the frame that sent
- * each request, so a write from any frame outside `panels://app` is cancelled.
+ * Requests from artifact frames carry no Origin header, so writes from frames outside
+ * panels://app must be cancelled here.
  */
 function refuseWritesFromOtherSites(): void {
   session.defaultSession.webRequest.onBeforeRequest({ urls: [`panels://${SCREENS_HOST}/*`] }, (details, callback) => {
@@ -198,11 +193,8 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
 }
 
 /**
- * Send one screen request to the server and hand back its response as it streams.
- *
- * If the server cannot be reached, answer with a network error, not an HTTP error. The page
- * reads a network error as "the server is not there" and an HTTP error as "the server answered".
- * The live feeds do not pass through here: the page opens its own WebSocket.
+ * An unreachable server must answer with a network error, because the page reads an HTTP error as
+ * the server having answered.
  */
 export async function forward(request: Request, url: URL): Promise<Response> {
   const write = request.method !== 'GET' && request.method !== 'HEAD';
@@ -249,8 +241,8 @@ export async function forward(request: Request, url: URL): Promise<Response> {
     void server.compare();
     return Response.error();
   }
-  // Preserve Electron's fetch metadata and untouched body so its native relay owns
-  // cancellation when the page closes a stream. A new Response loses that relay.
+  // A new Response object loses Electron's native relay, which cancels the stream when the page
+  // closes it.
   const encoding = response.headers.get('content-encoding');
   if (encoding && encoding.trim().toLowerCase() !== 'identity')
     response.headers.delete('content-length');

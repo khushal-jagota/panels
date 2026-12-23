@@ -63,7 +63,6 @@ export interface MachineNativeChildrenOptions {
     child: ChildReference,
     workspace: WorkspaceIdentity,
   ) => Promise<void>;
-  /** Tell the home server which Worker setup step this child's start is in. */
   readonly report_worker_setup: (
     child: ChildReference,
     step: WorkerSetupReport['step'],
@@ -93,7 +92,6 @@ export interface MachineNativeChildrenOptions {
     MachineSkillsPublisher,
     'install_native_skill_snapshot' | 'stop' | 'settled'
   >;
-  /** Ticket starts only. */
   readonly worker_cleanup: {
     refresh(ticket_id: string): Promise<void>;
     uncertainty(ticket_id: string): string | undefined;

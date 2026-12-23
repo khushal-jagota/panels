@@ -1,4 +1,3 @@
-/** Platform primitives borrow the invocation's existing owner for host probes. */
 import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import { DarwinWorkerProcesses } from '../platform_runtime/darwin/worker_processes.ts';
 import { LinuxWorkerProcesses } from '../platform_runtime/linux/worker_processes.ts';

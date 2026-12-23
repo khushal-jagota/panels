@@ -1,11 +1,7 @@
 import XCTest
 import UIKit
 
-/// One-off review tools. These methods stay outside the permanent release suite.
-/// The existing loopback host proves real SwiftUI placement, keyboard and live updates.
 final class ReviewFinalPageTests: XCTestCase {
-    /// A model test cannot prove that the real card and sheet redraw while storage waits.
-    /// The existing Review host exposes each checkpoint independently.
     @MainActor func testFirstTapApprovalFeedback() async throws {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
@@ -78,14 +74,14 @@ final class ReviewFinalPageTests: XCTestCase {
         try await command("arm/commit")
         approve.tap()
         try await waitForHold("draft")
-        XCTAssertEqual(approve.label, "Saving approval")
+        XCTAssertEqual(approve.label, "Finishing")
         XCTAssertFalse(approve.isEnabled)
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         capture(app, "first-tap-final-draft-held")
         approve.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         try await command("release/draft")
         try await waitForHold("commit")
-        XCTAssertEqual(approve.label, "Saving approval")
+        XCTAssertEqual(approve.label, "Finishing")
         XCTAssertTrue(app.readableText("Displayed proposal final.").exists)
         try await deliveryCount(0)
         try await command("fail/commit")
@@ -155,8 +151,6 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertEqual(sheetRequest["message"] as? String, approvalNote)
     }
 
-    /// One-off proof of real Markdown links, URL-based HTML, native Share and navigation.
-    /// Reuses the existing loopback host; model tests cannot prove WebKit loads or bar visibility.
     @MainActor func testArtifactLinksOpenOnlyAfterTap() async throws {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
@@ -189,7 +183,6 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(app.sidebarButton.waitForExistence(timeout: 5))
         XCTAssertTrue(app.sidebarButton.isHittable)
 
-        // The HTML viewer is a small browser. On its first page, Back and the edge swipe close it.
         let html = app.links["HTML preview"].firstMatch
         let viewer = app.buttons["Artifact actions"]
         let page = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Merged HTML preview")).firstMatch
@@ -214,12 +207,10 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(viewer.waitForNonExistence(timeout: 5), "The edge swipe on the first page closes the viewer")
         html.tap(); XCTAssertTrue(page.waitForExistence(timeout: 8))
 
-        // A blank new window has no page to load, so the artifact stays.
         app.webViews.links["Blank window"].tap()
         XCTAssertFalse(page.waitForNonExistence(timeout: 2), "A blank window leaves the artifact in place")
         XCTAssertTrue(pageTitle.exists)
 
-        // A screenshot link loads the image in the viewer, and Back returns to the page.
         app.webViews.links["Open screenshot"].tap()
         XCTAssertTrue(imageTitle.waitForExistence(timeout: 8), "The title shows the page on screen")
         XCTAssertTrue(app.webViews.images.firstMatch.waitForExistence(timeout: 8), "The image draws in the viewer")
@@ -234,13 +225,13 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(pageTitle.waitForExistence(timeout: 5), "The edge swipe steps back inside the page")
         XCTAssertTrue(viewer.exists)
 
-        // A new window loads in the same viewer, not in a sheet with only Close.
         app.webViews.links["Screenshot in a new window"].tap()
         XCTAssertTrue(imageTitle.waitForExistence(timeout: 8))
+        // The title changes before the picture draws. A menu opened between the two can lose a tap.
+        XCTAssertTrue(app.webViews.images.firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Close"].exists)
         capture(app, "new-window-loads-in-viewer")
 
-        // Refresh reloads the artifact that was opened, not the image it moved to.
         let readsBefore = try await artifactReads(base)
         menu("Refresh")
         XCTAssertTrue(pageTitle.waitForExistence(timeout: 8)); XCTAssertTrue(page.waitForExistence(timeout: 8))
@@ -248,7 +239,6 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertEqual(refreshedReads["html"], (readsBefore["html"] ?? 0) + 1, "Refresh must request the managed HTML URL once more")
         capture(app, "refresh-returns-to-the-artifact")
 
-        // An outside page opens in Safari, and the viewer stays where it was.
         app.webViews.links["Outside page"].tap()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 10), "An outside page opens in Safari")
@@ -259,7 +249,6 @@ final class ReviewFinalPageTests: XCTestCase {
         while viewer.exists { app.backButton.tap(); _ = pageTitle.waitForExistence(timeout: 2) }
         XCTAssertTrue(app.sidebarButton.waitForExistence(timeout: 5))
 
-        // A Markdown link to a Panels screen opens it in the app, and Back returns to the artifact.
         let notes = app.links["Ticket notes"].firstMatch
         XCTAssertTrue(notes.waitForExistence(timeout: 5)); notes.tap()
         let ticketLink = app.links["Open the ticket"].firstMatch
@@ -270,7 +259,6 @@ final class ReviewFinalPageTests: XCTestCase {
         app.backButton.tap()
         XCTAssertTrue(ticketLink.waitForExistence(timeout: 8))
 
-        // A Review link opens Review with its Ticket, as a notification does, in place of the artifact.
         let reviewLink = app.links["Review this ticket"].firstMatch
         XCTAssertTrue(reviewLink.waitForExistence(timeout: 5)); reviewLink.tap()
         XCTAssertTrue(viewer.waitForNonExistence(timeout: 10), "Review opens in place of the artifact")

@@ -1,9 +1,6 @@
 /**
- * The sent-message ledger: one fate per message, moved by one reducer.
- *
- * Risk: a message shows the wrong state, shows twice, or disappears, because one of its
- * inputs moves it the wrong way. This replaces the tests of the copies the ledger removed
- * (the outgoing list, the transcript merge, the composer queue and Review's attempts).
+ * Risk: A message shows the wrong state, shows twice, or disappears, because one of its inputs
+ * moves it the wrong way.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -126,9 +123,7 @@ describe('the server\'s held and pending lists', () => {
     expect(messages.find(entry => entry.messageId === 'steer')).toMatchObject({ fromServer: true, senderLabel: 'Chief',
       content: [{ piece: 'text', text: 'pending words' }], fate: { kind: 'accepted' } });
     expect(messages.find(entry => entry.messageId === 'picture')).toMatchObject({ content: [{ piece: 'image', stored_file_id: 'f' }], sentAtUnixMilliseconds: 9 });
-    // Its own pending copy is this tab's message, not a second one.
     expect(view([message({ kind: 'sending' }, { messageId: 'steer' })], [], [{ sender_message_id: 'steer' }]).map(entry => entry.messageId)).toEqual(['steer']);
-    // A message whose row is drawn does not come back from a late list.
     expect(view([], [], [{ sender_message_id: 'steer' }], ['steer'])).toEqual([]);
   });
 
@@ -306,7 +301,6 @@ describe('the ledger', () => {
     expect(reloaded?.fate).toMatchObject({ kind: 'refused', attachmentNotSupported: true });
   });
 
-  /** A file of a sent message, and an upload service whose transfers the test answers. */
   function upload(id: number, extra: Partial<PendingAttachment> = {}): PendingAttachment {
     return { id, fileName: `file-${id}.png`, byteCount: 4, mediaType: 'image/png', receivedBytes: 0, phase: 'uploading',
       destination: { kind: 'chief', id: 'chief', expected_conversation_id: 'c' }, file: new File(['abcd'], `file-${id}.png`), ...extra };
@@ -329,7 +323,6 @@ describe('the ledger', () => {
     const ledger = new SentMessageLedger('order', null, service);
     const posted = sending(ledger);
     await ledger.add(message({ kind: 'waiting', paused: 'Kept' }, { messageId: 'aside', sentAtUnixMilliseconds: 1 }));
-    // Its page went away mid-upload: the ledger starts the file again by itself.
     await ledger.add(message({ kind: 'waiting' }, { messageId: 'file', sentAtUnixMilliseconds: 2, uploads: [upload(1)] }));
     await ledger.add(message({ kind: 'waiting' }, { messageId: 'words', sentAtUnixMilliseconds: 3 }));
     await ledger.add(message({ kind: 'waiting' }, { messageId: 'reply', sentFrom: 'review', sentAtUnixMilliseconds: 4 }));
@@ -354,7 +347,6 @@ describe('the ledger', () => {
     expect(service.transfer).toHaveBeenCalledTimes(1 + UPLOAD_RETRY_WAITS_MILLISECONDS.length);
     await vi.waitFor(() => expect(posted).toEqual(['words']));
     expect(ledger.find('file')?.fate).toEqual({ kind: 'refused', reason: 'The file upload was interrupted.', local: true });
-    // Try Again starts the file now, with a fresh set of tries.
     expect(await ledger.retry('file')).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(service.transfer).toHaveBeenCalledTimes(2 + UPLOAD_RETRY_WAITS_MILLISECONDS.length);

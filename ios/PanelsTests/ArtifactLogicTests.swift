@@ -36,12 +36,26 @@ final class ArtifactLogicTests: XCTestCase {
     }
 
     func testProseRoutesTicketChiefAndReviewLinks() throws {
+        func plan(_ owner: ArtifactOwner) -> AppRoute {
+            .artifact(owner: owner, path: "artifacts/plan.md", title: "plan.md", dock: .conversation(.chief))
+        }
         let links: [(String, AppRoute)] = [
             ("/#/workspace/t_linked", .ticket("t_linked")),
             ("\(base)/#/workspace/chief-of-staff", .chief),
             ("#/agents/chief-of-staff", .chief),
             ("/#/review", .review),
             ("\(base)/#/review?ticket=t_linked", .ticket("t_linked")),
+            ("/#/workspace/manager/m_9/t_linked", .ticket("t_linked")),
+            ("#/workspace/item/m_9/t_linked", .ticket("t_linked")),
+            ("\(base)/#/workspace/t_linked?source=ticket&ticket=t_linked&path=artifacts%2Fplan.md", plan(.init(kind: .ticket, id: "t_linked"))),
+            ("/#/workspace/manager/m_9/t_linked?conversation=c_1&source=ticket&ticket=t_linked&path=artifacts%2Fplan.md", plan(.init(kind: .ticket, id: "t_linked"))),
+            ("/#/workspace/chief-of-staff?source=chief&path=artifacts%2Fplan.md", plan(.chief)),
+            ("/#/workspace/t_linked?source=ticket&ticket=t_other&path=artifacts%2Fplan.md", .ticket("t_linked")),
+            ("/#/workspace/t_linked?source=ticket&ticket=t_linked&path=..%2Fplan.md", .ticket("t_linked")),
+            ("/#/workspace/t_linked?path=artifacts%2Fplan.md", .ticket("t_linked")),
+            ("/#/workspace/manager/m_9/t_linked?conversation=c_1&view=tickets", .ticket("t_linked")),
+            ("/#/workspace/manager/m_9?conversation=c_1", .orchestrator("m_9")),
+            ("/#/workspace/chief-of-staff?conversation=c_1", .chief),
         ]
         for (address, expected) in links {
             let url = try XCTUnwrap(URL(string: address))
@@ -58,7 +72,8 @@ final class ArtifactLogicTests: XCTestCase {
 
         for address in ["https://other.example/#/workspace/item/si_saved",
                         "https://other.example/files/tickets/t_other/artifacts/proof.html",
-                        "https://panels.example:8443/#/review", "mailto:a@example.com", "/#/settings"] {
+                        "https://panels.example:8443/#/review", "mailto:a@example.com", "/#/settings",
+                        "/#/workspace/manager/a%2Fb", "/#/workspace/manager/m_9/t_a/extra"] {
             let external = try XCTUnwrap(URL(string: address))
             XCTAssertNil(AppRoute.proseLink(external, baseURL: base, dock: .conversation(owner)), address)
         }
@@ -78,11 +93,13 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(previewTarget.owner.id, "t_linked")
         XCTAssertEqual(previewTarget.path, "artifacts/Plan #1.md")
         XCTAssertNil(ArtifactTarget.from(URL(string: "https://elsewhere.example/files/tickets/t_a/file.md")!, baseURL: base))
+        XCTAssertEqual(ArtifactTarget.from(URL(string: "https://PANELS.example:443/files/tickets/t_a/file.md")!, baseURL: base)?.path, "file.md")
+        XCTAssertNil(ArtifactTarget.from(URL(string: "https://panels.example:8443/files/tickets/t_a/file.md")!, baseURL: base))
+        XCTAssertEqual(ConversationFileLink(URL(string: "https://panels.example:443/api/conversation/conversations/c_1/files/f_1")!, baseURL: base, label: "")?.file, "f_1")
     }
 
-    /// The viewer keeps Panels pages and hands every other link on, and a Markdown link to a
-    /// Panels screen opens in the app. `#/workspace/…` resolves against the artifact's own
-    /// address, where it read as the artifact itself and the tap did nothing.
+    /// A Markdown `#/workspace/…` link resolved against the artifact's own address reads as the
+    /// artifact itself, so the tap does nothing.
     func testChiefLinksKeepTheirEntirePathWithoutAnOwnerID() throws {
         let url = base.appendingPathComponent("files/chief/taste/raw/Sun rise.jpg")
         let target = try XCTUnwrap(ArtifactTarget.from(url, baseURL: base))
@@ -112,6 +129,16 @@ final class ArtifactLogicTests: XCTestCase {
     }
 
     func testArtifactLinksStayOnlyOnTheServerAndNameAppScreens() {
+        XCTAssertTrue(FileOpening(path: "notes.docx").offersQuickLook)
+        XCTAssertTrue(FileOpening(path: "scan.tiff").offersQuickLook)
+        XCTAssertEqual(FileOpening(path: "motion.gif"), .systemImage)
+        XCTAssertEqual(FileOpening.chat("Diff of main.swift", image: true, video: false), .image)
+        XCTAssertEqual(FileOpening(path: "Read me").savedChatFile(URL(fileURLWithPath: "saved.pdf")), .pdf)
+        XCTAssertEqual(FileOpening(path: "chart.svg"), .html)
+        XCTAssertEqual(FileOpening(path: "plan.html"), .html)
+        XCTAssertEqual(FileOpening(path: "plan.html").inChat, .text)
+        XCTAssertEqual(FileOpening(path: "voice.m4a").inChat, .unsupportedMedia)
+        XCTAssertEqual(FileOpening.chat("clip.webm", image: false, video: true), .unsupportedMedia)
         let document = URL(string: "https://panels.example/files/tickets/t_a/artifacts/notes.md")!
         for (link, leaves) in [("https://panels.example/files/tickets/t_a/artifacts/shot.png", false),
                                ("https://panels.example/#/workspace", false),
@@ -132,6 +159,8 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(ArtifactLink.route(outside, baseURL: base, inPage: false, tapped: false), .stay, "A frame keeps its outside content")
         XCTAssertEqual(ArtifactLink.route(URL(string: "about:blank")!, baseURL: base, inPage: true, tapped: false), .stay)
         XCTAssertEqual(ArtifactLink.screen(URL(string: "#/workspace/t_42", relativeTo: document)!.absoluteURL, baseURL: base), .ticket("t_42"))
+        let linkedFile = URL(string: "#/workspace/t_42?source=ticket&ticket=t_42&path=a.md", relativeTo: document)!.absoluteURL
+        XCTAssertEqual(ArtifactLink.pageFile(linkedFile, baseURL: base)?.id, "ticket:t_42:a.md")
         XCTAssertEqual(ArtifactLink.screen(URL(string: "/#/workspace/item/m_9", relativeTo: document)!.absoluteURL, baseURL: base), .orchestrator("m_9"))
         XCTAssertEqual(ArtifactLink.screen(URL(string: "https://panels.example/#/review")!, baseURL: base), .review(ticketID: nil))
         XCTAssertNil(ArtifactLink.screen(URL(string: "https://elsewhere.example/#/workspace/t_42")!, baseURL: base))
@@ -149,8 +178,7 @@ final class ArtifactLogicTests: XCTestCase {
     }
 
     /// A table column must never be narrower than its longest word, or a word breaks between its
-    /// letters. Long text gives up its width first, and a table too wide for its space keeps its
-    /// minimums and scrolls.
+    /// letters.
     func testMarkdownTableColumnsKeepTheirLongestWordAndShareTheRest() {
         let minimum: [Double] = [50, 60, 80], natural: [Double] = [50, 60, 800]
         XCTAssertEqual(MarkdownTableColumns.widths(minimum: minimum, natural: natural, available: 1000), natural)
@@ -170,8 +198,51 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(ArtifactMarkdownBlock.parse("```npm test``` runs it\n\nAfter").map(\.kind), [.paragraph, .paragraph])
     }
 
+    func testQuoteLinesStayOneQuoteAndAnEscapedBarStaysInItsCell() {
+        let blocks = ArtifactMarkdownBlock.parse("Before\n> One\n> two\n>\n> three\nAfter\n\n>\n\n> Next")
+        XCTAssertEqual(blocks.map(\.kind), [.paragraph, .quote, .paragraph, .quote])
+        XCTAssertEqual(blocks.map(\.text), ["Before", "One\ntwo\n\nthree", "After", "Next"])
+        XCTAssertEqual(CardMarkdownHTML.blocks("> One\n>\n> two"), "<blockquote><p>One</p><p>two</p></blockquote>")
+        let table = ArtifactMarkdownBlock.parse(#"""
+        | Form | Meaning |
+        | --- | --- |
+        | `a \| b` | one \| two |
+        """#)
+        XCTAssertEqual(table.first?.tableRows, [["Form", "Meaning"], ["`a | b`", "one | two"]])
+    }
+
+    func testCodeInAQuoteKeepsItsLines() throws {
+        let source = "> Run:\n> ```sh\n> git fetch\n>\n>   git *merge*\n> ```\n> Then `stop`."
+        let document = ArtifactMarkdownDocument(source: source, baseURL: base)
+        XCTAssertEqual(document.blocks.map(\.kind), [.quote])
+        let text = try XCTUnwrap(document.inline[0])
+        XCTAssertEqual(String(text.characters), "Run:\n\ngit fetch\n\n  git *merge*\n\nThen stop.")
+        XCTAssertEqual(text.runs.filter { $0.inlinePresentationIntent == .code }.map { String(text[$0.range].characters) },
+                       ["git fetch\n\n  git *merge*", "stop"])
+        XCTAssertEqual(CardMarkdownHTML.blocks(source),
+                       "<blockquote><p>Run:</p><pre><code>git fetch\n\n  git *merge*</code></pre><p>Then <code>stop</code>.</p></blockquote>")
+    }
+
+#if canImport(UIKit)
+    // Risk: chat reserves a height for a quote or a table that differs from the height it draws.
+    @MainActor func testChatMeasuresAQuoteAndATableAtTheirDrawnHeight() async throws {
+        let source = "> One line that is long enough to wrap in a narrow bubble\n>\n> two\n\n| A | B |\n| --- | --- |\n| a \\| b | c |"
+        let request = FocusReplyLayouts.Request(sources: [source], baseURL: base, conversationID: "c", width: 390, scale: 1)
+        let prepared = await FocusReplyLayouts().prepare(request, layout: ConversationThreadLayout(rows: [], lens: .focus))
+        let document = try XCTUnwrap(prepared?.documents[source])
+        let table = try XCTUnwrap(document.measuredTables[1])
+        XCTAssertEqual(table.map(\.count), [2, 2])
+        for slice in [try XCTUnwrap(document.measured[0])] + table.joined() {
+            let view = UITextView()
+            view.isScrollEnabled = false; view.textContainerInset = .zero; view.textContainer.lineFragmentPadding = 0
+            view.attributedText = slice.text
+            let drawn = view.sizeThatFits(CGSize(width: slice.size.width, height: .greatestFiniteMagnitude))
+            XCTAssertEqual(drawn.height, slice.size.height, accuracy: 1)
+        }
+    }
+#endif
+
     // Risk: a chart the web would leave as code (or the reverse) draws differently on the phone.
-    // Gap: no earlier test reads a fence's language or a chart spec. Layer: host logic, no view.
     private let chartSpec = #"{"kind":"bar","title":"Merged PRs","stacked":true,"format":{"prefix":"$","decimals":2},"series":[{"name":"Panels","points":[{"label":"Week 1","value":-2.5},{"label":"Week 2","value":null}]},{"name":"Panels","points":[{"label":"Week 3","value":4},{"label":"Week 1","value":1500}]}]}"#
 
     func testOnlyAClosedPanelsChartFenceWithAValidSpecBecomesAChart() throws {
@@ -215,15 +286,15 @@ final class ArtifactLogicTests: XCTestCase {
 
     func testChartKeepsLabelOrderNullsAndTheWebsNumberFormats() throws {
         let chart = try XCTUnwrap(ArtifactChart(source: chartSpec))
-        XCTAssertEqual(chart.data.map(\.id), ["Week 1", "Week 2", "Week 3"])
-        XCTAssertEqual(chart.data.map { $0.values["actual"] }, [-2.5, nil, nil])
-        XCTAssertEqual(chart.data.map { $0.values["inline-1"] }, [1500, nil, 4])
+        XCTAssertEqual(chart.data.map(\.id), ["Week 3", "Week 1", "Week 2"])
+        XCTAssertEqual(chart.data.map { $0.values["actual"] }, [nil, -2.5, nil])
+        XCTAssertEqual(chart.data.map { $0.values["inline-1"] }, [4, 1500, nil])
         XCTAssertEqual(chart.reading(1500), "$1,500.00")
         XCTAssertEqual(chart.reading(nil), "No reading")
         XCTAssertEqual(chart.tick(1500), "$1.5k")
         let units = try XCTUnwrap(ArtifactChart(source: #"{"kind":"line","unit":"ms","series":[{"name":"A","points":[{"label":"a","value":12.4}]}]}"#))
         XCTAssertEqual(units.title, "Reading")
-        XCTAssertEqual(units.reading(12.4), "12 ms")
+        XCTAssertEqual([12.4, 0.4, 2, 1234.5, 9_007_199_254_740_991].map(units.reading), ["12.4 ms", "0.4 ms", "2 ms", "1,234.5 ms", "9,007,199,254,740,991 ms"])
         XCTAssertEqual(units.tick(12.5), "12.5")
         let percent = try XCTUnwrap(ArtifactChart(source: #"{"kind":"bar","format":{"suffix":"%","decimals":1},"series":[{"name":"A","points":[{"label":"a","value":50}]}]}"#))
         XCTAssertEqual(percent.reading(50), "50.0%")
@@ -264,8 +335,6 @@ final class ArtifactLogicTests: XCTestCase {
     }
 
 
-    /// The reader is the one door for opened files: it keeps a copy, hands it back per
-    /// server, and reports an unchanged file (304 or the same bytes) as nothing to draw.
     @MainActor func testReaderKeepsCopiesPerServerAndDrawsOnlyChangedFiles() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ArtifactFileProtocol.self]
@@ -296,16 +365,123 @@ final class ArtifactLogicTests: XCTestCase {
         let replaced = await client.savedArtifactDocument(target)
         XCTAssertEqual(replaced?.text, "# Second", "The new file replaces the copy")
 
+        for name in ["scan.tiff", "scan.tif", "demo.gif", "photo.heic", "intro.pdf", "config.toml"] {
+            XCTAssertTrue(ArtifactCopies.keeps(name), name)
+        }
+        XCTAssertFalse(ArtifactCopies.keepsPageFile("sound.ogg"))
         let video = ArtifactTarget(owner: target.owner, path: "artifacts/clip.mp4", title: "Clip")
         _ = try await client.artifactDocument(video)
         let videoCopy = await client.savedArtifactDocument(video)
         XCTAssertNil(videoCopy, "Video is not kept")
     }
 
-    /// An HTML page's copy holds the page and the files it loaded from its own owner, and
-    /// only those. A refresh that could not read every file is not fresh (nil). A file the
-    /// server says is over the limit is not read and leaves the copy. A page the server no
-    /// longer has loses its whole copy, and so does any other artifact (the reader's 404).
+    func testTextPreviewNeverExportsAPartialFileAsTheOriginal() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ArtifactFileProtocol.self]
+        let client = APIClient(baseURL: URL(string: "https://artifact-test-preview.example")!, session: URLSession(configuration: configuration))
+        let target = ArtifactTarget(owner: .init(kind: .ticket, id: "t_preview"), path: "artifacts/source.yaml", title: "Source")
+        let url = try client.artifactURL(target)
+        let limit = 256 * 1024
+        ArtifactFileProtocol.undeclaredSize = [url.path: limit + 1]
+        defer { ArtifactFileProtocol.undeclaredSize = [:] }
+
+        let preview = try await client.refreshedArtifactDocument(target, shown: nil)
+        XCTAssertEqual(preview?.previewOnly, true)
+        let saved = await client.savedArtifactDocument(target)
+        XCTAssertEqual(saved?.previewOnly, true, "The offline copy must still ask for the whole file on Share")
+        let whole = try await client.artifactDocument(target)
+        XCTAssertEqual(try Data(contentsOf: whole.localURL).count, limit + 1)
+
+        ArtifactFileProtocol.undeclaredSize = [:]
+        let prefix = String(repeating: "a", count: limit - 1)
+        ArtifactFileProtocol.bodies[url.path] = prefix + "😀"
+        defer { ArtifactFileProtocol.bodies[url.path] = nil }
+        for name in ["notes.md", "sheet.csv", "source.yaml"] {
+            let message = try await client.chatFilePreview(url, fileName: name)
+            XCTAssertEqual(message.text, prefix, name)
+            XCTAssertEqual(message.fullDownload, url, name)
+        }
+    }
+
+    /// A file on screen is the view's own fact, so here a late file is a read that still accepts
+    /// an answer after the message.
+    func testFileWaitShowsTheRingThenTheMessageAndStartsAgain() async throws {
+        let start = ContinuousClock.now
+        var wait = FileWait()
+        func place(after seconds: Double, from start: ContinuousClock.Instant) -> FileWait.Place? {
+            wait.update(at: start + .seconds(seconds)); return wait.place
+        }
+        wait.start(at: start)
+        XCTAssertNil(place(after: 0.9, from: start), "A fast file shows no ring")
+        XCTAssertEqual(place(after: 1, from: start), .ring)
+        XCTAssertEqual(place(after: 29.9, from: start), .ring)
+        XCTAssertEqual(place(after: 30, from: start), .noAnswer)
+
+        let again = start + .seconds(40), load = wait.load
+        wait.start(at: again)
+        XCTAssertNotEqual(wait.load, load, "Try again starts the view's timer again")
+        XCTAssertNil(wait.place)
+        XCTAssertNil(place(after: 0.9, from: again))
+        XCTAssertEqual(place(after: 1, from: again), .ring)
+
+        wait.fail(URLError(.cannotConnectToHost))
+        XCTAssertEqual(wait.place, .failed(reason: nil), "A server that cannot be reached ends the wait")
+        XCTAssertEqual(place(after: 30, from: again), .failed(reason: nil), "The time does not replace a failure")
+        wait.fail(APIError(status: 503, message: "Busy"))
+        XCTAssertEqual(wait.place, .failed(reason: "Busy"))
+        wait.fail(APIError(status: 404, message: "Gone"))
+        XCTAssertEqual(wait.place, .notServed)
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ArtifactFileProtocol.self]
+        let client = APIClient(baseURL: URL(string: "https://artifact-test-late.example")!, session: URLSession(configuration: configuration))
+        ArtifactFileProtocol.body = "# Late"
+        _ = try await client.artifactDocument(ArtifactTarget(owner: .init(kind: .ticket, id: "t_late"), path: "artifacts/late.md", title: "Late"))
+        XCTAssertGreaterThan(ArtifactFileProtocol.lastTimeout, 30, "The read goes on after the message")
+    }
+
+    func testFileWaitLeavesTheReasonToTheConnectionBanner() {
+        func shown(_ place: FileWait.Place?, loss: Bool = true, quiet: Bool = false) -> FileWait.Place? {
+            FileWait.shown(place, duringLoss: loss, quiet: quiet)
+        }
+        for place in [FileWait.Place.failed(reason: "Busy"), .failed(reason: nil), .noAnswer] {
+            XCTAssertEqual(shown(place), .lost)
+            XCTAssertNil(shown(place, quiet: true), "A picture in a text shows nothing")
+            XCTAssertEqual(shown(place, loss: false), place, "The reason and Try again come back after the loss")
+            XCTAssertEqual(shown(place, loss: false, quiet: true), place)
+        }
+        XCTAssertEqual(shown(.ring), .ring)
+        XCTAssertEqual(shown(.notServed), .notServed)
+    }
+
+    @MainActor func testFileWaitKeepsAReadThatArrives() async throws {
+        let start = ContinuousClock.now
+        var wait = FileWait()
+        wait.start(at: start)
+        wait.update(at: start + .seconds(30)); XCTAssertEqual(wait.place, .noAnswer)
+        wait.answer(load: wait.load - 1); XCTAssertEqual(wait.place, .noAnswer, "Bytes of an older load do not count")
+        wait.answer(load: wait.load); XCTAssertEqual(wait.place, .ring)
+        wait.update(at: start + .seconds(90)); XCTAssertEqual(wait.place, .ring)
+
+        let read = wait.read
+        wait.returned(); XCTAssertEqual(wait.read, read, "A read that runs goes on")
+        XCTAssertTrue(wait.fail(URLError(.networkConnectionLost)), "It failed after the return, so it is read once more")
+        XCTAssertEqual(wait.read, read + 1); XCTAssertEqual(wait.place, .ring)
+        wait.start(at: start)
+        XCTAssertFalse(wait.fail(URLError(.networkConnectionLost)), "The next failure shows")
+        XCTAssertEqual(wait.place, .failed(reason: nil))
+        wait.returned(); XCTAssertEqual(wait.read, read + 2, "A failed file is read again")
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ArtifactFileProtocol.self]
+        let client = APIClient(baseURL: URL(string: "https://artifact-test-arrives.example")!, session: URLSession(configuration: configuration))
+        ArtifactFileProtocol.body = "# Arrives"
+        let arrived = expectation(description: "The download reports its first bytes")
+        _ = try await client.refreshedArtifactDocument(ArtifactTarget(owner: .init(kind: .ticket, id: "t_arrives"), path: "artifacts/a.md", title: "A"),
+                                                       shown: nil) { arrived.fulfill() }
+        await fulfillment(of: [arrived], timeout: 5)
+    }
+
     @MainActor func testPageCopyKeepsOwnFilesAndADeletedArtifactLosesItsCopy() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ArtifactFileProtocol.self]
@@ -339,8 +515,6 @@ final class ArtifactLogicTests: XCTestCase {
         let saved = await ArtifactCopies.shared.data(server: server, id: target.id, path: shot.path)
         XCTAssertEqual(saved, Data("B".utf8))
 
-        // A reply with no Content-Length that grows past the limit: the read stops there,
-        // and the older version leaves the copy.
         ArtifactFileProtocol.undeclaredSize = [shot.path: ArtifactCopies.fileLimit + 1]
         let grown = await client.refreshPageCopy(target, files: [shot])
         XCTAssertEqual(grown, false)
@@ -366,8 +540,6 @@ final class ArtifactLogicTests: XCTestCase {
         ArtifactFileProtocol.missing = []; ArtifactFileProtocol.declaredLength = [:]; ArtifactFileProtocol.undeclaredSize = [:]
     }
 
-    /// Bounds: the copy opened least recently leaves first, the copy just saved stays, one
-    /// page cannot outgrow the total, and a copy not opened within the age limit leaves.
     func testCopiesLeaveBySizeAndAge() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("copies-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -433,21 +605,19 @@ final class ArtifactLogicTests: XCTestCase {
 
 private final class TestClock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_000) }
 
-/// Serves one Markdown body with its version, and a 304 when the phone names that version.
 private final class ArtifactFileProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var body = ""
-    /// Bodies by request path, over `body`; a path in `failing` loses its connection.
     nonisolated(unsafe) static var bodies: [String: String] = [:]
     nonisolated(unsafe) static var failing: Set<String> = []
-    /// Paths that answer 404, and a Content-Length to declare in place of the real one.
     nonisolated(unsafe) static var missing: Set<String> = []
     nonisolated(unsafe) static var declaredLength: [String: Int] = [:]
-    /// Bodies of this many bytes, sent with no Content-Length, as a chunked reply would be.
     nonisolated(unsafe) static var undeclaredSize: [String: Int] = [:]
     nonisolated(unsafe) static var conditionalReads = 0
+    nonisolated(unsafe) static var lastTimeout: TimeInterval = 0
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasPrefix("artifact-test") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        Self.lastTimeout = request.timeoutInterval
         if Self.failing.contains(request.url!.path) { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)); return }
         let data = Self.undeclaredSize[request.url!.path].map { Data(repeating: 7, count: $0) }
             ?? Data((Self.bodies[request.url!.path] ?? Self.body).utf8)

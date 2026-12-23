@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Settings → Devices: the home, which is not removable, then each app that reached it.
-/// A device's page can remove it. The removed app erases itself when it next reaches the home.
 struct DevicesView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
@@ -14,25 +12,32 @@ struct DevicesView: View {
         List {
             if let list {
                 Section {
-                    Label {
-                        VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+                    HStack(spacing: PanelsTheme.Space.md) {
+                        SettingsRowIcon(symbol: TicketMachine.symbol(icon: list.home.icon))
+                        VStack(alignment: .leading, spacing: 2) {
                             MoreSelectableText(list.home.name)
                             MoreSelectableText("Your Regular Staff lives here", style: .footnote, color: PanelsTheme.muted)
                         }
-                    } icon: { Image(systemName: "desktopcomputer") }
+                    }
                     .padding(.vertical, PanelsTheme.Space.xs)
                     .accessibilityIdentifier("devices.home")
-                }.listRowBackground(PanelsTheme.raised)
+                } header: { SettingsHeading("Your Regular Staff") }.listRowBackground(PanelsTheme.raised)
                 Section {
                     ForEach(list.devices) { device in
-                        Button { opened = device } label: { DeviceRow(device: device) }
+                        Button { opened = device } label: {
+                            SettingsRow(device.title, symbol: device.symbol, detail: device.line()) { SettingsChevron() }.contentShape(Rectangle())
+                        }
                             .foregroundStyle(PanelsTheme.text)
+                            .systemCopyText(device.title + "\n" + device.line())
                             .accessibilityIdentifier("devices.row.\(device.id)")
                     }
-                } footer: {
-                    if let removedName {
-                        Text("\(removedName) removed").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
-                            .accessibilityIdentifier("devices.removed")
+                } header: {
+                    HStack(spacing: PanelsTheme.Space.sm) {
+                        SettingsHeading("Devices")
+                        if let removedName {
+                            Text("\(removedName) removed").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                                .accessibilityIdentifier("devices.removed")
+                        }
                     }
                 }.listRowBackground(PanelsTheme.raised)
             } else { ReadPlaceholder(label: "Reading devices…", error: error) { await load() } }
@@ -47,7 +52,7 @@ struct DevicesView: View {
             }
             .modifier(ServerConnectionBannerInset())
         }
-        .task(id: "\(store.baseURL):\(scenePhase == .active)") {
+        .task(id: "\(store.baseURL):\(scenePhase == .active):\(store.connectionSession)") {
             guard scenePhase == .active else { return }
             await load()
         }
@@ -63,30 +68,11 @@ struct DevicesView: View {
     }
 }
 
-private struct DeviceRow: View {
-    let device: DeviceEntry
-    var body: some View {
-        HStack(spacing: PanelsTheme.Space.md) {
-            Label {
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                    Text(device.title)
-                    Text(device.thisDevice ? "This iPhone" : "Last used \(DeviceTimes.used(device.lastUsed))")
-                        .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
-                }
-            } icon: { Image(systemName: device.symbol) }
-            Spacer(minLength: PanelsTheme.Space.sm)
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(PanelsTheme.faint)
-        }
-        .padding(.vertical, PanelsTheme.Space.xs)
-        .contentShape(Rectangle())
-    }
-}
-
-/// One device: when it was added and last used, and Remove, which asks to confirm.
 struct DeviceDetailView: View {
     let device: DeviceEntry
     let removed: (DeviceEntry) -> Void
     @Environment(AppStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirming = false
     @State private var removing = false
     @State private var error: String?
@@ -96,32 +82,45 @@ struct DeviceDetailView: View {
             Section {
                 MoreSelectableValue("Kind", value: device.kindLabel)
                 MoreSelectableValue("Added", value: DeviceTimes.day(device.added))
-                MoreSelectableValue("Last used", value: device.thisDevice ? "Now" : DeviceTimes.used(device.lastUsed))
+                MoreSelectableValue("Last used", value: device.lastUsedLabel)
             }.listRowBackground(PanelsTheme.raised)
-            if !device.canRemove {
-                Section {
-                    MoreSelectableText("This is the device you are using. Remove it from another device.", style: .footnote, color: PanelsTheme.muted)
-                }.listRowBackground(PanelsTheme.raised)
-            } else {
-                Section {
-                    Button(role: .destructive) { confirming = true } label: {
-                        Text(removing ? "Removing…" : "Remove from Regular Staff")
-                    }
-                    .disabled(removing)
-                    .accessibilityIdentifier("devices.remove")
-                    // On the button, so the confirm points at Remove where iOS shows a popover.
-                    .confirmationDialog("Remove \(device.title)?", isPresented: $confirming, titleVisibility: .visible) {
-                        Button("Remove from Regular Staff", role: .destructive) { Task { await remove() } }
-                    } message: {
-                        Text("It erases what it kept when it next connects.")
-                    }
-                    if let error { MoreSelectableText(error, style: .footnote, color: PanelsTheme.error) }
-                } footer: {
-                    Text("\(device.title) will no longer reach your Regular Staff. When it next connects, it erases what it kept and returns to its start. If you find it, you can add it again.")
-                }.listRowBackground(PanelsTheme.raised)
-            }
+            Section {
+                if device.canRemove { removeRow } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        MoreSelectableText("Remove")
+                        MoreSelectableText("This is the device you are using. To remove it, open Settings, Devices on another device.", style: .footnote, color: PanelsTheme.muted)
+                    }.padding(.vertical, PanelsTheme.Space.xs)
+                }
+            }.listRowBackground(PanelsTheme.raised)
         }
         .panelsNavigationTitle(device.title).panelsScreen()
+    }
+
+    /// The explanation always shows. The question changes only the buttons, in their own place.
+    private var removeRow: some View {
+        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                MoreSelectableText("Remove")
+                MoreSelectableText("\(device.title) will no longer reach your Regular Staff. When it next connects, it erases what it kept and returns to its start. If you find it, you can add it again.",
+                                   style: .footnote, color: PanelsTheme.muted)
+                if let error { MoreSelectableText(error, style: .footnote, color: PanelsTheme.error) }
+            }
+            // Borderless and bordered buttons take their own taps, so the row itself does nothing.
+            HStack(spacing: PanelsTheme.Space.sm) {
+                if confirming {
+                    Button("Cancel") { confirming = false }.disabled(removing)
+                        .accessibilityIdentifier("devices.remove.cancel")
+                    Button(role: .destructive) { Task { await remove() } } label: { Text(removing ? "Removing…" : "Remove from Regular Staff") }
+                        .disabled(removing)
+                        .accessibilityIdentifier("devices.remove.confirm")
+                } else {
+                    Button("Remove…", role: .destructive) { confirming = true; error = nil }
+                        .accessibilityIdentifier("devices.remove")
+                }
+            }
+            .buttonStyle(.bordered)
+            .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: confirming)
+        }.padding(.vertical, PanelsTheme.Space.xs)
     }
 
     @MainActor private func remove() async {
@@ -131,7 +130,7 @@ struct DeviceDetailView: View {
             try await store.client.removeDevice(device)
             Haptics.play(.success)
             removed(device)
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = ServerActionFailure.message(error); confirming = false; Haptics.play(.error) }
     }
 }
 
@@ -139,13 +138,5 @@ enum DeviceTimes {
     static func day(_ date: Date, now: Date = .now) -> String {
         let sameYear = Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
         return date.formatted(sameYear ? .dateTime.day().month(.wide) : .dateTime.day().month(.wide).year())
-    }
-    static func used(_ date: Date, now: Date = .now) -> String {
-        let minutes = Int(now.timeIntervalSince(date) / 60)
-        if minutes < 5 { return "just now" }
-        if minutes < 60 { return "\(minutes) minutes ago" }
-        if Calendar.current.isDate(date, inSameDayAs: now) { return minutes / 60 == 1 ? "an hour ago" : "\(minutes / 60) hours ago" }
-        if Calendar.current.isDateInYesterday(date) { return "yesterday" }
-        return day(date, now: now)
     }
 }

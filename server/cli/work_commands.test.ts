@@ -688,7 +688,8 @@ test('machine move-work sends an explicit owner and reports partial failures', a
     moved: true,
     error: 'The new conversation did not start.',
   };
-  const request = vi.spyOn(http, 'send').mockResolvedValue(result);
+  const path = '/api/work-moves/operations';
+  const request = vi.spyOn(http, 'send');
   const environment = { PLAN_SERVER_URL: 'http://127.0.0.1:19020', PLAN_ACTOR: '' };
   try {
     const ambiguous = await run(
@@ -697,28 +698,65 @@ test('machine move-work sends an explicit owner and reports partial failures', a
     );
     expect(ambiguous.exit_code).not.toBe(0);
     expect(request).not.toHaveBeenCalled();
-    const individual = await run(
-      ['machine', 'move-work', 'second', '--chief', '--json'],
-      environment,
+    const operation_id = 'move-one';
+    const feed = { operations: [{ operation_id, items: [{ owner: result.owner, result }] }] };
+    request.mockResolvedValueOnce({ operation_id }).mockResolvedValueOnce(feed);
+    const progress = vi.fn(async (_text: string) => {});
+    const args = ['machine', 'move-work', 'second', '--chief', '--json'];
+    const individual = await run(args, environment, undefined, progress);
+    expect(progress).toHaveBeenCalledWith(
+      expect.stringContaining('panels machine follow-move move-one'),
     );
-    expect(request).toHaveBeenLastCalledWith(expect.anything(), 'POST', '/api/work-moves', {
-      json_body: { owner: { kind: 'chief' }, machine_id: 'second' },
+    expect(request).toHaveBeenNthCalledWith(1, expect.anything(), 'POST', path, {
+      json_body: { owner: result.owner, machine_id: 'second' },
+    });
+    expect(request).toHaveBeenLastCalledWith(expect.anything(), 'GET', path, {
+      params: { operation_id },
     });
     expect(individual.exit_code).toBe(1);
     expect(JSON.parse(individual.stdout)).toEqual(result);
-    request.mockResolvedValueOnce({
-      results: [{ ...result, moved: false, error: 'Push work first.' }],
+    const { CliFailure } = await import('./errors.ts');
+    request
+      .mockRejectedValueOnce(
+        new CliFailure(
+          { exit_code: 1, stdout: '', stderr: 'busy' },
+          { refusal: { code: 'validation', detail: { operation_id } } },
+        ),
+      )
+      .mockResolvedValueOnce(feed);
+    expect(await run(args, environment)).toEqual(individual);
+    const interrupted = 'The server stopped before the move finished.';
+    request
+      .mockRejectedValueOnce(new CliFailure({ exit_code: 2, stdout: '', stderr: 'unavailable' }))
+      .mockResolvedValueOnce({
+        operations: [{ items: [{ result: { ...result, moved: false, error: interrupted } }] }],
+      });
+    const later = await run(['machine', 'follow-move', operation_id], environment);
+    expect(later).toMatchObject({ exit_code: 1, stdout: 'Chief: ' + interrupted + '\n' });
+    request.mockResolvedValueOnce({ operation_id }).mockResolvedValueOnce({
+      operations: [
+        {
+          everything: true,
+          items: [{ result: { ...result, moved: false, error: 'Push work first.' } }],
+        },
+      ],
     });
     const batch = await run(['machine', 'move-work', 'second', '--everything'], environment);
-    expect(request).toHaveBeenLastCalledWith(
-      expect.anything(),
-      'POST',
-      '/api/work-moves/everything',
-      {
-        json_body: { machine_id: 'second' },
-      },
-    );
+    expect(request).toHaveBeenCalledWith(expect.anything(), 'POST', path, {
+      json_body: { machine_id: 'second' },
+    });
     expect(batch).toMatchObject({ exit_code: 1, stdout: 'Chief: Push work first.\n' });
+    // Machine removal groups multiple items without setting the everything flag.
+    const results = [
+      { ...result, owner: { kind: 'ticket', id: 't_1' }, title: 'Guide', error: null },
+      result,
+    ];
+    request.mockResolvedValueOnce({
+      operations: [{ everything: false, items: results.map((result) => ({ result })) }],
+    });
+    const removal = await run(['machine', 'follow-move', operation_id, '--json'], environment);
+    expect(removal.exit_code).toBe(1);
+    expect(JSON.parse(removal.stdout)).toEqual({ results });
   } finally {
     request.mockRestore();
   }

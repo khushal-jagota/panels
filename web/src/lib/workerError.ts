@@ -9,11 +9,8 @@ import { turnFailureSentence } from "./conversation/transcript";
 export type RestartRequest = { rerun_command?: true };
 
 export type WorkerErrorWords = {
-  /** The red line itself. */
   line: string;
-  /** What happened, under the line when it opens. */
   body: string[];
-  /** Said only when a retry can repeat a message that may have arrived. */
   warn: string | null;
   action?: { kind: "connect_github" | "use_for_git"; words: string };
   /** The button that tries again: a Worker restarts, and a command reruns. The request says which
@@ -27,7 +24,6 @@ export type WorkerErrorWords = {
 
 export const MAY_RECEIVE_TWICE = "Restart and retry sends it again, so the Worker may receive it twice.";
 
-/** "The Boss's approval of Brief": who decided what, never "your note". */
 export function decisionPhrase(feedback: readonly UnresolvedDecisionFeedback[]): string {
   if (feedback.length > 1) return `${feedback.length} decisions`;
   const note = feedback[0];

@@ -14,8 +14,8 @@ export function read_codex_identity(
 ): BackendIdentity {
   const reported = outcome.standard_output.trim() || outcome.standard_error.trim();
   const cli_line = reported ? reported.split(/[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/)[0] : null;
-  if (outcome.exit_code !== 0 || reported.toLowerCase().includes('not logged in'))
-    return identity('unauthenticated');
+  if (reported.toLowerCase().includes('not logged in')) return identity('unauthenticated');
+  if (outcome.exit_code !== 0) return identity('unknown');
   if (standing === null)
     return reported ? identity('authenticated', null, cli_line) : identity('unknown');
   const stored = standing.stored;

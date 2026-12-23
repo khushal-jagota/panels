@@ -9,7 +9,7 @@ import type { BackendRequest } from '../executor/wire.generated.ts';
 import { decode_machine_update } from '../conversation/snapshot/machine.ts';
 /** Distinct gap: Home-only card tests cannot prove provider state stays with its machine. */
 import { expect, test, vi } from 'vitest';
-import { fixture, fixture_path } from './ticket_fixture.ts';
+import { create, fixture, fixture_path } from './ticket_fixture.ts';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import {
@@ -246,6 +246,67 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         })
       ).json();
       expect(unchanged.resources[0].revision).toBe(versioned.revision);
+      if (machine_id === HOME_MACHINE_ID) {
+        const ticket = create(database);
+        const ticketPath = backend_resource_key({ ticket_id: ticket.id }, HOME_MACHINE_ID);
+        const otherPath = backend_resource_key(
+          { machine_id: ORIGINAL_MAC_MACHINE_ID },
+          HOME_MACHINE_ID,
+        );
+        const read = async (url: string) => {
+          if (url === otherPath)
+            return (
+              await app.inject({
+                url: '/api/resource-versions?keys=' + encodeURIComponent(JSON.stringify([url])),
+              })
+            ).json().resources[0];
+          return (
+            await app.inject(
+              url === ticketPath
+                ? {
+                    method: 'POST',
+                    url: '/api/conversation/backends?versioned=true',
+                    payload: { ticket_id: ticket.id },
+                  }
+                : { url: url + '&versioned=true' },
+            )
+          ).json();
+        };
+        database.write((tx) =>
+          tx.run(
+            "UPDATE machine_backend_snapshots SET snapshot_json=json_set(snapshot_json,'$.models_good_at',read_at) WHERE machine_id=? AND backend_key=?",
+            [machine_id, key],
+          ),
+        );
+        const before = await Promise.all([path, ticketPath, otherPath].map(read));
+        const mark = (failed: boolean) =>
+          database.write((tx) =>
+            tx.run(
+              "UPDATE machine_backend_snapshots SET snapshot_json=json_set(snapshot_json,'$.models_failed',json(?)) WHERE machine_id=? AND backend_key=?",
+              [JSON.stringify(failed), machine_id, key],
+            ),
+          );
+        mark(true);
+        const after = await Promise.all([path, ticketPath, otherPath].map(read));
+        for (const index of [0, 1]) {
+          expect(before[index].revision).toBeTruthy();
+          expect(after[index].revision).not.toBe(before[index].revision);
+          expect(after[index].key).toBe(index ? ticketPath : resource_key);
+          expect(after[index].epoch).toBe(before[index].epoch);
+          const { readiness, ...rest } = after[index].body.backends[0];
+          expect(readiness.models.reason).toBeTruthy();
+          expect(readiness.models.stale).toBe(true);
+          expect(readiness.models.last_good_at).toBe(
+            before[index].body.backends[0].readiness.models.last_good_at,
+          );
+          expect({ ...rest, readiness: before[index].body.backends[0].readiness }).toEqual(
+            before[index].body.backends[0],
+          );
+        }
+        expect(after[2].revision).toBeTruthy();
+        expect(after[2].revision).toBe(before[2].revision);
+        mark(false);
+      }
       write.mockClear();
       expect(operations).toEqual([]);
       expect(write).not.toHaveBeenCalled();
@@ -489,7 +550,6 @@ test.each(['unavailable', 'unauthenticated', 'failed'] as const)(
   (outcome) => {
     const state = new BackendStateStore(fixture());
     const failure = { backend_key: key, outcome, detail: 'Why', observed_at: null, windows: [] };
-    // A provider that never succeeded still records its failure.
     state.keep_usage_result(failure, ORIGINAL_MAC_MACHINE_ID);
     expect(state.read_usage(key, ORIGINAL_MAC_MACHINE_ID)).toBeNull();
     expect(state.read_failed_usage(key, ORIGINAL_MAC_MACHINE_ID)).toMatchObject({
@@ -795,7 +855,6 @@ test('a fresh card admits no command, an old card is read again, and a failed re
   expect(await relay.snapshot(key)).toMatchObject(snapshot);
   expect(put).not.toHaveBeenCalled();
 
-  // The machine signed in to another account outside Panels, after the card was read.
   const old = new Date(Date.now() - CARD_REREAD_AFTER_MS - 1000);
   database.write((tx) =>
     tx.run('UPDATE machine_backend_snapshots SET read_at=? WHERE backend_key=?', [
@@ -811,7 +870,6 @@ test('a fresh card admits no command, an old card is read again, and a failed re
   const read_at = card().read_at!;
   expect(read_at.getTime()).toBeGreaterThan(old.getTime());
 
-  // A forced read that times out keeps the card, marked, with its read time unchanged.
   answer = null;
   const kept = await relay.snapshot(key, { refresh: true });
   expect(kept.identity?.account_label).toBe('new@x');
@@ -819,10 +877,37 @@ test('a fresh card admits no command, an old card is read again, and a failed re
     read_at,
     refresh_failure: { failed_at: expect.any(Date), reason: 'The machine did not answer in time.' },
   });
-  // The next answer clears the mark.
-  answer = { model_list: moved };
-  await relay.snapshot(key, { refresh: true });
+  // Setup has completed. Its forced read must not join an older forced read.
+  const held = Promise.withResolvers<unknown>();
+  answer = held.promise;
+  const earlier = relay.snapshot(key, { refresh: true });
+  await Promise.resolve();
+  const installed = {
+    ...moved,
+    version: '2',
+    identity: { ...moved.identity, account_label: 'after install' },
+  };
+  answer = { model_list: installed };
+  expect(await relay.snapshot(key, { refresh: true, after_change: true })).toMatchObject(installed);
+  held.resolve({ model_list: moved });
+  await earlier;
+  expect(relay.retained(key)).toMatchObject(installed);
   expect(card().refresh_failure).toBeNull();
+  database.write((tx) =>
+    tx.run('UPDATE machine_backend_snapshots SET read_at=? WHERE backend_key=?', [
+      old.toISOString(),
+      key,
+    ]),
+  );
+  const background = Promise.withResolvers<unknown>();
+  answer = background.promise;
+  expect(await relay.snapshot(key)).toMatchObject(installed);
+  expect(put).toHaveBeenLastCalledWith({ backend_key: key, refresh: false });
+  answer = { model_list: moved };
+  const fresh = relay.snapshot(key, { refresh: true, after_change: true });
+  expect(put).toHaveBeenLastCalledWith({ backend_key: key, refresh: true });
+  expect(await fresh).toMatchObject(moved);
+  background.resolve({ model_list: installed });
   await relay.stop({ deadline: performance.now() / 1000 + 5 });
 });
 
@@ -1113,7 +1198,6 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         [machine_id, 'antigravity', 'Machine account', null],
       ]);
       expect(every.readings[0].machine_name).toEqual(expect.any(String));
-      // The failed codex refresh is served beside the readings, with its time.
       expect(every.failures).toEqual([
         {
           machine_id,
@@ -1136,8 +1220,6 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       expect(
         new Set(accounts.map((account: { backend_key: string }) => account.backend_key)),
       ).toEqual(new Set([key, claude_key, antigravity_key]));
-      // A card shows the account its machine signs in to now. Sign back in to the account the
-      // figures were read for.
       database.write((tx) => save_machine_model_list(tx, machine_id, cards.get(claude_key)!));
       // A family window covers each model of its family that no window names exactly, and
       // cards leave out a window with no reset time.
@@ -1207,8 +1289,8 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           identity: { ...snapshot.identity!, account_label: 'other@example.com' },
         }),
       );
-      // A refresh whose card read failed reads new figures for an account it cannot name. The
-      // card's account stays current and marked as failed; it is never stamped on the figures.
+      // After a failed card read, the card's account stays current and marked failed; it is never
+      // stamped on the new figures.
       database.write((tx) =>
         keep_backend_card_failure(
           tx,

@@ -57,7 +57,7 @@ A few writers commit quietly on purpose: skill history, conversation-only rows, 
 
 Deployment status and the "this app is older than the server" prompt ride the same wake, then make a small status read. See [Deployment](deployment.md).
 
-The phone follows the same rules, with one known gap: a Ticket action there still waits for a few shell reads before its busy mark ends. It publishes successful reads before replaceable disk writes, and a cache failure does not replace a durable-save error. It saves an outgoing message on the device first and sends it from there, so a send never waits for the network.
+The phone follows the same rules, with one known gap: a Ticket action there still waits for a few shell reads before its busy mark ends. It publishes successful reads before replaceable disk writes, and a cache failure does not replace a durable-save error. It saves an outgoing message on the device first and sends it from there, so a send never waits for the network. A change can arrive while a read of the same data runs. If a person caused it, the phone stops that read and reads again at once. If the server reported it, that read ends first, and one more read follows.
 
 ## A moved server in the browser
 
@@ -110,7 +110,8 @@ The cache limits inactive responses. When a phone screen opens, it checks saved 
 - `web/src/lib/mutate.ts`: the browser's write door.
 - `web/src/lib/liveSocket.ts`: the browser's one socket and its connection status. `web/src/lib/changeStream.ts` and `web/src/lib/resourceVersions/`: the change signal and the revision check.
 - `web/src/lib/clientIdentity.ts` and `web/src/lib/requestLimit/`: the browser's fetch boundary and its time limits.
-- `ios/Panels/Core/Networking/LiveSocket.swift`: the phone's one socket, the same rules in Swift. A stream ends with an error on a drop, and its owner (`ResourceOwner`, `AppStore`, the conversation tail) reopens it.
+- `ios/Panels/Core/Networking/LiveSocket.swift`: the phone's one socket, the same rules in Swift. A stream ends with an error on a drop, and its reader (`ResourceOwner`, `AppStore`, the conversation tail) asks again at once. The socket holds the request until it is ready.
+- `ios/Panels/Core/Networking/ServerConnection.swift`: the one owner of the phone's connection. It decides when the socket tries again, and when an outage shows.
 - `ios/Panels/Core/Networking/ResourceOwner.swift`: the phone's ordinary resources, active demand, and revision admission.
 - `web/src/lib/conversation/view/`: the conversation tail reader.
 

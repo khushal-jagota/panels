@@ -96,12 +96,14 @@ function engine_for(
   manifest: Pick<DriverManifest, 'home' | 'sign_in' | 'sign_out'>,
   script: string,
   signed_in: () => string | null,
+  status_poll_seconds = 10,
 ): SignInEngine {
   const executable = join(home, 'agent');
   writeFileSync(executable, script);
   chmodSync(executable, 0o755);
   return new SignInEngine({
     label: 'Test agent',
+    bounds: { status_poll_seconds },
     manifest,
     environment: process.env,
     home,
@@ -124,8 +126,8 @@ afterEach(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
-// Risk: the paste path — the agent's printed link, the paste check and the stdin handoff —
-// breaks, or a paste from another sign-in reaches the agent and ends the sign-in in force.
+// Risk: A paste from another sign-in reaches the agent and ends the sign-in in force, or the
+// paste path breaks.
 test('a pasted return address is checked, handed to the agent, and confirmed by the status probe', async () => {
   const started = await engine.start();
   expect(started).toMatchObject({
@@ -162,9 +164,8 @@ test('cancel stops the agent and ends the sign-in', async () => {
   expect(login_is_running()).toBe(false);
 });
 
-// Risk: sign-out never reaches the agent, so its login stays saved; or the card keeps showing
-// the confirmed sign-in it removed; or a failed logout escapes as an unmapped error; or an
-// agent that is already signed out fails the sign-out step of another-account.
+// Risk: Sign-out never reaches the agent, so its login stays saved, or a signed-out agent fails
+// the sign-out step of another-account.
 test('sign-out removes the login through ACP logout to a short-lived agent', async () => {
   const started = await engine.start();
   await engine.submit_return_url(started.session_id, `${RETURN}?state=fake-state&code=good-code`);
@@ -194,9 +195,8 @@ test('sign-out removes the login through ACP logout to a short-lived agent', asy
   await expect(engine.sign_out!()).resolves.toBeUndefined();
 });
 
-// Risk: the hidden terminal (`script`) path fails, so the agents that refuse a pipe (Maki,
-// Factory Droid, Pi) cannot sign in; or a menu answer reads the wrong number; or the
-// code is read with the terminal's escapes in it; or the agent's own finish is not confirmed.
+// Risk: The hidden terminal path fails, so agents that refuse a pipe (Maki, Factory Droid, Pi)
+// cannot sign in.
 test('a device-code agent in a hidden terminal gets its menu answer and finishes by itself', async () => {
   await engine.shutdown();
   const saved = join(home, 'login');
@@ -227,6 +227,67 @@ test('a device-code agent in a hidden terminal gets its menu answer and finishes
   });
   await expect.poll(() => engine.read()?.state, { timeout: 10_000 }).toBe('confirmed');
   expect(engine.read()).toMatchObject({ account_label: 'ana@example.test', user_code: null });
+
+  // One terminal stays open. Only a transition observed by its own ACP peer can stop it.
+  await engine.shutdown();
+  const status = join(home, 'status');
+  const log = join(home, 'requests');
+  const peer = `#!/usr/bin/env node
+const fs = require('node:fs');
+const log = (line) => fs.appendFileSync(__dirname+'/requests',line+'\\n');
+if (process.argv[2] === 'acp') {
+  log('start');
+  require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+    const {id,method,params} = JSON.parse(line);
+    log(method);
+    const result = method === 'initialize' ? {protocolVersion:1,agentCapabilities:{auth:{status:{}}}} :
+      {state:fs.readFileSync(__dirname+'/status','utf8'),accounts:[{name:'private'}]};
+    console.log(JSON.stringify({jsonrpc:'2.0',id,result}));
+  });
+} else {
+  console.log('https://auth.example.test/device');
+  setInterval(()=>{if(fs.existsSync(__dirname+'/exit')) process.exit(0)},50);
+}
+`;
+  writeFileSync(status, 'authenticated');
+  engine = engine_for(
+    {
+      home: undefined,
+      sign_in: {
+        kind: 'command',
+        arguments: [],
+        link: /https:\/\/auth.example.test\/device/,
+        keeps_running: true,
+      },
+      sign_out: { kind: 'acp', arguments: ['acp'] },
+    },
+    peer,
+    () => 'cached',
+    0.3,
+  );
+  const startedAgain = await engine.start();
+  const requests = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
+  await expect.poll(() => requests().length).toBeGreaterThanOrEqual(4);
+  expect(engine.read()?.state).toBe('pending');
+  for (const value of ['not_required', 'unknown', 'unauthenticated']) {
+    const n = requests().length;
+    writeFileSync(status, value);
+    await expect.poll(() => requests().length).toBeGreaterThan(n + 1);
+    expect(engine.read()?.state).toBe('pending');
+  }
+  writeFileSync(status, 'authenticated');
+  await expect.poll(() => engine.read()?.state).toBe('confirmed');
+  expect(engine.read()).toMatchObject({ session_id: startedAgain.session_id, account_label: null });
+  expect(requests().filter((line) => line !== 'auth/status')).toEqual(['start', 'initialize']);
+  writeFileSync(status, 'unauthenticated');
+  const replacement = await engine.start();
+  await expect.poll(() => requests().filter((line) => line === 'start').length).toBe(2);
+  await engine.cancel(replacement.session_id);
+  writeFileSync(status, 'authenticated');
+  expect(engine.read()?.state).toBe('ended');
+  await engine.start();
+  writeFileSync(join(home, 'exit'), '');
+  await expect.poll(() => engine.read()?.state).toBe('ended');
 }, 15_000);
 
 // Risk: a pipe or terminal read cuts a link, a code or an escape sequence in two, and the
@@ -245,7 +306,6 @@ test('a link and code cut across output chunks are read whole', () => {
   expect(reader.offer()).toBeNull();
   reader.add('IJ\n');
   expect(reader.offer()).toEqual({ link: 'https://example.test/device?x=1', code: 'ABCDE-FGHIJ' });
-  // A link at the very end counts once the agent goes quiet.
   const quiet = new OutputReader({ link: /https:\/\/example\.test\/device\S*/ });
   quiet.add('Open https://example.test/device');
   expect([quiet.offer(), quiet.offer(true)]).toEqual([

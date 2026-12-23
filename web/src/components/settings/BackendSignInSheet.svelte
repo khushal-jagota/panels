@@ -1,6 +1,5 @@
 <script module lang="ts">
   import type { BackendSnapshot } from "../../lib/conversation/wire";
-  /** One machine the sheet can act on. An away machine is listed but not ticked. */
   export type SheetChoice = { machineId: string; name: string; available: boolean; snapshot: BackendSnapshot };
   /** What a read before the sign-in found: the machine to sign in, or why nobody can sign in. */
   export type SheetReading = { choice: SheetChoice } | { problem: string; canTryAgain: boolean };
@@ -39,7 +38,6 @@
   let reading = $state<{ problem: string | null; tryAgain: (() => void) | null } | null>(null);
   let readings = 0;
 
-  /** `tick` names the machines ticked at first. Without it, every available machine is. */
   export function open(next: { key: ConversationBackendKey; label: string }, nextAction: SheetAction, nextChoices: SheetChoice[],
     tick?: ReadonlySet<string>): void {
     if (frame.isOpen()) return;

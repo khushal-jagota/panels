@@ -59,7 +59,22 @@ export interface BackendUpdateAdvisory {
   readonly update_available: boolean;
   readonly detail: string;
 }
+export const cancelled_catalog = Symbol('cancelled catalog');
+export const pending_advisory = Symbol('pending update check');
 export interface BackendSnapshot {
+  readonly [cancelled_catalog]?: boolean;
+  readonly [pending_advisory]?: Promise<
+    Pick<BackendSnapshot, 'update_advisory' | 'advisory_failed'>
+  >;
+  readonly profile_key?: string;
+  readonly login_good_at?: string;
+  readonly models_good_at?: string;
+  readonly login_failed?: boolean;
+  readonly models_failed?: boolean;
+  readonly discard_previous?: boolean;
+  readonly advisory_pending?: boolean;
+  readonly advisory_failed?: boolean;
+  readonly version_failed?: boolean;
   readonly backend_key: BackendInstanceId;
   readonly installed: boolean;
   readonly executable_path: string | null;
@@ -75,7 +90,6 @@ export interface BackendSnapshot {
   readonly model_read?: ModelRead;
   readonly [model_read_facts]?: ModelReadFacts;
 }
-/** When a card's machine last answered, and the last read that failed since then. */
 export interface BackendCardRead {
   readonly read_at: Date | null;
   readonly refresh_failure: { readonly failed_at: Date; readonly reason: string } | null;
@@ -129,6 +143,7 @@ export interface BackendProbeEnvironment {
   ): Promise<string | null>;
 }
 export interface SnapshotOptions {
+  readonly signed_out?: boolean;
   /** An earlier read can predate the change, even if it was a forced read. */
   readonly after_change?: boolean;
   /** The change is not a sign-in, so what earlier reads proved about each model still holds. */
@@ -174,27 +189,20 @@ export interface BackendHttpRuntime {
       options?: { signal?: AbortSignal },
     ): Promise<BackendUsageResult>;
   };
-  /** Card order and the unknown-backend choice list. */
   readonly backend_ids: readonly BackendInstanceId[];
-  /** The backend's sign-in, or null when Panels cannot sign it in. */
   sign_in(backend_key: string): DriverSignInController | null;
   readonly machine_backends?: (
     machine_id: string,
   ) => import('../../executor/backend_control_relay.ts').MachineBackendControls | null;
   readonly machine_catalog: (machine_id: string) => RemoteCatalogSource | null;
-  /** The drivers this build carries, in registry order. GET /api/drivers lists them. */
   readonly drivers: readonly CardDriver[];
-  /** The driver behind an instance id: its registry entry's driver, else null. */
   driver_of(backend_key: string): CardDriver | null;
-  /** The instance has an allowance_usage hook. */
   reports_allowance_usage(backend_key: string): boolean;
 }
-/** The static half of a driver that cards and the driver list read. */
 export type CardDriver = BuiltInDriverFacts;
-/** One backend card: the instance it describes and the driver status that probes it. */
 export interface BackendCardSource {
+  readonly profile_key?: string;
   readonly instance_id: BackendInstanceId;
-  /** Machine mode runs this executable's `--version` before reusing a kept card. */
   readonly executable_name: string;
   readonly home?: DriverManifest['home'];
   /** How the engine installs this agent. Absent: it cannot. */
@@ -202,7 +210,6 @@ export interface BackendCardSource {
   readonly status: DriverStatus;
 }
 export interface BackendSnapshotServiceOptions {
-  /** Card order. */
   readonly sources: readonly BackendCardSource[];
   readonly keep_complete_model_list?: (snapshot: BackendSnapshot) => void | Promise<void>;
   readonly environment: BackendProbeEnvironment;
@@ -216,6 +223,7 @@ export interface BackendSnapshotServiceOptions {
   readonly observed?: (source: BackendCardSource, snapshot: BackendSnapshot) => void;
 }
 export interface CatalogAnswer {
+  readonly cancelled?: boolean;
   readonly models: readonly BackendModel[];
   readonly reasoning_effort_options: readonly string[];
   readonly default_model_id: string | null;

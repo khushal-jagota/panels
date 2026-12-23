@@ -8,13 +8,18 @@ struct SidebarView: View {
     let width: CGFloat
     let current: AppDestination
     let reviewBadge: Int
+    var opening: Bool = false
     let select: (AppDestination) -> Void
     /// Opens the Settings page itself.
     let openSettings: () -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     private var avatars: ResourceHandle<AvatarsResponse> { store.resources.handle(AvatarResources.all) }
+    @State private var crewClock = SidebarCrewClock()
+    @State private var scrolling = false
+    @State private var visibleCards = Set<String>()
     /// The card open above the bottom row, one at a time.
     @State private var drawer: SidebarDrawer?
     /// What the box holds: the open card, or the one closing, so it closes with its content.
@@ -24,25 +29,30 @@ struct SidebarView: View {
     @State private var boxHeight: CGFloat = 0
     /// Counts closes, so only the latest close empties the box when it ends.
     @State private var closes = 0
-    @State private var settledBusy: String?
-    @State private var settledError: String?
+    @Environment(RowActions.self) private var actions
     /// How far the list runs past its bottom edge, which sets the depth of its fade.
     @State private var listBelow: CGFloat = 0
     @State private var panelHeight: CGFloat = 0
+    @State private var slotHeight: CGFloat = 0
 
     var body: some View {
+        let workingCrews = store.resolvedWorkingCrews
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: PanelsTheme.Web.Rail.gap) {
-                    card("sidebar-chief", owner: .chief, title: store.chief?.label ?? "The Boss",
-                         signal: store.chiefSignal, destination: .chief)
+                    card("sidebar-chief", owner: .chief, title: store.chief?.label ?? RoleName.boss,
+                         signal: store.chiefSignal, destination: .chief, workingCrews: workingCrews)
                     ForEach(store.managers) { manager in
                         card("sidebar-manager-\(manager.id)", owner: .manager(manager.id), title: manager.title,
-                             signal: manager.conversationSignal, destination: .manager(manager.id))
+                             signal: manager.conversationSignal, destination: .manager(manager.id),
+                             workingCrews: workingCrews)
                     }
                 }.padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.vertical, PanelsTheme.Web.Rail.gap)
             }
             .scrollIndicators(.hidden)
+            .onScrollPhaseChange { _, phase in
+                scrolling = phase != .idle
+            }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY
             } action: { _, below in listBelow = max(0, below) }
@@ -70,11 +80,13 @@ struct SidebarView: View {
                 .clipped()
                 .allowsHitTesting(drawer != nil)
                 .accessibilityHidden(drawer == nil)
+                SidebarCardSlot()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { slotHeight = $0 }
                 bottomRow
             }
             .padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.top, PanelsTheme.Web.Rail.gap)
         }
-        .background(PanelsTheme.Web.surface)
+        .background(PanelsTheme.Web.ground)
         .foregroundStyle(PanelsTheme.Web.text)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
         .resourceDemand(avatars)
@@ -87,27 +99,63 @@ struct SidebarView: View {
         .onChange(of: drawer == .settled, initial: true) { _, open in
             store.setNavigationDemand("sidebar.settled", open ? [ViewWindowRequest(section: "settled", limit: NavigationScope.maximumWindowRows)] : nil)
         }
-        .onDisappear { store.setNavigationDemand("sidebar.settled", nil) }
-        .onChange(of: store.baseURL) { _, _ in drawer = nil; shown = nil; boxHeight = 0; settledError = nil }
+        .onChange(of: scenePhase == .active && !reduceMotion, initial: true) { _, active in
+            crewClock.setActive(active)
+        }
+        .onChange(of: workingCrews, initial: true) { _, next in
+            store.rememberWorkingCrews(next)
+        }
+        .onDisappear {
+            store.setNavigationDemand("sidebar.settled", nil)
+            crewClock.stop()
+            CrewPainter.shared.cancelPending()
+        }
+        .onChange(of: store.baseURL) { _, _ in drawer = nil; shown = nil; boxHeight = 0 }
     }
 
     private func card(_ identifier: String, owner: AvatarOwner, title: String, signal: ConversationSignal?,
-                      destination: AppDestination) -> some View {
+                      destination: AppDestination, workingCrews: [String: [String]?]?) -> some View {
         let title = InlineMarkdown.label(title)
         let selected = current == destination
         let look = AvatarDrafts.shared.shown(owner, in: avatars.value)
-        return SidebarChoice(copy: title, action: { select(destination) }) {
-            Text(title)
+        let target = switch owner {
+        case .chief: Principal(kind: "chief", id: "chief")
+        case .manager(let id): Principal(kind: "manager", id: id)
         }
-        .buttonStyle(SidebarPortraitStyle(width: width, title: title, look: look, signal: signal))
-        .accessibilityLabel(title)
-        .accessibilityValue(signal?.spokenState ?? "")
-        .accessibilityIdentifier(identifier)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        let busy = actions.isBusy(target.id)
+        let crewTickets = WorkingCrewsResolver.crew(for: target.id, in: workingCrews)
+        let isVisible = visibleCards.contains(target.id)
+        return Button { select(destination) } label: { Text(title) }
+            .buttonStyle(SidebarPortraitStyle(width: width, cardId: target.id, title: title, look: look,
+                                              signal: signal, crewTickets: crewTickets, crewClock: crewClock,
+                                              crewVisible: isVisible, suppressCrewMotion: scrolling || opening))
+            .accessibilityLabel(title)
+            .accessibilityValue(CrewWords.cardAccessibilityValue(spokenSignal: signal?.spokenState,
+                                                                 workingCount: crewTickets?.count))
+            .accessibilityIdentifier(identifier)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .onScrollVisibilityChange(threshold: 0.01) { visible in
+                if visible { visibleCards.insert(target.id) } else { visibleCards.remove(target.id) }
+                crewClock.setCardVisible(target.id, visible: visible)
+            }
+            .pageActionMenu(PageAction.agentMenu(settled: owner == .chief ? nil : false), radius: PanelsTheme.Web.cardRadius,
+                            can: { actions.can($0, target.id) }) {
+                run($0, on: target, title: title)
+            }
+            .opacity(busy ? 0.45 : 1).disabled(busy)
+    }
+
+    private func run(_ action: PageAction, on target: Principal, title: String) {
+        actions.run(action, on: target, title: title, machineID: store.chief?.machineId, client: store.client) { await store.refresh() }
     }
 
     /// A card's content stops at about half the Sidebar and scrolls past it.
-    private var cardContentLimit: CGFloat { max(160, panelHeight / 2 - 30) }
+    /// A status card that larger text made taller than its usual 204 points takes the rest from here.
+    /// On a short panel, as in landscape, it also leaves room for the bottom row.
+    private var cardContentLimit: CGFloat {
+        let half = max(160, panelHeight / 2 - 30 - max(0, slotHeight - 204))
+        return max(44, min(half, panelHeight - slotHeight - 120))
+    }
 
     /// The same icon closes its card; another icon puts its card in the box at once, and the
     /// box moves to its height. The card measures itself before the box opens to it.
@@ -155,10 +203,12 @@ struct SidebarView: View {
     /// review", or "All clear". When the words no longer fit, the count and the icon stay.
     private var reviewCard: some View {
         let onReview = current == .review
+        let reviewColor = reviewBadge > 0 ? PanelsTheme.Web.accent
+            : (onReview ? PanelsTheme.Web.secondary : PanelsTheme.Web.tertiary)
         let icon = Image(systemName: "tray").font(.system(size: 17))
-            .foregroundStyle(onReview ? PanelsTheme.Web.secondary : PanelsTheme.Web.tertiary)
+            .foregroundStyle(reviewColor)
         let count = Text(String(reviewBadge)).panelsScaledFont(size: 17, weight: .semibold).monospacedDigit()
-            .foregroundStyle(PanelsTheme.Web.accent)
+            .foregroundStyle(reviewColor)
         let words = Text(reviewBadge > 0 ? "to review" : "All clear")
             .foregroundStyle(onReview ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
         return Button { select(.review) } label: {
@@ -224,17 +274,14 @@ struct SidebarView: View {
                 Text("Nothing is settled.").panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
                     .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             }
-            if let settledError {
-                Text(settledError).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
-                    .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
-            }
         }
     }
 
     private func settledRow(_ manager: ManagerSummary) -> some View {
         let title = InlineMarkdown.label(manager.title)
+        let target = Principal(kind: "manager", id: manager.id)
         return HStack(spacing: 8) {
-            SidebarChoice(copy: title) { select(.manager(manager.id)) } label: {
+            Button { select(.manager(manager.id)) } label: {
                 HStack {
                     FeltAvatarView(owner: .manager(manager.id), size: 32, role: .settled)
                     Text(title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
@@ -243,10 +290,13 @@ struct SidebarView: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(SidebarButtonStyle(resting: manager.conversationSignal?.messageForOwner == true ? PanelsTheme.Web.strong : PanelsTheme.Web.railRow))
                 .conversationAccessibility(label: title, signal: manager.conversationSignal)
+                .pageActionMenu(PageAction.agentMenu(settled: true), can: { actions.can($0, target.id) }) {
+                    run($0, on: target, title: title)
+                }
             // A phone has no hover, so Reopen stays in sight on every row.
-            Button("Reopen") { reopen(manager.id) }
+            Button("Reopen") { run(.reopen, on: target, title: title) }
                 .panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
-                .disabled(settledBusy != nil).accessibilityLabel("Reopen \(title)")
+                .disabled(!actions.can(.reopen, target.id)).accessibilityLabel("Reopen \(title)")
         }.panelsScaledFont(size: PanelsTheme.Web.rowSize)
             .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
             .frame(minHeight: 44)
@@ -260,18 +310,6 @@ struct SidebarView: View {
         }
         .panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
         .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(minHeight: 30)
-    }
-
-    private func reopen(_ id: String) {
-        guard settledBusy == nil else { return }
-        settledBusy = id; settledError = nil
-        Task {
-            defer { settledBusy = nil }
-            do {
-                try await store.client.setManagerSettled(id, settled: false)
-                Haptics.play(.success); await store.refresh()
-            } catch { Haptics.play(.error); settledError = error.localizedDescription }
-        }
     }
 }
 
@@ -324,7 +362,6 @@ private struct SidebarUsageCard: View {
     private var busy: Bool { refreshing || resource.value?.refresh.running == true }
 
     var body: some View {
-        let now = Date.now
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Usage")
@@ -342,29 +379,31 @@ private struct SidebarUsageCard: View {
             .panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
             .padding(.leading, PanelsTheme.Web.Rail.textInset).frame(height: 36)
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let refreshError { note(refreshError) }
-                    if let accounts = resource.value {
-                        ForEach(Array(accounts.accounts.enumerated()), id: \.element.id) { index, account in
-                            // The desktop's hairline between accounts runs the card's inner width.
-                            if index > 0 {
-                                Rectangle().fill(PanelsTheme.Web.border).frame(height: 1 / displayScale)
-                                    .padding(.horizontal, -PanelsTheme.Web.Rail.textInset).padding(.vertical, PanelsTheme.Space.sm)
+                TimelineView(.periodic(from: .now, by: 30)) { clock in
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let refreshError { note(refreshError) }
+                        if let accounts = resource.value {
+                            ForEach(Array(accounts.accounts.enumerated()), id: \.element.id) { index, account in
+                                // The desktop's hairline between accounts runs the card's inner width.
+                                if index > 0 {
+                                    Rectangle().fill(PanelsTheme.Web.border).frame(height: 1 / displayScale)
+                                        .padding(.horizontal, -PanelsTheme.Web.Rail.textInset).padding(.vertical, PanelsTheme.Space.sm)
+                                }
+                                // The driver's colour, as the desktop's card takes it; a source no driver
+                                // names takes the desktop's neutral grey.
+                                SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey),
+                                                    color: PanelsTheme.providerColor(UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
+                                                    now: clock.date)
                             }
-                            // The driver's colour, as the desktop's card takes it; a source no driver
-                            // names takes the desktop's neutral grey.
-                            SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey),
-                                                color: PanelsTheme.providerColor(UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
-                                                now: now)
+                            if accounts.accounts.isEmpty { note("No account reports limits yet.") }
+                        } else if resource.error != nil {
+                            note("Could not read limits.")
+                        } else {
+                            note("Reading limits…")
                         }
-                        if accounts.accounts.isEmpty { note("No account reports limits yet.") }
-                    } else if resource.error != nil {
-                        note("Could not read limits.")
-                    } else {
-                        note("Reading limits…")
                     }
+                    .padding(.horizontal, PanelsTheme.Web.Rail.textInset).padding(.bottom, PanelsTheme.Space.sm)
                 }
-                .padding(.horizontal, PanelsTheme.Web.Rail.textInset).padding(.bottom, PanelsTheme.Space.sm)
             }
             .frame(maxHeight: contentLimit).fixedSize(horizontal: false, vertical: true)
             .scrollBounceBehavior(.basedOnSize)
@@ -378,20 +417,12 @@ private struct SidebarUsageCard: View {
             .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
     }
 
-    /// The one refresh, as on the Usage page: it answers as the run starts, and each account
-    /// then settles as its machines answer.
     @MainActor private func refresh() async {
         guard !busy else { return }
         refreshing = true
         defer { refreshing = false }
-        let client = store.client
-        var failure: String?
-        do { try await client.refreshUsageAccounts() } catch { failure = ServerReadFailure.note(error) }
-        guard store.baseURL == client.baseURL else { return }
-        store.resources.invalidate([resource.key])
-        await resource.refresh()
-        guard store.baseURL == client.baseURL, !Task.isCancelled else { return }
-        refreshError = failure ?? resource.error
+        guard let failures = await UsageResources.refreshAccounts(using: store.client, in: store.resources) else { return }
+        refreshError = failures.first
     }
 }
 
@@ -441,20 +472,20 @@ private struct SidebarUsageAccount: View {
     }
 
     private func limit(_ window: UsageAccounts.Window, label: String) -> some View {
-        let left = window.displayedPercentLeft
-        let reset = UsagePresentation.resetsIn(window.resetsAt, now: now)
-        let spent = !account.checking && UsagePresentation.nearlySpent(window.usedPercent)
+        let reading = UsagePresentation.limit(window, now: now)
+        let reset = reading.time
+        let spent = !account.checking && reading.nearlySpent
         let name = Text(label).foregroundStyle(PanelsTheme.Web.secondary).lineLimit(1).fixedSize()
             .frame(minWidth: 58, alignment: .leading)
         let bar = Capsule().fill(PanelsTheme.Web.recessed).frame(height: 4)
             .overlay(alignment: .leading) {
                 GeometryReader { track in
                     Capsule().fill(spent ? PanelsTheme.Web.error : color)
-                        .frame(width: track.size.width * Double(left) / 100)
+                        .frame(width: track.size.width * Double(reading.percentLeft ?? 0) / 100)
                         .opacity(account.checking ? 0 : 1)
                 }
             }
-            .overlay { if account.checking { UsageBarSweep() } }
+            .overlay { if account.checking && reading.percentLeft != nil { UsageBarSweep() } }
             .clipShape(Capsule())
             .frame(minWidth: 24)
         let time = Text(reset ?? "—")
@@ -477,7 +508,7 @@ private struct SidebarUsageAccount: View {
         .frame(minHeight: 24)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(window.label)
-        .accessibilityValue(reset.map { "\(left)% left, resets in \($0)" } ?? "\(left)% left")
+        .accessibilityValue(reading.voiceOver)
     }
 }
 
@@ -525,9 +556,14 @@ private struct SidebarTitleSize: PreferenceKey {
 private struct SidebarPortraitStyle: ButtonStyle {
     typealias Rail = PanelsTheme.Web.Rail
     let width: CGFloat
+    let cardId: String
     let title: String
     let look: AvatarLook?
     let signal: ConversationSignal?
+    let crewTickets: [String]?
+    let crewClock: SidebarCrewClock
+    let crewVisible: Bool
+    let suppressCrewMotion: Bool
     @ScaledMetric(relativeTo: .title3) private var titleSize = Rail.titleSize
     @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .title3) private var inlineWidth: CGFloat = 240
@@ -536,9 +572,10 @@ private struct SidebarPortraitStyle: ButtonStyle {
     @Environment(\.displayScale) private var scale
     @Environment(\.layoutDirection) private var direction
     private var colours: ColourSteps {
-        let palette = scheme == .light ? PanelsTheme.PageKit.paperColours : PanelsTheme.PageKit.avatarColours
-        return palette[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
+        PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
     }
+    private var place: ScenePlace { ScenePlace(card: cardId, light: scheme == .light) }
+    private var day: SceneByDay? { scheme == .light ? SceneByDay(fill: colours.css[3]) : nil }
 
     func makeBody(configuration: Configuration) -> some View {
         let lineHeight = titleSize * Rail.titleLine / Rail.titleSize
@@ -593,14 +630,29 @@ private struct SidebarPortraitStyle: ButtonStyle {
         }
         .backgroundPreferenceValue(SidebarTitleSize.self) { label in
             GeometryReader { card in
-                let print = StoryPrint(character: look?.avatar.character, colours: colours.css, light: scheme == .light,
+                let print = StoryPrint(character: look?.avatar.character, colours: colours.css, day: day,
                                        scale: scale, card: card.size, stacked: stacked, label: label,
                                        leading: leading, lineHeight: lineHeight, direction: direction)
-                SidebarScene(print: print)
+                let ground = day.map { Color(css: $0.sky) } ?? colours.lit.opacity(0.64)
+                SidebarScene(place: place, ground: look == nil ? .clear : ground, print: print)
                     .overlay(alignment: .topLeading) {
-                        speech(label).fade(colours.lit).opacity(visible ? 1 : 0)
+                        speech(label).fade(ground).opacity(visible ? 1 : 0)
                             .animation(still ? nil : PanelsTiming.state.animation, value: visible)
                             .allowsHitTesting(false)
+                    }
+                    .overlay {
+                        if crewTickets != nil {
+                            let placement = CrewPlacement(
+                                width: card.size.width,
+                                height: card.size.height,
+                                nameHeight: label?.height ?? lineHeight,
+                                stacked: stacked,
+                                narrow: narrow
+                            )
+                            ManagerCrewView(cardId: cardId, look: look, tickets: crewTickets,
+                                            placement: placement, clock: crewClock,
+                                            visible: crewVisible, suppressMotion: suppressCrewMotion)
+                        }
                     }
             }
         }
@@ -608,7 +660,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
             GeometryReader { _ in
                 let layout = speech(label)
                 if visible {
-                    SpeechBubble(layout: layout, colour: colours.light, message: message)
+                    SpeechBubble(layout: layout, colour: scheme == .light ? colours.fill : colours.light, lit: colours.light, message: message)
                         .transition(still ? .identity : .opacity.animation(PanelsTiming.state.animation)
                             .combined(with: .scale(scale: 0.84, anchor: UnitPoint(x: 0.12, y: 0.94))
                                 .animation(PanelsTiming.move.animation)))
@@ -620,16 +672,44 @@ private struct SidebarPortraitStyle: ButtonStyle {
         }
         .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
         .contentShape(Rectangle())
-        .modifier(SidebarPressReport(pressed: configuration.isPressed))
     }
 
     private func portrait(size: CGFloat) -> some View {
         ZStack {
-            if let look {
-                FeltImage(look: .init(look, markStep: .lit), size: size, role: .mini)
-                    .id(look.avatar.character)
-            }
+            if let look { SidebarCharacter(place: place, look: look, size: size) }
         }.frame(width: size, height: size)
+    }
+}
+
+/// The card's character. It never shows before the card's picture. When both must still be
+/// made, they fade in together.
+private struct SidebarCharacter: View {
+    let place: ScenePlace
+    let look: AvatarLook
+    let size: CGFloat
+    @State private var painted = false
+    @Environment(\.displayScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let felt = FeltPainter.Look(look, markStep: .lit)
+        let ready = ScenePictures.shared.picture(place) != nil
+            && (painted || FeltPainter.shared.cached(felt, points: size, scale: scale, role: .mini) != nil)
+        ZStack {
+            if ready {
+                FeltImage(look: felt, size: size, role: .mini)
+                    .id(look.avatar.character)
+                    .transition(.opacity)
+            }
+        }
+        .animation(still ? nil : PanelsTiming.state.animation, value: ready)
+        .task {
+            let (size, scale) = (size, scale)
+            await Task.detached(priority: .userInitiated) {
+                _ = try? FeltPainter.shared.image(felt, points: size, scale: scale, role: .mini)
+            }.value
+            painted = true
+        }
     }
 }
 
@@ -643,7 +723,7 @@ private struct SidebarSpeech {
 
     // Restore the card dye only under the bubble. Keep the portrait above this layer.
     func fade(_ colour: Color) -> some View {
-        PanelsTheme.Web.rail.overlay(colour.opacity(0.64))
+        PanelsTheme.Web.rail.overlay(colour)
             .frame(width: 80, height: 56)
             .mask(RadialGradient(colors: [.black, .clear], center: .center, startRadius: 24, endRadius: 40)
                 .frame(width: 80, height: 80).scaleEffect(x: 1, y: 0.7))
@@ -654,6 +734,7 @@ private struct SidebarSpeech {
 private struct SpeechBubble: View {
     let layout: SidebarSpeech
     let colour: Color
+    let lit: Color
     let message: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
@@ -663,18 +744,25 @@ private struct SpeechBubble: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Self.balloon.fill(PanelsTheme.Web.strong.mix(with: colour, by: scheme == .light ? 0.64 : 0.35))
             if message {
-                Self.lines.stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                ZStack(alignment: .topLeading) {
+                    Self.balloon.fill(scheme == .light ? colour : PanelsTheme.Web.strong.mix(with: colour, by: 0.35))
+                    Self.lines.stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                        .foregroundStyle(Color(dark: 0x111318, light: Paper.card))
+                }
+                .compositingGroup()
+                .shadow(color: Color(dark: Color(hex: 0x090909).opacity(0.44), light: PanelsTheme.lift.opacity(0.24)), radius: 2, y: scheme == .light ? 1 : 2)
             } else {
                 ForEach(0..<3) { index in
-                    let dot = Circle().frame(width: 4.4, height: 4.4)
+                    // The desktop's working dots: WorkspaceRailCard.svelte, `.own i`.
+                    let dot = Circle().fill(PanelsTheme.Web.secondary.mix(with: lit, by: 0.4, in: .device))
+                        .frame(width: 4, height: 4)
                     Group {
                         if still {
                             dot.offset(y: index == 1 ? -2 : 0)
                         } else {
                             dot.keyframeAnimator(initialValue: 0.0, repeating: true) { view, lift in
-                                view.offset(y: -4 * lift).opacity(0.72 + 0.28 * lift)
+                                view.offset(y: -4 * lift)
                             } keyframes: { _ in
                                 let delay = Double(index) * PanelsTiming.state.duration
                                 LinearKeyframe(0, duration: delay)
@@ -688,65 +776,16 @@ private struct SpeechBubble: View {
                 }
             }
         }
-        .foregroundStyle(Color(dark: 0x111318, light: 0xfefaf5))
         .frame(width: 36, height: 32)
-        .compositingGroup()
-        .shadow(color: Color(hex: 0x090909).opacity(0.44), radius: 2, y: 2)
         .scaleEffect(layout.width / 36, anchor: .topLeading)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
 }
 
-/// A sidebar choice keeps the normal iOS press: its pressed look shows while the finger is down.
-/// A long press opens Copy, and the release after it does not open the page.
-private struct SidebarChoice<Label: View>: View {
-    let copy: String
-    let action: () -> Void
-    @ViewBuilder let label: () -> Label
-    @State private var gate = SidebarChoiceGate()
-    var body: some View {
-        Button(action: { if gate.opens() { action() } }, label: label)
-            .systemCopyText(copy, tookPress: $gate.longPressed, usesNativeHold: true)
-            .environment(\.sidebarChoicePressChanged) { pressed in
-                if pressed { gate.pressBegan() }
-                // The release's action, if any, runs in this turn. The mark goes after it, so a
-                // press that ends without an action, as a cancel does, leaves nothing behind.
-                else { DispatchQueue.main.async { gate.pressSettled() } }
-            }
-    }
-}
-
-/// Whether a sidebar choice's action opens its page. A long press marks its own press, and
-/// that press's release does not open the page. The mark lasts only until the press ends.
-struct SidebarChoiceGate {
-    var longPressed = false
-    mutating func pressBegan() { longPressed = false }
-    mutating func pressSettled() { longPressed = false }
-    mutating func opens() -> Bool {
-        defer { longPressed = false }
-        return !longPressed
-    }
-}
-
-extension EnvironmentValues {
-    /// Set by a sidebar choice; its button style reports each change of the pressed state.
-    @Entry var sidebarChoicePressChanged: ((Bool) -> Void)? = nil
-}
-
-/// Reports a sidebar button style's pressed state to its choice.
-private struct SidebarPressReport: ViewModifier {
-    let pressed: Bool
-    @Environment(\.sidebarChoicePressChanged) private var changed
-    func body(content: Content) -> some View {
-        content.onChange(of: pressed) { _, pressed in changed?(pressed) }
-    }
-}
-
 private struct SidebarCardStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .modifier(SidebarPressReport(pressed: configuration.isPressed))
             .background(configuration.isPressed ? PanelsTheme.Web.hover : PanelsTheme.Web.rail)
             .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
     }
@@ -756,7 +795,6 @@ private struct SidebarButtonStyle: ButtonStyle {
     var resting = PanelsTheme.Web.railRow
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .modifier(SidebarPressReport(pressed: configuration.isPressed))
             .foregroundStyle(configuration.isPressed ? PanelsTheme.Web.strong : resting)
             .background(configuration.isPressed ? PanelsTheme.Web.hover : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
     }

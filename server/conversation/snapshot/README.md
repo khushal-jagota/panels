@@ -28,6 +28,20 @@ re-runs `--version` before reusing a kept card. `probe.ts` holds the one card pr
 that each driver's `runtime/status.ts` calls with its manifest recipe, identity reader
 and catalog reader. A driver with a minimum protocol version can reuse the probe verdict.
 
+The machine checks the version and login together. Model discovery and update lookup can
+then run together. An outstanding update lookup uses the same follow-up as reasoning levels.
+Settings waits for the advisory. A versioned picker reads the saved change from the live signal.
+On reconnect the home checks one backend at a time. At most three card requests per machine
+can run together, including interactive refreshes. A forced setup read after install or sign-in
+supersedes a previous refresh. It cannot start or cancel a sign-in.
+
+The saved snapshot keeps the last successful time and failure marks for login and models.
+An empty list is a failed read. A compatible previous list stays available with a stale warning.
+A list with all choices disabled is a successful read with no available choice. Changes to
+profile, account, executable or version prevent reuse. A confirmed sign-out clears old choices.
+The home supplies readiness on every card, including cards from older executors. It requires
+an installed agent, an enabled model and no confirmed sign-out. Models never prove login.
+
 The apps wait 25 seconds for the model list, and each part below them ends earlier. One
 card's version, identity and models share 18 seconds on their machine. The home waits 19
 seconds for that card. The two `/backends` reads answer 20 seconds after the request arrived.
@@ -47,7 +61,7 @@ update and a sign-in check wait for the whole answer.
 `model_read` is optional. Absent means that nothing is missing, or that the machine does not say.
 `levels_missing` means that a model gave no levels in time. `model_refused` means that the agent
 refused to open a model. A refusal also adds a fixed diagnosis, and missing levels do not, because
-the sign-in check reads the diagnoses. An ID that the agent called invalid stays on the machine. Later
+a model refusal explains a missing choice. Login depends on separate authentication evidence. An ID that the agent called invalid stays on the machine. Later
 reads of the same agent, version and account leave it out until the agent accepts it. A finished list
 with missing levels stays the kept card, so Refresh is the way to ask for them again.
 

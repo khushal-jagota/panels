@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The server's update appears here until the owner confirms it or a restart starts.
 struct UpdatesView: View {
     @Environment(AppStore.self) private var store
 
@@ -50,7 +49,7 @@ struct UpdatesView: View {
             } else {
                 Section {
                     summary(store.updateFailure == nil ? "Connecting to Regular Staff" : "Update status unavailable", lead: "")
-                    Button("Try now") { Task { await store.updateResource.refresh() } }
+                    Button("Try now") { Task { await store.updateResource.refreshNow() } }
                 }.listRowBackground(PanelsTheme.raised)
             }
             if let error = store.updateActions.error {
@@ -83,14 +82,23 @@ struct UpdatesView: View {
     }
 }
 
-struct HomeInstallButton: View {
+struct HomeInstallButton<Label: View>: View {
+    let label: Label
+    let identifier: String
+    init(store: AppStore, status: PanelsUpdateStatus, identifier: String, @ViewBuilder label: () -> Label) {
+        self.identifier = identifier
+        self.store = store
+        self.status = status
+        self.label = label()
+    }
+
     let store: AppStore
     let status: PanelsUpdateStatus
     @State private var offer: PanelsUpdateStatus?
 
     var body: some View {
-        Button(status.copy.phone.update) { offer = status }
-            .accessibilityIdentifier("updates.install")
+        Button { offer = status } label: { label }
+            .accessibilityIdentifier(identifier)
             .disabled(!store.updateConnected || store.updateActions.busy(status))
             .alert(offer?.copy.confirm.title ?? "", isPresented: Binding(
                 get: { offer != nil }, set: { if !$0 { offer = nil } }
@@ -100,6 +108,12 @@ struct HomeInstallButton: View {
             } message: { status in
                 Text(status.confirmationMessage)
             }
+    }
+}
+
+extension HomeInstallButton where Label == Text {
+    init(store: AppStore, status: PanelsUpdateStatus) {
+        self.init(store: store, status: status, identifier: "updates.install") { Text(status.copy.phone.update) }
     }
 }
 
@@ -128,7 +142,6 @@ struct NativeUpdateCover: View {
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(PanelsTheme.strong)
                 .contentTransition(.opacity)
-                // Fade the words without sliding the icon across the title as the stack grows.
                 .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: update.title)
                 .accessibilityAddTraits(.isHeader)
             if !update.lead.isEmpty {
@@ -189,8 +202,7 @@ extension AppStore {
         let shown = updateActions.error
         Task {
             guard api.baseURL == baseURL else { return }
-            await updateActions.perform(action, status: status, api: api) { await resource.refresh() }
-            // Success means the server accepted the request; the update itself reports on this page.
+            await updateActions.perform(action, status: status, api: api) { await resource.refreshNow() }
             if updateActions.error == nil { Haptics.play(.success) } else { Haptics.playError(shown: shown, now: updateActions.error) }
         }
     }

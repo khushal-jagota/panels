@@ -7,15 +7,17 @@ struct ManagerDetail: Codable, Identifiable, Sendable {
     let projectId: String
     let goal: String
     let recap: String
+    var recapRequestedAt: Double? = nil
     let conversationSignal: ConversationSignal?
     let settled: Bool?
+    var archivedAt: Double? = nil
     let manager: ManagerAgent
     let tickets: [ManagerTicket]
     let artifacts: [ManagedArtifact]
     let conversationHistory: [ConversationHistoryEntry]
 }
 struct ManagerAgent: Codable, Sendable { let agentKey: String; let conversationId: String?; let launchConfiguration: EmployeeConfiguration }
-struct EmployeeConfiguration: Codable, Sendable { let employeeBackend: String; let employeeLaunchModel: String?; let employeeLaunchReasoningEffort: String? }
+struct EmployeeConfiguration: Codable, Equatable, Sendable { let employeeBackend: String; let employeeLaunchModel: String?; let employeeLaunchReasoningEffort: String? }
 struct ConversationHistoryEntry: Codable, Sendable { let conversationId: String; let createdAt: Double }
 struct ManagerTicket: Codable, Identifiable, Sendable {
     var integrityError: TicketIntegrityIssue? = nil
@@ -27,7 +29,6 @@ struct ManagerTicket: Codable, Identifiable, Sendable {
     let recapPreview: String
     var stage: String
     let ticketStatus: String
-    /// Where the server placed the Ticket.
     var group: String?
     let workerType: String?
     let isBacklogged: Bool

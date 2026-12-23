@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       app_join:
-        description: Run only the join by the Mac app, in three jobs
-        type: boolean
-        default: false
+        description: Run only this case of the join by the Mac app
+        type: choice
+        options: ["", join, stopped_join, question]
 
 permissions:
   actions: read
@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         script: ${{ fromJSON(inputs.app_join && '["native_app_join_rehearsal.ts"]' || inputs.machine_artifact_id && '["native_join_rehearsal.ts"]' || '["native_join_rehearsal.ts","native_rehearsal.ts"]') }}
-        case: ${{ fromJSON(inputs.app_join && '["join","stopped_join","question"]' || '[""]') }}
+        case: ["${{ inputs.app_join }}"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

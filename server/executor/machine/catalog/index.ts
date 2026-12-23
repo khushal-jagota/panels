@@ -1,3 +1,4 @@
+import { ModelProbeUnavailable } from '../../../conversation/backends/catalog_cleanup.ts';
 import { APP_CARD_READ_LIMIT_SECONDS } from '../../../conversation/snapshot/configuration.ts';
 import { failure_reason } from '../runner/logic/failure_reason.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
@@ -129,7 +130,7 @@ class Result implements CanonicalCatalogResult {
     return this.closing;
   }
 }
-export class ModelProbeUnavailable extends Error {}
+
 function optional_failure(error: unknown): boolean {
   return (
     error instanceof ModelProbeUnavailable ||

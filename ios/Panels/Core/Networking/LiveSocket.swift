@@ -1,14 +1,8 @@
 import Foundation
 
-// One WebSocket carries every live feed of the phone: the change signal and each
-// subscription (navigation view, conversation view tail). The contract is
-// `server/live_updates/contracts.ts`; `docs/live-updates.md` describes it in prose.
-//
-// This type only moves frames. A consumer keeps its own recovery: when the socket ends,
-// each open stream ends with an error, and its owner reopens it with its own backoff and
-// cursors, as it did with an event stream. The server replays nothing.
+// The contract is `server/live_updates/contracts.ts` (see `docs/live-updates.md`). The server
+// replays nothing.
 
-/// One server frame. `data` holds the payload bytes exactly as the server wrote them.
 struct LiveEnvelope: Sendable {
     let seq: Int
     let sub: String?
@@ -18,8 +12,7 @@ struct LiveEnvelope: Sendable {
     private struct Header: Decodable { let seq: Int; let sub: String?; let kind: String }
     private static let marker = Data(#","data":"#.utf8)
 
-    /// The server writes `seq`, `sub` and `kind` first and `data` last, so the payload is
-    /// everything after the first `,"data":`. It is not parsed here: its consumer decodes it once.
+    /// The server writes `data` last, so the payload is everything after the first `,"data":`.
     static func parse(_ text: String) throws -> LiveEnvelope {
         let bytes = Data(text.utf8)
         guard let found = bytes.range(of: marker) else {
@@ -32,25 +25,20 @@ struct LiveEnvelope: Sendable {
     }
 }
 
-/// One payload of a subscription: `kind` is the old stream's event name.
 struct LiveEvent: Sendable {
     let kind: String
     let data: Data
 }
 
 enum LiveSocketError: Error, Equatable {
-    /// A frame that is not an envelope.
     case malformed
-    /// A skipped sequence number: the socket lost a frame.
     case sequenceGap
     /// The server closed the socket. 4001 is "update needed" and 4004 "device removed"; 4002 and 4003 are named too.
     case closed(code: Int)
 }
 
-/// What the socket needs of a transport, so a test can drive frames without a network.
 protocol LiveSocketConnection: Sendable {
     func send(_ text: String) async throws
-    /// The next text frame. Throws `LiveSocketError.closed` when the server closes with a code.
     func receive() async throws -> String
     func close()
 }
@@ -58,8 +46,8 @@ protocol LiveSocketTransport: Sendable {
     func connect(_ request: URLRequest) -> any LiveSocketConnection
 }
 
-/// A native `URLSessionWebSocketTask`: its own HTTP/1.1 connection, so a network change that
-/// closes every HTTP/2 stream on the same host does not end it.
+/// A native URLSessionWebSocketTask has its own HTTP/1.1 connection, so a network change that
+/// closes every HTTP/2 stream on the host does not end it.
 struct URLSessionLiveTransport: LiveSocketTransport {
     let session: URLSession
     func connect(_ request: URLRequest) -> any LiveSocketConnection {
@@ -71,7 +59,16 @@ struct URLSessionLiveTransport: LiveSocketTransport {
     }
     private struct Connection: LiveSocketConnection, @unchecked Sendable {
         let task: URLSessionWebSocketTask
-        func send(_ text: String) async throws { try await task.send(.string(text)) }
+        func send(_ text: String) async throws {
+            do { try await task.send(.string(text)) } catch {
+                if let proxyAnswer { throw proxyAnswer }
+                throw error
+            }
+        }
+        private var proxyAnswer: APIError? {
+            guard let http = task.response as? HTTPURLResponse, http.homeDidNotAnswer else { return nil }
+            return APIError(status: http.statusCode, message: "Server returned HTTP \(http.statusCode).", homeDidNotAnswer: true)
+        }
         func receive() async throws -> String {
             do {
                 switch try await task.receive() {
@@ -80,6 +77,7 @@ struct URLSessionLiveTransport: LiveSocketTransport {
                 @unknown default: throw LiveSocketError.malformed
                 }
             } catch {
+                if let proxyAnswer { throw proxyAnswer }
                 // A close frame ends `receive`; the code is on the task.
                 let code = task.closeCode.rawValue
                 // Only the home itself can remove this iPhone. A close from where a redirect led is a drop.
@@ -94,8 +92,9 @@ struct URLSessionLiveTransport: LiveSocketTransport {
 }
 
 actor LiveSocket {
-    /// Two missed heartbeats and a margin: a socket that sends nothing for this long is replaced.
-    static let silence: Duration = .seconds(35)
+    /// Two and a half heartbeats of 15 seconds, as on the web: a socket that sends nothing for
+    /// this long is replaced.
+    static let silence: Duration = .milliseconds(37_500)
     static let path = "/api/live"
 
     private struct Subscription {
@@ -106,12 +105,16 @@ actor LiveSocket {
         var sent = false
     }
 
-    /// The same server, session and identity as the client that made it. It carries no socket.
     private let api: APIClient
     private let transport: any LiveSocketTransport
+    private let silence: Duration
     private var connection: (any LiveSocketConnection)?
+    private var deviceID: String?
     private var generation = 0
-    private var ready = false
+    private var attempt: ServerConnection.Attempt?
+    /// The owner hears of a loss before the readers do, and no socket opens in that moment.
+    private var reporting = false
+    private(set) var ready = false
     private var lastSequence = 0
     private var subscriptions: [String: Subscription] = [:]
     private var watchers: [Int: AsyncThrowingStream<Void, Error>.Continuation] = [:]
@@ -119,7 +122,8 @@ actor LiveSocket {
     private var opening: Task<Void, Never>?
     private var silenceTask: Task<Void, Never>?
 
-    init(api: APIClient, transport: (any LiveSocketTransport)? = nil) {
+    init(api: APIClient, transport: (any LiveSocketTransport)? = nil, silence: Duration = LiveSocket.silence) {
+        self.silence = silence
         var plain = api; plain.live = nil
         self.api = plain
         self.transport = transport ?? URLSessionLiveTransport(session: api.session)
@@ -127,8 +131,7 @@ actor LiveSocket {
 
     // MARK: Feeds
 
-    /// One value when the socket is ready, so a consumer resyncs after every connect, then one
-    /// for each change ping. It buffers one: a refresh covers every commit before it.
+    /// The stream buffers one value, because a refresh covers every commit before it.
     func changes() -> AsyncThrowingStream<Void, Error> {
         let (stream, continuation) = AsyncThrowingStream<Void, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         nextID += 1
@@ -139,8 +142,6 @@ actor LiveSocket {
         return stream
     }
 
-    /// One subscription. Its stream ends normally when the server ends the subscription, and
-    /// with an error when the subscribe fails or the socket ends. Cancelling it unsubscribes.
     /// No frame is dropped: a missing frame is a gap.
     func events(kind: String, conversationID: String? = nil, params: [String: String] = [:]) -> AsyncThrowingStream<LiveEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<LiveEvent, Error>.makeStream()
@@ -155,45 +156,75 @@ actor LiveSocket {
     // MARK: Connection
 
     private func open() {
-        guard connection == nil, opening == nil else { return }
+        guard connection == nil, opening == nil, !reporting else { return }
         generation += 1
         let generation = generation
         ready = false
         lastSequence = 0
         opening = Task {
             do {
+                if let owner = api.serverConnection {
+                    let attempt = await owner.nextTry(server: api.baseURL)
+                    guard generation == self.generation, !Task.isCancelled else { return }
+                    guard let attempt else { retire(); return }
+                    self.attempt = attempt
+                }
+                try await api.verifySocketHome()
                 try await api.requireCompatibleHome(api.homeCompatibility, session: api.session, fresh: true)
                 guard generation == self.generation, !Task.isCancelled else { return }
+                // An update restarts the home, so each connection reads the level again. It does
+                // not wait for the answer.
+                Task { [api, attempt] in
+                    do { try await api.readHomeLevel(api.homeCompatibility, session: api.session) } catch { return }
+                    await api.serverConnection?.reached(attempt)
+                }
                 let request = try api.request(try api.url(Self.path))
+                deviceID = NativeClientIdentity.deviceID(in: request)
                 let connection = transport.connect(request)
                 self.connection = connection
                 opening = nil
                 armSilence(generation)
                 await run(connection, generation)
             } catch {
-                end(generation, error)
+                await end(generation, error)
             }
         }
     }
 
+    /// The old socket can be dead and still look open, so its streams end and their readers ask
+    /// again. A request that was not sent yet stays.
+    func replace() {
+        guard connection != nil || opening != nil else { return }
+        let sent = subscriptions.filter { $0.value.sent }, watching = ready ? watchers : [:]
+        for id in sent.keys { subscriptions[id] = nil }
+        for id in watching.keys { watchers[id] = nil }
+        stop()
+        for subscription in sent.values { subscription.continuation.finish(throwing: URLError(.networkConnectionLost)) }
+        for watcher in watching.values { watcher.finish(throwing: URLError(.networkConnectionLost)) }
+        openIfAsked()
+    }
+
+    private func openIfAsked() { if !subscriptions.isEmpty || !watchers.isEmpty { open() } }
+
     private func run(_ connection: any LiveSocketConnection, _ generation: Int) async {
-        let attempt = await api.serverConnection?.attempt(server: api.baseURL)
+        let owner = api.serverConnection, attempt = attempt
         do {
-            try await connection.send(try api.liveHello())
+            try await connection.send(try api.liveHello(deviceID: deviceID ?? NativeClientIdentity.deviceID()))
             while !Task.isCancelled, generation == self.generation {
                 let text = try await connection.receive()
                 guard generation == self.generation else { return }
-                // Every frame is contact with the server, as a stream line was.
-                await api.serverConnection?.answered(attempt)
-                try handle(try LiveEnvelope.parse(text), generation)
+                await owner?.answered(attempt)
+                let envelope = try LiveEnvelope.parse(text)
+                if envelope.sub == nil, envelope.kind == "ready" { await owner?.connected(attempt) }
+                guard generation == self.generation else { return }
+                try handle(envelope, generation)
             }
         } catch {
-            end(generation, error)
+            await end(generation, error)
         }
     }
 
     private func handle(_ envelope: LiveEnvelope, _ generation: Int) throws {
-        // Each frame is the next number. A skipped number means that a frame was lost.
         guard envelope.seq == lastSequence + 1 else { throw LiveSocketError.sequenceGap }
         lastSequence = envelope.seq
         armSilence(generation)
@@ -215,42 +246,60 @@ actor LiveSocket {
             struct Ended: Decodable { let status: Int?; let detail: AnyDetail? }
             let ended = envelope.data.flatMap { try? JSONDecoder().decode(Ended.self, from: $0) }
             if let status = ended?.status {
-                subscription.continuation.finish(throwing: APIError(status: status, message: ended?.detail?.message ?? "Server returned HTTP \(status)."))
+                let message = ended?.detail?.message
+                let refusal = status == 503 ? message.map(APIError.unavailable) : nil
+                subscription.continuation.finish(throwing: refusal ?? APIError(status: status, message: message ?? "Server returned HTTP \(status)."))
             } else { subscription.continuation.finish() }
             return
         }
         if let data = envelope.data { subscription.continuation.yield(LiveEvent(kind: envelope.kind, data: data)) }
     }
 
-    /// The one place a socket ends. Every open stream is told, and each owner recovers itself.
-    private func end(_ generation: Int, _ error: Error) {
+    /// The owner hears of an ended socket once, however many streams were open. Then every stream
+    /// is told, so a reader that asks the owner finds the connection lost.
+    private func end(_ generation: Int, _ error: Error) async {
         guard generation == self.generation else { return }
-        let failure = Self.failure(error, server: api.baseURL)
+        let failure = Self.failure(error, server: api.baseURL, deviceID: deviceID)
+        let attempt = attempt
         stop()
         let open = subscriptions.values, watching = watchers.values
         subscriptions = [:]; watchers = [:]
+        if let owner = api.serverConnection {
+            reporting = true
+            await owner.lost(failure, attempt: attempt)
+            reporting = false
+        }
         for subscription in open { subscription.continuation.finish(throwing: failure) }
         for watcher in watching { watcher.finish(throwing: failure) }
+        openIfAsked()
     }
 
-    /// Close without telling anyone: the caller already decided.
+    /// No pending reader can open against the address we just left.
+    func retire() {
+        stop()
+        for subscription in subscriptions.values { subscription.continuation.finish(throwing: CancellationError()) }
+        for watcher in watchers.values { watcher.finish(throwing: CancellationError()) }
+        subscriptions = [:]; watchers = [:]
+    }
+
     private func stop() {
         generation += 1
         ready = false
+        attempt = nil
         opening?.cancel(); opening = nil
         silenceTask?.cancel(); silenceTask = nil
         connection?.close(); connection = nil
     }
 
-    /// "Update needed" uses the existing update flow, and "device removed" erases this iPhone.
-    /// Every other close is a drop.
-    private static func failure(_ error: Error, server: URL) -> Error {
+    private static func failure(_ error: Error, server: URL, deviceID: String?) -> Error {
         if case LiveSocketError.closed(let code) = error, code == 4001 {
             NativeBuildGate.requireUpdate(server)
             return APIError(status: 426, message: NativeBuildGate.message)
         }
         if case LiveSocketError.closed(let code) = error, code == DeviceRemoval.liveCloseCode {
-            DeviceRemoval.refused(by: server)
+            DeviceRemoval.refused(by: server, deviceID: deviceID)
+            // The home closed a socket with an ID from before. The next one carries the new ID.
+            guard DeviceRemoval.isRemoved(from: server) else { return error }
             return APIError(status: 410, message: DeviceRemoval.message)
         }
         return error
@@ -258,8 +307,8 @@ actor LiveSocket {
 
     private func armSilence(_ generation: Int) {
         silenceTask?.cancel()
-        silenceTask = Task { [weak self] in
-            do { try await Task.sleep(for: Self.silence) } catch { return }
+        silenceTask = Task { [weak self, silence] in
+            do { try await Task.sleep(for: silence) } catch { return }
             await self?.end(generation, URLError(.timedOut))
         }
     }
@@ -285,7 +334,6 @@ actor LiveSocket {
         closeIfIdle()
     }
 
-    /// No stream left, as when the app goes to the background: the socket closes.
     private func closeIfIdle() {
         if subscriptions.isEmpty, watchers.isEmpty { stop() }
     }
@@ -297,7 +345,6 @@ actor LiveSocket {
     }
 }
 
-/// A subscribe failure's detail is a message or an error object that holds one.
 private struct AnyDetail: Decodable {
     let message: String?
     init(from decoder: Decoder) throws {
@@ -308,14 +355,14 @@ private struct AnyDetail: Decodable {
 }
 
 extension APIClient {
-    /// The first frame: who this phone is, in the shape of the `X-Panels-Client` header.
-    func liveHello() throws -> String {
-        let identity = try JSONSerialization.jsonObject(with: Data(try NativeClientIdentity.header().utf8))
+    /// The first frame has the shape of the `X-Panels-Client` header. It carries the ID of its
+    /// own request, so it never makes one during an erase.
+    func liveHello(deviceID: String) throws -> String {
+        let identity = try JSONSerialization.jsonObject(with: Data(try NativeClientIdentity.header(id: deviceID).utf8))
         let data = try JSONSerialization.data(withJSONObject: ["op": "hello", "client": identity], options: [.sortedKeys])
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// The server's payload-free change signal over the socket.
     func changes() -> AsyncThrowingStream<Void, Error> {
         guard let live else { return Self.withoutSocket() }
         return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
@@ -329,7 +376,6 @@ extension APIClient {
         }
     }
 
-    /// One subscription's frames, mapped off the main actor by `transform`. A mapped nil is skipped.
     func liveEvents<T: Sendable>(
         kind: String, conversationID: String? = nil, params: [String: String] = [:],
         transform: @escaping @Sendable (LiveEvent) throws -> T?

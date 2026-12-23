@@ -1,3 +1,4 @@
+export class ModelProbeUnavailable extends Error {}
 export class ModelCatalogCleanupFailed extends AggregateError {
   readonly primary: unknown;
   readonly cleanup_errors: readonly unknown[];

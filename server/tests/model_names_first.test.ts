@@ -15,6 +15,7 @@ import { text } from 'node:stream/consumers';
 import { afterEach, expect, test, vi } from 'vitest';
 import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import { snapshot_json } from '../conversation/snapshot/presentation.ts';
 import { cancellable } from '../conversation/snapshot/cancellation.ts';
 import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
 import { BackendSnapshotService } from '../conversation/snapshot/service.ts';
@@ -42,7 +43,29 @@ const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const folder = __dirname + '/';
 const plan = () => JSON.parse(readFileSync(folder + 'plan.json', 'utf8'));
 const log = (line) => appendFileSync(folder + 'log', line + '\\n');
-if (process.argv.includes('login')) {
+if(process.argv.includes('logout')) process.exit(0);
+if(process.argv.includes('--version')) { console.log('1.10.0'); process.exit(0); }
+if (process.argv.includes('login') && (process.argv[1].endsWith('/pi') || process.argv[1].endsWith('/mastracode'))) {
+  const offer = () => {
+    console.log('Open https://auth.openai.com/codex/device and '+ (process.stdin.isTTY ? 'enter' : 'Enter') +' code: TEST-0000');
+    setInterval(()=>{if(!plan().hold_login) process.exit(plan().login_failed ? 1 : 0)},25);
+  };
+  if(process.argv[1].endsWith('/pi')) {
+    if(!process.stdin.isTTY || process.argv.slice(2).join(' ') !== 'auth login openai-codex --no-browser') process.exit(1);
+    offer();
+  } else {
+    let step = 0;
+    console.log('2. ChatGPT Plus/Pro\\nChoose an option:');
+    require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+      if(line.trim() !== (++step === 1 ? '2' : '3')) process.exit(1);
+      if(step===1) console.log('3. Device code:'); else offer();
+    });
+  }
+} else if(process.argv.includes('login') && process.argv[1].endsWith('/muse')) {
+  console.log('https://auth.meta.com/oauth/device/?code=TEST-0000 confirm this code matches: TEST-0000');
+  log('login');
+  setInterval(()=>{if(!plan().hold_login) process.exit(0)}, 25);
+} else if (process.argv.includes('login')) {
   console.log('https://auth.openai.com/codex/device Enter code: ABCD-12345');
   setTimeout(() => process.exit(0), 50);
 } else {
@@ -56,8 +79,15 @@ if (process.argv.includes('login')) {
     ({ id, name: id, category, type: 'select', currentValue, options: values.map((value) => ({ value, name: value })) });
   const session = (current, models) => [select('model', 'model', current, models), select('effort', 'thought_level', 'low', ['low', 'high'])];
   require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
-    const { id, method, params } = JSON.parse(line);
-    if (method === 'initialize') return send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
+    const { id, method, params, type } = JSON.parse(line);
+    if(type==='get_available_models' || type==='get_state') {
+      const models = plan().models.map(id=>({id,name:id,provider:'openai-codex'}));
+      return send({id,type:'response',success:true,data:{models}});
+    }
+    if (method === 'model/list') return send({id,result:{providerId:'local',models:plan().models.map(modelId=>({modelId,displayLabel:modelId,providerId:'local'}))}});
+    if (method === 'initialize' && process.argv.includes('serve')) return send({id,result:{schema:{version:1}}});
+    if (method === 'initialize') return send({ id, result: { protocolVersion: 1, agentCapabilities: plan().status ? {auth:{status:{}}} : {} } });
+    if (method === 'auth/status') return send({id,result:{state:plan().status}});
     if (method === 'session/new') {
       const state = plan();
       if (state.no_session) return log('no session');
@@ -81,28 +111,58 @@ if (process.argv.includes('login')) {
 interface Plan {
   models: string[];
   held?: string[];
+  hold_login?: boolean;
+  login_failed?: boolean;
   refused?: Record<string, number>;
   /** The agent answers about another model. */
   silent?: string[];
   no_session?: boolean;
   stop_ms?: number;
   signed_out?: boolean;
+  status?: 'authenticated' | 'unknown';
 }
 const closing: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of closing.splice(0)) await close();
 });
-async function home_with(kind: 'opencode' | 'factory_droid', command: string, first: Plan) {
+async function home_with(
+  kind: 'opencode' | 'factory_droid' | 'muse_code' | 'pi_coding_agent' | 'mastracode',
+  command: string,
+  first: Plan,
+) {
   const folder = mkdtempSync(join(tmpdir(), 'names-first-'));
-  const executable = join(folder, command);
-  mkdirSync(folder, { recursive: true });
+  const bin = kind === 'mastracode' ? join(folder, 'bin') : folder;
+  const executable = join(bin, command);
+  mkdirSync(bin, { recursive: true });
+  if (kind === 'mastracode') {
+    writeFileSync(
+      join(folder, 'package.json'),
+      JSON.stringify({
+        name: 'mastracode',
+        version: '0.52.1',
+        bin: { mastracode: 'bin/mastracode' },
+        main: 'fixture.mjs',
+      }),
+    );
+    writeFileSync(
+      join(folder, 'fixture.mjs'),
+      `
+      import {readFileSync} from 'node:fs';
+      export const denyPolicy={};
+      export function createMastraCode() {
+        const {models}=JSON.parse(readFileSync(new URL('./bin/plan.json',import.meta.url),'utf8'));
+        return {controller:{listAvailableModels:()=>models.map(id=>({id,hasApiKey:true}))}};
+      }
+    `,
+    );
+  }
   writeFileSync(executable, AGENT);
   chmodSync(executable, 0o755);
   const plan = (value: Plan) => {
     // The agent can read the plan between truncation and the first byte of a write.
-    const next = join(folder, 'plan.next');
+    const next = join(bin, 'plan.next');
     writeFileSync(next, JSON.stringify(value));
-    renameSync(next, join(folder, 'plan.json'));
+    renameSync(next, join(bin, 'plan.json'));
   };
   plan(first);
   const log = () =>
@@ -193,8 +253,8 @@ async function home_with(kind: 'opencode' | 'factory_droid', command: string, fi
         ],
       ),
     );
-  const control = async (operation: BackendRequest['operation']) =>
-    (await body(machine.backend_result('control', { backend_key: kind, operation })))
+  const control = async (operation: BackendRequest['operation'], session_id?: string) =>
+    (await body(machine.backend_result('control', { backend_key: kind, operation, session_id })))
       .backend_result;
   closing.push(async () => {
     const options = { deadline: performance.now() / 1000 + 5 };
@@ -218,6 +278,14 @@ async function home_with(kind: 'opencode' | 'factory_droid', command: string, fi
     requests,
     waits,
     saved,
+    async readiness(signed_out = false) {
+      await relay.snapshot(key, { refresh: true, after_change: true, signed_out });
+      return snapshot_json(JSON.parse(saved()), null, {
+        driver: null,
+        can_sign_in: true,
+        reports_allowance_usage: false,
+      }).readiness;
+    },
     levels,
     control,
     answer_with: (next: typeof answer) => (answer = next),
@@ -299,11 +367,18 @@ async function newer_read_stops_the_older() {
 async function a_waiting_refresh_asks_again() {
   const home = await home_with('opencode', 'opencode', { models: ['old', 'slow'], held: ['slow'] });
   const background = home.relay.snapshot(home.key);
-  const refresh = home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  const refresh = home.relay.snapshot(home.key, { refresh: true });
   await background;
   home.plan({ models: ['new'] });
   expect((await refresh).available_models.map(({ model_id }) => model_id)).toEqual(['new']);
   expect(home.requests.at(-1)!.refresh).toBe(true);
+  // A setup change must also bypass the older ordinary request with no wait.
+  const before = home.requests.length;
+  home.relay.connected();
+  home.plan({ models: ['installed'] });
+  const installed = await home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  expect(installed.available_models.map((model) => model.model_id)).toEqual(['installed']);
+  expect(home.requests.length).toBeGreaterThan(before);
 }
 
 // Risk: a cancelled check lets the next read start a second agent beside its own, or a read that
@@ -337,7 +412,8 @@ async function a_cancelled_check_stops_its_agent_first() {
     home.executable,
     '/synthetic/.local/lib/node_modules/opencode-ai/bin/opencode',
   );
-  home.probes.latest_released_version = () => {
+  home.probes.latest_released_version = async () => {
+    await vi.waitFor(() => expect(home.log()).toContain('ask slow'));
     lookup.abort(new DOMException('over', 'TimeoutError'));
     return Promise.reject(lookup.signal.reason);
   };
@@ -403,6 +479,14 @@ async function accounts_never_share_a_list() {
     models_complete: false,
     diagnoses: ['No models.'],
   };
+  // Equal paths and versions alone cannot carry a saved list into another private profile.
+  const prior = JSON.parse(home.saved());
+  expect(prior.profile_key).toBeTruthy();
+  home.answer_with(async () => ({
+    command_id: 'list',
+    model_list: { ...prior, ...nothing, profile_key: 'new-profile' },
+  }));
+  expect((await home.relay.snapshot(home.key, { refresh: true })).available_models).toEqual([]);
   const lists = [
     {},
     ...['pending', 'levels_missing', 'model_refused'].map((model_read) => ({
@@ -496,19 +580,94 @@ async function sign_in_needs_the_real_models() {
     );
     return state;
   };
-  expect(await sign_in({ models })).toBe('confirmed');
+  const check = home.readiness;
+  await check();
+  home.plan({ models, status: 'unknown' });
+  await home.control('sign_out');
+  expect((await check(true)).selectable).toBe(false);
+  expect(await sign_in({ models })).toBe('unconfirmed');
+  expect(await check()).toMatchObject({ selectable: true, login: { state: 'unknown' } });
+  expect(await sign_in({ models, status: 'authenticated' })).toBe('confirmed');
   for (const code of [-32000, -32602, -32603])
     expect(await sign_in({ models, refused: { 'openai/a': code, 'openai/b': code } })).toBe(
       'unconfirmed',
     );
-  expect(await sign_in({ models, silent: ['openai/a'] })).toBe('confirmed');
+  expect(await sign_in({ models, status: 'authenticated', silent: ['openai/a'] })).toBe(
+    'confirmed',
+  );
   expect(await sign_in({ models, signed_out: true })).toBe('unconfirmed');
+  expect(await check()).toMatchObject({ selectable: false, login: { state: 'signed_out' } });
   // A read that was cancelled falls back to the last list, which is no sign of this login.
   await sign_in({ models });
   const checked = sign_in({ models, no_session: true });
   await vi.waitFor(() => expect(home.log()).toContain('no session'), 10_000);
   await home.machine.settle();
   expect(await checked).toBe('unconfirmed');
+}
+
+// A cached list can survive logout. Only the new login command can supersede the refusal.
+async function command_login_after_logout() {
+  const home = await home_with('muse_code', 'muse', { models: ['cached'] });
+  const refresh = () => home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  expect((await refresh()).identity).toBeNull();
+  await home.control('sign_out');
+  await home.relay.snapshot(home.key, { refresh: true, after_change: true, signed_out: true });
+  expect((await refresh()).identity?.status).toBe('unauthenticated');
+  home.plan({ models: ['cached'], hold_login: true });
+  const started = (await home.control('sign_in_start')).sign_in;
+  expect((await refresh()).identity?.status).toBe('unauthenticated');
+  expect((await home.control('sign_in_read')).sign_in).toMatchObject({
+    session_id: started.session_id,
+    state: 'pending',
+  });
+  expect(home.log().filter((line) => line === 'login')).toHaveLength(1);
+  home.plan({ models: [] });
+  await vi.waitFor(async () =>
+    expect((await home.control('sign_in_read')).sign_in.state).toBe('confirmed'),
+  );
+  expect(await refresh()).toMatchObject({
+    identity: { status: 'authenticated' },
+    models_failed: true,
+  });
+  home.plan({ models: ['new'] });
+  expect(await refresh()).toMatchObject({
+    identity: { status: 'authenticated' },
+    available_models: [{ model_id: 'new' }],
+  });
+  home.probes.modified_times.set(home.executable, 10);
+  expect((await refresh()).identity).toBeNull();
+  await home.control('sign_out');
+  expect((await refresh()).identity?.status).toBe('unauthenticated');
+}
+
+// The switch must replace a logout only when this provider's command succeeds.
+async function provider_switch(kind: 'pi_coding_agent' | 'mastracode', command: string) {
+  const models = ['cached'];
+  const home = await home_with(kind, command, { models });
+  const read = home.readiness;
+  expect((await read()).selectable, kind).toBe(true);
+  expect(await home.control('sign_out')).toMatchObject({ sign_in: null });
+  expect((await read(true)).login.state).toBe('signed_out');
+  for (const outcome of ['failed', 'cancelled', 'confirmed']) {
+    home.plan({ models, hold_login: true });
+    const { sign_in: started } = await home.control('sign_in_start');
+    expect(started, kind).toMatchObject({ state: 'pending' });
+    if (outcome === 'cancelled') await home.control('sign_in_cancel', started.session_id);
+    home.plan({ models, login_failed: outcome === 'failed' });
+    await vi.waitFor(
+      async () =>
+        expect((await home.control('sign_in_read')).sign_in).toMatchObject({
+          session_id: started.session_id,
+          state: outcome === 'confirmed' ? 'confirmed' : 'ended',
+          account_label: null,
+        }),
+      { timeout: 5000 },
+    );
+    expect(await read(), kind + ' ' + outcome).toMatchObject({
+      selectable: outcome === 'confirmed',
+      login: { state: outcome === 'confirmed' ? 'signed_in' : 'signed_out' },
+    });
+  }
 }
 
 // Risk: Factory Droid polls while the person still approves. A list that is not finished must not
@@ -531,6 +690,9 @@ test('the names come first, and one agent and one more read bring the levels', a
     one_follow_up,
     accounts_never_share_a_list,
     sign_in_needs_the_real_models,
+    command_login_after_logout,
+    () => provider_switch('pi_coding_agent', 'pi'),
+    () => provider_switch('mastracode', 'mastracode'),
     factory_droid_asks_no_levels,
   ]) {
     await scenario();
