@@ -345,7 +345,9 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       boundary === null
         ? backward
           ? total - 1
-          : 0
+          : window.start === undefined || window.start < total
+            ? (window.start ?? 0)
+            : Math.max(0, total - window.limit)
         : order === null
           ? 0
           : backward
@@ -398,6 +400,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
         id: row[4],
       })) as ViewWindow['members'],
       total,
+      first_position: accepted.length ? order!.index(accepted[0]) : 0,
       previous: accepted.length ? continuation(accepted[0], '<') : null,
       next: accepted.length ? continuation(accepted.at(-1)!, '>') : null,
     };
@@ -433,6 +436,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
           request,
           members: active,
           total: active.length,
+          first_position: 0,
           previous: null,
           next: null,
           forward_overlap: null,

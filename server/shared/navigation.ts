@@ -396,6 +396,8 @@ export interface ViewWindowRequest {
   anchor: string | null;
   direction: 'after' | 'before';
   limit: number;
+  /** The position in the whole list of the first row to send. It replaces the anchor. */
+  start?: number;
 }
 
 export interface ReviewHistoryKey {
@@ -479,6 +481,8 @@ export interface ViewWindow {
   request: ViewWindowRequest;
   members: Array<RecordKey>;
   total: number;
+  /** The position of the first member in the whole list. */
+  first_position: number;
   previous: string | null;
   next: string | null;
   forward_overlap: string | null;

@@ -2,6 +2,9 @@ import { WORK_ITEM_TICKET_GROUPS, type WorkItemTicketFacts, type WorkItemTicketG
 import type { ViewOwner, ViewWindowRequest } from "./navigation/contracts";
 import { viewWindow } from "./navigation/views/owner";
 
+/** The most rows that the server sends for one list. A longer group scrolls in its own area. */
+export const LIST_WINDOW_ROWS = 60;
+
 export type TicketsCardGroupKey = string;
 export type TicketsCardGroup<T extends WorkItemTicketFacts = WorkItemTicketFacts, W = unknown> = {
   key: TicketsCardGroupKey;
@@ -18,15 +21,14 @@ export const ticketsCardGroupOpen = (key: string, chosen: Readonly<Record<string
 
 export function ticketsCardWindow(
   owner: ViewOwner, key: WorkItemTicketGroupKey, total: number, open: boolean,
-  page?: Pick<ViewWindowRequest, "anchor" | "direction">,
+  start = 0,
 ): ViewWindowRequest {
   const child_filter = key === "backlog" ? "backlogged" : key === "done" ? "done" : "active";
-  const maxRows = owner.kind === "chief" && child_filter !== "active" ? 30 : 60;
   return viewWindow("children", owner, {
     child_filter,
     group: child_filter === "active" ? key : "all",
-    limit: open ? Math.min(total, maxRows) : 0,
-    ...(open ? page : undefined),
+    limit: open ? Math.min(total, LIST_WINDOW_ROWS) : 0,
+    ...(open && start > 0 ? { start } : undefined),
   });
 }
 

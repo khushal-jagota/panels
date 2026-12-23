@@ -15,6 +15,7 @@
   import type { BackendModel } from '../../../lib/conversation/wire';
   import TurnAnchor from '../TurnAnchor.svelte';
   import ProjectedRow from './ProjectedRow.svelte';
+  import HistoryGap from './HistoryGap.svelte';
   import ViewItem from './ViewItem.svelte';
   import LiveOutput from './LiveOutput.svelte';
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
@@ -209,7 +210,7 @@
   }) {
       let current = request;
       const observer = new IntersectionObserver(entries => { if (entries[0]?.isIntersecting && !['loading','placing','error'].includes(reader.entryPhase))
-          void reader.load(current.scope, current.cursor, current.direction); }, { root: node.closest('[data-conversation-thread]'), rootMargin: '50% 0px' });
+          void reader.load(current.scope, current.cursor, current.direction); }, { root: node.closest('[data-conversation-thread]'), rootMargin: '200% 0px' });
       observer.observe(node);
       $effect(() => { reader.entryPhase; observer.unobserve(node); observer.observe(node); });
       return { destroy: () => observer.disconnect(), update: (next: typeof request) => { current = next; observer.unobserve(node); observer.observe(node); } };
@@ -252,7 +253,7 @@
 <div class="c2-transcript" data-conversation-transcript data-more-initial-rows={clipped || undefined}>
   {#if reader.status?.diagnostics_expired}<SystemLine mark="info" data-conversation-diagnostics-expired="">Some diagnostic history expired.</SystemLine>{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
-    {#if !clipped&&page.scope.kind==='timeline'&&page.older}<div use:edge={{scope:page.scope,cursor:page.older,direction:'older'}} data-conversation-history-edge="older" aria-hidden="true"></div>{/if}
+    {#if !clipped&&page.scope.kind==='timeline'&&page.older}<HistoryGap failed={reader.failedHistory==='older'} words="Earlier messages could not load." onretry={()=>void reader.load(page.scope,page.older,'older')}/><div use:edge={{scope:page.scope,cursor:page.older,direction:'older'}} data-conversation-history-edge="older" aria-hidden="true"></div>{/if}
   {/each}
   {#each mounted as slot (slot.key)}
     {@const item = slot.item}
@@ -310,7 +311,7 @@
   {/if}
   {#if stoppedLineDrawn}<TranscriptStatusRow status={TURN_STOPPED_STATUS} role="status" data-conversation-row="turn_stopped" data-rhythm={endsWithMessage && trailing === 'stopped' ? 'turn' : undefined}/>{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
-    {#if page.scope.kind==='timeline'&&page.newer}<div use:edge={{scope:page.scope,cursor:page.newer,direction:'newer'}} data-conversation-history-edge="newer" aria-hidden="true"></div>{/if}
+    {#if page.scope.kind==='timeline'&&page.newer}<div use:edge={{scope:page.scope,cursor:page.newer,direction:'newer'}} data-conversation-history-edge="newer" aria-hidden="true"></div><HistoryGap failed={reader.failedHistory==='newer'} words="Later messages could not load." onretry={()=>void reader.load(page.scope,page.newer,'newer')}/>{/if}
   {/each}
 </div>
 {/key}

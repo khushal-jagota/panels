@@ -57,6 +57,10 @@ function drawnParts({ rail, settledOpen }: WorkspaceRailPresentation): string {
     settledOpen && rail.settledItems.map((item) => [item.id, item.title])]);
 }
 
+/** Another part of a long list is not a move of its rows. */
+const listStarts = ({ scrollPublication }: WorkspaceRailPresentation) =>
+  scrollPublication?.windows.flatMap(({ request }) => request.section === "rail_parents" || request.section === "settled" ? [`${request.section}:${request.start ?? 0}`] : []).join();
+
 export function createRailMotionController(root: () => HTMLElement | null,
   read: () => WorkspaceRailPresentation, apply: (presentation: WorkspaceRailPresentation) => void,
   flushPageRestoration: () => void = () => {},
@@ -103,7 +107,7 @@ export function createRailMotionController(root: () => HTMLElement | null,
     busy = true;
     let next = {...pending, rail: stabilizeWorkspaceRail(pending.rail, read().rail)}; pending = null;
     // A page change brings the same list again, and a measurement forces a layout of every row.
-    if (drawnParts(next) === drawnParts(read())) {
+    if (drawnParts(next) === drawnParts(read()) || (next.settledOpen === read().settledOpen && listStarts(next) !== listStarts(read()))) {
       capturePageRestoration();
       present(next);
       await tick();

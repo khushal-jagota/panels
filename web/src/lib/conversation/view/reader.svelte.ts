@@ -41,6 +41,8 @@ export class ConversationViewReader {
     safeReadThroughSequence = $state(0);
     // undefined: no current newest evidence; null: an authoritative empty timeline.
     private newestReadWitness: ConversationViewItem | null | undefined = undefined;
+    /** The way in which the timeline could not load more, until it can. */
+    failedHistory = $state<'older' | 'newer' | null>(null);
     trouble = $state(false);
     loading = $state(false);
     restoring = $state(false);
@@ -682,6 +684,7 @@ export class ConversationViewReader {
                 if (!active()) return false;
                 if (!sameScope(page.scope, scope)) throw new Error('Conversation view scope changed');
                 this.accept(page, replace || cursor === null, direction);
+                if (scope.kind === 'timeline') this.failedHistory = null;
                 this.failedPageReads.delete(failureKey);
                 this.updateTrouble();
                 this.acquireReadWitness(page, readCheckpoint, cursor === null);
@@ -689,7 +692,7 @@ export class ConversationViewReader {
                 return true;
             }
             catch {
-                if (active()) { this.failedPageReads.add(failureKey); this.updateTrouble(); this.changed(); }
+                if (active()) { if (scope.kind === 'timeline' && cursor !== null) this.failedHistory = direction; this.failedPageReads.add(failureKey); this.updateTrouble(); this.changed(); }
                 return false;
             }
             finally {

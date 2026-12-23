@@ -86,10 +86,23 @@
       else if (switching) void show();
       else timer = setTimeout(() => void show(), TOOLTIP_DELAY_MS);
     }
+    // A cut name has no other way to be read whole with the keyboard.
+    function focus(event: FocusEvent): void {
+      const control = event.target instanceof Element && event.target.matches(":focus-visible") ? event.target.closest<HTMLElement>("[data-cut-name][title]") : null;
+      if (!control || control === over?.control) return;
+      leave();
+      const box = control.getBoundingClientRect();
+      pointerX = box.left + box.width / 2;
+      over = { control, title: holdTitle(control, () => { if (shown) void show(); }) };
+      timer = setTimeout(() => void show(), TOOLTIP_DELAY_MS);
+    }
+    function blur(event: FocusEvent): void { if (over && event.target === over.control) leave(); }
     // A press ends it here, and nothing shows at once after it.
     function press(): void { hide(); hiddenAt = -Infinity; }
     function scroll(event: Event): void { if (shown && over && (event.target as Node).contains(over.control)) press(); }
     document.addEventListener("pointerover", enter);
+    document.addEventListener("focusin", focus);
+    document.addEventListener("focusout", blur);
     document.documentElement.addEventListener("pointerleave", leave);
     document.addEventListener("pointerdown", press, true);
     window.addEventListener("keydown", press, true);
@@ -99,6 +112,8 @@
       leave();
       clearTimeout(closing);
       document.removeEventListener("pointerover", enter);
+      document.removeEventListener("focusin", focus);
+      document.removeEventListener("focusout", blur);
       document.documentElement.removeEventListener("pointerleave", leave);
       document.removeEventListener("pointerdown", press, true);
       window.removeEventListener("keydown", press, true);

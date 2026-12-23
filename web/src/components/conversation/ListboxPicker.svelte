@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LongListGap from "../LongListGap.svelte";
   import { tick, type Snippet } from "svelte";
   import { floatingPanel, type FloatingPanelPlacement } from "../../lib/floatingPanel";
   import { POP_AWAY } from "../../lib/motion/presence";
@@ -11,6 +12,8 @@
 
   export type ListboxPageWindow = {
     offset: number; total: number; rowHeight: number; activeIndex?: number;
+    /** The rows here are not the ones last asked for. Those are on their way. */
+    pending: boolean;
     onWindow: (index: number) => void;
     onTypeahead: (prefix: string, after: number) => void;
   };
@@ -102,19 +105,39 @@
   let pointerReallyMoved = false;
 
   let placement = $derived<FloatingPanelPlacement>(`${below ? "bottom" : "top"}-${align === "right" ? "end" : "start"}`);
+  // Values of their own: a check of the rows on each change of `pending` ends a search that is on its way.
+  let paged = $derived(pageWindow !== undefined);
+  let itemCount = $derived(items.length);
   let itemOffset = $derived(pageWindow?.offset ?? 0);
   let totalItems = $derived(pageWindow?.total ?? items.length);
   let active = $derived(totalItems === 0 ? 0 : Math.min(activeIndex, totalItems - 1));
   let localActive = $derived(active-itemOffset);
-  $effect(() => { const index=pageWindow?.activeIndex; if(index!==undefined) activeIndex=index; });
+  let soughtIndex = $derived(pageWindow?.activeIndex);
+  /** A key or a search chose the active row, so it must come into view. Rows that only load must not bring it back. */
+  let revealing = false;
+  /** Where the picker itself put the list. Its scroll event is not the person's. */
+  let placedAt: number | null = null;
+  $effect(() => { if (soughtIndex !== undefined) { activeIndex = soughtIndex; reveal(); } });
+  function reveal(): void {
+    revealing = true;
+    void tick().then(() => { if (revealing) revealActive(); });
+  }
   function activate(index:number):void {
     activeIndex=index;
-    if(pageWindow && (index<itemOffset || index>=itemOffset+items.length)) pageWindow.onWindow(index);
+    if(pageWindow && (pageWindow.pending || index<itemOffset || index>=itemOffset+items.length)) pageWindow.onWindow(index);
+    reveal();
   }
-  function scrollWindow():void {
-    if(!pageWindow || !list) return;
+  function askForVisibleRows():void {
+    if(!pageWindow || !list || revealing) return;
     const index=Math.max(0,Math.floor(list.scrollTop/pageWindow.rowHeight));
-    if(index<itemOffset || (index+8>=itemOffset+items.length && itemOffset+items.length<totalItems)) pageWindow.onWindow(index);
+    if(pageWindow.pending || (itemOffset>0 && index-8<itemOffset) || (index+8>=itemOffset+items.length && itemOffset+items.length<totalItems)) pageWindow.onWindow(index);
+  }
+  function onListScroll():void {
+    const own=list?.scrollTop===placedAt;
+    placedAt=null;
+    if(own) return;
+    revealing=false;
+    askForVisibleRows();
   }
 
   $effect(() => {
@@ -198,18 +221,26 @@
   });
 
   function revealActive(): void {
-    list?.querySelector<HTMLElement>("[data-listbox-picker-active]")?.scrollIntoView({ block: "nearest" });
+    const row = list?.querySelector<HTMLElement>("[data-listbox-picker-active]");
+    if (!list || !row) return;
+    const before = list.scrollTop;
+    row.scrollIntoView({ block: "nearest" });
+    if (list.scrollTop !== before) placedAt = list.scrollTop;
+    revealing = false;
   }
   $effect(() => {
-    active; itemOffset; items.length;
-    revealActive();
+    itemOffset; itemCount;
+    if (!paged) { active; revealActive(); return; }
+    // The gaps are drawn after the rows. Then the rows can be for a place that the person already left.
+    void tick().then(() => { if (revealing) revealActive(); askForVisibleRows(); });
   });
 
   async function openPanel(): Promise<void> {
     if (disabled) return;
     onOpen?.();
     await tick();
-    activate(itemOffset+Math.max(0, items.findIndex((item) => item.value === selectedValue)));
+    activeIndex = itemOffset+Math.max(0, items.findIndex((item) => item.value === selectedValue));
+    revealing = true;
     open = true;
     await tick();
     list?.focus({ preventScroll: true });
@@ -242,7 +273,11 @@
     typeahead += key.toLocaleLowerCase();
     if (typeaheadTimer !== undefined) clearTimeout(typeaheadTimer);
     typeaheadTimer = setTimeout(() => (typeahead = ""), 500);
-    if(pageWindow) { pageWindow.onTypeahead(typeahead,active); return; }
+    if(pageWindow) {
+      pageWindow.onTypeahead(typeahead,active);
+      void tick().then(() => { if (!pageWindow?.pending) reveal(); });
+      return;
+    }
     const start = items.length === 0 ? 0 : (active + 1) % items.length;
     for (let offset = 0; offset < items.length; offset += 1) {
       const index = (start + offset) % items.length;
@@ -386,11 +421,11 @@
         aria-activedescendant={items[localActive] === undefined ? undefined : `${listId}-${active}`}
         tabindex="-1"
         onkeydown={onListKeydown}
-        onscroll={scrollWindow}
+        onscroll={onListScroll}
         style:max-height={pageWindow ? '288px' : undefined}
         style:overflow-y={pageWindow ? 'auto' : undefined}
       >
-        {#if pageWindow}<div aria-hidden="true" style:height={`${itemOffset*pageWindow.rowHeight}px`}></div>{/if}
+        {#if pageWindow}<LongListGap rows={itemOffset} rowHeight={pageWindow.rowHeight} />{/if}
         {#each items as item, index (item.value)}
           <button
             type="button"
@@ -416,7 +451,7 @@
             <span class="listbox-picker-tick" aria-hidden="true">{#if drawnTick}{#if item.value === selectedValue}<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>{/if}{:else}{item.value === selectedValue ? "✓" : ""}{/if}</span>
           </button>
         {/each}
-        {#if pageWindow}<div aria-hidden="true" style:height={`${Math.max(0,totalItems-itemOffset-items.length)*pageWindow.rowHeight}px`}></div>{/if}
+        {#if pageWindow}<LongListGap rows={Math.max(0,totalItems-itemOffset-items.length)} rowHeight={pageWindow.rowHeight} />{/if}
       </div>
       {#if afterList}{@render afterList()}{/if}
     </div>

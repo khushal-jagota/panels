@@ -237,6 +237,9 @@ starts at speed and slows to a stop on its target.
 - **Loading never moves what is shown.** A placeholder takes the size of what is coming when that
   size is known, such as one row for each row on its way. Inside a fold it takes no size, so the
   fold only grows. What stands under a card that cannot know its size yet waits unseen.
+- **A long list has its true length from the start.** Grey rows hold the place of the rows that are
+  on their way, so the scrollbar is right and the row being read stays where it is. If the rows
+  cannot load, their place says so and offers Try again.
 - **A page comes at the click.** It draws its line, title and composer at once from what the
   sidebar holds. Its body comes in one piece when its reads are in, with a short fade if they
   came after the page drew. A wait under a second shows no placeholder. A placeholder that does
