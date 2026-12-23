@@ -71,8 +71,9 @@
         {#if speech}
           <span bind:this={marks} class="marks" role="img" aria-hidden={!kind} aria-label={kind === "message" ? "Unread message" : kind === "working" ? "Working" : undefined}
             data-conversation-id={kind ? conversationId : undefined} data-conversation-signal={kind}>
-            <svg class="letter" viewBox="0 0 26 19" focusable="false"><rect x=".5" y=".5" width="25" height="18" rx="3"></rect><path d="M2 3l11 8 11-8"></path></svg>
-            <span class="own"><i></i><i></i><i></i></span>
+            {#snippet frame()}<rect x=".5" y=".5" width="25" height="18" rx="3"></rect>{/snippet}
+            <svg class="letter" viewBox="0 0 26 19" focusable="false">{@render frame()}<path d="M2 3l11 8 11-8"></path></svg>
+            <span class="own"><svg viewBox="0 0 26 19" focusable="false">{@render frame()}</svg><i></i><i></i><i></i></span>
           </span>
         {:else}
           <ConversationSignalMark {signal} {conversationId} />
@@ -122,15 +123,18 @@
 
   @container (width <= 290px){.identity:not(:global([data-stacked])) .item-head{--tail-x:calc(var(--space-7) + var(--space-5) + var(--space-1))}}
   .identity:global([data-wrapped]):not(:global([data-stacked])) .item-head{--speech-shift:calc(var(--space-3) * -1);--speech-size:var(--space-6)}
-  .letter{position:absolute;display:block;left:var(--speech-left);top:var(--tail-y);width:28px;overflow:visible;opacity:0;scale:.84;transform-origin:12% 94%;
-   transition:opacity var(--timing-state-duration) var(--timing-ease),scale var(--timing-move-duration) var(--timing-ease);filter:drop-shadow(0 1px 1.5px rgb(0 0 0 / 40%))}
+  .letter,.own{position:absolute;left:var(--speech-left);top:var(--tail-y);width:28px;aspect-ratio:26/19;opacity:0;
+   filter:drop-shadow(0 1px 1.5px rgb(0 0 0 / 40%))}
+  .letter{display:block;overflow:visible;scale:.84;transform-origin:12% 94%;
+   transition:opacity var(--timing-state-duration) var(--timing-ease),scale var(--timing-move-duration) var(--timing-ease)}
   .letter rect{fill:color-mix(in srgb,var(--rail-mark-yours-lit) 35%,var(--tone-strong))}
   .letter path{fill:none;stroke:var(--letter-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-  :global(html[data-theme=light]) .letter{filter:drop-shadow(0 1px 2px rgb(var(--lift-rgb) / 24%))}
+  :global(html[data-theme=light]) :is(.letter,.own){filter:drop-shadow(0 1px 2px rgb(var(--lift-rgb) / 24%))}
   :global(html[data-theme=light]) .letter rect{fill:var(--rail-mark-yours)}
   [data-signal="message"] .letter{opacity:1;scale:1}
-  .own{position:absolute;left:calc(var(--speech-left) + 8px);top:calc(var(--tail-y) + 11px);display:flex;gap:3px;opacity:0;transition:opacity var(--timing-state-duration) var(--timing-ease)}
-  .own i{width:4px;height:4px;border-radius:50%;background:color-mix(in srgb,var(--rail-mark-yours-lit) 40%,var(--tone-secondary))}
+  .own svg{position:absolute;inset:0;fill:#c9ccce;z-index:-1}
+  .own{display:flex;align-items:center;justify-content:center;gap:3px;transition:opacity var(--timing-state-duration) var(--timing-ease)}
+  .own i{width:4px;height:4px;border-radius:50%;background:var(--tone-tertiary)}
   [data-signal="working"] .own{opacity:1}
   .crew-stage{position:absolute;inset:0;pointer-events:none}
   .crew-words{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
