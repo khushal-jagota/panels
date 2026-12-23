@@ -174,30 +174,8 @@ describe("why a transcription failed", () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it("shows the server's reason, and offers Retry only when it can help", async () => {
-    let answer: Response | undefined;
-    let active!: Upload;
-    class Upload {
-      upload = { onprogress() {}, onload() {} };
-      status = 200;
-      responseText = "";
-      open() {}
-      setRequestHeader() {}
-      getAllResponseHeaders() { return ""; }
-      onload() {}
-      onloadend() {}
-      abort = vi.fn(() => this.onloadend());
-      async send() {
-        active = this;
-        if (!answer) return;
-        this.status = answer.status;
-        this.responseText = await answer.text();
-        this.onload();
-        this.onloadend();
-      }
-    }
-    vi.stubGlobal("XMLHttpRequest", Upload);
-    const failure = async (response: Response) => {
-      answer = response;
+    const failure = async (answer: Response) => {
+      vi.stubGlobal("fetch", vi.fn(async () => answer));
       const capture = createVoiceCapture({ onState: vi.fn(), onTranscript: vi.fn() }, {
         getStream: async () => ({ getTracks: () => [] }),
         makeRecorder: () => {
@@ -226,19 +204,30 @@ describe("why a transcription failed", () => {
     expect(await failure(Response.json({ error: { code: "executor_offline", message: "The home is busy." } }, { status: 503 }))).toEqual({
       text: "Transcription failed. The home is busy. The recording is kept.", canRetry: true
     });
-    answer = undefined;
+    // What Chromium gives when the time limit ends an answer part-way.
+    const cutOff = Object.assign(new Response(null), { text: () => Promise.reject(new DOMException("The user aborted a request.", "AbortError")) });
+    expect(await failure(cutOff)).toEqual({
+      text: "Transcription failed. The server did not answer in time. The recording is kept.", canRetry: true
+    });
+
+    // A slow upload must leave time for the answer, even without progress events.
     vi.useFakeTimers();
-    const pending = postVoiceTranscription({ audio: "YQ==", media_type: "audio/webm" });
-    const timedOut = expect(pending).rejects.toThrow("The server did not answer in time.");
-    await vi.advanceTimersByTimeAsync(20_000);
-    active.upload.onprogress();
-    await vi.advanceTimersByTimeAsync(20_000);
-    active.upload.onload();
-    await vi.advanceTimersByTimeAsync(24_999);
-    expect(active.abort).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    await timedOut;
-    expect(active.abort).toHaveBeenCalledOnce();
+    let held = deferred<Response>();
+    vi.stubGlobal("fetch", (_path: string, { signal }: RequestInit) => {
+      const answer = held;
+      signal!.addEventListener("abort", () => answer.reject(signal!.reason));
+      return answer.promise;
+    });
+    const slow = postVoiceTranscription({ audio: "A".repeat(3_750_000), media_type: "audio/webm" });
+    await vi.advanceTimersByTimeAsync(80_000);
+    held.resolve(Response.json({ transcript: "Long note" }));
+    expect(await slow).toEqual({ transcript: "Long note" });
+
+    held = deferred<Response>();
+    const short = postVoiceTranscription({ audio: "YQ==", media_type: "audio/webm" });
+    const timeout = expect(short).rejects.toThrow("The server did not answer in time.");
+    await vi.advanceTimersByTimeAsync(26_000);
+    await timeout;
   });
 });
 

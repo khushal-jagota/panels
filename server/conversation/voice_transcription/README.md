@@ -16,8 +16,8 @@ pipes after exit, so a descendant cannot keep the request open. Timeout preserve
 the original clip. Caller or server cancellation stops the group and propagates
 the cancellation reason before any provider request. The route gives the whole
 transcription 20 seconds after the upload ends. Then it
-stops ffmpeg or the provider request and answers 504. The web app allows 25 seconds without upload progress
-and then 25 seconds for the complete answer. Each request owns a new connection, so there is no connection-pool wait.
+stops ffmpeg or the provider request and answers 504. The web and Mac apps allow 25 seconds plus
+one second per 50,000 bytes of JSON for the upload. Each request owns a new connection, so there is no connection-pool wait.
 Caller cancellation closes and joins the request and response. Redirect answers
 return to the service without a second request or bearer-header replay. Both
 production doors refuse test environments before process or network activity.

@@ -5,7 +5,7 @@ import { clientFetch } from "../clientIdentity";
  *  the recording, and only an explicit cancel may discard it. `voiceNotes` gives it its draft. */
 
 import { mutationHeaders } from "../releaseMonitor";
-import { VOICE_TRANSCRIPTION_LIMIT_MS } from "../requestLimit/config";
+import { voiceTranscriptionLimitMs } from "../requestLimit/config";
 import { RequestLimitError } from "../requestLimit/limit";
 import { errorMessage } from "../ui";
 import { CONVERSATION_BASE } from "./wire";
@@ -46,21 +46,23 @@ export async function postVoiceTranscription(
   let response: Response;
   let raw: string;
   try {
+    const json = JSON.stringify(body);
     response = await clientFetch(
       `${CONVERSATION_BASE}/voice-transcriptions`,
       {
         method: "POST",
         headers,
-        body: JSON.stringify(body),
+        body: json,
         signal
       },
-      VOICE_TRANSCRIPTION_LIMIT_MS,
-      "upload"
+      voiceTranscriptionLimitMs(json.length)
     );
     raw = await response.text();
   } catch (error) {
     if (signal?.aborted) throw error;
-    const timedOut = error instanceof RequestLimitError;
+    // Browsers give a plain AbortError when the time limit ends an answer part-way.
+    const timedOut = error instanceof RequestLimitError
+      || (error instanceof DOMException && error.name === "AbortError");
     throw new VoiceTranscriptionError(
       timedOut ? new RequestLimitError().message : "The server could not be reached."
     );
