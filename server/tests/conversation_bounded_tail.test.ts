@@ -1,6 +1,9 @@
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { readSync } from 'node:fs';
-import { expect, test } from 'vitest';
+import { DatabaseReaders } from '../database_readers/index.ts';
+import { checkpointDatabase } from '../core/database/index.ts';
+import { attachment_size } from '../conversation/views/linked_media.ts';
+import { expect, test, onTestFinished, vi } from 'vitest';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
@@ -13,7 +16,10 @@ import {
 } from '../conversation/events.ts';
 import { MessageImage, text_message_content } from '../conversation/message_content.ts';
 import { ConversationViewLiveOutput } from '../conversation/views/live_output.ts';
-import { conversation_view_frames } from '../conversation/views/routes.ts';
+import {
+  conversation_view_frames,
+  conversation_view_snapshot,
+} from '../conversation/views/routes.ts';
 import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
 import { ViewBodyChanged } from '../conversation/views/data/storage.ts';
 test('replay joins live publication without a hole and bounded views reset safely', async () => {
@@ -37,6 +43,11 @@ test('replay joins live publication without a hole and bounded views reset safel
       access: 'full',
     }),
   );
+  const readers = new DatabaseReaders(fixture_path(database), () =>
+    checkpointDatabase(database, 'PASSIVE'),
+  );
+  onTestFinished(() => readers.close());
+  expect(await attachment_size({ database, readers }, id, photo.stored_file_id)).toBeNull();
   store.append_events(id, [
     new PromptEventPayload({
       content: [
@@ -49,6 +60,7 @@ test('replay joins live publication without a hole and bounded views reset safel
   ]);
   let during_replay = false;
   const runtime: ConversationViewRuntime = {
+    readers,
     database,
     message_files,
     store,
@@ -98,6 +110,31 @@ test('replay joins live publication without a hole and bounded views reset safel
         [clip]: { kind: 'video' },
       }),
     );
+    const run = vi.spyOn(readers, 'run');
+    readers.seal();
+    expect(await attachment_size(runtime, id, photo.stored_file_id)).toEqual({
+      width: 720,
+      height: 480,
+    });
+    expect(run).not.toHaveBeenCalled();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 2; i++) {
+        const { page } = await conversation_view_snapshot(runtime, id, 'full', true);
+        expect(page.items).toContainEqual(
+          expect.objectContaining({
+            linked_media: {
+              [href]: { kind: 'image', width: 720, height: 480 },
+              [clip]: { kind: 'video' },
+            },
+          }),
+        );
+      }
+      expect(warning).toHaveBeenCalledTimes(1);
+    } finally {
+      warning.mockRestore();
+      run.mockRestore();
+    }
     const repeated = await frames.next();
     expect(repeated.value).toContain('"from_sequence":2');
     expect(repeated.value).toContain('"upserts":[]');

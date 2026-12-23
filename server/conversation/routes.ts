@@ -454,7 +454,7 @@ export function createConversationRoutes(
             return services.chatPreviews.send(request, reply, key, path, media_type);
           }
           if (request.method === 'HEAD' && /^(image|video)\//.test(media_type)) {
-            const size = attachment_size(services.database, conversation_id, stored_file_id);
+            const size = await attachment_size(services, conversation_id, stored_file_id);
             if (size) {
               reply.header('x-media-width', size.width);
               reply.header('x-media-height', size.height);

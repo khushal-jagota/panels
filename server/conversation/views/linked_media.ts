@@ -1,8 +1,5 @@
-import { OUTCOME_KINDS_SQL } from '../record/data/sender.ts';
-import type { Database } from '../../core/database/contracts.ts';
-import { MessageText, media_size_entries, type MediaSize } from '../message_content.ts';
-import { conversation_event_payload_from_canonical_json as decode } from '../record/codec.ts';
-import type { ConversationEventKind } from '../events.ts';
+import { read_answer } from '../../database_readers/index.ts';
+import { media, type FileRequest, type read_attachment_hints } from './attachment_hints.ts';
 import { conversationFileAddress } from '../logic/file_address.ts';
 import { markdown_hrefs } from '../../files/catalog/links.ts';
 import type { ConversationViewItem, ViewRowBody, LinkedMedia } from './contracts.ts';
@@ -22,77 +19,66 @@ export function linked_files(body: ViewRowBody): LinkedMedia | undefined {
   return links;
 }
 
-function media(type: string, size?: MediaSize | null): LinkedMedia[string] {
-  const kind = type.split('/')[0];
-  return kind === 'image' || kind === 'video' ? { kind, ...media_size_entries(size) } : null;
-}
+type Services = Pick<ConversationViewRuntime, 'database' | 'readers'>;
+type Hint = LinkedMedia[string] | 'missing';
+const MAX_RECENT_FILES = 1024;
+const recent = new WeakMap<Services['database'], Map<string, LinkedMedia[string]>>();
+const warned = new WeakSet<Services['database']>();
 
-type Index = { through: number; files: Map<string, LinkedMedia[string]> };
-const MAX_CACHED_CONVERSATIONS = 16;
-const MAX_CACHED_FILES = 65536;
-const indexes = new WeakMap<Database, Map<string, Index>>();
-function attachments(database: Database, ids: Set<string>) {
-  let cache = indexes.get(database);
+async function hints(services: Services, files: FileRequest[]): Promise<Hint[]> {
+  const { database } = services;
+  let cache = recent.get(database);
   if (!cache) {
     cache = new Map();
-    indexes.set(database, cache);
+    recent.set(database, cache);
   }
-  const requested = Array.from(ids, (id) => [id, cache.get(id)?.through ?? 0]);
-  const rows = database.read((sql) =>
-    sql.all<{
-      id: string;
-      latest: number;
-      kind: ConversationEventKind | null;
-      payload: string | null;
-    }>(
-      `SELECT c.conversation_id AS id,c.latest_sequence AS latest,e.kind,e.payload
-      FROM json_each(?) AS request
-      CROSS JOIN conversations c ON c.conversation_id=json_extract(request.value,'$[0]')
-      LEFT JOIN conversation_events e INDEXED BY conversation_event_kind
-        ON e.conversation_id=c.conversation_id AND e.sequence>json_extract(request.value,'$[1]')
-        AND e.kind IN (${OUTCOME_KINDS_SQL},'message_to_owner','message_to_agent','agent_message','user_input_answered')
-        AND instr(e.payload,'"stored_file_id"')>0`,
-      [JSON.stringify(requested)],
-    ),
-  );
-  const result = new Map<string, Index>();
-  for (const { id, latest, kind, payload } of rows) {
-    const index = result.get(id) ??
-      cache.get(id) ?? { through: 0, files: new Map<string, LinkedMedia[string]>() };
-    result.set(id, index);
-    index.through = latest;
-    if (!kind || !payload) continue;
-    const event = decode(kind, payload);
-    const pieces =
-      event.kind === 'user_input_answered'
-        ? event.answers.flatMap((a) => a.attachments ?? [])
-        : 'content' in event
-          ? event.content
-          : [];
-    for (const piece of pieces) {
-      if (piece instanceof MessageText) continue;
-      index.files.set(piece.stored_file_id, media(piece.media_type, piece.media_size));
+  const keys = files.map(({ conversation, file }) => conversation + '/' + file);
+  const result: Hint[] = [];
+  const pending: number[] = [];
+  for (const [i, key] of keys.entries()) {
+    const hint = cache.get(key);
+    if (hint === undefined) pending.push(i);
+    else result[i] = hint;
+  }
+  if (!pending.length) return result;
+
+  let answer: ReturnType<typeof read_attachment_hints>;
+  try {
+    const body = await read_answer(
+      services,
+      'attachment_hints',
+      pending.map((i) => files[i]!),
+      'long',
+    );
+    answer = JSON.parse(body.toString());
+  } catch (error) {
+    if (!warned.has(database)) {
+      warned.add(database);
+      console.warn('Cannot read attachment details. Using file types from disk.', error);
     }
+    for (const i of pending) result[i] = 'missing';
+    return result;
   }
-  for (const [id, index] of result) {
-    cache.delete(id);
-    cache.set(id, index);
-  }
-  let count = 0;
-  for (const entry of cache.values()) count += entry.files.size;
-  while (cache.size > MAX_CACHED_CONVERSATIONS || count > MAX_CACHED_FILES) {
-    const oldest = cache.keys().next().value!;
-    count -= cache.get(oldest)!.files.size;
-    cache.delete(oldest);
+  for (const [offset, i] of pending.entries()) {
+    const hint = answer[offset]!;
+    if (hint === 'absent') {
+      result[i] = null;
+      continue;
+    }
+    result[i] = hint;
+    // A link can arrive before its attachment. Only recorded file details are final.
+    if (hint === 'missing') continue;
+    cache.set(keys[i]!, hint);
+    if (cache.size > MAX_RECENT_FILES) cache.delete(cache.keys().next().value!);
   }
   return result;
 }
 
-export function attachment_size(database: Database, conversation: string, file: string) {
-  const hint = attachments(database, new Set([conversation]))
-    .get(conversation)
-    ?.files.get(file);
-  return hint?.width && hint.height ? { width: hint.width, height: hint.height } : null;
+export async function attachment_size(services: Services, conversation: string, file: string) {
+  const [hint] = await hints(services, [{ conversation, file }]);
+  return hint !== 'missing' && hint?.width && hint.height
+    ? { width: hint.width, height: hint.height }
+    : null;
 }
 
 export async function resolve_linked_media(
@@ -114,14 +100,15 @@ export async function resolve_linked_media(
     links,
     ...conversationFileAddress(path)!,
   }));
-  const known = attachments(runtime.database, new Set(requests.map((r) => r.conversation)));
+  const known = await hints(
+    runtime,
+    requests.map(({ conversation, file }) => ({ conversation, file })),
+  );
   const missing = [];
-  for (const request of requests) {
-    const { path, links, conversation, file } = request;
-    const index = known.get(conversation);
-    if (!index) continue;
-    const hint = index.files.get(file);
-    if (hint === undefined) missing.push(request);
+  for (const [i, request] of requests.entries()) {
+    const { path, links } = request;
+    const hint = known[i]!;
+    if (hint === 'missing') missing.push(request);
     else for (const row of links) row[path] = hint;
   }
   for (let i = 0; i < missing.length; i += 8) {
@@ -132,8 +119,6 @@ export async function resolve_linked_media(
           .catch(() => null);
         if (!type) return;
         const hint = media(type);
-        const index = known.get(conversation)!;
-        if (!index.files.has(file)) index.files.set(file, hint);
         for (const row of links) row[path] = hint;
       }),
     );
