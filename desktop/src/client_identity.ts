@@ -49,5 +49,8 @@ export function desktopIdentity(): DesktopClientIdentity {
 
 /** Native identity replaces any identity that the renderer supplied. */
 export function desktopIdentityHeaders(): Record<string, string> {
-  return { 'X-Panels-Client': JSON.stringify(desktopIdentity()) };
+  // HTTP needs ASCII here. JSON escapes each UTF-16 code unit, including both halves of an emoji.
+  const value = JSON.stringify(desktopIdentity()).replace(/[^ -~]/g, unit =>
+    '\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0'));
+  return { 'X-Panels-Client': value };
 }
