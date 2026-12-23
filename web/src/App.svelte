@@ -199,6 +199,7 @@
     typeof (desktopBridge() as { desktopUpdatePage?: unknown } | undefined)?.desktopUpdatePage === "function";
   /** In the Mac app, the bundled update page confirms and runs the update. False in a browser. */
   async function openUpdatePage(): Promise<boolean> {
+    updateError = null;
     const route = await updateRoute(desktopBridge());
     // A failed bridge call stays in the Mac app. Pressing Update again asks the bridge again.
     if (route === "bridge_failed") {
@@ -429,6 +430,8 @@
       if (route.name !== "review") reviewRequest = null;
       closeMore();
     };
+    const updateFailed = () => { updateError = "Regular Staff could not open the Mac update. Try again."; };
+    window.addEventListener("panels-update-open-failed", updateFailed);
     window.addEventListener("hashchange", onHash);
     startChangeStream();
     startReleaseMonitor();
@@ -437,6 +440,7 @@
       stopHandoff();
       for (const stop of stopOutbox) stop();
       media.removeEventListener("change", syncCompact);
+      window.removeEventListener("panels-update-open-failed", updateFailed);
       window.removeEventListener("hashchange", onHash);
       stopChangeStream();
       stopReleaseMonitor();

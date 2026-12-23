@@ -63,6 +63,14 @@ export async function checkDismissals(workspace: Page, evidence: string,
   await workspace.locator('[data-final-square] canvas[style*="width"]').waitFor();
   const original = await workspace.evaluateHandle(() => document.querySelector('[data-final-square]'));
   const reference = (await workspace.screenshot({ path: join(evidence, 'workspace.png'), scale: 'css' })).toString('base64');
+  async function checkReturned(action: string) {
+    await workspace.waitForFunction(() => !document.documentElement.inert && document.hasFocus());
+    assert(await original.evaluate(node => node === document.querySelector('[data-final-square]')));
+    assert(await workspace.evaluate(() => document.activeElement?.matches('[data-status-action]')));
+    assert.equal(await composer.inputValue(), draft);
+    await checkFrame(workspace, evidence, action + '-returned', reference);
+    assertIdle();
+  }
   for (const action of ['cancel', 'escape', 'save-failure']) {
     hold(true);
     const modal = await openOffer(workspace);
@@ -95,12 +103,17 @@ export async function checkDismissals(workspace: Page, evidence: string,
       await modal.getByRole('button', { name: 'Continue' }).click();
     } else if (action === 'cancel') await dialog.getByRole('button', { name: 'Cancel' }).click();
     else await modal.keyboard.down('Escape').catch(error => { if (!modal.isClosed()) throw error; });
-    await workspace.waitForFunction(() => !document.documentElement.inert && document.hasFocus());
     await closed;
-    assert(await original.evaluate(node => node === document.querySelector('[data-final-square]')));
-    assert(await workspace.evaluate(() => document.activeElement?.matches('[data-status-action]')));
-    assert.equal(await composer.inputValue(), draft);
-    await checkFrame(workspace, evidence, action + '-returned', reference);
-    assertIdle();
+    await checkReturned(action);
   }
+
+  const stall = await workspace.context().addInitScript(() => {
+    if (location.href === 'panels://update/') HTMLImageElement.prototype.decode = () => new Promise(() => {});
+  });
+  const modal = await openOffer(workspace);
+  await stall.dispose();
+  assert(await workspace.evaluate(() => document.documentElement.inert));
+  await modal.waitForEvent('close', { timeout: 12_000 });
+  await workspace.getByRole('alert').filter({ hasText: 'could not open the Mac update' }).waitFor();
+  await checkReturned('stall');
 }

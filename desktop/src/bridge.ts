@@ -144,7 +144,7 @@ export interface PanelsBridge {
   /** Bundled update page only: a picture of the screen behind it, and the Mac app's version. */
   desktopUpdatePage(): Promise<{ backdrop: string | null; version: string }>;
   /** Bundled update page only. The native process owns the offer and confirmed run. */
-  desktopUpdate(action: 'open' | 'ready' | 'status' | 'confirm' | 'retry' | 'dismiss'): Promise<DesktopUpdateView>;
+  desktopUpdate(action: 'open' | 'openFailed' | 'ready' | 'status' | 'confirm' | 'retry' | 'dismiss'): Promise<DesktopUpdateView>;
   /** Native recovery page only: retry the rejected screen copy. */
   retryScreens(): Promise<boolean>;
   /** Setup only: the default local address. Does not connect. */

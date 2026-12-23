@@ -325,7 +325,7 @@ try {
         assertStillA();
         assert.equal(posts, 0);
       });
-      log('Slow checks, Cancel, Escape and failed draft protection kept the workspace and draft.');
+      log('Slow checks, Cancel, Escape, stalled opening and failed draft protection kept the workspace and draft.');
     }
     page = await openOffer(workspace);
     const dialog = page.getByRole('dialog', { name: 'Update Regular Staff?' });
