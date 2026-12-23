@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { home_machine_id } from './home.ts';
 import type { MachineCredentialGrant } from './contracts.ts';
@@ -17,11 +17,6 @@ function matches(verifier: string | null, credential: string): boolean {
   const stored = Buffer.from(verifier ?? '');
   return stored.length === supplied.length && timingSafeEqual(stored, supplied);
 }
-/** Each request of a machine passes here, so this is the one place that refuses a removed one. */
-function refuse_removed_machine(sql: ReadSql, machine_id: string): void {
-  if (machine_is_removed(sql, machine_id))
-    throw new PlannerError(MACHINE_REMOVED_CODE, 'This machine was removed from Regular Staff.');
-}
 /** Trial authentication cannot enroll a machine or change its saved platform. */
 export function verify_enrolled_executor(
   sql: ReadSql,
@@ -29,13 +24,23 @@ export function verify_enrolled_executor(
   credential: string,
   /** Only the report of the work that a removed machine kept sets this. */
   also_removed = false,
-): void {
-  const row = sql.get<{ credential_sha256: string | null }>(
-    'SELECT credential_sha256 FROM machine_executor_credentials WHERE machine_id=?',
+): string | null {
+  const row = sql.get<{
+    credential_sha256: string | null;
+    platform: string;
+    removed_at_ms: number | null;
+  }>(
+    `SELECT c.credential_sha256, c.platform, m.removed_at_ms
+     FROM machine_executor_credentials c JOIN machines m USING (machine_id)
+     WHERE c.machine_id=?`,
     [machine_id],
   );
   if (!row || !matches(row.credential_sha256, credential)) throw forbidden();
-  if (!also_removed) refuse_removed_machine(sql, machine_id);
+  if (row.removed_at_ms !== null) {
+    if (also_removed) return null;
+    throw new PlannerError(MACHINE_REMOVED_CODE, 'This machine was removed from Regular Staff.');
+  }
+  return row.platform;
 }
 function require_platform(value: unknown): asserts value is 'darwin' | 'linux' {
   if (value !== 'darwin' && value !== 'linux')
@@ -43,20 +48,37 @@ function require_platform(value: unknown): asserts value is 'darwin' | 'linux' {
 }
 
 export function authenticate_executor(
-  tx: TransactionSql,
+  database: Database,
   machine_id: string,
   credential: string | null,
   authenticated_platform: string | null = null,
   also_removed = false,
 ): string {
   if (credential === null) throw forbidden();
-  verify_enrolled_executor(tx, machine_id, credential, also_removed);
-  if (authenticated_platform !== null) {
-    require_platform(authenticated_platform);
-    tx.run(
-      'UPDATE machine_executor_credentials SET platform=? WHERE machine_id=? AND platform<>?',
-      [authenticated_platform, machine_id, authenticated_platform],
+  const saved = database.read((sql) =>
+    verify_enrolled_executor(sql, machine_id, credential, also_removed),
+  );
+  if (authenticated_platform === null) return machine_id;
+  require_platform(authenticated_platform);
+  if (saved === null || saved === authenticated_platform) return machine_id;
+  try {
+    // Removal or credential replacement can occur after the read.
+    database.write((tx) =>
+      tx.run(
+        `UPDATE machine_executor_credentials SET platform=?
+       WHERE machine_id=? AND credential_sha256=? AND platform<>?
+       AND EXISTS (SELECT 1 FROM machines WHERE machine_id=? AND removed_at_ms IS NULL)`,
+        [
+          authenticated_platform,
+          machine_id,
+          digest(credential),
+          authenticated_platform,
+          machine_id,
+        ],
+      ),
     );
+  } catch {
+    console.error('Could not save the machine platform.', machine_id);
   }
   return machine_id;
 }
