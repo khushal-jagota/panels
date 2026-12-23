@@ -1751,7 +1751,7 @@ struct ConversationTailWaits {
         do { content = try await composer.preparedContent() }
         catch is CancellationError { return false }
         catch { composer.sendError = error.localizedDescription; return false }
-        guard destination == conversationID, composer.persistenceOwner == owner else { return false }
+        guard destination == nil || destination == conversationID, composer.persistenceOwner == owner else { return false }
         let id = UUID().uuidString
         var message = ConversationSend(conversationId: conversationID, content: content,
             senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
