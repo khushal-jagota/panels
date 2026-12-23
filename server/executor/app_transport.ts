@@ -32,8 +32,6 @@ import { UpdateConflict } from '../environments/updates/attempts.ts';
 import {
   authenticate_executor,
   verify_enrolled_executor,
-  close_original_handover,
-  issue_original_credential,
 } from '../machines/executor_credentials.ts';
 import type { HomeExecutorRegistry } from './registry.ts';
 import {
@@ -41,7 +39,6 @@ import {
   decode_json,
   encode_bounded,
   ExecutorValidationError,
-  parse_identity,
 } from './protocol.ts';
 import type { WireInput, WireRootName, WireTypes } from './protocol.ts';
 import type { InputFile } from './contracts.ts';
@@ -55,7 +52,6 @@ import {
   MAX_ITEM_BATCH_BYTES,
   MAX_MAILBOX_POLL_BYTES,
   MAX_MACHINE_UPDATE_RESPONSE_BYTES,
-  EXECUTOR_HANDOVER_CLOSE_PATH,
 } from './configuration.ts';
 
 const EXECUTOR_ID = 'x-panels-executor-id';
@@ -72,7 +68,7 @@ const SINGLETON = new Set([
   PROTOCOL,
   CREDENTIAL,
 ]);
-import { ORIGINAL_MAC_MACHINE_ID, validate_identity } from '../execution_identity.ts';
+import { validate_identity } from '../execution_identity.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { MACHINE_REMOVED_CODE } from '../machines/contracts.ts';
 import { record_kept_work } from '../machines/removal.ts';
@@ -117,17 +113,6 @@ export function executor_ingress_claim(raw: IncomingMessage, trusted_login: stri
     throw new ExecutorValidationError('executor identity is required');
   return claimed_id;
 }
-/** Only the original configured executor can ask for its bootstrap credential. */
-export function require_executor_ingress(
-  raw: IncomingMessage,
-  executor_id: string | null,
-  trusted_login: string | null,
-): string {
-  const claimed_id = executor_ingress_claim(raw, trusted_login);
-  if (!executor_id || claimed_id !== executor_id)
-    throw new ExecutorValidationError('executor identity does not match configuration');
-  return claimed_id;
-}
 function authenticated_machine(
   raw: IncomingMessage,
   trusted_login: string | null,
@@ -147,9 +132,8 @@ function authenticated_machine(
       tx,
       claimed_id,
       headers.get(CREDENTIAL)?.[0] ?? null,
-      services.config.executor_id,
-      headers.get(INCARNATION)?.[0] ?? null,
-      { authenticated_platform: headers.get(PLATFORM)?.[0] ?? null, also_removed },
+      headers.get(PLATFORM)?.[0] ?? null,
+      also_removed,
     ),
   );
 }
@@ -449,49 +433,6 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         });
       }),
     );
-    app.post(
-      '/api/executor/credential',
-      work(async (request, reply) => {
-        try {
-          require_executor_ingress(
-            request.raw,
-            services.config.executor_id,
-            (request as FastifyRequest & { trustedLogin?: string }).trustedLogin ?? null,
-          );
-          if (header_map(request.raw).has(CREDENTIAL))
-            throw new PlannerError('agent_forbidden', 'Credential handover is already closed');
-          const raw = decode(
-            await body(request, MAX_ENVELOPE_BYTES),
-            'JsonObject',
-            MAX_ENVELOPE_BYTES,
-          );
-          const identity = parse_identity(raw);
-          const grant = issue_original_credential(services.database, identity.executor_incarnation);
-          return reply.send(grant);
-        } catch (error) {
-          if (error instanceof ExecutorValidationError)
-            throw new PlannerError('agent_forbidden', error.message);
-          throw error;
-        }
-      }),
-    );
-    app.post(
-      EXECUTOR_HANDOVER_CLOSE_PATH,
-      work(async (request, reply) => {
-        const headers = header_map(request.raw);
-        const credential = headers.get(CREDENTIAL)?.[0];
-        if (credential === undefined)
-          throw new PlannerError('agent_forbidden', 'Executor credential is required');
-        const machine_id = authenticate(request);
-        close_original_handover(
-          services.database,
-          machine_id,
-          credential,
-          headers.get(INCARNATION)?.[0] ?? null,
-        );
-        return reply.send({ closed: true });
-      }),
-    );
     /* A removed machine sends the work that it kept. Everything else of it is refused. */
     app.post(
       '/api/executor/kept-work',
@@ -510,9 +451,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         const trial = services.trial;
         if (trial?.active) {
           const trustedLogin = (request as FastifyRequest & { trustedLogin?: string }).trustedLogin;
-          const claimed = executor_ingress_claim(request.raw, trustedLogin ?? null);
-          const machine =
-            claimed === services.config.executor_id ? ORIGINAL_MAC_MACHINE_ID : claimed;
+          const machine = executor_ingress_claim(request.raw, trustedLogin ?? null);
           const credential = header_map(request.raw).get(CREDENTIAL)?.[0];
           if (!credential) throw new PlannerError('agent_forbidden', 'Machine credential required');
           const home = services.database.read((sql) => {

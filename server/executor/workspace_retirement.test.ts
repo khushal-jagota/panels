@@ -48,7 +48,6 @@ async function machine_code_endpoint() {
       db_path: fixture_path(database),
       changes: new ChangeSignal(),
       media_signal: new AbortController().signal,
-      original_enabled: true,
     },
   );
   database.read((sql) => registry.load(sql));

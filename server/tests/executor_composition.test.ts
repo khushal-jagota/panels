@@ -111,7 +111,6 @@ function retained_fixture() {
     PLAN_DB_PATH: path,
     PLAN_PORT: '0',
     PLAN_TEST_MODE: '1',
-    PLAN_EXECUTOR_ID: 'synthetic-executor',
     PLAN_DISPATCH_ENABLED: 'false',
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
@@ -149,7 +148,6 @@ test('configured restart adopts before reconciliation and Mac locality never sel
           db_path: path,
           changes: current.changes,
           media_signal: current.media_signal,
-          original_enabled: true,
         });
         return registry;
       },
@@ -247,7 +245,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
       }),
     ).toBeInstanceOf(MachineRemoteChild);
     const unconfigured = compose_production_backends(
-      { ...context, config: { ...context.config, executor_id: null }, executor: null },
+      { ...context, executor: null },
       {
         registry: registry_of_factories(for_every_built_in_backend(() => local)),
       },

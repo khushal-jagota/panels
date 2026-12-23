@@ -135,7 +135,6 @@ try {
   assert.ok(address && typeof address !== 'string');
   const origin = `https://127.0.0.1:${address.port}`;
   Object.assign(process.env, {
-    PLAN_EXECUTOR_ID: 'test-executor',
     PLAN_APP_SHA: revision,
     PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
     PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: login,

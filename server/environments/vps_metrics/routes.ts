@@ -274,11 +274,7 @@ export function create_metrics_routes(
         if ([machine, desktop, device_id].filter((v) => v != null).length > 1)
           throw new HttpError(422, 'Choose one failure source filter.');
         let sources = services.database.read((sql) =>
-          failure_sources(
-            sql,
-            Math.round(runtime.wall_clock() * 1000),
-            services.config.executor_id,
-          ),
+          failure_sources(sql, Math.round(runtime.wall_clock() * 1000)),
         );
         const name = machine ?? desktop;
         if (name !== undefined) {

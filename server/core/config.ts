@@ -90,7 +90,6 @@ export interface Config {
   moved_settings: SettingsToMove;
   test_mode: boolean;
   fake_now: string | null;
-  executor_id: string | null;
   app_sha: string | null;
   credential_key_path: string;
   measure_source_timeout_seconds: number;
@@ -327,9 +326,6 @@ export function loadConfig(
   const app_sha = optional('app_sha', 'PLAN_APP_SHA');
   if (app_sha && !/^[a-f0-9]{40}$/.test(app_sha))
     throw new PlannerError('validation', 'app SHA must be a 40-character lowercase Git SHA');
-  const executor_id = optional('executor_id', 'PLAN_EXECUTOR_ID');
-  if (executor_id && !/^[A-Za-z0-9_.:-]{1,128}$/.test(executor_id))
-    throw new PlannerError('validation', 'executor_id must name a logical executor');
   // An explicit root is relative to the settings file, never the launch directory.
   // Legacy settings without a root retain their existing path interpretation.
   const configured_root = optional('server_root', 'PLAN_SERVER_ROOT');
@@ -423,7 +419,6 @@ export function loadConfig(
     voice_transcription_api_key: env.PLAN_GROQ_API_KEY || saved_voice_key(state_root),
     test_mode,
     fake_now: test_mode ? env.PLAN_FAKE_NOW || null : null,
-    executor_id,
     app_sha,
     credential_key_path: server_path(
       'credential_key_path',

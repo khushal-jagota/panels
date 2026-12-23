@@ -1,5 +1,5 @@
 import type { ReadSql } from '../core/database/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID, supports_executor_versions } from '../execution_identity.ts';
+import { supports_executor_versions } from '../execution_identity.ts';
 import { machine_is_removed, read_machine } from '../machines/data.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
@@ -50,19 +50,15 @@ export function can_execute_machine(machine_id: string, connection: ReadSql): bo
 
 /**
  * A machine that can never lease again under current records: it was removed, or it holds no
- * credential, and
- * it is neither the home machine, which enrolls at install, nor the original Mac with its
- * legacy authority still open. A replaced credential is not this: its join is pending.
+ * credential and is not the home machine, which enrolls at install. A replaced credential is not
+ * this: its join is pending.
  */
 export function machine_can_never_join(machine_id: string, sql: ReadSql): boolean {
   if (machine_id === home_machine_id(sql)) return false;
-  const row = sql.get<{ credential_sha256: string | null; legacy_closed_at_ms: number | null }>(
-    'SELECT credential_sha256,legacy_closed_at_ms FROM machine_executor_credentials WHERE machine_id=?',
+  return !sql.get(
+    'SELECT 1 FROM machine_executor_credentials WHERE machine_id=? AND credential_sha256 IS NOT NULL',
     [machine_id],
   );
-  if (!row) return true;
-  if (row.credential_sha256 !== null) return false;
-  return machine_id !== ORIGINAL_MAC_MACHINE_ID || row.legacy_closed_at_ms !== null;
 }
 
 /** The terminal refusal for a machine that can never join, or null while it still can. */
@@ -79,7 +75,7 @@ export function machine_never_joins_refusal(
     });
   return new PlannerError(
     MACHINE_UNAVAILABLE,
-    `${read_machine(sql, machine_id).name} can no longer join: it has no machine credential. Replace its credential and run the join command to use it again.`,
+    `${read_machine(sql, machine_id).name} can no longer join: it has no machine credential. Ask The Boss for a new credential, and save it on the machine with "panels executor credential --file FILE".`,
     { ...detail, machine_id },
   );
 }

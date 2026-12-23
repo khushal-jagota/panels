@@ -41,9 +41,6 @@ export const create_production_environment_operations: ProductionEnvironmentFact
   context,
   dependencies,
 ) => {
-  if (context.config.executor_id !== null && dependencies.executor === null)
-    throw new Error('Configured production executor bindings are required');
-
   const environment = Object.freeze({ ...process.env });
   const signal = context.one_shot_children.signal;
   signal.throwIfAborted();

@@ -127,7 +127,7 @@ struct WorkerSetupLine: View {
     var body: some View {
         if ticket.employeeConfigurationEditable {
             VStack(alignment: .leading, spacing: 4) {
-                TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, selectable: true)
+                TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, machineName: ticket.machineName, selectable: true)
                 let setup = [backend?.label(in: store.drivers) ?? store.backendLabel(ticket.employeeBackend),
                              ModelName.display(ticket.employeeLaunchModel, in: backend),
                              ticket.employeeLaunchReasoningEffort?.capitalized]

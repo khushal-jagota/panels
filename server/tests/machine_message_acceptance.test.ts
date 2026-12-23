@@ -260,7 +260,6 @@ beforeAll(async () => {
     PLAN_DB_PATH: database,
     PLAN_PORT: '0',
     PLAN_TEST_MODE: '1',
-    PLAN_EXECUTOR_ID: 'test-executor',
     PLAN_DISPATCH_ENABLED: 'false',
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
@@ -513,7 +512,7 @@ test('an owner message to a machine that can never join is refused and names why
     refusal_code: null,
     conversation_removed: false,
     reason:
-      'Old Mac can no longer join: it has no machine credential. Replace its credential and run the join command to use it again.',
+      'Old Mac can no longer join: it has no machine credential. Ask The Boss for a new credential, and save it on the machine with "panels executor credential --file FILE".',
   });
   expect(await pending_ids(conversation_id)).toEqual([]);
 }, 30_000);

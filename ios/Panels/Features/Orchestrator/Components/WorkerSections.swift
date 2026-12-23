@@ -69,7 +69,7 @@ struct WorkerRows<T: GroupedWorker>: View {
                 let spoken = repeatsMark ? title : "\(title), \(group.title)"
                 NavigationLink(value: AppRoute.ticket(ticket.id)) {
                     HStack(alignment: .center, spacing: PanelsTheme.Space.md) {
-                        TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId).labelStyle(.iconOnly).frame(minWidth: 20)
+                        TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, machineName: ticket.machineName).labelStyle(.iconOnly).frame(minWidth: 20)
                         Text(title).font(PanelsTheme.TypeScale.body)
                             .foregroundStyle((ticket.awaitingApproval || ticket.awaitingAnswer || ticket.assigned || ticket.agentState == "errored" || ticket.conversationSignal?.messageForOwner == true) ? PanelsTheme.strong : PanelsTheme.faint)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
@@ -79,10 +79,10 @@ struct WorkerRows<T: GroupedWorker>: View {
                 }.buttonStyle(.plain)
                     .accessibilityIdentifier("worker-\(ticket.id)")
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(TicketMachine.accessibilityLabel(spoken, locale: ticket.locale, machineId: ticket.machineId, machines: store.machines, health: store.executorHealth(ticket.machineId)))
+                    .accessibilityLabel(TicketMachine.accessibilityLabel(spoken, locale: ticket.locale, machineId: ticket.machineId, machineName: ticket.machineName, machines: store.machines, health: store.executorHealth(ticket.machineId)))
                     .accessibilityValue(mark?.spokenLabel ?? "")
                     .pageActionMenu(PageAction.ticketMenu(group), can: { actions.can($0, ticket.id) }) {
-                        actions.run($0, on: Principal(kind: "ticket", id: ticket.id), title: title, machineID: ticket.machineId, client: store.client, refresh: refresh)
+                        actions.run($0, on: Principal(kind: "ticket", id: ticket.id), title: title, machineID: ticket.machineId, machineName: ticket.machineName, client: store.client, refresh: refresh)
                     }
                     .opacity(actions.isBusy(ticket.id) ? 0.45 : 1).disabled(actions.isBusy(ticket.id))
             }
