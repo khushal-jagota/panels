@@ -247,10 +247,10 @@ import XCTest
         let guarded = ShareModel(client: ShareClient(baseURL: URL(string: "https://share-test.example")!, session: session,
                                                      homeCompatibility: HomeCompatibility(minimum: 2)),
                                  saved: .memory()) { XCTFail("Nothing was delivered") }
+        ShareRequestStub.loseCheck = true
         await guarded.load([])
         guarded.message = "Look at this"
         let sends = ShareRequestStub.sends.count
-        ShareRequestStub.loseCheck = true
         await guarded.send()
         guard case .failed(let unchecked) = guarded.phase else { return XCTFail("A lost check must show a failure") }
         XCTAssertEqual(unchecked.head, "Not delivered. Your home could not be reached.")

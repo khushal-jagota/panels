@@ -31,7 +31,7 @@ import XCTest
     func testARefusedOrLostSaveFollowsTheRecordOfTheHome() async throws {
         let old = setup("opus", nil), new = setup("opus", "high"), other = setup("family-9", nil)
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [LaunchModelStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, LaunchModelStub.self]
         let client = APIClient(baseURL: URL(string: "https://launch.invalid")!, session: URLSession(configuration: configuration))
         let save = LaunchModelSave(.workerType("demo"), opened: old)
 

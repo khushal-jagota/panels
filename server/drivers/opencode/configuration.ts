@@ -1,3 +1,4 @@
+import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { is_sign_in_error } from '../acp/sign_in_error.ts';
 import { path_entry, provider_isolation } from '../core/provider_isolation.ts';
@@ -61,11 +62,27 @@ function verify_private_storage(home: string): void {
           `OpenCode isolation is misconfigured: ${variable} storage is not a private directory`,
         );
     }
+    if (variable === 'XDG_DATA_HOME') {
+      // A linked credential file can still redirect writes inside a real store directory.
+      try {
+        const credentials = lstatSync(join(home, subroot, 'opencode', 'auth.json'), {
+          throwIfNoEntry: false,
+        });
+        if (!credentials || (credentials.isFile() && credentials.nlink === 1)) continue;
+      } catch {
+        // Do not expose a path when the file cannot be inspected.
+      }
+
+      throw new OpencodeIsolationRefused(
+        'OpenCode isolation is misconfigured: credential storage is not a private file',
+      );
+    }
   }
 }
 
-export function configuration(
+function settings_for(
   environment: Readonly<NodeJS.ProcessEnv>,
+  include_config: boolean,
 ): (readonly [string, string])[] {
   const isolation = provider_isolation(
     environment,
@@ -88,11 +105,19 @@ export function configuration(
   // Not isolated: pass through a normal or custom account's own config and data, unchanged.
   return [
     'OPENCODE_CONFIG_DIR',
-    'OPENCODE_CONFIG',
+    ...(include_config ? ['OPENCODE_CONFIG'] : []),
     'XDG_CONFIG_HOME',
     'XDG_DATA_HOME',
     'XDG_STATE_HOME',
   ].flatMap((name) => (environment[name] ? [[name, environment[name]!] as const] : []));
+}
+
+export function configuration(environment: Readonly<NodeJS.ProcessEnv>) {
+  return settings_for(environment, true);
+}
+
+export function storage_environment(environment: Readonly<NodeJS.ProcessEnv>) {
+  return settings_for(environment, false);
 }
 
 export function sign_in_error(error: unknown): string | null {

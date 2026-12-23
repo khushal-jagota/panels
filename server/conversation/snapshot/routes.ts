@@ -711,13 +711,18 @@ export function createBackendRoutes(
     });
     app.delete('/backends/:backend_key/sign-in', async (request) => {
       const machine_id = selected_machine(runtime, request.query);
-      if (runtime.machine_backends !== undefined)
+      if (runtime.machine_backends !== undefined) {
+        const key = backend(runtime, request.params);
+        // An older machine can still delete a shared login file.
+        if (runtime.driver_of(key)?.manifest.sign_out === undefined)
+          throw new HttpError(404, `${key} cannot be signed out from Regular Staff`);
         return remote_action(
           runtime,
           machine_id,
-          { backend_key: backend(runtime, request.params), operation: 'sign_out' },
+          { backend_key: key, operation: 'sign_out' },
           signal_of(request),
         );
+      }
       try {
         await sign_in_service(runtime, request.params, 'sign_out').sign_out!();
       } catch (error) {

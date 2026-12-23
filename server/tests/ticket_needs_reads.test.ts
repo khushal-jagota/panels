@@ -216,6 +216,14 @@ test('the live list orders by need, pages after need filtering, and counts what 
     expect(available.page.match_count).toBe(1);
     expect(live.page.not_shown).toEqual({ backlog: 1, done: 2 });
 
+    // The workspace must keep completion order and see a claim made after its first read.
+    const workspace = () => f.get(`/managers/${f.held}/workspace`);
+    const first = await workspace();
+    expect(first.tickets.slice(-2)).toMatchObject([
+      { id: f.ids.both, activity_at: 550, is_backlogged: true },
+      { id: f.ids.done, activity_at: 500, gating_field: null, stage_reviewers: {} },
+    ]);
+
     // The CLI self-read uses a separate route. Summary-only coverage cannot prove that
     // this boundary includes live state when a claim remains out after its turn stops.
     f.database.write((tx) =>
@@ -230,6 +238,15 @@ test('the live list orders by need, pages after need filtering, and counts what 
       agent_state: 'idle',
       needs: 'working',
     });
+    const changed = await workspace();
+    expect(changed.tickets).toHaveLength(first.tickets.length);
+    expect(changed.tickets).toContainEqual(
+      expect.objectContaining({
+        id: f.ids.working,
+        ticket_status: self.ticket_status,
+        gating_field: 'what_changes',
+      }),
+    );
     expect(live.tickets.find((row: { id: string }) => row.id === f.ids.working)).toMatchObject({
       ticket_status: 'agent_owned',
       agent_state: 'idle',

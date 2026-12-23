@@ -70,7 +70,7 @@ final class LiveSocketTests: XCTestCase {
 
     func testRoutesFramesToTheirStreamsAndClosesWhenTheLastOneEnds() async throws {
         let transport = FakeLiveTransport()
-        let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://routing.invalid")!), transport: transport)
+        let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://routing.invalid")!, session: CurrentHomeStub.session), transport: transport)
         let received = OSAllocatedUnfairLock(initialState: (changes: 0, events: [String](), ended: false))
         let followChanges = Task { for try await _ in await socket.changes() { received.withLock { $0.changes += 1 } } }
         let followView = Task {
@@ -107,7 +107,7 @@ final class LiveSocketTests: XCTestCase {
 
     func testRefusedSubscriptionFailsAloneAndUnsubscribeIsSent() async throws {
         let transport = FakeLiveTransport()
-        let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://refused.invalid")!), transport: transport)
+        let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://refused.invalid")!, session: CurrentHomeStub.session), transport: transport)
         var keep = await socket.changes().makeAsyncIterator()
         let refused = await socket.events(kind: "conversation_view", conversationID: "c1")
         let connection = try await transport.opened()
@@ -132,7 +132,7 @@ final class LiveSocketTests: XCTestCase {
     func testOneMissedSignalKeepsTheSocketAndSilenceEndsIt() async throws {
         XCTAssertEqual(LiveSocket.silence, Duration.seconds(15) * 2.5, "Two signals of 15 seconds can go missing")
         let transport = FakeLiveTransport()
-        let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://silence.invalid")!), transport: transport, silence: .seconds(4))
+        let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://silence.invalid")!, session: CurrentHomeStub.session), transport: transport, silence: .seconds(4))
         let changes = await socket.changes()
         let connection = try await transport.opened()
         connection.deliver(envelope(1, "ready", data: "{}"))
@@ -153,7 +153,7 @@ final class LiveSocketTests: XCTestCase {
         let owner = await ServerConnection(server: server)
         await owner.begin()
         let transport = FakeLiveTransport()
-        let socket = LiveSocket(api: APIClient(baseURL: server, serverConnection: owner), transport: transport)
+        let socket = LiveSocket(api: APIClient(baseURL: server, session: CurrentHomeStub.session, serverConnection: owner), transport: transport)
         let readers = (0..<3).map { index in
             Task {
                 for try await _ in await socket.events(kind: "reader-\(index)") {}
@@ -206,7 +206,7 @@ final class LiveSocketTests: XCTestCase {
         ] as [(String, (FakeLiveConnection) -> Void)] {
             let server = URL(string: "https://drop-\(UUID().uuidString.lowercased()).invalid")!
             let transport = FakeLiveTransport()
-            let socket = LiveSocket(api: APIClient(baseURL: server), transport: transport)
+            let socket = LiveSocket(api: APIClient(baseURL: server, session: CurrentHomeStub.session), transport: transport)
             let changes = await socket.changes()
             let view = await socket.events(kind: "navigation")
             let connection = try await transport.opened()

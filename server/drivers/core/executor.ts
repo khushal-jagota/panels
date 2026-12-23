@@ -33,6 +33,9 @@ export interface ExecutorCatalogSource {
   shutdown?(): Promise<void>;
 }
 export interface ExecutorDriver {
+  readonly sign_in_environment?: (
+    environment: ExecutorDriverHost['environment'],
+  ) => readonly (readonly [string, string])[];
   child_factory(host: ExecutorDriverHost): BackendChildFactory;
   catalog(host: ExecutorDriverHost, custody: ExecutorCatalogCustody): ExecutorCatalogSource;
 }

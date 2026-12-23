@@ -46,8 +46,6 @@ export const mastracode_driver: AgentDriver<null> = {
       link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
       code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
-    // No logout command or ACP logout. auth.json holds every provider it signed in.
-    sign_out: { kind: 'remove_files', paths: ['auth.json'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

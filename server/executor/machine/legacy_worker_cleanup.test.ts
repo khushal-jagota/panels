@@ -5,7 +5,7 @@ import { Deferred } from '../../core/deferred.ts';
 import { BackendCommands } from '../../conversation/snapshot/commands.ts';
 import * as environment from '../../conversation/snapshot/environment.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
-import { legacy_notice } from './cleanup_reconciliation.ts';
+import { legacy_notice, snapshot_cleanup } from './cleanup_reconciliation.ts';
 import { legacy_process_inspector } from './platform.ts';
 import type { AgentProcessSnapshot } from './platform.ts';
 import { LEGACY_CLEANUP_RECEIPT, migrate_once } from './legacy_worker_cleanup.ts';
@@ -128,9 +128,27 @@ test('an unreadable exact identity leaves an attempted error receipt and only an
   });
   await migrate_once(f.run, f.dependencies);
   expect(f.dependencies.platform.snapshot).toHaveBeenCalledOnce();
-  expect(await legacy_notice(f.run, f.dependencies)).toContain('11, 12, 21');
+  f.dependencies.inspect_legacy.mockClear();
+  const check = () =>
+    snapshot_cleanup(
+      { run: f.run },
+      {
+        ...f.dependencies,
+        read_commands: async () => ({ sources: [], modern: [], stopped: [], problems: [] }),
+      },
+      { ticket_id: 't_new' },
+    );
+  const failed = await check();
+  expect(failed.notice).toContain('11, 12, 21');
+  expect(failed.uncertainties).toEqual([]);
+  expect(f.dependencies.inspect_legacy).toHaveBeenCalledTimes(9);
+  await check();
+  expect(f.dependencies.inspect_legacy).toHaveBeenCalledTimes(9);
   f.dependencies.inspect_legacy.mockResolvedValue(false);
   expect(await legacy_notice(f.run, f.dependencies)).toBeNull();
+  f.dependencies.inspect_legacy.mockClear();
+  await check();
+  expect(f.dependencies.inspect_legacy).not.toHaveBeenCalled();
 });
 
 test('the legacy inspector distinguishes a reused PID from unreadable ps birth output', async () => {

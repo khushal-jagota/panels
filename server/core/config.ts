@@ -409,7 +409,11 @@ export function loadConfig(
     trusted_ingress_provider: provider,
     trusted_ingress_allowed_login: login,
     trusted_ingress_canonical_origin: origin,
-    package_list_url: text('package_list_url', 'PLAN_PACKAGE_LIST_URL', ''),
+    package_list_url: text(
+      'package_list_url',
+      'PLAN_PACKAGE_LIST_URL',
+      test_mode ? '' : 'https://packages.regularstaff.com',
+    ),
     home_name: optional('home_name', 'PLAN_HOME_NAME'),
     voice_transcription_base_url: text(
       'voice_transcription_base_url',

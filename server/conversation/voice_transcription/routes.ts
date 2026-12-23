@@ -1,3 +1,4 @@
+import { valid_base64 } from '../../core/base64.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { body_fields } from '../http/intake.ts';
@@ -17,8 +18,7 @@ export function createVoiceRoutes(options: {
 }): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     app.post('/voice-transcriptions', async (request, reply) => {
-      const time_left = VOICE_ANSWER_LIMIT_SECONDS * 1000 - reply.elapsedTime;
-      const time_ended = AbortSignal.timeout(Math.max(0, Math.floor(time_left)));
+      const time_ended = AbortSignal.timeout(VOICE_ANSWER_LIMIT_SECONDS * 1000);
       return options.writes.run(async () => {
         const fields = body_fields(request.body);
         const audio = fields.text('audio');
@@ -34,8 +34,7 @@ export function createVoiceRoutes(options: {
         const maximum = 25 * 1024 * 1024;
         if (audio!.length > 4 * Math.ceil(maximum / 3))
           throw new HttpError(422, 'a voice clip is too large');
-        if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(audio!))
-          throw new HttpError(422, "a piece's data is not base64");
+        if (!valid_base64(audio!)) throw new HttpError(422, "a piece's data is not base64");
         const bytes = Buffer.from(audio!, 'base64');
         if (bytes.length > maximum) throw new HttpError(422, 'a voice clip is too large');
         const controller = new AbortController();

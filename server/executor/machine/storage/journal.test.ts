@@ -685,12 +685,13 @@ test('legacy compaction resumes from its last batch and preserves cleanup eviden
     expect(payload_size('old-33')).toBeGreaterThan(0);
 
     insert.run('broken', 67, Buffer.from('{'), 'finished', null, 0);
-    const broken = await snapshot_cleanup({ run: f.root }, fixture_cleanup_dependencies(journal), {
+    const cleanup = fixture_cleanup_dependencies(journal);
+    vi.spyOn(cleanup.runtime.primitives, 'snapshot').mockResolvedValue(new Map());
+    const broken = await snapshot_cleanup({ run: f.root }, cleanup, {
       ticket_id: 't_other',
     });
-    expect(broken.uncertainties).toMatchObject([
-      { ticket_id: 't_other', reason: expect.stringContaining('command broken') },
-    ]);
+    expect(broken.notice).toContain('command broken');
+    expect(broken.uncertainties).toEqual([]);
     db.exec("DELETE FROM commands WHERE command_id='broken'");
     await f.owner.stop(deadline());
     expect(progress()).toBe(31);

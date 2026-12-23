@@ -51,8 +51,6 @@ export const grok_build_driver: AgentDriver<null> = {
       // The unified CLI, the only one this driver runs, puts everything in the link.
       link: /https:\/\/cursor\.com\/api\/auth\/login\?\S+/,
     },
-    // No logout command or ACP logout. Grok reads auth.json afresh when it changes.
-    sign_out: { kind: 'remove_files', paths: ['auth.json'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: ACP_CHILD_CAPABILITIES,
