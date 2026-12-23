@@ -3031,7 +3031,8 @@ test('an interrupt returns each steer that the agent did not read, one time and 
         f.state.running_turn!.token,
         new TurnEnded({ ending: 'completed' }),
       );
-    const { AttachmentUploadService } = await import('../conversation/attachment_uploads/service.ts');
+    const { AttachmentUploadService } =
+      await import('../conversation/attachment_uploads/service.ts');
     const uploads = new AttachmentUploadService(f.database, fixture_path(f.database), {
       now: () => 100,
       disk_free_bytes: () => 20 * 1024 ** 3,
