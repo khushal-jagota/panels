@@ -220,6 +220,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
     try {
       const path = `/api/conversation/backends?machine_id=${machine_id}`;
       const card = (await app.inject({ method: 'GET', url: path })).json().backends[0];
+      expect(card.used_in_conversation).toBe(false);
       expect(card.cached_usage.windows[0].used_percent).toBe(17);
       expect([card.can_sign_in, card.reports_allowance_usage]).toEqual([true, true]);
       // Gap: ordinary card checks did not prove a warm read is command/write free, or
@@ -391,6 +392,8 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           "INSERT OR REPLACE INTO agents(agent_key,conversation_id) VALUES('manager_chief','c_chief')",
         );
       });
+      const saved = (await app.inject({ method: 'GET', url: path + '&versioned=true' })).json();
+      expect(saved.body.backends[0].used_in_conversation).toBe(machine_id === HOME_MACHINE_ID);
       operations.length = 0;
       const refused = [
         await install('unknown'),

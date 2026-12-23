@@ -502,6 +502,11 @@
   }
   :global([data-conversation-composer]) .compact .listbox-picker-tick { color: var(--cv-ink); width: 16px; }
   :global([data-conversation-composer]) .compact .listbox-picker-tick svg { width: 16px; height: 16px; stroke-width: 1.5; }
+  [data-conversation-picker-model] > .rail > :global(.picker-rail),
+  [data-conversation-picker-model] > .rail > .listbox-picker-list {
+    max-height: min(320px, 50dvh);
+    overscroll-behavior: contain;
+  }
   .listbox-picker-panel.rail[data-conversation-picker-panel] {
     grid-template-columns: max-content minmax(0, 1fr);
     width: max-content;

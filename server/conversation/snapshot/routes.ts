@@ -1,5 +1,5 @@
 import { resource_epoch } from '../../resource_versions/epoch.ts';
-import { BackendPickerResources, backend_resource_key } from './resource_versions.ts';
+import { BackendPickerResources, backend_resource_key, picker_cards } from './resource_versions.ts';
 import { decode_machine_update } from './machine.ts';
 import { decode_machine_usage } from '../backend_usage/machine.ts';
 import { read_machine } from '../../machines/data.ts';
@@ -454,12 +454,18 @@ export function createBackendRoutes(
     function answer(
       request: FastifyRequest,
       selection: { machine_id: string } | { ticket_id: string },
-      backends: unknown,
+      backends: Awaited<ReturnType<typeof machine_cards>>,
       expected_machine?: string,
     ) {
       const query = scalarQueries(object(request.query) ? request.query : {});
       if (query.versioned === undefined || !boolean(query.versioned, ['query', 'versioned']))
-        return { backends };
+        return runtime.database.read((sql) => ({
+          backends: picker_cards(
+            sql,
+            'machine_id' in selection ? selection.machine_id : expected_machine!,
+            backends,
+          ),
+        }));
       const key = backend_resource_key(selection, runtime.database.read(home_machine_id));
       return runtime.database.read((sql) => {
         if (
