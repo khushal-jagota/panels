@@ -17,7 +17,7 @@ node web/site/build.mjs
 
 The required web check runs it with `--check` and fails if `site/` is old. The build also writes the content security policy in `_headers`. It permits only our own scripts, by a hash for each inline one, and requests only to this website and the list. Edit the rest of `index.html` by hand, then run the build too, because the packages page takes its style, header mark and footer from there.
 
-- `examples.ts` holds the names, lines and workers of our eight packages, for both pages. `example_guides.ts` holds what stands inside them. An official package in the live list replaces the example with the same `id` on the packages page. The landing page always shows the examples.
+- `examples.ts` holds the names, lines and workers of our eight packages, for both pages. `example_guides.ts` holds what stands inside them. An official package in the live list replaces the example with the same `id` on the packages page. The landing page always shows the examples. To show both links to the directory again, remove the rule for `a[href="./packages.html"]` in the second style block of `index.html`.
 - `section.html` turns the lockers on: change `data-show="screen"` to `data-show="lockers"`. A visitor downloads the pictures of only the one that is on.
 
 ## Other files
