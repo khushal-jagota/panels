@@ -296,46 +296,49 @@ const both = ['low', 'high'];
 // Risk: a slow model hides the names of all the others, or its late answer starts a second agent,
 // an endless read, or shows a choice that the agent refused.
 async function names_then_levels() {
-  const models = ['now', 'slow', 'bad'];
+  const rejected_model = 'rejected-probe-model';
+  const models = ['now', 'slow', rejected_model];
   const home = await home_with('opencode', 'opencode', { models, held: ['slow'] });
   await home.relay.snapshot(home.key, { refresh: true });
-  expect(home.levels()).toEqual({ now: both, slow: null, bad: null });
+  expect(home.levels()).toEqual({ now: both, slow: null, [rejected_model]: null });
   expect(JSON.parse(home.saved()).model_read).toBe('pending');
 
   const release_slow = async (next: Plan) => {
     await vi.waitFor(() => expect(home.log().slice(-2)).toEqual(['start', 'ask slow']));
     home.plan(next);
   };
-  await release_slow({ models, refused: { bad: -32602 } });
+  await release_slow({ models, refused: { [rejected_model]: -32602 } });
   await vi.waitFor(() => expect(home.levels()).toEqual({ now: both, slow: both }));
   expect(JSON.parse(home.saved())).toMatchObject({ model_read: 'model_refused' });
-  expect(home.saved()).not.toMatch(/bad|CODE|private/);
-  expect(home.log()).toEqual(['start', 'ask slow', 'ask bad', 'stopped']);
+  expect(home.saved()).not.toMatch(new RegExp(`${rejected_model}|CODE|private`));
+  expect(home.log()).toEqual(['start', 'ask slow', `ask ${rejected_model}`, 'stopped']);
   expect(home.requests.map(({ refresh }) => refresh)).toEqual([true, false]);
   // Both reads share one limit.
   expect(home.waits[1]!).toBeLessThan(home.waits[0]!);
 
   // The next names leave out the refused choice before the agent refuses it again.
-  home.plan({ models, held: ['slow', 'bad'] });
+  home.plan({ models, held: ['slow', rejected_model] });
   await home.relay.snapshot(home.key, { refresh: true });
   expect(home.levels()).toEqual({ now: both, slow: both });
-  expect(home.saved()).not.toContain('bad');
+  expect(home.saved()).not.toContain(rejected_model);
 
   // The check before an update gets no answer about either, and forgets nothing.
-  home.plan({ models, silent: ['slow', 'bad'] });
+  home.plan({ models, silent: ['slow', rejected_model] });
   const update = { refresh: true, after_change: true, same_login: true };
   const { available_models } = await home.snapshots().snapshot(home.key, update);
   expect(available_models).toMatchObject([
     { model_id: 'now' },
     { model_id: 'slow', reasoning_effort_options: both },
   ]);
-  home.plan({ models, held: ['slow', 'bad'] });
+  home.plan({ models, held: ['slow', rejected_model] });
   await home.relay.snapshot(home.key, { refresh: true });
-  expect(home.saved()).not.toContain('bad');
+  expect(home.saved()).not.toContain(rejected_model);
 
   // The agent accepts it now, so neither the gap nor its warning stays.
   await release_slow({ models });
-  await vi.waitFor(() => expect(home.levels()).toEqual({ now: both, slow: both, bad: both }));
+  await vi.waitFor(() =>
+    expect(home.levels()).toEqual({ now: both, slow: both, [rejected_model]: both }),
+  );
   expect(JSON.parse(home.saved())).toMatchObject({ models_complete: true, diagnoses: [] });
 }
 
