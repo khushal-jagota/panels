@@ -100,7 +100,7 @@ final class SettingsPagesTests: XCTestCase {
     // out", and a change of account leaves the machine with no login.
     @MainActor func testAChangeOfAccountGoesOnAfterASignOutThatGotNoAnswer() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [SlowMachineStub.self]
+        config.protocolClasses = [CurrentHomeStub.self, SlowMachineStub.self]
         let client = APIClient(baseURL: URL(string: "https://slow.invalid")!, session: URLSession(configuration: config))
         var requests = BackendSignInRequests.live(client, backend: "codex")
         requests.pause = { _ in await Task.yield() }
@@ -132,7 +132,7 @@ final class SettingsPagesTests: XCTestCase {
     // Risk: after a refusal the edit takes the newer text as its start, so the next save replaces that text with no warning.
     @MainActor func testARefusedSkillEditKeepsTheTypedTextAndItsStart() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [SkillStub.self]
+        config.protocolClasses = [CurrentHomeStub.self, SkillStub.self]
         let client = APIClient(baseURL: URL(string: "https://skill.invalid")!, session: URLSession(configuration: config))
         let opened = "---\nname: garden\n---\nWater daily."
         SkillStub.stored = "Changed on the web."

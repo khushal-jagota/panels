@@ -118,7 +118,7 @@ final class NotificationTests: XCTestCase {
     @MainActor func testControllerSerializesReportsAndRejectsLateRegistrationScope() async throws {
         SerialLiveActivityURLProtocol.reset()
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [SerialLiveActivityURLProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, SerialLiveActivityURLProtocol.self]
         let session = URLSession(configuration: configuration)
         // The session stays open: a controller that a test left behind must not end the process.
         defer { SerialLiveActivityURLProtocol.reset() }
@@ -325,7 +325,9 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(SettingsServerAddress.saved(), new)
         XCTAssertTrue(NativeBuildGate.requiresUpdate(new))
         XCTAssertEqual(outbox.waitingMessages(LocalStore.server(new)), 1)
-        XCTAssertTrue(HomesStub.requests.allSatisfy { $0.httpMethod == "GET" && $0.url?.path == "/api/server-link" })
+        // A late registration of the test before can still arrive here, for a home of its own.
+        let asked = HomesStub.requests.filter { [old.host, new.host].contains($0.url?.host) }
+        XCTAssertTrue(asked.allSatisfy { $0.httpMethod == "GET" && $0.url?.path == "/api/server-link" })
     }
 
     @MainActor func testOldNotificationKeepsItsReplyIDAndMovesTheOpenApp() async throws {
@@ -625,7 +627,7 @@ final class NotificationTests: XCTestCase {
 
     func testRegistrationEncodesNativeContractAndSurfacesRejection() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [NativePushURLProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, NativePushURLProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let device = NativePushRegistration(deviceToken: "0011aaff", bundleId: "app.panels.ios.pios-notify", environment: "development")

@@ -19,7 +19,7 @@ cp ios/Panels/App/AppRoute.swift ios/Panels/App/AppEntry.swift ios/Panels/App/Fi
 cp ios/Panels/Models/ProposalCardModels.swift ios/Panels/Features/ProposalCard/SealedFrame.swift ios/Panels/Features/ProposalCard/Logic/*.swift "$build/Sources/Panels/"
 # The model keeps the measured replies. Their real type needs UIKit.
 echo 'struct FocusReplyLayouts {}' > "$build/Sources/Panels/FocusReplyLayouts.swift"
-cp ios/PanelsTests/ProposalCardTests.swift ios/PanelsTests/WorkingCrewsTests.swift "$build/Tests/PanelsTests/"
+cp ios/PanelsTests/CurrentHomeStub.swift ios/PanelsTests/ProposalCardTests.swift ios/PanelsTests/WorkingCrewsTests.swift "$build/Tests/PanelsTests/"
 cp ios/PanelsTests/VideoPreparationTests.swift "$build/Tests/PanelsTests/"
 cp ios/PanelsTests/UpdateTests.swift ios/PanelsTests/WorkerTypeTests.swift "$build/Tests/PanelsTests/"
 cp ios/PanelsTests/TicketTests.swift ios/PanelsTests/ModelDecodingTests.swift "$build/Tests/PanelsTests/"

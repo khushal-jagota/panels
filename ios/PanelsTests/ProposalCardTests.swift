@@ -104,7 +104,7 @@ final class ProposalCardTests: XCTestCase {
     /// Risk: a card shows half of its HTML, or shows nothing in a loss although the phone read it.
     func testReadsHTMLInPiecesOnceAndKeepsIt() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [CardFileStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, CardFileStub.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let files = APIClient(baseURL: URL(string: "https://card-\(UUID().uuidString.lowercased()).invalid")!, session: session).cardFiles

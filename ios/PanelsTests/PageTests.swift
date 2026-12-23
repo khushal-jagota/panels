@@ -436,7 +436,7 @@ import UIKit
     #endif
 
     private func client() -> APIClient {
-        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [PageProtocol.self]
+        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CurrentHomeStub.self, PageProtocol.self]
         return APIClient(baseURL: URL(string: "https://pages-tests.example")!, session: URLSession(configuration: config))
     }
 }

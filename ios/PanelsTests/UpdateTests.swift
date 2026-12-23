@@ -160,6 +160,8 @@ import XCTest
     }
     func testUpdateRoutesUseCapturedOfferAndMachineOwnedAttemptWithIdentityHeaders() async throws {
         let snapshot = try status()
+        var api = api
+        api.homeCompatibility = HomeCompatibility(minimum: 1)
         try await api.performUpdate(.install, status: snapshot)
         try await api.performUpdate(.retryServer, status: snapshot)
         try await api.performUpdate(.retryMachine(try XCTUnwrap(snapshot.machines.first)), status: snapshot)
@@ -238,7 +240,9 @@ import XCTest
 
     /// Risk: an action that needs a newer home closes the whole app, as the cover does.
     func testAHomeBelowOneActionsLevelTurnsOnlyThatActionOff() async throws {
-        let app = api, home = app.homeCompatibility
+        var app = api
+        let home = HomeCompatibility(minimum: 1)
+        app.homeCompatibility = home
         XCTAssertNil(HomeNeed.level(2).reason(homeLevel: home.level), "Not known yet")
         let started = AsyncStream<Void>.makeStream(), lost = AsyncStream<Void>.makeStream()
         let left = Task { try await home.readLevel(fresh: true) { started.continuation.finish(); for await _ in lost.stream {}; throw URLError(.timedOut) } }

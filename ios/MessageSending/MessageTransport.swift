@@ -252,7 +252,7 @@ enum HomeNeed: Equatable, Sendable {
     nonisolated static let message = "Update your Regular Staff home"
     private nonisolated static let legacyLevel = 1
     // Every home supports the original level. Raise this only when the app needs a newer contract.
-    private nonisolated static let minimumHomeLevel = 1
+    private nonisolated static let minimumHomeLevel = 2
 
     private(set) var level: Int?
     var requiresUpdate: Bool { level.map { $0 < minimum } == true }
@@ -291,7 +291,11 @@ enum HomeNeed: Equatable, Sendable {
 
     func require(fresh: Bool = false, read: @escaping @Sendable () async throws -> Data) async throws {
         guard minimum > Self.legacyLevel else { return }
-        try await readLevel(fresh: fresh, read: read)
+        do { try await readLevel(fresh: fresh, read: read) }
+        // A refusal or a redirect gives no level. Let the request itself go, because its answer
+        // tells the app that the home moved or removed this iPhone.
+        catch let error as APIError where error.status != 426 { return }
+        catch let error as URLError where error.code == .badServerResponse { return }
         try Task.checkCancellation()
         if requiresUpdate { throw APIError(status: 426, message: Self.message) }
     }
@@ -330,8 +334,8 @@ extension MessageTransport {
         catch { try await compatibility.readLevel(fresh: true) { try await homeMetadata(session: session) } }
     }
     private func homeMetadata(session: URLSession) async throws -> Data {
-        var request = try self.request(self.url("/api/meta"))
-        request.timeoutInterval = RequestLimits.short
+        // It names no device. A late question must not give an erased iPhone a new ID.
+        let request = URLRequest(url: try self.url("/api/meta"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: RequestLimits.short)
         let (data, response) = try await session.data(for: request, delegate: DirectRequest.shared)
         guard let url = response.url,
               url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port else {
