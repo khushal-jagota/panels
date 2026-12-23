@@ -65,6 +65,18 @@ export function saveAttachmentFiles(files: readonly PendingAttachment[]): Promis
   pending = result.catch(() => undefined);
   return result;
 }
+/** Before navigation, keep bytes in the server's restart copy until a home can own them. */
+export function pendingFiles(): PendingAttachment[] {
+  return [...known.values()].filter(value => value.file).map(snapshot);
+}
+export async function importPendingFiles(files: PendingAttachment[]): Promise<void> {
+  if (!files.length) return;
+  await items('readwrite', store => {
+    for (const attachment of files) store.put({ attachment }, nameOf('file', identity(attachment)));
+    return () => undefined;
+  });
+}
+
 /** Save every known file before the screens are replaced. It fails only when a file has bytes that
  *  neither the server nor the saved copy has, and they cannot be saved now. */
 export async function flushFiles(): Promise<void> {

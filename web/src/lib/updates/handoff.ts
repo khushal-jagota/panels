@@ -6,8 +6,8 @@ import { REQUEST_LIMIT_MS } from '../requestLimit/config';
 import { noteUpdateRefusal, updateRefusal } from './writePause';
 import { refreshScreen } from '../resourceVersions/refresh';
 import { stageMessages, moveStagedMessages } from '../outbox/move';
-import { messagesReady, startMessageStorage } from '../outbox/storage';
-import { flushDrafts } from '../outbox/drafts';
+import { messagesReady, startMessageStorage, waitingForMessageHome } from '../outbox/storage';
+import { flushDrafts, pendingDrafts } from '../outbox/drafts';
 import { keepField, discardRestartCopy, indexedRestartCopies, keepForRestart, restoreAfterRestart } from './restartHandoff';
 
 export interface RecoveredDraft { id: string; label: string; value: string }
@@ -31,7 +31,9 @@ let session: string | null = null;
 let nextOrder = Date.now();
 export const replacingScreens = writable(false);
 export function isUpdateScreenReplacement(): boolean { return get(replacingScreens); }
+let preparation = 0;
 export function cancelUpdateScreenReplacement(): void {
+  preparation++;
   replacingScreens.set(false);
   if (typeof indexedDB !== 'undefined')
     void discardRestartCopy(sessionStorage, indexedRestartCopies, serverScope()).catch(() => undefined);
@@ -203,19 +205,29 @@ export function startUpdateHandoff(): () => void {
 }
 /** The Mac app restarts next, and session storage does not survive that. */
 export async function prepareUpdateScreenReplacement(restart = false): Promise<void> {
+  const attempt = ++preparation;
   replacingScreens.set(true);
   noteUpdateRefusal('screens_outdated');
   try {
     capture?.();
     const { keepVoiceNotesForReload } = await import('../conversation/voiceNotes.svelte');
     await keepVoiceNotesForReload();
-    const { flushFiles } = await import('../outbox/files');
-    await messagesReady();
-    await flushFiles();
-    await flushDrafts();
+    const { flushFiles, pendingFiles } = await import('../outbox/files');
+    const files = waitingForMessageHome() ? pendingFiles() : undefined;
+    // A reload keeps the tab's drafts, but only a restart copy can carry file bytes.
+    const pending = restart && files ? { entries: pendingDrafts(), files } : undefined;
+    if (!files || (!restart && files.length)) {
+      await messagesReady();
+      await flushFiles();
+      await flushDrafts();
+    }
     await writes;
-    if (restart) await keepForRestart(sessionStorage, indexedRestartCopies, serverScope());
-  } catch (error) { cancelUpdateScreenReplacement(); throw error; }
+    if (attempt !== preparation) throw new Error('Update canceled');
+    if (restart) await keepForRestart(sessionStorage, indexedRestartCopies, serverScope(), Date.now(), pending);
+  } catch (error) {
+    if (attempt === preparation) cancelUpdateScreenReplacement();
+    throw error;
+  }
 }
 
 /** The screen mounts immediately. Sending waits for this home's saved work. */
@@ -225,9 +237,12 @@ export function restoreUpdateHandoff(): void {
   try { stage(); } catch { /* Retry before the first send. */ }
   startMessageStorage(async () => {
     stage();
-    await restoreAfterRestart(sessionStorage, indexedRestartCopies, scope, Date.now(), stage);
+    const { importPendingFiles, restoreFiles } = await import('../outbox/files');
+    await restoreAfterRestart(sessionStorage, indexedRestartCopies, scope, Date.now(), async files => {
+      await importPendingFiles(files);
+      stage();
+    });
     await moveStagedMessages(scope, localStorage);
-    const { restoreFiles } = await import('../outbox/files');
     await restoreFiles([]);
     for (const field of readFields()) addRecovery(field);
     for (const value of JSON.parse(sessionStorage.getItem(recoveryKey()) ?? '[]') as RecoveredDraft[]) addRecovery(value);

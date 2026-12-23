@@ -333,16 +333,17 @@ try {
     if (combined) {
       await until(() => stage === 'server', 'server attempt');
       if (scenario === 'combined') {
-        const saved = await workspace.evaluate(() => new Promise<unknown[]>((resolve, reject) => {
-          const db = indexedDB.open('panels-web-outbox');
+        const saved = await workspace.evaluate(() => new Promise<{ entries: [string, string][] }[]>((resolve, reject) => {
+          const db = indexedDB.open('panels-update-restart');
           db.onsuccess = () => {
-            const copies = db.result.transaction('items').objectStore('items').getAll();
+            const copies = db.result.transaction('copies').objectStore('copies').getAll();
             db.result.close();
             copies.onsuccess = () => resolve(copies.result);
             copies.onerror = () => reject(copies.error);
           };
         }));
-        assert(JSON.stringify(saved).includes(draft), 'The confirmed update must keep the draft across restart.');
+        assert(saved.some(copy => copy.entries.some(([key, text]) =>
+          key === 'panels.pending-draft:owner:chief' && JSON.parse(text).words === draft)), 'The confirmed update must keep the draft across restart.');
       }
       assertStillA();
       const line = page.locator('[data-update-cover] .now');
