@@ -48,8 +48,6 @@ export const hermes_agent_driver: AgentDriver<null> = {
       link: /https:\/\/portal\.nousresearch\.com\/\S*user_code=\S+/,
       code: /enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
-    // No logout command. auth.json holds every provider, so this signs all of them out.
-    sign_out: { kind: 'remove_files', paths: ['auth.json'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {
