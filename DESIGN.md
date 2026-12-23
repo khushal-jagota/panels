@@ -199,7 +199,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   Review independently picks a random active Manager’s portrait, or the Chief’s if none are active.
   The portrait fills 80% of the square before the panel clips it. Its eyes and head follow the pointer across the page.
   The square moves or shrinks to clear the headline, buttons and composer. It disappears if less than 80 px fits.
-- **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
+- **Small touches.** The Review button uses the neutral sidebar states. Its pending count and icon stay gold. The adjacent buttons show a deep tile on hover, one colour each; the
   Focus switch rests gray, takes color on hover and pulses on each change. The conversation switch does the same. Links in text are rose at rest and show a cobalt block with
   white words on hover.
 - **Controls under the pointer.** A few controls keep their look at rest. On hover they rise like
