@@ -57,6 +57,7 @@ import {
 export interface ConversationViewRuntime {
   readonly message_files: ConversationMessageFiles;
   readonly database: Database;
+  readonly readers?: AreaServices['readers'];
   readonly store: ConversationRecordStore;
   readonly live_tail: ConversationViewLiveOutput;
   readonly sse_heartbeat_ms: number;
@@ -627,9 +628,10 @@ async function open_view_tail(
   return { frames, close: () => control.close?.() };
 }
 export function createConversationViewRoutes(
-  getRuntime: () => ConversationViewRuntime,
+  record: () => ConversationViewRuntime,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
+    const getRuntime = () => ({ ...record(), readers: services.readers });
     const path = '/conversations/:conversation_id/view';
     services.live_subscriptions?.register('conversation_view', async (request, sink) => {
       const runtime = getRuntime();

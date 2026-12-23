@@ -1,6 +1,9 @@
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { readSync } from 'node:fs';
-import { expect, test } from 'vitest';
+import { DatabaseReaders } from '../database_readers/index.ts';
+import { checkpointDatabase } from '../core/database/index.ts';
+import { attachment_size } from '../conversation/views/linked_media.ts';
+import { expect, test, onTestFinished } from 'vitest';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
@@ -37,6 +40,11 @@ test('replay joins live publication without a hole and bounded views reset safel
       access: 'full',
     }),
   );
+  const readers = new DatabaseReaders(fixture_path(database), () =>
+    checkpointDatabase(database, 'PASSIVE'),
+  );
+  onTestFinished(() => readers.close());
+  expect(await attachment_size({ database, readers }, id, photo.stored_file_id)).toBeNull();
   store.append_events(id, [
     new PromptEventPayload({
       content: [
@@ -49,6 +57,7 @@ test('replay joins live publication without a hole and bounded views reset safel
   ]);
   let during_replay = false;
   const runtime: ConversationViewRuntime = {
+    readers,
     database,
     message_files,
     store,
@@ -98,6 +107,10 @@ test('replay joins live publication without a hole and bounded views reset safel
         [clip]: { kind: 'video' },
       }),
     );
+    expect(await attachment_size(runtime, id, photo.stored_file_id)).toEqual({
+      width: 720,
+      height: 480,
+    });
     const repeated = await frames.next();
     expect(repeated.value).toContain('"from_sequence":2');
     expect(repeated.value).toContain('"upserts":[]');
