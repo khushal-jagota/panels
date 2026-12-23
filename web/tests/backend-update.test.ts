@@ -4,6 +4,7 @@ import { createRawSnippet, flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 import BackendSettings from "../src/components/settings/BackendSettings.svelte";
 import { queries } from "../src/lib/queryCatalogue";
+import { readiness } from "./support/backendReadiness";
 import { DRIVERS } from "./support/drivers";
 
 // Risk: the row hides a working updater or sends the click to the home after a machine switch.
@@ -29,12 +30,12 @@ it("updates only the selected machine even for current and unknown versions", as
     }
     const current = { latest_version: "1", update_available: false, update_command: "synthetic update" };
     return Response.json({ backends: [
-      { backend_key: "codex", installed: true, version: "1",
+      { backend_key: "codex", installed: true, version: "1", readiness: readiness(),
         update_advisory: id === "home" ? current : { ...current, latest_version: null } },
-      { backend_key: "claude", installed: true, version: "1",
+      { backend_key: "claude", installed: true, version: "1", readiness: readiness(),
         update_advisory: id === "home" ? { ...current, latest_version: "2", update_available: true }
           : { ...current, update_command: null } },
-      { backend_key: "missing", installed: false, diagnoses: [], update_advisory: current }
+      { backend_key: "missing", installed: false, readiness: readiness("unknown", "Missing is not installed."), diagnoses: [], update_advisory: current }
     ] });
   });
   const app = mount(QueryClientProvider, { target: document.body, props: {
