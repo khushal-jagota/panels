@@ -194,6 +194,11 @@ try {
   assert.equal(installedVersion(), releases.a.version);
   mkdirSync(resources, { recursive: true });
   writeFileSync(join(resources, 'server.json'), JSON.stringify({ address: 'http://127.0.0.1:18769' }));
+  if (scenario === 'combined') {
+    writeFileSync(join(resources, 'window.json'), JSON.stringify({
+      bounds: { x: 40, y: 60, width: 1000, height: 700 }, maximized: true,
+    }));
+  }
   function launch() {
     const child = spawn(executable, ['--remote-debugging-port=18770', '--use-mock-keychain',
       '--password-store=basic', '--mute-audio', '-ApplePersistenceIgnoreState', 'YES']);
@@ -205,7 +210,8 @@ try {
   }
   async function connect() {
     await until(() => fetch('http://127.0.0.1:18770/json/version').then(r => r.ok, () => false), 'signed Chromium session');
-    const browser = await chromium.connectOverCDP('http://127.0.0.1:18770');
+    // Playwright's default focus emulation lets a hidden update view paint on macOS.
+    const browser = await chromium.connectOverCDP('http://127.0.0.1:18770', { noDefaults: scenario === 'combined' });
     const context = browser.contexts()[0]!;
     return context.pages()[0] ?? await context.waitForEvent('page');
   }
@@ -306,6 +312,8 @@ try {
     });
     const workspace = page;
     if (scenario === 'combined') {
+      await workspace.waitForFunction(() => outerWidth >= screen.availWidth && outerHeight >= screen.availHeight);
+      log('Maximized workspace, no focus emulation.');
       await checkDismissals(workspace, evidence, slow => {
         if (slow) heldChecks = [];
         else {
