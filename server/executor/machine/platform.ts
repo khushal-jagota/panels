@@ -17,7 +17,11 @@ import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { joined_machine_job } from '../../installation/service_definition.ts';
 import { flock } from '../../core/locks/flock.ts';
 import { WORKER_LAUNCHER_MODE } from '../../platform_runtime/darwin/launchd/configuration.ts';
-import { has_worker_job_marker } from '../../platform_runtime/darwin/launchd/logic/process_arguments.ts';
+import { process_identity } from '../../worker_supervision/logic/process_identity.ts';
+import {
+  has_worker_job_marker,
+  worker_environment,
+} from '../../platform_runtime/darwin/launchd/logic/process_arguments.ts';
 import type {
   MarkedWorkerProcess,
   MarkedWorkerProcessScan,
@@ -1081,6 +1085,21 @@ function worker_argument_bytes(pid: number): Buffer {
   );
   if (length[0]! > BigInt(bytes.length)) throw new Error('Mac argument response is incomplete');
   return bytes.subarray(0, Number(length[0]));
+}
+export function darwin_worker_identity(
+  pid: number,
+  root: string,
+  tokens: ReadonlySet<string>,
+  legacy: boolean,
+) {
+  try {
+    const environment = worker_environment(worker_argument_bytes(pid));
+    return environment ? process_identity(environment, root, tokens, legacy) : null;
+  } catch (error) {
+    if (['ESRCH', 'EPERM', 'EINVAL'].includes((error as NodeJS.ErrnoException).code ?? ''))
+      return null;
+    throw error;
+  }
 }
 function marked_worker_process(pid: number, label: string): MarkedWorkerProcess | null {
   const info = worker_bsdinfo(pid);

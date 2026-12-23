@@ -3,19 +3,25 @@
  * environment.
  */
 import { WORKER_JOB_ENVIRONMENT_KEY } from '../configuration.ts';
-export function has_worker_job_marker(bytes: Uint8Array, label: string): boolean {
+export function worker_environment(bytes: Uint8Array): Buffer | null {
   const raw = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (raw.length < 5) return false;
+  if (raw.length < 5) return null;
   const argc = raw.readInt32LE(0);
-  if (argc <= 0 || argc > raw.length) return false;
+  if (argc <= 0 || argc > raw.length) return null;
   let cursor = raw.indexOf(0, 4);
-  if (cursor < 0) return false;
+  if (cursor < 0) return null;
   while (cursor < raw.length && raw[cursor] === 0) cursor++;
   for (let argument = 0; argument < argc; argument++) {
     const end = raw.indexOf(0, cursor);
-    if (end < 0) return false;
+    if (end < 0) return null;
     cursor = end + 1;
   }
+  return raw.subarray(cursor);
+}
+export function has_worker_job_marker(bytes: Uint8Array, label: string): boolean {
+  const raw = worker_environment(bytes);
+  if (!raw) return false;
+  let cursor = 0;
   const expected = Buffer.from(`${WORKER_JOB_ENVIRONMENT_KEY}=${label}`);
   let found = false;
   while (cursor < raw.length) {

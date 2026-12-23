@@ -15,6 +15,18 @@ export interface WorkerProcessPrimitives {
   host_boot(deadline: number): Promise<LocalHostBootIdentity>;
   /** A known launch PID needs only its own entry. Discovery still requires the whole table. */
   read_process?(pid: number, deadline: number): Promise<WorkerProcess | null>;
+  worker_identity?(
+    pid: number,
+    root: string,
+    tokens: ReadonlySet<string>,
+    legacy: boolean,
+  ): {
+    ticket_id?: string;
+    agent_key?: string;
+    token?: string;
+    child_id?: string;
+    incarnation?: string;
+  } | null;
   snapshot(deadline: number): Promise<ReadonlyMap<number, WorkerProcess>>;
   is_absent(process: WorkerProcess, deadline: number): Promise<boolean>;
   signal(process: WorkerProcess, signum: number, deadline: number): Promise<boolean>;
@@ -45,6 +57,7 @@ export interface WorkerJobIdentity {
 }
 export interface WorkerJobPrimitives {
   identity(root: string, token: string): WorkerJobIdentity;
+  running_pid?(job: WorkerJobIdentity, deadline: number): Promise<number | null>;
   status(job: WorkerJobIdentity, deadline: number): Promise<'absent' | 'loaded' | 'running'>;
   /** `accepted`: launchd took the removal, and its own kill is due, but the job is still listed. */
   stop(job: WorkerJobIdentity, deadline: number): Promise<'absent' | 'accepted'>;
