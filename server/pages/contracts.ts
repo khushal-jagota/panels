@@ -1,4 +1,4 @@
-import type * as Wire from '../../web/src/lib/pageKit/contracts.ts';
+import type * as Wire from '../shared/pages.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
 export type PageDocument = NumericJSON<Wire.PageDocument>;
 export type ChartBlock = NumericJSON<Wire.ChartBlock>;

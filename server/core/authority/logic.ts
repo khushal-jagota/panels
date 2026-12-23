@@ -123,11 +123,7 @@ export function commandTarget(
   }
   if (family === 'collections')
     return ticket(params.collection === 'blockers' ? params.container_id : params.member_id);
-  if (
-    family === 'chief' ||
-    (family === 'managers' && section === 'chief' && !params.item_id && action !== 'skill') ||
-    (family === 'workers' && section === 'chief-of-staff' && action !== 'skill')
-  )
+  if (family === 'managers' && section === 'chief' && !params.item_id && action !== 'skill')
     return read ? null : { kind: 'chief', id: 'chief' };
   if (family === 'managers') {
     const id = params.item_id;
@@ -172,7 +168,7 @@ export function commandTarget(
   if (family === 'conversation') {
     if (section === 'search') return owned(actor);
     if (route.endsWith('/sign-in')) return panels;
-    if (section === 'attachment-uploads' || section === 'video-uploads') {
+    if (section === 'attachment-uploads') {
       const upload = params.upload_id ? facts.upload(params.upload_id) : undefined;
       const dest = params.upload_id ? upload?.destination : body.destination;
       const target =

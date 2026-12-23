@@ -1,5 +1,5 @@
 const fs = require('fs'); const L = fs.readFileSync(process.argv[2] || require('./config.cjs').file('slow.log'), 'utf8').split('\n').filter(l => l.includes('slow_task')).map(l => { const t = l.slice(0, 25); try { return { t: new Date(t), hour: t.slice(0, 13), ...JSON.parse(l.slice(l.indexOf('slow_task') + 10)) }; } catch { return null; } }).filter(Boolean);
-const ev = L.filter(x => x.kind === 'event_loop_minute'); const charts = L.filter(x => x.kind === 'http' && x.label === 'GET /api/chief/page/readings');
+const ev = L.filter(x => x.kind === 'event_loop_minute'); const charts = L.filter(x => x.kind === 'http' && x.label === 'GET /api/managers/chief/page/readings');
 const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(p * (s.length - 1))]; };
 console.log('window', L[0].t.toISOString(), '->', L.at(-1).t.toISOString());
 console.log('charts reads', charts.length, 'total s', Math.round(charts.reduce((s, x) => s + x.ms, 0) / 1000), 'median ms', q(charts.map(x => x.ms), .5), 'p10', q(charts.map(x => x.ms), .1), 'p90', q(charts.map(x => x.ms), .9), 'bytes', [...new Set(charts.map(x => x.bytes))].slice(0, 6));

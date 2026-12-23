@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../shared/identity.ts';
 import { is_record as object } from '../core/records.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import {
@@ -44,7 +45,7 @@ function destinations(sql: ReadSql): Map<string, Destination> {
         attribution_basis: 'current_membership',
       }),
     );
-  add(destination('chief', 'chief', 'The Boss', '/#/workspace/chief-of-staff'));
+  add(destination('chief', 'chief', CHIEF_LABEL, '/#/workspace/chief-of-staff'));
   return values;
 }
 interface ApprovalRow {

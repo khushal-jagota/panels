@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../shared/identity.ts';
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
 import { worker_stage } from '../worker_types/guidance.ts';
 import { questions_for_review } from '../tickets/logic/review_questions.ts';
@@ -167,7 +168,7 @@ const principal_text = (value: Body | null | undefined): string =>
       : value.kind === 'owner'
         ? 'User'
         : value.kind === 'chief'
-          ? 'The Boss'
+          ? CHIEF_LABEL
           : scalar(value.kind);
 /** The paging facts, for a page that does not hold every match. */
 function paging_lines(page: Body): string[] {
@@ -721,7 +722,7 @@ async function review(inv: Invocation): Promise<CommandResult> {
   if (!cards.length) return raw('Nothing waits on the User.\n');
   const label = (card: Body) =>
     card.kind === 'chief'
-      ? 'The Boss'
+      ? CHIEF_LABEL
       : `${card.kind === 'manager' ? 'Manager' : 'Ticket'} ${JSON.stringify(scalar(card.title))}`;
   const table = columns(
     cards.map((card, index) => [
@@ -911,7 +912,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           ...result.agents.flatMap((agent) => [
             [
               ...(agent.kind === 'chief'
-                ? ['The Boss']
+                ? [CHIEF_LABEL]
                 : [
                     agent.kind === 'ticket'
                       ? 'Worker'

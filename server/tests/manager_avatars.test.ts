@@ -146,8 +146,8 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
     expect(reset.statusCode, reset.body).toBe(200);
     expect((await avatars()).managers[1]).toMatchObject({ avatar: racer, colour: 'colour-2' });
 
-    const put = (payload: Record<string, unknown>) =>
-      app.inject({ method: 'PUT', url: '/api/workers/chief-of-staff/avatar', payload });
+    const patch = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'PATCH', url: '/api/managers/chief', payload });
     const flare = { character: 'flare', eyes: 'spark' };
     const chief_choice = await app.inject({
       method: 'PATCH',
@@ -161,15 +161,17 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
       {},
       { avatar: null, x: 1 },
     ])
-      expect((await put(payload)).json().error.code).toBe('validation');
+      expect((await patch(payload)).json().error.code).toBe('validation');
     expect((await avatars()).chief.avatar).toEqual(flare);
-    expect((await put({ avatar: flare, colour: 'colour-gold' })).json().colour).toBe('colour-gold');
-    expect((await put({ avatar: null, colour: null })).json()).toEqual(chief);
+    expect((await patch({ avatar: flare, colour: 'colour-gold' })).json().colour).toBe(
+      'colour-gold',
+    );
+    expect((await patch({ avatar: null, colour: null })).json()).toEqual(chief);
     expect((await avatars()).chief).toEqual(chief);
-    await put({ avatar: null, colour: 'colour-3' });
+    await patch({ avatar: null, colour: 'colour-3' });
     const e = create('Elm');
     expect((await avatars()).managers.find((row) => row.id === e)?.colour).toBe('colour-2');
-    await put({ avatar: null, colour: null });
+    await patch({ avatar: null, colour: null });
     const f = create('Fern');
     expect((await avatars()).managers.find((row) => row.id === f)?.colour).toBe('colour-3');
 

@@ -9,7 +9,7 @@ import {
   refusal_code,
 } from '../contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
-import type { CredentialRequestRowBody } from '../../../web/src/lib/conversation/view/contracts.ts';
+import type { CredentialRequestRowBody } from '../../shared/conversationView.ts';
 import {
   message_content_from_stored,
   message_content_json_entries,

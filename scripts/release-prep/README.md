@@ -161,9 +161,9 @@ Keep the private feed on loopback. Do not mount the live home in any trial.
 
 A Mac Ticket can rehearse the executor against a synthetic Linux home when the Darwin home cannot take the file upload. Use the existing native test composition through `mac_linux_fixture.mjs`.
 
-- Prepare a private fixture root with a migrated database at `data/planner.db` and the synthetic Manager and conversation. The script creates the original Mac credential in that database. Put the test TLS key at `tls-key.pem` and its certificate at `inputs/ca.pem`.
+- Prepare a private fixture root with a migrated database at `data/planner.db` and the synthetic Manager and conversation. The script creates the credential of Mac 1 in that database. Put the test TLS key at `tls-key.pem` and its certificate at `inputs/ca.pem`.
 - Use a loopback-only reverse SSH forward from Mac 1 to an available VPS loopback port. Write the HTTPS origin as seen by Mac 1 to `origin` in the fixture root.
-- Set `PLAN_DB_PATH` to the fixture database. Use the fixture root as `TMPDIR` and place Unix sockets under a short private path. Set `PLAN_EXECUTOR_ID=test-executor`, `PLAN_TEST_MODE=1`, `PLAN_DISPATCH_ENABLED=false`, and `PLAN_APP_SHA` to the exact candidate. Keep the remaining runtime paths private.
+- Set `PLAN_DB_PATH` to the fixture database. Use the fixture root as `TMPDIR` and place Unix sockets under a short private path. Set `PLAN_TEST_MODE=1`, `PLAN_DISPATCH_ENABLED=false`, and `PLAN_APP_SHA` to the exact candidate. Keep the remaining runtime paths private.
 - Run `node scripts/release-prep/mac_linux_fixture.mjs <fixture-root> <VPS-port> <managed-file-root>`. Record the PID from `pid`. The process writes `ready` after the listener opens.
 - Send only the fixture certificate and the mode-0600 `inputs/machine-credential.json` to the Mac Ticket. The fixture's HTTPS `GET /__fixture/status` returns the lease and completed upload responses.
 - After the Mac check, stop the fixture and SSH forward by their recorded PIDs. Check both listeners and remove the private fixture and its credential.

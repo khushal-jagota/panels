@@ -105,7 +105,6 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
     PLAN_CREDENTIAL_KEY_PATH: f.path + '.credential-key',
-    PLAN_EXECUTOR_ID: '',
     PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
     PLAN_APP_ROOT: resolve(import.meta.dirname, '../..'),
   }))
@@ -144,8 +143,7 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
             save_attempt: context.publication.save_attempt,
             publish_event: (event) => context.record.live_tail.publish_event(event),
             publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
-            publish_status_changed: (id) =>
-              context.record.live_tail.views.publish_status_changed(id),
+            publish_status_changed: (id) => context.record.live_tail.publish_status_changed(id),
           }),
         );
       },
@@ -203,7 +201,7 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     const view = await call('GET', '/conversation/conversations/stored-hermes/view?lens=focus');
     expect(view.status).toBe(200);
     expect(view.body.page.items.map((item: Body) => item.key)).toEqual(['e1']);
-    const events = await call('GET', '/conversation/conversations/stored-hermes/events');
+    const events = await call('GET', '/conversation/conversations/stored-hermes/history?limit=100');
     expect(events.body.events.map((event: Body) => event.kind)).toEqual(['command_reply']);
     // A prompt is refused by name, twice: the first refusal leaves nothing reserved.
     for (const text of ['first', 'second'])
@@ -215,7 +213,7 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     const ticket = await call('GET', `/tickets?detail=full&id=${f.ticket.id}`);
     expect(ticket.body).toMatchObject({ employee_backend: 'hermes', ticket_status: 'empty' });
     expect(ticket.body).not.toHaveProperty('integrity_error');
-    const chief = await call('GET', '/workers/chief-of-staff/settings');
+    const chief = await call('GET', '/managers/chief/settings');
     expect(chief.body.launch_defaults.employee_backend).toBe('hermes');
     const managers = await call('GET', '/managers?detail=full');
     expect(managers.body.managers[0].manager.launch_configuration.employee_backend).toBe('hermes');
@@ -225,7 +223,7 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     ).toBe('hermes');
 
     // Every launch from them is refused by name.
-    expect(await call('POST', '/chief/conversation/send', send('chief'))).toEqual({
+    expect(await call('POST', '/managers/chief/conversation/send', send('chief'))).toEqual({
       status: 400,
       body: REFUSAL,
     });

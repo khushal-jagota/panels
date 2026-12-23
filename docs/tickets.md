@@ -6,6 +6,8 @@ A new or changed Ticket title can have at most six words, split on spaces. Exist
 
 ## What a Ticket is made of
 
+The server defines sender roles, workflows, navigation and page records in `server/shared/`. The web app reads the same definitions. Keep this folder safe to load in a browser. Only the server assigns Ticket status and group.
+
 - **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow. Both can include review questions. The stages that the Ticket has not reached [can change](#change-the-stages-ahead).
 - **Stage text.** Each stage before Done has one blank. Filling it, and having that fill settle, moves the Ticket one stage forward. Brief holds the intake: the original ask, its boundaries, and advice that should stay readable beside the later stages.
 - **A Reviewer for each unfinished stage.** None accepts the proposal automatically. The User or the direct supervisor can review it.

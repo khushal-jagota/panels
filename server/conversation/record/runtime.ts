@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import type { Database } from '../../core/database/contracts.ts';
 import type { Config } from '../../core/config.ts';
 import { LIVE_HEARTBEAT_MS } from '../../live_updates/contracts.ts';
-import { ConversationLiveTail } from '../live_tail.ts';
+import { ConversationViewLiveOutput } from '../views/live_output.ts';
 import { createConversationViewRoutes } from '../views/routes.ts';
 import type { ConversationViewRuntime } from '../views/routes.ts';
 import { ConversationMessageFiles } from './message_files.ts';
@@ -35,9 +35,9 @@ export function createConversationRuntime() {
       database.write((tx) => store.reconcile_in_transaction(tx, open_runs), {
         changeSignal: 'silent',
       });
-      const live_tail = new ConversationLiveTail({
-        view_output_directory: join(dirname(config.db_path), 'conversation-view-output'),
-      });
+      const live_tail = new ConversationViewLiveOutput(
+        join(dirname(config.db_path), 'conversation-view-output'),
+      );
       runtime = {
         message_files: new ConversationMessageFiles(config.db_path),
         database,
@@ -52,16 +52,16 @@ export function createConversationRuntime() {
       };
     },
     clean_output(): void {
-      getRuntime().live_tail.views.cleanup_stale_epochs();
+      getRuntime().live_tail.cleanup_stale_epochs();
     },
     bind_runtime_facts(facts: ConversationViewRuntime['runtime_facts']): void {
       getRuntime().runtime_facts = facts;
     },
     seal(): void {
-      runtime?.live_tail.close_all_subscriptions();
+      runtime?.live_tail.close_subscriptions();
     },
     async close(): Promise<void> {
-      runtime?.live_tail.close_all_subscriptions();
+      runtime?.live_tail.close_subscriptions();
       await runtime?.store.finish_writes();
       runtime?.live_tail.close();
       runtime = undefined;

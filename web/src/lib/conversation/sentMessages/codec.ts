@@ -129,7 +129,7 @@ export function sentMessagePieceFrom(value: unknown): SentMessagePiece | null {
   const piece = value as Record<string, unknown>;
   if ((piece.piece === "video_upload" || piece.piece === "attachment_upload") && typeof piece.upload_id === "string" && piece.upload_id !== "") {
     // A picture's or video's measured size stays with it, so a message sent after a restore keeps its box.
-    return { piece: piece.piece, upload_id: piece.upload_id, ...(mediaSizeOf(piece as { width?: number; height?: number }) ?? {}) };
+    return { piece: "attachment_upload", upload_id: piece.upload_id, ...(mediaSizeOf(piece as { width?: number; height?: number }) ?? {}) };
   }
   if (piece.piece === "text") return typeof piece.text === "string" ? { piece: "text", text: piece.text } : null;
   if (piece.piece === "file" && typeof piece.data === "string" && piece.data !== "" && typeof piece.media_type === "string"

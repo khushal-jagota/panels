@@ -31,7 +31,7 @@ const keys = (value) => (value && typeof value === 'object' && !Array.isArray(va
 
 const project = (await call('POST', '/api/projects', { body: { name: 'Native live probe' } })).json;
 const manager = (await call('POST', '/api/managers', { body: { title: 'Probe Manager', project_id: project.id } })).json;
-const sent = await call('POST', '/api/chief/conversation/send', {
+const sent = await call('POST', '/api/managers/chief/conversation/send', {
   body: { content: [{ piece: 'text', text: 'Probe' }], sender_label: 'You', mode: 'steer', sender_message_id: randomUUID(), sent_at_unix_milliseconds: Date.now() },
 });
 const chief_conversation = sent.json?.conversation_id ?? null;
@@ -39,13 +39,13 @@ const measure = await call('POST', '/api/measures', { body: { project_id: projec
   kind: 'reading', timezone: 'UTC', period: null, source_id: null, formula: null } });
 const page = { kind: 'headroom.page', version: 1, title: 'Probe', summary: '',
   blocks: [{ type: 'chart', id: 'probe_chart', kind: 'line', measure_id: measure.json?.id }] };
-const chief_page = await call('PATCH', '/api/chief/page', { body: { page } });
+const chief_page = await call('PATCH', '/api/managers/chief/page', { body: { page } });
 const manager_page = await call('PATCH', `/api/managers/${manager.id}/page`, { body: { page } });
 record('setup', { chief_send: sent.status, chief_conversation: chief_conversation !== null, manager: Boolean(manager?.id),
   measure: measure.status, chief_page: chief_page.status, manager_page: manager_page.status,
   page_error: chief_page.status >= 400 ? JSON.stringify(chief_page.json).slice(0, 300) : null });
 
-for (const [owner, path] of [['chief', '/api/chief/page/readings'], ['manager', `/api/managers/${manager.id}/page/readings`]]) {
+for (const [owner, path] of [['chief', '/api/managers/chief/page/readings'], ['manager', `/api/managers/${manager.id}/page/readings`]]) {
   const plain = await call('GET', path, { build: 16 });
   record(`readings:${owner}:build16`, { status: plain.status, keys: keys(plain.json), code: plain.json?.error?.code ?? null });
   const part0 = await call('GET', path, { build: 17, query: { part: '0' } });

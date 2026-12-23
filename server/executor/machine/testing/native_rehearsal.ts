@@ -1,3 +1,4 @@
+import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
 import assert from 'node:assert/strict';
 import { lstat, mkdir, readFile, writeFile, cp } from 'node:fs/promises';
 import { createServer } from 'node:https';
@@ -134,7 +135,6 @@ try {
   const address = proxy.address();
   assert.ok(address && typeof address !== 'string');
   const origin = `https://127.0.0.1:${address.port}`;
-  process.env.PLAN_EXECUTOR_ID = 'test-executor';
   process.env.PLAN_TRUSTED_INGRESS_PROVIDER = 'tailscale';
   process.env.PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN = 'rehearsal@example.invalid';
   process.env.PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN = origin;
@@ -185,7 +185,7 @@ try {
   const { console: console_script } = mac_installation_assets({
     home: paths.home,
     revision,
-    executor_id: 'test-executor',
+    executor_id: ORIGINAL_MAC_MACHINE_ID,
     server_url: origin,
     backend_path: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
   });
@@ -248,7 +248,7 @@ try {
       '--application-revision',
       revision,
       '--executor-id',
-      'test-executor',
+      ORIGINAL_MAC_MACHINE_ID,
       '--panels-server-url',
       origin,
     ],

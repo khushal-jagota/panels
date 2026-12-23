@@ -9,7 +9,6 @@
     declineLosesAnswer,
     savedAnswerFiles,
     filesRefusedNote,
-    pendingAnswerAttachments,
     rememberUserInputDraft, recallUserInputDraft, finishUserInputDraft, initialUserInputDraft,
     emptyUserInputDraft,
     toggleUserInputChoice,
@@ -21,10 +20,8 @@
   import type { Snippet } from "svelte";
   import { onDestroy, untrack } from "svelte";
   import DraftComposer from "./DraftComposer.svelte";
-  import { releasePendingImages, type PendingConversationImage } from "../../lib/conversation/pendingImages";
   import type { PendingAttachment, UploadDestination } from "../../lib/conversation/attachmentUploads/contracts";
-  import { clearAttachmentDraft, openAttachmentDraft, restoredPendingUploads } from "../../lib/conversation/attachmentUploads/uploads";
-  import type { PendingConversationFile } from "../../lib/conversation/pendingFiles";
+  import { pendingUploadsAsPieces, clearAttachmentDraft, openAttachmentDraft, restoredPendingUploads } from "../../lib/conversation/attachmentUploads/uploads";
   import AskShell from "./AskShell.svelte";
   import AskOptionContent from "./AskOptionContent.svelte";
   import DeclineConfirm from "./DeclineConfirm.svelte";
@@ -89,7 +86,7 @@
   let rememberedConversationId = $state("");
   let answerConversationId = $derived(uploadDestination.expected_conversation_id ?? uploadDestination.id);
   let attachmentDrafts = $state<Record<string, UserInputAttachment[]>>({});
-  let standaloneDrafts = $state<Record<string, { images: PendingConversationImage[]; files: PendingConversationFile[]; uploads: PendingAttachment[]; busy: boolean }>>(untrack(() => Object.fromEntries(request.questions.map((each) => [each.question_id, { images: [], files: [], uploads: [], busy: false }]))));
+  let standaloneDrafts = $state<Record<string, { uploads: PendingAttachment[]; busy: boolean }>>(untrack(() => Object.fromEntries(request.questions.map((each) => [each.question_id, { uploads: [], busy: false }]))));
   let submitting = $state(false);
   let declining = $state(false);
   let declineConfirm = $state<DeclineConfirm | null>(null);
@@ -98,7 +95,6 @@
    *  refused or another request comes. */
   let locked = $derived(busy || submitting || declining || completedRequest);
   function releaseStandalone(): void {
-    for (const entry of Object.values(standaloneDrafts)) releasePendingImages(entry.images);
     standaloneDrafts = {};
   }
   onDestroy(releaseStandalone);
@@ -116,7 +112,7 @@
     draft = initial.draft;
     attachmentDrafts = initial.attachmentsByQuestion;
     releaseStandalone();
-    standaloneDrafts = Object.fromEntries(request.questions.map((each) => [each.question_id, { images: [], files: [], uploads: ownAnswer === null ? openAttachmentDraft(`answer:${uploadDestination.id}:${request.requestId}:${each.question_id}`, restoredPendingUploads(attachmentDrafts[each.question_id] ?? [], uploadDestination)) : [], busy: false }]));
+    standaloneDrafts = Object.fromEntries(request.questions.map((each) => [each.question_id, { uploads: ownAnswer === null ? openAttachmentDraft(`answer:${uploadDestination.id}:${request.requestId}:${each.question_id}`, restoredPendingUploads(attachmentDrafts[each.question_id] ?? [], uploadDestination)) : [], busy: false }]));
     const selected = request.questions[step];
     if (selected && ownAnswer !== null) untrack(() => onQuestionDraftChange?.(selected.question_id, draft.other[selected.question_id] ?? "", attachmentDrafts[selected.question_id] ?? [], saved ? "saved" : "fresh"));
   });
@@ -130,7 +126,7 @@
   );
   let allAttachments = $derived(ownAnswer !== null
     ? { ...attachmentDrafts, ...(question?.allow_other ? { [question.question_id]: ownAttachments } : {}) }
-    : Object.fromEntries(Object.entries(standaloneDrafts).map(([id, entry]) => [id, pendingAnswerAttachments(entry.images, entry.files, entry.uploads)])));
+    : Object.fromEntries(Object.entries(standaloneDrafts).map(([id, entry]) => [id, pendingUploadsAsPieces(entry.uploads)])));
   $effect(() => {
     const requestId = request.requestId;
     const position = step;
@@ -370,8 +366,6 @@
         <DraftComposer
           draftKey={`answer:${uploadDestination.id}:${request.requestId}:${question.question_id}`} {uploadDestination}
           bind:uploads={attachmentDraft.uploads}
-          bind:images={attachmentDraft.images}
-          bind:files={attachmentDraft.files}
           bind:intakeBusy={attachmentDraft.busy}
           bind:value={() => draft.other[question.question_id] ?? "", writeOther}
           placeholder="Something else…" label="Other answer" inputAttributes={{ "data-user-input-other": "" }}

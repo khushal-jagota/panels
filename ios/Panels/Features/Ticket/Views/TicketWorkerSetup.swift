@@ -35,7 +35,7 @@ struct TicketWorkerSetup: View {
                 }) { dismiss() }
             }
         }) {
-            TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, selectable: true)
+            TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, machineName: ticket.machineName, selectable: true)
             ModelListStatus(catalog: catalog, read: read, backend: choice.backend, selected: selected)
             if !backends.isEmpty {
                 Picker(selection: Binding(get: { choice.backend }, set: { choice.selectBackend($0, in: backends) })) {

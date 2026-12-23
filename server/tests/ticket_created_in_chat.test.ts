@@ -133,6 +133,27 @@ test('an agent creation records the real Ticket in the chat that asked, and only
       expect.objectContaining({ kind: 'ticket_created' }),
       { kind: 'proposal_filed', ...named },
     ]);
+    for (const decision of ['approve', 'send_back']) {
+      const old = await app.inject({
+        method: 'POST',
+        url: `/api/tickets/${ticket_id}/decision-operations/op-1`,
+        headers,
+        payload: {
+          decision,
+          field,
+          proposal_id: Number(pending.proposal_id),
+          message: 'Keep the proposal.',
+          attachments: [
+            { piece: 'file', data: 'YQ==', file_name: 'review.txt', media_type: 'text/plain' },
+          ],
+        },
+      });
+      expect(old.statusCode).toBe(422);
+      expect(old.json()).toEqual({ detail: 'This file was sent in an old way. Attach it again.' });
+      expect(f.database.read((sql) => read_ticket(sql, ticket_id).pending_proposal)).toEqual(
+        pending.pending_proposal,
+      );
+    }
     const decide = (operation: string) =>
       app.inject({
         method: 'POST',

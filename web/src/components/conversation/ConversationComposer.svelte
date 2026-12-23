@@ -254,7 +254,7 @@
   function nextUploadId() {
     return Math.max(0, ...pendingUploads.map(upload => upload.id)) + 1;
   }
-  let attachments = $derived(pendingUploads.map(value => ({ kind: "upload" as const, value })));
+  let attachments = $derived(pendingUploads);
   $effect(() => {
     const key = draftKey;
     const target = destination;
@@ -479,8 +479,6 @@
   function currentComposerDraft(): ComposerDraft {
     return {
       text,
-      pendingImages: [],
-      pendingFiles: [],
       pendingUploads,
       runSelection,
       compositionRevision
@@ -607,8 +605,6 @@
     const restoration = restoreRefusedComposerSend(
       currentComposerDraft(),
       attempt,
-      1,
-      1,
       attachmentIntakesInFlight
     );
     if (!restoration.restored) return false;
@@ -688,7 +684,7 @@
         fate: { kind: "waiting", paused: "The newer draft is kept. Finish it before editing this message." } });
       return false;
     }
-    const restored = attempt && restoreRefusedComposerSend(attempt.draftAfterSend, attempt, 1, 1, attachmentIntakesInFlight);
+    const restored = attempt && restoreRefusedComposerSend(attempt.draftAfterSend, attempt, attachmentIntakesInFlight);
     if (restored && !restored.restored) return false;
     const pieces = attempt?.content ?? message.content.filter(part => !part.transfer) as SentMessagePiece[];
     const words = restored?.draft.text ?? pieces.flatMap(piece => piece.piece === "text" ? [piece.text] : []).join("\n\n");
@@ -844,7 +840,7 @@
   });
   export function takeBackUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[] = []): boolean {
     if (saving || declining || text !== "" || attachmentIntakesInFlight > 0 || attachments.length > 0 || voice.state.phase !== "idle") return false;
-    if (content.some(piece => piece.piece === "video_upload" || piece.piece === "attachment_upload")) return false;
+    if (content.some(piece => piece.piece === "attachment_upload")) return false;
     const files = editUploads(draftKey, destination, content, [...uploads]);
     restoreUploads(files);
     takeBackQueuedWords(content.flatMap(piece => piece.piece === "text" ? [piece.text] : []).join("\n\n"));
@@ -961,7 +957,7 @@
       attachmentsDisabled={questionForbidsAttachments}
       addHidden={questionForbidsAttachments}
       onFiles={(chosen) => void intakeFiles(chosen)}
-      onRemoveAttachment={(attachment) => { if (attachment.kind === "upload") removeUpload(attachment.value); }}
+      onRemoveAttachment={removeUpload}
       onRetryAttachment={(upload) => void transfers.start(upload)}
       {voice}
       onCommand={() => void startWritingACommand()}

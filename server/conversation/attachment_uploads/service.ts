@@ -527,6 +527,37 @@ export class AttachmentUploadService {
     );
   }
 
+  /** A replacement Worker reads the same immutable file. The upload stays with the first conversation. */
+  copy_decision_file(
+    checked: CheckedAttachmentUpload,
+    conversation_id: string,
+  ): KeptMessageFile | null {
+    if (!conversation_id || UNSAFE_IDENTIFIER_CHARACTER.test(conversation_id))
+      throw new AttachmentUploadError('Invalid conversation identifier.');
+    const row = this.database.read((sql) => this.checked_row(sql, checked));
+    if (
+      !row.conversation_id ||
+      !row.media_type ||
+      !row.sender_message_id?.startsWith('decision-upload:')
+    )
+      throw new AttachmentUploadError('The decision has no stored attachment.', 409);
+    const target = this.path({ ...row, conversation_id });
+    if (!file_stat(target)) {
+      const source = this.path(row);
+      if (!file_stat(source)?.isFile()) return null;
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target + MEDIA_TYPE_SUFFIX, row.media_type, 'utf8');
+      linkSync(source, target);
+    }
+    return {
+      conversation_id,
+      stored_file_id: row.stored_file_id,
+      media_type: row.media_type,
+      absolute_path: target,
+      byte_count: row.byte_count,
+    };
+  }
+
   adopt(checked: CheckedAttachmentUpload, conversation_id: string): KeptMessageFile {
     if (!conversation_id || UNSAFE_IDENTIFIER_CHARACTER.test(conversation_id))
       throw new AttachmentUploadError('Invalid conversation identifier.');

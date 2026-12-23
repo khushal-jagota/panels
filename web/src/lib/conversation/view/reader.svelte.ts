@@ -1,3 +1,4 @@
+import { HISTORY_PAGE_ITEMS, HISTORY_PAGE_BODY_BYTES } from "../../../../../server/shared/conversation";
 import { clientFetch } from "../../clientIdentity";
 import { utf8ByteLength } from "../../encoding";
 import type { ViewPageRequestOwner } from './requestContracts';
@@ -288,7 +289,7 @@ export class ConversationViewReader {
         return await response.json() as T;
     }
     private checkPage(page: ConversationViewPage): void {
-        if (page.conversation_id !== this.id || page.lens !== this.lens || page.protocol_version !== VIEW_PROTOCOL_VERSION || page.projection_version !== VIEW_PROJECTION_VERSION || page.items.length > 100 || page.body_bytes > 128 * 1024)
+        if (page.conversation_id !== this.id || page.lens !== this.lens || page.protocol_version !== VIEW_PROTOCOL_VERSION || page.projection_version !== VIEW_PROJECTION_VERSION || page.items.length > HISTORY_PAGE_ITEMS || page.body_bytes > HISTORY_PAGE_BODY_BYTES)
             throw new Error('Conversation view version or bounds changed');
     }
     /**

@@ -109,7 +109,6 @@ function setup() {
     db_path: path,
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,
-    original_enabled: false,
   });
   database.read((sql) => registry.load(sql));
   const kept_work = vi.fn(async (): Promise<WireValue<'KeptWork'>> => ({ items: [], count: 0 }));
@@ -388,7 +387,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
     await client.stop({ deadline: performance.now() / 1000 + 5 });
     await client.settled();
   });
-  await client.ensure_credential(credential_path(paths.root));
+  await client.use_saved_credential(credential_path(paths.root));
   const identify = async () => (await app.inject('/api/server-link')).json();
   const { server_id } = await link.prepare(identify);
   const row = () =>

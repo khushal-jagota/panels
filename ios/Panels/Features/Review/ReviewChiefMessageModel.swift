@@ -4,7 +4,7 @@ import Observation
 @MainActor @Observable final class ReviewChiefMessageModel {
     static let attemptDraftID = "review-chief-attempt"
     static let chiefDraftID = "conversation:" + ConversationOwner.chief.savedName
-    let composer: ConversationModel
+    let composer: ComposerDraft
     private let outbox: Outbox
     private(set) var attempt: OutgoingStore.Summary?
     private(set) var busy = false
@@ -22,15 +22,14 @@ import Observation
 
     init(outbox: Outbox = .shared) {
         self.outbox = outbox
-        composer = ConversationModel(outbox: outbox)
+        composer = ComposerDraft(store: outbox.store)
     }
 
     func restore(api: APIClient) {
         let changedServer = self.api?.baseURL != api.baseURL
         if changedServer { generation += 1; busy = false; attempt = nil; returnedWords = nil; unconfirmed = nil; error = nil; storageError = nil }
         self.api = api
-        composer.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
-        composer.deliveryMode = "steer"
+        composer.restore(owner: .chief, api: api)
         refreshAttempt()
         if !changedServer, storageError == nil { composer.reloadDraft() }
     }

@@ -2,7 +2,7 @@
  * Risk: server publication steals desktop latest, or exposes a manifest before all checked assets
  * exist. The files for first installs go back to an older release, or are public in part.
  */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ import { INSTALLATION_FILES_TAG, publish_installation_files } from './installati
 import { RELEASE_REPOSITORY } from './source.ts';
 import { fictional_release } from './testing/published_releases.ts';
 
-async function fixture(historical = false) {
+async function fixture(historical = false, internal = false) {
   const root = await mkdtemp(join(tmpdir(), 'github-publication-'));
   await mkdir(join(root, 'inputs'));
   await mkdir(join(root, 'receipt'));
@@ -73,13 +73,23 @@ async function fixture(historical = false) {
       source_run,
       release_checks: historical ? ['machine-compatibility'] : [],
       publishing_run: { ...source_run, source_sha: main_sha },
-      ios_review: {
-        external_testflight: {
-          group: 'Panels beta',
-          build: 42,
-          expires_at: '2099-01-01T00:00:00Z',
-        },
-      },
+      ios_review: internal
+        ? {
+            internal_testflight: {
+              group: 'Team',
+              build: 42,
+              expires_at: '2027-01-03T00:00:00Z',
+              read_at: '2027-01-01T12:00:00Z',
+              external_groups: [{ name: 'Public', testers: 0 }],
+            },
+          }
+        : {
+            external_testflight: {
+              group: 'Panels beta',
+              build: 42,
+              expires_at: '2099-01-01T00:00:00Z',
+            },
+          },
       artifacts,
     }),
   );
@@ -290,12 +300,14 @@ test('historical checks add only their evidence, desktop stays latest and first 
   expect(steps.at(-2).with.name).toBe('panels-publication-proof');
 });
 
-test('changed checked ZIP leaves the release as a draft and never publishes', async () => {
-  const { root, main_sha } = await fixture();
+test('a changed ZIP or stale TestFlight reading keeps the release in draft', async () => {
+  const { root, main_sha, sha } = await fixture(false, true);
+  const now = Date.parse('2027-01-02T00:00:00Z');
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
   const methods: string[] = [];
   try {
     await writeFile(join(root, 'inputs/mac.zip'), 'different bytes');
-    await expect(
+    const publish = () =>
       publish_github_release({
         repository: 'owner/repo',
         source_sha: main_sha,
@@ -304,20 +316,31 @@ test('changed checked ZIP leaves the release as a draft and never publishes', as
         signal: AbortSignal.timeout(10_000),
         fetch: (async (input, init) => {
           methods.push(init!.method!);
+          if (init!.method === 'PATCH')
+            return Response.json({ draft: false, tag_name: `server-${sha}-10-2` });
           if (!String(input).includes('/assets?')) return Response.json({ id: 55 });
+          const name = new URL(String(input)).searchParams.get('name')!;
+          if (name === 'publication.json') clock.mockReturnValue(Date.now() + 1000);
           const blob = init!.body as Blob;
           const bytes = await blob.text();
           return Response.json({
             id: 100,
-            name: 'app.zip',
+            name,
             size: blob.size,
             digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex'),
           });
         }) as typeof fetch,
-      }),
-    ).rejects.toThrow('differs from checked Actions artifact');
+      });
+    await expect(publish()).rejects.toThrow('differs from checked Actions artifact');
     expect(methods).toEqual(['POST', 'POST']);
+    await writeFile(join(root, 'inputs/mac.zip'), 'mac.zip');
+    await expect(publish()).rejects.toThrow(/Refresh the TestFlight reading/);
+    expect(methods).not.toContain('PATCH');
+    clock.mockReturnValue(now - 1000);
+    await publish();
+    expect(methods.at(-1)).toBe('PATCH');
   } finally {
+    clock.mockRestore();
     await rm(root, { recursive: true, force: true });
   }
 });

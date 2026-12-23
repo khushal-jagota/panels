@@ -1,7 +1,6 @@
 // Expose a migrated synthetic Linux home to a Mac executor over a private HTTPS tunnel.
 // Run from the candidate checkout. The fixture directory holds its TLS files and origin.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createServer } from 'node:https';
@@ -10,7 +9,8 @@ import { isAbsolute, join } from 'node:path';
 import { createDatabase } from '../../server/core/database/index.ts';
 import { assert_test_database_path } from '../../server/core/test_paths.ts';
 import { start_native_server } from '../../server/executor/machine/testing/native_server.ts';
-import { issue_original_credential } from '../../server/machines/executor_credentials.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../../server/execution_identity.ts';
+import { replace_credential } from '../../server/machines/executor_credentials.ts';
 
 const [root, portArgument, managedRoot] = process.argv.slice(2);
 const dbPath = process.env.PLAN_DB_PATH;
@@ -32,7 +32,7 @@ Object.assign(process.env, {
 });
 
 const database = createDatabase(dbPath);
-const credential = issue_original_credential(database, randomUUID()).credential;
+const credential = database.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID)).credential;
 database.close();
 
 const fixture = await start_native_server(credential, { platform: 'darwin' });

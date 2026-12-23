@@ -99,7 +99,7 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
     undefined,
     { timeout: WAIT_MS },
   );
-  const events: JsonObject[] = (await getJson(server, `/api/conversation/conversations/${conversationId}/events`))
+  const events: JsonObject[] = (await getJson(server, `/api/conversation/conversations/${conversationId}/history?limit=100`))
     .events;
   const prompts = events.filter((event) => event.kind === 'prompt').map((event) => event.payload);
   const files = prompts

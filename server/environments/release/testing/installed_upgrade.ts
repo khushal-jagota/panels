@@ -123,6 +123,14 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   const workspace = join(o.base, 'conversation-workspace');
   await mkdir(workspace, { mode: 0o700 });
   const missingMachine = await published_mac_home_fault(o.base, o.service, o.predecessor);
+  // The predecessor can predate history, both before the update and after rollback.
+  const history_path = async () =>
+    (await stat(join(o.base, 'installed/app/server/conversation/reads.ts')).then(
+      () => true,
+      () => false,
+    ))
+      ? '/history?limit=100'
+      : '/events';
   const reply_stream = async () =>
     (await stat(join(o.base, 'installed/app/server/live_updates/contracts.ts')).then(
       () => true,
@@ -143,6 +151,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         after_rollback,
         worker_artifact,
         reply_stream: await reply_stream(),
+        history_path: await history_path(),
       },
       o.machine_id,
     );
@@ -333,7 +342,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     await o.verify_rollback?.();
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
     const preserved = { ...before, model: 'TEST' };
-    await verify_smoke_history(url, preserved);
+    await verify_smoke_history(url, preserved, await history_path());
     const recovered = await turn(true, missingMachine ? 'after-rollback' : undefined);
     const expectedBuild = JSON.parse(await readFile(join(o.base, 'feed/publication.json'), 'utf8'))
       .parts.machines[process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x86_64'].build_id;
@@ -619,7 +628,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         carried_claude,
         'The account must keep the Claude Code that the predecessor carried',
       );
-    await verify_smoke_history(url, preserved);
+    await verify_smoke_history(url, preserved, await history_path());
     const home_setup = await fetch(url + '/api/home-setup', {
       signal: AbortSignal.timeout(10_000),
     });

@@ -13,7 +13,7 @@ import { order_manager, read_manager_order } from '../managers/order.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
 import { readContent } from '../navigation/views/read.ts';
-import type { ViewRequest } from '../../web/src/lib/navigation/contracts.ts';
+import type { ViewRequest } from '../shared/navigation.ts';
 
 const clock = new TestClock(new Date(now * 1000).toISOString());
 const owner: RequestContext = { principal: OWNER, conversationId: null };

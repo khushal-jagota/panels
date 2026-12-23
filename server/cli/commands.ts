@@ -1,3 +1,4 @@
+import { NO_FURTHER_REVIEW } from '../shared/identity.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 /** Runtime handlers load only after selection. */
 import {
@@ -1031,8 +1032,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('ticket approve', 'Approve a proposal and keep the plan unless a shortcut is given.', [
     TICKET_ID(),
     option('ceiling', '--ceiling <STAGE>', text, {
-      description:
-        'Skip reviews up to this stage. Later choices stay. Use done for No further review.',
+      description: `Skip reviews up to this stage. Later choices stay. Use done for ${NO_FURTHER_REVIEW}.`,
     }),
     option('holder', '--holder <HOLDER>', text, {
       description:

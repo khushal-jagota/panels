@@ -68,7 +68,7 @@ struct TicketActionsSheet: View {
         .task(id: rechecks) { if rechecks > 0 { await recheckCleanup() } }
         .sheet(item: $opened, onDismiss: { if moveStarted { dismiss() } }) { opened in
             if opened == .moveMachine {
-                WorkMoveSheet(owner: WorkMoveOwner(Principal(kind: "ticket", id: ticketID)), currentMachineID: ticket?.machineId) { moveStarted = true }
+                WorkMoveSheet(owner: WorkMoveOwner(Principal(kind: "ticket", id: ticketID)), currentMachineID: ticket?.machineId, currentMachineName: ticket?.machineName) { moveStarted = true }
             } else {
                 StartingBranchSheet(current: ticket?.startingBranch) { branch in
                     try await client.setStartingBranch(ticketID, branch: branch)
@@ -98,7 +98,7 @@ struct TicketActionsSheet: View {
                 Label(item.title, systemImage: item.systemImage)
                 Spacer()
                 switch item {
-                case .moveMachine: if let ticket { value(TicketMachine.name(ticket.locale, machineId: ticket.machineId, machines: store.machines)) }
+                case .moveMachine: if let ticket { value(TicketMachine.name(ticket.locale, machineId: ticket.machineId, machineName: ticket.machineName, machines: store.machines)) }
                 case .startingBranch: if let ticket { value(ticket.startingBranch ?? "Project default") }
                 case .recheckCleanup: if rechecking { ProgressView() }
                 default: EmptyView()

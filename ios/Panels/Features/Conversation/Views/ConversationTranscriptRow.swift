@@ -113,7 +113,7 @@ struct ConversationTranscriptRow: View {
             UIPasteboard.general.string = row.body?.refusalDetail ?? undelivered?.error
             Haptics.play(.success)
         default:
-            guard let id = row.messageID, !model.sending, !model.preparingPhoto else { return }
+            guard let id = row.messageID, !model.composer.sending, !model.preparingPhoto else { return }
             switch action {
             case .tryAgain, .sendAgain: Task { await model.retry(id) }
             case .edit: model.editFailed(id)
@@ -345,7 +345,7 @@ struct ConversationTranscriptRow: View {
                 ConversationItemRow(line: ConversationItemPresentation.proposal(body), link: body.ticketId.map { AppRoute.ticket($0) })
                     .accessibilityIdentifier("conversation-proposal")
             case "model_changed":
-                let catalog = store.modelCatalog(model.persistenceOwner ?? .chief, machineID: model.presentedMachineId)
+                let catalog = store.modelCatalog(model.composer.persistenceOwner ?? .chief, machineID: model.presentedMachineId)
                 if let line = ConversationItemPresentation.statusLine(body, turnDuration: nil, backend: catalog.value?.backends.first { $0.id == model.backendKey }) {
                     ConversationStatusLineView(line: line, turning: !activityUnknown).resourceDemand(catalog)
                 }

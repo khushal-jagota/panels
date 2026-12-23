@@ -145,7 +145,6 @@ test('Another machine declares its setup while its start is open, and a withdraw
       db_path,
       changes: new ChangeSignal(),
       media_signal: new AbortController().signal,
-      original_enabled: true,
     },
   );
   database.read((sql) => registry.load(sql));

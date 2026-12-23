@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
@@ -111,7 +112,7 @@
     if (fromSidebar || !healthyTicket) return currentMasthead && { ...currentMasthead, conversation_signal };
     return { id: stableId, machine_id: healthyTicket.machine_id, locale: healthyTicket.locale, title: healthyTicket.title,
       worker_type: healthyTicket.worker_type, workflow_label: healthyTicket.workflow?.label,
-      manager: healthyTicket.manager_id === null ? "The Boss" : healthyTicket.manager_title ?? "Manager",
+      manager: healthyTicket.manager_id === null ? CHIEF_LABEL : healthyTicket.manager_title ?? "Manager",
       managerOwner: healthyTicket.manager_id === null ? { kind: "chief" } : { kind: "manager", id: healthyTicket.manager_id },
       conversation_id: conversationId, conversation_signal, worker_setup: healthyTicket.worker_setup };
   });

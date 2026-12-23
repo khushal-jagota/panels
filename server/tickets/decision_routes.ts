@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { install_numeric_json_parser } from '../core/http/numeric_intake.ts';
+import { refuse_inline_files } from '../conversation/http.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import * as operations from './core/decide.ts';
@@ -23,6 +24,7 @@ export const decision_routes: FastifyPluginAsync<AreaServices> = async (app, ser
     path,
     async (request, reply) => {
       if (!dictionaryBody(request.body, reply)) return;
+      refuse_inline_files(request.body.attachments);
       const { principal, conversationId } = services.identity(request);
       const ticket_id = request.params.ticket_id;
       const decide = (tx: TransactionSql) =>

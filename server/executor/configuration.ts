@@ -25,7 +25,6 @@ export const MACHINE_ITEM_RETRY_LATER_SECONDS = 20;
 export const LEASE_SERVER_LIMIT_SECONDS = 5;
 export const COMMAND_OUTCOME_SERVER_LIMIT_SECONDS = 5;
 export const LIVE_READ_SERVER_LIMIT_SECONDS = 20;
-export const EXECUTOR_HANDOVER_CLOSE_PATH = '/api/executor/credential/handover/close';
 /** A list of a Ticket's files says that it is alive while the home hashes a large file. The machine
  * ends a silent list after `FILE_TRANSFER_STALL_SECONDS`. */
 export const TICKET_FILE_LIST_SIGN_SECONDS = 15;

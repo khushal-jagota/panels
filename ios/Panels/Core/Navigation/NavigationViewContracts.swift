@@ -81,7 +81,6 @@ struct ViewRequest: Encodable, Equatable, Sendable {
 // MARK: Records
 
 struct ViewPrincipal: Codable, Hashable, Sendable { let kind: String; let id: String }
-struct ViewContentReference: Codable, Sendable { let version: String; let utf8Bytes: Int }
 struct ViewIntegrityIssue: Codable, Sendable { let reason: String }
 struct ViewWorkerSetup: Codable, Sendable { let step: String; let beganAt: Double; let machineId: String }
 
@@ -120,7 +119,6 @@ struct ViewTicketValue: Codable, Sendable {
     let terminal: Bool?
     let locale: String?
     let machineId: String
-    let recapReference: ViewContentReference?
     let integrityError: ViewIntegrityIssue?
     let workerSetup: ViewWorkerSetup?
     let group: String?

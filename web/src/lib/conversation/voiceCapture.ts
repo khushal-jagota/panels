@@ -1,3 +1,4 @@
+import { serverError } from "../serverError";
 import { blobToBase64 } from "../encoding";
 import { clientFetch } from "../clientIdentity";
 /** One recording: the microphone, its states and its transcription. A failed transcription keeps
@@ -79,14 +80,7 @@ export async function postVoiceTranscription(
 }
 
 function failureFrom(raw: string, status: number): VoiceTranscriptionError {
-  let message = `The server answered ${status}.`;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    const answer = parsed as { detail?: unknown; error?: { message?: unknown } | null } | null;
-    const reason = [answer?.detail, answer?.error?.message].find(value => typeof value === "string" && value !== "");
-    if (reason) message = reason as string;
-  } catch {
-  }
+  const message = serverError(raw).message ?? `The server answered ${status}.`;
   return new VoiceTranscriptionError(message, !FINAL_REFUSAL_STATUSES.includes(status));
 }
 

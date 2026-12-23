@@ -86,13 +86,17 @@ import os
            captured.payload == Data(note.utf8) {
             frozen.decisionDraftUpdatedAt = captured.updated
         }
-        try store.outgoing.enqueue(frozen, server: server, capturedDraft: capturedDraft)
+        if let proposal = work.proposal, work.kind == .approval || work.kind == .sendBack {
+            try store.outgoing.enqueueDecision(frozen, server: server, proposal: proposal)
+        } else {
+            try store.outgoing.enqueue(frozen, server: server, capturedDraft: capturedDraft)
+        }
         Task { await drain(api: api) }
     }
 
     /// Capture only versions that already belonged to the visible note or the
     /// prepared attachments. A later edit can restore the same words or files.
-    func prepareApproval(_ work: PendingWork, server: String, noteCapturedAt: Date,
+    func prepareDecision(_ work: PendingWork, server: String, noteCapturedAt: Date,
                          attachmentsCapturedAt: Date) async throws -> PendingWork {
         try await store.readOutgoing { outgoing in
 #if DEBUG && targetEnvironment(simulator)
@@ -115,11 +119,11 @@ import os
         }
     }
 
-    func saveApproval(_ work: PendingWork, proposal: TicketProposal, api: APIClient,
+    func saveDecision(_ work: PendingWork, proposal: TicketProposal, api: APIClient,
                       didSave: () -> Void) async throws {
         let server = LocalStore.server(api.baseURL)
         try await store.writeOutgoing(server: server, beforePublish: didSave) {
-            try $0.enqueueApproval(work, server: server, proposal: proposal)
+            try $0.enqueueDecision(work, server: server, proposal: proposal)
         }
         Task { await drain(api: api) }
     }

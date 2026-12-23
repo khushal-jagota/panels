@@ -15,7 +15,8 @@ import { installCompatibility } from '../core/http/compatibility.ts';
 import { routes as tickets } from '../tickets/routes.ts';
 import { routes as managers } from '../managers/routes.ts';
 import { create, fixture, fixture_path, manager } from './ticket_fixture.ts';
-import { TicketListResources } from '../tickets/resource_versions.ts';
+import { TicketListResources } from '../tickets/list_resources.ts';
+import { routes as versions } from '../resource_versions/routes.ts';
 import type { FastifyRequest } from 'fastify';
 import type { ReadSql, SqlValue } from '../core/database/contracts.ts';
 import { list_ticket_summaries } from '../tickets/views.ts';
@@ -99,18 +100,25 @@ async function setup(on_readers = false) {
     PLAN_TEST_MODE: '1',
     PLAN_DB_PATH: fixture_path(database),
   });
-  for (const routes of [tickets, managers])
+  const hiddenList = '/api/tickets?detail=summary&limit=1';
+  for (const routes of [tickets, managers, versions])
     registerArea(
       app,
       { prefix: '/api', routes },
-      { database, readers, config, clock: buildClock(config) },
+      {
+        database,
+        readers,
+        config,
+        clock: buildClock(config),
+        allowsResourceKey: (key) => key !== hiddenList,
+      },
     );
   if (readers) app.addHook('onClose', () => readers.close());
   await app.ready();
   const get = async (path: string) => (await app.inject(`/api${path}`)).json();
   const names = (body: { tickets: { id: string; needs: string }[] }) =>
     body.tickets.map((row) => `${Object.keys(ids).find((k) => ids[k] === row.id)}:${row.needs}`);
-  return { app, database, readers, held, ids, get, names };
+  return { app, database, readers, held, ids, get, names, hiddenList };
 }
 
 // Distinct risk: a list reads only the Tickets that its index filter picks. A filter that drops a
@@ -263,14 +271,38 @@ test('the live list orders by need, pages after need filtering, and counts what 
     const { stage } = f.database.read((sql) =>
       sql.get<{ stage: string }>('SELECT stage FROM tickets WHERE id=?', [f.ids.approve!]),
     )!;
+    const list = '/api/tickets?detail=summary&is_backlogged=false&manager_id=' + f.held;
+    const titleKey = '/api/tickets/' + f.ids.approve + '/title';
+    const keys = [list, titleKey, '/api/tickets?detail=full', f.hiddenList, list];
+    let previous: string | undefined;
     for (const title of ['first pear', 'second pear', 'third pear']) {
-      f.database.write((tx) =>
-        tx.run('UPDATE tickets SET title=? WHERE id=?', [title, f.ids.approve!]),
-      );
+      f.database.write((tx) => {
+        tx.run('UPDATE tickets SET title=? WHERE id=?', [title, f.ids.approve!]);
+        tx.run(
+          "UPDATE navigation_records SET value=json_set(value,'$.title',?) WHERE kind='ticket' AND id=?",
+          [title, f.ids.approve!],
+        );
+      });
       const paused = f.readers!.leave_log_gap(0);
       expect(await titles(`full&stage=${stage}`)).toContain(title);
       expect(await titles('summary&scope=all&needs=errored')).toEqual([]);
       await paused;
+      // The list and the main thread must share the body's epoch and see the last save.
+      const check = await f.get(
+        '/resource-versions?keys=' + encodeURIComponent(JSON.stringify(keys)),
+      );
+      const body = await f.get('/resource-body?key=' + encodeURIComponent(list));
+      expect(check).toEqual({
+        epoch: body.epoch,
+        resources: [
+          { key: list, revision: body.revision },
+          { key: titleKey, revision: expect.any(String) },
+          { key: keys[2], revision: null },
+          { key: f.hiddenList, revision: null },
+        ],
+      });
+      expect(body.revision).not.toBe(previous);
+      previous = body.revision;
     }
     // Distinct risk: the answers stay right when SQLite reads every Ticket or every summary for
     // one list, and only the live server gets slow. The plan is the one place that shows it.

@@ -66,10 +66,10 @@ extension APIClient {
 }
 
 @MainActor @Observable final class ReviewMessageDecision {
-    let composer: ConversationModel
+    let composer: ComposerDraft
     @ObservationIgnored private let savedWork: ((String) -> [PendingWork])?
     @ObservationIgnored private let refreshSavedWork: (String) -> Void
-    init(composer: ConversationModel = ConversationModel(), savedWork: ((String) -> [PendingWork])? = nil,
+    init(composer: ComposerDraft = ComposerDraft(), savedWork: ((String) -> [PendingWork])? = nil,
          refreshSavedWork: @escaping (String) -> Void = { _ in }) {
         self.composer = composer
         self.savedWork = savedWork
@@ -200,9 +200,7 @@ extension APIClient {
         let started = ContinuousClock.now
         refreshSavedWork(LocalStore.server(api.baseURL))
         if !loaded {
-            composer.conversationID = id
-            composer.restore(owner: owner, api: api, draftID: "review-message:\(id)", savedWork: self.saved(LocalStore.server(api.baseURL)))
-            composer.deliveryMode = "steer"
+            composer.restore(owner: owner, api: api, draftID: "review-message:\(id)")
         }
         let incoming: [ReviewUnreadMessage]
         var note: String?
@@ -282,7 +280,7 @@ extension APIClient {
             do { content = try await composer.preparedContent() }
             catch is CancellationError { return false }
             catch { sendError = error.localizedDescription; return false }
-            let revision = composer.composerRevision
+            let revision = composer.editCount
             guard !Task.isCancelled, !historical, self.item?.conversationId == id, self.item?.owner == owner,
                   destinationIsCurrent() else { return false }
             if let refused {
@@ -327,7 +325,7 @@ extension APIClient {
         // The card can finish its exit after the same reply comes back refused.
         refreshAttempt()
         guard let attempt, !needsAction else { return }
-        if let saved = locallySavedReply, saved.id == attempt.id, saved.revision != composer.composerRevision { return }
+        if let saved = locallySavedReply, saved.id == attempt.id, saved.revision != composer.editCount { return }
         composer.draft = ""
         composer.attachments = []
     }

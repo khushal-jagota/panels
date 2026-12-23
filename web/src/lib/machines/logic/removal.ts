@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from "../../../../../server/shared/identity.ts";
 import type { MachineRemovalView } from "../../../../../server/machines/contracts";
 
 type Destination = MachineRemovalView["destinations"][number];
@@ -16,7 +17,7 @@ export function machineRemovalText(machine: MachineRemovalView, destination: Des
   const parts = [
     ...(tickets.length ? [count(tickets.length, "open Worker")] : []),
     ...(agents.some(item => item.kind === "manager") ? [count(agents.filter(item => item.kind === "manager").length, "Manager")] : []),
-    ...(agents.some(item => item.kind === "chief") ? ["The Boss"] : []),
+    ...(agents.some(item => item.kind === "chief") ? [CHIEF_LABEL] : []),
     ...(schedules.length ? [count(schedules.length, "schedule")] : [])
   ];
   const remove = machine.is_home ? "Your Regular Staff lives here, so this machine cannot be removed."

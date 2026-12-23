@@ -165,6 +165,8 @@ test('only an offer warns about the devices its limits leave behind', () => {
     'Your desktop app needs an update first.',
     'Office needs an update to continue.',
   ]);
+  const old_name = { ...office, device_id: 'old-name', protocol_version: 3 };
+  expect(at('available', { ...offer, client_versions: [old_name] }).warnings).toEqual([]);
   for (const client of [
     { ...office, protocol_version: 3, outbox_format: 2 },
     { ...office, protocol_version: 6, outbox_format: 1 },

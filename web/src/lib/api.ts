@@ -1,3 +1,4 @@
+import { serverError } from "./serverError";
 import { clientFetch, type RequestTransport } from "./clientIdentity";
 import { utf8ByteLength } from "./encoding";
 import { mutationHeaders } from "./releaseMonitor";
@@ -47,13 +48,6 @@ export function serverRefused(error: unknown): boolean {
   return error instanceof PlannerFetchError && error.status !== undefined && error.status >= 400 && error.status < 500;
 }
 
-function makePlannerError(envelope: JsonObject, status: number): PlannerFetchError {
-  return new PlannerFetchError(String(envelope.message || "request failed"), String(envelope.code), {
-    detail: envelope.detail,
-    status,
-    isPlannerError: true
-  });
-}
 
 /** No answer is not a refusal: a write that got no answer can still be saved. */
 function noAnswer(method: string): PlannerFetchError {
@@ -105,26 +99,11 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
     }
   }
 
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    parsed = null;
+  const { message, error } = serverError(raw);
+  if (error && "code" in error) {
+    throw new PlannerFetchError(message ?? "request failed", String(error.code), {
+      detail: error.detail, status: response.status, isPlannerError: true
+    });
   }
-  if (
-    parsed &&
-    typeof parsed === "object" &&
-    "error" in parsed &&
-    parsed.error &&
-    typeof parsed.error === "object" &&
-    "code" in parsed.error
-  ) {
-    throw makePlannerError(parsed.error as JsonObject, response.status);
-  }
-  const detail = parsed && typeof parsed === "object" && "detail" in parsed ? parsed.detail : undefined;
-  throw new PlannerFetchError(
-    typeof detail === "string" && detail !== "" ? detail : `HTTP ${response.status}`,
-    "http_error",
-    { status: response.status }
-  );
+  throw new PlannerFetchError(message ?? `HTTP ${response.status}`, "http_error", { status: response.status });
 }

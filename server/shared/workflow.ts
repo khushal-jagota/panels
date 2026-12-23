@@ -1,0 +1,103 @@
+import type { ProposalStructure, StageDesign } from '../tickets/logic/proposal_parts/contracts.ts';
+/**
+ * A worker stage runs on its own. A user stage is a discussion with a person that files after
+ * agreement. A command stage is one shell command that Panels runs on the Ticket's machine: its
+ * output is the stage's proposal.
+ */
+export type StageOwnershipMode = 'worker' | 'user' | 'command';
+/** What a command stage runs. It cannot change after the Ticket reaches the stage. */
+export interface CommandStageDeclaration {
+  /** Shell command text. Keep it short: the logic lives in a repository script or a ready command. */
+  readonly text: string;
+  readonly time_limit_seconds: number;
+  /** Names of the saved keys the command asks for at run time. Never a value. */
+  readonly secret_names: readonly string[];
+  /** An interrupted run starts again on its own. Off for a command that sends or deploys. */
+  readonly safe_to_rerun: boolean;
+}
+export interface ManifestStage {
+  id: string;
+  label: string;
+  gating_field: string | null;
+  is_terminal: boolean;
+  ownership_mode: StageOwnershipMode | null;
+  instructions?: string;
+}
+export interface StageDefinition extends Readonly<ManifestStage> {
+  readonly instructions: string;
+  /** Present on a command stage, and only there. */
+  readonly command?: CommandStageDeclaration;
+  readonly review_questions?: readonly string[];
+  /** The parts of the stage's proposal. A stage without it takes free text. */
+  readonly structure?: readonly unknown[];
+  /** How the card of those parts looks. The Worker does not get it. */
+  readonly design?: Readonly<Record<string, unknown>>;
+  /** What the User asked the Reviewer to check in this review. Only a saved Ticket workflow has it. */
+  readonly review_note?: string;
+}
+export interface FieldDefinition {
+  readonly id: string;
+  readonly label: string;
+}
+export interface WorkerProfile {
+  readonly specialist_skill: string;
+  readonly default_model: string;
+  readonly default_reasoning_effort: string | null;
+  readonly toolset_profile: string;
+  readonly default_backend: string;
+}
+export interface WorkflowDefinition {
+  readonly stages: readonly StageDefinition[];
+  readonly fields: readonly FieldDefinition[];
+  readonly label: string;
+  readonly guidance: string;
+}
+export interface WorkerTypeDefinition extends WorkflowDefinition {
+  readonly worker_type: string;
+  readonly worker_profile: WorkerProfile;
+}
+export interface TicketWorkflowDefinition extends WorkflowDefinition {
+  readonly specialist_skill: string | null;
+}
+export interface WorkflowManifest<Stage extends ManifestStage = StageDefinition> {
+  worker_type: string | null;
+  label: string;
+  guidance: string;
+  stages: Stage[];
+  fields: FieldDefinition[];
+  advance: Record<string, string>;
+  ceiling_range: string[];
+  default_ceiling: string;
+  worker_profile_id: string | null;
+}
+export type WorkflowControlsManifest = Omit<WorkflowManifest<ManifestStage>, 'guidance'>;
+export interface WorkerTypeManifest extends WorkflowManifest {
+  worker_type: string;
+  worker_profile_id: string;
+  creatable: boolean;
+  default_backend: string;
+  default_model: string;
+  default_reasoning_effort: string | null;
+}
+
+// The stored Worker type record, exactly as GET /api/worker-types/{type} returns it
+// and POST /api/worker-types takes it back. The write door replaces the whole record
+// and refuses unknown keys, so an edit reads this, changes one value, and posts it
+// back unchanged otherwise.
+export type WorkerTypeRecordStage = ManifestStage & {
+  review_questions?: string[];
+  /** The parts of its proposal, and how the card looks. Absent for free text. */
+  structure?: ProposalStructure;
+  design?: StageDesign;
+  /** A command stage's command. Agents declare it at creation; the editor keeps it as it is. */
+  command?: CommandStageDeclaration;
+};
+
+export type WorkerTypeRecord = {
+  guidance?: string;
+  worker_type: string;
+  label: string;
+  stages: WorkerTypeRecordStage[];
+  fields: FieldDefinition[];
+  profile: WorkerProfile;
+};

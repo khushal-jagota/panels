@@ -55,6 +55,11 @@ describe('Ticket section presentation',()=>{
     expect(ticketSectionFieldState(section,state,'plan')).toBe('current-awaiting-approval');
     expect(ticketSectionFacts(section,state,{message_for_owner:true})).toMatchObject({group:'status_awaiting_approval',
       ticket_status:'awaiting_approval',conversation_signal:{message_for_owner:true}});
+    // A live mark and an older proposal cannot overrule the server's status or group.
+    const blocked=ticketSection({...detail,ticket_status:'blocked'},configuration)!;
+    expect(ticketSectionFacts(blocked,{...state,group:'blocked'},{working:true})).toMatchObject({
+      ticket_status:'blocked',group:'blocked',conversation_signal:{working:true}
+    });
     expect(ticketSectionFacts(section,state,{}).conversation_signal).toEqual({});
   });
   it('shows a running command on the current stage and in the dock, while the Worker is idle',()=>{

@@ -4,8 +4,8 @@
 const fs = require('fs'); const C = require('./config.cjs'); const { open, BASE } = require('./lib.cjs');
 const get = (p) => new Promise((res, rej) => C.mod.get(C.req(p), (r) => { const b = []; r.on('data', (c) => b.push(c)); r.on('end', () => r.statusCode === 200 ? res(Buffer.concat(b).toString()) : rej(new Error(p + ' ' + r.statusCode))); }).on('error', rej));
 (async () => {
-  fs.writeFileSync(C.file('chiefpage.json'), await get('/api/chief/page'));
-  fs.writeFileSync(C.file('readings.json'), await get('/api/chief/page/readings'));
+  fs.writeFileSync(C.file('chiefpage.json'), await get('/api/managers/chief/page'));
+  fs.writeFileSync(C.file('readings.json'), await get('/api/managers/chief/page/readings'));
   const { ctx, page, cdp, log } = await open({ profile: C.file('profile') });
   const frames = []; cdp.on('Network.webSocketFrameSent', (e) => frames.push(e.response.payloadData));
   await page.goto(BASE + '/#/review', { waitUntil: 'load' }); await page.waitForTimeout(4000);

@@ -87,6 +87,34 @@ Check the local health endpoint and a known record. A new snapshot leaves the li
 `files/` tree untouched. A legacy snapshot that captured it restores that content.
 If verification fails, keep live stopped and select another snapshot.
 
+### A machine that the home refuses after a restore
+
+When a credential was replaced after the snapshot, the restored home knows only the old one and
+refuses the machine. Messages to its agents wait. The machine needs a new credential. It keeps its
+ID, its Tickets and its folders. Do not join it again: a join refuses an existing installation.
+
+1. Ask The Boss to run these commands. On a home with trusted sign-in, a terminal without an agent
+   identity is refused, also over Tailscale, and the apps have no button for it. `panels machine
+   list` shows the machine ID.
+
+   ```sh
+   umask 077
+   panels machine replace-credential MACHINE_ID --json > replacement-credential.json
+   ```
+
+   The command replaces the credential each time, and it shows the new one only once.
+   The Boss must run on a machine that the home accepts.
+2. Move the file privately to the machine and keep its mode `0600`.
+3. Save the credential and start the machine code again. On a Mac:
+
+   ```sh
+   ~/Deployments/PanelsExecutorTypeScript/bin/panels executor credential --file replacement-credential.json
+   launchctl kickstart -k "gui/$(id -u)/com.panels.executor.typescript"
+   ```
+
+   On Linux, use the commands in [Linux executor installation](../linux-executor/installation.md).
+4. Delete both copies of the file. In Settings → Machines, the machine must be connected.
+
 ## Daily local maintenance
 
 `panels-maintenance.service` and `.timer` run

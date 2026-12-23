@@ -370,7 +370,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   // Acceptance can precede delivery. The steer records the prompt and the read mark together.
   await page.waitForFunction(
     async ({ conversation, identity }) => {
-      const endpoint = `/api/conversation/conversations/${conversation}/events?after=0`;
+      const endpoint = `/api/conversation/conversations/${conversation}/history?limit=100&after=0`;
       const response = await fetch(endpoint);
       const value = await response.json();
       const rows = Array.isArray(value) ? value : value.events;
@@ -397,7 +397,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(bound);
   const events: { kind: string; payload: { sender_message_id?: string; mode?: string } }[] =
-    (await api.get(server, `/api/conversation/conversations/${conversation}/events`)).events;
+    (await api.get(server, `/api/conversation/conversations/${conversation}/history?limit=100`)).events;
   const prompts = events.filter(
     (event) => event.kind === 'prompt' && event.payload.sender_message_id === submitted[0].sender_message_id,
   );

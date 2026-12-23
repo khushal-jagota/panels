@@ -219,7 +219,7 @@ export function createAreasRuntime(
       ];
     },
     closeSubscriptions(): void {
-      if (recordReady) conversation.getRuntime().live_tail.close_all_subscriptions();
+      if (recordReady) conversation.getRuntime().live_tail.close_subscriptions();
     },
     sealRecord(): void {
       conversation.seal();

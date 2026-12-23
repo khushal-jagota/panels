@@ -140,7 +140,7 @@ test('a reload mid-upload resumes it', async ({ signalServer, newContext }) => {
   await send(page, 'New trail map');
   await expect.poll(async () => (await getJson(signalServer, path)).held_prompts.length).toBe(1);
   await post(signalServer, '/api/test/signals/reload/finish');
-  const delivered = async () => (await getJson(signalServer, path + '/events')).events.filter(
+  const delivered = async () => (await getJson(signalServer, path + '/history?limit=100')).events.filter(
     (event: { kind: string; payload: { content?: { text?: string }[] } }) =>
       event.kind === 'prompt' && event.payload.content?.some(part => part.text === 'New trail map'));
   await expect.poll(async () => (await delivered()).length).toBe(1);

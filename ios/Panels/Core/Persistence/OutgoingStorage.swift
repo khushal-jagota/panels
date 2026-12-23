@@ -340,14 +340,6 @@ final class OutgoingStore {
         try sorted(#Predicate { $0.server == server && $0.conversationID == conversationID })
     }
     func allSummaries(server: String) throws -> [Summary] { try sorted(#Predicate { $0.server == server }) }
-    func latestConversationID(server: String, owner: ConversationOwner) throws -> String? {
-        let ownerKey = OutgoingMetadata.ownerKey(owner)
-        var query = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
-            $0.server == server && $0.ownerKey == ownerKey && $0.kind == "message"
-        }, sortBy: [SortDescriptor(\.sequence, order: .reverse)])
-        query.fetchLimit = 1
-        return try context.fetch(query).first?.conversationID
-    }
     func conversationSummaries(server: String, owner: ConversationOwner, conversationID: String?) throws -> [Summary] {
         let ownerKey = OutgoingMetadata.ownerKey(owner)
         let rows = try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
@@ -644,7 +636,7 @@ final class OutgoingStore {
         }
         return nil
     }
-    func enqueueApproval(_ work: PendingWork, server: String, proposal: TicketProposal) throws {
+    func enqueueDecision(_ work: PendingWork, server: String, proposal: TicketProposal) throws {
         try transaction(server) {
             guard let ticketID = work.ticketID else { throw StoreError.invalidTransition }
             let saved = try decisionSummaries(server: server, ticketID: ticketID)

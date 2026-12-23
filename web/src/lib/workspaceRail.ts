@@ -1,3 +1,4 @@
+import { NO_FURTHER_REVIEW, reviewerLabel } from "../../../server/shared/identity";
 import type {
   BoardCard,
   BoardManager,
@@ -121,11 +122,11 @@ export function workspaceWorkerStage(ticket: WorkItemTicketFacts): { current: st
   if (ticket.terminal || ticket.group === "done") return { current: "Done", approval: "" };
   if (!stage) return { current: "", approval: "" };
   const holder = ticket.ceiling_holder;
-  const reviewer = holder?.kind === "owner" ? "User" : holder?.kind === "chief" ? "The Boss" : ticket.ceiling_holder_name ?? "Manager";
+  const reviewer = holder && holder.kind !== "manager" ? reviewerLabel(holder) : ticket.ceiling_holder_name ?? "Manager";
   if (ticket.group === "awaiting_approval" || ticket.group === "status_awaiting_approval")
     return { current: holder?.kind === "owner" ? `Needs User review at ${stage}` : `Needs Manager review at ${stage} · Reviewer ${reviewer}`, approval: "" };
   const limit = ticket.ceiling_label && ticket.ceiling === ticket.stage ? "this stage" : ticket.ceiling_label;
-  const approval = ticket.ceiling === "done" ? "No further review" : limit ? `Review at ${limit} · Reviewer ${reviewer}` : "";
+  const approval = ticket.ceiling === "done" ? NO_FURTHER_REVIEW : limit ? `Review at ${limit} · Reviewer ${reviewer}` : "";
   let current: string;
   if (ticket.group === "blocked") current = `Blocked at ${stage}`;
   else if (ticket.group === "errored") current = `${ERRORED} at ${stage}`;

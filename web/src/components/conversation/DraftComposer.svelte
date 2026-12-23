@@ -10,8 +10,6 @@
   import { attachmentUploadAdapter } from "../../lib/conversation/attachmentUploads/adapter";
   import { attachmentTransfersFor, openAttachmentDraft, liveAttachmentDrafts, publishAttachmentDraft, removeDraftUploads } from "../../lib/conversation/attachmentUploads/uploads";
   import type { PendingAttachment, UploadDestination } from "../../lib/conversation/attachmentUploads/contracts";
-  import type { PendingConversationFile } from "../../lib/conversation/pendingFiles";
-  import { releasePendingImages, type PendingConversationImage } from "../../lib/conversation/pendingImages";
   import type { VoiceCaptureState } from "../../lib/conversation/voiceCapture";
 
   type Attributes = Record<string, string | boolean | undefined>;
@@ -31,8 +29,6 @@
     draftKey,
     uploadDestination,
     uploads = $bindable([]),
-    images = $bindable([]),
-    files = $bindable([]),
     intakeBusy = $bindable(false),
     onError,
     attachmentUnavailable,
@@ -55,8 +51,6 @@
     draftKey?: string;
     uploadDestination: UploadDestination;
     uploads?: PendingAttachment[];
-    images?: PendingConversationImage[];
-    files?: PendingConversationFile[];
     intakeBusy?: boolean;
     onError?: (error: unknown) => void;
     attachmentUnavailable?: string;
@@ -97,12 +91,6 @@
   });
   $effect(() => { intakeBusy = uploads.some((attachment) => attachment.phase !== "ready"); });
 
-  let attachments = $derived<ComposerAttachment[]>([
-    ...images.map((value) => ({ kind: "image" as const, value })),
-    ...files.map((value) => ({ kind: "file" as const, value })),
-    ...uploads.map((value) => ({ kind: "upload" as const, value }))
-  ]);
-
   function intake(chosen: readonly File[]): void {
     if (chosen.length === 0 || disabled || attachmentDisabled || attachmentsHidden || attachmentUnavailable) return;
     intakeError = "";
@@ -127,15 +115,8 @@
   }
 
   function remove(attachment: ComposerAttachment): void {
-    if (attachment.kind === "image") {
-      images = images.filter((image) => image.id !== attachment.value.id);
-      releasePendingImages([attachment.value]);
-    } else if (attachment.kind === "file") {
-      files = files.filter((file) => file.id !== attachment.value.id);
-    } else {
-      attachmentTransfersFor(registryKey, attachmentUploadAdapter).remove(attachment.value);
-      removeDraftUploads([attachment.value]);
-    }
+    attachmentTransfersFor(registryKey, attachmentUploadAdapter).remove(attachment);
+    removeDraftUploads([attachment]);
   }
   let sendRound = $derived.by(() => {
     if (!send) return undefined;
@@ -160,7 +141,7 @@
   {sentText}
   {sentAttachmentNames}
   {held}
-  {attachments}
+  attachments={uploads}
   attachmentProgress={uploadProgress}
   attachmentsDisabled={attachmentDisabled || attachmentsHidden}
   addHidden={Boolean(attachmentUnavailable) || attachmentsHidden}

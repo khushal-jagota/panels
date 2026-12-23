@@ -1,6 +1,6 @@
 /** Shared principal and rejection contracts. */
-import type { Principal as GeneratedPrincipal } from '../../web/src/lib/ticketWorkspace/contracts.ts';
-export type Principal = GeneratedPrincipal;
+import type { Principal } from '../shared/identity.ts';
+export type { Principal };
 export type PrincipalKind = Principal['kind'];
 export interface RequestContext {
   principal: Principal;

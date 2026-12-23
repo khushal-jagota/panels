@@ -2,6 +2,8 @@
 
 A conversation is one agent, working in one folder, with a permanent record of what was actually delivered to it and what it did. Every Ticket Worker, the Chief, and every Manager has one, and each stores its own conversation id. A person typing, an automatic Worker step, a Manager wake, and a recovery notice after a deploy all enter that same conversation. There is no second input path: an edited Ticket field or a parked proposal reaches an agent only when a later prompt carries it.
 
+A new prompt or a turn that the agent starts alone begins a turn. A steer stays in the current turn. Chat and question recovery use the same rule in `server/shared/conversation.ts`. That file also lists the events that settle a sent message. Their order must match the partial index `conversation_owner_sender_message`.
+
 Focus, Team and Full are the three stops of one switch, saved per conversation in the browser, Mac app, or iPhone app. A conversation opens in Focus until you choose another stop there. The saved choice stays on that installation. The server selects the same [Focus and Team items](design.md#the-conversation-is-the-strictest-screen) for all three clients. The iPhone app offers Team only when the home's snapshot lists it, so it never asks an older home for Team.
 
 ## What a conversation is made of
@@ -171,7 +173,7 @@ The conversation and its Review reply share a draft in the same tab. An upload c
 
 Each file can be up to 250 MiB. Files that are not sent yet can hold 10 GiB in total, and a sent file leaves that total. The server always keeps 5 GiB of disk free. When an upload would pass that, it is refused and says that the disk is full.
 
-When the conversation refuses a message, it keeps the files. **Try again** and **Edit** use those stored files: the server copies each one into a new upload, so any file that went once can go again. The server also still accepts small files inside a message, because the installed iPhone app sends them that way.
+When the conversation refuses a message, it keeps the files. **Try again** and **Edit** use those stored files: the server copies each one into a new upload, so any file that went once can go again. New messages, answers and decisions carry upload references. If an old request carries file bytes, the server refuses the whole request and asks the sender to attach the file again. Saved messages still open their original files.
 
 Claude receives each picture inline with its local file path, even during a turn. Regular Staff keeps the path out of the chat record.
 
@@ -189,7 +191,7 @@ A send that names its message answers at acceptance: once home saves the complet
 
 If the model is switched off in Settings, Regular Staff refuses the send before it accepts the message. The owner can choose another model and send the draft in the same conversation.
 
-An absent machine does not refuse a send. A message to a conversation whose machine never joined, is away, is restarting, or runs code this home refuses is accepted the same way. It waits in the queue in order, whatever its mode. A recipient without a conversation gets one at once, and its agent starts when the machine returns. The conversation read names the wait, for example "Waiting for Build host", and the composer's queue and the CLI answer show it. When the machine leases again, its waiting messages drain in order. A machine that can never join again refuses instead: one with no machine credential, other than the home machine and the original Mac before its legacy access closed. A replaced credential still waits, because its join is pending.
+An absent machine does not refuse a send. A message to a conversation whose machine never joined, is away, is restarting, or runs code this home refuses is accepted the same way. It waits in the queue in order, whatever its mode. A recipient without a conversation gets one at once, and its agent starts when the machine returns. The conversation read names the wait, for example "Waiting for Build host", and the composer's queue and the CLI answer show it. When the machine leases again, its waiting messages drain in order. A machine that can never join again refuses instead: one with no machine credential, other than the home machine. A replaced credential still waits, because its join is pending.
 
 Each message has one row in the `messages` table, with its words, its place in the queue and one state. The queue, the status reads, the receipts and the agents all read that row. The order of acceptance is the order of the queue.
 
@@ -427,8 +429,8 @@ After an update, Regular Staff can rebuild these facts in the background. Each c
 
 ## Code
 
-- `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the page queries (`views/data/selection.ts`), the live tail, attachment uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer for all three ACP drivers.
-- `server/conversation/reads.ts`: what an app or a command reads beside the view. It gives how a conversation runs and what waits in it, the unread messages to the User, and a page of the notebook. Each read is one function with one database read.
+- `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the page queries (`views/data/selection.ts`), the live view (`views/live_output.ts`), attachment uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer for all three ACP drivers.
+- `server/conversation/reads.ts`: what an app or a command reads beside the view. It gives how a conversation runs and what waits in it, the unread messages to the User, and a page of the notebook through `/history`. Full tool output stays at `/events/{sequence}/detail`. Each read is one function with one database read.
 - `server/message_delivery/`: Send Message. `data/messages.ts` owns the one row of each message, and `recovery.ts` says what the home does with it after a restart.
 - `server/runtime/conversation_start.ts`: starting a conversation and choosing its folder.
 - Backend permission defaults: `server/drivers/claude/runtime/configuration.ts`, `server/drivers/codex/runtime/adapter_configuration.ts`, and `server/drivers/antigravity/runtime/configuration.ts`.

@@ -1,7 +1,7 @@
 import { activity_holds_work, conversation_activity } from '../activity.ts';
 import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import type { CurrentAuthority } from '../../../web/src/lib/navigation/contracts.ts';
+import type { CurrentAuthority } from '../../shared/navigation.ts';
 import {
   SignalUnavailable,
   SignalSnapshot,

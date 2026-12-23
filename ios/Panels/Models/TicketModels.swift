@@ -4,6 +4,7 @@ import Observation
 struct TicketDetail: Codable, Identifiable, Sendable {
     var locale: String? = nil
     var machineId: String? = nil
+    var machineName: String? = nil
     var startingBranch: String? = nil
     let id: String
     let title: String

@@ -122,7 +122,7 @@ async function expectStoredPieces(server: ServerHandle, conversation: string, pi
 }
 
 async function expectPromptFiles(server: ServerHandle, conversation: string, attached: Attached[]): Promise<void> {
-  const prompts = async () => ((await getJson(server, `/api/conversation/conversations/${conversation}/events`)).events as JsonObject[])
+  const prompts = async () => ((await getJson(server, `/api/conversation/conversations/${conversation}/history?limit=100`)).events as JsonObject[])
     .filter((event) => event.kind === 'prompt' &&
       (event.payload.content ?? []).some((piece: JsonObject) => piece.file_name === attached[0].name));
   await expect.poll(async () => (await prompts()).length, { timeout: WAIT_MS }).toBe(1);
@@ -179,7 +179,7 @@ async function expectStructuredAnswer(server: ServerHandle, conversation: string
   expect(ordinarySends).toEqual([]);
   const view = await getJson(server, `/api/conversation/conversations/${conversation}`);
   expect(view.held_prompts).toEqual([]);
-  const events: JsonObject[] = (await getJson(server, `/api/conversation/conversations/${conversation}/events`)).events;
+  const events: JsonObject[] = (await getJson(server, `/api/conversation/conversations/${conversation}/history?limit=100`)).events;
   const answered = events.filter((event) => event.kind === 'user_input_answered');
   expect(answered).toHaveLength(1);
   await expectStoredPieces(server, conversation, answered[0].payload.answers.proof.attachments, attachments);
@@ -347,7 +347,8 @@ test('drop and paste reach an artifact reply and the final Chief composer', asyn
     .filter((text) => text.includes(chiefText)).length, { timeout: WAIT_MS }).toBe(1);
   expect(chiefSends).toEqual([`${server.base}/api/managers/chief/conversation/send`]);
   const chiefRecord = await getJson(server, `/api/conversation/conversations/${chiefConversation}`);
-  expect(chiefRecord.latest_sequence).toBeGreaterThan(0);
+  const history = await getJson(server, `/api/conversation/conversations/${chiefConversation}/history?limit=1`);
+  expect(history.events).toHaveLength(1);
   expect(chiefRecord.owner_read_through_sequence).toBe(0);
   await expect(chief.locator('.chat-att')).toHaveCount(0);
   await expect(chief.locator('[data-review-outgoing]').filter({ hasText: chiefText })).toHaveCount(0);

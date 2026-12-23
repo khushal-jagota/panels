@@ -62,6 +62,11 @@ test('an agent-started turn owns usage, steer, queue, and send now', async () =>
         mode: 'steer',
       }),
     ).toBeInstanceOf(PromptDeliveryInjected);
+    // Recovery must stop at the agent's new turn, even after a steer.
+    expect(f.store.current_turn_start_sequence('core')).toBe(
+      f.store.read_events_after('core', 0).find((row) => row.kind === 'agent_turn_started')!
+        .sequence,
+    );
     expect(
       await f.core.send('core', text_message_content('queued'), {
         sender_label: 'Owner',

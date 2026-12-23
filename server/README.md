@@ -29,7 +29,7 @@ scripts/dev npm --prefix server run format:check
 
 `node server/main.ts` in normal mode requires the complete real production dependencies. Test fixtures use its existing test-mode path with isolated `PLAN_*` settings. Once admitted, the listener comes from `PLAN_SERVER_LISTENER_FD` when present, otherwise loopback `PLAN_PORT`. The database must exist. Startup takes the owner lock before it opens that database. The dispatcher lock remains separate.
 
-Startup installs signal handlers before asynchronous setup. Before a writer opens, readonly admission compares the complete existing Alembic revision set to `core/database/application_schema.json::alembicRevision`. Missing, empty, older, newer, unknown, and extra revisions fail with actual and expected values. Startup never migrates or stamps that database; only the installer runs schema steps. Fresh test fixtures seed their own revision metadata explicitly.
+Startup installs signal handlers before asynchronous setup. Before a writer opens, readonly admission compares the complete existing Alembic revision set to `core/database/application_schema.json::alembicRevision`. Missing, empty, older, newer, unknown, and extra revisions fail with actual and expected values. Startup never migrates or stamps that database; only the installer runs schema steps. Fresh test fixtures seed their own revision metadata explicitly. Four executor tables have the ID of Mac 1 as the default of `machine_id`. No code uses that default: each insert names its machine.
 
 Area preparation retains the exact new Ticket integrity faults from one audit. The owned recovery flight sends their ordinary owner-to-Chief system notices before lost-background-task notices and automatic recovery. A failed notice logs and does not stop startup. App and environment shutdown record each actual identity before callbacks, so a late setup continuation never closes the same identity again. A stop after successful listen is normal shutdown. A pre-listen failure remains a startup error.
 
@@ -115,7 +115,8 @@ The test host also supplies ten browser controls: signal `start`, `finish`, `mes
 | GET | `/conversations/:conversation_id/cancellations` |
 | POST | `/conversations/:conversation_id/owner-read` |
 | GET | `/conversations/:conversation_id/composer-catalog` |
-| GET | `/conversations/:conversation_id/events` |
+| GET | `/conversations/:conversation_id/history` |
+| GET | `/conversations/:conversation_id/unread-messages` |
 | GET | `/conversations/:conversation_id/events/:sequence/detail` |
 | POST | `/conversations/:conversation_id/send` |
 | GET, HEAD | `/conversations/:conversation_id/files/:stored_file_id` |
@@ -129,7 +130,7 @@ The test host also supplies ten browser controls: signal `start`, `finish`, `mes
 
 The five record-owned `/view`, `/view/pages`, `/view/body`, `/view/receipts`, and `/view/body/content` routes remain on that same record runtime, store, and live tail. Startup reconciles once and rotates one epoch. Product routes do not create another store or rerun reconciliation.
 
-The event/live tail subscribes before replay, joins at its sequence high-water mark, and emits separate `conversation-event` and `conversation-frame` SSE names. It includes the initial held-line refresh and heartbeat comments, and closes its subscription on disconnect. The selected-view tail remains the record owner's protocol. Event paging caps a page at 100 rows; public tool detail is capped at 1024 Unicode code points, with full readable output available through the detail route.
+The live socket sends conversation snapshots and changes through `conversation_view`. History returns up to 100 events per page. Tool output in history is limited to 1024 Unicode code points. The detail route returns the full readable output.
 
 The owner and Chief can mark messages read. Answers and cancellation history follow the work behind the conversation. Mutations preserve the active Ticket conversation guard, and raw sends reject employee-owned conversations. All five send entry points share the existing 20 MiB pre-parser limit, including streamed bodies. Kept message-file reads reuse the file delivery implementation, with private immutable caching and `nosniff`.
 

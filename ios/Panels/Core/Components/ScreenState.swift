@@ -191,10 +191,11 @@ extension View {
 struct TicketMachineLabel: View {
     let locale: String?
     var machineId: String? = nil
+    var machineName: String? = nil
     var selectable = false
     @Environment(AppStore.self) private var store
     var body: some View {
-        let name = TicketMachine.name(locale, machineId: machineId, machines: store.machines)
+        let name = TicketMachine.name(locale, machineId: machineId, machineName: machineName, machines: store.machines)
         Label {
             if selectable {
                 PanelsSelectableText(name, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))

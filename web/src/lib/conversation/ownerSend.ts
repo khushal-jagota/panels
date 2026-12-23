@@ -1,6 +1,6 @@
 import { fetchJson } from "../api";
 import { mutateJson } from "../mutate";
-import { sendRequestLimitMs } from "./outgoing";
+import { SEND_REQUEST_LIMIT_MS } from "../requestLimit/config";
 import type { DeliveredMessage, OwnerSendBody, OwnerSendOutcome } from "./wire";
 
 export type SendOwner = { kind: "chief" | "manager" | "ticket"; id: string };
@@ -16,7 +16,7 @@ export function postOwnerSend(path: string, body: OwnerSendBody): Promise<Delive
     body,
     transport: body.conversation_id !== null && body.sender_message_id && body.content.every(piece => piece.piece === "text")
       ? "identified-send" : "http",
-    limitMs: sendRequestLimitMs(body.content)
+    limitMs: SEND_REQUEST_LIMIT_MS
   });
 }
 

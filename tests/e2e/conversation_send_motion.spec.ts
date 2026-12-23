@@ -259,7 +259,7 @@ test('a send from a dock that was never opened starts at the newest line', async
   await post(signalServer, `/api/test/signals/${conversation}/start`);
   await bindConversation(signalServer, 'agent', 'manager_chief', conversation);
   for (let turn = 1; turn <= 10; turn++) {
-    if (turn > 1) await post(signalServer, '/api/chief/conversation/send', { sender_label: 'Owner', mode: 'queue', content: [{ piece: 'text', text: `Question ${turn}` }] });
+    if (turn > 1) await post(signalServer, '/api/managers/chief/conversation/send', { sender_label: 'Owner', mode: 'queue', content: [{ piece: 'text', text: `Question ${turn}` }] });
     await post(signalServer, `/api/test/signals/${conversation}/message`, { kind: 'chief', id: 'chief', label: 'Chief of Staff', text: `Reply number ${turn}. `.repeat(120) });
     await post(signalServer, `/api/test/signals/${conversation}/finish`);
   }

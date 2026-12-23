@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CHIEF_LABEL } from "../../../../../../server/shared/identity.ts";
   import { tick, untrack } from "svelte";
   import type { PendingAttachment } from "../../../../lib/conversation/attachmentUploads/contracts";
   import { voiceNoteInBox } from "../../../../lib/conversation/voiceNotes.svelte";
@@ -158,7 +159,7 @@
           {/each}
           {#if shown.answer}
             <div class="answer" data-talk-answer>
-              <span role="img" aria-label="The Boss"><FeltAvatar owner={{ kind: "chief" }} role="still" size={24} /></span>
+              <span role="img" aria-label={CHIEF_LABEL}><FeltAvatar owner={{ kind: "chief" }} role="still" size={24} /></span>
               <p>{shown.answer}</p>
               {#if shown.canUndo}<Button variant="ghost" onclick={onundo}>Undo</Button>{/if}
             </div>

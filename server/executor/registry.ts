@@ -24,7 +24,6 @@ import type { Clock } from '../core/clock.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { ServerLifecycleError } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { StallSource } from '../stalls/contracts.ts';
@@ -60,16 +59,13 @@ declare module 'fastify' {
   }
 }
 
-export interface HomeExecutorRegistryOptions extends Omit<HomeExecutorOptions, 'machine_id'> {
-  readonly original_enabled?: boolean;
-}
+export type HomeExecutorRegistryOptions = Omit<HomeExecutorOptions, 'machine_id'>;
 
 export class HomeExecutorRegistry {
   readonly db_path: string;
   private readonly database: Database;
   private readonly clock: Clock;
   private readonly options: HomeExecutorRegistryOptions;
-  private readonly original_enabled: boolean;
   private readonly owners = new Map<string, HomeExecutor>();
   /** Includes an endpoint whose asynchronous start did not finish. */
   private readonly owned = new Set<HomeExecutor>();
@@ -98,7 +94,6 @@ export class HomeExecutorRegistry {
     this.options = options;
     this.db_path = options.db_path;
     this.moving_homes = new MovingHomes(options.db_path);
-    this.original_enabled = options.original_enabled ?? false;
     void this.completion.promise.catch(() => {});
   }
 
@@ -127,8 +122,7 @@ export class HomeExecutorRegistry {
   load(sql: ReadSql): void {
     this.admit();
     for (const { machine_id } of sql.all<{ machine_id: string }>(
-      'SELECT machine_id FROM machine_executor_credentials JOIN machines USING(machine_id) WHERE removed_at_ms IS NULL AND (credential_sha256 IS NOT NULL OR (machine_id=? AND ?))',
-      [ORIGINAL_MAC_MACHINE_ID, this.original_enabled ? 1 : 0],
+      'SELECT machine_id FROM machine_executor_credentials JOIN machines USING(machine_id) WHERE removed_at_ms IS NULL AND credential_sha256 IS NOT NULL',
     )) {
       if (!this.owners.has(machine_id)) this.owners.set(machine_id, this.new_owner(machine_id));
     }

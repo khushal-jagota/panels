@@ -38,7 +38,7 @@ Never use port 8767 (live). A scratch server on a copy has the same data size as
 | Script | What it measures | Run |
 |---|---|---|
 | `probe.cjs [count] [out]`, then `pstat.cjs out` | The server stops: `GET /api/meta` every 250 ms. p99 and count of waits over 1 s. | `node probe.cjs 480` |
-| `blocktest.cjs <path> [reps]` | Whether one read blocks others: a tiny read sent while the target runs. | `node blocktest.cjs /api/chief/page/readings 8` |
+| `blocktest.cjs <path> [reps]` | Whether one read blocks others: a tiny read sent while the target runs. | `node blocktest.cjs /api/managers/chief/page/readings 8` |
 | `intrinsic.cjs` (needs `urls.cjs` first) | The time of each read alone, in order of server time. | `node urls.cjs && node intrinsic.cjs` |
 | `s4.cjs <hash> <secs> <out>` | What an idle page reads again: counts each read, and the charts reads. | `node s4.cjs '#/chief' 45 out.json` |
 | `s2.cjs <out> [loops] [trace]` (`MODE=nav\|quick\|conv`), then `agg.cjs out…` | Click to content: time of each click, requests, long tasks, the socket traffic. `tr.cjs` sums a trace. | `node s2.cjs nav.json 3`, `node agg.cjs nav.json` |

@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../shared/identity.ts';
 import { USER_ANSWER } from '../tickets/logic/status_presentation.ts';
 import type { Principal } from '../core/contracts.ts';
 export const PANELS_NOTIFICATION_SUBJECT_KEY = 'panels';
@@ -74,7 +75,7 @@ export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
   },
   {
     key: 'chief',
-    label: 'The Boss',
+    label: CHIEF_LABEL,
     principal_kind: 'chief',
     notification_type_ids: ['awaiting_reply', 'awaiting_answer', 'errored'],
   },

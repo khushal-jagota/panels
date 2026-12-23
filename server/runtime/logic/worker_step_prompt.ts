@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../../shared/identity.ts';
 import { CHIEF_ID } from '../../managers/supervisors.ts';
 import type { Ticket } from '../../tickets/contracts.ts';
 import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/stages.ts';
@@ -23,7 +24,7 @@ export function new_stage_request(ticket: Ticket): string {
   const [supervisor, recipient] =
     ticket.manager_id !== CHIEF_ID
       ? ['your Manager', `--manager ${ticket.manager_id}`]
-      : ['The Boss', '--chief'];
+      : [CHIEF_LABEL, '--chief'];
   return (
     'If the User wants a separate step before or after a stage, or a check by someone else, for example “add a security review after this”, ' +
     `that is a new stage, and only ${supervisor} can add it. Ask with \`panels send-message ${recipient}\`, ` +

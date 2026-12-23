@@ -49,7 +49,7 @@ import {
 import type { ConversationViewStatus } from '../conversation/views/contracts.ts';
 import { read_review_queue } from '../navigation/views/review_cards.ts';
 import { PermissionAskOption, UserInputAnswer } from '../conversation/events.ts';
-import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
+import type { CurrentViewSnapshot } from '../shared/navigation.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { agent_resolve } from '../runtime/conversation_start.ts';
@@ -79,7 +79,6 @@ function setup() {
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
     PLAN_CREDENTIAL_KEY_PATH: path + '.credential-key',
-    PLAN_EXECUTOR_ID: '',
     PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
     PLAN_APP_ROOT: resolve(import.meta.dirname, '../..'),
     PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
@@ -561,7 +560,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
   );
   let stop: StopOptions | undefined;
   const post = (text: string, content: unknown = [{ piece: 'text', text }]) =>
-    fetch(server.address + '/api/chief/conversation/send', {
+    fetch(server.address + '/api/managers/chief/conversation/send', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -655,7 +654,9 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     });
     await registry.child(chief_id).finish();
     await vi.waitFor(async () => expect(await context.core!.is_running(chief_id)).toBe(false));
-    const sent = await post('work', [{ piece: 'video_upload', upload_id: 'startup-adoption' }]);
+    const sent = await post('work', [
+      { piece: 'attachment_upload', upload_id: 'startup-adoption' },
+    ]);
     expect(sent.status).toBe(200);
     const delivery = (await sent.json()) as { conversation_id: string; fate: string };
     expect(delivery.fate).toBe('accepted');

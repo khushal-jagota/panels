@@ -1,10 +1,10 @@
 /** What a message between agents calls the other agent: a Ticket by its title, a Manager by
- *  its title, The Boss as "The Boss". "Message received · from <name>" and "Message sent · to
+ *  its title, The Boss by role. "Message received · from <name>" and "Message sent · to
  *  <name>" both read it here, so the two directions always name an agent the same way.
  *
  *  A title is read, so the name follows a rename. Until it arrives, or when it cannot be read
  *  (a deleted Ticket), the name comes from the label Panels wrote on the message. */
-import { senderName } from "../../../../../server/conversation/logic/sender_name";
+import { senderName, CHIEF_LABEL } from "../../../../../server/shared/identity";
 import { createQuery } from "@tanstack/svelte-query";
 import { queries } from "../../../lib/queryCatalogue";
 import type { ViewPrincipal } from "../../../lib/conversation/view/contracts";
@@ -30,7 +30,7 @@ export function principalName(
   const current = $derived.by(() => {
     const who = principal();
     if (who?.kind === "owner") return "User";
-    if (who?.kind === "chief") return "The Boss";
+    if (who?.kind === "chief") return CHIEF_LABEL;
     const title = who?.kind === "ticket" ? ticket.data?.title : who?.kind === "manager" ? manager.data?.title : undefined;
     if (title?.trim()) return title.trim();
     const fromLabel = nameFromSenderLabel(senderLabel());

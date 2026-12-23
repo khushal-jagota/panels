@@ -5,7 +5,6 @@ import { is_record } from '../../core/records.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import type { ReleaseExecution } from './contracts.ts';
 import type { MacHomePayloadOptions } from './mac_home_contracts.ts';
-import { HOME_WEB_SOURCE_FILES } from './configuration.ts';
 import { require_generated_schema_frontier } from './migrations.ts';
 import { assert_release_execution } from './process.ts';
 
@@ -78,7 +77,6 @@ export async function compose_mac_home_payload(
   await copy(modules, join(app, 'server/node_modules'));
   await copy(web, join(app, 'web/dist'));
   await copy(join(exported, 'assets'), join(app, 'assets'));
-  for (const name of HOME_WEB_SOURCE_FILES) await copy(join(exported, name), join(app, name));
   for (const name of MAC_STATIC_FILES)
     if (!name.startsWith('server/')) await copy(join(exported, name), join(app, name));
   for (const name of await readdir(exported))

@@ -1,3 +1,4 @@
+import { reviewerLabel } from "../../../server/shared/identity.ts";
 import type { Principal } from "./types";
 
 export type HolderOption = { value: string; label: string; detail?: string };
@@ -15,14 +16,14 @@ export function holderOptionsFor(
   holder: Principal | null = null
 ): HolderOption[] {
   const options: HolderOption[] = [
-    { value: "owner", label: "User" }
+    { value: "owner", label: reviewerLabel(OWNER_HOLDER) }
   ];
   if (manager) options.push({ value: manager.id, label: "Manager", detail: manager.title });
-  if (!manager) options.push({ value: "chief", label: "The Boss" });
+  if (!manager) options.push({ value: "chief", label: reviewerLabel(CHIEF_HOLDER) });
   const current = holderValue(holder);
   if (!options.some((option) => option.value === current)) {
     if (holder?.kind === "manager") options.push({ value: current, label: "Manager", detail: holder.id });
-    if (holder?.kind === "chief") options.push({ value: "chief", label: "The Boss" });
+    if (holder?.kind === "chief") options.push({ value: "chief", label: reviewerLabel(CHIEF_HOLDER) });
   }
   return options;
 }
@@ -44,6 +45,4 @@ export function holderFromValue(
   return { kind: "manager", id: value };
 }
 
-export function reviewerLabel(value: Principal): string {
-  return value.kind === "owner" ? "User" : value.kind === "chief" ? "The Boss" : value.kind === "ticket" ? "Worker" : "Manager";
-}
+export { reviewerLabel };

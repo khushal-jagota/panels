@@ -49,7 +49,6 @@ const refused: Record<string, readonly RouteCase[]> = {
     ['POST', '/api/machines/join-command', { name: 'New Mac' }],
     ['POST', `/api/machines/${HOME_MACHINE_ID}/credential`, { name: 'New Mac' }],
     ['PATCH', `/api/machines/${HOME_MACHINE_ID}`, { name: 'New Mac' }],
-    ['POST', '/api/executor/credential', {}],
     ['POST', '/api/executor/lease', {}],
     ['GET', '/api/executor/commands'],
   ],
@@ -90,7 +89,6 @@ const refused: Record<string, readonly RouteCase[]> = {
     ['GET', '/api/updates'],
     ['POST', '/api/updates/install', { app_sha: 'a'.repeat(40) }],
     ['POST', '/api/updates/attempts/sample/retry', {}],
-    ['POST', '/api/updates/attempts/sample/retry-mac', {}],
     ['POST', '/api/updates/attempts/sample/machines/sample/retry', {}],
     ['POST', '/api/executor/update/authorize', {}],
   ],
@@ -108,8 +106,8 @@ const refused: Record<string, readonly RouteCase[]> = {
   ],
   'attachment transfers, download routes, file edits, and catalog access': [
     ['PUT', '/api/message-attachments', {}],
-    ['POST', '/api/conversation/video-uploads', {}],
-    ['PUT', '/api/conversation/video-uploads/sample/bytes', {}],
+    ['POST', '/api/conversation/attachment-uploads', {}],
+    ['PUT', '/api/conversation/attachment-uploads/sample/bytes', {}],
     ['GET', conversation + '/files/sample'],
     ['GET', '/files/tickets/ticket/artifacts/example.md'],
     ['PUT', '/files/managers/manager/example.md', {}],
@@ -128,7 +126,7 @@ const refused: Record<string, readonly RouteCase[]> = {
     ['POST', '/api/tickets/{ticket}/restart-worker', {}],
     ['POST', '/api/tickets/{ticket}/conversation/send', { message: 'Hello' }],
     ['POST', '/api/managers/sample/conversation/send', { message: 'Hello' }],
-    ['POST', '/api/chief/conversation/send', { message: 'Hello' }],
+    ['POST', '/api/managers/chief/conversation/send', { message: 'Hello' }],
     ['POST', conversation + '/send', { message: 'Hello' }],
     ['POST', '/api/messages/send', { target: { kind: 'chief', id: 'chief' }, message: 'Hello' }],
     ['POST', '/api/recap-requests', {}],
@@ -201,6 +199,8 @@ test('the iPhone Manager screen can read its page and workspace, and a chat can 
   const managerID = (await managers.json()).managers[0].id;
   // Give the demo conversation the identity a real Manager launch records.
   const current = 'demo-opening-planning';
+  const chat = '/api/conversation/conversations/' + current;
+  const detail = 'The reading room seats 30 families.';
   const database = new BetterSqlite3(config.db_path);
   try {
     const identity = JSON.stringify([
@@ -208,10 +208,39 @@ test('the iPhone Manager screen can read its page and workspace, and a chat can 
       ['PLAN_MANAGER_ID', managerID],
     ]);
     database
-      .prepare('UPDATE conversations SET identity_environment_variables=? WHERE conversation_id=?')
+      .prepare(
+        'UPDATE conversations SET identity_environment_variables=?,owner_read_through_sequence=0,latest_sequence=4 WHERE conversation_id=?',
+      )
       .run(identity, current);
+    database
+      .prepare("INSERT INTO conversation_events VALUES(?,4,'tool_call_finished',?,unixepoch())")
+      .run(
+        current,
+        JSON.stringify({ tool_call_id: 'seats', tool_call_status: 'completed', detail }),
+      );
   } finally {
     database.close();
+  }
+  const reads = [
+    [
+      '/unread-messages',
+      {
+        owner_read_through_sequence: 0,
+        messages: [
+          {
+            sequence: 2,
+            text: 'The schedule is ready for review. The welcome signs need a first draft. Volunteers will meet by the entrance at 9:30.',
+          },
+        ],
+      },
+    ],
+    ['/events/4/detail', { detail }],
+  ] as const;
+  for (const [path, expected] of reads) {
+    const read = await request('GET', chat + path);
+    expect(read.status, path).toBe(200);
+    expect(await read.json()).toEqual(expected);
+    expect((await request('POST', chat + path, {})).status, path).toBe(404);
   }
   const workspace = await request('GET', `/api/managers/${managerID}/workspace`);
   expect(workspace.status).toBe(200);

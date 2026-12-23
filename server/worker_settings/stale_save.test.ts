@@ -131,8 +131,7 @@ test('preset saves keep independent model and workflow edits and reject competin
       // The save from the current version works only if the refused save changed nothing.
       expect((await send({ ...make('next'), edited_from: make('newer') })).statusCode).toBe(200);
     }
-    const boss_settings = (await app.inject('/api/workers/chief-of-staff/settings')).json();
-    expect((await app.inject('/api/managers/chief/settings')).json()).toEqual(boss_settings);
+    const boss_settings = (await app.inject('/api/managers/chief/settings')).json();
     expect((await app.inject('/api/managers/chief/launch-defaults')).json()).toEqual(
       boss_settings.launch_defaults,
     );

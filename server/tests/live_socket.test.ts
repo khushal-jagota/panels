@@ -28,7 +28,7 @@ import { install_live_socket } from '../live_updates/socket.ts';
 import { initialize_server_location } from '../server_link/data.ts';
 import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
 import type { LiveEnvelope } from '../live_updates/contracts.ts';
-import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
+import type { CurrentViewSnapshot } from '../shared/navigation.ts';
 
 // Distinct gap: no test opened a real WebSocket on the real admission, the navigation producer
 // and the close record. This host is the navigation admission test's host plus the live socket.
@@ -85,7 +85,7 @@ beforeEach(async () => {
   const subscriptions = new LiveSubscriptions();
   app = Fastify({ forceCloseConnections: true });
   installMiddleware(app, config);
-  app.post('/api/chief/conversation/send', async (request: FastifyRequest) => ({
+  app.post('/api/managers/chief/conversation/send', async (request: FastifyRequest) => ({
     principal: requestContext(request).principal.kind,
     body: request.body,
   }));
@@ -159,7 +159,7 @@ test('the upgrade needs an allowed origin on every home and the login on a hoste
       // The upgrade alone cannot prove that the write goes through HTTP admission.
       const request = {
         op: 'request',
-        path: '/api/chief/conversation/send',
+        path: '/api/managers/chief/conversation/send',
         body: '{"text":"hello"}',
       };
       client.socket.send(JSON.stringify({ ...request, id: 1, sha: 'stale-screens' }));

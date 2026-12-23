@@ -1,3 +1,4 @@
+import { MESSAGE_OUTCOMES, opensTurn } from '../../../shared/conversation.ts';
 import type { ConversationEventPayload } from '../../events.ts';
 import { in_focus, in_team } from './bodies.ts';
 import type { EventEffect } from '../projection_contracts.ts';
@@ -26,7 +27,7 @@ export function event_effect(payload: ConversationEventPayload, subagent = false
         settlement: true,
       });
     case 'agent_turn_started':
-      return effect('agent_turn_started', undefined, { opens_turn: true });
+      return effect('agent_turn_started', undefined, { opens_turn: opensTurn(payload.kind) });
     case 'background_task_started':
     case 'background_task_ended':
       return effect(payload.kind, undefined, {
@@ -35,20 +36,22 @@ export function event_effect(payload: ConversationEventPayload, subagent = false
         settlement: payload.kind === 'background_task_ended',
       });
     case 'prompt':
-      return effect('prompt', undefined, {
-        opens_turn: payload.mode !== 'steer',
+      return effect(MESSAGE_OUTCOMES[payload.kind].row, undefined, {
+        opens_turn: opensTurn(payload.kind, payload.mode),
         sender_message_id: payload.sender_message_id,
         reconciles_sequence: payload.reconciles_sequence,
       });
     case 'prompt_delivery_refused':
-      return effect('prompt_refused', undefined, { sender_message_id: payload.sender_message_id });
+      return effect(MESSAGE_OUTCOMES[payload.kind].row, undefined, {
+        sender_message_id: payload.sender_message_id,
+      });
     case 'prompt_delivery_uncertain':
-      return effect('prompt_uncertain', undefined, {
+      return effect(MESSAGE_OUTCOMES[payload.kind].row, undefined, {
         sender_message_id: payload.sender_message_id,
       });
     case 'prompt_discarded':
       if (payload.withdrawn_for_edit) return effect(null, false);
-      return effect('prompt_discarded', undefined, {
+      return effect(MESSAGE_OUTCOMES[payload.kind].row, undefined, {
         sender_message_id: payload.sender_message_id,
       });
     case 'agent_message':
