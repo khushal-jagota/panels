@@ -4,14 +4,16 @@ import { acp_runtime } from '../acp/runtime.ts';
 import { is_sign_in_error } from '../acp/sign_in_error.ts';
 import { kilo_driver } from './driver.ts';
 
-function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, string])[] {
-  return [
-    'KILO_CONFIG_DIR',
-    'KILO_CONFIG',
-    'XDG_CONFIG_HOME',
-    'XDG_DATA_HOME',
-    'XDG_STATE_HOME',
-  ].flatMap((name) => (env[name] ? [[name, env[name]] as const] : []));
+function storage_environment(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, string])[] {
+  return ['KILO_CONFIG_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME'].flatMap(
+    (name) => (env[name] ? [[name, env[name]] as const] : []),
+  );
+}
+
+function configuration(env: Readonly<NodeJS.ProcessEnv>) {
+  const settings = storage_environment(env);
+  if (env.KILO_CONFIG) settings.push(['KILO_CONFIG', env.KILO_CONFIG]);
+  return settings;
 }
 
 function sign_in_error(error: unknown): string | null {
@@ -32,8 +34,10 @@ const catalog: AcpCatalog = {
   no_models: 'Kilo Code offered no models. Check the provider with `kilo models`.',
 };
 
-export const { executor, create_instance } = acp_runtime(
+export const { executor: acp_executor, create_instance } = acp_runtime(
   catalog,
   { label: kilo_driver.client.label, requires_sign_in: sign_in_error },
   configuration,
 );
+
+export const executor = { ...acp_executor, sign_in_environment: storage_environment };

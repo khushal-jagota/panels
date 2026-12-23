@@ -54,25 +54,33 @@ import { connect, control } from './protocol.ts';
 import { MusePermissions, type Request } from './permissions.ts';
 type Options = Parameters<BackendChildFactory>[0];
 type Host = Omit<ExecutorDriverHost, 'home'>;
+function muse_config_root(env: Host['environment']) {
+  return env.PLAN_MUSE_CONFIG_ROOT || env.XDG_CONFIG_HOME;
+}
+
+function storage_paths(env: Host['environment']) {
+  const settings = ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME', 'MUSE_AUTH_PATH'].flatMap(
+    (name) => (env[name] ? [[name, env[name]] as const] : []),
+  );
+  return settings;
+}
+
+export function muse_storage(env: Host['environment']) {
+  const settings = storage_paths(env);
+  const configRoot = muse_config_root(env);
+  if (configRoot) settings.push(['XDG_CONFIG_HOME', configRoot]);
+  return settings;
+}
+
 export function muse_environment(
   env: Host['environment'],
   role_materials: ResolvedConversationStart['role_materials'],
 ) {
-  const configRoot = env.PLAN_MUSE_CONFIG_ROOT || env.XDG_CONFIG_HOME;
-  const environment = acp_child_environment(
-    [
-      ['MUSE_NO_AUTO_UPDATE', '1'],
-      ...[
-        'XDG_DATA_HOME',
-        'XDG_STATE_HOME',
-        'XDG_CACHE_HOME',
-        'MUSE_AUTH_PATH',
-        RECORD_ROOT_ENV,
-      ].flatMap((name) => (env[name] ? [[name, env[name]] as const] : [])),
-    ],
-    { role_materials },
-    env,
-  );
+  const settings = storage_paths(env);
+  settings.push(['MUSE_NO_AUTO_UPDATE', '1']);
+  if (env[RECORD_ROOT_ENV]) settings.push([RECORD_ROOT_ENV, env[RECORD_ROOT_ENV]]);
+  const environment = acp_child_environment(settings, { role_materials }, env);
+  const configRoot = muse_config_root(env);
   if (configRoot) environment.XDG_CONFIG_HOME = configRoot;
   return environment;
 }
