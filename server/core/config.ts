@@ -69,6 +69,7 @@ export interface Config {
   dispatch_enabled: boolean;
   /** Ticket lists and Ticket search read on their own threads. Off sends them to the main line. */
   read_threads_lists?: boolean;
+  read_threads_versions?: boolean;
   automatic_tickets_created_after?: number;
   notifications_enabled?: boolean;
   dispatcher_lock_path: string;
@@ -382,6 +383,10 @@ export function loadConfig(
     read_threads_lists: parseConfigBoolean(
       raw('read_threads_lists', 'PLAN_READ_THREADS_LISTS', true),
       'read_threads_lists',
+    ),
+    read_threads_versions: parseConfigBoolean(
+      raw('read_threads_versions', 'PLAN_READ_THREADS_VERSIONS', true),
+      'read_threads_versions',
     ),
     notifications_enabled:
       raw('notifications_enabled', 'PLAN_NOTIFICATIONS_ENABLED') == null

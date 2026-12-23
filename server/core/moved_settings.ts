@@ -8,6 +8,7 @@ export const MOVED_SETTINGS: Readonly<Record<string, string>> = {
   dispatch_enabled: 'PLAN_DISPATCH_ENABLED',
   automatic_tickets_created_after: 'PLAN_AUTOMATIC_TICKETS_CREATED_AFTER',
   read_threads_lists: 'PLAN_READ_THREADS_LISTS',
+  read_threads_versions: 'PLAN_READ_THREADS_VERSIONS',
   notifications_enabled: 'PLAN_NOTIFICATIONS_ENABLED',
   measure_source_timeout_seconds: 'PLAN_MEASURE_SOURCE_TIMEOUT_SECONDS',
   package_list_url: 'PLAN_PACKAGE_LIST_URL',

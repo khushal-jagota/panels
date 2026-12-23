@@ -439,7 +439,15 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     reply.raw.once('close', () => gone.abort());
     return reply
       .type('application/json; charset=utf-8')
-      .send(await read_answer(services, 'ticket_list', list, lane, gone.signal));
+      .send(
+        await read_answer(
+          services.config.read_threads_lists ? services : { database: services.database },
+          'ticket_list',
+          list,
+          lane,
+          gone.signal,
+        ),
+      );
   });
   app.get<{ Params: { ticket_id: string } }>('/tickets/:ticket_id/worker-self', async (request) => {
     const body = services.database.read((sql) => {
