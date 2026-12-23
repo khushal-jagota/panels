@@ -28,6 +28,8 @@
     if (!openAtPress || (event.target instanceof Element && event.target.closest("button, a, input, select, label"))) return;
     onToggle();
   }
+  // Focus draws its own working clock in the open conversation. Team and Full do not.
+  let saidAbove = $derived(opened && lens === "focus" && status.kind === "working");
   let words = $derived(status.kind === "waiting" ? waitingWords(status.waitingFor) : LABELS[status.kind]);
 </script>
 
@@ -37,7 +39,9 @@
   data-conversation-rest-ask-below={askBelow || undefined} onpointerdown={() => { openAtPress = opened; }} onclick={closeOrOpen}>
   <div class="c2-rest-row">
     <span class="c2-rest-status">
-      <SystemLine mark={live ? "spinner" : "dot"} data-conversation-rest-line="">{words}{#if status.clock !== null}{status.kind === "working" ? " for " : " · "}<span data-conversation-rest-clock>{status.clock}</span>{/if}</SystemLine>
+      {#if !saidAbove}
+        <SystemLine mark={live ? "spinner" : "dot"} data-conversation-rest-line="">{words}{#if status.clock !== null}{status.kind === "working" ? " for " : " · "}<span data-conversation-rest-clock>{status.clock}</span>{/if}</SystemLine>
+      {/if}
     </span>
     {#if opened}
       {#if notices}<span class="c2-rest-notices">{@render notices()}</span>{/if}

@@ -69,6 +69,17 @@ describe("a pending key request", () => {
   });
 });
 
+// Risk: the open Focus conversation says "Working" twice, or Full loses its only clock.
+describe("the dock's working line", () => {
+  it("leaves only the open Focus conversation", () => {
+    const line = (conversationState: "rest" | "opened", lens: "focus" | "full") =>
+      render(PaneWithQueryClient, { props: { ...base, conversationState, lens, running: true } }).body.includes("data-conversation-rest-line");
+    expect(line("rest", "focus")).toBe(true);
+    expect(line("opened", "focus")).toBe(false);
+    expect(line("opened", "full")).toBe(true);
+  });
+});
+
 describe("the header", () => {
   it("says the dock's state while the Worker is set up: no setup step, Machine offline when the Mac is away", () => {
     const workerSetup = { step: "preparing_workspace" as const, began_at: 1, machine_id: "mac" };
