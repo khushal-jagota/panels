@@ -262,6 +262,8 @@ try {
     await page.reload();
     await page.locator('html[data-panels-ready]').waitFor();
     await page.evaluate(() => sessionStorage.setItem('panels:composer-draft:owner:chief', 'proof draft before the iPhone update'));
+    await page.reload();
+    await page.locator('html[data-panels-ready]').waitFor();
     assertStillA();
     feed = releases.c;
     stage = 'server';
@@ -332,9 +334,10 @@ try {
       await until(() => stage === 'server', 'server attempt');
       if (scenario === 'combined') {
         const saved = await workspace.evaluate(() => new Promise<unknown[]>((resolve, reject) => {
-          const db = indexedDB.open('panels-update-restart');
+          const db = indexedDB.open('panels-web-outbox');
           db.onsuccess = () => {
-            const copies = db.result.transaction('copies').objectStore('copies').getAll();
+            const copies = db.result.transaction('items').objectStore('items').getAll();
+            db.result.close();
             copies.onsuccess = () => resolve(copies.result);
             copies.onerror = () => reject(copies.error);
           };

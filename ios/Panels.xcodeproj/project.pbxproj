@@ -104,6 +104,7 @@
 		4A4C417521A4F42D4AA0071E /* card.css in Resources */ = {isa = PBXBuildFile; fileRef = CDA1806F7AC642149D8200B3 /* card.css */; };
 		4AF13C8F95E3003071E3AB8E /* Undelivered.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29824FED0C915661C49A999A /* Undelivered.swift */; };
 		4B58E621AE08690DD2379107 /* RequestLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EA0719BA0D0DA9A27611499 /* RequestLimits.swift */; };
+		4C2376F7A219CF7C1B413017 /* SaveErrorLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E3DAE82901A876212408F78 /* SaveErrorLine.swift */; };
 		4CA320D8C3AF346B54EA8887 /* ConversationSend.swift in Sources */ = {isa = PBXBuildFile; fileRef = E512A7A869590C875B99085A /* ConversationSend.swift */; };
 		4D2C966BCE41BE13CF7A67EE /* ShareSuggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BD3565F753BBB9FCDB37A1B /* ShareSuggestions.swift */; };
 		4DBA282D2CC61CAA1445B83A /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F22692A1C4C2E8C12E2E3580 /* AppStore.swift */; };
@@ -304,6 +305,7 @@
 		D5D213F334741149DF01AE59 /* CardPartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E36B97F4D9C88CFE94D771E7 /* CardPartView.swift */; };
 		D612CB37A088B555DAF8DF43 /* PanelsLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 276A5381CFDC65F8F225EAF9 /* PanelsLiveActivity.swift */; };
 		D7A0E00FFBF4883BBB6C28D8 /* TicketPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4C3CD047D6C91BA010C488 /* TicketPresentation.swift */; };
+		D80E628D49D5442C20DA95E5 /* CardFileReads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1736E449DBFA8E283175D65A /* CardFileReads.swift */; };
 		D8247F61E1286863878403B6 /* ComposerAttachmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FA2D3FB3905486EFBE4698F /* ComposerAttachmentTests.swift */; };
 		D8759A19CECC7DF6FE887A2F /* manager.json in Resources */ = {isa = PBXBuildFile; fileRef = 84958E18FFD4BF0F350CDDA3 /* manager.json */; };
 		D9D4667BB8F23F569C70CD64 /* AvatarCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1346F094EAA487BEFCAF94 /* AvatarCatalog.swift */; };
@@ -439,6 +441,7 @@
 		12A933C97FA15C442A3F8A0B /* ConversationQueueTray.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationQueueTray.swift; sourceTree = "<group>"; };
 		15182D3CF55226C3AD7E0649 /* ConversationMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationMedia.swift; sourceTree = "<group>"; };
 		1704E7E98D27A5B4734FD5ED /* WorkerScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkerScreenTests.swift; sourceTree = "<group>"; };
+		1736E449DBFA8E283175D65A /* CardFileReads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardFileReads.swift; sourceTree = "<group>"; };
 		17E0FB6A2045DB077EB6CB08 /* NotificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationTests.swift; sourceTree = "<group>"; };
 		18BF73796F2D765EBA0228C4 /* ManagerRetirementSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagerRetirementSheet.swift; sourceTree = "<group>"; };
 		18E5DBCE5B9F0C2116BD0C0B /* WorkingCrewsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkingCrewsTests.swift; sourceTree = "<group>"; };
@@ -446,6 +449,7 @@
 		198159F19E0ABE31647628F7 /* ManagerRetirementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagerRetirementTests.swift; sourceTree = "<group>"; };
 		1C45F3D7A86215A521781B78 /* Navigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Navigation.swift; sourceTree = "<group>"; };
 		1E33769647042414828FED7F /* NavigationScope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationScope.swift; sourceTree = "<group>"; };
+		1E3DAE82901A876212408F78 /* SaveErrorLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveErrorLine.swift; sourceTree = "<group>"; };
 		215139E8BE213467DA9BA2C4 /* WorkerTypeRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkerTypeRecord.swift; sourceTree = "<group>"; };
 		215A6A49EA2BD33D7F7E6ED3 /* SVGPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SVGPath.swift; sourceTree = "<group>"; };
 		21F0FF6984B5FD9EB8B71F00 /* ReviewSkipsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewSkipsTests.swift; sourceTree = "<group>"; };
@@ -907,6 +911,7 @@
 				EC4CD8377BC513EA22BD0038 /* PageAction.swift */,
 				2A008FF2BE0EE350DEA44FC9 /* RingRefreshControl.swift */,
 				34B24A1AA8C73389437FE3B3 /* RingSpinner.swift */,
+				1E3DAE82901A876212408F78 /* SaveErrorLine.swift */,
 				2CD280BD116D51431A92E820 /* ScreenState.swift */,
 				9F215D411FCD7BA4A8543542 /* ScreenTextEntry.swift */,
 				A47860B25D6A52E2E1DAC2AC /* SelectableText.swift */,
@@ -997,6 +1002,7 @@
 			children = (
 				2B2BE35EE4A9180D67885841 /* CardDesign.swift */,
 				5D2D70E614A6EF93B94A2E83 /* CardDesignSource.swift */,
+				1736E449DBFA8E283175D65A /* CardFileReads.swift */,
 				BA797E3A86076D832B08F709 /* CardLayout.swift */,
 				3AAB95AF755A77C73E1D8F21 /* CardPartHTML.swift */,
 				7CBB9B8749DDCF9C4E649A4B /* SealedPage.swift */,
@@ -2022,6 +2028,7 @@
 				2954A18A58543AEAF46851B4 /* BackendsView.swift in Sources */,
 				EA188812B291F69A168F1059 /* CardDesign.swift in Sources */,
 				99742D048B2E1D67D4F1EB82 /* CardDesignSource.swift in Sources */,
+				D80E628D49D5442C20DA95E5 /* CardFileReads.swift in Sources */,
 				52405E6CAB4828B19E9666E0 /* CardLayout.swift in Sources */,
 				BBD2AEC275438770DB436B0E /* CardPartHTML.swift in Sources */,
 				D5D213F334741149DF01AE59 /* CardPartView.swift in Sources */,
@@ -2166,6 +2173,7 @@
 				F3275591673B535B3CF67A2A /* RingRefreshControl.swift in Sources */,
 				393FBA5885D00171B0A48284 /* RingSpinner.swift in Sources */,
 				EDCB920DC29FEB9C83E41730 /* SVGPath.swift in Sources */,
+				4C2376F7A219CF7C1B413017 /* SaveErrorLine.swift in Sources */,
 				ED002637F9ED61B30720A1B0 /* SavedDecisionView.swift in Sources */,
 				EA8F0C41665AD76721B959B6 /* SavedDecisions.swift in Sources */,
 				686CA7AAE0BC35193C486592 /* ScheduleModels.swift in Sources */,

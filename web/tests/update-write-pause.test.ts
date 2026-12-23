@@ -121,6 +121,25 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   await vi.waitFor(() => expect(get(updatePause).blocked).toBe(true));
   observeUpdateAdmission(status(), false);
   await kept;
+  // A paused message and its edit must not acquire a second sender across an update.
+  const { postOwnerSend } = await import("../src/lib/conversation/ownerSend");
+  const { discardHeldPrompt } = await import("../src/lib/conversation/wire");
+  for (const submit of [
+    () => postOwnerSend("/api/tickets/sample/conversation/send", {
+      sender_message_id: "one", sent_at_unix_milliseconds: 1, conversation_id: null,
+      sender_label: "owner", mode: "queue", content: [{ piece: "text", text: "One message" }]
+    }),
+    () => discardHeldPrompt("chat", "one", "withdraw-once")
+  ]) {
+    request.mockClear();
+    request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "update_in_progress" } }),
+      { status: 503, headers: { "X-Panels-Write-Admitted": "false" } })).mockResolvedValueOnce(new Response("{}"));
+    const pending = submit();
+    await vi.waitFor(() => expect(get(updatePause).blocked).toBe(true));
+    observeUpdateAdmission(status(), false);
+    await pending;
+    expect(request).toHaveBeenCalledTimes(2);
+  }
   expect(retainRefusedWrite).not.toHaveBeenCalled();
 });
 

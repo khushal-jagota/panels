@@ -1,8 +1,8 @@
 import { randomClientId } from "../../clientIdentity";
-import { rememberAttachmentFile, forgetAttachmentFile, checkpointAttachmentFiles, watchRestoredAttachments, takeRefusedAttachment } from "./updateHandoff";
+import { rememberAttachmentFile, forgetAttachmentFile, checkpointAttachmentFiles, watchRestoredAttachments, takeRefusedAttachment } from "../../outbox/files";
 import { byteSizeText } from "../../byteSize";
 import { isSafeConversationFileName } from "../pendingFiles";
-import { SvelteMap } from "svelte/reactivity";
+import { draftFiles } from "../../outbox/drafts";
 import { recallDraftUploads, rememberDraftUploads, savedUploadKeys } from "./localSends";
 import { MAX_ATTACHMENT_BYTES } from "../../../../../server/conversation/attachment_policy";
 import { measureLocalMedia } from "../../mediaFrame";
@@ -138,7 +138,7 @@ export class AttachmentTransfers {
 export { pendingUploadsAsPieces, restoredPendingUploads } from "./pieces";
 
 /** A composer can move under an artifact without creating a second transfer owner. */
-export const liveAttachmentDrafts = new SvelteMap<string, PendingAttachment[]>();
+export const liveAttachmentDrafts = draftFiles;
 export function publishAttachmentDraft(key: string, uploads: PendingAttachment[]): boolean {
   liveAttachmentDrafts.set(key, uploads);
   for (const attachment of uploads) rememberAttachmentFile(attachment);

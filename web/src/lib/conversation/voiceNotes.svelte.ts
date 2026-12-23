@@ -3,7 +3,7 @@
 import { untrack } from "svelte";
 import { inDesktopApp } from "../savedSession";
 import { textDraft } from "./composerDraft";
-import { forgetVoiceRecording, recallVoiceRecording, saveVoiceRecording } from "./sentMessages/store";
+import { forgetVoiceRecording, recallVoiceRecording, saveVoiceRecording } from "../outbox/draftPieces";
 import {
   createVoiceCapture,
   joinSpokenWords,

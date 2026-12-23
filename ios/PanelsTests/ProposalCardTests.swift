@@ -1,3 +1,4 @@
+import os
 import WebKit
 import XCTest
 @testable import Panels
@@ -37,7 +38,12 @@ final class ProposalCardTests: XCTestCase {
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
         let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
         XCTAssertEqual(try decoder.decode(ProposalCard.self, from: encoder.encode(card)), card)
-        XCTAssertThrowsError(try decoder.decode(ProposalPart.self, from: Data(#"{"id":"a","kind":"video","label":"A"}"#.utf8)))
+        // A kind that this app does not know leaves the text, and the text to edit.
+        let field = try decoder.decode(TicketFieldBody.self, from: Data(#"""
+        {"ticket_id":"t_1","field":"brief","value":"A","revision":"1","editable_text":"=== a\nA",
+         "card":{"structure":[{"id":"a","kind":"video","label":"A"}],"design":null,"values":{},"edited_at":null}}
+        """#.utf8))
+        XCTAssertNil(field.card); XCTAssertEqual(field.editableText, "=== a\nA")
     }
 
     func testFillsADesignWithTextOnly() throws {
@@ -94,4 +100,40 @@ final class ProposalCardTests: XCTestCase {
         for _ in 0..<100 where web != nil || gone != nil { try await Task.sleep(for: .milliseconds(25)) }
         XCTAssertNil(web); XCTAssertNil(gone)
     }
+
+    /// Risk: a card shows half of its HTML, or shows nothing in a loss although the phone read it.
+    func testReadsHTMLInPiecesOnceAndKeepsIt() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CardFileStub.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let files = APIClient(baseURL: URL(string: "https://card-\(UUID().uuidString.lowercased()).invalid")!, session: session).cardFiles
+        let address = "/files/tickets/t_1/filed/s/a%20b.html"
+        async let shown = files.html(address)
+        async let early = files.html(address)
+        let both = try await [shown, early], again = try await files.html(address)
+        XCTAssertEqual(both + [again], Array(repeating: "<p>é</p>", count: 3))
+        XCTAssertEqual(CardFileStub.asked.withLock { $0 }, ["0", "4", "8"].map { "\(address)?panels_file_part=\($0)" })
+        do { _ = try await files.html("//example.com/files/a.html"); XCTFail("A card names only files of its home") } catch {}
+    }
+}
+
+private final class CardFileStub: URLProtocol, @unchecked Sendable {
+    static let asked = OSAllocatedUnfairLock(initialState: [String]())
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let url = request.url!
+        var answer = "{}"
+        if url.path.hasPrefix("/files/") {
+            Self.asked.withLock { $0.append(url.absoluteString.components(separatedBy: ".invalid")[1]) }
+            let all = Data("<p>é</p>".utf8), from = Int(url.query!.split(separator: "=")[1])!
+            // The first piece ends inside the letter.
+            answer = #"{"base64":"\#(all[from..<min(from + 4, all.count)].base64EncodedString())","size":\#(all.count),"version":"1"}"#
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(answer.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

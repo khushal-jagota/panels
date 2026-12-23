@@ -159,6 +159,7 @@ struct AgentAskForm: View {
             if let note = decision.error {
                 InlineProse(note).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
                     .foregroundStyle(PanelsTheme.Web.error)
+                    .cardError(note)
                 if !decision.loaded {
                     Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
                 }

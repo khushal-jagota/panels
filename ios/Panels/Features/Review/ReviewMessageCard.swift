@@ -41,7 +41,7 @@ struct ReviewMessageCard: View {
                     .panelsCard(PanelsTheme.Web.surface2, radius: PanelsTheme.Web.cardRadius)
                 } else if decision.error == nil, decision.windowBound == nil { ScreenLoadingView(title: "messages") }
                 if let error = decision.error {
-                    Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
+                    Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error).cardError(error)
                     if !decision.loaded { Button("Try again") { Task { await decision.load(item: live, api: store.client) } }.panelsScaledFont(size: 13) }
                 }
             }

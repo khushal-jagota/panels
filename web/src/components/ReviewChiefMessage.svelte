@@ -4,7 +4,7 @@
   import ReviewSentLine from './ReviewSentLine.svelte';
   import ErrorLine from './ErrorLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
-  import { chiefDraftKey, chiefAttachmentDraftId, chiefAttemptKey, chiefAttemptMetadataKey, readChiefPointer } from '../lib/review/chiefMessage';
+  import { chiefDraftKey, chiefAttachmentDraftId, readChiefPointer } from '../lib/review/chiefMessage';
 
   let { onBusy }: { onBusy?: (busy: boolean) => void } = $props();
   const composer = reviewReplyComposer({
@@ -12,8 +12,6 @@
     attachmentDraftId: chiefAttachmentDraftId,
     owner: { kind: 'chief', id: 'chief' },
     destination: readChiefPointer,
-    attemptKey: chiefAttemptKey,
-    attemptMetadataKey: chiefAttemptMetadataKey
   });
   let voiceActive = $state(false);
   let reply = $state<ReviewReplyInput>();

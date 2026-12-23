@@ -1,5 +1,6 @@
 import { render } from "svelte/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { tabStorage } from "./support/tabStorage";
 import PermissionAskCard from "../src/components/conversation/PermissionAskCard.svelte";
 import UserInputQuestionPanel from "../src/components/conversation/UserInputQuestionPanel.svelte";
 import ConversationCredentialRequestCard from "../src/components/conversation/ConversationCredentialRequestCard.svelte";
@@ -254,13 +255,6 @@ describe("the ask shell", () => {
   });
 });
 
-function stubDraftStorage() {
-  const stored = new Map<string, string>();
-  vi.stubGlobal("window", {sessionStorage: {getItem: (key: string) => stored.get(key) ?? null,
-    setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)}});
-  return stored;
-}
-
 describe("an own answer written in the composer", () => {
   const single = { question_id: "style", header: "Style", question: "Which?", multi_select: false, allow_other: true, options: [{ label: "Soft shapes", description: "" }] };
   const multi = { ...single, question_id: "tone", multi_select: true };
@@ -268,7 +262,7 @@ describe("an own answer written in the composer", () => {
   it("clears an offered message only when the answer actually sent those words", async () => {
     const { initialUserInputDraft, rememberUserInputDraft, finishUserInputDraft, recallUserInputDraft, declineLosesAnswer, emptyUserInputDraft, toggleUserInputChoice, withOwnAnswer } = await import("../src/lib/conversation/userInput");
     const { textDraft } = await import("../src/lib/conversation/composerDraft");
-    stubDraftStorage();
+    tabStorage();
     const message = textDraft("reply");
     message.text = "Check on mobile";
     const request = { requestId: "style-question", questions: [single] };
@@ -359,7 +353,7 @@ describe("an own answer written in the composer", () => {
 
 it("restores later-question file references to their own question and refuses a replaced request", async () => {
   const { rememberUserInputDraft, recallUserInputDraft, clearUserInputDraft, initialUserInputDraft, userInputUploadDraftKey } = await import("../src/lib/conversation/userInput");
-  const stored = stubDraftStorage();
+  const stored = tabStorage();
   const question = { question_id: "first", header: "First", question: "Which?", options: [], multi_select: false, allow_other: true };
   const request = { requestId: "request-one", questions: [question, { ...question, question_id: "later" }] };
   rememberUserInputDraft("conversation-one", {requestId: request.requestId, step: 1,

@@ -1,4 +1,5 @@
-import { SvelteMap } from "svelte/reactivity";
+import { keepField } from "../updates/restartHandoff";
+import { draftWords as edits, isMessageDraft, openDraft, saveDraft } from "../outbox/drafts";
 import { readConversationSessionValue } from "./managerPersistence";
 import type { SendOwner } from "./ownerSend";
 
@@ -9,6 +10,7 @@ import type { SendOwner } from "./ownerSend";
 const PREFIX = "panels:composer-draft:";
 
 export function readComposerDraft(key: string): string {
+  if (isMessageDraft(key)) { void openDraft(key).catch(() => undefined); return edits.get(key) ?? ""; }
   try {
     return readConversationSessionValue(PREFIX, key) ?? "";
   } catch {
@@ -17,8 +19,10 @@ export function readComposerDraft(key: string): string {
 }
 
 export function writeComposerDraft(key: string, text: string): boolean {
+  if (isMessageDraft(key)) { void saveDraft(key, { words: text }); return true; }
   try {
     if (text === "") window.sessionStorage.removeItem(PREFIX + key);
+    else if (key.startsWith("proposal:") || key.startsWith("structured-answer:")) keepField(PREFIX + key, text);
     else window.sessionStorage.setItem(PREFIX + key, text);
     return true;
   } catch { return false; }
@@ -28,8 +32,6 @@ export function messageDraftKey(owner: SendOwner): string {
   if (owner.kind === "chief") return "owner:chief";
   return `owner:${owner.kind}:${owner.id}`;
 }
-
-const edits = new SvelteMap<string, string>();
 
 export function textDraft(key: string) {
   return {

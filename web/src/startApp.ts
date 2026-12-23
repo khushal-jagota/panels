@@ -52,7 +52,8 @@ if (wasSharingFor("iphone")) document.documentElement.setAttribute("data-office-
 takeDesktopUpdateDone(Date.now());
 const handoff = startingUpdateProgress(readUpdateSession(), Date.now());
 const bootCover = handoff ? mount(UpdateCover, { target: document.body, props: { view: handoff.view, boot: true } }) : null;
-void Promise.all([restoreSavedSession(queryClient), restoreUpdateHandoff(), readPreviewOrigin()]).finally(async () => {
+restoreUpdateHandoff();
+void Promise.all([restoreSavedSession(queryClient), readPreviewOrigin()]).finally(async () => {
   mount(AppWithQueryClient, { target: document.getElementById("app") as HTMLElement });
   await tick();
   if (bootCover) void unmount(bootCover);

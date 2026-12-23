@@ -1,4 +1,4 @@
-import { canShareHomeHere, returnedFromHomeSharing, startHomeSharing } from "../../desktop/homeSharing";
+import { canShareHomeHere, returnedFromHomeSharing, startHomeSharing, wasSharingFor } from "../../desktop/homeSharing";
 import type { DevicesView } from "../../../../server/devices/contracts";
 import { fetchJson } from "../api";
 import { sidebarRequests, type SidebarCard } from "../sidebarCards";
@@ -13,8 +13,10 @@ export function openAddIPhone(): void {
 
 /** Sharing the home for an iPhone ends in a new page, where the code is next. */
 export async function continueAddIPhone(): Promise<void> {
+  const sharing = wasSharingFor("iphone");
   if (await returnedFromHomeSharing("iphone")) addIPhone.phase = "continues";
-  else document.documentElement.removeAttribute("data-office-opens");
+  // On every other start App lets the held picture go, when it knows whether this home opens the office.
+  else if (sharing) document.documentElement.removeAttribute("data-office-opens");
 }
 
 export { canShareHomeHere, startHomeSharing };

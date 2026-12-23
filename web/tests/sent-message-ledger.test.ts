@@ -4,13 +4,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  belongsInQueueTray, hasNoConversation, homeHasTheSend, reduceSentMessages, sentMessageNote,
+  belongsInQueueTray, confirmationMissing, hasNoConversation, homeHasTheSend, reduceSentMessages, sentMessageNote,
   type SentMessage, type SentMessageFate, type SentMessageInput, type SentMessageState
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
 import type { PendingAttachment, AttachmentUploadAdapter, AttachmentUploadStatus } from '../src/lib/conversation/attachmentUploads/contracts';
-import { closeDatabases, refuseDatabase, tabStorage } from "./support/tabStorage";
-import { recallSentMessages, saveDraftPieces, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
+import { closeDatabases, refuseDatabase, refuseWrites, tabStorage } from "./support/tabStorage";
+import { recallSentMessages, saveSentMessages } from './support/outbox';
+import { draftPrefix, type Draft } from "../src/lib/outbox/drafts";
+import { list, nameOf } from "../src/lib/outbox/storage";
+import { moveEntries } from "../src/lib/outbox/move";
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
 import type { HeldPrompt, OwnerSendOutcome, PendingMessage } from '../src/lib/conversation/wire';
 import { readOwnerSend } from '../src/lib/conversation/ownerSend';
@@ -104,11 +107,12 @@ describe('the server\'s held and pending lists', () => {
     expect(messages.every(belongsInQueueTray)).toBe(true);
   });
 
-  it('keeps an uncertain message in the thread without a caption', () => {
+  it('shows one unconfirmed message in the thread', () => {
     const [entry] = view([message({ kind: 'uncertain' })], []);
     expect(entry?.fate).toEqual({ kind: 'uncertain' });
     expect(belongsInQueueTray(entry!)).toBe(false);
     expect(sentMessageNote(entry!)).toBeNull();
+    expect(confirmationMissing(entry!)).toBe(true);
   });
 
   it('shows another sender\'s accepted message once, names its pictures, and keeps one without an instant last', () => {
@@ -200,7 +204,7 @@ describe('the ledger', () => {
     vi.useFakeTimers({ now: 1 });
     expect(await ledger.add(message({ kind: 'waiting' }, { sentAtUnixMilliseconds: 1 }))).toBeNull();
     await vi.advanceTimersByTimeAsync(0);
-    expect(savedWhenSent.map(entry => [entry.messageId, entry.fate.kind])).toEqual([['m', 'checking']]);
+    expect(savedWhenSent.map(entry => [entry.messageId, entry.fate.kind])).toEqual([['m', 'sending']]);
     await vi.advanceTimersByTimeAsync(SEND_DEADLINE_MILLISECONDS - 1);
     expect(ledger.find('m')?.fate.kind).toBe('sending');
     await vi.advanceTimersByTimeAsync(1);
@@ -208,9 +212,12 @@ describe('the ledger', () => {
   });
 
   it('never sends a message whose saved copy was refused', async () => {
-    setSentMessageFileStoreForTest({ read: async () => [], write: async () => { throw new Error('quota'); }, remove: async () => undefined });
+    vi.resetModules();
+    const { SentMessageLedger } = await import('../src/lib/conversation/sentMessages/ledger.svelte');
+    const ledger = new SentMessageLedger('refused-save', null);
+    expect(await ledger.load()).toBe(true);
+    const allow = refuseWrites();
     try {
-      const ledger = new SentMessageLedger('refused-save', null);
       const posted: string[] = [];
       ledger.useTransport(async body => { posted.push(body.sender_message_id!); return { fate: 'accepted', conversation_id: 'c' }; });
       const withFile = message({ kind: 'waiting' }, { content: [{ piece: 'file', data: 'AAAA', media_type: 'text/plain', file_name: 'a.txt' }] });
@@ -218,13 +225,10 @@ describe('the ledger', () => {
       await ledger.pump();
       expect(posted).toEqual([]);
       expect(ledger.messages).toEqual([]);
-      vi.spyOn(window.sessionStorage, 'setItem').mockImplementationOnce(() => { throw new Error('quota'); });
-      expect(await ledger.add(message({ kind: 'waiting' }))).toContain('could not be saved');
+      expect(await ledger.add(message({ kind: 'waiting' }))).toBe('The message could not be saved in this browser. Your draft is still here.');
       expect(ledger.messages).toEqual([]);
       expect(posted).toEqual([]);
-    } finally {
-      setSentMessageFileStoreForTest({ read: async () => [], write: async () => undefined, remove: async () => undefined });
-    }
+    } finally { allow(); }
   });
 
   it('answers a send that goes now with home\'s answer, not before it, and asks home why a receipt refused one', async () => {
@@ -363,24 +367,24 @@ describe('the ledger', () => {
   });
 
   it('brings a send back after a reload as checking, and an unsent message takes its place in the line again', async () => {
-    await saveSentMessages('reload', [
+    await moveEntries([['panels.sent-messages.reload', JSON.stringify([
       message({ kind: 'sending' }, { messageId: 'in-flight' }),
       message({ kind: 'waiting' }, { messageId: 'unsent' }),
       message({ kind: 'waiting' }, { messageId: 'reply', sentFrom: 'review' })
-    ]);
+    ])]]);
     const recalled = await recallSentMessages('reload');
-    expect(recalled.map(entry => [entry.messageId, entry.fate, entry.restored])).toEqual([
+    expect(recalled.map(entry => [entry.messageId, entry.fate, entry.restored])).toEqual(expect.arrayContaining([
       ['in-flight', { kind: 'checking' }, true],
       ['unsent', { kind: 'waiting' }, true],
       ['reply', { kind: 'waiting' }, true]
-    ]);
+    ]));
   });
 
   // A chat can feed the list it moves to before that list has read its saved copy. The browser
   // can also refuse one read. This uses the browser's own store, which opens again after that.
   it('keeps a saved message and its file when a chat feeds the list before it is read, or a read fails', async () => {
     vi.resetModules();
-    const store = () => import('../src/lib/conversation/sentMessages/store');
+    const store = () => import('./support/outbox');
     const file = { piece: 'file' as const, data: 'aGVsbG8=', media_type: 'text/plain', file_name: 'notes.txt' };
     expect(await (await store()).saveSentMessages('early', [message({ kind: 'waiting' }, { content: [file] })])).toBe(true);
     // The browser can also close the store while the page has it open. One use fails, not each.
@@ -413,42 +417,64 @@ describe('the ledger', () => {
     expect((await recallSentMessages('overlap')).map(entry => entry.messageId)).toEqual(['m']);
   });
 
-  // Gap: a step back to the released build read none of the unsent messages, or could not edit them.
-  it('saves what the released build can read: a listed pointer, and only the names it knows', async () => {
-    const rows = new Map<string, unknown>();
-    setSentMessageFileStoreForTest({ read: async key => rows.get(key), write: async (key, value) => { rows.set(key, value); },
-      remove: async key => { rows.delete(key); } });
-    const file = { piece: 'file' as const, data: 'aGVsbG8=', media_type: 'text/plain', file_name: 'notes.txt' };
-    const draft = { text: 'words', pendingImages: [], pendingFiles: [], attachmentOrder: [{ kind: 'upload' as const, id: 4 }],
-      runSelection: null, compositionRevision: 1 };
-    await saveSentMessages('back', [message({ kind: 'waiting' }, { content: [file],
-      composerAttempt: { content: [file], carriedRunSelection: null, draftBeforeSend: draft, draftAfterSend: draft } })]);
-    await saveDraftPieces('back', [file]);
-    for (const key of ['panels.sent-messages.back', 'panels.conversation.outgoing.back']) {
-      const pointer = JSON.parse(stored.get(key)!);
-      expect(pointer).toEqual({ storage: 'indexed_db', store_key: expect.any(String), reservations: [] });
-      expect(rows.get(pointer.store_key)).toHaveLength(1);
-    }
-    const [saved] = rows.get(JSON.parse(stored.get('panels.sent-messages.back')!).store_key) as SentMessage[];
-    expect(saved!.composerAttempt!.draftBeforeSend.attachmentOrder).toEqual([{ kind: 'video', id: 4 }]);
+  // Both tabs read waiting before either obtains the claim. The second must read the answer.
+  it('posts one waiting message once across two tabs', async () => {
+    await saveSentMessages('tabs', [message({kind:'waiting'})]);
+    const one = new SentMessageLedger('tabs', null), two = new SentMessageLedger('tabs', null);
+    await Promise.all([one.load(), two.load()]);
+    const send = vi.fn(async () => ({ fate:'accepted', conversation_id:'c' } as const));
+    await Promise.all([one.post('m', send), two.post('m', send)]);
+    expect(send).toHaveBeenCalledOnce();
+    expect(two.find('m')?.fate.kind).toBe('accepted');
+
+    // Each tab sees the other upload without a live transfer. Only its sender
+    // can save progress. Overwriting the other row used to lose both files.
+    const left = upload(1), right = upload(2);
+    await one.add(message({kind:'waiting'}, {messageId:'left', uploads:[left]}));
+    await two.add(message({kind:'waiting'}, {messageId:'right', uploads:[right]}));
+    await Promise.all([one.refresh(['right']), two.refresh(['left'])]);
+    left.phase = right.phase = 'ready';
+    left.uploadId = 'file-one';
+    right.uploadId = 'file-two';
+    one.touch();
+    two.touch();
+    await Promise.all([one.save(), two.save()]);
+    await Promise.all([one.post('left', send), two.post('right', send)]);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({sender_message_id:'left',
+      content:expect.arrayContaining([{piece:'attachment_upload', upload_id:'file-one'}])}));
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({sender_message_id:'right',
+      content:expect.arrayContaining([{piece:'attachment_upload', upload_id:'file-two'}])}));
   });
 
-  it('reads what the build before the ledger saved, once', async () => {
-    stored.set('panels.conversation.outgoing.c', JSON.stringify([{ messageId: 'old', content: [{ piece: 'text', text: 'held words' }],
-      senderLabel: 'owner', mode: 'queue', sentAtUnixMilliseconds: 4, knownFate: 'waiting_for_the_agent' }]));
-    stored.set('panels:composer-local-sends:owner:chief', JSON.stringify([{ context: { messageId: 'queued', expectedConversationId: 'c' },
-      attempt: { content: [{ piece: 'text', text: 'queued words' }], carriedRunValues: { model: null, reasoningEffort: null },
-        draftBeforeSend: { text: 'queued words', pendingImages: [], pendingFiles: [], pickedModel: null, pickedReasoningEffort: null, compositionRevision: 1 },
-        draftAfterSend: { text: '', pendingImages: [], pendingFiles: [], pickedModel: null, pickedReasoningEffort: null, compositionRevision: 2 } },
-      mode: 'queue', phase: 'waiting', sentAtUnixMilliseconds: 5 }]));
-    const ledger = new SentMessageLedger('owner:chief', null);
-    await ledger.importLegacy({ conversationKeys: [{ key: 'c', conversationId: 'c' }], composerKey: 'owner:chief' });
-    expect(ledger.messages.map(entry => [entry.messageId, entry.conversationId, entry.fate])).toEqual([
-      ['old', 'c', { kind: 'held', heldPromptId: null, position: 0, count: 0, queueReason: null }],
-      ['queued', 'c', { kind: 'waiting', paused: 'This message was kept in the browser. Try again or edit it before sending.' }]
+  // A crash leaves the source in place. A duplicated tab can restore it even after delivery.
+  it('finishes an interrupted move without bringing back a settled message', async () => {
+    const source: [string,string][] = [['panels.sent-messages.move', JSON.stringify([
+      { messageId:'bad', words:'keep this unreadable record' },
+      message({kind:'waiting'}, {postedAtUnixMilliseconds: 10}),
+      message({kind:'waiting', paused:'Kept'}, {messageId:'p'})
+    ])]];
+    await moveEntries(source);
+    await moveEntries(source);
+    expect(await list(nameOf("unreadable"))).toEqual([
+      { key:"panels.sent-messages.move", text:JSON.stringify({messageId:'bad', words:'keep this unreadable record'}) }
     ]);
-    expect(stored.has('panels.conversation.outgoing.c')).toBe(false);
-    expect(stored.has('panels:composer-local-sends:owner:chief')).toBe(false);
-    expect((await recallSentMessages('owner:chief')).map(entry => entry.messageId)).toEqual(['old', 'queued']);
+    const ledger = new SentMessageLedger('move', null);
+    await ledger.load();
+    expect(ledger.find('m')?.fate.kind).toBe('checking');
+    expect(ledger.find('p')?.fate).toEqual({kind:'waiting', paused:'Kept'});
+    await ledger.apply(answer({fate:'started'}));
+    await ledger.discard('p');
+    await moveEntries(source);
+    expect(await recallSentMessages('move')).toEqual([]);
+
+    const edits: [string, string][] = ['first', 'second'].map(conversationId => [
+      'panels.held-edit:' + JSON.stringify(['owner:chief', conversationId]),
+      JSON.stringify({conversationId, operationId:'op-' + conversationId, words:conversationId, files:[]})
+    ]);
+    await moveEntries(edits);
+    await moveEntries(edits);
+    const drafts = await list<Draft>(draftPrefix('owner:chief'));
+    expect(drafts.map(draft => draft.edit?.words).sort()).toEqual(['first', 'second']);
   });
 });

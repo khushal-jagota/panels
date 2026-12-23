@@ -22,7 +22,7 @@ struct ReviewChiefMessage: View {
                 triesAgain: back?.triesAgain(draft: draft, attachments: attachments) == true, actUndelivered: act)
                 .disabled(message.busy)
             if let error = message.storageError ?? message.error {
-                Text(error).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error)
+                Text(error).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error).cardError(error)
             }
             if message.storageError != nil {
                 Button("Retry") { message.refreshAttempt() }
