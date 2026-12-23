@@ -66,7 +66,7 @@ import XCTest
         XCTAssertEqual(page.attempt?.note, "Not sent · unsupported or invalid conversation image")
         XCTAssertFalse(page.sendBlocked)
         page.composer.reloadDraft()
-        XCTAssertEqual(page.returnedWords?.sign(draft: "Keep refused words", attachments: page.composer.attachments)?.head, "Not delivered. unsupported or invalid conversation image")
+        XCTAssertEqual(page.returnedWords?.sign(draft: "Keep refused words", attachments: page.composer.attachments)?.head, "Not delivered. Unsupported or invalid conversation image.")
         XCTAssertEqual(page.composer.draft, "Keep refused words")
         XCTAssertEqual(page.composer.attachments.count, 1)
         let submitted = try XCTUnwrap(ReviewChiefProtocol.state.posts.first?["content"] as? [[String: Any]])
