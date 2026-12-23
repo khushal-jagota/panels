@@ -223,7 +223,7 @@ struct AgentAskForm: View {
             Button("Decline", role: .destructive) { decline(input) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The staff member goes on without your answer. What you entered is deleted.")
+            Text("Work goes on without your answer. What you entered is deleted.")
         }
     }
 

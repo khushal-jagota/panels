@@ -212,9 +212,9 @@ final class WorkingCrewsTests: XCTestCase {
     }
 
     func testCardAccessibilityValueCombinesSignalAndCrewOrOmitsForOlderHome() {
-        XCTAssertEqual(CrewWords.cardAccessibilityValue(spokenSignal: "Unread message", workingCount: 3), "Unread message, 3 staff working")
-        XCTAssertEqual(CrewWords.cardAccessibilityValue(spokenSignal: "", workingCount: 1), "1 staff working")
-        XCTAssertEqual(CrewWords.cardAccessibilityValue(spokenSignal: nil, workingCount: 0), "No staff working")
+        XCTAssertEqual(CrewWords.cardAccessibilityValue(spokenSignal: "Unread message", workingCount: 3), "Unread message, 3 Workers running")
+        XCTAssertEqual(CrewWords.cardAccessibilityValue(spokenSignal: "", workingCount: 1), "1 Worker running")
+        XCTAssertEqual(CrewWords.cardAccessibilityValue(spokenSignal: nil, workingCount: 0), "No Workers running")
         XCTAssertEqual(CrewWords.cardAccessibilityValue(spokenSignal: "Unread message", workingCount: nil), "Unread message")
         XCTAssertEqual(CrewWords.cardAccessibilityValue(spokenSignal: "", workingCount: nil), "")
     }

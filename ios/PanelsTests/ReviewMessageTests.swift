@@ -732,7 +732,7 @@ import XCTest
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.count, 1)
     }
 
-    /// Risk: Decline shows where the staff member cannot take it, or one tap deletes an answer.
+    /// Risk: Decline shows where the agent cannot take it, or one tap deletes an answer.
     /// A file on a words-only question must not go out.
     func testDeclineNeedsItsMarkAndKnowsWhatItDeletes() async throws {
         let api = makeAPI()

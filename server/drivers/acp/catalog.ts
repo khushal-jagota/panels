@@ -6,6 +6,7 @@ import {
   ndJsonStream,
   PROTOCOL_VERSION,
   type NewSessionResponse,
+  type InitializeResponse,
 } from '@agentclientprotocol/sdk/unstable';
 import { probe_card } from '../../conversation/snapshot/probe.ts';
 import { answer } from '../../conversation/snapshot/catalogs/readers.ts';
@@ -17,6 +18,7 @@ import {
 import type { CatalogAnswer } from '../../conversation/snapshot/contracts.ts';
 import { spawn_owned_process, type OwnedProcess } from '../../lifecycle/owned_processes.ts';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
+import { authentication_state } from './authentication.ts';
 import { AcpClient } from './client.ts';
 import { answer_names_first, read_model_list, type ModelListRecipe } from './model_list.ts';
 import { acp_child_environment } from './environment.ts';
@@ -67,8 +69,8 @@ interface CatalogFailureContext {
 }
 
 /**
- * Turn a discovery failure into a safe card diagnosis. The driver sign-in test keeps its
- * precedence. A time limit gives a warning, also when it is the caller's. Any other stop stays
+ * Turn a discovery failure into a safe card diagnosis. The first cancellation takes precedence.
+ * A time limit gives a warning, also when it is the caller's. Any other stop stays
  * silent. A pre-spawn environment failure is neutral unless the driver recognizes it by type and
  * returns fixed guidance. A failure after the process starts but before `initialize` reports a
  * neutral startup message and an optional setup check from the driver's static manifest text. A
@@ -80,15 +82,16 @@ function classify_catalog_failure(
   error: unknown,
   context: CatalogFailureContext,
 ): CatalogAnswer {
-  if (catalog.sign_in_error?.(error)) return answer({ identity: identity('unauthenticated') });
   const label = catalog.driver.client.label;
   if (context.stopped.aborted) {
     const { reason } = context.stopped;
-    if (!(reason instanceof DOMException && reason.name === 'TimeoutError')) return answer();
+    if (!(reason instanceof Error && reason.name === 'TimeoutError'))
+      return answer({ cancelled: true });
     return answer({
       diagnoses: [`${label} could not list models. ${label} did not respond in time.`],
     });
   }
+  if (catalog.sign_in_error?.(error)) return answer({ identity: identity('unauthenticated') });
   if (context.phase === 'environment') {
     const guidance = catalog.environment_error?.(error);
     return answer({ diagnoses: [guidance ?? `${label} could not list models.`] });
@@ -109,7 +112,7 @@ async function probe(
   executable: string,
   signal: AbortSignal,
   stop_options: () => StopOptions | undefined,
-  progress: { phase: CatalogProbePhase },
+  progress: { phase: CatalogProbePhase; login?: CatalogAnswer['identity'] },
   deadline_ms: number,
   report: (names: CatalogAnswer) => void,
 ) {
@@ -141,7 +144,7 @@ async function probe(
       ),
     );
     client = connection;
-    await connection.request(
+    const initialized = await connection.request<InitializeResponse>(
       'initialize',
       {
         protocolVersion: PROTOCOL_VERSION,
@@ -150,6 +153,14 @@ async function probe(
       { signal },
     );
     progress.phase = 'ready';
+    if (initialized.agentCapabilities?.auth?.status) {
+      const state = await authentication_state(
+        connection,
+        AbortSignal.any([signal, AbortSignal.timeout(2000)]),
+      ).catch(() => 'unknown' as const);
+      progress.login = identity(state);
+      if (state === 'unauthenticated') return answer({ identity: progress.login });
+    }
     const session = await connection.request<NewSessionResponse>(
       'session/new',
       { cwd, mcpServers: [] },
@@ -200,11 +211,15 @@ export function create_catalog(
     const replaced = new AbortController();
     const signals = [closing.signal, timeout, replaced.signal];
     if (signal) signals.push(signal);
-    const progress: { phase: CatalogProbePhase } = { phase: 'environment' };
+    const progress: { phase: CatalogProbePhase; login?: CatalogAnswer['identity'] } = {
+      phase: 'environment',
+    };
     let stopped = AbortSignal.any(signals);
     const run = (report: (names: CatalogAnswer) => void, cancel?: AbortSignal) => {
       // Custody passes its own cancel signal. Keep it, so a custody cancellation reads as one.
       if (cancel) stopped = AbortSignal.any([stopped, cancel]);
+      const with_login = (result: CatalogAnswer) =>
+        progress.login && !result.identity ? { ...result, identity: progress.login } : result;
       return probe(
         catalog,
         host,
@@ -213,8 +228,8 @@ export function create_catalog(
         () => stop ?? custody?.stop_options(),
         progress,
         deadline_ms,
-        report,
-      );
+        (names) => report(with_login(names)),
+      ).then(with_login);
     };
     try {
       return await answer_names_first(
@@ -228,10 +243,13 @@ export function create_catalog(
         () => replaced.abort(new DOMException('A newer read replaces this one.', 'AbortError')),
       );
     } catch (error) {
-      return classify_catalog_failure(catalog, error, {
+      const failure = classify_catalog_failure(catalog, error, {
         phase: progress.phase,
         stopped,
       });
+      return failure.cancelled
+        ? failure
+        : { ...failure, identity: failure.identity ?? progress.login ?? null };
     }
   }
   const status: DriverStatus = {

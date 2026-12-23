@@ -42,6 +42,7 @@ export const muse_driver: AgentDriver<null> = {
     sign_in: {
       kind: 'command',
       arguments: ['login'],
+      confirms_on_exit: true,
       link: /https:\/\/auth\.meta\.com\/oauth\/device\/\S*/,
       code: /confirm this code matches:\s*([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/i,
     },

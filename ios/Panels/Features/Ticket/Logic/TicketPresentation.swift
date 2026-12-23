@@ -129,7 +129,7 @@ struct WorkerErrorPresentation {
         let who = switch first.decidedBy?.kind {
         case "chief": RoleName.boss
         case "owner": RoleName.user
-        default: first.decidedByLabel ?? "A staff member"
+        default: first.decidedByLabel ?? "A Manager or Worker"
         }
         return "\(who)'s \(decision == "approve" ? "approval" : "send-back") of \(field)"
     }

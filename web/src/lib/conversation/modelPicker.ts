@@ -1,3 +1,4 @@
+import { readWarning } from "./backendCardLine";
 import { effortOptionsFor, modelDisplayName, reasoningDescriptor } from "./composer";
 import type { DriverPresentation } from "../drivers/contracts";
 import { backendLabel, backendMark, driverFor, type BackendMarkPresentation } from "../drivers/presentation";
@@ -16,6 +17,7 @@ export type ModelPickerBackend = Readonly<{
   key: ConversationBackendKey;
   name: string;
   mark: BackendMarkPresentation;
+  reason?: string | null;
 }>;
 
 export type ModelPickerView = Readonly<{
@@ -64,6 +66,7 @@ export function modelIsEnabled(model: BackendModel): boolean {
 }
 
 function unavailableReason(snapshot: BackendSnapshot, name: string): string | null {
+  if (snapshot.readiness) return snapshot.readiness.selectable ? null : snapshot.readiness.reason;
   if (!snapshot.installed) return snapshot.diagnoses[0] ?? `${name} is not installed.`;
   if (snapshot.identity?.status === "unauthenticated") {
     return snapshot.identity.detail ?? `${name} is not signed in.`;
@@ -76,13 +79,14 @@ function unavailableReason(snapshot: BackendSnapshot, name: string): string | nu
 
 function pickerBackends(input: ModelPickerInput): ModelPickerBackend[] {
   const available = new Set(input.backends
-    .filter(card => unavailableReason(card, card.backend_key) === null)
     .map(card => card.backend_key));
   const order = new Set(input.drivers?.map(driver => driver.driver_kind));
   for (const key of available) order.add(key);
-  return [...order].filter(key => available.has(key)).map(key => ({
-    key, name: pickerLabel(key, input), mark: backendMark(key, input.drivers)
-  }));
+  return [...order].filter(key => available.has(key)).map(key => {
+    const name = pickerLabel(key, input);
+    const card = input.backends.find(candidate => candidate.backend_key === key)!;
+    return { key, name, mark: backendMark(key, input.drivers), reason: unavailableReason(card, name) };
+  });
 }
 
 function pickerLabel(key: string, input: ModelPickerInput): string {
@@ -126,7 +130,7 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
   ) : [];
   const defaultReasoningEffort =
     input.defaultReasoningEffort ?? snapshot?.default_reasoning_effort ?? null;
-  const reasoningEffort = offersReasoning ? input.reasoningEffort ?? "" : "";
+  const reasoningEffort = unavailable || offersReasoning ? input.reasoningEffort ?? "" : "";
 
   const backends = pickerBackends(input);
   const choice = (candidate: BackendModel): ModelPickerChoice => ({
@@ -145,12 +149,12 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     modelFace,
     effortFace: reasoningEffort,
     backends,
-    models: models.map(choice),
+    models: (unavailable ? catalogModels : models).map(choice),
     backendLocked: input.backendLocked ?? false,
     emptyReason: models.length ? null : input.backendKey === null
       ? (backends.length ? "Choose a backend." : "No backends available on this machine.")
       : unavailable ?? `${name} model list is unavailable.`,
-    incompleteReason: models.length > 0 ? incompleteModelsReason(snapshot, name) : null,
+    incompleteReason: readWarning(snapshot?.readiness?.models) ?? (models.length > 0 ? incompleteModelsReason(snapshot, name) : null),
     efforts,
     levelsUnread,
     defaultModel,

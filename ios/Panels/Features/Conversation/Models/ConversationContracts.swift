@@ -353,6 +353,17 @@ struct ConversationStatus: Equatable, Codable, Sendable {
         if activity == .working { return rest.planProgress.currentTextExcerpt ?? rest.latestTool?.title ?? "Working…" }
         return rest.latestHappened?.excerpt ?? "Conversation"
     }
+    var waitingWords: String {
+        let newest = [pendingPermission, pendingUserInput]
+            .compactMap { $0 }
+            .sorted { $0.sourceSequence < $1.sourceSequence }
+            .last
+        switch newest?.kind {
+        case "permission": return UserAttentionLabel.permission
+        case "user_input": return UserAttentionLabel.answer
+        default: return ConversationActivity.waitingForYou.busyWords
+        }
+    }
 }
 extension ConversationStatus {
     init(from decoder: any Decoder) throws {

@@ -2135,7 +2135,7 @@ struct StubUploads {
         XCTAssertEqual(draft.fields, [:], "A save leaves no value behind")
         let shown = CredentialRequestEntry.current(body, draft: draft)
         XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect · APP_STORE_CONNECT · API key saved")
-        XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued for the staff member.")
+        XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued.")
         XCTAssertEqual(CredentialRequestEntry.pastedKeyNote(" Bearer abc ", bearer: true)?.text,
                        "3 characters · Removes spaces at the ends and the \"Bearer \" prefix")
 

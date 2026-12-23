@@ -37,6 +37,7 @@ export const mastracode_driver: AgentDriver<null> = {
     },
     sign_in: {
       kind: 'command',
+      confirms_on_exit: true,
       arguments: ['login'],
       answers: [
         { prompt: /(\d+)\. ChatGPT Plus\/Pro[\s\S]*?Choose an option/, send: '$1' },

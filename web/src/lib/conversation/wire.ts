@@ -450,7 +450,15 @@ export type BackendUpdateAdvisory = {
   detail: string;
 };
 
+type BackendRead = { last_good_at: string | null; stale: boolean; reason: string | null };
+
 export type BackendSnapshot = {
+  readiness?: {
+    selectable: boolean;
+    reason: string | null;
+    login: BackendRead & { state: string };
+    models: BackendRead;
+  };
   pending_update?: BackendUpdateResult;
   machine_agent_name?: string | null;
   backend_key: ConversationBackendKey;

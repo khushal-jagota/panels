@@ -94,3 +94,17 @@ new IntersectionObserver(async (entries, observer) => {
   else { show_screen(); when_seen(() => {}); }
   paint_characters();
 }, { rootMargin: "100% 0px" }).observe(section);
+
+// The review cards follow this script in the page.
+addEventListener("DOMContentLoaded", () => {
+  const faces = [
+    { avatar: { character: "centurion", eyes: "deadpan" }, colour: "colour-steel" },
+    { avatar: { character: "wizard", eyes: "round" }, colour: "colour-1" },
+    { avatar: { character: "toadstool", eyes: "deadpan" }, colour: "colour-2" },
+  ] as const;
+  for (const look of faces)
+    for (const slot of document.querySelectorAll(`[data-face="${look.avatar.character}"]`))
+      slot.outerHTML = face(look, 36).text;
+  paint_characters();
+  void load_characters(faces);
+});

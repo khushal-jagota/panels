@@ -115,8 +115,13 @@ describe("who is signed in, across machines, and what a row offers", () => {
       { name: "Old laptop", available: false, snapshot: undefined },
       { name: "Pi", available: true, snapshot: undefined }
     ])).toBe("Signed in as ana@work.example on Studio server and MacBook · Signed out on Mini · Old laptop is away");
-    // An ACP agent's card names no account: a clean model list counts as signed in.
-    expect([machineLogin(acp(1)).state, machineLogin(acp(0)).state]).toEqual(["in", "unknown"]);
+    const local = { ...acp(1), backend_key: "letta", can_sign_in: false };
+    expect(backendCanBeSignedIn(local)).toBe(false);
+    expect(loginSummary([
+      { name: "Local", available: true, snapshot: local },
+      { name: "Remote", available: true, snapshot: signedInAs("ana@example.test") }
+    ])).toBe("Signed in as ana@example.test on Remote");
+    expect([machineLogin(acp(1)).state, machineLogin(acp(0)).state]).toEqual(["unknown", "unknown"]);
   });
 
   it("offers Sign in on the signed-out machines only, and a menu while any machine is signed in", () => {

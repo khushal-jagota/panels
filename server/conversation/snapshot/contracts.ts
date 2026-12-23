@@ -59,7 +59,22 @@ export interface BackendUpdateAdvisory {
   readonly update_available: boolean;
   readonly detail: string;
 }
+export const cancelled_catalog = Symbol('cancelled catalog');
+export const pending_advisory = Symbol('pending update check');
 export interface BackendSnapshot {
+  readonly [cancelled_catalog]?: boolean;
+  readonly [pending_advisory]?: Promise<
+    Pick<BackendSnapshot, 'update_advisory' | 'advisory_failed'>
+  >;
+  readonly profile_key?: string;
+  readonly login_good_at?: string;
+  readonly models_good_at?: string;
+  readonly login_failed?: boolean;
+  readonly models_failed?: boolean;
+  readonly discard_previous?: boolean;
+  readonly advisory_pending?: boolean;
+  readonly advisory_failed?: boolean;
+  readonly version_failed?: boolean;
   readonly backend_key: BackendInstanceId;
   readonly installed: boolean;
   readonly executable_path: string | null;
@@ -128,6 +143,7 @@ export interface BackendProbeEnvironment {
   ): Promise<string | null>;
 }
 export interface SnapshotOptions {
+  readonly signed_out?: boolean;
   /** An earlier read can predate the change, even if it was a forced read. */
   readonly after_change?: boolean;
   /** The change is not a sign-in, so what earlier reads proved about each model still holds. */
@@ -185,6 +201,7 @@ export interface BackendHttpRuntime {
 }
 export type CardDriver = BuiltInDriverFacts;
 export interface BackendCardSource {
+  readonly profile_key?: string;
   readonly instance_id: BackendInstanceId;
   readonly executable_name: string;
   readonly home?: DriverManifest['home'];
@@ -206,6 +223,7 @@ export interface BackendSnapshotServiceOptions {
   readonly observed?: (source: BackendCardSource, snapshot: BackendSnapshot) => void;
 }
 export interface CatalogAnswer {
+  readonly cancelled?: boolean;
   readonly models: readonly BackendModel[];
   readonly reasoning_effort_options: readonly string[];
   readonly default_model_id: string | null;

@@ -32,6 +32,7 @@ export async function update_advisory(
   version: string | null,
   environment: BackendProbeEnvironment,
   account_install?: AccountInstall,
+  registry_unavailable?: () => void,
 ): Promise<BackendUpdateAdvisory | null> {
   const managed = executable_path.startsWith(
     managed_root(environment.user_local_npm_prefix(), recipe.executable_name) + '/',
@@ -87,6 +88,7 @@ export async function update_advisory(
         timeout_seconds: REGISTRY_LOOKUP_TIMEOUT_SECONDS,
       })
     : null;
+  if (registry_package && latest_version === null) registry_unavailable?.();
   const update_available =
     latest_version !== null && version !== null && version_is_newer(latest_version, version);
   const detail =

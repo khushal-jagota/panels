@@ -31,8 +31,8 @@ struct WorkerDisclosure<Content: View>: View {
                 .panelsCard(PanelsTheme.raised, radius: PanelsTheme.Radius.md)
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityLabel("\(group.title), \(count) Tickets, \(unreadCount) unread")
-                .accessibilityHint(expanded ? "Hides Tickets" : "Shows Tickets")
+                .accessibilityLabel("\(group.title), \(count) Workers, \(unreadCount) unread")
+                .accessibilityHint(expanded ? "Hides Workers" : "Shows Workers")
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 .accessibilityIdentifier("worker-group-\(group.identifierTitle)")
             if expanded {
@@ -58,13 +58,13 @@ struct WorkerRows<T: GroupedWorker>: View {
         let decided = decidedTickets
         VStack(spacing: 0) {
             if tickets.isEmpty {
-                Text("No Tickets").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                Text("No Workers").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.md)
             }
             ForEach(tickets) { ticket in
-                let mark = TicketRowMark.visible(for: ticket, health: store.executorHealth(ticket.machineId), decided: decided.contains(ticket.id))
+                let mark = TicketRowMark.visible(for: ticket, health: store.executorHealth(ticket.machineId), decided: decided.contains(ticket.id), stageDisplay: store.presentation?.ticketsById[ticket.id]?.stageDisplay)
                 let group = WorkerGroup.classify(ticket)
-                let repeatsMark = group.title == mark?.spokenLabel
+                let repeatsMark = group.title == mark?.spokenLabel || (group == .answer && mark == .permission)
                 let title = InlineMarkdown.label(ticket.title)
                 let spoken = repeatsMark ? title : "\(title), \(group.title)"
                 NavigationLink(value: AppRoute.ticket(ticket.id)) {
@@ -97,7 +97,7 @@ private struct TicketActivityMark: View {
     var body: some View {
         ZStack {
             switch mark {
-            case .message, .answer:
+            case .message, .answer, .permission:
                 Circle().fill(colour).frame(width: 8, height: 8)
             case .working, .runningCommand, .settingUp:
                 RingSpinner(size: .ticket, color: PanelsTheme.Web.tertiary)

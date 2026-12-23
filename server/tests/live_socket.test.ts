@@ -1,3 +1,8 @@
+import { HomeCatalogRelay } from '../executor/catalog_relay.ts';
+import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
+import { BackendPickerResources } from '../conversation/snapshot/resource_versions.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { once } from 'node:events';
 import type { IncomingMessage } from 'node:http';
@@ -308,8 +313,75 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
     kind: 'ended',
     data: { status: 422 },
   });
-  changes.emit();
+  // The socket has drained all prior frames. Only this isolated card commit emits.
+  let observing = false;
+  const cards = fixture({
+    onChange: () => {
+      if (observing) changes.emit();
+    },
+  });
+  const key = parse_backend_instance_id('letta');
+  const runtime = create_backend_runtime({ database: cards, config, now: () => new Date() });
+  const resources = new BackendPickerResources({ ...runtime, backend_ids: [key] });
+  const saved = () =>
+    cards.read((sql) =>
+      resources.capture(sql, {} as FastifyRequest, '/api/conversation/backends')!,
+    );
+  const wait_result = vi
+    .fn()
+    .mockResolvedValueOnce({
+      model_list: {
+        backend_key: key,
+        installed: true,
+        version: '1',
+        executable_path: '/fixture/letta',
+        identity: null,
+        available_models: [{ model_id: 'ollama/local' }],
+        default_model_id: null,
+        reasoning_effort_options: [],
+        default_reasoning_effort: null,
+        update_advisory: null,
+        diagnoses: [],
+        models_complete: true,
+      },
+    })
+    .mockResolvedValue(null);
+  const relay = new HomeCatalogRelay(
+    cards,
+    { owns_conversation: () => false },
+    { machine_id: HOME_MACHINE_ID, current_identity: () => null, is_present: () => true },
+    {
+      put_model_list_request: async () => ({ command_id: 'fixture' }) as never,
+      wait_result,
+      withdraw_waiting: vi.fn(),
+    },
+  );
+  await relay.snapshot(key);
+  const good = saved();
+  const body = async (resource: typeof good) =>
+    JSON.parse(JSON.stringify(await resource.read())).backends[0];
+  const initial = await body(good);
+  expect(initial.readiness).toMatchObject({
+    selectable: true,
+    login: { state: 'unknown' },
+    models: { stale: false },
+  });
+  expect(initial.readiness.models.last_good_at).toBeTruthy();
+  observing = true;
+  await relay.snapshot(key, { refresh: true });
   expect(await client.next(3)).toMatchObject({ seq: 4, sub: null, kind: 'change' });
+  observing = false;
+  const updated = saved();
+  expect(updated.revision).not.toBe(good.revision);
+  const stale = await body(updated);
+  expect(stale.available_models).toEqual(initial.available_models);
+  expect(stale.readiness.models).toEqual({
+    stale: true,
+    reason: 'The machine did not answer in time.',
+    last_good_at: initial.readiness.models.last_good_at,
+  });
+  expect(wait_result).toHaveBeenCalledTimes(2);
+  await relay.stop({ deadline: performance.now() / 1000 + 5 });
 
   client.socket.close();
   expect(await client.closed).toBe(1005);

@@ -140,7 +140,7 @@ struct ReviewView: View {
                     Image(systemName: "ellipsis").frame(width: 44, height: 44)
                 }
                 .foregroundStyle(PanelsTheme.Web.text)
-                .accessibilityLabel(item.owningTicketID == nil ? "Page actions" : "Ticket actions")
+                .accessibilityLabel(item.owningTicketID == nil ? "Page actions" : "Worker actions")
                 .accessibilityIdentifier("review.actions")
             }
         }
@@ -167,9 +167,9 @@ struct ReviewView: View {
                     Button(route.title) { entry.endEditingBeforeNavigation { openRoute(route.route) } }
                         .accessibilityIdentifier(route.identifier)
                 }
-                Button("Ticket actions") { entry.endEditing(); actionItem = shown }
+                Button("Worker actions") { entry.endEditing(); actionItem = shown }
             } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
-            .accessibilityLabel("Ticket actions").accessibilityIdentifier("review.actions")
+            .accessibilityLabel("Worker actions").accessibilityIdentifier("review.actions")
         }
     }
 
@@ -183,7 +183,7 @@ struct ReviewView: View {
         guard let item = shown else {
             return (session.loaded || session.unavailable) ? ("Open the Boss", .chief, "review.openChief") : nil
         }
-        if let ticket = item.owningTicketID { return ("Open ticket", .ticket(ticket), "review.openTicket") }
+        if let ticket = item.owningTicketID { return ("Open Worker", .ticket(ticket), "review.openTicket") }
         guard let owner = item.owner, let id = item.conversationId else { return nil }
         return ("Open conversation", .conversation(owner: owner, id: id), "review.openConversation")
     }
