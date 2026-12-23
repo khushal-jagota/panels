@@ -9,7 +9,7 @@ import {
   type MediaSize,
   type MessageContent,
 } from './message_content.ts';
-import type { ConversationMessageFiles } from './message_files.ts';
+import type { ConversationMessageFiles, KeptMessageFile } from './message_files.ts';
 import { conversation_message_content, inline_image_budget, type SentPiece } from './http.ts';
 import { ConversationStorePrimitives } from './record/data/store.ts';
 import {
@@ -218,27 +218,36 @@ export function adopt_upload_piece(
   try {
     const kept = service.adopt(checked, conversation_id);
     const status = service.status(checked.upload_id);
-    const image = kept.media_type.startsWith('image/') && kept.byte_count <= budget.remaining;
-    if (image) budget.remaining -= kept.byte_count;
-    // Only a picture or a video has a box to keep. Any other file drops a stray size.
-    const size = /^(image|video)\//.test(kept.media_type) ? media_size : null;
-    return image
-      ? new MessageImage({
-          stored_file_id: kept.stored_file_id,
-          media_type: kept.media_type,
-          file_name: status.filename,
-          media_size: size,
-        })
-      : new MessageFile({
-          stored_file_id: kept.stored_file_id,
-          media_type: kept.media_type,
-          file_name: status.filename,
-          byte_count: kept.byte_count,
-          media_size: size,
-        });
+    return upload_piece(kept, status.filename, budget, media_size);
   } catch (error) {
     if (error instanceof AttachmentUploadError)
       throw new HttpError(error.status_code, error.message);
     throw error;
   }
+}
+
+export function upload_piece(
+  kept: KeptMessageFile,
+  filename: string,
+  budget: { remaining: number },
+  media_size: MediaSize | null,
+): MessageImage | MessageFile {
+  const image = kept.media_type.startsWith('image/') && kept.byte_count <= budget.remaining;
+  if (image) budget.remaining -= kept.byte_count;
+  // Only a picture or a video has a box to keep. Any other file drops a stray size.
+  const size = /^(image|video)\//.test(kept.media_type) ? media_size : null;
+  return image
+    ? new MessageImage({
+        stored_file_id: kept.stored_file_id,
+        media_type: kept.media_type,
+        file_name: filename,
+        media_size: size,
+      })
+    : new MessageFile({
+        stored_file_id: kept.stored_file_id,
+        media_type: kept.media_type,
+        file_name: filename,
+        byte_count: kept.byte_count,
+        media_size: size,
+      });
 }

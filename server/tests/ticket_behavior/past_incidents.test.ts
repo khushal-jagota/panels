@@ -34,13 +34,10 @@ test('#18: a Manager send-back reaches the running Worker before a replacement c
   expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
   const first = (await world.ticket(ticket)).pending_proposal.proposal_id;
   const message = 'Change the direction.\n\nKeep this second line.';
-  const picture = {
-    piece: 'image' as const,
-    file_name: 'direction.png',
-    media_type: 'image/png',
-    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-  };
-  expect((await world.manager(manager).send_back(ticket, message, [picture])).status).toBe(200);
+  const picture = await world.upload_picture(manager, ticket, 'direction.png');
+  expect((await world.manager(manager).send_back(ticket, message, [picture.piece])).status).toBe(
+    200,
+  );
   expect((await world.manager(manager).message({ ticket }, 'A separate message.')).status).toBe(
     200,
   );
@@ -56,7 +53,7 @@ test('#18: a Manager send-back reaches the running Worker before a replacement c
     ]);
     expect(await hold.prompt_content()).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ file_name: picture.file_name, media_type: picture.media_type }),
+        expect.objectContaining({ file_name: 'direction.png', media_type: 'image/png' }),
       ]),
     );
     expect(await world.show_decision(ticket)).toMatchObject({
@@ -94,6 +91,8 @@ test('#18: a Manager send-back reaches the running Worker before a replacement c
   expect((await world.owner.restart_worker(ticket)).status).toBe(200);
   await world.settle();
   expect((await world.ticket(ticket)).conversation_id).not.toBe(old);
+  await picture.check(old);
+  await picture.check((await world.ticket(ticket)).conversation_id);
   // Nothing proves that the old Worker read the note, so it travels again.
   expect(await world.show_decision(ticket)).toMatchObject({ message, delivery: 'read' });
   expect(received()).toMatchObject([{ how: 'steer' }, { how: 'turn' }]);

@@ -1,9 +1,9 @@
 import type { Principal } from '../core/contracts.ts';
 import type { SentPiece } from '../conversation/http.ts';
-import { adopt_upload_piece } from '../conversation/attachment_send_admission.ts';
+import { adopt_upload_piece, upload_piece } from '../conversation/attachment_send_admission.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import type { CheckedAttachmentUpload } from '../conversation/attachment_uploads/contracts.ts';
-import type { MediaSize, MessageFile, MessageImage } from '../conversation/message_content.ts';
+import { MessageText, type MediaSize, type MessagePiece } from '../conversation/message_content.ts';
 
 export function decision_attachment_admission(
   service: AttachmentUploadService | undefined,
@@ -15,11 +15,7 @@ export function decision_attachment_admission(
   budget: { remaining: number },
 ):
   | {
-      adopt: (
-        upload_id: string,
-        conversation_id: string,
-        size: MediaSize | null,
-      ) => MessageImage | MessageFile;
+      adopt: (upload_id: string, conversation_id: string, size: MediaSize | null) => MessagePiece;
     }
   | undefined {
   const refs = sent.filter(
@@ -46,7 +42,17 @@ export function decision_attachment_admission(
     }
   });
   return {
-    adopt: (upload_id, conversation_id, size) =>
-      adopt_upload_piece(service, by_id.get(upload_id)!, conversation_id, budget, size),
+    adopt: (upload_id, conversation_id, size) => {
+      const checked = by_id.get(upload_id)!;
+      if (!checked.conversation_id || checked.conversation_id === conversation_id)
+        return adopt_upload_piece(service, checked, conversation_id, budget, size);
+      const kept = service.copy_decision_file(checked, conversation_id);
+      const { filename } = service.status(upload_id);
+      return kept
+        ? upload_piece(kept, filename, budget, size)
+        : new MessageText({
+            text: '\nThe file ' + JSON.stringify(filename) + ' from the decision is missing.',
+          });
+    },
   };
 }
