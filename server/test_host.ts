@@ -68,7 +68,7 @@ await startServer({
       publish_event: (event) => record.live_tail.publish_event(event),
       publish_frame: (id, frame) => record.live_tail.publish_frame(id, frame),
       dangerous_mode: () => database.read(read_dangerous_mode).enabled,
-      publish_status_changed: (id) => record.live_tail.views.publish_status_changed(id),
+      publish_status_changed: (id) => record.live_tail.publish_status_changed(id),
       emit_change: () => changes.emit(),
       on_held_model_change: ticket_choice_fault.wrap((conversation_id, model, reasoning_effort) =>
         remember_ticket_choice(

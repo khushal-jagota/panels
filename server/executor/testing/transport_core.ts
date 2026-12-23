@@ -11,7 +11,7 @@ import { ConversationStore } from '../../conversation/record/data/store.ts';
 import { deployment_participants } from '../../conversation/deploy_interruptions/participants.ts';
 import { SqliteProcessConversationSystem } from '../../conversation/system.ts';
 import { message_content_text, text_message_content } from '../../conversation/message_content.ts';
-import { ConversationLiveTail } from '../../conversation/live_tail.ts';
+import { ConversationViewLiveOutput } from '../../conversation/views/live_output.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { executor_remote_recovery } from '../../lifecycle/production.ts';
 import { BackendStateStore } from '../../conversation/backend_state.ts';
@@ -29,7 +29,7 @@ export async function continue_core(database: Database, endpoint: HomeExecutor) 
   });
   database.write((tx) => store.reconcile_in_transaction(tx, endpoint.open_runs()));
   const remote = endpoint.runs.as_factory(),
-    tail = new ConversationLiveTail();
+    tail = new ConversationViewLiveOutput();
   let core!: SqliteProcessConversationSystem;
   core = new SqliteProcessConversationSystem({
     store,

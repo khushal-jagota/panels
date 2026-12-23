@@ -2,7 +2,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 
 export async function refuseLiveSubscriptions(
   target: Page | BrowserContext,
-  kind: 'navigation' | 'conversation_view' | 'conversation_events',
+  kind: 'navigation' | 'conversation_view',
   refusing: () => boolean | Promise<boolean>,
 ): Promise<void> {
   await target.routeWebSocket(/\/api\/live$/, (socket) => {

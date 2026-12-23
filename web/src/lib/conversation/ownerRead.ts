@@ -1,16 +1,11 @@
 import type { ConversationState } from "./conversationState";
 
-export type OwnerReadSnapshot = {
-  readonly latestSequence: number;
-  readonly ownerReadThroughSequence: number;
-};
-
 export type OwnerReadEligibility = {
   readonly conversationState: ConversationState | null;
   readonly documentIsVisible: boolean;
   readonly windowIsFocused: boolean;
   readonly deliveredLatestSequence: number;
-  readonly snapshot: OwnerReadSnapshot;
+  readonly ownerReadThroughSequence: number;
 };
 
 export type OwnerReadAttention = {
@@ -41,11 +36,11 @@ export function eligibleOwnerReadSequence({
   documentIsVisible,
   windowIsFocused,
   deliveredLatestSequence,
-  snapshot
+  ownerReadThroughSequence
 }: OwnerReadEligibility): number | null {
   if (conversationState === "rest") return null;
   if (!documentIsVisible || !windowIsFocused) return null;
-  if (deliveredLatestSequence <= snapshot.ownerReadThroughSequence) return null;
+  if (deliveredLatestSequence <= ownerReadThroughSequence) return null;
   return deliveredLatestSequence;
 }
 

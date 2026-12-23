@@ -577,7 +577,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (!request.headers['content-type']) pageParser(request, body, done);
       else done(null, body);
     });
-    for (const path of ['/managers/:item_id/page', '/managers/chief/page', '/chief/page']) {
+    for (const path of ['/managers/:item_id/page', '/managers/chief/page']) {
       pageApp.get<{ Params: { item_id?: string } }>(path, async (request) =>
         database.read((sql) => read_page(sql, request.params.item_id ?? CHIEF_ID)),
       );

@@ -18,8 +18,6 @@ import {
   keep_answer_attachments,
   type SentAnswerAttachment,
 } from './http/user_input.ts';
-import { open_event_tail, public_event } from './http/record.ts';
-import { pump_frames } from '../live_updates/frames.ts';
 import type { ConversationHttpWriteScope } from './http/writes.ts';
 import { readable_tool_call_detail } from './tool_detail.ts';
 import { MessageFileMissing } from './record/message_files.ts';
@@ -53,7 +51,7 @@ import { read_next_run_choice } from './record/data/run_choice.ts';
 import { MessageContentEmpty, MessageContentNotPieces } from './message_content.ts';
 import { resolve_conversation_start_request } from './logic/conversation_start_resolution.ts';
 import type { SqliteProcessConversationSystem } from './system.ts';
-import { history_message_rows, type ConversationViewRuntime } from './views/routes.ts';
+import { type ConversationViewRuntime } from './views/routes.ts';
 import { AttachmentUploadService } from './attachment_uploads/service.ts';
 import { AttachmentUploadError } from './attachment_uploads/contracts.ts';
 import { attachment_send_admission } from './attachment_send_admission.ts';
@@ -358,18 +356,6 @@ export function createConversationRoutes(
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     await createRecordedConversationRoutes(runtime)(app, services);
-    services.live_subscriptions?.register('conversation_events', (request, sink) => {
-      if (request.conversation_id === null) throw new HttpError(422, 'conversation_id is required');
-      const { after } = integer_queries(request.params, ['after']);
-      const record = require_conversation(runtime, request.conversation_id);
-      const tail = open_event_tail(
-        runtime.record,
-        request.conversation_id,
-        record.backend_key,
-        after ?? 0,
-      );
-      return pump_frames(tail.frames, tail.close, sink);
-    });
     app.get<{
       Params: { message_id: string };
       Querystring: { owner_kind?: string; owner_id?: string };
@@ -420,56 +406,6 @@ export function createConversationRoutes(
           argument_hint: entry.argument_hint,
         })),
       }),
-    );
-    app.get<{ Params: { conversation_id: string } }>(
-      '/conversations/:conversation_id/events',
-      async (request) => {
-        const { after, before, limit, message_rows } = integer_queries(request.query, [
-          'message_rows',
-          'after',
-          'before',
-          'limit',
-        ]);
-        if (limit !== null && (limit < 1 || limit > 100))
-          throw new PlannerError('validation', 'limit must be between 1 and 100', { limit });
-        if (before !== null && limit === null)
-          throw new PlannerError('validation', 'before needs a limit: it reads backwards', {
-            before,
-          });
-        if (before !== null && after !== null)
-          throw new PlannerError('validation', 'a page reads one direction: after, or before', {
-            after,
-            before,
-          });
-        const id = request.params.conversation_id;
-        const record = require_conversation(runtime, id);
-        let events;
-        let has_more;
-        if (after === null && limit !== null) {
-          events = runtime.record.store.read_latest_events(id, {
-            before_sequence: before,
-            limit: limit + 1,
-          });
-          has_more = events.length > limit;
-          events = events.slice(-limit);
-        } else {
-          events = runtime.record.store.read_events_after(id, after || 0);
-          has_more = limit !== null && events.length > limit;
-          if (limit !== null) events = events.slice(0, limit);
-        }
-        return {
-          events: events.map((event) => public_event(event, record.backend_key)),
-          ...(message_rows === 1
-            ? {
-                message_rows: runtime.record.database.read((sql) =>
-                  history_message_rows(sql, id, events),
-                ),
-              }
-            : {}),
-          has_more,
-          diagnostics_expired: runtime.record.store.diagnostics_expired(id),
-        };
-      },
     );
     app.get<{ Params: { conversation_id: string; sequence: string } }>(
       '/conversations/:conversation_id/events/:sequence/detail',

@@ -390,10 +390,7 @@
         // blur event. Ask the document again when a new row is about to be credited.
         windowIsFocused: windowIsFocused && document.hasFocus(),
         deliveredLatestSequence: reader?.transcript ? reader.safeReadThroughSequence : 0,
-        snapshot: {
-          latestSequence: view.latest_sequence,
-          ownerReadThroughSequence: readThrough
-        }
+        ownerReadThroughSequence: readThrough
       });
       if (
         eligibleSequence === null

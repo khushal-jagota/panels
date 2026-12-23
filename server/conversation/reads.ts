@@ -5,11 +5,7 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { conversation_machine_waiting_reason } from '../machines/conversation_machine.ts';
 import { accepted_unplaced_messages, read_queue } from '../message_delivery/data/messages.ts';
-import {
-  PromptQueueReason,
-  type ConversationAccess,
-  type WorkspacePathPolicy,
-} from './contracts.ts';
+import { PromptQueueReason, type WorkspacePathPolicy } from './contracts.ts';
 import type { ConversationEventKind, MessageToOwnerEventPayload } from './events.ts';
 import { public_event } from './http/record.ts';
 import { is_task_notice } from './logic/held_line.ts';
@@ -46,12 +42,10 @@ export function read_conversation_state(
     reasoning_effort: string | null;
     workspace_folder: string;
     workspace_path_policy: WorkspacePathPolicy;
-    access: ConversationAccess;
-    latest_sequence: number;
     owner_read_through_sequence: number;
   }>(
     'SELECT machine_id,backend_key,model,reasoning_effort,workspace_folder,workspace_path_policy,' +
-      'access,latest_sequence,owner_read_through_sequence FROM conversations WHERE conversation_id=?',
+      'owner_read_through_sequence FROM conversations WHERE conversation_id=?',
     [conversation_id],
   );
   if (record === undefined) return null;
@@ -70,8 +64,6 @@ export function read_conversation_state(
     workspace_folder:
       record.workspace_path_policy === 'executor_default' ? null : record.workspace_folder,
     workspace_path_policy: record.workspace_path_policy,
-    access: record.access,
-    latest_sequence: record.latest_sequence,
     owner_read_through_sequence: record.owner_read_through_sequence,
     is_running: input.is_running,
     machine_waiting_reason: conversation_machine_waiting_reason(sql, conversation_id, input.now_ms),

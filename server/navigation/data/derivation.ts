@@ -346,8 +346,6 @@ export function derive(
         `SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='${USER_MESSAGE}' ORDER BY sequence DESC LIMIT 1`,
         [id],
       )?.sequence ?? null;
-    // The iPhone app cannot read a conversation without this field. Zero means "not seen".
-    value.error_acknowledged_through_sequence = 0;
     value.lifecycle_summary = lifecycleSummary(sql, id);
     if (version === 4 || version === SCHEMA_VERSION) {
       dep('navigation_signal_publications', id);

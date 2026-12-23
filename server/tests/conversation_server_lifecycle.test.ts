@@ -561,7 +561,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
   );
   let stop: StopOptions | undefined;
   const post = (text: string, content: unknown = [{ piece: 'text', text }]) =>
-    fetch(server.address + '/api/chief/conversation/send', {
+    fetch(server.address + '/api/managers/chief/conversation/send', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({

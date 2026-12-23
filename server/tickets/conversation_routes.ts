@@ -180,27 +180,22 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     );
     return { ok: true, ...deleted };
   });
-  const chiefChats = ['/managers/chief/conversation', '/chief/conversation'];
-  for (const chat of chiefChats) {
-    app.get(chat, async () => ({
-      conversation_id: conversation_start.read_agent_conversation(
-        services.database,
-        CHIEF_AGENT_KEY,
-      ),
-    }));
-    app.get(chat + '/start-values', async () =>
-      start_values_json(conversation_start.agent_resolve(services.database)),
+  const chat = '/managers/chief/conversation';
+  app.get(chat, async () => ({
+    conversation_id: conversation_start.read_agent_conversation(services.database, CHIEF_AGENT_KEY),
+  }));
+  app.get(chat + '/start-values', async () =>
+    start_values_json(conversation_start.agent_resolve(services.database)),
+  );
+  app.post(chat + '/reset', async (request) => {
+    await conversation_start.reset_agent_conversation(
+      conversations(services),
+      services.database,
+      CHIEF_AGENT_KEY,
+      services.identity(request).principal,
     );
-    app.post(chat + '/reset', async (request) => {
-      await conversation_start.reset_agent_conversation(
-        conversations(services),
-        services.database,
-        CHIEF_AGENT_KEY,
-        services.identity(request).principal,
-      );
-      return { conversation_id: null };
-    });
-  }
+    return { conversation_id: null };
+  });
   app.get<{
     Params: {
       ticket_id: string;
@@ -227,7 +222,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     );
   });
   for (const { kind, path } of [
-    ...chiefChats.map((chat) => ({ kind: 'chief' as const, path: chat + '/send' })),
+    { kind: 'chief' as const, path: chat + '/send' },
     { kind: 'ticket' as const, path: '/tickets/:ticket_id/conversation/send' },
   ]) {
     app.post<{

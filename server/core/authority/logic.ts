@@ -123,11 +123,7 @@ export function commandTarget(
   }
   if (family === 'collections')
     return ticket(params.collection === 'blockers' ? params.container_id : params.member_id);
-  if (
-    family === 'chief' ||
-    (family === 'managers' && section === 'chief' && !params.item_id && action !== 'skill') ||
-    (family === 'workers' && section === 'chief-of-staff' && action !== 'skill')
-  )
+  if (family === 'managers' && section === 'chief' && !params.item_id && action !== 'skill')
     return read ? null : { kind: 'chief', id: 'chief' };
   if (family === 'managers') {
     const id = params.item_id;

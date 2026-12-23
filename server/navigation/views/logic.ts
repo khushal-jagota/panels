@@ -54,7 +54,6 @@ export function project(
           'latest_ask_at',
           'latest_owner_message_sequence',
           ...(withPendingAsk ? ['pending_ask', 'pending_ask_identity'] : []),
-          'error_acknowledged_through_sequence',
           'attention',
         ].map((name) => [name, value[name]]),
       ),

@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { StoredConversationEvent } from '../record/contracts.ts';
 import * as event from '../events.ts';
 import type {
   ConversationViewLens,
@@ -225,11 +226,11 @@ export class ConversationViewLiveOutput {
     writeFileSync(path + '.replacement', contents);
     renameSync(path + '.replacement', path);
   }
-  publish_event(
-    conversation_id: string,
-    sequence: number,
-    payload: event.ConversationEventPayload,
-  ): void {
+  publish_event({
+    conversation_id,
+    sequence,
+    payload,
+  }: Pick<StoredConversationEvent, 'conversation_id' | 'sequence' | 'payload'>): void {
     if (this.dock?.id === conversation_id) this.dock = undefined;
     const state = this.#conversations.get(conversation_id);
     if (state !== undefined) {

@@ -53,7 +53,7 @@ test('declared versions gate incompatible reads and writes and accepted device v
   });
   let close_during_content = false;
   let escaped_start: (() => boolean) | null = null;
-  app.post('/api/chief/conversation/send', async () => {
+  app.post('/api/managers/chief/conversation/send', async () => {
     if (close_during_content) {
       await Promise.resolve();
       admission.close('update', 'sends_closed');
@@ -249,14 +249,20 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(old_page.json().error.code).toBe('screens_outdated');
     const before_refusals = writes;
     admission.close('update', 'sends_closed');
-    const draining = await app.inject({ method: 'POST', url: '/api/chief/conversation/send' });
+    const draining = await app.inject({
+      method: 'POST',
+      url: '/api/managers/chief/conversation/send',
+    });
     expect(draining.statusCode).toBe(503);
     expect(draining.headers['x-panels-write-admitted']).toBe('false');
     expect(draining.json().error.code).toBe('update_in_progress');
     expect(writes).toBe(before_refusals);
     admission.reopen('update');
     close_during_content = true;
-    const accepted = await app.inject({ method: 'POST', url: '/api/chief/conversation/send' });
+    const accepted = await app.inject({
+      method: 'POST',
+      url: '/api/managers/chief/conversation/send',
+    });
     expect(accepted.statusCode).toBe(200);
     expect(writes).toBe(before_refusals + 1);
     // An inherited async scope must not authorize a start after the handler settles.

@@ -226,8 +226,6 @@ export type ConversationView = {
   reasoning_effort: string | null;
   workspace_folder: string | null;
   workspace_path_policy?: "home_relative" | "absolute" | "executor_default";
-  access: string;
-  latest_sequence: number;
   owner_read_through_sequence: number;
   is_running: boolean;
   /** Why messages wait for the conversation's machine, such as "Waiting for Mac 1". */

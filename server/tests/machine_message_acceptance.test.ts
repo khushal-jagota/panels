@@ -358,7 +358,7 @@ test('an owner message to an absent machine is accepted, shown waiting, and deli
       ])!.name,
   );
   expect(
-    await http('/api/chief/conversation/send', {
+    await http('/api/managers/chief/conversation/send', {
       method: 'POST',
       body: JSON.stringify({
         conversation_id: chief_conversation,
@@ -625,7 +625,7 @@ test('a Worker message is accepted, shown and answered around a stalled owner PN
   );
   await command('configure', { hold_download: true, fail_download: true });
   const owner_id = randomUUID();
-  const owner_answer = await http('/api/chief/conversation/send', {
+  const owner_answer = await http('/api/managers/chief/conversation/send', {
     method: 'POST',
     body: JSON.stringify({
       content: [

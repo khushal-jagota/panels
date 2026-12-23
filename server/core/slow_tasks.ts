@@ -54,8 +54,8 @@ export function named_work<T>(name: string | (() => string), work: () => T): T {
 const PAGE_KINDS: readonly [RegExp, string][] = [
   [/^\/api\/tickets\/[^/]+\/workspace/, 'Ticket page'],
   [/^\/api\/tickets\?/, 'Ticket list'],
-  [/^\/api\/(chief|managers\/[^/]+)\/page\/readings/, 'charts'],
-  [/^\/api\/(chief\/page|managers\/[^/]+\/(page|workspace-content))/, 'Manager page'],
+  [/^\/api\/managers\/[^/]+\/page\/readings/, 'charts'],
+  [/^\/api\/managers\/[^/]+\/(page|workspace-content)/, 'Manager page'],
   [/^\/api\/review/, 'Review'],
 ];
 /** The route and, for a page body, the kind of page. No ID, title or text. */
