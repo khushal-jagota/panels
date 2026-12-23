@@ -3031,12 +3031,27 @@ test('an interrupt returns each steer that the agent did not read, one time and 
         f.state.running_turn!.token,
         new TurnEnded({ ending: 'completed' }),
       );
-    const png = {
-      piece: 'image',
-      data: 'iVBORw0KGgo=',
-      media_type: 'image/png',
-      file_name: 'a.png',
-    };
+    const { AttachmentUploadService } = await import('../conversation/attachment_uploads/service.ts');
+    const uploads = new AttachmentUploadService(f.database, fixture_path(f.database), {
+      now: () => 100,
+      disk_free_bytes: () => 20 * 1024 ** 3,
+    });
+    const bytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const { upload_id } = uploads.reserve(OWNER, {
+      destination: { kind: 'ticket', id: ticket.id, expected_conversation_id: 'core' },
+      filename: 'a.png',
+      byte_count: bytes.length,
+    });
+    await uploads.transfer(
+      upload_id,
+      (async function* () {
+        yield bytes;
+      })(),
+    );
+    const png = { piece: 'attachment_upload', upload_id };
     let turns = 4;
     for (const attachments of [[], [png]]) {
       void send(`work ${turns}`, 'queue');
@@ -3045,7 +3060,16 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       const { proposal_id } = read(f.database, ticket.id);
       const command = { decision: 'send_back', field: 'consequences', proposal_id, attachments };
       f.database.write((tx) =>
-        apply(tx, 'decide', ticket.id, `d${turns}`, { ...command, message: 'Redo.' }, OWNER, 100),
+        apply(
+          tx,
+          'decide',
+          ticket.id,
+          `d${turns}`,
+          { ...command, message: 'Redo.' },
+          OWNER,
+          100,
+          uploads,
+        ),
       );
       await steer_opener(`redo ${turns}`, true);
       const cancels = f.cancels.length;
