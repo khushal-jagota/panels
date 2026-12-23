@@ -1808,6 +1808,23 @@ import UserNotifications
         XCTAssertEqual(model.composer.draft, "The main actor remains available")
     }
 
+    func testChangingLensDuringPhotoPreparationSendsTheSameDraftOnce() async throws {
+        let probe = PhotoPreparationProbe()
+        let (model, _) = chat(imageWorkStarted: { probe.observe() })
+        model.composer.attachments = [.init(piece: "image", data: try ConversationTests.heicPhoto().base64EncodedString(),
+            mediaType: "image/heic", fileName: "Restored.heic")]
+        model.composer.draft = "Original"
+        let send = Task { await model.send(to: .ticket("ticket")) }
+        await fulfillment(of: [probe.started], timeout: 3)
+        model.lens = .team
+        probe.release()
+        let accepted = await send.value
+        XCTAssertTrue(accepted)
+        try await settle(model)
+        XCTAssertEqual(OfflineProtocol.state.writes.count, 1)
+        XCTAssertEqual(model.composer.draft, "")
+    }
+
     func testRestoredPhotoPreparationCannotSendAfterDraftOrDestinationChanges() async throws {
         for change in ["draft", "destination", "file"] {
             let probe = PhotoPreparationProbe()

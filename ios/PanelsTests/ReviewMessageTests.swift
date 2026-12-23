@@ -385,7 +385,7 @@ import XCTest
         XCTAssertTrue(saved, "The reply counts at once")
         try await waitForReply(decision, state: .failed, api: api)
         XCTAssertEqual(decision.attempt?.state, .failed)
-        XCTAssertEqual(decision.attempt?.note, "Not sent · Server returned HTTP 422.")
+        XCTAssertEqual(decision.attempt?.note, "Not sent · unsupported or invalid conversation image")
         XCTAssertEqual(decision.attempt?.message?.content.last?.mediaType, "image/jpeg")
         let preparedPhoto = decision.composer.attachments.first
         let originalID = try XCTUnwrap(decision.attemptID)

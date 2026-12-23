@@ -1746,12 +1746,12 @@ struct ConversationTailWaits {
         guard let api = composer.persistenceAPI, !composer.sending, !preparingPhoto, !composer.hasPendingVoice,
               !composer.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !composer.attachments.isEmpty else { return false }
         composer.sendError = nil
-        let generation = readerGeneration
+        let destination = conversationID
         let content: [ConversationSend.Piece]
         do { content = try await composer.preparedContent() }
         catch is CancellationError { return false }
         catch { composer.sendError = error.localizedDescription; return false }
-        guard generation == readerGeneration else { return false }
+        guard destination == conversationID, composer.persistenceOwner == owner else { return false }
         let id = UUID().uuidString
         var message = ConversationSend(conversationId: conversationID, content: content,
             senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
