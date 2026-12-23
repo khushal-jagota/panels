@@ -1,5 +1,5 @@
 /* ---- The new section on the landing page ---- */
-.room.pks{--h:max(600px,min(66.6vw,100svh));--wall:#ddb99c;height:max(var(--h),100svh)}
+.room.pks{--h:max(600px,min(66.6vw,100svh));--wall:#dab394;height:max(var(--h),100svh)}
 /* The whole scene is always in view. The wall goes on to its left. */
 .scn,.ext{position:absolute;bottom:0;height:var(--h);background-image:var(--scene);background-repeat:no-repeat}
 .scn{right:0;aspect-ratio:3/2;background-size:100% 100%;container-type:size;z-index:1}
