@@ -37,13 +37,6 @@ test('publication accepts the committed reviewer and refuses a job-edited review
       contract_sha256: await contract_digest(root),
       oldest_supported_build: MINIMUM_SUPPORTED_BUILD,
       decision: 'compatible',
-      internal_testflight: {
-        group: 'Team',
-        build: MINIMUM_SUPPORTED_BUILD,
-        expires_at: '2099-01-01T00:00:00Z',
-        read_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-        external_groups: [{ name: 'Beta', testers: 0 }],
-      },
       evidence: 'Private committed-review fixture only, without publication or device approval.',
     };
     await mkdir(dirname(join(root, REVIEW_PATH)), { recursive: true });
