@@ -1,13 +1,10 @@
 import Foundation
 
-/// How a piece of text looks. `html` is source that the reader passes through.
 struct FormattedMarks: Hashable, Sendable {
     var bold = false, italic = false, strike = false, code = false, html = false
-    /// An address, or `ownText` for an address that is written out in the text itself.
     var link: String?
     var image: String?
     static let ownText = ""
-    /// Its source has signs around the text, so nothing can move out of it.
     var isSealed: Bool { code || html || link != nil || image != nil }
 }
 
@@ -16,24 +13,20 @@ struct FormattedRun: Equatable, Sendable {
     var marks = FormattedMarks()
 }
 
-/// One paragraph, heading or list row of the source. Its identity follows the text while a
-/// person edits, so an untouched block can give back its own source byte for byte.
+/// A block's identity follows the text while a person edits, so an untouched block can give back
+/// its own source byte for byte.
 final class FormattedBlock: NSObject, Sendable {
     enum Kind: Equatable, Sendable {
         case paragraph, heading, bullet, number, quote, code
-        /// A table, raw HTML or another form that the editor shows and does not change.
         case fixed
     }
     let kind: Kind
-    /// The signs before the text, for a block that is written again.
     let prefix: String
     let depth: Int
     let source: String
-    /// The line ends up to the next block.
     let after: String
     let runs: [FormattedRun]
     let index: Int
-    /// The block that List changed into this one.
     let origin: FormattedBlock?
 
     init(_ kind: Kind, prefix: String = "", depth: Int = 0, source: String = "", after: String = "",
@@ -44,15 +37,12 @@ final class FormattedBlock: NSObject, Sendable {
     var isRow: Bool { kind == .bullet || kind == .number }
 }
 
-/// Reads Markdown into blocks and writes edited blocks back. No screen code.
 enum FormattedTextSource {
     struct Shown { var runs: [FormattedRun]; var block: FormattedBlock? }
     struct Text {
-        /// The hidden header of a skill, then any empty lines before the first block.
         let header: String, lead: String
         let blocks: [FormattedBlock]
     }
-    /// A line end inside one block, as the text view shows it.
     static let lineBreak = "\u{2028}"
 
     private static let rule = #"^\s*([-*_])(\s*\1){2,}\s*$"#
@@ -68,7 +58,7 @@ enum FormattedTextSource {
         let lines = splitLines(body)
         let labels = lines.compactMap { match($0.text, #"^ {0,3}\[(\\.|[^\]\\])+\]:"#).map { String($0.drop { $0 == " " }.dropLast()).lowercased() } }
         var lead = "", blocks: [FormattedBlock] = [], at = 0
-        var columns: [Int] = [] // where the text of each open list row starts
+        var columns: [Int] = []
         while at < lines.count {
             let first = lines[at]
             if first.isBlank { lead += first.whole; at += 1; continue }
@@ -82,7 +72,7 @@ enum FormattedTextSource {
             var kind = FormattedBlock.Kind.paragraph, prefix = String(first.text.prefix { $0 == " " || $0 == "\t" })
             var runs: [FormattedRun]?, depth = columns.filter { $0 <= column }.count
             if column >= base + 4 {
-                kind = .fixed // Markdown reads this as code.
+                kind = .fixed
                 take { !$0.isBlank && indent($0.text) >= base + 4 }
             } else if let fence = match(first.text, #"^[ \t]*(`{3,}(?=[^`]*$)|~{3,})"#).map(trim) {
                 kind = prefix.isEmpty ? .code : .fixed
@@ -110,7 +100,7 @@ enum FormattedTextSource {
                 }
                 var body = lines[start..<at].map(\.text).joined(separator: "\n")
                 if kind == .paragraph, at < lines.count, let line = match(lines[at].text, #"^ {0,3}(=+|-+)[ \t]*$"#) {
-                    at += 1; kind = .heading; prefix = line.contains("=") ? "# " : "## " // A heading with a line under it.
+                    at += 1; kind = .heading; prefix = line.contains("=") ? "# " : "## "
                 } else { body = String(body.dropFirst(prefix.count)) }
                 runs = inline(body)
                 let nested = kind != .paragraph && match(body, #"^\s*(#{1,6}[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t]|`{3}|~{3}|\||<(?![a-zA-Z0-9+.-]+[:@])[a-zA-Z/!?])"#) != nil
@@ -134,8 +124,8 @@ enum FormattedTextSource {
         return .init(header: header, lead: lead, blocks: lockQuotes(blocks))
     }
 
-    /// Each line of a quote is its own block. A quote stays as it is if a link, bold text or
-    /// code goes on in its next line, because one line alone does not show that.
+    /// A quote stays as it is if a link, bold text or code goes on in its next line, because one
+    /// line alone does not show that.
     private static func lockQuotes(_ blocks: [FormattedBlock]) -> [FormattedBlock] {
         func body(_ block: FormattedBlock) -> String? { match(block.source, #"^ {0,3}>[ \t]?"#).map { String(block.source.dropFirst($0.count)) } }
         func words(_ text: String) -> [Substring] { text.split(whereSeparator: \.isWhitespace) }
@@ -158,8 +148,7 @@ enum FormattedTextSource {
         return out
     }
 
-    /// The copies of its own header at the start of a skill's text, with the empty lines
-    /// around them. The rule of `web/src/lib/settings/skillFrontmatter.ts`.
+    /// The rule of `web/src/lib/settings/skillFrontmatter.ts`.
     static func splitHeader(_ source: String) -> (header: String, body: String) {
         let lines = splitLines(source)
         var at = 0, found = 0
@@ -171,12 +160,10 @@ enum FormattedTextSource {
                   let end = lines[(key + 1)...].firstIndex(where: { trim($0.text) == "---" }) else { break }
             at = end + 1; found = at
         }
-        // Empty lines without a header stay with the text, which keeps them as its lead.
         if found > 0 { while found < lines.count, lines[found].isBlank { found += 1 } }
         return (lines[..<found].map(\.whole).joined(), lines[found...].map(\.whole).joined())
     }
 
-    /// The text of one block, with a space for each line end that Markdown does not show.
     static func inline(_ source: String) -> [FormattedRun] {
         // Markdown does not know the line break as a space, so bold text next to one is not bold.
         // An address ends only at a normal space, so one stands before it.
@@ -206,21 +193,17 @@ enum FormattedTextSource {
 
     // MARK: Write
 
-    /// A block that shows what it showed at first gives back its own source.
     static func write(_ shown: [Shown], as text: Text) -> String {
         var parts: [Shown] = []
         for part in shown {
-            // An empty paragraph goes away, unless the source has it.
             if part.runs.allSatisfy({ isBlank($0.text) }) {
                 guard let block = part.block, block.index >= 0, part.runs == block.runs, parts.last?.block !== block else { continue }
             }
-            // Lines pasted into a block of code stay one block.
             if let last = parts.last, part.block?.kind == .code, last.block === part.block {
                 parts[parts.count - 1].runs = [.init(text: (last.runs + [.init(text: lineBreak)] + part.runs).map(\.text).joined())]
             } else { parts.append(part) }
         }
         guard !parts.isEmpty else { return text.header }
-        // After a split, the part that still shows the full text keeps the source.
         var keepers: [FormattedBlock: Int] = [:]
         for (index, part) in parts.enumerated() {
             guard let block = part.block else { continue }
@@ -230,7 +213,6 @@ enum FormattedTextSource {
         let lineEnd = (text.header + text.lead + text.blocks.map { $0.source + $0.after }.joined()).first(where: \.isNewline).map(String.init) ?? "\n"
         var out = text.header + text.lead, number = 0
         if !out.isEmpty, out.last?.isNewline == false { out += lineEnd }
-        // Where the text of each open row starts, and if its signs are new.
         var columns: [(start: Int, isNew: Bool)] = []
         for (index, part) in parts.enumerated() {
             let block = part.block, before = index > 0 ? parts[index - 1].block : nil
@@ -238,7 +220,6 @@ enum FormattedTextSource {
             guard let block else { out += write(part.runs); columns = []; continue }
             let isKeeper = keepers[block] == index
             number = before === block ? number + 1 : Int(block.prefix.filter(\.isNumber)) ?? 0
-            // A new row of a list counts on, and starts without a check mark.
             var prefix = isKeeper ? block.prefix : block.prefix
                 .replacingOccurrences(of: #"\d+"#, with: "\(number)", options: .regularExpression)
                 .replacingOccurrences(of: #"\[[xX]\]"#, with: "[ ]", options: .regularExpression)
@@ -274,7 +255,6 @@ enum FormattedTextSource {
         return out + (text.blocks.last?.after ?? "")
     }
 
-    /// The line ends between two blocks. Two blocks that were neighbors keep their own.
     private static func gap(_ before: FormattedBlock?, _ next: FormattedBlock?, _ lineEnd: String) -> String {
         let own = before?.after ?? ""
         if let before, let next, before.index >= 0, next.index == before.index + 1 { return own }
@@ -290,7 +270,6 @@ enum FormattedTextSource {
         return fence + info + end + words.replacingOccurrences(of: lineBreak, with: end) + end + fence
     }
 
-    /// How plain text goes out. An address stays as typed, unless its signs would read as marks.
     private struct Signs { let waves: Bool; var keepsAddresses = true }
 
     static func write(_ runs: [FormattedRun]) -> String {
@@ -323,7 +302,6 @@ enum FormattedTextSource {
         }
     }
 
-    /// Bold holds italic, italic holds strike, and each one opens and closes around its longest piece.
     private static func spans(_ runs: [FormattedRun], _ marks: [KeyPath<FormattedMarks, Bool>], _ signs: Signs) -> String {
         guard let mark = marks.first else { return leaves(runs, signs) }
         let rest = Array(marks.dropFirst())
@@ -373,8 +351,8 @@ enum FormattedTextSource {
 
     private static func address(_ text: String) -> String { match(text, #"[\s()<>]"#) == nil ? text : "<\(text)>" }
 
-    /// Puts a backslash only where Markdown would read a sign. An address that a person typed
-    /// is a link in Markdown, and a backslash there is a part of the address.
+    /// An address that a person typed is a link in Markdown, and a backslash there is a part of
+    /// the address.
     private static func escaped(_ text: String, _ signs: Signs, isInLink: Bool) -> String {
         if !isInLink, signs.keepsAddresses, let place = text.range(of: address, options: .regularExpression) {
             return escaped(String(text[..<place.lowerBound]), signs, isInLink: true) + text[place]
@@ -398,7 +376,6 @@ enum FormattedTextSource {
         return out
     }
 
-    /// Line ends, and a backslash where a line would start as a heading, a row or a rule.
     private static func lines(_ text: String) -> String {
         var parts = text.components(separatedBy: lineBreak)
         while parts.count > 1, isBlank(parts[parts.count - 1]) { parts.removeLast() }
@@ -418,7 +395,7 @@ enum FormattedTextSource {
     private static func canWrite(_ body: String, _ labels: [String]) -> Bool {
         let shown = inline(body), small = body.lowercased()
         return match(body, #"(?<!\\)\]\([^)]*\s["'(]"#) == nil && match(body, #"\[\^[^\]]+\]"#) == nil
-            && match(body, #"\n[ \t]*:?-+:?[ \t]*\|[ \t:|-]*(\n|$)"#) == nil // A table without bars at its sides.
+            && match(body, #"\n[ \t]*:?-+:?[ \t]*\|[ \t:|-]*(\n|$)"#) == nil
             && !labels.contains { small.contains($0) }
             // The parser changes some addresses, such as one with "{" or a space.
             && shown.allSatisfy { run in [run.marks.link, run.marks.image].allSatisfy { $0.map { $0 == FormattedMarks.ownText || body.contains($0) } ?? true } }
@@ -452,11 +429,9 @@ enum FormattedTextSource {
         let line = trim(text)
         return line.count >= open.count && line.allSatisfy { $0 == open.first }
     }
-    /// The sign of a row without its check box.
     private static func rowStart(_ prefix: String) -> String {
         prefix.replacingOccurrences(of: #"\[[ xX]\][ \t]+$"#, with: "", options: .regularExpression)
     }
-    /// The column of the first letter, or of the end of `upTo`. A tab goes to the next multiple of four.
     private static func indent(_ text: String, upTo prefix: String? = nil) -> Int {
         (prefix ?? String(text.prefix { $0 == " " || $0 == "\t" })).reduce(0) { $1 == "\t" ? ($0 / 4 + 1) * 4 : $0 + 1 }
     }

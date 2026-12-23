@@ -12,14 +12,14 @@ private struct PickedVideo: Transferable, Sendable {
             let destination = FileManager.default.temporaryDirectory
                 .appendingPathComponent(UUID().uuidString).appendingPathExtension(source.pathExtension)
             try await Task.detached(priority: .userInitiated) {
-                try FileManager.default.copyItem(at: source, to: destination)
+                do { try FileManager.default.copyItem(at: source, to: destination) }
+                catch { throw FileAttachments.explained(error) }
             }.value
             return PickedVideo(url: destination)
         }
     }
 }
 
-/// Which picker is open, and the draft where the User opened it.
 struct AttachmentPicking {
     var draft: ConversationModel?
     var photos = false, camera = false, files = false
@@ -38,20 +38,7 @@ struct AttachmentMenu<Trigger: View>: View {
 
     var body: some View {
         Menu {
-            Button("Photos", systemImage: "photo.on.rectangle") {
-                textEntry?.endEditing()
-                picking = AttachmentPicking(draft: model, photos: true)
-            }
-            if cameraAvailable {
-                Button("Camera", systemImage: "camera") {
-                    textEntry?.endEditing()
-                    picking = AttachmentPicking(draft: model, camera: true)
-                }
-            }
-            Button("Files", systemImage: "folder") {
-                textEntry?.endEditing()
-                picking = AttachmentPicking(draft: model, files: true)
-            }
+            if let off = model.filesOff { Section(off) { pickers }.disabled(true) } else { pickers }
             if let command {
                 Divider()
                 Button("Command", systemImage: "slash.circle", action: command)
@@ -60,10 +47,27 @@ struct AttachmentMenu<Trigger: View>: View {
             trigger()
         }
         .menuOrder(.fixed)
-        // A hardware query can block a scroll when the transcript refreshes.
-        // Check on entry and when the app returns from Settings.
+        // A camera hardware query can block a scroll when the transcript refreshes, so check only
+        // on entry and on return from Settings.
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { cameraAvailable = UIImagePickerController.isSourceTypeAvailable(.camera) }
+        }
+    }
+
+    @ViewBuilder private var pickers: some View {
+        Button("Photos", systemImage: "photo.on.rectangle") {
+            textEntry?.endEditing()
+            picking = AttachmentPicking(draft: model, photos: true)
+        }
+        if cameraAvailable {
+            Button("Camera", systemImage: "camera") {
+                textEntry?.endEditing()
+                picking = AttachmentPicking(draft: model, camera: true)
+            }
+        }
+        Button("Files", systemImage: "folder") {
+            textEntry?.endEditing()
+            picking = AttachmentPicking(draft: model, files: true)
         }
     }
 }
@@ -138,20 +142,18 @@ struct AttachmentPickers: ViewModifier {
                         }
                     }
                 }
-            } catch { model.error = error.localizedDescription; Haptics.play(.error) }
+            } catch { model.composerError = error.localizedDescription }
         }
     }
 
-    /// A picker failure can appear on a tile instead of the error line.
     private func attaching(to model: ConversationModel, _ work: @escaping @MainActor () async -> Void) {
-        let shown = model.error
+        model.composerError = nil
         let failures = model.attachments.filter { $0.preparationError != nil }.count
         Task {
             if multiple { model.importsInFlight += 1 }
             defer { if multiple { model.importsInFlight -= 1 } }
             await work()
-            if model.attachments.filter({ $0.preparationError != nil }).count > failures { Haptics.play(.error) }
-            else { Haptics.playError(shown: shown, now: model.error) }
+            if model.composerError == nil, model.attachments.filter({ $0.preparationError != nil }).count > failures { Haptics.play(.error) }
         }
     }
 }

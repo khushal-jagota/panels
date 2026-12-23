@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The server's update appears here until the owner confirms it or a restart starts.
 struct UpdatesView: View {
     @Environment(AppStore.self) private var store
 
@@ -143,7 +142,6 @@ struct NativeUpdateCover: View {
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(PanelsTheme.strong)
                 .contentTransition(.opacity)
-                // Fade the words without sliding the icon across the title as the stack grows.
                 .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: update.title)
                 .accessibilityAddTraits(.isHeader)
             if !update.lead.isEmpty {
@@ -205,7 +203,6 @@ extension AppStore {
         Task {
             guard api.baseURL == baseURL else { return }
             await updateActions.perform(action, status: status, api: api) { await resource.refreshNow() }
-            // Success means the server accepted the request; the update itself reports on this page.
             if updateActions.error == nil { Haptics.play(.success) } else { Haptics.playError(shown: shown, now: updateActions.error) }
         }
     }

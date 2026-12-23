@@ -1,24 +1,35 @@
 import SwiftUI
 
-/// How the read of the model list went for one opening of a sheet.
 struct ModelListRead {
     var loaded = false
     var openingFailed = false
-    /// Why this sheet's own read failed. A later failure leaves a filled sheet alone.
     @MainActor func error(_ catalog: ResourceHandle<TicketBackendCatalog>) -> String? {
         loaded && (openingFailed || catalog.value == nil) ? catalog.failure?.message : nil
     }
 }
 
-/// The inside of a model sheet: the backend, the model, the reasoning and the button that uses
-/// them. A tap on a choice stays in the sheet. Only `use` writes.
+struct ModelListStatus: View {
+    let catalog: ResourceHandle<TicketBackendCatalog>
+    let read: ModelListRead
+    let backend: String
+    let selected: TicketBackend?
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        switch ModelListNote.of(loaded: read.loaded && catalog.value != nil, failed: read.error(catalog) != nil, selected: selected) {
+        case .loading: RingSpinner("Loading models…")
+        case .unavailable: Text(backend.isEmpty ? "No backends available on this machine." : "\(store.backendLabel(backend)) is unavailable on this machine.")
+        case nil: EmptyView()
+        }
+    }
+}
+
 struct ModelChoiceSections: View {
     let catalog: ResourceHandle<TicketBackendCatalog>
     let read: ModelListRead
     @Binding var picks: ModelChoice
     var locked = false
     var canUse = true
-    /// Why the last press did not save. It stands beside the button, because the list above can be long.
     var saveError: String?
     let use: (TicketBackend) -> Void
     @Environment(AppStore.self) private var store
@@ -28,11 +39,7 @@ struct ModelChoiceSections: View {
         let selected = backends.first { $0.id == picks.backend }, efforts = picks.efforts(in: selected)
         let choice = picks.picked(in: selected), error = read.error(catalog)
         Section {
-            switch ModelListNote.of(loaded: read.loaded && catalog.value != nil, failed: error != nil, selected: selected) {
-            case .loading: RingSpinner("Loading models…")
-            case .unavailable: Text(picks.backend.isEmpty ? "No backends available on this machine." : "\(store.backendLabel(picks.backend)) is unavailable on this machine.")
-            case nil: EmptyView()
-            }
+            ModelListStatus(catalog: catalog, read: read, backend: picks.backend, selected: selected)
             if read.loaded && !backends.isEmpty {
                 Picker("Backend", selection: Binding(get: { picks.backend }, set: { picks.selectBackend($0, in: backends); Haptics.play(.selection) })) {
                     if selected == nil { Text("Choose a backend").tag(picks.backend) }
@@ -70,8 +77,7 @@ struct ModelChoiceSections: View {
     }
 }
 
-/// Reads the list when the sheet opens and fills in the setup that it starts from. Attach it to
-/// the whole form, because a modifier on its sections runs once for each of them.
+/// Attach it to the whole form, because a modifier on its sections runs once for each of them.
 struct ModelListLoading: ViewModifier {
     let catalog: ResourceHandle<TicketBackendCatalog>
     @Binding var read: ModelListRead

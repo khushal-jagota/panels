@@ -28,7 +28,7 @@ struct ReviewReturnedCard: View {
     private var deleted: Bool { missing || returned?.text == ReturnedDecision.deleted }
     /// Without the Ticket there is no conversation to send to. The banner explains a loss.
     private var failureNote: String? {
-        guard ticket == nil, !deleted, store.connection == "Following changes" else { return nil }
+        guard ticket == nil, !deleted, store.followsChanges else { return nil }
         return failedRead?.note(contact: store.client.serverConnection?.contact)
     }
     private var locked: Bool { capturing || finished || composer.preparingPhoto }
@@ -69,7 +69,7 @@ struct ReviewReturnedCard: View {
         .task(id: "\(isActive):\(store.connectionSession)") {
             guard isActive, let returned else { return }
             composer.restore(owner: owner, api: store.client, draftID: returned.draftID, recoverConversationID: false)
-            if ticket == nil { ticket = store.client.cachedTicket(item.ticketId) }
+            if ticket == nil { ticket = await store.resources.held(TicketResources.detail(item.ticketId))?.detail }
             await load()
         }
     }
@@ -101,7 +101,7 @@ struct ReviewReturnedCard: View {
         composer.conversationID = ticket.conversationId
         Haptics.prepare(.success)
         Task {
-            guard await composer.send(to: owner, using: store.client) else { return }
+            guard await composer.send(to: owner) else { return }
             Haptics.play(.success)
             finish()
         }

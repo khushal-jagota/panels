@@ -31,7 +31,10 @@ no longer holds:
   its skip ends with the app;
 - a proposal that moved to another reviewer while on screen. It stays as a notice
   that says who reviews it now, its actions are off, and Skip or the swipe moves on.
-  A move the owner makes from the card's own Reviewer sheet takes the card away.
+  A move gives the proposal a new number, so the phone knows it by Ticket, field and filing time.
+  A move the owner makes from the card's own Reviewer sheet takes the card away;
+- a proposal that the queue dropped while the live view still shows it with the owner. The card
+  waits for that view, which says if it moved, was decided, or is blocked or in the backlog.
 
 A card handled here stays hidden until its saved work or the server queue hides it, so it
 never shows again before then; a refusal brings it back. A saved mark read or reply hides a
@@ -53,12 +56,20 @@ cards that were skipped when the pass began.
   switching between Review new and Review skipped is synchronous with no tail-window reads or hold
   timers.
 - **Offline buffer.** The phone persists only skips that have not reached `POST /api/review-skips`
-  yet, keyed per server installation. An offline skip hides its exact card mark across relaunches
-  and flushes when the connection recovers; a 4xx-refused skip is dropped. Once accepted, the
-  unsent entry clears and `/api/review/queue` refreshes. Unsent skips untouched for 30 days are
-  removed.
-- **Installations.** When the server's installation changes during a run, Review returns
-  to its summary and starts over with that installation's pending skips.
+  yet, under the server address and the queue's `scope`, the server's lasting name. An offline skip
+  hides its exact card mark across relaunches and server restarts, and flushes when the connection
+  recovers. Once accepted, the unsent entry clears and `/api/review/queue` refreshes. Only a 400
+  from the server that names one skip by its place in the batch ends that skip, and the others go
+  again. An ended sign-in, the answer of a proxy or a server error keeps every skip. Unsent skips
+  untouched for 30 days are removed.
+- **Older names.** A home without `scope` keeps its skips under `installation_id`, which is new at
+  each start. When `scope` arrives, every skip under an old name of that address moves to it. An
+  old record goes only after the skips are saved under `scope`. If a home steps back to a release
+  without `scope`, the skips under `scope` wait on the phone until it sends `scope` again.
+- **Another server.** When another `scope` or another address answers during a run, Review returns
+  to its summary and starts over with that server's pending skips. A restart with the same `scope`
+  keeps the pass open, and so does the first `scope` of a home. Without `scope`, a new
+  `installation_id` counts as another server.
 - **Counts.** Each card counts as skipped when the server marked it `skipped` or an unsent local
   skip still covers its mark. A card skipped in this pass that gains a newer part counts as new,
   though the active pass still hides it.
@@ -127,10 +138,32 @@ a light impact on proposals and selection feedback on messages and asks. Crossin
 threshold gives a light impact.
 
 The next cards are read ahead, three at a time with the shown one: a proposal with its
-worker manifest, a message with its unread run, an ask with its wording. Each read is
-also saved on the phone. Offline, a message or ask card uses that saved copy, so Mark
+workflow, a message with its unread run, an ask with its wording. Each read is
+also saved on the phone. Offline, a card uses that saved copy, so a decision, Mark
 read and an answer still save. A card this phone never read acts on the cached
-`/api/review/queue` entry instead. Each message carries its newest message sequence to the
+`/api/review/queue` entry instead. A proposal card that this phone never read waits
+for its first read.
+
+A proposal card reads the Ticket from the same shared copy as the Ticket page
+(`TicketResources.detail`). While Review is open, it holds the copies of the shown card and
+the next two. The card keeps its own Ticket after each read, so a change of the shared copy
+moves nothing under the reader. It takes the shared copy again when it opens, when its
+Ticket changes, on a pull and on a new connection. Only the field, the time and the number of
+the proposal say if the proposal changed. The card reads the Ticket directly (`GET /api/tickets`)
+in these cases, and the shared copy counts again only after a new read:
+
+- before and after a change of Reviewer
+- after the server refused a decision on the card, but not after the phone gave up sending it
+- when the shared copy does not hold the proposal that the queue names.
+
+The mark for that new read is only in memory. It goes after a restart, after five minutes
+without use, or when memory is low. With no network, the card can then show the Reviewer from
+before the change. The server refuses an approval or a send-back made from it.
+
+The server checks the proposal number and the Reviewers of each decision, so an old copy
+cannot approve a changed proposal.
+
+Each message carries its newest message sequence to the
 owner (`latest_sequence`), and each ask carries its `pending_ask` while it is 4 KB or less.
 A message card then shows only its title and recap. Its Mark read reads through that newest
 message, so a later message stays unread. This is a deliberate exception to "Mark read
@@ -144,6 +177,7 @@ longer than that waits for the connection, as does a card whose ask is larger th
 ### Proposal card
 
 The proposal starts with the stage and Reviewer on one line, the same header as on the Ticket page.
+The Reviewer button and Reviewer sheets show a face beside User, Manager and The Boss when the line fits, and omit faces at accessibility text sizes.
 The Reviewer opens a sheet that moves this review: a choice between User and The Boss or the Manager,
 and an optional note for them. The keyboard stays closed until a press on the note. Save sends the move
 and the note in one edit, after a read of the Ticket. If the proposal changed, nothing moves and the
@@ -159,8 +193,11 @@ The note, Send back and Approve sit inside the card. The two decisions share a q
 The approval that ends the Ticket says Finish, here and on the Ticket page: the next saved stage is Done.
 At accessibility text sizes, the controls stay above the keyboard and the decisions stack.
 The note accepts text, voice and files. A file alone suffices for Send back.
+At a command stage the note takes text only. A file that it already holds stays, and both
+decisions wait until the person removes it.
 An empty request puts the cursor in the note. Brief omits Send back.
-Without a Worker conversation the card explains why Send back is unavailable.
+Without a Worker conversation the card explains why Send back is unavailable, except at a
+command stage, where the command's next run takes the note.
 If the first read of a card fails, the card shows the reason and Try again as soon as the server
 answers anything else. During a loss the card stays quiet, because the connection banner explains
 it. It reads again when the server returns.
@@ -211,13 +248,29 @@ the phone read. A saved revision command without a receipt fails after Update. T
 phone keeps its note and requires a new review.
 
 The microphone records AAC locally after permission, then calls the existing
-conversation voice-transcription endpoint. Words append to the note. The recording
-is saved on disk first, and the outbox transcribes it, including after reconnect or
-relaunch. Meanwhile the note reads `saved`; it reads `transcribing`, with a spinner,
-only while the request is in flight. A failed transcription keeps the audio and
-offers Retry. Explicit discard removes it.
+conversation voice-transcription endpoint. Words join the note with one space. The
+recording is saved on disk first, and the outbox transcribes it, including after
+reconnect or relaunch. Meanwhile the note reads `saved`; it reads `transcribing`,
+with a spinner, only while the request is in flight. A failed transcription keeps
+the audio and offers Retry. Explicit discard removes it.
 
 ### Message card
+
+Review gets the server read mark and the messages after it from
+`GET /api/conversation/conversations/{id}/unread-messages`. The card keeps the text
+already on screen if another device advances the mark. It adds only newer messages.
+A newly opened card uses the new answer. Mark read waits for the refresh, but the
+last message on screen at the tap limits what it marks.
+
+After Mark read through a message, the card stays hidden until the queue read mark
+reaches that message. Any messages still in the queue then appear, even if the first
+remaining message has the same time as the old one. A refusal brings the card back.
+
+A server error keeps the saved text and shows the reason. Without saved text, Mark
+read stays off and Skip moves on without covering unseen messages. If the connection
+drops, the banner reports it. Only then can a card without saved text use the saved
+queue limit for Mark read and Skip. An old event answer can supply the text after an update.
+The phone never asks the server for that old answer.
 
 A message card shows its `Message` header, then the complete unread run as markdown,
 attached images and files, and linked photos and videos inline. The dock holds the
@@ -257,6 +310,8 @@ shows what the agent wants to do and offers only its own choices. A question can
 take one choice or several. Each question that accepts other answers has a composer
 for words and files. In a single-choice question, typing replaces the selection.
 Send answer submits all questions together.
+If the server marks the question with `can_decline`, Decline refuses it and the agent goes on.
+It asks first when the answer has words, a choice or a file.
 
 The outbox saves the answer before the Review card leaves. The matching request
 stays hidden while the answer waits, even after a relaunch. A refusal brings the
@@ -299,9 +354,10 @@ Simulator.
   reviewer-move notice; and refusal cards built from each proposal's latest saved decision.
 - `ReviewSkipsTests` checks the unsent offline skip buffer and session: a pending skip ends
   when its card gains a newer part, wire round-tripping with underscore conversation IDs,
-  offline persistence across relaunch, flushing when online, dropping on 4xx refusal,
+  offline persistence across relaunch, the take-over by `scope`, flushing when online,
+  ending only a skip that the server names,
   fail-closed behavior when `available` is false, new-before-skipped entry, and state reset
-  on installation change.
+  when another server answers but not on a restart.
 - `NavigationViewTests` checks navigation frame application, Ticket/Manager workspace
   presentation, `/api/review/queue` decoding (preserving underscore conversation keys in
   `skip_mark`, decoding `user_input` and `credential_request` `pending_ask`, fail-closed
@@ -314,7 +370,9 @@ Simulator.
   tap saves through sequence 66 and that 67 survives the exit on the same card ID.
   The artifact cases check the last shown boundary, a boundary of zero, and a refusal.
 - `ReviewDecisionTests` covers approval with the visible proposal id, next gate and
-  holder; changed proposals; send-back guidance; a refused decision bringing back its
+  holder; changed proposals; the shared Ticket copy: a card read early and then revised, a new
+  version with the same proposal, three cards offline after a restart, a change of Reviewer,
+  and a refusal while the copy is old; the title of a deleted Ticket in chat; send-back guidance; a refused decision bringing back its
   note and attachments; voice; and deployment expiry.
 - `OutboxRecoveryTests` (in `OfflineTests.swift`) checks that a decision's
   attachments are frozen before sending, resent as the same bytes after a lost

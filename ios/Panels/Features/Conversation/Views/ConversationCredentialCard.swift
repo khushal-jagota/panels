@@ -2,26 +2,19 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// A credential request in Chat and Review, as the web card draws it: a pending request asks for the
-/// key with Save and Decline, and a settled one is one quiet line with its delivery.
-/// Typed values stay in the screen's memory-only drafts (CredentialRequestDrafts).
 struct ConversationCredentialCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let request: ConversationBody
     let drafts: CredentialRequestDrafts
     let readOnly: Bool
-    /// Who asks, where the screen around the card does not say it.
     var requester: String? = nil
-    /// In the conversation thread the request is an item (the conversation items' design):
-    /// a row with the ring and "Needs User input" that opens onto the form. Review keeps its card.
-    /// The thread keeps whether it is open, so the row can leave the screen.
     var threadOpen: Binding<Bool>? = nil
     @State private var showsKey = false
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.conversationRowTap) private var rowTap
     @State private var importing = false
-    /// The file field being chosen. The picker clears `importing` before its completion runs.
+    /// The picker clears importing before its completion runs.
     @State private var importTarget: String?
 
     var body: some View {
@@ -66,7 +59,7 @@ struct ConversationCredentialCard: View {
         let replacement = CredentialRequestEntry.isReplacement(current)
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                Text(["Needs User input", requester].compactMap { $0 }.joined(separator: " · ")).conversationMetadata().foregroundStyle(PanelsTheme.accent)
+                Text([UserAttentionLabel.input, requester].compactMap { $0 }.joined(separator: " · ")).conversationMetadata().foregroundStyle(PanelsTheme.accent)
                 Text(InlineMarkdown.label(CredentialRequestEntry.title(current))).font(.headline).foregroundStyle(PanelsTheme.strong)
                 if let use = current.use, !use.isEmpty {
                     InlineProse(use).font(ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
@@ -194,8 +187,6 @@ struct ConversationCredentialCard: View {
         }
     }
 
-    /// A key write plays `press`, then its outcome: `warning` when this write found the key
-    /// changed under it, `error` beside a new reason, or `success`.
     private func keyWrite(_ draft: CredentialRequestDraft, _ work: @escaping @MainActor () async -> Void) {
         Haptics.play(.press); Haptics.prepare(.success)
         let wasStale = draft.stale, shown = draft.error
@@ -239,20 +230,16 @@ struct ConversationCredentialCard: View {
 }
 
 extension ConversationCredentialCard {
-    /// The request as a conversation item. Waiting: the ring, "Needs User input" and the key it
-    /// needs, open onto the form. Settled: one still row, "API key saved" and the provider.
     @ViewBuilder fileprivate func threadItem(_ current: ConversationBody, draft: CredentialRequestDraft, open: Binding<Bool>) -> some View {
         let provider = current.provider ?? "API"
         if current.state != "pending" {
-            let label = current.state == "rejected" ? "API key declined" : current.state == "replaced" ? "API key replaced"
-                : current.state == "reused" ? "API key reused" : "API key saved"
+            let label = CredentialRequestEntry.outcome(current)
             VStack(alignment: .leading, spacing: 4) {
                 ConversationItemRow(line: .init(mark: .icon(.key), label: label, preview: provider))
                 if let note = CredentialRequestEntry.deliveryNote(current) {
                     Text(note.text).panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
                         .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.Item.system).padding(.leading, 24)
                 }
-                // The agent refused the outcome: send it again, without the key.
                 if !readOnly, current.delivery?.status == "refused" {
                     Button(draft.busy ? "Sending…" : "Retry delivery") {
                         keyWrite(draft) { await draft.act(.retryDelivery, current, row: request, using: store.client) }
@@ -266,9 +253,9 @@ extension ConversationCredentialCard {
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 if readOnly {
-                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs User input", preview: "\(provider) API key"))
+                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: UserAttentionLabel.input, preview: "\(provider) API key"))
                 } else {
-                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs User input", preview: CredentialRequestEntry.title(current)),
+                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: UserAttentionLabel.input, preview: CredentialRequestEntry.title(current)),
                                         open: open, note: current.use) {
                         threadForm(current, draft: draft)
                     }
@@ -341,7 +328,6 @@ extension ConversationCredentialCard {
             if draft.reviewed {
                 Text("Current key · updated just now").conversationMetadata().foregroundStyle(PanelsTheme.Item.system)
             }
-            // At accessibility sizes the actions stack, so no button is cut short.
             let stacked = dynamicTypeSize.isAccessibilitySize
             let actions = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             actions {
@@ -389,7 +375,6 @@ extension ConversationCredentialCard {
         }
     }
 
-    /// The key: hidden by default, with a show button at its end.
     private func keyInput(_ prompt: String, text: Binding<String>, identifier: String, draft: CredentialRequestDraft) -> some View {
         HStack(spacing: 4) {
             Group {
@@ -410,7 +395,6 @@ extension ConversationCredentialCard {
     }
 }
 
-/// An input in the key card: the canvas colour, 36 points tall at the default size.
 private struct ThreadInput: ViewModifier {
     func body(content: Content) -> some View {
         content
@@ -420,7 +404,6 @@ private struct ThreadInput: ViewModifier {
     }
 }
 
-/// The key card's two buttons: Decline on the control colour, Save key filled.
 private struct ThreadKeyButtonStyle: ButtonStyle {
     var primary = false
     @Environment(\.isEnabled) private var isEnabled
@@ -438,7 +421,6 @@ private struct ThreadKeyButtonStyle: ButtonStyle {
     }
 }
 
-/// The input well inside the raised card: recessed fill, a hairline, 44 points tall.
 private struct CredentialWell: ViewModifier {
     func body(content: Content) -> some View {
         content

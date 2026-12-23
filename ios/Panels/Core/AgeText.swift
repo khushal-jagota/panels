@@ -1,7 +1,7 @@
 import Foundation
 
-/// How long ago something happened, by the web's rule (`recapAgeText`): "just now",
-/// "12 min ago", "3 h ago", and from 24 hours on "1 d ago". Each step rounds down.
+/// The web's rule (`recapAgeText`): "just now", "12 min ago", "3 h ago", and from 24 hours on "1
+/// d ago". Each step rounds down.
 enum AgeText {
     static func ago(_ date: Date, now: Date = .now) -> String {
         let minutes = Int(max(0, now.timeIntervalSince(date)) / 60)

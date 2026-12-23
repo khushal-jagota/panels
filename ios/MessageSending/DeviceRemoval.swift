@@ -1,8 +1,6 @@
 import Foundation
 
-/// The owner removed this iPhone on the Devices list. The home then refuses every request and
-/// live socket from it with `device_removed`, and the app erases itself. Only that exact
-/// refusal, from the home the app has saved, can start the erase.
+/// Only the exact `device_removed` refusal, from the home the app has saved, can start the erase.
 enum DeviceRemoval {
     static let code = "device_removed"
     static let liveCloseCode = 4004
@@ -27,8 +25,8 @@ enum DeviceRemoval {
         return (try? JSONDecoder().decode(Envelope.self, from: data))?.error.code == code
     }
 
-    /// The refusal came from `home` itself. After a redirect another server answered, and its
-    /// answer never erases this iPhone; the browser and the Mac app follow the same rule.
+    /// After a redirect another server answered, and its answer never erases this iPhone. The
+    /// browser and the Mac app follow the same rule.
     static func isRefusal(_ response: URLResponse, data: Data, from home: URL) -> Bool {
         answered(by: home, response: response.url) && isRefusal(response, data: data)
     }
@@ -44,13 +42,9 @@ enum DeviceRemoval {
         return place(home) == place(response)
     }
 
-    /// The home that the request was for refused this iPhone. Send nothing more to it: a
-    /// request after the erase would carry a new id and add this iPhone again. Then tell the
-    /// app, which erases only if this is its saved home.
-    ///
-    /// `deviceID` is the ID that the request carried. A late answer about an ID that this iPhone
-    /// no longer has is not a removal: the home accepted the iPhone again under a new ID. An ID
-    /// that cannot be read is no proof, so it does not count either.
+    /// Send nothing more to a home that refused this iPhone: a request after the erase would
+    /// carry a new id and add this iPhone again. A late answer about an ID that this iPhone no
+    /// longer has is not a removal, and neither is an ID that cannot be read.
     static func refused(by home: URL, deviceID: String?) {
         // One lock for the comparison and the note. `adopt` clears the notes after it changes the
         // ID, so a refusal of the old ID never stays.
@@ -62,8 +56,7 @@ enum DeviceRemoval {
         if counts { announce(home) }
     }
 
-    /// True until the person starts again or a home accepts this iPhone under a new ID. An ID that
-    /// some caller makes during the erase does not end it.
+    /// An ID that some caller makes during the erase does not end the removed state.
     static func isRemoved(from home: URL) -> Bool { lock.withLock { removedFrom.contains(origin(home)) } }
 
     /// Only the saved home's refusal erases. A late answer from a home the app left does not.
@@ -72,7 +65,6 @@ enum DeviceRemoval {
         return origin(home) == origin(saved)
     }
 
-    /// The person chose Start again and entered a home, or a home accepted a new ID.
     static func startAgain() { lock.withLock { removedFrom = [] } }
 
     private static func origin(_ url: URL) -> String {

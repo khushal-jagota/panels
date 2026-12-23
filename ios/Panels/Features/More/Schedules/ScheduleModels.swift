@@ -1,6 +1,5 @@
 import Foundation
 
-/// `GET /api/schedules`: each Manager's saved schedules, The Boss first with the id "chief".
 struct ScheduleGroup: Decodable, Sendable, Identifiable {
     var id: String { managerId }
     let manager: String
@@ -17,13 +16,10 @@ struct SavedSchedule: Decodable, Sendable, Identifiable {
     }
     var id: String { name }
     let name: String
-    /// `wake` or `ticket`.
     let kind: String
     let timing: Timing
-    /// Unix seconds, as `lastAt`. Nil: no further run.
     let nextAt: Double?
     let lastAt: Double?
-    /// `created`, `sent`, `skipped` or `failed`.
     let result: String?
     let reason: String?
 }

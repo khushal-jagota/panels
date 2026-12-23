@@ -1,14 +1,16 @@
 import Foundation
 
-/// Only known relative Panels routes can become native destinations. Never open a
-/// payload-supplied URL or change the selected server in response to a notification.
+/// A notification payload must never open a URL or change the selected server; only known
+/// relative routes are allowed.
 enum NotificationRouting {
     static func parse(_ userInfo: [AnyHashable: Any]) -> NotificationOpen? {
         guard let server = userInfo["server_url"] as? String,
               let serverURL = origin(server),
               let route = userInfo["route"] as? String,
               let destination = destination(route) else { return nil }
-        return NotificationOpen(id: UUID(), serverURL: serverURL, destination: destination)
+        let conversation = userInfo["failed_reply_conversation"] as? String
+        return NotificationOpen(id: UUID(), serverURL: serverURL, destination: destination,
+                                conversationID: conversation.flatMap { identifier($0) ? $0 : nil })
     }
 
     static func origin(_ raw: String) -> URL? {
@@ -30,7 +32,7 @@ enum NotificationRouting {
         // The one-off fixture host is the only HTTP notification origin. This
         // does not let a payload choose a host or alter the selected server.
         if let url = parts.url, SettingsServerAddress.fixtureOrigin(url.absoluteString) != nil,
-           let selected = AppStore.configuredBaseURL, LocalStore.server(url) == LocalStore.server(selected) { return true }
+           let selected = AppStore.configuredBaseURL, LocalStore.origin(url) == LocalStore.origin(selected) { return true }
 #endif
         return false
     }
@@ -50,7 +52,11 @@ enum NotificationRouting {
         case "ticket": owner = .ticket(recipient)
         default: return nil
         }
-        return NotificationReply(serverURL: serverURL, conversationID: conversation, messageID: message, owner: owner)
+        let aps = userInfo["aps"] as? [String: Any]
+        let alert = aps?["alert"] as? [String: Any]
+        let name = (alert?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return NotificationReply(serverURL: serverURL, conversationID: conversation, messageID: message, owner: owner,
+                                 name: name.isEmpty ? "Regular Staff" : name)
     }
 
     private static func identifier(_ text: String) -> Bool {
@@ -59,7 +65,14 @@ enum NotificationRouting {
         }
     }
 
-    static func destination(_ route: String) -> NotificationDestination? {
+    /// The web adds a query for an open file or a conversation, and puts the Manager before a
+    /// Ticket that opened from it.
+    static func linkDestination(_ route: String) -> NotificationDestination? { destination(route, link: true) }
+
+    /// A notification takes no query, so it cannot carry a hidden redirect.
+    static func destination(_ route: String) -> NotificationDestination? { destination(route, link: false) }
+
+    private static func destination(_ route: String, link: Bool) -> NotificationDestination? {
         let path: String
         if route.hasPrefix("/#/") { path = String(route.dropFirst(2)) }
         else if route.hasPrefix("#/") { path = String(route.dropFirst()) }
@@ -82,13 +95,17 @@ enum NotificationRouting {
             }
             return .review(ticketID: nil)
         }
-        guard parts.query == nil else { return nil }
+        guard link || parts.query == nil else { return nil }
         if parts.path == "/agents/chief-of-staff" || parts.path == "/workspace/chief-of-staff" { return .chief }
         if components.count == 4, components[1] == "workspace",
            ["manager", "item"].contains(components[2]),
            let id = identifier(components[3]) { return .orchestrator(id) }
         if components.count == 3, components[1] == "workspace",
            let id = identifier(components[2]) { return .ticket(id) }
+        // An encoded slash inside a Manager's ID must not read as a Ticket.
+        let encoded = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
+        if link, encoded.count == 5, encoded[1] == "workspace", ["manager", "item"].contains(encoded[2]),
+           identifier(encoded[3]) != nil, let id = identifier(encoded[4]) { return .ticket(id) }
         return nil
     }
 }

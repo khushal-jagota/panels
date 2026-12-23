@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The stages of a Worker type on two cards. A hold on a stage opens its menu, and a move of the
-/// finger takes the row along.
 struct WorkerTypeStageRows: View {
     let workerType: String
     let editor: WorkerTypeEditor
@@ -51,7 +49,6 @@ struct WorkerTypeStageRows: View {
         }
     }
 
-    /// Nil for Brief and Done, which keep their places.
     private func moves(_ stage: WorkerTypeRecord.Stage) -> StageMenu.Moves? {
         guard stage.canMove, let at = record.stages.firstIndex(where: { $0.id == stage.id }) else { return nil }
         return .init(up: at > 0 && record.stages[at - 1].canMove, down: at + 1 < record.stages.count && record.stages[at + 1].canMove)
@@ -69,7 +66,6 @@ struct WorkerTypeStageRows: View {
     private func drop(_ from: IndexSet, _ to: Int) {
         let rows = rows
         guard let from = from.first, case .stage(let stage) = rows[from] else { return }
-        // The row with Undo is not a stage.
         let place = rows[..<to].count { if case .stage = $0 { true } else { false } }
         editor.move(stage.id, to: place)
     }
@@ -115,7 +111,6 @@ private struct StageRow: View {
     }
 }
 
-/// The long-press menu of a stage. VoiceOver has the same actions without a hold.
 private struct StageMenu: ViewModifier {
     enum Action { case up, down, remove }
     struct Moves: Equatable { let up: Bool, down: Bool }
@@ -140,12 +135,10 @@ private struct StageMenu: ViewModifier {
     }
 }
 
-/// The one red dot of a text that did not save.
 struct WorkerTypeProblemDot: View {
     var body: some View { Circle().fill(PanelsTheme.Item.failure).frame(width: 6, height: 6).accessibilityLabel("Not saved") }
 }
 
-/// Why something did not save, with what the person can do.
 struct WorkerTypeProblemLine: View {
     struct Choice { let title: String, run: () -> Void }
     let words: String
@@ -167,7 +160,6 @@ struct WorkerTypeProblemLine: View {
     }
 }
 
-/// The line under one text that did not save.
 struct WorkerTypeTextProblem: View {
     let editor: WorkerTypeEditor
     let part: WorkerTypePart

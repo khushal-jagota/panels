@@ -265,7 +265,7 @@ const updates=await call('GET','/api/updates',{build:INSTALLED});
 record('updates:values',{status:updates.status,state:updates.json?.state??null,machine_states:(updates.json?.machines??[]).map((m)=>m.state)});
 
 const video = process.env.PROBE_VIDEO_FILE && readFileSync(process.env.PROBE_VIDEO_FILE);
-const reservation = await call('POST', '/api/conversation/video-uploads', {
+const reservation = await call('POST', '/api/conversation/attachment-uploads', {
   build: INSTALLED,
   body: {
     destination: { kind: 'chief', id: 'chief', expected_conversation_id: conversations.chief.id },
@@ -275,7 +275,7 @@ const reservation = await call('POST', '/api/conversation/video-uploads', {
 });
 record('video:reserve', { status: reservation.status, shape: shape(reservation.json) });
 if (reservation.json?.upload_id) {
-  const path = '/api/conversation/video-uploads/' + reservation.json.upload_id;
+  const path = '/api/conversation/attachment-uploads/' + reservation.json.upload_id;
   const status = await call('GET', path, { build: INSTALLED });
   record('video:status', { status: status.status, shape: shape(status.json) });
   if (video) {

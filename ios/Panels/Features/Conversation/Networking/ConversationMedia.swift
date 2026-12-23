@@ -1,12 +1,14 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// A validated original, retained while its viewer needs the file.
-/// A downloaded file disappears when neither presentation needs it. A saved folder copy stays.
 final class ConversationMediaFile: Sendable {
     let url: URL
     let owned: Bool
-    init(url: URL, owned: Bool = true) { self.url = url; self.owned = owned }
+    let text: String?
+    let fullDownload: URL?
+    init(url: URL, owned: Bool = true, text: String? = nil, fullDownload: URL? = nil) {
+        self.url = url; self.owned = owned; self.text = text; self.fullDownload = fullDownload
+    }
     deinit { if owned { try? FileManager.default.removeItem(at: url) } }
 }
 
@@ -21,11 +23,6 @@ extension APIClient {
         return result
     }
 
-    func downloadConversationFile(_ conversationID: String, storedFileID: String, fileName: String?, arriving: @escaping DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
-        try await downloadChatOriginal(conversationFileURL(conversationID, storedFileID: storedFileID), fileName: fileName, arriving: arriving)
-    }
-
-    /// The original URL keeps its normal authorization. The preview has its own representation.
     func chatMediaPreview(_ original: URL) async throws -> Data? {
         guard var url = URLComponents(url: original, resolvingAgainstBaseURL: false) else { throw URLError(.badURL) }
         let path = url.percentEncodedPath
@@ -37,7 +34,7 @@ extension APIClient {
         guard let preview = url.url else { throw URLError(.badURL) }
         var request = try self.request(preview)
         request.cachePolicy = .useProtocolCachePolicy
-        request.timeoutInterval = 30
+        request.timeoutInterval = RequestLimits.sendOrPreview
         var delay = 500
         while true {
             try Task.checkCancellation()
@@ -72,45 +69,5 @@ extension APIClient {
             try? FileManager.default.removeItem(at: download)
             throw error
         }
-    }
-}
-
-/// A link to an attachment can name a different conversation. Only the server
-/// pathname identifies it, even when the author added a query or fragment.
-struct ConversationFileLink: Identifiable, Hashable, Sendable {
-    let id: String
-    let conversation: String
-    let file: String
-    let label: String
-
-    init?(_ url: URL, baseURL: URL, label: String) {
-        guard url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port,
-              url.user == nil, url.password == nil,
-              let path = URLComponents(url: url, resolvingAgainstBaseURL: true)?.percentEncodedPath else { return nil }
-        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count == 7, path.hasPrefix("/api/conversation/conversations/"), parts[5] == "files",
-              let conversation = parts[4].removingPercentEncoding, let file = parts[6].removingPercentEncoding,
-              [conversation, file].allSatisfy({ $0.wholeMatch(of: /[a-zA-Z0-9_-]+/) != nil }) else { return nil }
-        self.id = path
-        self.conversation = conversation
-        self.file = file
-        self.label = label.isEmpty ? file : label
-    }
-
-    func piece(_ media: ConversationItem.LinkedMedia?) -> ConversationBody.Piece? {
-        guard let media, media.kind == "image" || media.kind == "video" else { return nil }
-        return .init(piece: media.kind, text: nil, fileName: label, storedFileId: file,
-                     mediaType: media.kind + "/*", width: media.width, height: media.height)
-    }
-
-    /// Streamed text and page prose have no row metadata yet.
-    func metadata(_ client: APIClient) async throws -> ConversationItem.LinkedMedia? {
-        var request = try client.request(client.conversationFileURL(conversation, storedFileID: file))
-        request.httpMethod = "HEAD"
-        let (_, response) = try await client.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let kind = http.mimeType?.split(separator: "/").first, kind == "image" || kind == "video" else { return nil }
-        return .init(kind: String(kind), width: http.value(forHTTPHeaderField: "x-media-width").flatMap(Int.init),
-                     height: http.value(forHTTPHeaderField: "x-media-height").flatMap(Int.init))
     }
 }

@@ -61,19 +61,21 @@ struct ArtifactListView: View {
     }
     private func load(more: Bool = false) async {
         guard !isLoading else { return }
+        let resources = store.resources
         // The list this phone read last draws at once, so a saved artifact opens offline.
-        if !more, !hasLoaded, let saved = store.client.cachedArtifacts(owner: owner, directory: directory) {
+        if !more, !hasLoaded, let saved = await resources.held(ArtifactResources.page(owner, directory: directory)), !isLoading, !hasLoaded {
             entries = saved.entries; nextOffset = saved.offset + saved.entries.count
             total = saved.total; revision = saved.revision; hasLoaded = true
         }
+        guard !isLoading, !Task.isCancelled else { return }
         isLoading = true
         defer { isLoading = false }
         do {
-            var page = try await store.client.artifacts(owner: owner, directory: directory, offset: more ? nextOffset : 0)
+            var page = try await resources.read(ArtifactResources.page(owner, directory: directory, offset: more ? nextOffset : 0))
             try Task.checkCancellation()
             // A filesystem edit can reorder the directory between pages. Restart that window.
             let append = more && page.revision == revision
-            if more && !append { page = try await store.client.artifacts(owner: owner, directory: directory) }
+            if more && !append { page = try await resources.read(ArtifactResources.page(owner, directory: directory)) }
             try Task.checkCancellation()
             if append {
                 let ids = Set(entries.map(\.id))
@@ -130,16 +132,18 @@ private struct ArtifactFolderSection: View {
     }
     private func load(more: Bool = false) async {
         guard !loading else { return }
-        if !more, entries.isEmpty, let saved = store.client.cachedArtifacts(owner: owner, directory: folder.directory ?? folder.path) {
+        let resources = store.resources, directory = folder.directory ?? folder.path
+        if !more, entries.isEmpty, let saved = await resources.held(ArtifactResources.page(owner, directory: directory)), !loading, entries.isEmpty {
             entries = saved.entries; total = saved.total; revision = saved.revision
         }
+        guard !loading, !Task.isCancelled else { return }
         loading = true
         defer { loading = false }
         do {
-            var page = try await store.client.artifacts(owner: owner, directory: folder.directory ?? folder.path, offset: more ? entries.count : 0)
+            var page = try await resources.read(ArtifactResources.page(owner, directory: directory, offset: more ? entries.count : 0))
             try Task.checkCancellation()
             let append = more && revision == page.revision
-            if more && !append { page = try await store.client.artifacts(owner: owner, directory: folder.directory ?? folder.path) }
+            if more && !append { page = try await resources.read(ArtifactResources.page(owner, directory: directory)) }
             try Task.checkCancellation()
             entries = append ? entries + page.entries.filter { item in !entries.contains { $0.id == item.id } } : page.entries
             total = page.total; revision = page.revision; error = nil

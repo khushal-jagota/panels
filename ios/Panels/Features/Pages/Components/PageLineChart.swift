@@ -1,12 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// One plotted series: values per datum in data units, with the colours the web derives.
 struct PageLineSeries: Equatable {
     let key: String
     let label: String
     let color: Color
-    /// Stroke colour along x (0…1) for compared and dated series; nil strokes in `color`.
     var stops: [Gradient.Stop]? = nil
     var dashed = false
     var area = false
@@ -15,10 +13,6 @@ struct PageLineSeries: Equatable {
     var breaks: [Bool] = []
 }
 
-/// The line chart draws each frame:
-/// Range changes morph every line from the shape on screen while the axis rescales
-/// on the same curve; gridlines and labels ride the scale and fade; the crosshair
-/// glides and the tooltip follows on the state timing.
 @MainActor @Observable final class PageLineMotion {
     static let top: CGFloat = 12, gap: CGFloat = 14, samples = 240
     private(set) var animating = false
@@ -78,7 +72,6 @@ struct PageLineSeries: Equatable {
         if scaleMin.target != min { scaleMin.animate(to: min, at: time); wake() }
         if scaleMax.target != max { scaleMax.animate(to: max, at: time); wake() }
     }
-    /// The first set of gridlines and labels appears at once.
     func setTicks(_ next: [(String, Double, String)], initial: Bool) { fade(&ticks, next, initial: initial) }
     func setPicks(_ next: [(String, Double, String)], initial: Bool) { fade(&picks, next, initial: initial) }
     private func fade(_ store: inout [String: Fade], _ next: [(String, Double, String)], initial: Bool) {
@@ -106,13 +99,11 @@ struct PageLineSeries: Equatable {
             store[key]!.opacity.animate(to: 0, at: time); wake()
         }
     }
-    /// The lines draw left to right the first time the chart is seen with data.
     func reveal(reduce: Bool) {
         guard drawn.target < 1 else { return }
         if reduce { drawn.jump(1); return }
         drawn.animate(to: 1, at: Self.now()); wake()
     }
-    /// The crosshair appears on the first inspected point and glides between later ones.
     func inspect(_ position: Double?, reduce: Bool) {
         let time = Self.now()
         guard let position else {
@@ -145,7 +136,6 @@ struct PageLineSeries: Equatable {
     func cursorPosition(at time: Double) -> Double { cursor.value(at: time) }
     func scrubOpacity(at time: Double) -> Double { scrub.value(at: time) }
     func tipOpacity(at time: Double) -> Double { tipShown.value(at: time) }
-    /// The tooltip sits beside the crosshair, flips before it would leave the plot, and centres on the points it describes.
     func tip(at time: Double, crosshair: CGFloat, middle: CGFloat, width: CGFloat, height: CGFloat) -> CGPoint {
         var x = crosshair + Self.gap
         if x + tipSize.width > width { x = crosshair - Self.gap - tipSize.width }
@@ -158,7 +148,6 @@ struct PageLineSeries: Equatable {
         }
         return CGPoint(x: tipX.value(at: time), y: tipY.value(at: time))
     }
-    /// Called once per painted frame: settles finished motion and pauses the clock when nothing moves.
     func settle(at time: Double) {
         for (key, move) in moves where time - move.start >= PanelsTiming.move.duration {
             moves[key] = nil
@@ -191,7 +180,6 @@ struct PageLineChart: View {
     var title = "Reading"
     let formatTick: (Double) -> String
     let formatValue: (Double?) -> String
-    /// Tooltip and dot colour for a series at an inspected datum.
     let pointColor: (PageLineSeries, PageChartDatum?) -> Color
     @Binding var active: String?
     var select: ((String) -> Void)? = nil
@@ -203,12 +191,11 @@ struct PageLineChart: View {
 
     private var positions: [Double] { data.enumerated().map { $0.element.position ?? (data.count > 1 ? Double($0.offset) / Double(data.count - 1) : 0.5) } }
     private var visible: [PageLineSeries] { series.filter { !hidden.contains($0.key) } }
-    /// Clean gridlines: the smallest step of 1, 2, 2.5 or 5 covering the shown series in four rows, from zero unless the data dips below it.
     private var steady: (Double, Double, [Double]) {
         if let domain, domain.count == 2 { return (domain[0], domain[1], (0...4).map { clean(domain[0] + (domain[1] - domain[0]) * Double($0) / 4) }) }
         let numbers = visible.flatMap { $0.values.compactMap { $0 } }.filter(\.isFinite)
-        guard let low = numbers.min(), let high = numbers.max() else { return PageLineGeometry.scale(low: 0, high: 100) }
-        return PageLineGeometry.scale(low: low, high: high)
+        guard let low = numbers.min(), let high = numbers.max() else { return PageLineGeometry.scale(low: 0, high: 100, whole: true) }
+        return PageLineGeometry.scale(low: low, high: high, whole: integerTicks || PageChartPresentation.hasWholeReadings(data))
     }
     private func clean(_ value: Double) -> Double { Double(String(format: "%.12g", value)) ?? value }
     private var tickValues: [Double] { steady.2.filter { !integerTicks || $0 == $0.rounded() } }
@@ -219,14 +206,12 @@ struct PageLineChart: View {
         Dictionary(series.map { line in
             let sampled = PageLineGeometry.samples(values: line.values, positions: positions, breaks: line.breaks, smooth: line.smooth, count: PageLineMotion.samples)
             var values = sampled.map { $0 ?? .nan }
-            // Gaps hold their neighbour so a line that gains a reading morphs from a nearby height.
             var last = values.first { $0.isFinite } ?? 0
             for index in values.indices { if values[index].isFinite { last = values[index] } else { values[index] = last } }
             return (line.key, (values, sampled.map { $0 != nil }))
         }, uniquingKeysWith: { a, _ in a })
     }
     private var tickEntries: [(String, Double, String)] { tickValues.map { (String($0), $0, formatTick($0)) } }
-    /// Axis labels that fit: at most one per 76 points, counted back from the latest so the newest date always shows.
     private var pickEntries: [(String, Double, String)] {
         guard plotWidth > 0, !data.isEmpty else { return [] }
         let room = max(2, Int(floor(plotWidth / 76)))
@@ -261,7 +246,6 @@ struct PageLineChart: View {
         .onChange(of: pickEntries.map(\.0), initial: true) { old, _ in motion.setPicks(pickEntries, initial: old.isEmpty || reduceMotion) }
         .onChange(of: activeIndex) { _, index in motion.inspect(index.map { positions[$0] }, reduce: reduceMotion) }
         .onChange(of: data.map(\.id)) { if active != nil { active = nil } }
-        // The lines draw left to right the first time the chart is seen with data, even when readings arrive after it was seen.
         .pageInView(amount: 0.3) { inView = true; if !data.isEmpty { motion.reveal(reduce: reduceMotion) } }
         .onChange(of: data.isEmpty) { _, empty in if !empty, inView { motion.reveal(reduce: reduceMotion) } }
         .accessibilityElement(children: .contain).accessibilityLabel(title)
@@ -295,7 +279,6 @@ struct PageLineChart: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Canvas { context, size in
-                    // Gridlines ride the scale, so a taller range slides them while new rows fade in.
                     let baseline = tickValues.first
                     for fade in motion.ticks.values where fade.value != baseline || !fade.present {
                         let y = rowY(fade.value)
@@ -324,6 +307,7 @@ struct PageLineChart: View {
                         var stroke = Path()
                         for run in runs where !run.isEmpty { stroke.addLines(run.count == 1 ? [run[0], CGPoint(x: run[0].x + 0.01, y: run[0].y)] : run) }
                         let shading: GraphicsContext.Shading = line.stops.map { .linearGradient(Gradient(stops: $0), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)) } ?? .color(line.color)
+                        if line.dashed { layer.opacity = p * 0.65 }
                         layer.stroke(stroke, with: shading, style: line.dashed ? StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round, dash: [4, 5]) : StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     }
                     for (line, cy) in dots {
@@ -363,7 +347,6 @@ struct PageLineChart: View {
                 }
                 .padding(.vertical, -8)
             }
-            // The popup can reach below the plot; it stays above the dates.
             .zIndex(1)
             Canvas { context, size in
                 for fade in motion.picks.values {
@@ -410,8 +393,6 @@ struct PageLineChart: View {
         .accessibilityHidden(true)
     }
 
-    /// Inspection owns the touch. A stationary long press copies the displayed readout
-    /// through the native edit menu, while a moving finger retains chart inspection.
     private var inspectionCopyText: String {
         guard let index = activeIndex ?? data.indices.last else { return "" }
         return ([data[index].label] + visible.map { line in
@@ -456,7 +437,6 @@ struct PageLineChart: View {
         if !run.isEmpty { runs.append(run) }
         return runs
     }
-    /// A sampled line's value at x, straight between samples; a gap has no value.
     static func value(_ shape: ([Double], [Bool]), at x: Double) -> Double? {
         let count = shape.0.count
         guard count > 1 else { return shape.0.first }

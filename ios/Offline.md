@@ -15,9 +15,9 @@ Unsent drafts and attachments remain with their owner. Explicit history links
 retain their requested conversation and remain read only when it is no longer current.
 
 Saved responses can supply display while fresh reads run. Review builds its cards
-from the saved view, and a message or ask card whose read cannot reach the server
-uses the phone's saved copy of its last read, so Mark read and an answer still
-save. A card whose detail this phone never read acts on the saved view: its Mark read
+from the saved view, and a card whose read cannot reach the server
+uses the phone's saved copy of its last read, so a decision, Mark read and an answer still
+save. A proposal card uses the saved copy of the Ticket page. A card whose detail this phone never read acts on the saved view: its Mark read
 reads through the conversation's newest message when the view was built, and its ask
 comes from the view ([Review](Review.md#cards)). New responses apply
 immediately, including changes that move rows. A failed refresh keeps the content
@@ -66,14 +66,20 @@ below its own navigation bar. Sheets built on the shared sheet form, the server 
 sheet, the model, avatar and date sheets, and the pushed Settings pages carry it. Share
 sheets, the camera and full-screen media do not. A banner appears only after its reason
 has held for 1.5 seconds and leaves only after 3 seconds, so a flapping network does not
-move the page or repeat "Back online.". A new server address clears the outage and the
+move the page or repeat "Back online.". "Can’t reach" already waited for its failures, so
+it shows at once. A new server address clears the outage and the
 banner, so the new home never reads as back.
 
 The two reasons other than no network need repeated failures that prove a sustained
-loss of server contact. Definite network, host, and DNS failures need two attempts and
-eight foreground seconds after the first failure. Timeouts and lost connections need
+loss of server contact. One try of the live connection counts as one failure, however many
+screens wait for it. Definite network, host, and DNS failures need two attempts and five
+foreground seconds after the first failure. "Tailscale is off" covers the app, so it needs
+eight seconds, and the phone says nothing before that. Timeouts and lost connections need
 three attempts and at least 45 foreground seconds from the first attempt. Existing
-request timeouts can extend that wait. Background time does not establish an outage.
+request timeouts can extend that wait. Background time does not establish an outage. A
+return to the app starts a new try at once. "Can’t reach", "Tell me when it’s back" and the
+"Tailscale is off" screen stay until the home answers. If Tailscale came or went in the
+meantime, the new reason starts its own count at the first failed try.
 The home's HTTP responses, including its errors, and live heartbeats clear it. A 502, 503
 or 504 that the home did not write comes from Tailscale Serve, which stands before the home:
 it counts as a failure, like a refused connection. The home writes its errors as JSON, so
@@ -162,7 +168,8 @@ until the outgoing work and the composer clear have committed together.
 
 An artifact that the phone opened keeps a saved copy. The copies are files in the
 `Artifacts` folder beside the store, because the response budget is shared by every
-screen. A copy holds Markdown, text, HTML, an image or a PDF of up to 10 MiB. An HTML
+screen. A copy holds Markdown, text, HTML, an image or a PDF of up to 10 MiB.
+A saved text preview can hold only the first 256 KB. Share then needs a connection to get the whole file. An HTML
 page's copy also holds the files that the page loaded from its own Ticket or Manager,
 such as screenshots and style files. Video, audio, other files and larger files keep no
 copy and are read each time.
@@ -200,20 +207,24 @@ Known limits:
   while the connection banner shows.
 
 All copies stay under 256 MiB, and one page's copy never takes more. The copy opened least
-recently leaves first, and a copy not opened for 30 days leaves. Copies are kept per server address. A Ticket's file list is a
-saved response, so a Ticket page lists its files offline.
+recently leaves first, and a copy not opened for 30 days leaves. Copies are kept per server address. The file lists of a
+Ticket and a Manager are saved responses, so their pages list the files offline.
 
 ## The outbox
 
 Every message, approval, send-back, mark read, Review recording and ask answer goes
 through one outbox. It saves the action first and shows it as done at once. It then
 sends it while the app is in the foreground and again by itself: without limit while
-the network is down, five times when the server answers 5xx, 408 or 429, then it
-fails. A message with a video or photo whose connection drops or times out also fails
-after five attempts ("the upload kept dropping"). An unreadable reply fails at once. Activation, a new item and a network
+the network is down or the home restarts, five times when the home itself answers 5xx,
+408 or 429, then it fails. A message or an ask answer with a file whose connection drops or times out also fails
+after five attempts ("the upload kept dropping"). If the home has no space for the file, it fails at once. An unreadable reply fails at once. Activation, a new item and a network
 change wake it. After a failed attempt an item
 waits 5 seconds, doubling up to 30; that delay lives only in memory, so a relaunch or
-a regained network tries again at once. Outside the foreground nothing is sent,
+a regained network tries again at once. While the connection is lost, an item that did
+not reach the home goes when the home answers one of the connection's tries, or after 30
+seconds, because a try can hang. A 502 from Tailscale did not reach the home
+(`homeDidNotAnswer`). None of this counts as an attempt. An item that the home answered
+without settling keeps its own wait and its count. Outside the foreground nothing is sent,
 except the one short attempt a [notification reply](NOTIFICATIONS.md) gets.
 
 Each conversation owner (Chief, a Manager, a Ticket), ticket decision, draft and read
@@ -268,8 +279,8 @@ the server directly and do not enter the outbox.
 
 ## Messages
 
-A message keeps its sender message ID, timestamp, owner, conversation and attachment
-bytes. A lost connection or a lost response sends it again with the same ID, and the
+A message keeps its sender message ID, timestamp, owner, conversation and the uploads of its
+files. A lost connection or a lost response sends it again with the same ID, and the
 server drops the repeat. This holds for a first message too: it has no conversation
 ID, the server starts the conversation once, and a server test proves that for
 Chief, Ticket and Manager. If that conversation is reset between attempts, the
@@ -279,27 +290,41 @@ conversation, so later messages start their own. Its start can also be refused a
 home accepted it, so Try Again of a message saved without a conversation sends it
 without one: it joins or starts the current conversation.
 
+Before its first try, a resend asks the server for the row of the refused message and for
+a lost saved session. It uses the answer only if the conversation of the refused message is
+still the current one. If the home does not answer, the resend waits. After two timeouts with a
+connection, it goes out without the row.
+
 The server can hold a message, for example one that names a model, until the turn
 ends. The conversation shows held messages above the composer with the server's
-reason, Steer in and removal.
+reason, Steer, Send now and removal.
 
-## Video attachments
+## Photo, video and file attachments
 
-Videos save as files beside the phone store before they enter the outbox. Their
+Photos, videos and files save as files beside the phone store before they enter the outbox. Their
 saved references are relative to that store, so a changed app-container path does
-not break a queued video. A launch sweep removes copies that no saved draft or
+not break a queued file. A launch sweep removes copies that no saved draft or
 outbox item names. Removing an attachment leaves its file until that sweep, so
-another open composer can still use it. If two views of the same note draft stay
-open, an edit from a stale view can rarely overwrite a video added to that draft
-in the background. The next launch sweep can then reclaim the unreferenced file.
+another open composer can still use it. A file that finishes its preparation joins
+the draft's saved list and each open view of that draft, so a later edit from
+either view keeps it. Until then no draft names the file: if iOS ends the app, the
+file is lost, and the User picks it again. Remove on a file in preparation stops its
+load, and the message can leave without it.
 
 Clips over 250 MiB receive a system 1080p export on the phone before upload.
 An export that fails or remains too large stays on the attachment with its draft.
 
-A cancelled or timed-out upload restarts from zero. If the saved video file is gone,
+A cancelled or timed-out upload restarts from zero. If the saved file is gone,
 the message fails at once without Try Again, and Edit brings back the rest of it. An upload still marked
 `transferring` after a lost response is sent again. The final message and decision
 keep their identities across these retries.
+
+Older builds saved a photo or file inside the draft or message. The first launch moves each one
+to a file, before the sweep. The file is complete on disk before one save changes the record, so
+a stop leaves the old save, and the next launch tries it again. Three kinds of saved work keep their bytes
+and go out exactly as saved, because the home can hold them already: a message that was tried with no clear reply, an
+ask answer that was tried, and a decision. If the home refuses such a message, Try Again uses
+an upload.
 
 ## Reads
 
@@ -334,15 +359,17 @@ again. A refused answer to an open request waits for the owner.
 
 When the request has closed, the phone can send a late text answer as one ordinary
 message quoting the question and answer. Its ID comes from the original operation
-to prevent duplicates. Permission decisions and attached files never take this path.
+to prevent duplicates. Permission decisions, declines and attached files never take this path.
+A decline uses the same outbox. The entered answer stays until the server takes the decline.
 
-## Review recordings
+## Voice recordings
 
-A Review recording is saved to a file with its outbox item before recording
-starts. Stopping or leaving the composer keeps the audio. The outbox transcribes it;
-the words and the finished item commit together before the file is deleted.
-Explicit discard removes the audio. Conversation dictation uses the separate Speech
-path.
+Chat composers and Review notes share one voice recorder. A recording is saved to a
+file with its outbox item before recording starts. Stopping, leaving the composer, or
+switching homes keeps the audio. The outbox transcribes it on the server; the words
+join the draft with one space and commit with the finished item before the file is
+deleted. An offline timeout waits without limit; five timeouts while the server answers
+other requests stop the recording with Retry. Explicit discard removes the audio.
 
 ## Chief and Manager pages
 
@@ -369,3 +396,31 @@ booted lane under its lock, uses a separate test bundle, and never calls the liv
 Regular Staff server.
 
 Open Tailscale queries the `tailscale://` scheme and opens it only when iOS reports a handler. That scheme is undocumented by Tailscale. Otherwise the action opens Tailscale’s App Store page, which offers Open when the app is installed.
+
+## A home at a new address
+
+The app keeps the address, server identity and highest move number together. A phone that
+upgrades with an address alone can still open its saved work offline. It learns the identity
+from an active answer at that address. A move hint alone opens the existing Connect question.
+
+The original storage key stays with the verified home. A scan after a Mac rename can prove
+the same identity at the same number. Automatic moves require a direct 503 from the saved
+home and a strictly higher number at each next HTTPS origin, up to five. The identity check
+sends no device header, cookie or work. A verified 426 saves the address and holds work for
+the next build. A different identity cannot claim the original key.
+
+If the old address stops answering before the phone learns the new one, type the address or
+scan the Add iPhone code again. A link alone cannot prove a rename.
+
+The app opens the saved home immediately while it checks the address. A missing or foreign
+answer leaves the local display in place. The phone sends no work to a different identity.
+If an older phone receives a move announcement before it has learned the identity, Connect
+keeps the original storage key only after the destination confirms the announced identity
+and a higher move number. A failed identity check uses no send attempt.
+
+A live socket that closes for restart goes through the connection owner's usual retry.
+The next attempt checks the address before opening the socket. A moved response never
+counts as contact. A verified move replaces the client and socket while the open chat,
+Review position and page edits stay with the home. A write refused during the pause
+uses no attempt. After an interrupted file transfer the phone asks the saved address
+about a move. The next send checks the saved reservation and keeps the message ID.

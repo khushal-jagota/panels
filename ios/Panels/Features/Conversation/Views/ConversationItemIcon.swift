@@ -31,7 +31,6 @@ struct ConversationItemIcon: View {
 }
 
 enum ConversationIconPart: Sendable {
-    /// A stroked path, its width on the icon's own grid.
     case stroke(String, width: CGFloat)
     case fill(String)
 }
@@ -75,14 +74,10 @@ extension ConversationItemIconName {
     }
 }
 
-/// The ring that stands in an item's icon slot while the thing runs or waits: 12 points,
-/// centred in the 16-point slot, a faint track and one turning quarter. A machine whose
-/// activity is unknown shows it still, and so does Reduce Motion.
 struct ConversationItemRing: View {
     var turning = true
     var color: Color = PanelsTheme.Item.ringHead
 
-    /// The app's one ring, turned by Core Animation, so a running item costs no frame work.
     var body: some View {
         RingSpinner(size: .item, color: color, still: !turning)
             .frame(width: PanelsTheme.Item.slot, height: PanelsTheme.Item.slot)

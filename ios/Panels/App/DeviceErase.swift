@@ -3,9 +3,7 @@ import Intents
 import SwiftUI
 import WebKit
 
-/// The home removed this iPhone. It forgets the home's address, erases its saved copy and
-/// outbox, drops its notification token and returns to first launch. See `DeviceErasePlan`
-/// for the order and for what an interrupted erase does at the next launch.
+/// See `DeviceErasePlan` for the order and for what an interrupted erase does at the next launch.
 @MainActor enum DeviceErase {
     private static var running: Task<Bool, Never>?
 
@@ -18,7 +16,6 @@ import WebKit
         Task { await ArtifactCopies.shared.acceptSaves() }
     }
 
-    /// One erase at a time. A second call waits for the one already running.
     static func run() async -> Bool {
         // Screens that leave during the erase must not save anything new. Start again reopens.
         LocalStore.shared.refuseWrites()
@@ -31,7 +28,6 @@ import WebKit
 
     private static var plan: DeviceErasePlan { DeviceErasePlan(marker: DeviceErasePlan.defaultMarker, steps: steps()) }
 
-    /// Tests run these same steps against a store, copies and settings of their own.
     static func steps(store: LocalStore = .shared, directory: URL = LocalStore.directory, copies: ArtifactCopies = .shared,
                       defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier,
                       temporary: URL = FileManager.default.temporaryDirectory) -> [DeviceErasePlan.Step] { [
@@ -49,7 +45,6 @@ import WebKit
             // A cached read already queued lands before the erase, not after it.
             await store.flushCache()
             if store.isOpen { try store.eraseAll() }
-            // A store that never opened holds nothing open; its files go from disk.
             else if FileManager.default.fileExists(atPath: directory.path) {
                 try FileManager.default.removeItem(at: directory)
             }
@@ -78,7 +73,6 @@ import WebKit
     ] }
 }
 
-/// What a removed iPhone shows while it erases itself, and after.
 struct DeviceRemovedView: View {
     let state: DeviceRemovalState
     let tryAgain: () -> Void

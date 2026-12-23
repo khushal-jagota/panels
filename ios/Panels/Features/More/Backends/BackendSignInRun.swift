@@ -8,7 +8,7 @@ struct BackendSignInRequests: Sendable {
     var cancel: @Sendable (_ machineID: String, _ session: String) async throws -> BackendSignIn?
     var answer: @Sendable (_ machineID: String, _ session: String, _ text: String) async throws -> BackendSignIn?
     var signOut: @Sendable (_ machineID: String) async throws -> Void
-    /// Asks the machine itself. The home keeps the old login after a sign-out that got no answer.
+    /// The home keeps the old login after a sign-out that got no answer.
     var login: @Sendable (_ machineID: String) async throws -> BackendCard.Login?
     var pause: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
@@ -148,7 +148,7 @@ struct BackendSignInRequests: Sendable {
                 guard !left, asked == generation else { continue }
                 // The home restarted without it. An old code must not stay on the screen.
                 signIn = read ?? .init(sessionId: shown.sessionId, state: "ended", accountLabel: nil)
-            } catch { continue } // No answer is no news: go on asking.
+            } catch { continue }
         }
         guard !left, let signIn else { return nil }
         return (signIn.state == "confirmed", signIn.outcome)
@@ -206,7 +206,6 @@ struct BackendSignInRequests: Sendable {
 
     private struct LostStart {
         let id = UUID()
-        /// The sign-in that was there before the start. Another device can show that one.
         let before: String?
         /// A locked phone holds the waits. A sign-in that is found after this time can be from another device.
         let until: Date

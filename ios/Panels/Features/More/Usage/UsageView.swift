@@ -189,36 +189,23 @@ struct UsageView: View {
         refreshing = true
         if announcesResult { Haptics.prepare(.success) }
         defer { refreshing = false }
-        let client = store.client
-        var failures: [String] = []
-        do {
-            if metric == "Limits" {
-                // The one refresh, as on the web. It answers as the run starts. Each account
-                // then settles on the ledger as its machines answer, through the change signal.
-                try await client.refreshUsageAccounts()
-            } else {
-                try await client.refreshRecordedUsage()
-            }
-        } catch { failures.append(ServerActionFailure.message(error)) }
-        guard store.baseURL == client.baseURL else { return }
-        if metric == "Limits" {
-            store.resources.invalidate([accountsResource.key])
-            await accountsResource.refresh()
-            if let failure = accountsResource.error { failures.append(failure) }
-        } else {
-            selectWindow(window.days)
-            store.resources.invalidate([summaryResource.key])
-            await summaryResource.refresh()
-            if let failure = summaryResource.error { failures.append(failure) }
-        }
-        guard store.baseURL == client.baseURL, !Task.isCancelled else { return }
+        guard let failures = metric == "Limits"
+            ? await UsageResources.refreshAccounts(using: store.client, in: store.resources) : await refreshRecorded() else { return }
         refreshError = failures.isEmpty ? nil : failures.joined(separator: " ")
         if announcesResult { Haptics.play(failures.isEmpty ? .success : .error) }
     }
-    @MainActor private func load() async {
-        if metric == "Limits" { await accountsResource.refresh() }
-        else { await summaryResource.refresh() }
-        refreshError = accountsResource.error ?? summaryResource.error
+    /// As `UsageResources.refreshAccounts`, for recorded use.
+    @MainActor private func refreshRecorded() async -> [String]? {
+        let client = store.client
+        var failures: [String] = []
+        do { try await client.refreshRecordedUsage() } catch { failures.append(ServerActionFailure.message(error)) }
+        guard store.baseURL == client.baseURL else { return nil }
+        selectWindow(window.days)
+        store.resources.invalidate([summaryResource.key])
+        await summaryResource.refresh()
+        guard store.baseURL == client.baseURL, !Task.isCancelled else { return nil }
+        if let failure = summaryResource.error { failures.append(failure) }
+        return failures
     }
 }
 

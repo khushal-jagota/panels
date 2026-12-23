@@ -14,9 +14,8 @@ struct TicketView: View {
     }
     private var manifest: TicketWorkerType? { detail?.workflow ?? manifestResource?.value?.workerTypes.first }
     @ScaledMetric(relativeTo: .title) private var titleSize = PanelsTheme.Web.pageTitleSize
-    @State private var artifacts: ArtifactPage?
+    private var artifactResource: ResourceHandle<ArtifactPage> { store.resources.handle(ArtifactResources.page(owner)) }
     private var error: String? { resource.error ?? manifestResource?.error }
-    @State private var artifactError: String?
     @State private var actionsOpen = false
     @State private var deleted = false
     @State private var moveOpen = false
@@ -35,7 +34,9 @@ struct TicketView: View {
     }
 
     private func ticketContent(textEntry: ScreenTextEntryContext) -> some View {
-        ScrollView {
+        // Before the Ticket, so that a cold start restores the list first and its row comes with the page.
+        let artifacts = artifactResource.value
+        return ScrollView {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
                 if let detail {
                     masthead(detail)
@@ -51,12 +52,11 @@ struct TicketView: View {
                         .modifier(TicketDecisionHost(presentation: presentation, decision: decision) {
                             await load(); await store.refresh()
                         })
-                        artifactRow
+                        artifactRow(artifacts)
                     } else if error != nil || detail.workerType == nil {
                         LoadErrorView(message: error ?? "The Ticket workflow is unavailable.") { await load() }
                     }
                 } else if let row = store.presentation?.ticketsById[ticketID] {
-                    // The row that opened the page already names it; the rest arrives together.
                     VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
                         mastheadHead(managerId: row.managerId, managerTitle: row.managerTitle, title: row.title, locale: row.locale, machineId: row.machineId)
                     }
@@ -65,13 +65,13 @@ struct TicketView: View {
                 .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.lg)
                 .frame(maxWidth: .infinity)
         }
-        .modifier(TicketNoteInSight(decision: decision))
+        .modifier(DecisionNoteInSight(focused: decision.noteFocused))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { ticketMenu } }
         .scrollContentBackground(.hidden).textCase(nil)
         .background(PanelsTheme.Web.surface).foregroundStyle(PanelsTheme.Web.text)
         .conversationNavigation(owner: .ticket(ticketID), conversationID: detail?.conversationId, refreshError: error, retry: { await load() }, textEntry: textEntry)
-        .panelsRefreshable { await load(); await loadArtifacts() }
+        .panelsRefreshable { await load(); await artifactResource.refreshNow() }
         .screenLoadState("ticket", hasContent: detail != nil, error: error) { await load() }
         .resourceDemand(resource)
         .modifier(WorkMoveHost(owner: mover, currentMachineID: detail?.machineId, isPresented: $moveOpen))
@@ -82,7 +82,7 @@ struct TicketView: View {
             while !Task.isCancelled { do { try await Task.sleep(for: .seconds(3600)) } catch { return } }
         }
         .navigationDemand("ticket:\(ticketID)", selected: ViewOwner(kind: "ticket", id: ticketID))
-        .task(id: "\(store.baseURL)|\(artifacts == nil ? store.connectionSession : 0)") { await loadArtifacts() }
+        .resourceDemand(artifactResource)
         .sheet(isPresented: $actionsOpen, onDismiss: {
             if deleted {
                 dismiss()
@@ -90,7 +90,7 @@ struct TicketView: View {
             }
         }) {
             if let detail {
-                TicketActionsSheet(ticket: detail, canChange: presentation?.terminal == false, client: store.client,
+                TicketActionsSheet(ticketID: detail.id, ticket: detail, manifest: manifest, client: store.client,
                     onDeleted: { deleted = true; actionsOpen = false },
                     refresh: { await load(); await store.refresh() })
             }
@@ -148,20 +148,18 @@ struct TicketView: View {
         }
     }
 
-    /// The masthead's first lines, which the opening row already knows.
     @ViewBuilder private func mastheadHead(managerId: String?, managerTitle: String?, title: String, locale: String?, machineId: String?) -> some View {
-        // The owner's 20-point avatar leads its name, which opens its page, as on the web.
         HStack(spacing: 8) {
             Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
                 HStack(spacing: 6) {
                     FeltAvatarView(owner: managerId.map { .manager($0) } ?? .chief, size: 20, role: .still)
-                    Text(InlineMarkdown.label(managerTitle ?? "The Boss")).lineLimit(1)
+                    Text(InlineMarkdown.label(managerTitle ?? RoleName.boss)).lineLimit(1)
                 }
             }
             .buttonStyle(.plain)
             .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
             .foregroundStyle(PanelsTheme.Web.tertiary)
-            .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? "The Boss"))")
+            .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? RoleName.boss))")
             .accessibilityIdentifier("ticket-owner")
             if let label = manifest?.label {
                 Text("· " + InlineMarkdown.label(label)).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.tertiary)
@@ -174,13 +172,10 @@ struct TicketView: View {
         TicketMachineLabel(locale: locale, machineId: machineId, selectable: true)
     }
 
-    @ViewBuilder private var artifactRow: some View {
-        // Until the server's list arrives, the list this phone read last, so saved artifacts
-        // open offline. It is read here, where the row draws, not handed over by a task.
-        let shown = artifacts ?? store.client.cachedArtifacts(owner: owner)
-        if let artifactError, shown == nil { LoadErrorView(message: artifactError) { await loadArtifacts() } }
-        if let shown, shown.total > 0 {
-            ArtifactsRow(owner: owner, count: shown.total)
+    @ViewBuilder private func artifactRow(_ artifacts: ArtifactPage?) -> some View {
+        if let error = artifactResource.error, artifacts == nil { LoadErrorView(message: error) { await artifactResource.refreshNow() } }
+        if let artifacts, artifacts.total > 0 {
+            ArtifactsRow(owner: owner, count: artifacts.total)
                 .accessibilityIdentifier("ticket-artifacts")
         }
     }
@@ -197,15 +192,6 @@ struct TicketView: View {
         await resource.refresh()
         if detail?.workflow == nil { await manifestResource?.refresh() }
     }
-    private func loadArtifacts() async {
-        let client = store.client
-        do {
-            let result = try await client.artifacts(owner: owner)
-            try Task.checkCancellation()
-            guard client.baseURL == store.baseURL else { return }
-            artifacts = result; artifactError = nil
-        } catch { if !Task.isCancelled { artifactError = ServerReadFailure.note(error) } }
-    }
 }
 
 private struct WorkerErrorCard: View {
@@ -213,28 +199,47 @@ private struct WorkerErrorCard: View {
     let reason: String
     @Environment(AppStore.self) private var store
     @State private var expanded = false
+    @State private var rerunFailure: String?
+    /// Lives as long as this error, so a press after Cancel still checks for a lost answer first.
+    @State private var action = ConfirmedAction()
 
     var body: some View {
+        let command = ticket.isCommandStage ? CommandErrorPresentation(reason: reason) : nil
         let words = WorkerErrorPresentation(reason: reason, feedback: ticket.unresolvedDecisionFeedback ?? [],
             machine: TicketMachine.name(ticket.locale, machineId: ticket.machineId, machines: store.machines))
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
             Button { expanded.toggle() } label: {
                 HStack {
-                    Text(words.line).multilineTextAlignment(.leading)
+                    Text(command?.line ?? words.line).multilineTextAlignment(.leading)
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
                 }.frame(minHeight: 44)
             }.buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.error)
                 .accessibilityIdentifier("ticket-worker-error")
             if expanded {
-                Text(words.explanation)
-                if words.uncertain {
+                Text(command?.explanation ?? words.explanation)
+                if let ends = command?.ends {
+                    Text(ends).textSelection(.enabled).font(.system(.footnote, design: .monospaced)).foregroundStyle(PanelsTheme.Web.strong)
+                }
+                if let file = command?.file, let url = URL(string: file.href, relativeTo: store.baseURL) {
+                    Link(file.label, destination: url).accessibilityIdentifier("ticket-command-file")
+                }
+                if let rerunFailure {
+                    Text(rerunFailure).textSelection(.enabled).foregroundStyle(PanelsTheme.Web.error)
+                        .accessibilityIdentifier("ticket-rerun-error")
+                }
+                if command == nil, words.uncertain {
                     Text("Restart and retry sends it again, so the Worker may receive it twice.")
                 }
                 HStack {
                     Button("Cancel") { expanded = false }
                     Spacer()
-                    WorkerRestartButton(ticketID: ticket.id, label: "Restart and retry")
-                        .buttonStyle(.bordered)
+                    if command != nil {
+                        WorkerRestartButton(ticketID: ticket.id, label: "Rerun", cardAction: action, rerunFailure: $rerunFailure)
+                            .buttonStyle(.bordered)
+                    } else {
+                        WorkerRestartButton(ticketID: ticket.id, label: "Restart and retry", cardAction: action)
+                            .buttonStyle(.bordered)
+                    }
                 }
             }
         }
@@ -246,15 +251,20 @@ private struct WorkerErrorCard: View {
 struct WorkerRestartButton: View {
     let ticketID: String
     let label: String
+    /// The card's own, which outlives the button.
+    var cardAction: ConfirmedAction? = nil
+    var rerunFailure: Binding<String?>? = nil
+    private var rerun: Bool { rerunFailure != nil }
     @Environment(AppStore.self) private var store
     @State private var failure: String?
-    @State private var action = ConfirmedAction()
+    @State private var ownAction = ConfirmedAction()
+    private var action: ConfirmedAction { cardAction ?? ownAction }
     private var resource: ResourceHandle<TicketRead> { store.resources.handle(TicketResources.detail(ticketID)) }
 
     var body: some View {
-        if resource.value?.detail.workerErrorReason != nil {
+        if let detail = resource.value?.detail, detail.workerErrorReason != nil, detail.isCommandStage == rerun {
             let busy = store.restartingWorkers.contains(ticketID)
-            Button(busy ? "Restarting…" : label) { Task { await restart() } }
+            Button(busy ? (rerun ? "Rerunning…" : "Restarting…") : label) { Task { await restart() } }
                 .disabled(busy)
                 .accessibilityIdentifier("worker-restart")
                 .alert(action.unconfirmed ? "Restart the Worker" : "Could not restart the Worker", isPresented: Binding(
@@ -266,15 +276,18 @@ struct WorkerRestartButton: View {
     private func restart() async {
         guard store.restartingWorkers.insert(ticketID).inserted else { return }
         defer { store.restartingWorkers.remove(ticketID) }
-        let conversation = resource.value?.detail.conversationId
+        let earlier = resource.value?.detail
+        rerunFailure?.wrappedValue = nil
         do {
-            // A restart ends the errored conversation. A repeat would end the new Worker's.
+            // A repeat would end the new Worker's conversation, or run the command twice.
             _ = try await action.run(recorded: {
-                let ticket = try await store.client.ticket(ticketID)
-                return ticket.workerErrorReason == nil || ticket.conversationId != conversation
-            }, send: { try await store.client.restartWorker(ticketID) })
+                try await store.client.ticket(ticketID).restarted(since: earlier, rerun: rerun)
+            }, send: { try await store.client.restartWorker(ticketID, rerun: rerun) })
             await resource.refreshNow()
             await store.refresh()
-        } catch { failure = ServerActionFailure.message(error) }
+        } catch {
+            let message = ServerActionFailure.message(error)
+            if let rerunFailure { rerunFailure.wrappedValue = message } else { failure = message }
+        }
     }
 }

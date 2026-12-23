@@ -10,7 +10,6 @@ struct SidebarCard: Identifiable, Equatable {
         case perform(StepAction)
     }
 
-    /// Keep the same action while the feature reports progress for a step.
     final class StepAction: Equatable {
         let run: @MainActor () -> Void
         init(_ run: @escaping @MainActor () -> Void) { self.run = run }
@@ -30,7 +29,7 @@ struct SidebarCard: Identifiable, Equatable {
     static let confirmationSeconds: TimeInterval = 8
 
     var isStep: Bool { kind == .setup || kind == .otherDevice || kind == .cleanup }
-    /// The bundled file. The web app names its pictures the same way.
+    /// The web app names its pictures the same way.
     var pictureFile: String? {
         picture.flatMap { Bundle.main.path(forResource: $0, ofType: "webp", inDirectory: "sidebar-cards") }
     }
@@ -47,7 +46,7 @@ struct SidebarCard: Identifiable, Equatable {
     }
 }
 
-/// The app owns the choice. Recreating the drawer never advances the queue.
+/// Recreating the drawer never advances the queue.
 @MainActor @Observable final class SidebarCards {
     private let defaults: UserDefaults
     private var chosenStep: String?

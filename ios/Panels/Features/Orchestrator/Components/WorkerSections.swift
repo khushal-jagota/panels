@@ -99,7 +99,7 @@ private struct TicketActivityMark: View {
             switch mark {
             case .message, .answer:
                 Circle().fill(colour).frame(width: 8, height: 8)
-            case .working, .settingUp:
+            case .working, .runningCommand, .settingUp:
                 RingSpinner(size: .ticket, color: PanelsTheme.Web.tertiary)
             case .review, .agentReview, .paired, .errored:
                 let agent = mark == .agentReview
@@ -111,7 +111,8 @@ private struct TicketActivityMark: View {
         }.frame(width: 14, height: 14)
     }
 
-    // The 24-unit paths from DestinationIcon (Review), PairedIcon and TicketMark on web.
+    // These 24-unit icon paths are copied from the web's DestinationIcon, PairedIcon and
+    // TicketMark and must stay in step.
     private var icon: Path {
         Path { path in
             switch mark {

@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// A visible screen owns focus. Draft content remains with its existing model.
 struct ScreenTextEntryScope<Content: View>: View {
     @ViewBuilder let content: (ScreenTextEntryContext) -> Content
     @FocusState private var focusedInput: UUID?
@@ -48,22 +47,5 @@ private struct ScreenTextInput: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if let entry { content.focused(entry.focus, equals: id) }
         else { content }
-    }
-}
-
-/// A value route clears the outgoing screen's focus before its push.
-struct ScreenTextEntryNavigationLink: View {
-    let title: String
-    let route: AppRoute
-    @Environment(\.screenTextEntry) private var entry
-    @Environment(\.openRoute) private var openRoute
-
-    init(_ title: String, value: AppRoute) { self.title = title; route = value }
-
-    var body: some View {
-        Button(title) {
-            if let entry { entry.endEditingBeforeNavigation { openRoute(route) } }
-            else { openRoute(route) }
-        }
     }
 }

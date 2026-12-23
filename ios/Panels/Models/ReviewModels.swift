@@ -1,7 +1,6 @@
 import Foundation
 
-/// Server-stamped skip marks carried on `GET /api/review/queue` and sent back to `POST /api/review-skips`.
-/// Decoded without `.convertFromSnakeCase` so conversation ID keys (e.g. `c_...`) stay intact.
+/// Decode without convertFromSnakeCase so conversation ID keys such as c_... stay intact.
 struct ReviewSkipWireMarks: Codable, Equatable, Sendable {
     struct Proposal: Codable, Equatable, Sendable {
         let identity: String
@@ -44,8 +43,6 @@ struct ReviewSkipWireMarks: Codable, Equatable, Sendable {
         return right.map { left > $0 } ?? true
     }
 
-    /// Merges two unsent local skip marks for the same entry (for example, skipping two cards of
-    /// one Ticket offline before the server accepts them).
     func merged(_ other: ReviewSkipWireMarks) -> ReviewSkipWireMarks {
         var next = self
         for (conversation, sequence) in other.messages {
@@ -62,7 +59,6 @@ struct ReviewSkipWireMarks: Codable, Equatable, Sendable {
         return next
     }
 
-    /// True while this unsent local skip mark still covers `item` (no newer proposal, message, or ask).
     func covers(_ item: ReviewItem) -> Bool {
         let part = item.effectiveSkipMark
         if let now = part.proposal {
@@ -316,22 +312,23 @@ enum ReviewQueueEntry: Decodable, Equatable, Sendable {
 struct ReviewQueueResponse: Decodable, Equatable, Sendable {
     let available: Bool
     let installationId: String?
+    /// An older home sends none.
+    let scope: String?
     let counts: ReviewQueueCounts?
     let entries: [ReviewQueueEntry]
 
     private enum CodingKeys: String, CodingKey {
         case available
         case installationId = "installation_id"
-        case counts, entries
+        case scope, counts, entries
     }
 
-    /// Plain `JSONDecoder()` keeps conversation ID dictionary keys inside `skip_mark` intact.
+    /// Use plain JSONDecoder so conversation ID dictionary keys inside skip_mark stay intact.
     static func decode(_ data: Data) throws -> ReviewQueueResponse {
         try JSONDecoder().decode(ReviewQueueResponse.self, from: data)
     }
 
-    /// Projects the server queue into atomic iPhone cards in exact server order. Returns nil when
-    /// the server marks the queue unavailable so the phone fails closed instead of showing "All clear".
+    /// Return nil for an unavailable queue so the phone does not falsely show All clear.
     func reviewResponse(current: Bool) -> ReviewResponse? {
         guard available else { return nil }
         var items: [ReviewItem] = []
@@ -357,7 +354,7 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
         }
         return ReviewResponse(items: items,
                               ticketsWithMessagesOrAsk: ticketsWithOtherParts,
-                              installationId: installationId, current: current,
+                              installationId: installationId, scope: scope, current: current,
                               entryTotal: (counts?.newEntries ?? 0) + (counts?.skippedEntries ?? 0))
     }
 
@@ -387,33 +384,25 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
 }
 
 enum ReviewResources {
-    /// The server-owned Review queue. Version probing refreshes it on every Review-affecting change.
     static let queue = ResourceRegistration<ReviewQueueResponse>(key: "/api/review/queue", decode: ReviewQueueResponse.decode)
 }
 
-/// The Review queue projected from `GET /api/review/queue`.
 struct ReviewResponse: Equatable, Sendable {
-    /// One card per purpose, in server order.
     let items: [ReviewItem]
     /// Ticket IDs that also hold an unread message or an ask, so deciding their proposal alone
     /// does not clear the Ticket entry from the Review badge.
     var ticketsWithMessagesOrAsk: Set<String> = []
-    /// The server installation the queue came from; offline skips are stored under it.
     var installationId: String? = nil
-    /// The queue is not stale: a read or a version check confirmed it, and nothing marked it old since.
+    /// The server's lasting name. Offline skips are stored under it, or under `installationId` without it.
+    var scope: String? = nil
     var current = false
-    /// Total server Review entries (`new_entries + skipped_entries`).
     var entryTotal = 0
 
-    /// The Review badge: the server's entry count, less Ticket entries whose only wait is a
-    /// proposal with an unsent decision in the outbox.
     func reviewBadge(count: Int, pendingDecisionTickets: Set<String>) -> Int {
         max(0, count - pendingDecisionTickets.subtracting(ticketsWithMessagesOrAsk).count)
     }
 }
 
-/// One native card with one purpose: a proposal, one conversation's unread run, or an ask.
-/// The cards of one entry keep their own identities, timestamps, and server-stamped skip marks.
 struct ReviewItem: Identifiable, Equatable, Sendable {
     let reviewItemType: String
     var ticketId: String = ""
@@ -426,28 +415,21 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     var ownerKind: String? = nil
     var ownerId: String? = nil
     var recap: String? = nil
-    /// The read boundary the server reported; the unread run starts after it.
     var ownerReadThroughSequence = 0
-    /// False when the owner has moved on to another conversation: read only.
     var addressCurrent = true
-    /// The newest message to the owner when the queue was built: the Mark read bound for a
-    /// message card that never read its run.
     var latestOwnerMessageSequence: Int? = nil
-    /// The ask the server carried, for an ask card that cannot read its conversation.
     var pendingAsk: ReviewAskState? = nil
-    /// The pending key request the server carried. It outlives its turn, so the ask card draws
-    /// it from here and not from the conversation read.
+    /// The pending key request outlives its turn, so the ask card draws it from here, not from
+    /// the conversation read.
     var keyRequest: ConversationBody? = nil
-    /// Whether the server marked this card skipped in `GET /api/review/queue`.
     var serverSkipped = false
-    /// Server-stamped skip mark to send back to `POST /api/review-skips`.
     var skipMark: ReviewSkipWireMarks? = nil
-    /// Canonical server proposal identity (`JSON.stringify([ticketId, field, proposalField, createdAt, proposalID])`).
+    /// Must match the server's canonical identity: JSON.stringify of ticket ID, field, proposal
+    /// field, creation time and proposal ID.
     var proposalIdentity: String? = nil
 
     var isProposal: Bool { reviewItemType == "proposal" }
     var isMessage: Bool { reviewItemType == "message" }
-    /// A refused decision with a note that no waiting proposal can show. Only the phone makes it.
     static let returnedType = "returned"
     var isReturned: Bool { reviewItemType == Self.returnedType }
     func unreadRunIsCovered(through: Int) -> Bool {
@@ -455,8 +437,8 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         return through > ownerReadThroughSequence && through >= latestOwnerMessageSequence
     }
     var isAsk: Bool { reviewItemType == "ask" }
-    /// An ask whose record holds no time waits last, under this time. Every such ask in a
-    /// conversation shares one identity, so a new one cannot be told from an answered one.
+    /// An ask with no recorded time sorts last under this time, and all such asks in a
+    /// conversation share one identity.
     static let unknownAskTime: Double = 9_007_199_254_740_991
     var id: String {
         switch reviewItemType {
@@ -466,7 +448,6 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         default: "\(ticketId):\(field):\(waitingSince)" + (proposalID.map { ":proposal:\($0)" } ?? "")
         }
     }
-    /// The server-stamped skip mark, falling back to this card's own fields in synthetic tests.
     var effectiveSkipMark: ReviewSkipWireMarks {
         if let skipMark { return skipMark }
         switch reviewItemType {
@@ -479,7 +460,6 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
                                                        order: [waitingSince, Double(proposalID ?? 0)]))
         }
     }
-    /// The Ticket this card belongs to, if any; it names the card's Open ticket link.
     var owningTicketID: String? {
         if isProposal || isReturned { return ticketId }
         return ownerKind == "ticket" ? ownerId : nil
@@ -507,8 +487,6 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     }
 }
 
-/// The ask an agent's running turn waits on, read from its conversation as the web's
-/// ReviewAskCard reads it (`GET /api/conversation/conversations/{id}`).
 struct ReviewAskState: Decodable, Equatable, Sendable {
     struct PermissionOption: Codable, Equatable, Sendable { let optionId: String; let label: String; let optionKind: String }
     struct Permission: Codable, Equatable, Sendable {
@@ -530,14 +508,17 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let options: [Option]
         let multiSelect: Bool
         let allowOther: Bool
-        /// The owner may answer in words.
+        var textOnly: Bool? = nil
         var takesWords: Bool { allowOther }
     }
-    struct UserInput: Codable, Equatable, Sendable { let requestId: String; let questions: [Question] }
+    struct UserInput: Codable, Equatable, Sendable {
+        let requestId: String
+        let questions: [Question]
+        var canDecline: Bool? = nil
+    }
     let isRunning: Bool
     let pendingPermissionAsk: Permission?
     let pendingUserInput: UserInput?
     var waiting: Bool { pendingPermissionAsk != nil || pendingUserInput != nil }
-    /// Which ask this is: its permission ask ID or its question's request ID.
     var askIdentity: String? { pendingPermissionAsk?.askId ?? pendingUserInput?.requestId }
 }

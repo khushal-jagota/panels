@@ -1,8 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// The actions of a Ticket, a Manager and The Boss. The ••• sheets and the long-press menus take
-/// each name, symbol and rule from here, so both show the same ones.
 enum PageAction: String, Identifiable, Sendable {
     case copy, copyLink, backlog, resume, settle, reopen, archive, restore, moveMachine, startingBranch, recheckCleanup, removeBlocker, delete, deleteManager
     var id: String { rawValue }
@@ -44,11 +42,9 @@ enum PageAction: String, Identifiable, Sendable {
     }
     var destructive: Bool { self == .delete || self == .deleteManager }
 
-    /// A finished Ticket stays on its machine. Its branch and its cleanup still matter.
     static func ticket(canChange: Bool, backlogged: Bool) -> [[PageAction]] {
         [(canChange ? [backlogged ? .resume : .backlog, .moveMachine] : []) + [.startingBranch], [.recheckCleanup]]
     }
-    /// `settled` is nil for The Boss. An archived Manager is also settled. Delete is last and alone.
     static func agent(settled: Bool?, archived: Bool = false) -> [[PageAction]] {
         switch settled {
         case nil: [[.moveMachine]]
@@ -58,7 +54,6 @@ enum PageAction: String, Identifiable, Sendable {
         }
     }
 
-    /// The long-press menus, as groups with a line between them. Delete is last and alone.
     static func ticketMenu(_ group: WorkerGroup) -> [[PageAction]] {
         [[.copy, .copyLink]] + ticket(canChange: group != .done, backlogged: group == .backlogged) + [[.delete]]
     }
@@ -77,8 +72,7 @@ enum PageAction: String, Identifiable, Sendable {
 }
 
 extension View {
-    /// The system's long-press menu on a row or a card. The system cancels the touch that opens it,
-    /// so the release does not open the page, and a swipe still scrolls the list.
+    /// The system cancels the touch that opens the menu, so the release does not open the page.
     /// The order is fixed: a menu that opens upward must not put Delete first.
     func pageActionMenu(_ groups: [[PageAction]], radius: CGFloat = PanelsTheme.Radius.md,
                         can: (PageAction) -> Bool, run: @escaping (PageAction) -> Void) -> some View {
@@ -124,10 +118,9 @@ private struct PageActionMenu: ViewModifier {
     }
 }
 
-/// Runs the long-press actions of all rows and cards. The shell owns it, so an answer still
-/// shows after the User leaves the page or closes the Sidebar.
+/// The shell owns it, so an answer still shows after the User leaves the page or closes the
+/// Sidebar.
 @MainActor @Observable final class RowActions {
-    /// What a menu opens in a sheet.
     struct Opened: Identifiable {
         let action: PageAction
         let target: Principal
@@ -136,7 +129,6 @@ private struct PageActionMenu: ViewModifier {
     }
 
     fileprivate(set) var opened: Opened?
-    /// Rows whose write runs now.
     private var writing: Set<String> = []
     private var rechecking: Set<String> = []
     private var deleting = false
@@ -153,7 +145,6 @@ private struct PageActionMenu: ViewModifier {
         }
     }
 
-    /// `machineID` is the current machine of a Ticket or The Boss. A Manager's comes from the server.
     func run(_ action: PageAction, on target: Principal, title: String, machineID: String? = nil,
              client: APIClient, refresh: @escaping () async -> Void) {
         let id = target.id
@@ -192,7 +183,7 @@ private struct PageActionMenu: ViewModifier {
                 if await client.deleteTicketAfterQuestion(id, title: title) { await refresh() }
                 deleting = false; writing.remove(id)
             }
-        case .restore, .removeBlocker: break // Their pages run them.
+        case .restore, .removeBlocker: break
         }
     }
 
@@ -208,13 +199,11 @@ private struct PageActionMenu: ViewModifier {
         }
     }
 
-    /// The answer can come long after the tap, so it names its row.
     private func tell(_ action: PageAction, _ title: String, _ answer: String) async {
         await ConnectQuestion.tell(action.title, "“\(title)”\n\n\(answer)")
     }
 }
 
-/// Shows the sheets of the long-press menus. The shell holds it once.
 struct RowActionSheets: ViewModifier {
     @Bindable var actions: RowActions
     let store: AppStore
@@ -240,7 +229,6 @@ struct RowActionSheets: ViewModifier {
     }
 }
 
-/// A sheet that opens at once and first reads the value that its form starts from.
 private struct LoadedSheet<Value: Sendable, Form: View>: View {
     let read: () async throws -> Value
     @ViewBuilder let content: (Value) -> Form

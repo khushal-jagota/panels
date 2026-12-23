@@ -12,7 +12,7 @@ private struct ApprovalSheet: View {
     @State private var action = SheetAction()
     @Environment(\.dismiss) private var dismiss
 
-    private var choices: [ReviewWorkerManifest.Stage] { manifest.approvalStages(after: ticket.stage).filter { $0.id != "done" } }
+    private var choices: [ReviewWorkerManifest.Stage] { manifest.approvalStages(after: ticket.stage).filter { !manifest.isTerminal($0) } }
     private var savedPlan: String {
         guard let plan = ticket.stageReviewers else { return "Keep saved plan" }
         for choice in choices {
@@ -46,7 +46,8 @@ private struct ApprovalSheet: View {
                 if stage != nil {
                     Section(quiet: "Reviewer") {
                         ForEach(ticket.holders, id: \.self) { person in
-                            CheckRow(label: ticket.reviewerRole(person), selected: (reviewer ?? ticket.ceilingHolder) == person) {
+                            CheckRow(label: ticket.reviewerRole(person), selected: (reviewer ?? ticket.ceilingHolder) == person,
+                                     face: .forReviewer(person)) {
                                 reviewer = person
                                 Haptics.play(.selection)
                             }.accessibilityIdentifier("decision.holder.\(person.kind)")

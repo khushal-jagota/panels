@@ -128,21 +128,42 @@ struct StageHeader<Mark: View, Key: View>: View {
     let label: String
     var current = true
     var row: Row? = nil
+    /// A moved proposal's Reviewer title, if wider than the standard role words.
+    var reviewerTitle: String? = nil
     @ViewBuilder let mark: Mark
-    @ViewBuilder let reviewer: Key
+    @ViewBuilder let reviewer: (_ showsFace: Bool) -> Key
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                                             : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-            if let row {
-                Button(action: row.toggle) { name.contentShape(Rectangle()) }
-                    .buttonStyle(StageKeyStyle()).accessibilityIdentifier("ticket-step-\(row.id)")
-                    .accessibilityValue(row.expanded ? "Expanded" : "Collapsed")
-            } else { name }
-            reviewer
+        if size.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                titleControl
+                reviewer(false)
+            }
+        } else {
+            let needed = StageHeaderFit.requiredWidth(label: label, hasMark: row != nil,
+                                                      reviewerTitle: reviewerTitle, dynamicTypeSize: size)
+            ViewThatFits(in: .horizontal) {
+                headerRow(showsFace: true)
+                    .frame(minWidth: needed)
+                headerRow(showsFace: false)
+            }
         }
+    }
+
+    private func headerRow(showsFace: Bool) -> some View {
+        HStack(spacing: 8) {
+            titleControl
+            reviewer(showsFace)
+        }
+    }
+
+    @ViewBuilder private var titleControl: some View {
+        if let row {
+            Button(action: row.toggle) { name.contentShape(Rectangle()) }
+                .buttonStyle(StageKeyStyle()).accessibilityIdentifier("ticket-step-\(row.id)")
+                .accessibilityValue(row.expanded ? "Expanded" : "Collapsed")
+        } else { name }
     }
 
     private var name: some View {
@@ -161,19 +182,32 @@ struct ReviewerKey: View {
     let ticket: TicketDetail
     let stage: String
     var open = false
+    var showsFace = true
+    let person: Principal?
     let name: String
     let show: () -> Void
     @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var held = false
+
+    private var avatar: ReviewerAvatar { .forReviewer(person) }
+    private var showFace: Bool { showsFace && !typeSize.isAccessibilitySize && avatar != .none }
+    static func spokenLabel(for name: String) -> String { "Reviewer \(InlineMarkdown.label(name))" }
 
     var body: some View {
         let server = LocalStore.server(store.baseURL)
         let proposal = stage == ticket.stage ? ticket.pendingProposal : nil
         let draft = proposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) } ?? ""
         let reviewer = InlineMarkdown.label(name)
+        let spoken = Self.spokenLabel(for: name)
         Button(action: show) {
-            HStack(spacing: 4) {
+            HStack(spacing: showFace ? 0 : 4) {
                 Text("Reviewer").opacity(0.75)
+                if showFace {
+                    ReviewerFaceView(avatar: avatar, size: StageHeaderFit.buttonFaceSize, showDashForNone: false)
+                        .padding(.leading, 8)
+                        .padding(.trailing, 4)
+                }
                 Text(reviewer).fontWeight(.medium)
             }
             .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
@@ -181,8 +215,8 @@ struct ReviewerKey: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(StageKeyStyle(reviewer: true, open: open))
-        .systemCopyText("Reviewer \(reviewer)")
-        .accessibilityLabel("Reviewer \(reviewer)")
+        .systemCopyText(spoken)
+        .accessibilityLabel(spoken)
         .accessibilityIdentifier("decision.reviewer")
         // A handoff changes the draft identity. Wait for any voice note or decision on this proposal.
         .disabled(held)
@@ -198,6 +232,48 @@ struct ProposalText: View {
     @Environment(AppStore.self) private var store
     var body: some View {
         PanelsMarkdown(source: proposal.body, baseURL: store.baseURL, emphasizesFirstParagraph: lead)
+    }
+}
+
+/// Says that a command wrote the proposal, with its run record.
+struct CommandRunLine: View {
+    let proposal: TicketProposal
+    let ticketID: String
+    var body: some View {
+        if let run = proposal.commandRun {
+            VStack(alignment: .leading, spacing: 4) {
+                let words = "Proposed by the command · [Run record](\(run.recordPath(ticketID: ticketID)))"
+                Text(LocalizedStringKey(words))
+                if run.checkoutChanged { Text("Checkout changed during the run") }
+            }
+            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+            .accessibilityIdentifier("proposal.commandRun")
+        }
+    }
+}
+
+/// The system scrolls a focused field clear of the keyboard only. On the Ticket page the docked
+/// message box still covers the note, and in Review the first letter scrolls it behind the keyboard.
+struct DecisionNoteInSight: ViewModifier {
+    static let target = "decision-note"
+    let focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Room: Equatable { var covered: CGFloat; var content: CGFloat }
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .onScrollGeometryChange(for: Room.self) { Room(covered: $0.contentInsets.bottom, content: $0.contentSize.height) } action: { old, new in
+                    if new.covered > old.covered || new.content > old.content { show(proxy) }
+                }
+                .onChange(of: focused) { _, _ in if ConversationKeyboard.shared.up { show(proxy) } }
+        }
+    }
+
+    private func show(_ proxy: ScrollViewProxy) {
+        guard focused else { return }
+        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { proxy.scrollTo(Self.target) }
     }
 }
 
@@ -217,6 +293,10 @@ struct DecisionNoteActions: View {
     var accessory: AnyView? = nil
     /// The note's pictures and files, where the note takes them (Review and the Ticket page).
     var attachments: ConversationModel? = nil
+    /// False while the note on screen belongs to an old proposal: a new file would go to that draft.
+    var takesFiles = true
+    /// A command takes text only. A file that the note already holds stays until the person removes it.
+    var isCommandStage = false
     var focusRequest = 0
     var blurRequest = 0
     var onFocus: (Bool) -> Void = { _ in }
@@ -229,35 +309,45 @@ struct DecisionNoteActions: View {
     private var empty: Bool {
         note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (attachments?.attachments.isEmpty ?? true)
     }
+    private var holdsRefusedFiles: Bool {
+        guard isCommandStage, let attachments else { return false }
+        return !attachments.attachments.isEmpty || attachments.preparingPhoto
+    }
     private var focused: Bool { textEntry?.focus.wrappedValue == inputID }
     var body: some View {
         VStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
                 if let attachments, !attachments.attachments.isEmpty || attachments.preparingPhoto {
-                    ConversationAttachmentTray(pieces: attachments.attachments, preparingPhotoNames: attachments.preparingPhotos.values.sorted(),
-                        preparing: attachments.preparingDraftPhotos, preparingVideos: Array(attachments.preparingVideos.values), remove: noteEnabled && busyAction == nil ? { index in
+                    ConversationAttachmentTray(pieces: attachments.attachments, inPreparation: attachments.filesInPreparation,
+                        preparing: attachments.preparingDraftPhotos,
+                        removeInPreparation: noteEnabled && busyAction == nil ? { attachments.removeInPreparation($0) } : nil,
+                        remove: noteEnabled && busyAction == nil ? { index in
                             guard attachments.attachments.indices.contains(index) else { return }
                             attachments.attachments.remove(at: index)
                         } : nil)
                         .padding(.top, 6)
                 }
-                if let error = attachments?.error {
-                    Text(error).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error)
+                if holdsRefusedFiles {
+                    ComposerReason(text: "A command gets only the text, not files. Remove the files first.")
+                        .accessibilityIdentifier("review.filesRefused")
+                }
+                if let error = attachments?.composerError {
+                    ComposerReason(text: error)
                 }
                 HStack(alignment: .bottom, spacing: 4) {
-                    if let attachments {
+                    if let attachments, !isCommandStage {
                         AttachmentMenu(model: attachments, picking: $picking) {
                             Image(systemName: "plus").font(.system(size: 16, weight: .medium)).frame(width: 40, height: 40).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.secondary)
-                        .disabled(!noteEnabled || busyAction != nil)
+                        .disabled(!noteEnabled || !takesFiles || busyAction != nil)
                         .accessibilityLabel("Add a picture or file")
                         .accessibilityIdentifier("review.attach")
                     }
                     noteField
                     if let accessory { accessory }
                 }
-            }.padding(.leading, attachments == nil ? 12 : 2).padding(.trailing, 4).padding(.vertical, 1)
+            }.padding(.leading, attachments == nil || isCommandStage ? 12 : 2).padding(.trailing, 4).padding(.vertical, 1)
                 .background(PanelsTheme.Web.composer, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused || (requestedNote && empty) ? PanelsTheme.Web.accent.opacity(0.6) : PanelsTheme.cardEdge, lineWidth: 1))
             ReviewButtonRow {
@@ -267,12 +357,12 @@ struct DecisionNoteActions: View {
                         else { textEntry?.endEditing(); onSendBack() }
                     } label: { actionLabel("Send back", systemImage: "arrow.uturn.backward", active: busyAction == "back") }
                         .buttonStyle(ReviewButtonStyle())
-                        .disabled(!ready || !canReturn || !noteEnabled || busyAction != nil)
+                        .disabled(!ready || !canReturn || !noteEnabled || holdsRefusedFiles || busyAction != nil)
                         .accessibilityIdentifier("review.sendBack")
                 }
                 Button { onApprove(); textEntry?.focus.wrappedValue = nil } label: { actionLabel(ApprovalWords(ends: ends).action, systemImage: "checkmark", active: busyAction == "approve") }
                     .buttonStyle(ReviewButtonStyle())
-                    .disabled(!ready || approvalOff || !noteEnabled || busyAction != nil)
+                    .disabled(!ready || approvalOff || !noteEnabled || holdsRefusedFiles || busyAction != nil)
                     .accessibilityLabel(busyAction == "approve" ? ApprovalWords(ends: ends).saving : ApprovalWords(ends: ends).action)
                     .accessibilityIdentifier("review.approve")
             }
@@ -287,6 +377,7 @@ struct DecisionNoteActions: View {
         }
         .foregroundStyle(PanelsTheme.Web.text)
         .modifier(AttachmentPickers(picking: $picking))
+        .onChange(of: attachments?.composerError) { _, reason in if reason != nil { Haptics.play(.error) } }
         .onChange(of: empty) { _, empty in if !empty { requestedNote = false } }
         .onChange(of: noteEnabled) { _, enabled in if !enabled { textEntry?.endEditing() } }
         .onChange(of: focused) { _, focused in onFocus(focused) }
@@ -301,7 +392,7 @@ struct DecisionNoteActions: View {
             .frame(minHeight: 32).padding(.vertical, 5)
             .disabled(!noteEnabled || busyAction != nil)
             .accessibilityIdentifier("review.revision")
-            .modifier(NotePaste(model: attachments))
+            .modifier(NotePaste(model: attachments, enabled: takesFiles && !isCommandStage))
             .screenTextInput(inputID)
     }
     /// The decision's mark, a return arrow or a tick, before its word, in the word's font and colour.
@@ -313,7 +404,8 @@ struct DecisionNoteActions: View {
 /// Pasted pictures join the note, as they join a message.
 private struct NotePaste: ViewModifier {
     let model: ConversationModel?
+    let enabled: Bool
     @ViewBuilder func body(content: Content) -> some View {
-        if let model { content.modifier(ImagePaste(model: model)) } else { content }
+        if let model { content.modifier(ImagePaste(model: model, enabled: enabled)) } else { content }
     }
 }
