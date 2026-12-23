@@ -1484,12 +1484,15 @@ test('a slow provider gets an answer within the server limit, and its work stops
       .inject({
         method: 'POST',
         url: '/api/conversation/voice-transcriptions',
-        payload: { audio: 'aGVsbG8=', media_type: 'audio/webm' },
+        payload: {
+          audio: Buffer.alloc(2 * 1024 * 1024).toString('base64'),
+          media_type: 'audio/webm',
+        },
       })
       .then((value) => value);
     const signal = await provider.promise;
-    expect(limits[0]!.ms).toBeGreaterThan(19_000);
-    expect(limits[0]!.ms).toBeLessThanOrEqual(20_000);
+    // A long clip must pass validation and still get the full transcription time.
+    expect(limits[0]!.ms).toBe(20_000);
     limits[0]!.end();
     expect(signal.aborted).toBe(true);
     const answer = await voice;

@@ -4,13 +4,13 @@ import { liveRequest } from "./liveRequests";
 import { is_body_read } from '../../../server/core/http/body_reads';
 import type { ClientIdentity } from '../../../server/client_versions/contracts';
 import { REQUEST_LIMIT_MS } from './requestLimit/config';
-import { signalWithLimit } from './requestLimit/limit';
+import { RequestLimitError, signalWithLimit } from './requestLimit/limit';
 import { get } from 'svelte/store';
 import { noteUpdateRefusal, updatePause, updateRefusal, waitForUpdateWrites } from './updates/writePause';
 import { isUpdateScreenReplacement, retainRefusedWrite, settleRefusedWrite } from './updates/handoff';
 import { deviceRemoved, isDeviceRemoved, isRemovedHere, removedAnswer } from './deviceRemoval';
 
-export type RequestTransport = "auto" | "http" | "identified-send";
+export type RequestTransport = "auto" | "http" | "upload" | "identified-send";
 
 const DEVICE_KEY = 'panels.client-device-id';
 let transientDeviceId: string | null = null;
@@ -65,6 +65,45 @@ export function clientIdentityHeaders(headers?: HeadersInit): Record<string, str
   return result;
 }
 
+/** Fetch cannot report when the upload ends. Keep the final timer through the entire answer. */
+function uploadJson(path: string, init: RequestInit, limit: number, local: boolean): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const { signal, body } = init;
+    signal?.throwIfAborted();
+    if (typeof body !== "string") throw new TypeError("Expected a JSON upload.");
+    const request = new XMLHttpRequest();
+    request.open(init.method ?? "POST", path);
+    const headers = local ? clientIdentityHeaders(init.headers) : init.headers;
+    new Headers(headers).forEach((value, name) => request.setRequestHeader(name, value));
+    let timer: ReturnType<typeof setTimeout>;
+    const abort = () => { reject(signal?.reason); request.abort(); };
+    const restart = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { reject(new RequestLimitError()); request.abort(); }, limit);
+    };
+    request.upload.onprogress = restart;
+    request.upload.onload = restart;
+    request.onload = () => {
+      const headers = new Headers();
+      for (const line of request.getAllResponseHeaders().split("\r\n")) {
+        const colon = line.indexOf(":");
+        if (colon > 0) headers.append(line.slice(0, colon), line.slice(colon + 1));
+      }
+      const date = headers.get("date");
+      if (local && date) noteServerTime(Date.parse(date), "header");
+      resolve(new Response(request.responseText || null, { status: request.status, headers }));
+    };
+    request.onerror = () => reject(new TypeError("Upload failed."));
+    request.onloadend = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    };
+    request.send(body);
+    signal?.addEventListener("abort", abort, { once: true });
+    restart();
+  });
+}
+
 /**
  * Explicit Panels fetch boundary. External file links receive no device identity.
  *
@@ -81,6 +120,7 @@ export async function clientFetch(input: string, init: RequestInit = {}, limitMs
   })();
   const local = relative || sameServer;
   const response = withUpdateWritePause(input, init, () => {
+    if (transport === "upload") return uploadJson(input, init, limitMs, local);
     const signal = signalWithLimit(limitMs, init.signal);
     const http = () => fetch(input, {
       ...init, signal,

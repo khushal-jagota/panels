@@ -54,14 +54,13 @@ export async function postVoiceTranscription(
         body: JSON.stringify(body),
         signal
       },
-      VOICE_TRANSCRIPTION_LIMIT_MS
+      VOICE_TRANSCRIPTION_LIMIT_MS,
+      "upload"
     );
     raw = await response.text();
   } catch (error) {
     if (signal?.aborted) throw error;
-    // Browsers give a plain AbortError when the time limit ends an answer part-way.
-    const timedOut = error instanceof RequestLimitError
-      || (error instanceof DOMException && error.name === "AbortError");
+    const timedOut = error instanceof RequestLimitError;
     throw new VoiceTranscriptionError(
       timedOut ? new RequestLimitError().message : "The server could not be reached."
     );

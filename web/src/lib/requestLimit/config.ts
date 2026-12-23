@@ -17,7 +17,7 @@ export const QUEUED_BACKEND_UPDATE_LIMIT_MS = 100_000;
 export const BACKEND_UPDATE_LIMIT_MS = 660_000;
 /** The server allows two 20 s probes and a 60 s exchange for a sign-in step. */
 export const BACKEND_SIGN_IN_LIMIT_MS = 120_000;
-/** The wait for a voice note to become text, its upload included. The server answers within 20 s. */
+/** Allow this long between upload events, then for the answer. Transcription takes up to 20 s. */
 export const VOICE_TRANSCRIPTION_LIMIT_MS = 25_000;
 /** The server waits up to 30 s for the Ticket's machine before it answers. */
 export const WORKER_CLEANUP_RECHECK_LIMIT_MS = 60_000;
