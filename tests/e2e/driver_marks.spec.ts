@@ -45,6 +45,9 @@ test('test_driver_marks_load_from_the_live_server_routes', async ({ signalServer
   for (const driver of drivers)
     await expect(rail.locator(`[data-conversation-backend="${driver.driver_kind}"]`)).toHaveCount(1);
   const rows = rail.locator('[data-conversation-backend]');
+  await expect.poll(() => rail.evaluate((list) => list.scrollHeight > list.clientHeight)).toBe(true);
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect(rows.last()).toBeInViewport();
   const marks = rows.locator('img');
   await expect(marks).toHaveCount(await rows.count());
   await expect
