@@ -131,15 +131,24 @@ final class TextSelectionTests: XCTestCase {
         dismissKeyboard(in: app)
 
         XCTAssertTrue(app.buttons["Image unavailable"].firstMatch.waitForExistence(timeout: 8))
-        for label in ["Open notes.json", "Open photo.png full screen"] {
-            let attachment = app.buttons[label].firstMatch
-            XCTAssertTrue(attachment.waitForExistence(timeout: 8))
-            attachment.tap()
+        func closeAttachment(_ name: String) {
             let close = app.buttons["conversation-media-close"].firstMatch
             XCTAssertTrue(close.waitForExistence(timeout: 8))
+            XCTAssertTrue(app.navigationBars[name].exists)
+            capture(app, "review-open-" + name)
             close.tap()
             XCTAssertTrue(close.waitForNonExistence(timeout: 5))
         }
+        let notes = app.buttons["Open notes.json"].firstMatch
+        XCTAssertTrue(notes.waitForExistence(timeout: 8))
+        notes.tap()
+        closeAttachment("notes.json")
+
+        // The square photo follows the file link. Tap its visible part above the reply box.
+        let photoY = notes.frame.maxY + card.frame.width / 4 - card.frame.minY
+        card.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: card.frame.width / 2, dy: photoY)).tap()
+        closeAttachment("photo.png")
 
         // Open this same Ticket from the message card before the conversation visit.
         // That visit earns read credit, so it follows the Review message copy proof.
