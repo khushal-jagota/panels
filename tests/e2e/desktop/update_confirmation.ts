@@ -114,6 +114,8 @@ export async function checkDismissals(workspace: Page, evidence: string,
   await stall.dispose();
   assert(await workspace.evaluate(() => document.documentElement.inert));
   await modal.waitForEvent('close', { timeout: 12_000 });
-  await workspace.getByRole('alert').filter({ hasText: 'could not open the Mac update' }).waitFor();
   await checkReturned('stall');
+  // Electron intercepts the update navigation. Read the original document after focus returns.
+  await workspace.waitForFunction(() => Array.from(document.querySelectorAll<HTMLElement>('[role="alert"]'))
+    .some(alert => alert.getClientRects().length && alert.innerText.includes('could not open the Mac update')));
 }
