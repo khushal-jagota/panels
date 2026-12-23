@@ -477,6 +477,24 @@ test('a36_onward_scope', () => {
   planned = propose(db, planned, 'Built');
   expect(planned.stage).toBe('needs_consequences');
   expect(propose(db, planned, 'Report').pending_proposal?.body).toBe('Report');
+  // The same Reviewers in a new order can make an offline Approve skip Checks.
+  planned = propose(db, second, 'Change');
+  const reordered = edit(db, planned, {
+    remove_stages: ['needs_checks'],
+    add_stages: [{ before: 'needs_implementation', id: 'needs_checks' }],
+  });
+  expect(
+    approve('offline', {
+      expected_stage_reviewers: planned.stage_reviewers,
+      next_ceiling: 'needs_implementation',
+      next_holder: OWNER,
+    })?.outcome,
+  ).toBe('refused');
+  expect(read(db, planned.id)).toMatchObject({
+    pending_proposal: planned.pending_proposal,
+    stage_reviewers: { needs_checks: OWNER },
+  });
+  expect(accept(db, reordered, 'what_changes', null, null).ceiling).toBe('needs_checks');
   let t3 = propose(db, create(db), 'body');
   t3 = accept(db, t3, 'what_changes', 'needs_consequences');
   expect(t3.ceiling).toBe('needs_consequences');

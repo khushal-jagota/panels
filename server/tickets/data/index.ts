@@ -953,9 +953,18 @@ function write_ticket_edit(
     changes.stage_reviewers = JSON.stringify(plan.stage_reviewers);
     changes.ceiling = plan.ceiling;
     changes.ceiling_holder = principal_to_json(plan.ceiling_holder);
-    if (t.pending_proposal && !same_principal(plan.ceiling_holder, t.ceiling_holder))
-      changes.proposal_id = t.proposal_id + 1;
   }
+  const stages_changed =
+    planned !== t &&
+    !equal(
+      planned.workflow.stages.map((s) => s.id),
+      t.workflow.stages.map((s) => s.id),
+    );
+  if (
+    t.pending_proposal &&
+    (stages_changed || !same_principal(plan.ceiling_holder, t.ceiling_holder))
+  )
+    changes.proposal_id = t.proposal_id + 1;
   if (!Object.keys(changes).length) return t;
   tx.run(
     `UPDATE tickets SET ${Object.keys(changes)
