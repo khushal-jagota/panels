@@ -1882,13 +1882,13 @@ def main() -> int:
                     headlines=[], status_date="2026-11-04", next_refresh_at=time.time() + 3600
                 ))
                 return
-            if TABLE_SCROLL_SMOKE and path == "/api/chief/page":
+            if TABLE_SCROLL_SMOKE and path == "/api/managers/chief/page":
                 self.respond(dict(
                     page=dict(kind="headroom.page", version=1, blocks=[table_proof]),
                     page_revision=1,
                 ))
                 return
-            if TABLE_SCROLL_SMOKE and path == "/api/chief/page/readings":
+            if TABLE_SCROLL_SMOKE and path == "/api/managers/chief/page/readings":
                 self.respond(dict(
                     page_id="chief", revision=1, status="good", status_date="2026-11-04",
                     next_refresh_at=time.time() + 3600, values=[], sources=[], charts={},
@@ -1945,7 +1945,7 @@ def main() -> int:
                 )
                 return
             holder = (
-                "chief" if path.startswith("/api/chief/") else
+                "chief" if path.startswith("/api/managers/chief/") else
                 path.split("/")[3] if path.startswith("/api/managers/") else None
             )
             if (PAGES_SMOKE or state.get("workspace_fixture")) and holder in pages and (
@@ -2025,7 +2025,7 @@ def main() -> int:
                     reasoning_effort_options=["medium"], default_model_id="sol",
                     default_reasoning_effort="medium")]))
                 return
-            if state.get("workspace_fixture") and path.startswith("/api/managers/"):
+            if state.get("workspace_fixture") and path.startswith("/api/managers/") and not path.startswith("/api/managers/chief/"):
                 identity = path.split("/")[3]
                 record = workspace_records().get(("manager", identity))
                 if record and path.endswith("/conversation"):
@@ -2210,7 +2210,7 @@ def main() -> int:
                         ]
             elif path == "/api/navigation/view/snapshot":
                 value = view_snapshot(json.loads(query["view"][0]))
-            elif path == "/api/workers/chief-of-staff/settings":
+            elif path == "/api/managers/chief/settings":
                 value = {
                     "employee_id": "chief",
                     "label": "Chief of Staff",
@@ -2246,7 +2246,7 @@ def main() -> int:
                     id="review-manager", title="Review orchestrator", tickets=[], artifacts=[]
                 )
                 value["manager"]["conversation_id"] = "stub"
-            elif path == "/api/chief/conversation":
+            elif path == "/api/managers/chief/conversation":
                 value = {"conversation_id": state["chief_conversation"]}
             elif UPDATES_SMOKE and path == "/api/updates":
                 with lock:
@@ -2318,7 +2318,7 @@ def main() -> int:
             if state.get("copy_walk") and path == "/api/tickets/offline-1":
                 self.respond({"error": "The result changed."}, 409)
                 return
-            if state.get("workspace_fixture") and path.startswith("/api/managers/"):
+            if state.get("workspace_fixture") and path.startswith("/api/managers/") and not path.startswith("/api/managers/chief/"):
                 identity = path.split("/")[3]
                 if identity in ("settled-one", "settled-two") and body == {"settled": False}:
                     state["workspace_reopened"].append(identity)
@@ -2337,7 +2337,7 @@ def main() -> int:
                     self.respond(ticket)
                 return
             holder = (
-                "chief" if path == "/api/chief/page" else
+                "chief" if path == "/api/managers/chief/page" else
                 path.split("/")[3]
                 if path.startswith("/api/managers/") and path.endswith("/page") else None
             )

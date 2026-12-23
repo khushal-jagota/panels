@@ -21,11 +21,14 @@ enum ConversationOwner: Codable, Hashable, Sendable {
     case chief, manager(String), ticket(String)
     var path: String {
         switch self {
-        case .chief: return "/api/chief/conversation"
+        case .chief: return Self.manager("chief").path
         case .manager(let id): return "/api/managers/\(id)/conversation"
         case .ticket(let id): return "/api/tickets/\(id)/conversation"
         }
     }
+    /// The phone files drafts and share suggestions under this name. Older builds named The Boss by
+    /// the old address, so that name stays.
+    var savedName: String { self == .chief ? "/api/chief/conversation" : path }
 }
 struct ConversationSend: Codable, Sendable {
     let conversationId: String?

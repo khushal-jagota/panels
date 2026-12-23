@@ -5,7 +5,7 @@ import Foundation
 /// ID.
 enum ShareSuggestion {
     static func identifier(home: URL, owner: ConversationOwner) -> String {
-        SHA256.hash(data: Data((home.absoluteString + "\n" + owner.path).utf8)).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: Data((home.absoluteString + "\n" + owner.savedName).utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }
 

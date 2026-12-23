@@ -126,7 +126,7 @@ final class NotificationDeliveryTests: XCTestCase {
         XCTAssertEqual(identities.last, recoveryID)
         var texts = [String]()
         for entry in attempts {
-            XCTAssertEqual(entry["path"] as? String, "/api/chief/conversation/send")
+            XCTAssertEqual(entry["path"] as? String, "/api/managers/chief/conversation/send")
             let body = try XCTUnwrap(entry["body"] as? [String: Any])
             XCTAssertEqual(body["conversation_id"] as? String, "c_original", "A replacement conversation must not take the reply")
             let content = try XCTUnwrap(body["content"] as? [[String: Any]])
