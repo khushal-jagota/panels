@@ -1,3 +1,4 @@
+import { readiness } from "./support/backendReadiness";
 import { describe, expect, it } from "vitest";
 import { applyComposerRunSelectionIntent, resolveComposerRunControls } from "../src/lib/conversation/runControls/logic/runSelection";
 import type { ComposerRunControlsInput, ComposerRunSelectionIntent } from "../src/lib/conversation/runControls/contracts";
@@ -50,7 +51,7 @@ describe("a pick is whole", () => {
   });
 
   it("carries nothing, and cannot send, for a backend switched to with no model to run it on", () => {
-    const codex: BackendSnapshot = { backend_key: "codex", installed: true, executable_path: null, version: null, identity: null,
+    const codex: BackendSnapshot = { backend_key: "codex", installed: true, readiness: readiness("unknown", "No models."), executable_path: null, version: null, identity: null,
       available_models: [], reasoning_effort_options: [], default_model_id: null, cached_usage: null, update_advisory: null, diagnoses: [] };
     const input = runInput({ conversationExists: false, backends: [codex], current: { backendKey: "claude", model: "sample-large", reasoningEffort: "high" } });
     expect(runKeysAfter(input, [{ intent: "choose_backend", backendKey: "codex" }])).toEqual({});

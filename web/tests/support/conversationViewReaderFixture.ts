@@ -1,3 +1,4 @@
+import { readiness } from "./backendReadiness";
 import type {ConversationViewItem,ConversationViewPage,ConversationViewRow,ConversationViewStatus,ViewPageCursor,ViewRowBody} from '../../src/lib/conversation/view/contracts';
 import { VIEW_PROJECTION_VERSION } from '../../src/lib/conversation/view/contracts';
 export function installConversationViewReaderFixture(id='bounded-reader', options: {search?: string; baseUrl?: string} = {}):void {
@@ -169,7 +170,7 @@ export function installConversationViewReaderFixture(id='bounded-reader', option
   window.fetch=async(input,init)=>{
     const value=String(input);if(!value.startsWith('/api/conversation/'))return originalFetch(input,init);
     calls.push(value);const url=new URL(value,baseUrl);
-    if(url.pathname==='/api/conversation/backends')return Response.json({backends:previewClock?[{backend_key:'codex',installed:true,available_models:[{model_id:'sample-primary',display_name:'Sample Primary',reasoning_effort_options:['medium']},{model_id:'sample-alternate',display_name:'Sample Alternate',reasoning_effort_options:['medium']}],reasoning_effort_options:['medium']}]:[]});
+    if(url.pathname==='/api/conversation/backends')return Response.json({backends:previewClock?[{backend_key:'codex',installed:true,readiness:readiness(),available_models:[{model_id:'sample-primary',display_name:'Sample Primary',reasoning_effort_options:['medium']},{model_id:'sample-alternate',display_name:'Sample Alternate',reasoning_effort_options:['medium']}],reasoning_effort_options:['medium']}]:[]});
     if(url.pathname.endsWith('/view/body/content')){
       const reference=JSON.parse(url.searchParams.get('reference')!);
       if(String(reference.body_id).startsWith('return:')){

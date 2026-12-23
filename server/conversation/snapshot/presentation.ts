@@ -152,7 +152,6 @@ export function snapshot_json(
             status: identity.status,
             account_label: identity.account_label,
             detail: identity.detail,
-            login_command: identity.login_command,
           },
     available_models: models.map((model) => ({
       model_id: model.model_id,

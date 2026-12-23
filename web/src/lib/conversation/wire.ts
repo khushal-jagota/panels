@@ -414,7 +414,6 @@ export type BackendIdentity = {
   status: "authenticated" | "unauthenticated" | "unknown";
   account_label: string | null;
   detail: string | null;
-  login_command: string | null;
 };
 
 export type BackendModel = {
@@ -451,7 +450,7 @@ export type BackendUpdateAdvisory = {
 type BackendRead = { last_good_at: string | null; stale: boolean; reason: string | null };
 
 export type BackendSnapshot = {
-  readiness?: {
+  readiness: {
     selectable: boolean;
     reason: string | null;
     login: BackendRead & { state: string };
