@@ -1155,7 +1155,7 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
     static var live: RefreshLiveTransport { RefreshLiveTransport(token: state.withLock { $0.token }) }
     static var session: URLSession {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [RefreshProtocol.self]
+        config.protocolClasses = [CurrentHomeStub.self, RefreshProtocol.self]
         config.httpAdditionalHeaders = ["X-Refresh-Fixture": state.withLock { $0.token }]
         return URLSession(configuration: config)
     }

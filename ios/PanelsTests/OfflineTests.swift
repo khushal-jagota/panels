@@ -1258,7 +1258,8 @@ import UserNotifications
         XCTAssertEqual(outbox.work(server, id: "behind")?.state, .sent)
 
         OfflineProtocol.state.homeLevel = 1
-        let old = APIClient(baseURL: api.baseURL, session: api.session)
+        var old = APIClient(baseURL: api.baseURL, session: api.session)
+        old.homeCompatibility = HomeCompatibility(minimum: 1)
         let (second, other) = try savedVideoMessage("old-home", file: "small.pdf")
         defer { try? FileManager.default.removeItem(at: other) }
         try store.outgoing.enqueue(second, server: server)
@@ -2842,17 +2843,18 @@ import UserNotifications
         defer { loop.cancel() }
         func everyItemTried() -> Bool { (outbox.retryDelay(server: server, connectionLost: true) ?? 0) > 2 }
         try await wait(until: everyItemTried)
-        let requests = OfflineProtocol.state.requests.count
+        func asked() -> Int { OfflineProtocol.state.requests.count { !$0.hasSuffix("/api/meta") } }
+        let requests = asked()
         clock += 6
         await outbox.drain(api: client)
         try await Task.sleep(for: .milliseconds(200))
-        XCTAssertEqual(OfflineProtocol.state.requests.count, requests, "Its own time passed, and it asks nothing")
+        XCTAssertEqual(asked(), requests, "Its own time passed, and it asks nothing")
         OfflineProtocol.state.offline = false
         OfflineProtocol.state.messageStatus = 502
         try save("late")
         await outbox.drain(api: client)
         try await wait(until: everyItemTried)
-        XCTAssertEqual(OfflineProtocol.state.requests.count, requests + 1)
+        XCTAssertEqual(asked(), requests + 1)
 
         OfflineProtocol.state.messageStatus = 200
         connection.tryNow()

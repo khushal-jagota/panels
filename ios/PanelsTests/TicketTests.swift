@@ -35,7 +35,7 @@ final class TicketTests: XCTestCase {
 
     func testWritesUseExistingEndpointsAndKeepReviewerOnlyChangeNarrow() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [TicketStubProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, TicketStubProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let client = APIClient(baseURL: URL(string: "https://ticket-stub.invalid")!, session: session)
@@ -50,7 +50,7 @@ final class TicketTests: XCTestCase {
 
     func testDeletionNeedsFreshStopConsentAndOnlyReadsAfterLostReply() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [TicketStubProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, TicketStubProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let client = APIClient(baseURL: URL(string: "https://delete-stub.invalid")!, session: session)
@@ -76,7 +76,7 @@ final class TicketTests: XCTestCase {
     /// Risk: a late Rerun restarts the Worker of the next stage, or a Worker restart changes its request.
     func testRerunNamesTheCommandAndShowsTheRefusalOfALatePress() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [TicketStubProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, TicketStubProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let worker = APIClient(baseURL: URL(string: "https://restart-stub.invalid")!, session: session)
@@ -141,7 +141,7 @@ final class TicketTests: XCTestCase {
 
     func testRetainedEditsUseNarrowBodies() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [TicketStubProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, TicketStubProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let client = APIClient(baseURL: URL(string: "https://edit-stub.invalid")!, session: session)
@@ -278,7 +278,7 @@ final class TicketTests: XCTestCase {
 
     func testWriteFailureRemainsAnError() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [TicketStubProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, TicketStubProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let client = APIClient(baseURL: URL(string: "https://refusal-stub.invalid")!, session: session)

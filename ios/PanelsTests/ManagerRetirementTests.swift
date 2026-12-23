@@ -11,7 +11,7 @@ import os
     override func setUp() async throws {
         ManagerHomeProtocol.home.state.withLock { $0 = ManagerHome.State() }
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ManagerHomeProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ManagerHomeProtocol.self]
         api = APIClient(baseURL: URL(string: "https://managers.invalid")!, session: URLSession(configuration: configuration))
     }
     private func model(_ action: ManagerRetirement) -> ManagerRetirementModel {

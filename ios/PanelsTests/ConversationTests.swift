@@ -982,7 +982,7 @@ struct StubUploads {
 
     func testSendAdapterEncodesOwnerDoorAndStableIdentityUsingStubOnly() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ConversationRequestStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
         let content: [ConversationSend.Piece] = [.init(text: "Hello"),
             .init(piece: "attachment_upload", uploadId: "upload-1", width: 40, height: 20)]
@@ -1437,7 +1437,7 @@ struct StubUploads {
 
     func testReadAcknowledgmentAdapterUsesExactConversationAndBoundary() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ConversationRequestStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
         let confirmed = try await api.markConversationRead("historical", through: 8)
         XCTAssertEqual(confirmed, 8)
@@ -1478,7 +1478,7 @@ struct StubUploads {
 
     func testQueueActionsUseExistingPromotionAndDiscardDoors() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ConversationRequestStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
         _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", change: .sendNow)
         XCTAssertEqual(ConversationRequestStub.request?.url?.path, "/api/conversation/conversations/conv_1/held-prompts/held-1/promote")

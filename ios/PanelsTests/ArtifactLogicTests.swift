@@ -337,7 +337,7 @@ final class ArtifactLogicTests: XCTestCase {
 
     @MainActor func testReaderKeepsCopiesPerServerAndDrawsOnlyChangedFiles() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ArtifactFileProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ArtifactFileProtocol.self]
         let session = URLSession(configuration: configuration)
         let client = APIClient(baseURL: URL(string: "https://artifact-test-a.example")!, session: session)
         let other = APIClient(baseURL: URL(string: "https://artifact-test-b.example")!, session: session)
@@ -377,7 +377,7 @@ final class ArtifactLogicTests: XCTestCase {
 
     func testTextPreviewNeverExportsAPartialFileAsTheOriginal() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ArtifactFileProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ArtifactFileProtocol.self]
         let client = APIClient(baseURL: URL(string: "https://artifact-test-preview.example")!, session: URLSession(configuration: configuration))
         let target = ArtifactTarget(owner: .init(kind: .ticket, id: "t_preview"), path: "artifacts/source.yaml", title: "Source")
         let url = try client.artifactURL(target)
@@ -433,7 +433,7 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(wait.place, .notServed)
 
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ArtifactFileProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ArtifactFileProtocol.self]
         let client = APIClient(baseURL: URL(string: "https://artifact-test-late.example")!, session: URLSession(configuration: configuration))
         ArtifactFileProtocol.body = "# Late"
         _ = try await client.artifactDocument(ArtifactTarget(owner: .init(kind: .ticket, id: "t_late"), path: "artifacts/late.md", title: "Late"))
@@ -473,7 +473,7 @@ final class ArtifactLogicTests: XCTestCase {
         wait.returned(); XCTAssertEqual(wait.read, read + 2, "A failed file is read again")
 
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ArtifactFileProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ArtifactFileProtocol.self]
         let client = APIClient(baseURL: URL(string: "https://artifact-test-arrives.example")!, session: URLSession(configuration: configuration))
         ArtifactFileProtocol.body = "# Arrives"
         let arrived = expectation(description: "The download reports its first bytes")
@@ -484,7 +484,7 @@ final class ArtifactLogicTests: XCTestCase {
 
     @MainActor func testPageCopyKeepsOwnFilesAndADeletedArtifactLosesItsCopy() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ArtifactFileProtocol.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ArtifactFileProtocol.self]
         let base = URL(string: "https://artifact-test-page.example")!
         let client = APIClient(baseURL: base, session: URLSession(configuration: configuration))
         let server = LocalStore.server(base)

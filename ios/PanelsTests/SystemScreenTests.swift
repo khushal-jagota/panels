@@ -250,7 +250,7 @@ final class SystemScreenTests: XCTestCase {
     // Model catalogues must follow the Ticket, never the phone or VPS.
     @MainActor func testTicketCatalogueAndUsageUseCurrentServerContracts() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [MachineContractStub.self]
+        config.protocolClasses = [CurrentHomeStub.self, MachineContractStub.self]
         let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
         let resources = ResourceOwner(api: client)
         let remote = try await resources.read(ModelResources.catalog(.ticket("t_mac"), machineID: nil))
@@ -356,7 +356,7 @@ final class SystemScreenTests: XCTestCase {
 
     @MainActor func testLimitsReadAccountsAndStartTheOneRefresh() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [MachineContractStub.self]
+        config.protocolClasses = [CurrentHomeStub.self, MachineContractStub.self]
         let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
         MachineContractStub.refreshed.removeAll()
         try await client.refreshUsageAccounts()
@@ -383,7 +383,7 @@ final class SystemScreenTests: XCTestCase {
     // Risk: an unreachable home reads as a finished refresh, so the button plays the success haptic.
     @MainActor func testUsageRefreshSaysWhenTheHomeWasNotReached() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [MachineContractStub.self]
+        config.protocolClasses = [CurrentHomeStub.self, MachineContractStub.self]
         let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
         let resources = ResourceOwner(api: client)
         MachineContractStub.offline = true
@@ -442,7 +442,7 @@ final class SystemScreenTests: XCTestCase {
     // that the page never reads. An older home must not show a raw HTTP answer.
     @MainActor func testRecordedUsageAsksForTheWindowThatThePageReads() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [RecordedUsageAskStub.self]
+        config.protocolClasses = [CurrentHomeStub.self, RecordedUsageAskStub.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         for days in [1, 7] {
@@ -565,7 +565,7 @@ final class SystemScreenTests: XCTestCase {
     }
     @MainActor func testNotificationPreferenceSaveRetainsConfirmedValueAndRetries() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [NotificationPreferenceStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, NotificationPreferenceStub.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let client = APIClient(baseURL: URL(string: "https://preferences.invalid")!, session: session)

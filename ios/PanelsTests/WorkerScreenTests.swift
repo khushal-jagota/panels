@@ -168,7 +168,7 @@ final class WorkerScreenTests: XCTestCase {
 
     func testRecapRequestContractAndNonDeliveryAreNotSuccess() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [WorkerScreenMockProtocol.self]
+        config.protocolClasses = [CurrentHomeStub.self, WorkerScreenMockProtocol.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let api = APIClient(baseURL: URL(string: "https://panels.invalid")!, session: session)
@@ -185,7 +185,7 @@ final class WorkerScreenTests: XCTestCase {
 
     func testApprovedPageActionsUseExistingWriteContracts() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [WorkerScreenMockProtocol.self]
+        config.protocolClasses = [CurrentHomeStub.self, WorkerScreenMockProtocol.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let api = APIClient(baseURL: URL(string: "https://panels.invalid")!, session: session)
