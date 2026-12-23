@@ -87,13 +87,13 @@ describe('reply tail retirement range', () => {
 });
 
 describe('the jump to the latest message', () => {
-  it('is wanted as soon as the newest content is out of view, not at the bottom', () => {
+  it('appears even a pixel above the bottom and hides at the bottom', () => {
     const thread = new ThreadController(() => false);
     thread.open(true);
     const jumpToLatestWanted = (distance: number, height: number) => thread.showLatest(false, distance, height, false);
     expect(thread.showLatest(false, 38, 600, true)).toBe(true);
     expect(jumpToLatestWanted(0, 600)).toBe(false);
-    expect(jumpToLatestWanted(48, 600)).toBe(false);
+    expect(jumpToLatestWanted(1, 600)).toBe(true);
     expect(jumpToLatestWanted(49, 600)).toBe(true);
     expect(jumpToLatestWanted(300, 600)).toBe(true);
     expect(jumpToLatestWanted(5000, 0)).toBe(false);
