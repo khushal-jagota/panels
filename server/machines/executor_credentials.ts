@@ -77,8 +77,8 @@ export function authenticate_executor(
         ],
       ),
     );
-  } catch {
-    console.error('Could not save the machine platform.', machine_id);
+  } catch (error) {
+    console.error('Could not save the machine platform.', machine_id, error);
   }
   return machine_id;
 }
