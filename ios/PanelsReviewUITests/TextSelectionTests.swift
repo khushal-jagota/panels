@@ -224,8 +224,16 @@ final class TextSelectionTests: XCTestCase {
         if field.identifier == "review.revision", line.exists {
             expectation(for: NSPredicate { _, _ in
                 MainActor.assumeIsolated {
-                    let keyboard = app.keyboards.firstMatch
-                    return keyboard.exists && line.frame.maxY < keyboard.frame.minY && field.frame.midY < line.frame.minY
+                    // All three positions must come from the same frame of the keyboard animation.
+                    guard let screen = try? app.snapshot() else { return false }
+                    func elements(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+                        [node] + node.children.flatMap(elements)
+                    }
+                    let views = elements(screen)
+                    guard let keyboard = views.first(where: { $0.elementType == .keyboard }),
+                          let chat = views.first(where: { $0.identifier == "conversation-line" }),
+                          let note = views.first(where: { $0.identifier == "review.revision" }) else { return false }
+                    return chat.frame.maxY < keyboard.frame.minY && note.frame.midY < chat.frame.minY
                 }
             }, evaluatedWith: nil)
             waitForExpectations(timeout: 5)
