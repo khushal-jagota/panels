@@ -34,6 +34,7 @@ test('a sent message moves the thread once (390 px, slow answer)', async ({ sign
   const answerAfterMs = 600;
   const context = await newContext({ viewport: { width, height: 800 } });
   await keepHttpRequests(context);
+  const firstResponse = context.waitForEvent('response', r => r.url().endsWith('/conversation/send'));
   await context.route('**/conversation/send', async route => {
     await new Promise(resolve => setTimeout(resolve, 1000));
     await route.continue();
@@ -50,6 +51,7 @@ test('a sent message moves the thread once (390 px, slow answer)', async ({ sign
     await turnStarted(page);
     await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Send motion', text: `Reply number ${turn}. `.repeat(8) });
     await post(signalServer, `/api/test/signals/${id}/finish`);
+    if (turn === 1) await (await firstResponse).finished();
     await settledHistory(page, turn);
   }
   await page.route('**/conversation/send', async (route) => { await new Promise((done) => setTimeout(done, answerAfterMs)); await route.continue(); });
@@ -183,6 +185,7 @@ async function sendAndReadFrames(
 ): Promise<DockedFrame[]> {
   const context = await newContext({ viewport: { width: 1280, height: 800 } });
   await keepHttpRequests(context);
+  const firstResponse = context.waitForEvent('response', r => r.url().endsWith('/conversation/send'));
   await context.route('**/conversation/send', async route => {
     await new Promise(resolve => setTimeout(resolve, 1000));
     await route.continue();
@@ -199,6 +202,7 @@ async function sendAndReadFrames(
     await turnStarted(page);
     await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Send motion docked', text: `Reply number ${turn}. `.repeat(8) });
     await post(signalServer, `/api/test/signals/${id}/finish`);
+    if (turn === 1) await (await firstResponse).finished();
     await settledHistory(page, turn);
   }
   if (pane === 'docked') {
@@ -462,6 +466,7 @@ test('Latest goes down to the newest line in one move, draining the answer room'
 test('a message taller than the thread settles once at its top (390 px)', async ({ signalServer, newContext }, testInfo) => {
   const context = await newContext({ viewport: { width: 390, height: 844 } });
   await keepHttpRequests(context);
+  const firstResponse = context.waitForEvent('response', r => r.url().endsWith('/conversation/send'));
   await context.route('**/conversation/send', async route => {
     await new Promise(resolve => setTimeout(resolve, 1000));
     await route.continue();
@@ -488,6 +493,7 @@ test('a message taller than the thread settles once at its top (390 px)', async 
     await turnStarted(page);
     await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Tall send', text: `Reply number ${turn}. `.repeat(30) });
     await post(signalServer, `/api/test/signals/${id}/finish`);
+    if (turn === 1) await (await firstResponse).finished();
     await settledHistory(page, turn);
   }
   const marker = 'Tall message first line';
