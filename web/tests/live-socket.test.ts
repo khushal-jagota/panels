@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clientFetch } from "../src/lib/clientIdentity";
 import { get } from "svelte/store";
 import { LIVE_CLOSE_CODES } from "../../server/live_updates/contracts";
-import { connectionStatus, onConnected, retryLiveSocket, startLiveSocket, stopLiveSocket, subscribeLive } from "../src/lib/liveSocket";
+import { appTooOld, connectionStatus, onConnected, retryLiveSocket, startLiveSocket, stopLiveSocket, subscribeLive } from "../src/lib/liveSocket";
 import { FakeWebSocket, stubPage, stubPageDocument } from "./support/fakeLiveSocket";
 
 const handlers = () => ({ ready: vi.fn(), change: vi.fn(), updateNeeded: vi.fn() });
@@ -317,6 +317,7 @@ describe("desktop wake recovery", () => {
     expect(FakeWebSocket.all).toHaveLength(3);
     FakeWebSocket.current.drop(LIVE_CLOSE_CODES.update_needed);
     expect(handler.updateNeeded).toHaveBeenCalledOnce();
+    expect(get(appTooOld)).toBe(true);
 
     setOnline(false);
     networkEvent("offline");
