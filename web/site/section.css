@@ -1,17 +1,20 @@
 /* ---- The new section on the landing page ---- */
-.room.pks{--h:max(600px,min(66.6vw,100vh));--wall:#ddb99c;height:var(--h)}
+.room.pks{--h:max(600px,min(66.6vw,100svh));--wall:#ddb99c;height:max(var(--h),100svh)}
 /* The whole scene is always in view. The wall goes on to its left. */
-.scn,.ext{position:absolute;top:0;height:100%;background-image:var(--scene);background-repeat:no-repeat}
+.scn,.ext{position:absolute;bottom:0;height:var(--h);background-image:var(--scene);background-repeat:no-repeat}
 .scn{right:0;aspect-ratio:3/2;background-size:100% 100%;container-type:size;z-index:1}
 .ext{left:0;width:calc(100% - var(--h)*1.5 + 1px);background-size:auto 100%;background-position:0 0;transform:scaleX(-1)}
 .pks.near[data-show=screen]{--scene:url(./pictures/screen.webp)}.pks.near[data-show=lockers]{--scene:url(./pictures/lockers.webp)}
 .pks .txt{max-width:max(220px,calc(100vw - var(--h)*1.02 - 96px))!important}
 /* An open door of the first column stands before the wall. The words end before it. */
 @media (min-width:701px){.pks[data-show=lockers] .txt{max-width:max(180px,calc(100vw - var(--h)*1.133 - 84px))!important}.pks[data-show=lockers] h2{font-size:clamp(32px,3.6vw,56px)}}
-@media (min-width:701px) and (max-width:899px){
-  .room.pks[data-show=screen]{--h:60vw;min-height:0}
-  .pks[data-show=screen] h2{font-size:36px}
-  .pks[data-show=screen] .txt{max-width:calc(38vw - var(--edge) - 28px)!important}
+/* A window that is tall for its width has plain wall above the scene. */
+@media (min-width:701px) and (max-aspect-ratio:3/2){.scn,.ext{-webkit-mask-image:linear-gradient(transparent,#000 5%);mask-image:linear-gradient(transparent,#000 5%)}}
+@media (min-width:701px) and (max-width:1100px),(min-width:701px) and (max-aspect-ratio:13/10){
+  .room.pks[data-show=screen]{--h:66.6vw;display:flex;flex-direction:column;height:auto;min-height:100svh}
+  .pks[data-show=screen] .ext{display:none}
+  .pks[data-show=screen] .scn{position:relative;width:100%;height:auto}
+  .pks[data-show=screen] .txt{order:-1;flex:1;position:relative;left:auto;top:auto;transform:none;display:flex;flex-direction:column;justify-content:center;max-width:640px!important;padding:72px var(--edge) 32px}
 }
 @media (min-width:701px) and (max-width:1130px){.pks .txt p{font-size:16px}}
 .pks .btn{margin-top:28px}
@@ -63,7 +66,7 @@
 @media (max-width:1100px) and (min-width:701px){.pks .btn{height:42px;padding:0 18px;font-size:14px}}
 @media (min-width:701px){@container (max-width:1130px){.crew small{display:none}.crew b{font-size:12px;letter-spacing:-.025em}.lab{padding:.7cqw}.lab span{letter-spacing:-.02em}}}
 @media (max-width:700px){
-  .room.pks{height:auto;padding-bottom:0;display:flex}
+  .room.pks{height:auto;min-height:100svh;flex-direction:column;justify-content:center;padding-bottom:0;display:flex}
   .pks .ext{display:none}.pks .txt{max-width:none!important;padding-bottom:24px!important}
   .pks .scn{position:relative;aspect-ratio:auto;height:auto;width:100%;background:none;container-type:inline-size;padding:0 14px 40px}
   .locks,.tv{position:relative;inset:auto;width:auto;height:auto}
