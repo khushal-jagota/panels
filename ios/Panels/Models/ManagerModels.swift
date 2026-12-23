@@ -3,8 +3,8 @@ import Foundation
 struct ManagerDetail: Codable, Identifiable, Sendable {
     let id: String
     let title: String
-    let project: String
-    let projectId: String
+    let project: String?
+    let projectId: String?
     let goal: String
     let recap: String
     var recapRequestedAt: Double? = nil
@@ -23,6 +23,7 @@ struct ManagerTicket: Codable, Identifiable, Sendable {
     var integrityError: TicketIntegrityIssue? = nil
     var locale: String? = nil
     var machineId: String? = nil
+    var machineName: String? = nil
     let id: String
     let title: String
     let recap: String
@@ -43,7 +44,7 @@ struct ManagerTicket: Codable, Identifiable, Sendable {
     let assigned: Bool
     let activityAt: Double?
     var conversationSignal: ConversationSignal?
-    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, id, title, recap, recapPreview, stage, ticketStatus, group, workerType, isBacklogged, blocked, hasPendingProposal, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, agentState, stageDisplay, assigned, activityAt, conversationSignal }
+    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, machineName, id, title, recap, recapPreview, stage, ticketStatus, group, workerType, isBacklogged, blocked, hasPendingProposal, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, agentState, stageDisplay, assigned, activityAt, conversationSignal }
 }
 
 extension ManagerTicket {
@@ -57,6 +58,7 @@ extension ManagerTicket {
         integrityError = issue
         locale = try c.decodeIfPresent(String.self, forKey: .locale)
         machineId = try c.decodeIfPresent(String.self, forKey: .machineId)
+        machineName = try c.decodeIfPresent(String.self, forKey: .machineName)
         id = try required(String.self, .id, broken: "")
         title = try required(String.self, .title, broken: "")
         recap = try required(String.self, .recap, broken: issue?.reason ?? "")

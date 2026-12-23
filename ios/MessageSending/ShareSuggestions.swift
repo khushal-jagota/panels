@@ -12,7 +12,7 @@ enum ShareSuggestion {
 struct ShareManager: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let title: String
-    let project: String
+    let project: String?
 }
 
 /// The Manager list lives beside the home's address in the keychain, because the app cannot erase

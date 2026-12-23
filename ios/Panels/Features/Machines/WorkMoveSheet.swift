@@ -38,6 +38,7 @@ private struct WorkMoveWatch: ViewModifier {
 struct WorkMoveSheet: View {
     let owner: WorkMoveOwner
     let currentMachineID: String?
+    var currentMachineName: String? = nil
     var targetMachineID: String? = nil
     var started: () -> Void = {}
     @Environment(AppStore.self) private var store
@@ -112,7 +113,9 @@ struct WorkMoveSheet: View {
         }
     }
 
-    private func name(_ machineID: String?) -> String? { store.machines.first { $0.machineId == machineID }?.name }
+    private func name(_ machineID: String?) -> String? {
+        store.machines.first { $0.machineId == machineID }?.name ?? (machineID == currentMachineID ? currentMachineName : nil)
+    }
 
     private func source(_ progress: WorkMoveProgress) -> String? {
         WorkMoveMemory.shared.source(progress.operation.operationId)
@@ -205,12 +208,13 @@ struct WorkMoveLine: View {
 struct WorkMoveHost: ViewModifier {
     let owner: WorkMoveOwner
     let currentMachineID: String?
+    var currentMachineName: String? = nil
     @Binding var isPresented: Bool
     @Environment(AppStore.self) private var store
 
     func body(content: Content) -> some View {
         content
             .modifier(WorkMoveWatch(lookup: WorkMoveLookup(store: store, owner: owner), currentMachineID: currentMachineID))
-            .sheet(isPresented: $isPresented) { WorkMoveSheet(owner: owner, currentMachineID: currentMachineID) }
+            .sheet(isPresented: $isPresented) { WorkMoveSheet(owner: owner, currentMachineID: currentMachineID, currentMachineName: currentMachineName) }
     }
 }
