@@ -1,7 +1,6 @@
 import { is_record as object } from '../core/records.ts';
 import type { FastifyReply } from 'fastify';
 import { HttpError } from '../core/http/errors.ts';
-import type { AttachmentSendAdmission } from './attachment_send_admission.ts';
 import type { ConversationMessageFiles } from './message_files.ts';
 import {
   MessageText,
@@ -394,7 +393,13 @@ export async function conversation_message_content(
   sent: SentPiece[],
   options: {
     sender_message_id?: string | null;
-    attachment_admission?: Pick<AttachmentSendAdmission, 'adopt'>;
+    attachment_admission?: {
+      adopt(
+        upload_id: string,
+        conversation_id: string,
+        size: MediaSize | null,
+      ): MessageContent[number];
+    };
   } = {},
 ): Promise<MessageContent> {
   const upload_count = sent.filter(
