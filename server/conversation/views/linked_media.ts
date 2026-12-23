@@ -20,12 +20,58 @@ export function linked_files(body: ViewRowBody): LinkedMedia | undefined {
 }
 
 type Services = Pick<ConversationViewRuntime, 'database' | 'readers'>;
-async function hints(
-  services: Services,
-  files: FileRequest[],
-): Promise<ReturnType<typeof read_attachment_hints>> {
-  const body = await read_answer(services, 'attachment_hints', files, 'long');
-  return JSON.parse(body.toString());
+type Hint = LinkedMedia[string] | 'missing';
+const MAX_RECENT_FILES = 1024;
+const recent = new WeakMap<Services['database'], Map<string, LinkedMedia[string]>>();
+const warned = new WeakSet<Services['database']>();
+
+async function hints(services: Services, files: FileRequest[]): Promise<Hint[]> {
+  const { database } = services;
+  let cache = recent.get(database);
+  if (!cache) {
+    cache = new Map();
+    recent.set(database, cache);
+  }
+  const keys = files.map(({ conversation, file }) => conversation + '/' + file);
+  const result: Hint[] = [];
+  const pending: number[] = [];
+  for (const [i, key] of keys.entries()) {
+    const hint = cache.get(key);
+    if (hint === undefined) pending.push(i);
+    else result[i] = hint;
+  }
+  if (!pending.length) return result;
+
+  let answer: ReturnType<typeof read_attachment_hints>;
+  try {
+    const body = await read_answer(
+      services,
+      'attachment_hints',
+      pending.map((i) => files[i]!),
+      'long',
+    );
+    answer = JSON.parse(body.toString());
+  } catch (error) {
+    if (!warned.has(database)) {
+      warned.add(database);
+      console.warn('Cannot read attachment details. Using file types from disk.', error);
+    }
+    for (const i of pending) result[i] = 'missing';
+    return result;
+  }
+  for (const [offset, i] of pending.entries()) {
+    const hint = answer[offset]!;
+    if (hint === 'absent') {
+      result[i] = null;
+      continue;
+    }
+    result[i] = hint;
+    // A link can arrive before its attachment. Only recorded file details are final.
+    if (hint === 'missing') continue;
+    cache.set(keys[i]!, hint);
+    if (cache.size > MAX_RECENT_FILES) cache.delete(cache.keys().next().value!);
+  }
+  return result;
 }
 
 export async function attachment_size(services: Services, conversation: string, file: string) {

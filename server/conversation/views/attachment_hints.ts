@@ -70,7 +70,7 @@ export function read_attachment_hints(sql: ReadSql, requests: FileRequest[], dat
   }
   return requests.map(({ conversation, file }) => {
     const index = result.get(conversation);
-    if (!index) return null;
+    if (!index) return 'absent';
     const hint = index.files.get(file);
     return hint === undefined ? 'missing' : hint;
   });
