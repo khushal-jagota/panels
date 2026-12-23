@@ -9,12 +9,11 @@ vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
 
 import { ReviewReplyComposer } from '../src/lib/review/replyComposer.svelte';
 
-// A review reply used to go as `queue`, so a busy Chief held it until its turn ended.
 it('posts a review reply as a steer that never waits on the running turn', async () => {
   tabStorage();
   const composer = new ReviewReplyComposer({
     draftKey: 'review-mode-test', attachmentDraftId: 'review-mode-test', owner: { kind: 'chief', id: 'chief' },
-    destination: () => 'conversation-1', attemptKey: 'review-mode-attempts', attemptMetadataKey: 'review-mode-meta'
+    destination: () => 'conversation-1'
   });
   composer.ready = true;
   composer.text = 'Use Postgres, please.';

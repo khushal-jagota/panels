@@ -11,14 +11,12 @@ import { routes as worker_settings_routes } from '../worker_settings/routes.ts';
 import { create_manager, delete_manager_rows, set_manager_settled } from '../managers/data.ts';
 import { capture, providers } from '../resource_versions/registry.ts';
 import { MANAGER_COLOURS, next_manager_colour } from '../managers/logic/avatar.ts';
+import { parse_colour } from '../managers/logic/avatar_choice.ts';
 import type { AvatarsResponse } from '../managers/contracts.ts';
 
 const clock = new TestClock(new Date(now * 1000).toISOString());
 
-// Distinct risks: stored defaults must spread and stay put when another Manager goes, the two
-// avatar writes must refuse keys outside the catalog and clear with null, and the one read
-// must report every Manager, settled ones included, and an avatar edit must not move a settled
-// Manager in the recent-first Settled list. No other test touches avatars.
+// An avatar edit must not move a settled Manager in the recent-first Settled list.
 test('Manager defaults spread and stay; owner choices and resets reach the one avatar read', async () => {
   const database = fixture();
   database.write((tx) =>
@@ -29,8 +27,7 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
   const a = create('Apple'),
     b = create('Birch', 'project_other'),
     c = create('Cedar');
-  database.write((tx) => delete_manager_rows(tx, b));
-  // Birch's toadstool and stern are free again; Apple and Cedar keep theirs.
+  database.write((tx) => delete_manager_rows(tx, b, now));
   const d = create('Daisy', 'project_other');
   database.write((tx) => set_manager_settled(tx, c, { settled: true, principal: OWNER, clock }));
 
@@ -60,7 +57,6 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
     const wizard = { character: 'wizard', eyes: 'round' };
     const racer = { character: 'racer', eyes: 'worried' };
     const toadstool = { character: 'toadstool', eyes: 'stern' };
-    // Birch freed the second colour. Two Managers on Vylo keep independent defaults.
     expect(await avatars()).toEqual({
       chief,
       managers: [
@@ -77,23 +73,22 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
           settled: true,
           avatar: racer,
           avatar_default: racer,
-          colour: 'colour-3',
-          colour_default: 'colour-3',
+          colour: 'colour-2',
+          colour_default: 'colour-2',
         },
         {
           id: d,
           settled: false,
           avatar: toadstool,
           avatar_default: toadstool,
-          colour: 'colour-2',
-          colour_default: 'colour-2',
+          colour: 'colour-14',
+          colour_default: 'colour-14',
         },
       ],
     });
 
-    // A saved Violet occupies Purple, so all colours are taken and the least used wins.
-    const used = MANAGER_COLOURS.map((colour) => (colour === 'colour-13' ? 'colour-7' : colour));
-    expect(next_manager_colour([...used, 'colour-1'])).toBe('colour-2');
+    const used = MANAGER_COLOURS.map((colour) => (colour === 'colour-13' ? 'colour-9' : colour));
+    expect(next_manager_colour([...used, 'colour-10'])).toBe('colour-14');
     const before = revision();
     const updated_at = () =>
       database.read(
@@ -116,12 +111,11 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
       avatar: ghost,
       avatar_default: racer,
       colour: 'colour-1',
-      colour_default: 'colour-3',
+      colour_default: 'colour-2',
     });
     expect(revision()).not.toBe(before);
-    // A look is not work: the settled Manager keeps its place in the recent-first Settled list.
     expect(updated_at()).toBe(settled_at);
-    for (const colour of ['colour-steel', 'colour-gold', 'colour-14', 'colour-0', 2]) {
+    for (const colour of ['colour-17', 'colour-0', 2]) {
       const bad = await app.inject({
         method: 'PATCH',
         url: `/api/managers/${c}`,
@@ -150,12 +144,16 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
       payload: { avatar: null, colour: null },
     });
     expect(reset.statusCode, reset.body).toBe(200);
-    expect((await avatars()).managers[1]).toMatchObject({ avatar: racer, colour: 'colour-3' });
+    expect((await avatars()).managers[1]).toMatchObject({ avatar: racer, colour: 'colour-2' });
 
-    const put = (payload: Record<string, unknown>) =>
-      app.inject({ method: 'PUT', url: '/api/workers/chief-of-staff/avatar', payload });
+    const patch = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'PATCH', url: '/api/managers/chief', payload });
     const flare = { character: 'flare', eyes: 'spark' };
-    const chief_choice = await put({ avatar: flare, colour: 'colour-4' });
+    const chief_choice = await app.inject({
+      method: 'PATCH',
+      url: '/api/managers/chief',
+      payload: { avatar: flare, colour: 'colour-4' },
+    });
     expect(chief_choice.statusCode, chief_choice.body).toBe(200);
     expect(chief_choice.json()).toEqual({ ...chief, avatar: flare, colour: 'colour-4' });
     for (const payload of [
@@ -163,45 +161,51 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
       {},
       { avatar: null, x: 1 },
     ])
-      expect((await put(payload)).json().error.code).toBe('validation');
+      expect((await patch(payload)).json().error.code).toBe('validation');
     expect((await avatars()).chief.avatar).toEqual(flare);
-    expect((await put({ avatar: flare, colour: 'colour-gold' })).json().colour).toBe('colour-gold');
-    expect((await put({ avatar: null, colour: null })).json()).toEqual(chief);
+    expect((await patch({ avatar: flare, colour: 'colour-gold' })).json().colour).toBe(
+      'colour-gold',
+    );
+    expect((await patch({ avatar: null, colour: null })).json()).toEqual(chief);
     expect((await avatars()).chief).toEqual(chief);
-    // Cedar is settled, and the Chief now holds its colour. New defaults skip the Chief.
-    await put({ avatar: null, colour: 'colour-3' });
+    await patch({ avatar: null, colour: 'colour-3' });
     const e = create('Elm');
-    expect((await avatars()).managers.find((row) => row.id === e)?.colour).toBe('colour-4');
-    await put({ avatar: null, colour: null });
+    expect((await avatars()).managers.find((row) => row.id === e)?.colour).toBe('colour-2');
+    await patch({ avatar: null, colour: null });
     const f = create('Fern');
     expect((await avatars()).managers.find((row) => row.id === f)?.colour).toBe('colour-3');
 
-    // Old homes can hold Violet as a default, a separate choice, or the Chief's colour.
-    database.write((tx) => {
-      tx.run("UPDATE managers SET colour_default='colour-7' WHERE id=?", [a]);
-      tx.run("UPDATE managers SET colour='colour-7' WHERE id=?", [c]);
-      tx.run("UPDATE chief_settings SET colour='colour-7'");
+    // Old homes can hold a retired colour as a default, a choice, or the Chief's colour, and older
+    // clients can still send one.
+    for (const [sent, shown] of [
+      ['colour-7', 'colour-13'],
+      ['colour-9', 'colour-13'],
+      ['colour-10', 'colour-1'],
+      ['colour-11', 'colour-5'],
+      ['colour-gold', 'colour-gold'],
+      ['colour-steel', 'colour-steel'],
+      ['colour-14', 'colour-14'],
+      ['colour-15', 'colour-15'],
+      ['colour-16', 'colour-16'],
+    ] as const) {
+      database.write((tx) => {
+        tx.run('UPDATE managers SET colour_default=? WHERE id=?', [sent, a]);
+        tx.run('UPDATE managers SET colour=? WHERE id=?', [sent, c]);
+        tx.run("UPDATE managers SET colour=? WHERE id='chief'", [sent]);
+      });
+      const saved = await avatars();
+      expect(saved.managers[0]).toMatchObject({ id: a, colour: shown, colour_default: shown });
+      expect(saved.managers[1]).toMatchObject({ id: c, colour: shown, colour_default: 'colour-2' });
+      expect(saved.chief).toEqual({ ...chief, colour: shown });
+      expect(parse_colour(sent)).toBe(shown);
+    }
+    const patched = await app.inject({
+      method: 'PATCH',
+      url: `/api/managers/${c}`,
+      payload: { colour: 'colour-10' },
     });
-    const saved = await avatars();
-    expect(saved.managers[0]).toMatchObject({
-      id: a,
-      avatar: wizard,
-      colour: 'colour-13',
-      colour_default: 'colour-13',
-    });
-    expect(saved.managers[1]).toMatchObject({
-      id: c,
-      avatar: racer,
-      colour: 'colour-13',
-      colour_default: 'colour-3',
-    });
-    expect(saved.chief).toEqual({ ...chief, colour: 'colour-13' });
-    // Older clients can still submit Violet with a change of character.
-    expect((await put({ avatar: flare, colour: 'colour-7' })).json()).toEqual({
-      ...chief,
-      avatar: flare,
-      colour: 'colour-13',
-    });
+    expect(patched.statusCode, patched.body).toBe(200);
+    expect((await avatars()).managers[1].colour).toBe('colour-1');
   } finally {
     await app.close();
   }

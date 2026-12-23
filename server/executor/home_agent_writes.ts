@@ -1,5 +1,4 @@
 import { answer_at_acceptance } from '../message_delivery/acceptance.ts';
-/** Bind canonical agent mutations and native message dispatch to one inbox position. */
 import { apply } from '../tickets/core/apply.ts';
 import { lookup } from '../tickets/core/decide.ts';
 import { IncomingMessage } from 'node:http';
@@ -14,27 +13,25 @@ import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { admitCommand, unidentifiedCommandRefusal } from '../core/authority/intake.ts';
 import type { ExecutorIdentity } from '../execution_identity.ts';
-import type {
-  ConversationSystem,
-  NativeMessageOperation,
-  PromptDeliveryMode,
-} from '../conversation/contracts.ts';
+import type { ConversationSystem, NativeMessageOperation } from '../conversation/contracts.ts';
 import { scoped_message_attachments } from '../message_delivery/message_attachments.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
 import { ConversationStartAborted } from '../runtime/abort.ts';
 import {
-  read_agent_message,
-  replay_agent_message,
-  retain_published_message_files,
-  write_agent_message_receipt,
-} from '../message_delivery/data/agent_acceptances.ts';
+  agent_request_digest,
+  repeated_agent_receipt,
+} from '../message_delivery/data/agent_receipts.ts';
+import {
+  require_room_for_agent_message,
+  save_request,
+  save_settled_message,
+} from '../message_delivery/data/messages.ts';
 import {
   principal as message_principal,
   message_text,
   message_delivery_mode,
-  result_json,
 } from '../message_delivery/routes.ts';
 import { acceptance_wait_fields } from '../message_delivery/status.ts';
 import { ENTRIES } from '../membership/collections.ts';
@@ -45,22 +42,23 @@ import {
   ticket_created_event,
 } from '../tickets/routes.ts';
 import { read_ticket } from '../tickets/data/index.ts';
+import { read_note_of } from '../tickets/logic/admission.ts';
 import { proposal_filed_event } from '../tickets/logic/proposal_events.ts';
 import type { ConversationEventPayload } from '../conversation/events.ts';
 import { ticket_json } from '../tickets/views.ts';
+import { sent_files } from '../tickets/proposal_files.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { current_agent_owner } from './data/child_custody.ts';
 import { InboxStore } from './data/inbox.ts';
-import type { PublishedFiles } from './data/inbox.ts';
-import type { InboxRuns, PublishFiles } from './home_inbox.ts';
+import type { InboxRuns } from './home_inbox.ts';
 import type { WireValue } from './contracts.ts';
 import type { JsonValue } from './wire.generated.ts';
 import { require_current_incarnation_in_transaction } from './home_presence_store.ts';
-import { decode_value, ExecutorValidationError } from './protocol.ts';
+import { as_object, decode_value, ExecutorValidationError } from './protocol.ts';
 import { now_ms } from './clock.ts';
 import { is_record as is_json_object } from './../core/records.ts';
 
 type Json = WireValue<'JsonObject'>;
-/** Any agent write without a transactional operation. The home runs its ordinary route. */
 export const CLI_REQUEST = 'cli.request';
 const RELAYED_WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 // Leave time to settle the send and save its refusal within the inbox's 20-second observation window.
@@ -101,7 +99,6 @@ function require_same_agent_owner(
   if (current.kind !== principal.kind || current.id !== principal.id)
     throw new PlannerError('agent_forbidden', 'child assignment changed');
 }
-/** Run one route in this process as the agent. Ordinary route authority decides. */
 export function inject_agent_request(
   app: FastifyInstance,
   context: RequestContext,
@@ -136,7 +133,6 @@ function json_answer(headers: Record<string, unknown>): boolean {
     (media === 'application/json' || /^application\/.+\+json$/.test(media))
   );
 }
-/** The JSON that the agent's CLI receives, the same as it decodes from the local route. */
 export function agent_response_json(
   status: number,
   body: string,
@@ -171,13 +167,29 @@ function agent_request(args: Json): AgentRequest {
   const target = new URL(path, 'http://executor');
   return { method, url: target.pathname + target.search, body };
 }
+const TICKET_MUTATIONS = new Set([
+  'ticket.create',
+  'ticket.edit',
+  'ticket.propose',
+  'ticket.send_back',
+  'ticket.block',
+  'ticket.unblock',
+]);
 /** Effects use the caller's writer. Canonical domain writers own all mutation rules. */
 export function write_ticket_mutation(
   tx: TransactionSql,
   write: WireValue<'CliWrite'>,
   principal: Principal,
   clock: Clock,
+  /** For the files of a proposal. */
+  uploads?: () => AttachmentUploadService,
 ): Json {
+  // Machine code can be newer than the home, for example after a home update that was undone.
+  if (!TICKET_MUTATIONS.has(write.operation))
+    throw new PlannerError(
+      'validation',
+      'Home does not support this command yet. Update Home before you try it again.',
+    );
   const args = write.arguments;
   if (!is_json_object(args.body))
     throw new PlannerError('validation', 'ticket mutation needs a body');
@@ -246,23 +258,23 @@ export function write_ticket_mutation(
       throw new PlannerError('validation', 'proposal body must be text');
     if (body.expected_stage != null && typeof body.expected_stage !== 'string')
       throw new PlannerError('validation', 'expected_stage must be text');
-    const { ticket, filed_stage } = apply(tx, 'propose', ticket_id, {
+    const { ticket, filed_stage, parts } = apply(tx, 'propose', ticket_id, {
       body: body.body,
       principal,
       now: clock.nowUnix(),
       expected_stage: body.expected_stage as string | null | undefined,
+      read_note: read_note_of(body),
+      files: uploads ? sent_files(tx, uploads, ticket_id, body.files) : null,
     });
-    return { ...ticket_json(ticket, clock.nowUnix()), filed_stage } as Json;
+    return { ...ticket_json(ticket, clock.nowUnix()), filed_stage, filed_parts: parts } as Json;
   }
   if (write.operation === 'ticket.edit')
     return write_patch_ticket(tx, ticket_id, body, principal, clock.nowUnix()) as Json;
-  if (write.operation === 'ticket.send_back')
-    return send_back_from_earlier_machine_code(tx, ticket_id, body, principal, clock.nowUnix());
-  throw new PlannerError('validation', 'unsupported transactional executor mutation');
+  return send_back_from_earlier_machine_code(tx, ticket_id, body, principal, clock.nowUnix());
 }
 /**
- * Machine code from before `decide` sends a send back as its own operation, with the proposal
- * revision it read. It runs as decide, and answers with the Ticket as before.
+ * Machine code from before `decide` sends a send-back as its own operation, with the proposal
+ * revision it read.
  */
 function send_back_from_earlier_machine_code(
   tx: TransactionSql,
@@ -314,7 +326,6 @@ export class AgentWrites {
   async accept(
     envelope: WireValue<'QueuedEnvelope'>,
     identity: ExecutorIdentity,
-    publish: PublishFiles,
   ): Promise<WireValue<'AcceptanceReceipt'>> {
     const write = decode_value(envelope.payload, 'CliWrite');
     if (write.child.conversation_id !== envelope.conversation_id)
@@ -332,7 +343,7 @@ export class AgentWrites {
         'Update the sending machine to send message attachments.',
       );
     if (write.operation === CLI_REQUEST)
-      return this.relay_request(envelope, write, context, identity, await publish());
+      return this.relay_request(envelope, write, context, identity);
     // Its ordinary routes refuse such a write at the HTTP door. These operations refuse it here.
     if (principal.kind === 'unidentified') {
       const refusal = unidentifiedCommandRefusal(
@@ -340,16 +351,16 @@ export class AgentWrites {
       );
       if (refusal !== null) throw refusal;
     }
-    const published = await publish();
     if (write.operation === 'message.send')
-      return this.deliver_message(envelope, write, principal, identity, published);
+      return this.deliver_message(envelope, write, principal, identity);
+    const uploads = () =>
+      new AttachmentUploadService(this.store.database, this.store.staging.db_path);
     const mutate = (tx: TransactionSql) => {
       require_same_agent_owner(tx, write.child, principal);
-      return write_ticket_mutation(tx, write, principal, this.clock);
+      return write_ticket_mutation(tx, write, principal, this.clock, uploads);
     };
-    const options = { identity, published };
+    const options = { identity };
     const chat = context.conversationId;
-    // The chat keeps a row for a Ticket it created and a proposal it filed.
     const kept = (tx: TransactionSql, result: Json): ConversationEventPayload => {
       if (write.operation === 'ticket.create') return ticket_created_event(result);
       return proposal_filed_event(
@@ -382,7 +393,6 @@ export class AgentWrites {
     write: WireValue<'CliWrite'>,
     principal: Principal,
     identity: ExecutorIdentity,
-    published: PublishedFiles | null,
   ): Promise<WireValue<'AcceptanceReceipt'>> {
     const input = write.arguments.body;
     if (!is_json_object(input))
@@ -401,14 +411,12 @@ export class AgentWrites {
     if (recipient.kind === 'owner') {
       if ('attachment_upload_ids' in body)
         throw new PlannerError('validation', 'Files require an agent recipient.');
-      return this.accept_owner_message(envelope, write, principal, identity, published);
+      return this.accept_owner_message(envelope, write, principal, identity);
     }
     const previous = this.store.preflight(envelope, { identity });
     if (previous !== null) return previous;
     const message = message_text(body.message);
-    const mode = Object.hasOwn(body, 'mode')
-      ? message_delivery_mode(body.mode)
-      : message_delivery_mode();
+    const mode = message_delivery_mode(body);
     this.store.database.read((sql) => {
       require_same_agent_owner(sql, write.child, principal);
       admitCommand(sql, principal, 'POST', '/api/messages/send', {}, body);
@@ -423,18 +431,7 @@ export class AgentWrites {
       envelope.submission_id,
       body.attachment_upload_ids,
     );
-    const files = await retain_published_message_files(published);
-    const message_record = {
-      submission_id: envelope.submission_id,
-      machine_id: this.store.machine_id,
-      sender_id: envelope.sender_id,
-      source_conversation_id: envelope.conversation_id,
-      source: principal,
-      envelope,
-      recipient,
-      mode,
-      message,
-    };
+    const digest = agent_request_digest(envelope, this.store.machine_id, principal);
     let receipt: WireValue<'AcceptanceReceipt'> | null = null;
     const chief_admission = recipient.kind === 'chief' ? new AbortController() : null;
     const timeout =
@@ -478,8 +475,6 @@ export class AgentWrites {
             if (prior !== null)
               throw new PlannerError('retry_later', 'Message position changed before acceptance');
             admitCommand(tx, principal, 'POST', '/api/messages/send', {}, body);
-            this.store.require_file_owner(tx, envelope);
-            this.store.require_unchanged_files(envelope, published);
             admission?.pin_message_files(tx, conversation_id);
             const accepted: WireValue<'AcceptanceReceipt'> = {
               sender_id: envelope.sender_id,
@@ -494,19 +489,13 @@ export class AgentWrites {
                 ...acceptance_wait_fields(tx, conversation_id, queue_reason),
               },
             };
-            write_agent_message_receipt(
+            require_room_for_agent_message(tx, recipient);
+            save_request(
               tx,
-              {
-                ...message_record,
-                target_conversation_id: conversation_id,
-                receipt: accepted,
-                pending: true,
-              },
-              files,
-              tx.get<{ delivery_order: number }>(
-                'SELECT delivery_order FROM recipient_deliveries WHERE submission_id=?',
-                [`${conversation_id}:${envelope.submission_id}`],
-              )!.delivery_order,
+              conversation_id,
+              envelope.submission_id,
+              digest,
+              as_object(accepted, 'AcceptanceReceipt'),
             );
             this.store.write_position(tx, envelope, accepted);
             receipt = accepted;
@@ -529,6 +518,9 @@ export class AgentWrites {
         require_same_agent_owner(tx, write.child, principal);
         const prior = this.store.prior_receipt(tx, envelope, identity);
         if (prior !== null) return prior;
+        const error_code = 'message_admission_timed_out';
+        const error_message =
+          'Home did not accept the message to The Boss before the deadline. Send it again.';
         const refusal: WireValue<'AcceptanceReceipt'> = {
           sender_id: envelope.sender_id,
           submission_id: envelope.submission_id,
@@ -536,23 +528,22 @@ export class AgentWrites {
           accepted_at_vps_ms: now_ms(),
           result: {
             error: {
-              code: 'message_admission_timed_out',
-              message:
-                'Home did not accept the message to The Boss before the deadline. Send it again.',
+              code: error_code,
+              message: error_message,
               detail: {},
             },
           },
         };
-        write_agent_message_receipt(
-          tx,
-          {
-            ...message_record,
-            target_conversation_id: null,
-            receipt: refusal,
-            pending: false,
-          },
-          [],
-        );
+        save_settled_message(tx, {
+          message_id: envelope.submission_id,
+          conversation_id: null,
+          recipient,
+          sender: principal,
+          state: 'refused',
+          outcome: { fate: 'refused', refusal_reason: error_code, reason: error_message },
+          digest,
+          receipt: as_object(refusal, 'AcceptanceReceipt'),
+        });
         this.store.write_position(tx, envelope, refusal);
         return refusal;
       });
@@ -566,7 +557,6 @@ export class AgentWrites {
     write: WireValue<'CliWrite'>,
     principal: Principal,
     identity: ExecutorIdentity,
-    published: PublishedFiles | null,
   ): Promise<WireValue<'AcceptanceReceipt'>> {
     const previous = this.store.preflight(envelope, { identity });
     if (previous !== null) return previous;
@@ -575,10 +565,7 @@ export class AgentWrites {
       throw new PlannerError('validation', 'message body must be an object');
     const recipient = message_principal(body.target);
     const message = message_text(body.message);
-    const mode = Object.hasOwn(body, 'mode')
-      ? message_delivery_mode(body.mode)
-      : message_delivery_mode();
-    const files = await retain_published_message_files(published);
+    const mode = message_delivery_mode(body);
     const operation: NativeMessageOperation = {
       sender_id: envelope.sender_id,
       submission_id: envelope.submission_id,
@@ -594,13 +581,10 @@ export class AgentWrites {
             'agent_forbidden',
             'sender conversation changed before message acceptance',
           );
-        const replay = replay_agent_message(tx, envelope, this.store.machine_id, principal);
-        if (replay !== null) return;
+        if (repeated_agent_receipt(tx, envelope, this.store.machine_id, principal) !== null) return;
         if (this.store.prior_receipt(tx, envelope, identity) !== null)
           throw new PlannerError('retry_later', 'Message position changed before acceptance');
         admitCommand(tx, principal, 'POST', '/api/messages/send', {}, body);
-        this.store.require_file_owner(tx, envelope);
-        this.store.require_unchanged_files(envelope, published);
         const receipt: WireValue<'AcceptanceReceipt'> = {
           sender_id: envelope.sender_id,
           submission_id: envelope.submission_id,
@@ -612,24 +596,16 @@ export class AgentWrites {
             fate: 'recorded',
           },
         };
-        write_agent_message_receipt(
-          tx,
-          {
-            submission_id: envelope.submission_id,
-            machine_id: this.store.machine_id,
-            sender_id: envelope.sender_id,
-            source_conversation_id: envelope.conversation_id,
-            source: principal,
-            envelope,
-            recipient,
-            mode,
-            message,
-            target_conversation_id: conversation_id,
-            receipt,
-            pending: false,
-          },
-          files,
-        );
+        save_settled_message(tx, {
+          message_id: envelope.submission_id,
+          conversation_id,
+          recipient,
+          sender: principal,
+          state: 'delivered',
+          outcome: { fate: 'recorded' },
+          digest: agent_request_digest(envelope, this.store.machine_id, principal),
+          receipt: as_object(receipt, 'AcceptanceReceipt'),
+        });
         this.store.write_position(tx, envelope, receipt);
       },
     };
@@ -643,11 +619,11 @@ export class AgentWrites {
       mode,
       { sender_message_id: envelope.submission_id, recording_receipt: operation },
     );
-    const accepted = this.store.database.read((sql) =>
-      read_agent_message(sql, envelope.submission_id),
+    const receipt = this.store.database.read((sql) =>
+      repeated_agent_receipt(sql, envelope, this.store.machine_id, principal),
     );
-    if (accepted === null) throw new Error('owner message completed without durable custody');
-    return accepted.receipt;
+    if (receipt === null) throw new Error('the message to the User has no receipt');
+    return receipt;
   }
   /**
    * Exactly one route run per inbox position. The admitted route and receipt remain owned
@@ -659,7 +635,6 @@ export class AgentWrites {
     write: WireValue<'CliWrite'>,
     context: RequestContext,
     identity: ExecutorIdentity,
-    published: PublishedFiles | null,
   ): Promise<WireValue<'AcceptanceReceipt'>> {
     const reserved = this.store.database.write((tx) => {
       require_current_incarnation_in_transaction(
@@ -671,8 +646,6 @@ export class AgentWrites {
       if (previous !== null) return { previous, request: null };
       const request = agent_request(write.arguments);
       require_same_agent_owner(tx, write.child, context.principal);
-      this.store.require_file_owner(tx, envelope);
-      this.store.require_unchanged_files(envelope, published);
       const unfinished: WireValue<'AcceptanceReceipt'> = {
         sender_id: envelope.sender_id,
         submission_id: envelope.submission_id,
@@ -716,9 +689,4 @@ export class AgentWrites {
     this.store.write_position(tx, envelope, receipt);
     return receipt;
   }
-}
-/** A message's receipt follows its delivery fate. */
-function delivery_disposition(result: Json): WireValue<'AcceptanceReceipt'>['disposition'] {
-  if (Object.hasOwn(result, 'error')) return 'refused';
-  return result.fate === 'uncertain' ? 'uncertain' : 'accepted';
 }

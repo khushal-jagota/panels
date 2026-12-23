@@ -1,4 +1,4 @@
-/** Private manual proof. This program installs an app only on a disposable hosted Mac. */
+/** Installs an app on the machine it runs on, so run it only on a disposable hosted Mac. */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -29,7 +29,6 @@ const lostReply = scenario === 'quit-late' || scenario === 'disconnect';
 const quit = scenario === 'quit' || lostReply;
 const late = scenario === 'late' || lostReply;
 const combined = scenario === 'combined' || quit || late;
-// The owner confirms on the iPhone. The Mac app sends no request and nobody presses on the Mac.
 const iphone = scenario === 'iphone';
 const archiveName = 'Panels-mac-arm64.zip';
 
@@ -91,7 +90,7 @@ const peer = createServer((request, response) => {
     case '/api/resource-body': {
       const key = new URL(request.url!, 'http://127.0.0.1').searchParams.get('key');
       const body = key === '/api/avatars' ? { chief: { avatar: { character: 'wizard', eyes: 'round' }, colour: 'colour-gold' }, managers: [] }
-        : key === '/api/review/queue' ? { available: true, installation_id: 'proof', entries: [],
+        : key === '/api/review/queue' ? { available: true, installation_id: 'proof', scope: 'proof', entries: [],
           counts: { new_entries: 0, skipped_entries: 0, new_cards: 0, skipped_cards: 0 } } : null;
       if (body) send({ key, epoch: 'proof', revision: '1', body });
       else response.writeHead(404).end('{}');
@@ -104,7 +103,6 @@ const peer = createServer((request, response) => {
         log(`running Mac reported ${identity.version}`);
       }
       send({ app_sha: stage === 'done' || stage === 'machine' ? to : from,
-        // A server whose screen package cannot be read leaves the bundled sidebar in place.
         screens: combined || iphone ? { sha256: 'f'.repeat(64) } : undefined,
         compatibility: { desktop_shell: { minimum_bridge_version: 3 } } });
       break;
@@ -148,7 +146,6 @@ const peer = createServer((request, response) => {
           offline = true;
           if (scenario === 'disconnect') response.destroy();
           else {
-            // Hold the partial receipt until the process quits.
             response.writeHead(200, { 'Content-Type': 'application/json' });
             response.write('{"attempt":');
           }
@@ -187,7 +184,8 @@ try {
     peer.once('error', reject);
     peer.listen(18769, '127.0.0.1', resolve);
   });
-  // The ZIP retains the legacy verification path. Install A with the name on the DMG.
+  // Installed clients verify Panels.app inside the ZIP, so the ZIP keeps that path. Install A
+  // with the name on the DMG.
   const extracted = join(builds, 'initial');
   execFileSync('/usr/bin/ditto', ['-x', '-k', releases.a.archive, extracted]);
   execFileSync('/bin/mv', [join(extracted, 'Panels.app'), bundle]);
@@ -263,13 +261,13 @@ try {
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
     await page.reload();
     await page.locator('html[data-panels-ready]').waitFor();
-    // An unsaved draft in this session. Session storage alone would lose it in the restart.
     await page.evaluate(() => sessionStorage.setItem('panels:composer-draft:owner:chief', 'proof draft before the iPhone update'));
+    await page.reload();
+    await page.locator('html[data-panels-ready]').waitFor();
     assertStillA();
     feed = releases.c;
     stage = 'server';
     log(`the iPhone confirmed ${to} and ${feed.version} is published`);
-    // While the server and machine update, the Mac app leaves the workspace alone. Two checks pass.
     await delay(35_000);
     assert(page.url().startsWith('panels://app/'), 'The Mac app must wait for the server and machine.');
     assertStillA();
@@ -281,7 +279,6 @@ try {
     log('machine completed selected build');
     await until(() => page.url().startsWith('panels://update/'), 'the Mac app taking the confirmation', 60_000);
     await page.screenshot({ path: join(evidence, 'iphone-adopted.png') });
-    // The copy that outlives the session is on disk before the restart.
     const indexed = join(resources, 'IndexedDB');
     const kept = execFileSync('/usr/bin/grep', ['-rl', 'proof draft before the iPhone update', indexed], { encoding: 'utf8' });
     log(`restart copy written: ${kept.trim()}`);
@@ -301,8 +298,6 @@ try {
         (window as unknown as { panels: { macUpdateAvailable(): Promise<boolean> } }).panels.macUpdateAvailable());
       assert.equal(cachedOffer, false);
     }
-    // The sidebar card offers a server update. With no server offer, the shell's own page for an
-    // older server offers the Mac update.
     if (scenario === 'combined') await page.evaluate(() => { location.hash = '#/review'; });
     const update = page.getByRole('button', { name: combined ? 'Update Regular Staff' : 'Update', exact: true });
     await update.waitFor({ timeout: 30_000 }).catch(async error => {
@@ -329,7 +324,6 @@ try {
     page = await openOffer(workspace);
     const dialog = page.getByRole('dialog', { name: 'Update Regular Staff?' });
     await dialog.waitFor();
-    // The confirm stands over a picture of the workspace that was pressed, so nothing else changed.
     if (combined) assert.equal(await page.locator('img.backdrop').count(), 1, 'the confirm must stand over the pressed screen');
     const restart = dialog.getByText('The Mac app restarts after the update.', { exact: false });
     if (late) assert.equal(await restart.count(), 0);
@@ -339,18 +333,19 @@ try {
     if (combined) {
       await until(() => stage === 'server', 'server attempt');
       if (scenario === 'combined') {
-        const saved = await workspace.evaluate(() => new Promise<unknown[]>((resolve, reject) => {
+        const saved = await workspace.evaluate(() => new Promise<{ entries: [string, string][] }[]>((resolve, reject) => {
           const db = indexedDB.open('panels-update-restart');
           db.onsuccess = () => {
             const copies = db.result.transaction('copies').objectStore('copies').getAll();
+            db.result.close();
             copies.onsuccess = () => resolve(copies.result);
             copies.onerror = () => reject(copies.error);
           };
         }));
-        assert(JSON.stringify(saved).includes(draft), 'The confirmed update must keep the draft across restart.');
+        assert(saved.some(copy => copy.entries.some(([key, text]) =>
+          key === 'panels.pending-draft:owner:chief' && JSON.parse(text).words === draft)), 'The confirmed update must keep the draft across restart.');
       }
       assertStillA();
-      // The line under the headline counts from the press and names the step.
       const line = page.locator('[data-update-cover] .now');
       await line.waitFor();
       const said = await line.innerText();
@@ -366,8 +361,6 @@ try {
       log('server completed, machine still updates');
       await page.getByText('Updating machines', { exact: true }).waitFor();
       if (scenario === 'quit') {
-        // A direct second launch bypasses Finder. It must exit before it can
-        // recover the same confirmation and compete for the native installer.
         execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
         const duplicate = spawn(executable, ['--use-mock-keychain', '--password-store=basic', '--mute-audio']);
         await until(() => duplicate.exitCode !== null || duplicate.signalCode !== null, 'second process exit');
@@ -396,8 +389,6 @@ try {
   }
 
   await until(() => runningVersions.has(releases.c.version), 'an actual relaunch as C', 150_000);
-  // macOS relaunches C with no debugging port, so the screen is the record of its first paint:
-  // Updated with C's version, then the workspace with the Updated card.
   for (let shot = 0; shot < 16; shot++) {
     try {
       execFileSync('/usr/sbin/screencapture', ['-x', join(evidence, `relaunch-${String(shot).padStart(2, '0')}.png`)]);

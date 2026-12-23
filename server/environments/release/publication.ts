@@ -1,5 +1,4 @@
 import { LINUX_HOME } from './contracts.ts';
-/** Build, seal, and admit the actual Linux archive without publishing a receipt. */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -19,7 +18,6 @@ import { validate_app_sha } from './logic/manifest.ts';
 import { read_migration_graph, migration_frontier } from './migrations.ts';
 import { inventory_package_licenses } from './package_licenses.ts';
 import { replace_existing_json } from '../updates/attempts.ts';
-import { SUPPORTED_UPDATE_SCHEMA_FLOOR } from '../updates/configuration.ts';
 import {
   APP_ARCHIVE_NAME,
   ARCHIVE_MAX_COMPRESSED_BYTES,
@@ -119,7 +117,7 @@ export async function build_linux_publication(
       readFile(join(sealed, RUNTIME_INVENTORY_PATH)),
     );
     const runtime_inventory_sha256 = createHash('sha256').update(native_bytes).digest('hex');
-    await phase('admission', () =>
+    const agents = await phase('admission', () =>
       prove_built_runtime(sealed, manifest, execution.child_processes),
     );
     await phase('revalidate', () => validate(sealed));
@@ -142,7 +140,6 @@ export async function build_linux_publication(
       manifest,
       archive: { filename: APP_ARCHIVE_NAME, sha256: archive_sha256, size: archive_size },
       schema_frontier: [...migration_frontier(graph)].sort(),
-      schema_floor: SUPPORTED_UPDATE_SCHEMA_FLOOR,
       runtime_inventory_sha256,
       licenses: {
         filename: license_filename,
@@ -150,7 +147,7 @@ export async function build_linux_publication(
         package_count: inventory.packages.length,
         missing_own_licenses: inventory.missing_own_licenses,
       },
-      admission: { status: 'passed', seconds: phases.admission! },
+      admission: { status: 'passed', seconds: phases.admission!, agents },
       producer_node: process.version,
       phases_seconds: phases,
       unproven: [

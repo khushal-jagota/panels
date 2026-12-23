@@ -20,8 +20,12 @@ export type ExecutorRefusal = {
 };
 // What the server last heard from the machine's lease. `since_ms` is when that began:
 // continuous presence, the going-to-sleep lease, the last lease, or the refusal.
-export type MachinePresence = "present" | "asleep" | "not_heard_from" | "never" | "refused";
-export type WorkerCleanupUncertainty = { ticket_id: string; conversation_id: string; reason: string };
+export type MachinePresence = "present" | "not_heard_from" | "never" | "refused";
+export type WorkerCleanupUncertainty = {
+  ticket_id: string; conversation_id: string; reason: string;
+  /** The Boss or the Manager of a record without a Ticket. */
+  agent?: { kind: string; id: string } | null;
+};
 export type MachineStatus = {
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   legacy_cleanup_notice?: string | null;
@@ -40,8 +44,9 @@ export type MachineStatus = {
 export type ExecutorHealth = MachineStatus & {
   mode: "local" | "remote";
 };
-export function machineName(locale?: TicketLocale, machineId?: string | null, machines?: readonly Machine[]): string {
-  const stored = machineId ? machines?.find(machine => machine.machine_id === machineId)?.name : undefined;
+/** `savedName` comes with the Ticket. A removed machine is on no list any more. */
+export function machineName(locale?: TicketLocale, machineId?: string | null, machines?: readonly Machine[], savedName?: string | null): string {
+  const stored = (machineId ? machines?.find(machine => machine.machine_id === machineId)?.name : undefined) ?? savedName;
   return stored || (locale === EXTERNAL_LOCALE ? "Remote machine" : locale === "vps" ? "Home" : "Machine");
 }
 export function unknownActivityText(name?: string): string {
@@ -56,18 +61,18 @@ export function measuredContact(health: MachineStatus | undefined): string {
   return `Last contact: ${new Intl.DateTimeFormat(undefined, {dateStyle:"medium",timeStyle:"medium",timeZone:timezone}).format(health.last_contact_at_ms)} · ${timezone}.`;
 }
 
-// "14:02" today, "7 Nov, 14:02" on another day, in the viewer's time zone unless one is given.
+// The time today, and the day too on another day, in the browser's own style. The viewer's
+// time zone is used unless one is given.
 function machineClockTime(at: number, now: number, timeZone?: string): string {
   const day = (time: number) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone }).format(time);
-  const time = { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone } as const;
-  return new Intl.DateTimeFormat("en-GB", day(at) === day(now) ? time : { day: "numeric", month: "short", ...time }).format(at);
+  const time = { hour: "numeric", minute: "2-digit", timeZone } as const;
+  return new Intl.DateTimeFormat(undefined, day(at) === day(now) ? time : { day: "numeric", month: "short", ...time }).format(at);
 }
 
 // Describe known absence. Presence and unknown health have no label.
 export function machinePresenceLabel(health: MachineStatus | undefined, now: number = Date.now(), timeZone?: string, name = "The machine"): string | null {
   const since = health?.since_ms == null ? "" : ` since ${machineClockTime(health.since_ms, now, timeZone)}`;
   switch (health?.presence) {
-    case "asleep": return `Asleep${since}`;
     case "not_heard_from": return `Not heard from${since}`;
     case "never": return `${name} has not connected yet.`;
     case "refused": return health.refusal ? `${name} ${health.refusal.reason}` : null;
@@ -86,7 +91,7 @@ export function machineTicketActivityLabel(health: MachineStatus | undefined, ti
   if (ticket.locale !== EXTERNAL_LOCALE) return null;
   const presence = health?.presence;
   if (presence === "refused") return health?.refusal ? `${name} ${health.refusal.reason}` : null;
-  if (presence !== "asleep" && presence !== "not_heard_from" && presence !== "never") return null;
+  if (presence !== "not_heard_from" && presence !== "never") return null;
   if (ticket.conversation_signal?.working) return `Paused: ${name} is away`;
   return ticket.group === "agent" ? `Waiting for ${name}` : null;
 }

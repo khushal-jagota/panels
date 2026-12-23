@@ -1,4 +1,3 @@
-/** The installer's move mode: one JSON request on stdin, its answer on stdout. */
 import { join } from 'node:path';
 import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import { spawn_owned_process } from '../../../lifecycle/owned_processes.ts';
@@ -14,7 +13,6 @@ import {
 } from './configuration.ts';
 import { ServerMoveFailure } from './contracts.ts';
 
-/** What the installer needs from this account: its home, its path and its service manager. */
 function installer_environment(environment: Readonly<NodeJS.ProcessEnv>): Record<string, string> {
   return copy_environment({
     HOME: environment.HOME,
@@ -31,7 +29,6 @@ export interface ServerMoveInstallerOptions {
   readonly child_processes: OwnedChildProcesses;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
 }
-/** Runs `<node> <payload>/server/installation/move_main.ts` and returns its standard output. */
 export async function run_move_installer(
   options: ServerMoveInstallerOptions,
   payload: string,

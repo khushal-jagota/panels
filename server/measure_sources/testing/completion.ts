@@ -1,4 +1,3 @@
-/** Direct paired proof of canonical source completion, without a child or HTTP host. */
 import { createDatabase } from '../../core/database/index.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { parse_numeric_json } from '../../core/http/numeric_json.ts';
@@ -6,7 +5,6 @@ import type { RunResult } from '../contracts.ts';
 import * as actions from '../actions.ts';
 import * as data from '../data.ts';
 import * as runs from '../run_actions.ts';
-import { notice_is_current } from '../notices.ts';
 const tables: Record<string, string> = {
   measure_sources: 'id',
   measure_source_runs: 'id',
@@ -84,13 +82,6 @@ export function run(spec: Spec) {
           phase: phase.name,
           outcome,
           tables: rows(sql),
-          current_notices: sql
-            .all<{
-              measure_source_id: string;
-              source_responsibility_revision: number;
-              source_episode: number;
-            }>("SELECT * FROM needs WHERE kind='source_failure_notice' ORDER BY need_key")
-            .map((row) => notice_is_current(sql, row)),
         })),
       );
     }

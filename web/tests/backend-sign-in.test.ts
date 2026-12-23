@@ -1,16 +1,10 @@
-/** What a backend card offers when a login needs replacing, and what it warns about first.
- *
- * Two rules are worth holding onto here. A sign-in is only offered where Panels can
- * actually run one, so every other backend keeps the command-line text rather than a
- * button that cannot work. And the retry caveat is shown to somebody who has something to
- * lose — before they start, not after it worked.
- */
-
 import { describe, expect, it } from "vitest";
 
 import {
   backendCanBeSignedIn,
-  signInCaveat,
+  loginSummary,
+  machineLogin,
+  rowSignInActions,
   signInOutcome
 } from "../src/lib/conversation/backendSignIn";
 import type { BackendSignIn, BackendSnapshot } from "../src/lib/conversation/wire";
@@ -56,74 +50,23 @@ function signIn(overrides: Partial<BackendSignIn> = {}): BackendSignIn {
 }
 
 describe("backendCanBeSignedIn", () => {
-  it("offers a sign-in for an installed codex with an account", () => {
+  it("offers a sign-in where the card says Panels can run one, whatever the backend's name", () => {
     expect(backendCanBeSignedIn(snapshot())).toBe(true);
-  });
-
-  it("offers nothing for a backend whose card says Panels cannot sign it in", () => {
+    expect(backendCanBeSignedIn(snapshot({ backend_key: "scripted-agent" }))).toBe(true);
     expect(backendCanBeSignedIn(snapshot({ backend_key: "claude", can_sign_in: false }))).toBe(false);
     expect(backendCanBeSignedIn(snapshot({ can_sign_in: undefined }))).toBe(false);
   });
 
-  it("follows the card, not the backend's name", () => {
-    expect(backendCanBeSignedIn(snapshot({ backend_key: "scripted-agent" }))).toBe(true);
-  });
-
-  it("offers nothing for a codex that is not installed", () => {
+  it("offers nothing for a codex that is not installed, and offers a card that names no account", () => {
     expect(backendCanBeSignedIn(snapshot({ installed: false }))).toBe(false);
-  });
-
-  it("offers nothing for a backend with no account to sign in to", () => {
-    expect(backendCanBeSignedIn(snapshot({ identity: null }))).toBe(false);
-  });
-});
-
-describe("signInCaveat", () => {
-  it("warns a usable account that a sign-in writes a new credential", () => {
-    const caveat = signInCaveat(
-      snapshot({
-        identity: {
-          status: "authenticated",
-          account_label: "owner@example.com",
-          detail: null,
-          login_command: "codex login"
-        }
-      })
-    );
-
-    expect(caveat).toContain("new credential");
-    expect(caveat).toContain("retried");
-  });
-
-  it("warns a login nobody has tested, because it may still work", () => {
-    expect(
-      signInCaveat(
-        snapshot({
-          identity: {
-            status: "unknown",
-            account_label: null,
-            detail: "expired and not refreshed yet",
-            login_command: "codex login"
-          }
-        })
-      )
-    ).not.toBeNull();
-  });
-
-  it("suppresses the caveat only when nothing is running against a dead account", () => {
-    // Both halves have to be known. Known-unusable alone is not enough, because the page
-    // may simply not have looked at running turns.
-    expect(signInCaveat(snapshot(), { turnsInFlight: false })).toBeNull();
+    expect(backendCanBeSignedIn(snapshot({ identity: null }))).toBe(true);
   });
 });
 
 describe("signInOutcome", () => {
-  it("says nothing while a sign-in is pending", () => {
+  it("says nothing while a sign-in is pending, and names the account a confirmed one landed on", () => {
     expect(signInOutcome(signIn(), "Codex")).toBeNull();
     expect(signInOutcome(signIn({ state: "awaiting_return_url", user_code: null }), "Codex")).toBeNull();
-  });
-
-  it("names the account a confirmed sign-in landed on", () => {
     expect(
       signInOutcome(
         signIn({ state: "confirmed", account_label: "owner@example.com", user_code: null }),
@@ -143,9 +86,7 @@ describe("signInOutcome", () => {
 
     expect(outcome).toContain("still holds the credential");
     expect(outcome).not.toContain("Signed in");
-  });
-
-  it("falls back to plain words, naming the backend, when an unconfirmed sign-in carries no detail", () => {
+    // With no detail from the backend, plain words name it.
     expect(signInOutcome(signIn({ state: "unconfirmed" }), "Scripted Agent")).toBe(
       "Scripted Agent reported a sign-in and Regular Staff could not confirm a usable credential."
     );
@@ -161,44 +102,38 @@ describe("signInOutcome", () => {
   });
 });
 
-describe("signInCaveat and running turns", () => {
-  it("warns an unauthenticated card when a turn is known to be running", () => {
-    const caveat = signInCaveat(snapshot(), { turnsInFlight: true });
+describe("who is signed in, across machines, and what a row offers", () => {
+  const signedInAs = (account: string | null) =>
+    snapshot({ identity: { status: "authenticated", account_label: account, detail: null, login_command: null } });
+  const acp = (models: number) => snapshot({ identity: null, available_models: Array(models).fill({}) } as never);
 
-    expect(caveat).toContain("A turn already running may have to be retried");
+  it("says each state once, naming every machine in it", () => {
+    expect(loginSummary([
+      { name: "Studio server", available: true, snapshot: signedInAs("ana@work.example") },
+      { name: "MacBook", available: true, snapshot: signedInAs("ana@work.example") },
+      { name: "Mini", available: true, snapshot: snapshot() },
+      { name: "Old laptop", available: false, snapshot: undefined },
+      { name: "Pi", available: true, snapshot: undefined }
+    ])).toBe("Signed in as ana@work.example on Studio server and MacBook · Signed out on Mini · Old laptop is away");
+    const local = { ...acp(1), backend_key: "letta", can_sign_in: false };
+    expect(backendCanBeSignedIn(local)).toBe(false);
+    expect(loginSummary([
+      { name: "Local", available: true, snapshot: local },
+      { name: "Remote", available: true, snapshot: signedInAs("ana@example.test") }
+    ])).toBe("Signed in as ana@example.test on Remote");
+    expect([machineLogin(acp(1)).state, machineLogin(acp(0)).state]).toEqual(["unknown", "unknown"]);
   });
 
-  it("warns conditionally when running turns cannot be ruled out", () => {
-    // The page genuinely cannot tell. The disclosure is kept, and it does not claim a
-    // turn exists.
-    const caveat = signInCaveat(snapshot(), { turnsInFlight: "unknown" });
-
-    expect(caveat).toContain("If a turn is running, it may have to be retried");
-    expect(caveat).not.toContain("A turn already running");
-  });
-
-  it("warns a usable account however much is known about running turns", () => {
-    const usable = snapshot({
-      identity: {
-        status: "authenticated",
-        account_label: "owner@example.com",
-        detail: null,
-        login_command: "codex login"
-      }
-    });
-
-    for (const turnsInFlight of [false, true, "unknown"] as const) {
-      expect(signInCaveat(usable, { turnsInFlight })).toContain(
-        "A turn already running may have to be retried"
-      );
-    }
-  });
-
-  it("offers no caveat for a backend that cannot be signed in, running turn or not", () => {
-    expect(signInCaveat(snapshot({ can_sign_in: false }))).toBeNull();
-    expect(signInCaveat(snapshot({ can_sign_in: false }), { turnsInFlight: true })).toBeNull();
-    expect(
-      signInCaveat(snapshot({ can_sign_in: false }), { turnsInFlight: "unknown" })
-    ).toBeNull();
+  it("offers Sign in on the signed-out machines only, and a menu while any machine is signed in", () => {
+    const machines = [
+      { machineId: "vps", available: true, snapshot: snapshot() },
+      { machineId: "mac", available: true, snapshot: signedInAs("ana@home.example") },
+      { machineId: "old", available: false, snapshot: snapshot() }
+    ];
+    const mixed = rowSignInActions(machines, true);
+    expect([[...mixed.signIn], mixed.menu]).toEqual([["vps"], ["switch", "sign_out"]]);
+    const allIn = rowSignInActions(machines.slice(1, 2), false);
+    expect([allIn.signIn.size, allIn.menu, [...allIn.signedIn]]).toEqual([0, ["sign_in_again"], ["mac"]]);
+    expect(rowSignInActions(machines.slice(0, 1), true).menu).toEqual([]);
   });
 });

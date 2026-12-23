@@ -4,10 +4,14 @@
 // serves the bundle that ships inside the app and forwards `/api` and `/files` to the one
 // server address. The screens never need that address. Requests reach the server from the
 // native side with no Origin header.
-import { net, protocol, session } from 'electron';
+import { app, net, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
-import { serverAddress } from './server_address';
+import { namedServer } from './home_api';
+import { lastSessionIdentity } from './last_session';
+import { serverAddress, serverScope } from './server_address';
+import type { Comparison } from './server_change';
+import { workspace } from './failures/report';
 import { desktopIdentityHeaders } from './client_identity';
 import { DESKTOP_UPDATE_HOST } from './updates/configuration';
 import { SCREENS_HOST } from './screens/configuration';
@@ -21,7 +25,6 @@ export const SCREEN_RECOVERY_URL = `panels://${SCREEN_RECOVERY_HOST}/`;
 export const SCREENS_URL = `panels://${SCREENS_HOST}/`;
 export const ADDRESS_PAGE_URL = `panels://${ADDRESS_PAGE_HOST}/`;
 
-/** The packed bundle: `web/dist`, `assets` and `static`, and the address page. */
 export const PACKED = join(__dirname, 'packed');
 let presentation: ScreenPresentation = { root: PACKED, appSha: null, serverUpdate: false, screenRecovery: null };
 export function selectScreenPresentation(value: ScreenPresentation): void { presentation = value; }
@@ -34,6 +37,7 @@ const MIME: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.ico': 'image/vnd.microsoft.icon',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
@@ -47,8 +51,12 @@ const REQUEST_HEADERS_NOT_FORWARDED = ['host', 'origin', 'referer', 'connection'
 // `net.fetch` decodes encoded bodies. Only those responses lose their original length;
 // unchanged media needs its byte length so Chromium can seek through the app scheme.
 
+/** The most disk space that Electron's store may use for opened files. It removes old ones itself. */
+const KEPT_FILES_BYTES = 500 * 1024 * 1024;
+
 /** Call before the app is ready. */
 export function registerAppScheme(): void {
+  app.commandLine.appendSwitch('disk-cache-size', String(KEPT_FILES_BYTES));
   protocol.registerSchemesAsPrivileged([
     {
       scheme: 'panels',
@@ -57,8 +65,22 @@ export function registerAppScheme(): void {
   ]);
 }
 
+/**
+ * Whether the last session belongs to the server at the held address. No request goes out before
+ * that is known, because the screens can send one server's drafts and waiting messages. A read
+ * still goes to a server that does not say who it is: its answer tells the page why. An update
+ * action also goes to a home that needs a newer app, and that home decides which ones it takes.
+ */
+export interface ServerComparison {
+  compare(): Promise<Comparison>;
+  /** The server stopped answering, so compare again before the next request. */
+  lost(): void;
+}
+let server: ServerComparison = { compare: async () => 'same', lost: () => {} };
+
 /** Call once the app is ready. */
-export function handleAppScheme(): void {
+export function handleAppScheme(comparison: ServerComparison): void {
+  server = comparison;
   protocol.handle('panels', (request) => {
     const url = new URL(request.url);
     if (url.host === SCREENS_HOST) {
@@ -79,19 +101,37 @@ function isForwarded(url: URL): boolean {
 }
 
 /**
- * Only the app's own pages may write through the forward.
- *
- * A page from another site can run inside the app, for example in an artifact frame. Its
- * requests to the app scheme carry no Origin header, so neither the forward nor the
- * server could tell them from the screens' own. Here Electron names the frame that sent
- * each request, so a write from any frame outside `panels://app` is cancelled.
+ * Requests from artifact frames carry no Origin header, so writes from frames outside
+ * panels://app must be cancelled here.
  */
 function refuseWritesFromOtherSites(): void {
   session.defaultSession.webRequest.onBeforeRequest({ urls: [`panels://${SCREENS_HOST}/*`] }, (details, callback) => {
     const write = details.method !== 'GET' && details.method !== 'HEAD';
     const fromTheApp = details.frame?.origin === `panels://${SCREENS_HOST}`;
+    if (fromTheApp && details.frame?.parent === null && new URL(details.url).pathname.startsWith('/api/'))
+      workspace?.request(details.id);
     callback({ cancel: write && !fromTheApp && isForwarded(new URL(details.url)) });
   });
+  // Only completed requests from this navigation count. A native probe, headers
+  // alone or a reply from a previous document cannot prove workspace contact.
+  const api = { urls: [`panels://${SCREENS_HOST}/api/*`] };
+  session.defaultSession.webRequest.onCompleted(api, details => {
+    workspace?.complete(details.id, details.statusCode >= 200 && details.statusCode < 300);
+  });
+  session.defaultSession.webRequest.onErrorOccurred(api, details => {
+    workspace?.complete(details.id, false);
+  });
+}
+
+/**
+ * The home's address and trusted login, which only the app's own sharing steps set. An artifact
+ * runs at the screens' origin, so the forward cannot tell its write from the screens' own, and
+ * the screens never write this. The server decodes a path before it matches it, so do the same.
+ */
+export function isForTheAppAlone(pathname: string): boolean {
+  let path: string;
+  try { path = decodeURIComponent(pathname); } catch { return true; }
+  return /^\/api\/machines\/home-address(\/|$)/i.test(path.replace(/\/{2,}/g, '/'));
 }
 
 function screensFile(pathname: string): string | null {
@@ -136,7 +176,8 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
     let body = await readFile(file);
     if (relative === 'web/dist/index.html' && appSha) {
       const escaped = appSha.replace(/[&<>"']/g, value => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[value]!);
-      const address = (serverAddress() ?? "").replace(/[&<>"']/g, value => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[value]!);
+      // The screens use it only to name what they save for this server.
+      const address = (serverScope() ?? "").replace(/[&<>"']/g, value => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[value]!);
       body = Buffer.from(body.toString('utf8').replace('</head>', `<meta name="panels-app-sha" content="${escaped}"><meta name="panels-server-address" content="${address}"></head>`));
     }
     return new Response(body, {
@@ -152,38 +193,73 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
 }
 
 /**
- * Send one screen request to the server and hand back its response as it streams.
- *
- * If the server cannot be reached, answer with a network error, not an HTTP error. The page
- * reads a network error as "the server is not there" and an HTTP error as "the server answered".
- * The live feeds do not pass through here: the page opens its own WebSocket.
+ * An unreachable server must answer with a network error, because the page reads an HTTP error as
+ * the server having answered.
  */
 export async function forward(request: Request, url: URL): Promise<Response> {
+  const write = request.method !== 'GET' && request.method !== 'HEAD';
+  const compared = await server.compare();
+  if (compared === 'away' || compared === 'replaced') return Response.error();
   const address = serverAddress();
   if (address === null) return Response.error();
+  // An `http:` address reads a path differently from a `panels:` one, for example `\` as `/`.
+  // So check the address that goes out, not the one that came in.
+  const target = new URL(`${address}${url.pathname}${url.search}`);
+  if (write && isForTheAppAlone(target.pathname))
+    return Response.json({ error: { code: 'agent_forbidden', message: 'Only the Mac app itself can set the home address', detail: {} } }, { status: 403 });
+  const updateAction = compared === 'update_needed' && target.pathname.startsWith('/api/updates/');
+  if (write && compared !== 'same' && !updateAction) return Response.error();
   const headers = new Headers(request.headers);
   for (const name of REQUEST_HEADERS_NOT_FORWARDED) headers.delete(name);
   for (const [name, value] of Object.entries(desktopIdentityHeaders())) headers.set(name, value);
   // `net.fetch` follows redirects itself. The server's only redirects under `/api` add or
   // drop a trailing slash on the same server.
-  const init: RequestInit & { duplex?: 'half' } = { method: request.method, headers, signal: request.signal, cache: 'no-store' };
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
+  const kept = compared === 'same' && isKept(request, target);
+  const init: RequestInit & { duplex?: 'half' } = {
+    method: request.method, headers, signal: request.signal,
+    cache: kept ? 'no-cache' : 'no-store',
+  };
+  if (write) {
     init.body = request.body;
     init.duplex = 'half';
   }
   let response: Response;
   try {
-    response = await net.fetch(`${address}${url.pathname}${url.search}`, init);
+    response = await net.fetch(target.href, init);
   } catch {
+    if (!request.signal.aborted) server.lost();
     return Response.error();
   }
-  // Preserve Electron's fetch metadata and untouched body so its native relay owns
-  // cancellation when the page closes a stream. A new Response loses that relay.
+  // Electron drops a copy at 403, 404 and 410, but keeps it at 401 and cannot drop only one.
+  if (kept && response.status === 401) await session.defaultSession.clearCache();
+  // Tailscale answers so for a home that is down.
+  if ([502, 503, 504].includes(response.status)) server.lost();
+  // A server that moved saved nothing. To the page it is a lost server, so the page keeps its work
+  // and asks again. The comparison finds the new address in the meantime.
+  if (response.status === 503 && namedServer(response)?.state === 'moved') {
+    void response.body?.cancel().catch(() => undefined);
+    void server.compare();
+    return Response.error();
+  }
+  // A new Response object loses Electron's native relay, which cancels the stream when the page
+  // closes it.
   const encoding = response.headers.get('content-encoding');
   if (encoding && encoding.trim().toLowerCase() !== 'identity')
     response.headers.delete('content-length');
   response.headers.delete('content-encoding');
   return response;
+}
+
+/**
+ * Whether Electron's own store keeps this answer. `no-cache` asks the server on each open, and
+ * uses the copy only when the server says that the file did not change. The store files a copy
+ * under the address, and a change of server or Remove clears it. A home without an identity
+ * keeps nothing, because another home at its address looks the same. A part of a file, such as
+ * a video's, loads each time.
+ */
+function isKept(request: Request, target: URL): boolean {
+  return request.method === 'GET' && target.pathname.startsWith('/files/')
+    && !request.headers.has('range') && lastSessionIdentity() !== null;
 }
 
 function notFound(): Response {

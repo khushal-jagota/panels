@@ -1,18 +1,11 @@
 <script lang="ts">
-  /** A status in the thread, drawn as the conversation's one system line (B3). No card,
-   *  no box, whatever the tone:
-   *
-   *  - a failed turn: the red dot, "This turn failed · <reason>". The line itself opens onto
-   *    the backend's own words, in a card on the well with a copy button, and Choose another
-   *    model stands under it when that is the next step;
-   *  - a turn that stopped or was interrupted: the stop icon, "Stopped after 8m 45s";
-   *  - what became of a message (align "end"): its words under the bubble, and its actions.
-   *
-   *  A message that was not delivered says so inside its bubble (UserMessage), not here. */
   import { untrack, type Snippet } from "svelte";
+  import { copyToClipboard } from "../../lib/clipboard";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import type { TranscriptStatus } from "../../lib/conversation/transcript";
   import { statusReason } from "../../lib/conversation/transcript";
   import { openComposerModelPicker } from "../../lib/conversation/modelPicker";
+  import { requestSignIn } from "../../lib/conversation/signInRequest";
   import SystemLine from "./SystemLine.svelte";
   import BackendWords from "./BackendWords.svelte";
   import DetailsChevron from "./DetailsChevron.svelte";
@@ -21,7 +14,6 @@
   let { status, focus = false, align = "start", actions: messageActions, ...attributes }: {
     status: TranscriptStatus;
     focus?: boolean;
-    /** A line about a message stands under that message; a line about a turn starts where the thread does. */
     align?: "start" | "end";
     actions?: Snippet;
     [attribute: `data-${string}`]: string | undefined;
@@ -29,27 +21,20 @@
   } = $props();
 
   const busyModel = $derived(focus && /overloaded_error|model (?:was|is) busy/i.test(status.detail ?? ""));
-  // Open from the start when the backend's words are the only explanation there is.
   let detailsOpen = $state(untrack(() => !busyModel && status.detailOpen === true));
   let root = $state<HTMLElement | null>(null);
   const uid = $props.id();
   const detailsId = `c2-status-details-${uid}`;
 
   let turnFailed = $derived(align === "start" && status.tone === "error");
-  let hasActions = $derived(messageActions !== undefined || status.action === "choose-model" || status.detail !== null);
+  let hasActions = $derived(messageActions !== undefined || status.action != null || status.detail !== null);
   let mark = $derived(align === "end" ? null : status.tone === "error" ? "failure" as const : status.tone === "stopped" ? "stop" as const : null);
-  // Drawn from the first open on, so closing has something to fold away.
   let detailsDrawn = $state(untrack(() => detailsOpen));
   $effect.pre(() => { if (detailsOpen) detailsDrawn = true; });
   let copied = $state(false);
   async function copyDetails(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(status.detail ?? "");
-      copied = true;
-      setTimeout(() => (copied = false), 1_600);
-    } catch {
-      copied = false;
-    }
+    copied = await copyToClipboard(status.detail ?? "");
+    if (copied) setTimeout(() => (copied = false), COPIED_MARK_MS);
   }
 </script>
 
@@ -57,6 +42,8 @@
   {#if messageActions}{@render messageActions()}{/if}
   {#if status.action === "choose-model"}
     <button type="button" data-conversation-status-choose-model onclick={() => openComposerModelPicker(root)}>Choose another model</button>
+  {:else if status.action === "sign-in"}
+    <button type="button" data-conversation-status-sign-in onclick={() => requestSignIn(root)}>Sign in</button>
   {/if}
   {#if status.detail}
     <button type="button" aria-expanded={detailsOpen} aria-controls={detailsId} data-conversation-status-details onclick={() => (detailsOpen = !detailsOpen)}>
@@ -91,6 +78,10 @@
   {/if}
   {#if status.action === "choose-model"}
     <div class="c2-failed-next"><button type="button" data-conversation-status-choose-model onclick={() => openComposerModelPicker(root)}>Choose another model</button></div>
+  {:else if status.action === "new-conversation"}
+    <p class="c2-failed-next" data-conversation-status-new-conversation>{status.next}</p>
+  {:else if status.action === "sign-in"}
+    <div class="c2-failed-next"><button type="button" data-conversation-status-sign-in onclick={() => requestSignIn(root)}>Sign in</button></div>
   {/if}
 </div>
 {:else}
@@ -107,7 +98,6 @@
   .c2-status--end { align-self: flex-end; align-items: flex-end; }
   .c2-status:has(.c2-failed) { align-self: stretch; align-items: stretch; }
 
-  /* A failed turn's line opens, as every item does, into one card on the well. */
   .c2-failed {
     position: relative;
     margin: -6px calc(var(--cv-s2) * -1) 0;
@@ -186,25 +176,25 @@
     visibility: hidden;
     transition: opacity var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .c2-failed-copy:hover { background: var(--cv-control); color: var(--cv-t1); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .c2-failed-copy:hover { background: var(--cv-control); color: var(--cv-t1); } }
   .c2-failed-copy:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
   .c2-failed.is-open > .c2-failed-copy { opacity: 1; visibility: visible; }
   @media (pointer: coarse) { .c2-failed-copy { width: 32px; height: 32px; top: 0; right: 0; } }
-  /* The next step stands under the line, in the mark's column. */
-  .c2-failed-next { display: flex; padding-inline-start: var(--cv-mark-slot); margin-top: var(--cv-s2); }
+  .c2-failed-next { display: flex; padding-inline-start: var(--cv-mark-slot); margin: var(--cv-s2) 0 0; }
+  p.c2-failed-next { color: var(--cv-system-ink); font-family: var(--cv-font); font-size: var(--cv-type-meta); line-height: var(--cv-leading-meta); }
   .c2-failed-next button {
     height: 24px;
     padding: 0 var(--cv-s2);
     border: 0;
     border-radius: var(--cv-r-md);
-    background: none;
+    background: var(--cv-control);
     color: var(--cv-system-action-ink);
     font-family: var(--cv-font);
     font-size: var(--cv-type-meta);
     font-weight: var(--cv-weight-label);
     cursor: pointer;
   }
-  .c2-failed-next button:hover { background: rgb(var(--lift-rgb) / 8%); color: var(--cv-hover-ink); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .c2-failed-next button:hover { background: var(--cv-control-hover, var(--cv-control)); color: var(--cv-hover-ink); } }
   .c2-failed-next button:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) {
     .c2-failed, .c2-failed-line, .c2-failed-details, .c2-failed.is-open > .c2-failed-details, .c2-failed-copy { transition: none; }

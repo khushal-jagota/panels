@@ -1,6 +1,5 @@
 /** Durable rows own commands. This owner supplies only waits and commit announcements. */
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { observe_shutdown, is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { ServerLifecycleError } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -12,14 +11,22 @@ import type {
   MailboxRow,
   MailboxSettlements,
   MailboxSettledListener,
-  PromptWrittenAgain,
-  LateSteerAfterRestart,
   WireValue,
 } from './contracts.ts';
 import { now_ms } from './clock.ts';
 import { MAX_MAILBOX_WAIT_MS, MAX_ENVELOPE_BYTES } from './configuration.ts';
 import * as data from './data/mailbox.ts';
 import { ExecutorValidationError } from './protocol.ts';
+import { PlannerError } from '../core/contracts.ts';
+import {
+  CommandRunReceiverSlot,
+  end_command_run,
+  ended_without_report,
+  read_command_run,
+  record_command_run,
+} from '../command_runs/home.ts';
+import { CommandRunRefused } from '../command_runs/contracts.ts';
+import { read_presence } from './home_presence_store.ts';
 interface Deferred<T> {
   promise: Promise<T>;
   resolve(value: T | PromiseLike<T>): void;
@@ -92,7 +99,6 @@ export function observe_executor_wait<T>(
       else resolve(outcome.value);
     };
     const abort = () => finish({ error: abort_reason(signal!) });
-    // Both handlers settle the observed promise even when cleanup itself fails.
     void promise.then(
       (value) => finish({ value }),
       (error) => finish({ error }),
@@ -114,11 +120,12 @@ export function observe_executor_wait<T>(
 
 /**
  * Callers authenticate the executor and check its current identity before poll or record_results.
- * This mailbox checks persisted incarnation fences. Its caller owns the shared database lifetime.
  */
 export class SqliteCommandMailbox {
   start_admission: AutomaticStartAdmission | null = null;
   settled_listener: MailboxSettledListener | null = null;
+  /** The registry shares one receiver slot with every machine's mailbox and inbox. */
+  command_runs: CommandRunReceiverSlot = new CommandRunReceiverSlot();
   private readonly waiters = new Map<string, Set<Deferred<WireValue<'CommandResult'>>>>();
   private readonly operations = new Set<Promise<unknown>>();
   private readonly cleanup_failures = new Set<unknown>();
@@ -135,10 +142,10 @@ export class SqliteCommandMailbox {
   private readonly database: Database;
   readonly machine_id: string;
 
-  constructor(database: Database, options: { clock?: () => number; machine_id?: string } = {}) {
+  constructor(database: Database, options: { clock?: () => number; machine_id: string }) {
     this.database = database;
     this.clock = options.clock ?? now_ms;
-    this.machine_id = options.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
+    this.machine_id = options.machine_id;
     // Retain the raw rejection even when a bounded stop observer already expired.
     void this.resource_join.promise.catch(() => {});
   }
@@ -240,6 +247,12 @@ export class SqliteCommandMailbox {
       options,
     );
   }
+  async repeat_stop(
+    child: WireValue<'ChildReference'>,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<void> {
+    await this.put((tx, now) => data.repeat_stop(tx, child, now, this.machine_id), false, options);
+  }
   async put_model_list_request(
     request: WireValue<'ModelListRequest'>,
     options: { signal?: AbortSignal } = {},
@@ -280,6 +293,80 @@ export class SqliteCommandMailbox {
       options,
     );
   }
+  /**
+   * The run and its mailbox command commit together, once for each attempt. `in_transaction`
+   * commits with them: the core marks its attempt sent there.
+   */
+  async put_command_run(
+    request: WireValue<'CommandRunRequest'>,
+    options: { signal?: AbortSignal; in_transaction?: (tx: TransactionSql) => void } = {},
+  ): Promise<WireValue<'MailboxCommand'>> {
+    return this.put(
+      (tx, now) => {
+        // The lease can change after the registry's check. Previous code cannot read a run.
+        if (read_presence(tx, this.machine_id)?.lease?.command_runs !== true)
+          throw new CommandRunRefused(
+            'update_machine_code',
+            "Update the Ticket's machine code before a command run.",
+          );
+        const placed = data.insert_command_run_request(tx, request, now, this.machine_id);
+        record_command_run(tx, request, this.machine_id, placed.command_id, now);
+        options.in_transaction?.(tx);
+        return placed;
+      },
+      true,
+      options,
+    );
+  }
+  /**
+   * Stops a run. A run that no machine process took yet ends here, as stopped, and its mailbox
+   * command is withdrawn. Otherwise the machine gets the stop. An ended run needs nothing.
+   */
+  async put_command_run_stop(
+    request: WireValue<'CommandRunStopRequest'>,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<void> {
+    this.admit(options.signal);
+    const operation = this.own(async () => {
+      const now = this.clock();
+      const { placed, settled } = this.database.write((tx) => {
+        const row = read_command_run(tx, request.attempt_id);
+        if (
+          row === null ||
+          row.machine_id !== this.machine_id ||
+          row.ticket_id !== request.ticket_id
+        )
+          throw new PlannerError(
+            'not_found',
+            'No command run of this attempt went to this machine.',
+          );
+        if (row.ended_at_ms !== null) return { placed: null, settled: [] as MailboxSettlements };
+        if (data.is_waiting(tx, row.command_id)) {
+          const settled = data.withdraw(tx, row.command_id, 'delivery_withdrawn', now);
+          const detail =
+            'The run stopped before it reached its machine, so the command never started.';
+          end_command_run(
+            tx,
+            this.machine_id,
+            ended_without_report(row, 'stopped', detail, now),
+            this.command_runs,
+          );
+          return { placed: null, settled };
+        }
+        return {
+          placed: data.insert_command_run_stop_request(tx, request, now, this.machine_id),
+          settled: [] as MailboxSettlements,
+        };
+      });
+      await this.publish_settlements(settled);
+      if (placed !== null) {
+        // The next read takes the new high sequence from the database.
+        this.high = null;
+        this.wake_polls();
+      }
+    });
+    return this.observe(operation, options.signal);
+  }
   /** Requires an authenticated executor whose identity the presence owner accepted as current. */
   async poll(
     identity: WireValue<'ExecutorIdentity'>,
@@ -300,37 +387,39 @@ export class SqliteCommandMailbox {
         const wake = deferred<string | undefined>();
         this.poll_waits.add(wake);
         try {
-          const rows = this.database.write(
-            (sql) =>
-              data.read_fetch_rows(sql, identity.executor_incarnation, cursor, this.machine_id),
-            { changeSignal: 'silent' },
+          const rows = this.database.read((sql) =>
+            data.read_fetch_rows(sql, identity.executor_incarnation, cursor, this.machine_id),
           );
-          if (this.closed) break;
-          check_aborted(options.signal);
-          prepared = await data.prepare_fetch(rows, prepared?.held);
-          if (this.closed) break;
-          check_aborted(options.signal);
-          let result;
-          try {
-            const ready = prepared;
-            result = this.database.write(
-              (tx) =>
-                data.fetch(
-                  tx,
-                  identity.executor_incarnation,
-                  cursor,
-                  this.clock(),
-                  arrived,
-                  ready,
-                  this.machine_id,
-                  this.start_admission,
-                ),
-              { changeSignal: 'silent' },
-            );
-          } catch (error) {
-            if (!(error instanceof data.MailboxPreparationRequired)) throw error;
-            await data.prepare_held_fetch(prepared, error);
-            continue;
+          let result = data.idle_fetch(rows, this.clock(), arrived);
+          if (result === null) {
+            prepared = await data.prepare_fetch(rows, prepared?.held);
+            if (this.closed) break;
+            check_aborted(options.signal);
+            try {
+              const ready = prepared;
+              result = this.database.write(
+                (tx) => {
+                  const now = this.clock();
+                  const fetched = data.fetch(
+                    tx,
+                    identity.executor_incarnation,
+                    cursor,
+                    now,
+                    arrived,
+                    ready,
+                    this.machine_id,
+                    this.start_admission,
+                  );
+                  if (fetched !== null) this.end_withdrawn_runs(tx, fetched.settled, now);
+                  return fetched;
+                },
+                { changeSignal: 'silent' },
+              );
+            } catch (error) {
+              if (!(error instanceof data.MailboxPreparationRequired)) throw error;
+              await data.prepare_held_fetch(prepared, error);
+              continue;
+            }
           }
           if (result === null) continue;
           if (result.high_sequence !== undefined)
@@ -407,6 +496,8 @@ export class SqliteCommandMailbox {
     });
   }
   /** Publish only committed rows, including work admitted by another owner before stop. */
+  // A crash after commit but before publication keeps the row but loses the in-memory settlement
+  // notice.
   async publish_settlements(settlements: MailboxSettlements): Promise<void> {
     const pending: Promise<void>[] = [];
     // A listener can await another receipt in this committed batch.
@@ -460,20 +551,50 @@ export class SqliteCommandMailbox {
     return this.observe(operation, options.signal);
   }
   /**
-   * The caller owns this active transaction and publishes returned settlements after commit.
-   * This stateless participant remains usable after mailbox stop.
+   * The caller owns this active transaction and publishes the returned settlements after commit.
    */
   replace_incarnation_in_transaction(
     tx: TransactionSql,
-    options: { replaced: string; current: string; now_ms: number },
+    options: { replaced: string; current: string; now_ms: number; command_runs?: boolean },
   ): MailboxSettlements {
-    return data.replace_incarnation_in_transaction(
+    const settled = data.replace_incarnation_in_transaction(
       tx,
       options.replaced,
       options.current,
       options.now_ms,
       this.machine_id,
+      options.command_runs === true,
     );
+    this.end_withdrawn_runs(tx, settled, options.now_ms);
+    return settled;
+  }
+  /**
+   * No machine will report the run of a withdrawn command, so the run ends here. A command that no
+   * process fetched is proof that the run never started. A fetched one that the new journal does
+   * not hold is not: a lost journal looks the same. Before the core binds its receiver, no run
+   * exists to end.
+   */
+  private end_withdrawn_runs(tx: TransactionSql, settled: MailboxSettlements, now: number): void {
+    for (const [command] of settled) {
+      const request = command.command_run_request;
+      if (request == null || this.command_runs.receiver === null) continue;
+      const stored = tx.get<{ state: string; delivered_at_ms: number | null }>(
+        'SELECT state,delivered_at_ms FROM executor_commands WHERE command_id=?',
+        [command.command_id],
+      );
+      const row = read_command_run(tx, request.attempt_id);
+      if (stored?.state !== 'withdrawn' || row === null || row.ended_at_ms !== null) continue;
+      const fetched = stored.delivered_at_ms !== null;
+      const detail = fetched
+        ? 'Machine code was replaced, and its journal does not hold the run.'
+        : 'Machine code was replaced before it took the run, so the command never started.';
+      end_command_run(
+        tx,
+        this.machine_id,
+        ended_without_report(row, fetched ? 'interrupted' : 'not_started', detail, now),
+        this.command_runs,
+      );
+    }
   }
   /** Admitted lease settlement can still read this cursor after mailbox seal. */
   high_sequence(): MailboxCounter {
@@ -490,18 +611,6 @@ export class SqliteCommandMailbox {
   open_command_ids_of(child: WireValue<'ChildReference'>): readonly string[] {
     return this.read((sql) => data.open_command_ids_of(sql, child));
   }
-  prompt_withdrawn_at_replacement(
-    child: WireValue<'ChildReference'>,
-    turn: MailboxCounter,
-  ): WireValue<'WritePrompt'> | null {
-    return this.read((sql) => data.prompt_withdrawn_at_replacement(sql, child, turn));
-  }
-  prompts_written_again(): readonly PromptWrittenAgain[] {
-    return this.read((sql) => data.prompts_written_again(sql, this.machine_id));
-  }
-  late_steers_left_by_a_restart(): readonly LateSteerAfterRestart[] {
-    return this.read((sql) => data.late_steers_left_by_a_restart(sql, this.machine_id));
-  }
   start_of(child: WireValue<'ChildReference'>): WireValue<'ResolvedConversationStart'> | null {
     const command = this.start_command(child);
     return command?.arguments.kind === 'start' ? command.arguments.resolved_start : null;
@@ -512,7 +621,6 @@ export class SqliteCommandMailbox {
   command_for_input(command_id: string): WireValue<'ChildCommand'> | null {
     return this.read((sql) => data.command_for_input(sql, command_id, this.machine_id));
   }
-  /** Stateless after stop too: the caller supplies a live SQL capability for each read. */
   stall_source(): StallSource {
     return new data.MailboxStallSource(this.machine_id);
   }

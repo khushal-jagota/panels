@@ -6,6 +6,7 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { ScreenStore, hash, verifyPayload } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'screens/store.js'));
 const { ScreenController } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'screens/controller.js'));
+const reports = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'failures/report.js'));
 const { observeScreenStart } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'screens/observer.js'));
 const { SCREEN_START_TIMEOUT_MS, WORKSPACE_STABLE_MS, MAX_SCREEN_LOG_BYTES } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'screens/configuration.js'));
 const loadFailure = { event: 'did-fail-load', code: -20 };
@@ -21,8 +22,6 @@ function host(t) {
   mkdirSync(baseline);
   return { root, store: new ScreenStore(join(root, 'screens'), baseline) };
 }
-// New risks beyond the signed probe: malformed network payloads must never write paths,
-// and a cached copy must be rechecked after disk changes. No browser host is needed.
 test('payload admission rejects tampered bytes and escaping paths, and startup rechecks disk', t => {
   const { root, store } = host(t);
   const good = payload('good');
@@ -41,8 +40,6 @@ test('payload admission rejects tampered bytes and escaping paths, and startup r
   assert.equal(store.root, store.baseline);
   assert.equal(existsSync(join(root, 'outside')), false);
 });
-// New failure boundary: a process can die before the page reports ready. The persisted
-// trial must roll back once and remain rejected across probes/restarts.
 test('unconfirmed startup rolls back once, retains waiting copies, and isolates another server', t => {
   const { store } = host(t);
   const a = payload('a'), b = payload('b'), c = payload('c'), waiting = payload('waiting'), obsolete = payload('obsolete');
@@ -80,6 +77,7 @@ function controller(t, overrides = {}) {
   const meta = () => ({ screens: { sha256: currentDigest }, waiting_screens: null, app_sha: appSha, compatibility: { desktop_shell: { minimum_bridge_version: 2 } } });
   const dependencies = {
     address: () => address,
+    scope: () => address,
     canActivate: () => hasWindow,
     request: async path => { if (path === '/api/meta') reads.meta++; return new Response(JSON.stringify(path === '/api/meta' ? meta() : copy.value), { headers: { 'content-type': 'application/json' } }); },
     requireBridgeVersion: async floor => { calls.push(floor); return allowed; },
@@ -89,14 +87,12 @@ function controller(t, overrides = {}) {
   return { store, copy, calls, presentations, reads, controller: new ScreenController(store, dependencies),
     allow: () => { allowed = true; }, close: () => { hasWindow = false; }, open: () => { hasWindow = true; }, sha: value => { appSha = value; }, address: value => { address = value; }, digest: value => { currentDigest = value; } };
 }
-// The updater proof does not prove screen activation order, rejection persistence, or
-// same-screen/new-server release guards. Exercise the native owner without Electron.
 test('activation waits for the bridge and a window, binds the release, and never retries rollback', async t => {
   const host = controller(t);
   await host.controller.connect();
   assert.equal(host.store.current, null);
   assert.deepEqual(host.calls, [2]);
-  // A download rereads the server before it trusts the bridge floor.
+  // A download must reread the server before it trusts the bridge floor.
   assert.equal(host.reads.meta, 2);
   host.allow(); host.close();
   await host.controller.check();
@@ -105,7 +101,6 @@ test('activation waits for the bridge and a window, binds the release, and never
   assert.equal(host.store.current.digest, host.copy.digest);
   assert.equal(host.store.pending, true);
   host.controller.ready();
-  // A steady check reads the server once; a replacement keeps its confirming read.
   let reads = host.reads.meta;
   await host.controller.check();
   assert.equal(host.reads.meta - reads, 1);
@@ -127,8 +122,6 @@ test('activation waits for the bridge and a window, binds the release, and never
   assert.equal(host.presentations.at(-1).value.screenRecovery, null);
   assert.equal(host.store.pending, true);
 });
-// Startup rollback cannot prove that a verified workspace survives a late
-// version check, or that another failure waits for an explicit retry.
 test('runtime recovery keeps the active copy and waits for manual retry after one attempt', async t => {
   const host = controller(t);
   host.allow();
@@ -158,7 +151,45 @@ test('runtime recovery keeps the active copy and waits for manual retry after on
   await host.controller.check();
   assert.equal(host.store.current.appSha, 'release-b');
 });
-// A briefly ready renderer must not feed an endless crash/reload loop.
+test('an idle check reads no screen file, and a damaged copy is found before a switch or a recovery', async t => {
+  let downloads = 0;
+  const host = controller(t, { request: async path => {
+    if (path !== '/api/meta') { downloads++; return new Response(JSON.stringify(host.copy.value)); }
+    return new Response(JSON.stringify({ screens: { sha256: host.copy.digest }, app_sha: sha, compatibility: { desktop_shell: { minimum_bridge_version: 2 } } }));
+  } });
+  let sha = 'release-a';
+  host.allow();
+  await host.controller.connect();
+  host.controller.ready();
+  const page = join(host.store.folder, host.copy.digest, 'web/dist/index.html');
+  const damage = () => writeFileSync(page, 'disk changed');
+  assert.equal(downloads, 1);
+
+  damage();
+  await host.controller.check();
+  assert.equal(downloads, 1, 'nothing changed on the server, so no file is read');
+  sha = 'release-b';
+  await host.controller.check();
+  assert.equal(downloads, 2);
+  assert.equal(readFileSync(page, 'utf8'), 'new');
+  assert.equal(host.store.current.appSha, 'release-b');
+  host.controller.ready();
+
+  damage();
+  host.controller.failed(loadFailure);
+  assert.equal(host.presentations.at(-1).value.root, host.store.baseline, 'the damaged copy does not open again');
+  host.controller.ready();
+  await host.controller.check();
+  assert.equal(downloads, 3);
+  assert.equal(host.store.current.appSha, 'release-b');
+
+  host.controller.ready();
+  damage();
+  const restarted = new ScreenStore(host.store.folder, host.store.baseline);
+  restarted.select('server-a');
+  assert.equal(restarted.current, null);
+  assert.equal(restarted.rejected, null, 'the first check can download it again');
+});
 test('a second crash soon after ready needs Try again, but a stable workspace can retry automatically', async t => {
   const host = controller(t);
   host.allow();
@@ -179,8 +210,6 @@ test('a second crash soon after ready needs Try again, but a stable workspace ca
   assert.equal(host.controller.reopening, true);
   assert.equal(host.store.rejected, null);
 });
-// The controller alone cannot distinguish a frame error from a workspace
-// failure, or tell whether the native observer still enforces the deadline.
 test('only a failed main workspace load starts recovery and an unready retry times out', async t => {
   const host = controller(t);
   host.allow();
@@ -195,7 +224,12 @@ test('only a failed main workspace load starts recovery and an unready retry tim
   const logs = join(host.store.folder, 'logs');
   const file = join(logs, 'screen-failures.jsonl');
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  const causes = [];
+  reports.setReporter(cause => causes.push(cause));
+  t.after(() => { reports.startWorkspace(false); reports.setReporter(() => {}); });
   observeScreenStart(window, host.controller, logs);
+  const navigate = () => contents.emit('did-start-navigation', {}, url, false, true);
+  navigate();
   const fail = (code, address, main) => contents.emit('did-fail-load', {}, code, '', address, main);
   const before = host.presentations.length;
   fail(-20, url, false);
@@ -204,16 +238,17 @@ test('only a failed main workspace load starts recovery and an unready retry tim
   fail(-20, 'panels://setup/', true);
   assert.equal(host.presentations.length, before);
   assert.equal(existsSync(file), false);
+  assert.deepEqual(causes, []);
   fail(-20, url, true);
+  assert.deepEqual(causes, ['load']);
   assert.equal(host.presentations.length, before + 1);
   assert.equal(host.controller.reopening, true);
   const first = readFileSync(file, 'utf8');
   const { at, ...record } = JSON.parse(first);
   assert.ok(Number.isFinite(Date.parse(at)));
   assert.deepEqual(record, { ...loadFailure, startupPending: false, reopening: false });
-  // Rotate at the deadline without losing the first event.
   writeFileSync(file, first.padEnd(MAX_SCREEN_LOG_BYTES));
-  contents.emit('did-start-navigation', {}, url, false, true);
+  navigate();
   contents.emit('did-finish-load');
   await Promise.resolve();
   t.mock.timers.tick(SCREEN_START_TIMEOUT_MS - 1);
@@ -222,10 +257,40 @@ test('only a failed main workspace load starts recovery and an unready retry tim
   assert.equal(host.presentations.at(-1).value.screenRecovery, 'workspace');
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).event, 'timeout');
   assert.equal(readFileSync(file + '.1', 'utf8').trim(), first.trim());
+  assert.deepEqual(causes, ['load', 'timeout'], 'local startup never reached its first API request');
+  causes.length = 0;
+
+  async function retryUntilDeadline(duringLoad) {
+    await host.controller.retry();
+    navigate();
+    duringLoad(reports.workspace);
+    t.mock.timers.tick(SCREEN_START_TIMEOUT_MS);
+    assert.equal(host.controller.recovery, 'workspace');
+  }
+  await retryUntilDeadline(attempt => {
+    attempt.request(1);
+    attempt.complete(99, true);
+  });
+  await retryUntilDeadline(attempt => attempt.suspend());
+  await retryUntilDeadline(attempt => {
+    attempt.request(2);
+    attempt.complete(2, true);
+    attempt.request(3);
+    attempt.complete(3, false);
+  });
+  assert.deepEqual(causes, [], 'unanswered requests, sleep and lost contact are silent');
+  await retryUntilDeadline(attempt => {
+    attempt.request(4);
+    attempt.complete(4, true);
+  });
+  contents.emit('render-process-gone', {}, { reason: 'crashed' });
+  assert.deepEqual(causes, ['timeout'], 'one failure after a good reply');
+  await host.controller.retry();
+  navigate();
+  fail(-6, url, true);
+  assert.deepEqual(causes, ['timeout', 'load'], 'a missing local file needs no API response');
   assert.equal(host.store.rejected, null);
 });
-// The store rollback test does not prove that a new controller blocks rejected screens.
-// Reuse its native host and prove the persisted recovery state without an Electron host.
 test('startup rollback selects native recovery, and a failed handoff postpones activation', async t => {
   let prepared = false;
   let canceled = 0;
@@ -240,7 +305,7 @@ test('startup rollback selects native recovery, and a failed handoff postpones a
   assert.equal(canceled, 1);
   const presentations = [];
   const restarted = new ScreenController(first.store, {
-    address: () => 'server-a', canActivate: () => true,
+    address: () => 'server-a', scope: () => 'server-a', canActivate: () => true,
     request: async () => new Response(JSON.stringify({ screens: { sha256: first.copy.digest }, app_sha: 'release-a' })),
     requireBridgeVersion: async () => true,
     present: (value) => presentations.push(value),
@@ -281,11 +346,8 @@ test('a late network result cannot activate after a server change; offline first
   await offline.controller.connect();
   assert.equal(offline.store.root, offline.store.baseline);
 });
-// The shell page must use ordinary owner HTTP actions with the server release guard.
-// Execute its real script in a small DOM adapter with the passive address read; no browser is needed.
 test('the old-server page retries discovery and posts the server API update with its release guard', async () => {
   const { runInNewContext } = require('node:vm');
-  // Only tree/text/event operations are needed. The browser proof owns layout.
   function element() {
     return {
       children: [], disabled: false, handlers: {}, className: '', id: '',
@@ -346,7 +408,6 @@ test('the old-server page retries discovery and posts the server API update with
   assert.deepEqual(JSON.parse(post.options.body), { app_sha: 'next-server' });
   assert.match(status.textContent, /Updating the server…/);
   failedAttempt = true; available = false;
-  // Reload the page after the accepted update to discover a failed attempt.
   await refreshPage();
   assert.equal(find('update').textContent, 'Try again');
   find('update').handlers.click(); await settle();
@@ -354,7 +415,6 @@ test('the old-server page retries discovery and posts the server API update with
   assert.equal(retry.path, '/api/updates/attempts/failed-attempt/retry');
   assert.equal(retry.options.headers['X-Panels-App-SHA'], 'running-server');
   assert.deepEqual(JSON.parse(retry.options.body), {});
-  // A server with the card supplies the words. The page draws them and keeps its press.
   failedAttempt = false; available = true;
   card = { title: 'Update available', tone: 'settled', detail: null, track: false, warnings: [], machines: [],
     action: { label: 'Update', does: 'install' }, impact: { sentence: 'Work continues', agents: [] } };

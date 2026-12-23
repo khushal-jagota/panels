@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import type { FastifyRequest } from 'fastify';
 import { capture_source_resource } from '../measure_sources/resource_versions.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -51,7 +52,7 @@ export class MeasureResources implements ResourceProvider {
       return null;
     const parse = (raw: string | null, defaultValue: number) =>
       raw === null ? defaultValue : /^[+-]?\d+$/.test(raw.trim()) ? Number(raw) : NaN;
-    const limit = parse(q.get('limit'), 25),
+    const limit = parse(q.get('limit'), DEFAULT_LIST_LIMIT),
       offset = parse(q.get('offset'), 0);
     if (!Number.isFinite(limit) || !Number.isFinite(offset)) return null;
     if (limit < 1 || limit > 100 || offset < 0)

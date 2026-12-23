@@ -1,4 +1,3 @@
-/** Simple command consequences use the existing spool append and validation transaction. */
 import { decode_json } from '../../protocol.ts';
 import { is_record as is_json_object } from '../../../core/records.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
@@ -14,7 +13,7 @@ export function create_machine_output_publication(outbox: OutboxStore): MachineO
           : null;
       const child_id =
         is_json_object(child) && typeof child.child_id === 'string' ? child.child_id : '';
-      const payload = Buffer.from(JSON.stringify({ payload: entry.payload, files: [] }));
+      const payload = Buffer.from(JSON.stringify({ payload: entry.payload }));
       outbox.append(
         {
           submission_id: entry.submission_id,
@@ -24,7 +23,6 @@ export function create_machine_output_publication(outbox: OutboxStore): MachineO
         },
         payload,
         (row) => {
-          // The spool owns the size guard. Validate the complete allocated envelope here.
           decode_json(
             JSON.stringify({
               sender_id: outbox.sender_id,
@@ -38,7 +36,6 @@ export function create_machine_output_publication(outbox: OutboxStore): MachineO
           );
         },
       );
-      // The item is queued. A Ticket's or a Manager's files follow separately and never delay it.
       const owner = options?.owner;
       if (owner?.kind === 'ticket') outbox.note_ticket_activity(owner.id);
       else if (owner?.kind === 'manager') outbox.note_manager_activity(owner.id);

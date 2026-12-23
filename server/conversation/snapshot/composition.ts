@@ -1,4 +1,3 @@
-/** The backend HTTP runtime over the live driver instances. Without a registry, built-in cards only. */
 import type { Database } from '../../core/database/contracts.ts';
 import type { Config } from '../../core/config.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
@@ -30,9 +29,13 @@ import {
   remember_model_catalog_failure,
 } from '../backends/catalog_cleanup.ts';
 
-/** What a missed shutdown deadline reports as still owned. */
 const SHUTDOWN_PENDING = ['production backend resources'];
-type UsageEntry = { readonly label: string; readonly adapter?: BackendUsageAdapter };
+type UsageEntry = {
+  readonly label: string;
+  readonly adapter?: BackendUsageAdapter;
+  /** A verified live instance. A placeholder from the no-registry path is false. */
+  readonly live: boolean;
+};
 interface RuntimeBackends {
   readonly sources: readonly BackendCardSource[];
   readonly usage: ReadonlyMap<BackendInstanceId, UsageEntry>;
@@ -40,7 +43,6 @@ interface RuntimeBackends {
   readonly drivers: readonly CardDriver[];
   driver_of(backend_key: string): CardDriver | null;
 }
-/** The registry's live instances, in registry order. */
 function registry_backends(registry: DriverRegistry): RuntimeBackends {
   const live = registry.list().flatMap((entry) => (entry.kind === 'live' ? [entry] : []));
   return {
@@ -54,8 +56,8 @@ function registry_backends(registry: DriverRegistry): RuntimeBackends {
       live.map(({ driver, instance }): [BackendInstanceId, UsageEntry] => [
         instance.instance_id,
         instance.allowance_usage === undefined
-          ? { label: driver.client.label }
-          : { label: driver.client.label, adapter: instance.allowance_usage },
+          ? { label: driver.client.label, live: true }
+          : { label: driver.client.label, adapter: instance.allowance_usage, live: true },
       ]),
     ),
     sign_ins: new Map(
@@ -87,7 +89,6 @@ function manifest_only_status(driver: BuiltInDriverFacts): DriverStatus {
       ),
   };
 }
-/** The built-in default instances in BUILT_IN_DRIVERS order, with no sign-in or usage adapter. */
 function built_in_backends(): RuntimeBackends {
   return {
     sources: BUILT_IN_MANIFESTS.map((driver) => ({
@@ -99,7 +100,7 @@ function built_in_backends(): RuntimeBackends {
     usage: new Map(
       BUILT_IN_MANIFESTS.map((driver): [BackendInstanceId, UsageEntry] => [
         default_instance_id_for_driver(driver.driver_kind),
-        { label: driver.client.label },
+        { label: driver.client.label, live: false },
       ]),
     ),
     sign_ins: new Map(),
@@ -111,7 +112,6 @@ export function create_backend_runtime(options: {
   readonly database: Database;
   readonly config: Config;
   readonly now: () => Date;
-  /** The live backends. Their dispose joins this runtime's shutdown. */
   readonly registry?: DriverRegistry;
   readonly environment?: BackendProbeEnvironment;
   readonly one_shot_children?: OwnedOneShotChildren;
@@ -175,8 +175,6 @@ export function create_backend_runtime(options: {
           const failures = results.filter((result) => result.status === 'rejected');
           for (const failure of failures)
             remember_model_catalog_failure(cleanup_history, failure.reason);
-          // Both AggregateErrors below hold the failures as they came: the registry's own
-          // AggregateError (one error per failed instance) and the environment's, unflattened.
           if (failures.some((failure) => model_catalog_cleanup_pending(failure.reason))) {
             throw new AggregateError(
               [...cleanup_history, ...failures.map((failure) => failure.reason)],

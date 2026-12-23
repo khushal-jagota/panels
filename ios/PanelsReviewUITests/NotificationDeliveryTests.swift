@@ -1,6 +1,5 @@
 import XCTest
 
-/// One-off review. The existing host supplies synthetic pushes and loopback APIs.
 /// A model test cannot prove the system's expanded text reply or background launch.
 final class NotificationDeliveryTests: XCTestCase {
     @MainActor func testDeliveryRepliesAndPreferences() async throws {
@@ -12,7 +11,32 @@ final class NotificationDeliveryTests: XCTestCase {
         defer { app.terminate() }
         app.launch()
         app.openDestination("sidebar-settings")
-        app.segmentedControls.buttons["Notifications"].tap()
+
+        let devices = app.buttons["Devices"]
+        XCTAssertTrue(devices.waitForExistence(timeout: 10))
+        devices.tap()
+        let otherDevice = app.buttons["devices.row.desktop/fern-mac"]
+        XCTAssertTrue(otherDevice.waitForExistence(timeout: 10))
+        otherDevice.tap()
+        let remove = app.buttons["devices.remove"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        let confirm = app.buttons["devices.remove.confirm"]
+        remove.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        capture("device-remove-confirm")
+        app.buttons["devices.remove.cancel"].tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(remove.isHittable, "Cancel left the device page")
+        capture("device-remove-cancelled")
+        remove.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["devices.removed"].waitForExistence(timeout: 10))
+        _ = try await waitState(base) { ($0["removed_devices"] as? [String]) == ["desktop/fern-mac"] }
+        capture("device-removed")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        app.buttons["Notifications"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = app.buttons["allow-notifications"]
         if allow.waitForExistence(timeout: 5) {
@@ -21,8 +45,6 @@ final class NotificationDeliveryTests: XCTestCase {
             if permission.waitForExistence(timeout: 5) { permission.tap() }
         }
         let preference = app.switches["notification-preference-tickets-awaiting_reply"]
-        // Settings opens on the server row and the places above the tabs, so the Tickets
-        // preferences start at the bottom edge: the list builds them as they scroll in.
         for _ in 0..<4 where !preference.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(preference.waitForExistence(timeout: 8))
         reveal(preference, in: app)
@@ -32,7 +54,6 @@ final class NotificationDeliveryTests: XCTestCase {
         _ = try await waitState(base) { $0["enabled"] as? Bool == false }
         assertValue(preference, "0")
         capture("preference-saved")
-        // A failed save shows in the switch's own row, so the row keeps its place and height.
         let rowBefore = preference.frame
         try await control(base, "/proof/fail-preference")
         tapSwitch(preference)
@@ -45,8 +66,8 @@ final class NotificationDeliveryTests: XCTestCase {
         _ = try await waitState(base) { $0["enabled"] as? Bool == true }
         assertValue(preference, "1")
 
-        // Dangerous mode reports a refused change the same way.
-        select(app.segmentedControls.buttons["Config"])
+        app.backButton.tap()
+        app.buttons["Managers and Workers"].tap()
         let dangerous = app.switches["settings-dangerous-mode"]
         for _ in 0..<4 where !dangerous.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
         reveal(dangerous, in: app)
@@ -59,9 +80,7 @@ final class NotificationDeliveryTests: XCTestCase {
         capture("dangerous-mode-failed-confirmed-value")
         XCTAssertEqual(dangerous.frame, dangerousRowBefore, "A failed save moved or resized the switch row")
         XCTAssertTrue(app.buttons["settings-dangerous-mode.retry"].exists)
-        select(app.segmentedControls.buttons["Notifications"])
 
-        // Foreground banner retains the stage sentence from the shared push copy.
         try await control(base, "/push/approval")
         let banner = springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
@@ -80,8 +99,8 @@ final class NotificationDeliveryTests: XCTestCase {
         _ = try await waitState(base) { ($0["accepted"] as? [[String: Any]])?.count == 2 }
         XCTAssertNotEqual(app.state, .runningForeground, "A terminated launch must handle the reply in the background")
 
-        // The stub can accept the second reply before the app records its response.
-        // Keep that process alive until the stub drops the third reply's response.
+        // The stub can accept the second reply before the app records its response, so keep the
+        // app alive until the third reply's response is dropped.
         try await control(base, "/proof/drop-reply-response")
         try await reply(base, name: "reply-recovery", text: "Recover the notification receipt", springboard: springboard)
         let beforeRelaunch = try await waitState(base) { $0["dropped_reply_id"] is String }
@@ -107,7 +126,7 @@ final class NotificationDeliveryTests: XCTestCase {
         XCTAssertEqual(identities.last, recoveryID)
         var texts = [String]()
         for entry in attempts {
-            XCTAssertEqual(entry["path"] as? String, "/api/chief/conversation/send")
+            XCTAssertEqual(entry["path"] as? String, "/api/managers/chief/conversation/send")
             let body = try XCTUnwrap(entry["body"] as? [String: Any])
             XCTAssertEqual(body["conversation_id"] as? String, "c_original", "A replacement conversation must not take the reply")
             let content = try XCTUnwrap(body["content"] as? [[String: Any]])
@@ -117,6 +136,25 @@ final class NotificationDeliveryTests: XCTestCase {
                                "Recover the notification receipt", "Recover the notification receipt"])
         capture("recovered-replies")
         print("Notification reply attempts: \(attempts.count), unique operations: \(identities.count)")
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
+        try await reply(base, name: "reply-refused", text: "Keep this failed reply", springboard: springboard)
+        let failureBanner = springboard.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'NotificationShortLookView' AND label CONTAINS 'Reply not delivered'")).firstMatch
+        XCTAssertTrue(failureBanner.waitForExistence(timeout: 10))
+        XCTAssertTrue(failureBanner.label.contains("Chief of Staff"))
+        XCTAssertFalse(failureBanner.label.contains("Keep this failed reply"))
+        capture("refused-reply-banner")
+        failureBanner.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        let message = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Keep this failed reply'")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        let retry = app.buttons["undelivered.sign"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        XCTAssertEqual(retry.label, "Not delivered. Try again")
+        XCTAssertTrue(retry.isEnabled)
+        capture("refused-reply-conversation")
     }
 
     @MainActor private func reply(_ base: String, name: String, text: String, springboard: XCUIApplication) async throws {
@@ -160,16 +198,6 @@ final class NotificationDeliveryTests: XCTestCase {
         throw URLError(.timedOut)
     }
 
-    /// A tab tap just after the retry can be dropped; tap again until the tab is selected.
-    @MainActor private func select(_ tab: XCUIElement) {
-        let selected = NSPredicate(format: "isSelected == true")
-        for _ in 0..<3 where !tab.isSelected {
-            tab.tap()
-            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: tab)], timeout: 2)
-        }
-        XCTAssertTrue(tab.isSelected)
-    }
-
     /// A row that exists can still sit under the bottom edge; scroll until all of it shows.
     @MainActor private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
         let bottom = app.windows.firstMatch.frame.maxY - 40
@@ -178,8 +206,8 @@ final class NotificationDeliveryTests: XCTestCase {
     }
 
     @MainActor private func tapSwitch(_ element: XCUIElement) {
-        // SwiftUI exposes the full label row as the switch frame. Its center is
-        // outside the native control, so use the trailing control shown on screen.
+        // SwiftUI exposes a switch's whole label row as its frame, whose centre lies outside the
+        // native control.
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
     }
 

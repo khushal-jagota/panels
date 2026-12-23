@@ -1,4 +1,5 @@
-import type { VideoUploadService } from './conversation/video_uploads/service.ts';
+import type { AttachmentUploadService } from './conversation/attachment_uploads/service.ts';
+import { install_home_name } from './machines/home_name.ts';
 import { initialize_server_location, read_server_location } from './server_link/data.ts';
 import { install_server_link } from './server_link/http.ts';
 import { install_slow_task_logging } from './core/slow_tasks.ts';
@@ -12,6 +13,7 @@ import { resolve, join } from 'node:path';
 import { homedir } from 'node:os';
 import type { Config } from './core/config.ts';
 import type { Clock } from './core/clock.ts';
+import type { DatabaseReaders } from './database_readers/index.ts';
 import { buildClock } from './core/clock.ts';
 import { ChangeSignal } from './core/changes/index.ts';
 import type { Database } from './core/database/index.ts';
@@ -26,17 +28,17 @@ import { LIVE_SOCKET_PATH } from './live_updates/contracts.ts';
 import { registerArea } from './core/authority/register.ts';
 import { create_executor_routes } from './executor/app_transport.ts';
 import type { HomeExecutorRegistry } from './executor/registry.ts';
-import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from './execution_identity.ts';
+import { home_machine_id } from './machines/home.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from './execution_identity.ts';
 import { PlannerError } from './core/contracts.ts';
 import type { Area } from './core/authority/register.ts';
 import type { ConversationSystem } from './conversation/contracts.ts';
 import type { ChatPreviews } from './files/chat_previews.ts';
-import type { SignalNavigationAuthority } from './conversation/publication/authority.ts';
+import type { NavigationAuthority } from './navigation/contracts.ts';
 export interface Changes {
   subscribe(callback: () => void): () => void;
   emit(): void;
 }
-/** A restricted entry point supplies its own HTTP surface. */
 export interface HttpExposure {
   allows(method: string, route: string): boolean;
   allowsBody(method: string, route: string, body: unknown): boolean;
@@ -46,7 +48,6 @@ export interface HttpExposure {
   maxLiveConnections: number;
   maxLiveSubscriptions: number;
   executorTransport: boolean;
-  /** The sentence a client shows when this surface refuses a route or body. */
   refusalMessage: string;
 }
 export interface AppServices {
@@ -54,10 +55,11 @@ export interface AppServices {
   own_app?(app: FastifyInstance): void;
   request_lifetime?: HttpRequestScope;
   conversationSystem?: ConversationSystem;
-  uploads?: VideoUploadService;
+  uploads?: AttachmentUploadService;
   chatPreviews?: ChatPreviews;
-  signalAuthority?: SignalNavigationAuthority;
+  signalAuthority?: NavigationAuthority;
   database: Database;
+  readers?: DatabaseReaders;
   clock?: Clock;
   changes?: Changes;
   areas?: readonly Area[];
@@ -65,7 +67,6 @@ export interface AppServices {
   waitingScreensRoot?: () => string | null;
   streamCloseSink?: StreamCloseSink;
   executor?: HomeExecutorRegistry | null;
-  /** More executor routes that authenticate machines themselves, such as the server move. */
   executorRoutes?: readonly FastifyPluginAsync[];
   previews?: PreparedPreviewRoutes;
   httpExposure?: HttpExposure;
@@ -80,6 +81,14 @@ export async function createApp(config: Config, services: AppServices): Promise<
   });
   services.own_app?.(app);
   const exposure = services.httpExposure;
+  install_slow_task_logging(app);
+  app.decorate('executor_registry', services.executor ?? null);
+  const clock = services.clock ?? buildClock(config);
+  const request_lifetime = install_request_lifetime(app, services.request_lifetime);
+  const changes = services.changes ?? new ChangeSignal();
+  initialize_server_location(services.database);
+  installCompatibility(app);
+  install_server_link(app, () => services.database.read((sql) => read_server_location(sql)!));
   if (exposure) {
     app.addHook('onRequest', async (request, reply) => {
       if (!exposure.admitTraffic())
@@ -99,14 +108,6 @@ export async function createApp(config: Config, services: AppServices): Promise<
           .send({ error: { code: 'unavailable_in_this_home', message: exposure.refusalMessage } });
     });
   }
-  install_slow_task_logging(app);
-  app.decorate('executor_registry', services.executor ?? null);
-  const clock = services.clock ?? buildClock(config);
-  const request_lifetime = install_request_lifetime(app, services.request_lifetime);
-  const changes = services.changes ?? new ChangeSignal();
-  initialize_server_location(services.database);
-  installCompatibility(app);
-  install_server_link(app, () => services.database.read((sql) => read_server_location(sql)!));
   installMiddleware(
     app,
     config,
@@ -135,6 +136,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
     services.waitingScreensRoot,
     trial,
   );
+  install_home_name(app, config);
   if (exposure?.executorTransport !== false) {
     app.register(
       create_executor_routes({
@@ -149,18 +151,20 @@ export async function createApp(config: Config, services: AppServices): Promise<
     for (const routes of services.executorRoutes ?? []) app.register(routes);
   }
   app.get('/api/executor/health', async (request, reply) => {
-    const machine_id =
-      new URL(request.url, 'http://executor').searchParams.getAll('machine_id').at(-1) ||
-      ORIGINAL_MAC_MACHINE_ID;
+    const named = new URL(request.url, 'http://executor').searchParams.getAll('machine_id').at(-1);
+    // The iPhone app names no machine here and expects Mac 1. This exception can go only when a
+    // build that sends `machine_id` is on Khushal's phone and is the oldest supported build in
+    // `server/ios_compatibility/review.json`.
+    const machine_id = named || ORIGINAL_MAC_MACHINE_ID;
     const endpoint = services.executor?.get(machine_id);
     if (!endpoint) {
-      if (machine_id !== HOME_MACHINE_ID && machine_id !== ORIGINAL_MAC_MACHINE_ID)
+      if (named && named !== services.database.read(home_machine_id))
         throw new PlannerError('not_found', 'Unknown executor destination');
       return { mode: 'local', connection_state: 'disconnected' };
     }
     const health = endpoint.health_payload();
     const present = health.presence === 'present';
-    if (machine_id !== ORIGINAL_MAC_MACHINE_ID)
+    if (named)
       return reply.type('application/json').send(
         JSON.stringify({
           mode: 'remote',
@@ -202,6 +206,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
   for (const area of services.areas ?? [])
     registerArea(app, area, {
       database: services.database,
+      readers: services.readers,
       config,
       clock,
       conversationSystem: services.conversationSystem,

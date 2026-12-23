@@ -1,4 +1,5 @@
-/** The six selected-conversation view routes. */
+import { isMessageOutcomeRowKind } from '../../shared/conversation.ts';
+import { named_work } from '../../core/slow_tasks.ts';
 import { is_record as object } from '../../core/records.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { Readable } from 'node:stream';
@@ -13,8 +14,9 @@ import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
 import { resolve_linked_media } from './linked_media.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
-import type { ConversationLiveTail } from '../live_tail.ts';
+import type { ConversationViewLiveOutput } from './live_output.ts';
 import { SUBSCRIBER_BYTE_LIMIT, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
+import { current_attention } from '../publication/attention.ts';
 import {
   CONVERSATION_VIEW_LENSES,
   VIEW_PROJECTION_VERSION,
@@ -33,7 +35,6 @@ import type {
   ViewMessageReceipts,
   ViewPageCursor,
   ViewRetainedRange,
-  ViewRowKind,
   ViewScopeChanges,
   ViewTailChanges,
   ViewTailDelta,
@@ -43,6 +44,8 @@ import { belongs as in_scope, changes_lens, type Segment } from './logic/layout.
 import { read_status } from './status.ts';
 import {
   ViewBodyChanged,
+  ViewBodyRequestInvalid,
+  ViewPageStale,
   body_content,
   render_item,
   open_turn,
@@ -55,13 +58,9 @@ export interface ConversationViewRuntime {
   readonly message_files: ConversationMessageFiles;
   readonly database: Database;
   readonly store: ConversationRecordStore;
-  readonly live_tail: ConversationLiveTail;
+  readonly live_tail: ConversationViewLiveOutput;
   readonly sse_heartbeat_ms: number;
-  runtime_facts(conversation_id: string): Promise<{
-    running: boolean | null;
-    permissions: readonly string[];
-    inputs: readonly string[];
-  }>;
+  runtime_facts(conversation_id: string): Promise<{ running: boolean | null }>;
 }
 class HttpFailure extends Error {
   readonly status: number;
@@ -76,7 +75,6 @@ function fail(status: number, detail: string): never {
 function text(value: unknown): value is string {
   return typeof value === 'string';
 }
-// Route integers permit underscores in the integer part, but not fractional zeros.
 function normalized_integer_text(raw: string): string {
   const point = raw.indexOf('.');
   const whole = point < 0 ? raw : raw.slice(0, point);
@@ -150,7 +148,6 @@ function decode<T>(raw: string | undefined, valid: (value: unknown) => value is 
     if (!valid(value)) {
       throw new Error('invalid');
     }
-    // TypeAdapter(TypedDict) removes unrecognized keys from accepted cursors.
     if (valid === reference) {
       const decoded = value as ViewBodyReference;
       return {
@@ -253,34 +250,27 @@ export function view_coverage(sql: ReadSql, conversation_id: string): number {
   return row.latest_sequence;
 }
 
-function is_message_outcome(kind: ViewRowKind): kind is ViewMessageReceipt['fate'] {
-  return ['prompt', 'prompt_refused', 'prompt_uncertain', 'prompt_discarded'].includes(kind);
-}
-
-// Full already excludes withdrawn drafts and attempts replaced beyond this event page.
 export function history_message_rows(
-  runtime: Pick<ConversationViewRuntime, 'database'>,
+  sql: ReadSql,
   conversation_id: string,
   events: readonly Pick<StoredConversationEvent, 'sequence'>[],
 ): HistoryMessageRows {
   if (!events.length) return {};
-  return runtime.database.read((sql) => {
-    const view = new Selection(sql, conversation_id);
-    const messages: HistoryMessageRows = {};
-    const first = events[0].sequence,
-      last = events.at(-1)!.sequence;
-    for (const segment of view.segments(first, false)) {
-      for (const { sequence, row_kind } of segment.rows.values())
-        if (
-          sequence >= first &&
-          sequence <= last &&
-          (row_kind === 'agent_message' || is_message_outcome(row_kind))
-        )
-          messages[sequence] = row_kind;
-      if (segment.last >= last) break;
-    }
-    return messages;
-  });
+  const view = new Selection(sql, conversation_id);
+  const messages: HistoryMessageRows = {};
+  const first = events[0].sequence,
+    last = events.at(-1)!.sequence;
+  for (const segment of view.segments(first, false)) {
+    for (const { sequence, row_kind } of segment.rows.values())
+      if (
+        sequence >= first &&
+        sequence <= last &&
+        (row_kind === 'agent_message' || isMessageOutcomeRowKind(row_kind))
+      )
+        messages[sequence] = row_kind;
+    if (segment.last >= last) break;
+  }
+  return messages;
 }
 function empty_page(conversation_id: string, lens: ConversationViewLens): ConversationViewPage {
   return {
@@ -309,11 +299,10 @@ export async function conversation_view_snapshot(
       sql,
       conversation_id,
       lens,
-      runtime.live_tail.views,
+      runtime.live_tail,
       {
         running: facts.running,
-        permission_ids: facts.permissions,
-        input_ids: facts.inputs,
+        attention: current_attention(sql, [conversation_id]).get(conversation_id),
       },
       view,
     );
@@ -432,9 +421,8 @@ export function conversation_view_changes(
   return Buffer.byteLength(encode_wire(result)) <= SUBSCRIBER_BYTE_LIMIT ? result : null;
 }
 function frame(kind: string, value: unknown): LiveFrame {
-  return { event: kind, data: encode_wire(value) };
+  return { event: kind, data: named_work('conversation frame', () => encode_wire(value)) };
 }
-/** The frames of one view tail. A null is a quiet keep-alive. */
 export async function* conversation_view_frames(
   runtime: ConversationViewRuntime,
   conversation_id: string,
@@ -451,7 +439,7 @@ export async function* conversation_view_frames(
   // One continuation per subscription. Never retain a database reader.
   let prior: ReturnType<typeof open_turn>;
   let newest: Segment | undefined;
-  const live = runtime.live_tail.views;
+  const live = runtime.live_tail;
   const turn_key = runtime.database.read((sql) => {
     const dock = live.dock;
     const view = new Selection(
@@ -469,7 +457,7 @@ export async function* conversation_view_frames(
     prior = open_turn(view, lens);
     return turn && !turn.ending_sequence ? turn.key : null;
   });
-  const subscription = runtime.live_tail.views.subscribe(conversation_id, lens, {
+  const subscription = runtime.live_tail.subscribe(conversation_id, lens, {
     transcript,
     turn_key,
   });
@@ -525,11 +513,10 @@ export async function* conversation_view_frames(
             sql,
             conversation_id,
             lens,
-            runtime.live_tail.views,
+            runtime.live_tail,
             {
               running: facts.running,
-              permission_ids: facts.permissions,
-              input_ids: facts.inputs,
+              attention: current_attention(sql, [conversation_id]).get(conversation_id),
             },
             view,
           );
@@ -573,8 +560,8 @@ export async function* conversation_view_frames(
         return;
       }
       after = result.coverage.through_sequence;
-      // A resumed subscription has no base, even if its cursor is current. Phones
-      // and older clients require a complete status on every frame.
+      // A resumed subscription has no base, because phones and older clients require a complete
+      // status on every frame.
       const base = previous;
       if (base) {
         const { status, ...rows } = result;
@@ -594,10 +581,6 @@ export async function* conversation_view_frames(
     control.close = undefined;
   }
 }
-/**
- * Opens one view tail for the event stream and for the socket. A failure is an
- * `HttpFailure`, which the route answers as an HTTP status.
- */
 async function open_view_tail(
   runtime: ConversationViewRuntime,
   conversation_id: string,
@@ -711,7 +694,7 @@ export function createConversationViewRoutes(
           await resolve_linked_media(runtime, page.items);
           return page;
         } catch (error) {
-          if (error instanceof Error && error.constructor === Error) {
+          if (error instanceof ViewPageStale) {
             fail(409, error.message);
           }
           throw error;
@@ -732,7 +715,7 @@ export function createConversationViewRoutes(
         const offset = number(q.offset, 0, true);
         try {
           return ref.body_id.startsWith('live') || ref.body_id.startsWith('progress:')
-            ? runtime.live_tail.views.read_chunk(conversation_id, ref, offset)
+            ? runtime.live_tail.read_chunk(conversation_id, ref, offset)
             : runtime.database.read((sql) =>
                 read_body_chunk(sql, conversation_id, ref, offset, {
                   stopped: facts.running === false,
@@ -742,7 +725,7 @@ export function createConversationViewRoutes(
           if (error instanceof ViewBodyChanged) {
             fail(409, error.message);
           }
-          if (error instanceof Error && error.constructor === Error) {
+          if (error instanceof ViewBodyRequestInvalid) {
             fail(422, error.message);
           }
           throw error;
@@ -778,7 +761,7 @@ export function createConversationViewRoutes(
           for (const identity of new Set(identities)) {
             const sequence = message_sequence(sql, conversation_id, identity);
             const row = sequence === undefined ? undefined : view.at(sequence)?.rows.get(sequence);
-            if (row?.effect.focus_visible && is_message_outcome(row.row_kind)) {
+            if (row?.effect.focus_visible && isMessageOutcomeRowKind(row.row_kind)) {
               receipts.push({
                 sender_message_id: identity,
                 source_sequence: row.sequence,
@@ -808,7 +791,7 @@ export function createConversationViewRoutes(
         try {
           let chunks: Iterable<Uint8Array>;
           if (ref.body_id.startsWith('live') || ref.body_id.startsWith('progress:')) {
-            const source = runtime.live_tail.views.open_content(conversation_id, ref);
+            const source = runtime.live_tail.open_content(conversation_id, ref);
             chunks = (function* () {
               try {
                 let remaining = ref.byte_count;
@@ -841,7 +824,7 @@ export function createConversationViewRoutes(
           if (error instanceof ViewBodyChanged) {
             fail(409, error.message);
           }
-          if (error instanceof Error && error.constructor === Error) {
+          if (error instanceof ViewBodyRequestInvalid) {
             fail(422, error.message);
           }
           throw error;

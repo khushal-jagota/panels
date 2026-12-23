@@ -1,8 +1,7 @@
-/** The Python command journal, format one. */
 export { COMMAND_JOURNAL_FORMAT_VERSION } from '../../wire.generated.ts';
 export const JOURNAL_NAME = 'commands.sqlite3';
 export const JOURNAL_REFUSAL =
-  'unsupported command journal format; preserve the spool for compatible Panels';
+  'unsupported command journal format; preserve the spool for compatible Regular Staff';
 export const JOURNAL_SCHEMA = [
   `CREATE TABLE commands (
     command_id TEXT PRIMARY KEY,
@@ -17,7 +16,9 @@ export const JOURNAL_SCHEMA = [
   "CREATE INDEX unreported ON commands(command_sequence) WHERE phase='finished' AND result_reported=0",
 ] as const;
 
-/** Additive metadata in format one. A rolled-back runtime still queues settlements. */
+/**
+ * Keep this metadata additive in format one, so a rolled-back runtime still queues settlements.
+ */
 export const JOURNAL_COMPACTION_SCHEMA = [
   'CREATE TABLE IF NOT EXISTS command_compaction_queue (command_id TEXT PRIMARY KEY NOT NULL)',
   `CREATE TABLE IF NOT EXISTS command_compaction_scan (

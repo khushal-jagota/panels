@@ -1,11 +1,9 @@
-/** Final production switches, with one fresh composition closure for EVERY invocation. */
 import { startServer } from '../core/start.ts';
 import type { ConversationCompositionContext, StartedServer } from '../core/start.ts';
 import { read_dangerous_mode } from '../dangerous_mode/data.ts';
 import { HomeExecutorRegistry } from '../executor/registry.ts';
 import { now_ms } from '../executor/clock.ts';
 import { close_run_and_record_machine_process_interruption } from '../executor/interruption_coordinator.ts';
-import { close_machine_interruption_of_turn } from '../conversation/deploy_interruptions/data.ts';
 import { recover_conversations } from '../conversation/deploy_interruptions/coordinator.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { PromptDeliveryMode } from '../conversation/contracts.ts';
@@ -19,7 +17,7 @@ import type {
   ProductionEnvironmentDependencies,
 } from '../environments/production_contracts.ts';
 import { production_notification_delivery, production_stall_checker } from './background.ts';
-import { remember_ticket_choice } from '../runtime/conversation_start.ts';
+import { remember_ticket_choice, replace_saved_model } from '../runtime/conversation_start.ts';
 import { WAITS } from '../stalls/registry.ts';
 import {
   compose_production_backends,
@@ -77,7 +75,6 @@ export async function start_production_server(
         changes: context.changes,
         media_signal: context.media_signal,
         application_revision: context.config.app_sha ?? 'unknown',
-        original_enabled: context.config.executor_id !== null,
       });
     },
     readOpenRuns: (context) => context.executor?.open_runs() ?? new Map(),
@@ -106,7 +103,6 @@ export async function start_production_server(
   });
 }
 
-/** The production core and its executor recovery callbacks share one invocation. */
 export function create_production_conversation_core(
   context: ConversationCompositionContext,
   current: ReturnType<typeof compose_production_backends>,
@@ -138,35 +134,30 @@ export function create_production_conversation_core(
         { model, reasoning_effort },
         context.clock.nowUnix(),
       ),
+    on_model_replaced: (conversation_id, previous_model, selection) =>
+      replace_saved_model(
+        context.database,
+        conversation_id,
+        previous_model,
+        selection,
+        context.clock.nowUnix(),
+      ),
     publish_event: (event) => context.record.live_tail.publish_event(event),
     publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
-    publish_status_changed: (id) => context.record.live_tail.views.publish_status_changed(id),
+    publish_status_changed: (id) => context.record.live_tail.publish_status_changed(id),
     dangerous_mode: () => context.database.read(read_dangerous_mode).enabled,
     emit_change: () => context.changes.emit(),
   });
   return system;
 }
 
-/** Shared by the real core constructor and scriptable invocation hosts. */
 export function executor_remote_recovery(
   database: Database,
   system: () => SqliteProcessConversationSystem,
 ): NonNullable<ConversationCoreOptions['remote_recovery']> {
   return {
-    retire_replaced: (reference, replaced_by, undelivered_message) =>
-      close_run_and_record_machine_process_interruption(
-        database,
-        reference,
-        replaced_by,
-        now_ms(),
-        {
-          undelivered_message,
-        },
-      ),
-    close_rewritten: (conversation_id, turn_number, note) =>
-      database.write((tx) =>
-        close_machine_interruption_of_turn(tx, conversation_id, turn_number, note),
-      ),
+    retire_replaced: (reference, replaced_by) =>
+      close_run_and_record_machine_process_interruption(database, reference, replaced_by, now_ms()),
     recover: (conversation_id) =>
       recover_conversations(system(), database, {
         conversation_ids: [conversation_id],

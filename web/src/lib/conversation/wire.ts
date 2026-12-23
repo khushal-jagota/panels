@@ -1,3 +1,4 @@
+import { serverError } from "../serverError";
 import { clientFetch } from "../clientIdentity";
 import type { BackendScopeRequest } from "./modelResolutionWire";
 import type { ProviderOptionDescriptor } from "../usage/contracts/model";
@@ -6,10 +7,9 @@ export type { BackendScopeRequest, TicketBackendScope, DraftBackendScope } from 
 
 import { mutationHeaders } from "../releaseMonitor";
 import { RequestLimitError } from "../requestLimit/limit";
-import { BACKEND_READ_LIMIT_MS, BACKEND_SIGN_IN_LIMIT_MS, BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
-import { subscribeLive } from "../liveSocket";
+import { BACKEND_READ_LIMIT_MS, BACKEND_SIGN_IN_LIMIT_MS, BACKEND_UPDATE_LIMIT_MS, QUEUED_BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
 import { DiagnosticExpiredError, isDiagnosticExpiry } from './diagnosticExpiry';
-import type { CredentialRequestRowBody } from "./view/contracts";
+import type { CredentialRequestRowBody, RefusalCode } from "./view/contracts";
 /** The conversation system's HTTP wire, as the browser speaks it.
  *
  * Every shape here is exactly what `/api/conversation` serializes, and every call is a
@@ -17,28 +17,25 @@ import type { CredentialRequestRowBody } from "./view/contracts";
  * anything — a refusal is a fate the caller renders, not an error thrown at it, because
  * the server already said a refused delivery is an answer rather than a broken request.
  *
- * Reading a conversation is two doors that fit together, so this module offers exactly
- * those two: the rows after a position, and a tail that replays those same rows and then
- * keeps going. Opening, reloading, and opening a second tab are all the same act.
+ * The view reader carries the transcript and live status. The queue and unread
+ * messages are separate reads.
  */
 
 export const CONVERSATION_BASE = "/api/conversation";
 
-/** The two things a tail carries, named so a reader never has to guess which it holds. */
-export const COMMITTED_EVENT_STREAM_NAME = "conversation-event";
-export const LIVE_FRAME_STREAM_NAME = "conversation-frame";
-
 /** A backend instance id. The server's driver list says which ones it runs. */
 export type ConversationBackendKey = string;
 
-export type PromptDeliveryMode = "queue" | "send_now" | "steer";
+import type { PromptDeliveryMode } from '../../../../server/shared/conversation.ts';
+export type { PromptDeliveryMode };
 
 export type PromptQueueReason =
   | "requested"
   | "attachment"
   | "run_change"
   | "steer_refused"
-  | "command_needs_its_own_turn";
+  | "command_needs_its_own_turn"
+  | "stop_unconfirmed";
 
 export type ConversationTurnEnding = "completed" | "failed" | "interrupted";
 export type AutomaticCompactionResult = "not_compacted";
@@ -49,9 +46,11 @@ export type PromptDeliveryRefusalReason =
   | "no_such_conversation"
   | "model_resolution_failed"
   | "backend_rejected_prompt"
+  | "stopped_before_delivery"
   | "backend_did_not_start"
   | "session_did_not_load"
   | "write_to_backend_failed"
+  | "attachment_not_supported"
   | "no_running_turn_to_steer_into"
   | "backend_cannot_steer"
   | "running_turn_changed_before_steer"
@@ -98,10 +97,8 @@ export type MessageContent = MessagePiece[];
  */
 export type StoredMessageContent = { text: string } | { content: MessagePiece[] };
 
-export type Principal = {
-  kind: "owner" | "chief" | "manager" | "ticket" | "unidentified";
-  id: string;
-};
+import type { Principal } from '../../../../server/shared/identity.ts';
+export type { Principal };
 
 type AddressedMessageFields = {
   sender?: Principal;
@@ -168,16 +165,21 @@ export type UserInputQuestion = {
   options: UserInputOption[];
   multi_select: boolean;
   allow_other: boolean;
+  /** The answer is words only: the agent cannot take a file with it. */
+  text_only?: true;
 };
 
 /** Upload pieces belong to the question whose free-text answer receives their file references. */
-export type UserInputAttachment = Extract<SentMessagePiece, { piece: "image" | "file" | "attachment_upload" | "video_upload" }>;
+export type UserInputAttachment = Extract<SentMessagePiece, { piece: "attachment_upload" }>;
 export type UserInputAnswers = Record<string, { answers: string[]; attachments?: UserInputAttachment[] }>;
 /** Stored answers refer to managed files rather than browser upload bytes. */
 export type RecordedUserInputAnswers = Record<string, { answers: string[]; attachments?: MessagePiece[] }>;
 
 export type PendingUserInput = {
   request_id: string;
+  /** Whether this backend lets the person decline the whole request, distinct from stopping the
+   *  turn. An older server omits it, so a client that does not see it shows no decline. */
+  can_decline?: boolean;
   questions: UserInputQuestion[];
 };
 
@@ -201,7 +203,6 @@ export type HeldPrompt = StoredMessageContent & {
   sender?: Principal | null;
   recipient?: Principal | null;
   queue_reason: PromptQueueReason;
-  delivery_uncertain?: boolean;
 };
 
 /** A message home accepted that this conversation has not placed yet. It has no queue
@@ -225,8 +226,6 @@ export type ConversationView = {
   reasoning_effort: string | null;
   workspace_folder: string | null;
   workspace_path_policy?: "home_relative" | "absolute" | "executor_default";
-  access: string;
-  latest_sequence: number;
   owner_read_through_sequence: number;
   is_running: boolean;
   /** Why messages wait for the conversation's machine, such as "Waiting for Mac 1". */
@@ -370,6 +369,8 @@ export type ConversationEvent =
   | Row<"system_notice", { notice_text: string }>
   /** The agent in this chat created a Ticket. */
   | Row<"ticket_created", { ticket_id: string; title: string }>
+  /** The Manager in this chat drafted its package. */
+  | Row<"package_drafted", { manager_id: string; title: string }>
   /** The agent in this chat filed a proposal, or approved or sent one back. */
   | Row<"proposal_filed", { ticket_id: string; ticket_title: string; field_label: string }>
   | Row<"proposal_decided", { ticket_id: string; ticket_title: string; field_label: string; decision: "approve" | "send_back" }>
@@ -387,19 +388,6 @@ export type ConversationEvent =
 
 export type ConversationEventKind = ConversationEvent["kind"];
 
-/** Half-finished output. Shown and then forgotten; never a row.
- *
- * ``model_thinking`` carries nothing on purpose. Private reasoning is not stored and is
- * not shown, so the only thing this frame says is that the model was thinking just now —
- * which is enough to tell a person the silence is not a stall. A backend may send none of
- * these on a turn, or none ever, and the pane reads the same either way.
- */
-export type ConversationLiveFrame =
-  | { frame: "agent_message_delta"; text_delta: string }
-  | { frame: "tool_call_progress"; tool_call_id: string; detail: string }
-  | { frame: "model_thinking" }
-  | { frame: "held_prompts_changed" };
-
 /** A send answers at acceptance with ``accepted``: home holds the message, and its outcome
  * comes later under the same message ID. An owner send route names that ID; a recap request
  * names none. A repeat of a settled send, and an older home, answer with the other fates. */
@@ -408,7 +396,7 @@ export type PromptDeliveryFate =
   | { fate: "started" }
   | { fate: "queued"; queue_position: number }
   | { fate: "injected" }
-  | { fate: "refused"; refusal_reason: PromptDeliveryRefusalReason; reason?: string | null }
+  | { fate: "refused"; refusal_reason: PromptDeliveryRefusalReason; reason?: string | null; saved_session_missing?: true }
   | { fate: "uncertain" }
   | { fate: "suppressed"; reason: string };
 
@@ -460,7 +448,16 @@ export type BackendUpdateAdvisory = {
   detail: string;
 };
 
+type BackendRead = { last_good_at: string | null; stale: boolean; reason: string | null };
+
 export type BackendSnapshot = {
+  readiness?: {
+    selectable: boolean;
+    reason: string | null;
+    login: BackendRead & { state: string };
+    models: BackendRead;
+  };
+  pending_update?: BackendUpdateResult;
   machine_agent_name?: string | null;
   backend_key: ConversationBackendKey;
   installed: boolean;
@@ -476,6 +473,9 @@ export type BackendSnapshot = {
   default_reasoning_effort?: string | null;
   cached_usage: BackendCachedUsage | null;
   update_advisory: BackendUpdateAdvisory | null;
+  /** What the last model read lacks. Absent: nothing, or the machine does not say. `pending`: the
+   *  names are here and their reasoning levels follow. Only the other two are a finished read. */
+  model_read?: "pending" | "levels_missing" | "model_refused";
   diagnoses: string[];
   /** When the machine last answered for this card. Null: not since Panels kept the time. */
   read_at?: string | null;
@@ -483,12 +483,21 @@ export type BackendSnapshot = {
   refresh_failure?: BackendCardRefreshFailure | null;
   /** Panels can sign this backend in. The server always sends it. */
   can_sign_in?: boolean;
+  /** The machine has no such agent, and Regular Staff can install it there. */
+  can_install?: boolean;
+  /** What to do before this machine can install the agent. */
+  install_note?: string;
+  /** Why the last install on this machine failed. Null: none did. Absent: this read did not ask the
+   *  machine. It forgets the reason when it restarts. */
+  install_failure?: string | null;
   /** This backend reports allowance usage. The server always sends it. */
   reports_allowance_usage?: boolean;
 };
 
 export type BackendUpdateResult = {
-  outcome: "succeeded" | "unchanged" | "failed";
+  outcome: "succeeded" | "unchanged" | "failed" | "queued" | "cancelled";
+  update_id?: string;
+  workers?: number;
   detail: string;
   output_tail: string;
 };
@@ -522,17 +531,11 @@ export type BackendModelEnablementResult = {
   enabled: boolean;
 };
 
-/** A piece as it is sent, which is the one shape that carries bytes.
- *
- * A picture goes out with its own bytes, base64, riding with the message it belongs to.
- * The server keeps them and the record names what it kept, so `data` is written here and
- * is never read back: what comes back names a file instead.
- */
+/** Old browser records can hold file bytes. Edit turns them into uploads. */
 export type SentMessagePiece =
   | { piece: "text"; text: string }
   | { piece: "image"; data: string; media_type: string; file_name?: string }
   | { piece: "file"; data: string; media_type: string; file_name: string }
-  | { piece: "video_upload"; upload_id: string; width?: number; height?: number }
   | { piece: "attachment_upload"; upload_id: string; width?: number; height?: number };
 
 export type SendPromptBody = {
@@ -564,6 +567,8 @@ export type OwnerSendBody = {
   /** A resend of a refused message: that row's sequence, so the refused bubble folds away
    *  once this prompt is recorded. */
   reconciles_sequence?: number;
+  /** The stage whose proposal the person was editing. */
+  proposal_stage?: import("../../../../server/proposal_editor/contracts").ProposalStage;
 } & SenderMintedPromptFields;
 
 /** What a conversation started for an owner right now would run on.
@@ -603,7 +608,13 @@ export type OwnerSendOutcome = {
   conversation_id: string | null;
   outcome: "pending" | "delivered" | "refused" | "discarded" | "uncertain";
   refusal_reason: PromptDeliveryRefusalReason | null;
+  refusal_code: RefusalCode | null;
   reason: string | null;
+  /** Home removed the conversation that a first message made. No row there shows this refused
+   *  message. Null while home can still remove it. */
+  conversation_removed: boolean | null;
+  /** Present when only a new conversation can continue. A retry cannot succeed. */
+  saved_session_missing?: true;
 };
 
 /** A request the server answered with a refusal of the request itself.
@@ -654,14 +665,14 @@ export async function mutateCredentialRequest(
   catch { throw new CredentialRequestWireError('The result could not be read. Check the conversation before another attempt.', false); }
 }
 
-async function request<T>(path: string, init?: RequestInit, limitMs?: number): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit, limitMs?: number, keptInOutbox = false): Promise<T> {
   if (init?.method && !["GET", "HEAD", "OPTIONS"].includes(init.method.toUpperCase())) {
     init = { ...init, headers: await mutationHeaders(init.headers) };
   }
   let response: Response;
   let raw: string;
   try {
-    response = await clientFetch(`${CONVERSATION_BASE}${path}`, init, limitMs);
+    response = await clientFetch(path.startsWith("/api/") ? path : `${CONVERSATION_BASE}${path}`, init, limitMs, "auto", keptInOutbox);
     raw = await response.text();
   } catch (error) {
     if (error instanceof RequestLimitError) throw new ConversationWireError(error.message, 0);
@@ -680,23 +691,7 @@ async function request<T>(path: string, init?: RequestInit, limitMs?: number): P
 }
 
 function detailSentence(raw: string, status: number): string {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && "detail" in parsed) {
-      const detail = (parsed as { detail: unknown }).detail;
-      if (typeof detail === "string" && detail !== "") return detail;
-    }
-    // Routes that raise a planner error answer in its envelope, `{error: {message}}`. Its
-    // message is the sentence the server meant to send, so it is read the same way.
-    if (parsed && typeof parsed === "object" && "error" in parsed) {
-      const error = (parsed as { error: unknown }).error;
-      const message = error && typeof error === "object" && "message" in error ? (error as { message: unknown }).message : null;
-      if (typeof message === "string" && message !== "") return message;
-    }
-  } catch {
-    // Not JSON. The status is all the server said.
-  }
-  return `The server answered ${status}.`;
+  return serverError(raw).message ?? `The server answered ${status}.`;
 }
 
 function postJson(body: unknown): RequestInit {
@@ -753,14 +748,12 @@ export async function advanceOwnerRead(
   return answer.owner_read_through_sequence;
 }
 
-export async function readEventsAfter(
-  conversationId: string,
-  after: number
-): Promise<ConversationEvent[]> {
-  const answer = await request<{ events: ConversationEvent[] }>(
-    `/conversations/${encodeURIComponent(conversationId)}/events?after=${after}`
+export type OwnerMessage = StoredMessageContent & { sequence: number };
+
+export function readUnreadMessages(conversationId: string) {
+  return request<{ owner_read_through_sequence: number; messages: OwnerMessage[] }>(
+    `/conversations/${encodeURIComponent(conversationId)}/unread-messages`
   );
-  return answer.events;
 }
 
 /** The whole output of one finished tool call, which an open does not carry. */
@@ -778,13 +771,6 @@ export async function readToolCallDetail(
 export async function interruptConversation(conversationId: string): Promise<void> {
   await request<Record<string, never>>(
     `/conversations/${encodeURIComponent(conversationId)}/interrupt`,
-    { method: "POST" }
-  );
-}
-
-export async function killConversation(conversationId: string): Promise<void> {
-  await request<Record<string, never>>(
-    `/conversations/${encodeURIComponent(conversationId)}/kill`,
     { method: "POST" }
   );
 }
@@ -815,6 +801,22 @@ export async function answerUserInput(
   );
 }
 
+/** Decline the whole interactive question, distinct from stopping the turn. The turn continues;
+ *  the backend hears a decline and decides what to do next. Only offered when the request says the
+ *  backend can take one. */
+export async function declineUserInput(
+  conversationId: string,
+  requestId: string
+): Promise<{ fate: AnswerFate }> {
+  const identity = JSON.stringify([conversationId, requestId, "decline"]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
+  const operationId = `decline-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+  return request<{ fate: AnswerFate }>(
+    `/conversations/${encodeURIComponent(conversationId)}/user-input-declines`,
+    postJson({ request_id: requestId, operation_id: operationId })
+  );
+}
+
 /** Throw away one message that is waiting, by the name this browser gave it.
  *
  * A false is an ordinary answer: a held message runs the moment the agent frees up, so
@@ -830,7 +832,7 @@ export function discardHeldPrompt(
   return request<{ discarded: boolean }>(
     `/conversations/${encodeURIComponent(conversationId)}`
       + `/held-prompts/${encodeURIComponent(senderMessageId)}${operationId ? "?for=edit&operation_id=" + encodeURIComponent(operationId) : ""}`,
-    { method: "DELETE" }
+    { method: "DELETE" }, undefined, !!operationId
   );
 }
 
@@ -844,15 +846,6 @@ export function promoteHeldPrompt(
       + `/held-prompts/${encodeURIComponent(heldPromptId)}/promote`,
     postJson({ mode })
   );
-}
-
-export async function readScopedBackends(
-  selection: BackendScopeRequest, refresh = false
-): Promise<BackendSnapshot[]> {
-  const answer = await request<{backends: BackendSnapshot[]}>(
-    `/backends${refresh ? "?refresh=true" : ""}`, postJson({ ticket_id: selection.ticket_id }), BACKEND_READ_LIMIT_MS
-  );
-  return answer.backends;
 }
 
 export function backendMachinePath(path: string, machineId?: string): string {
@@ -875,6 +868,23 @@ export function updateBackend(
   }, BACKEND_UPDATE_LIMIT_MS);
 }
 
+/** Installs the agent for the machine's account, or says how the install with this number goes. */
+export function installBackend(
+  backendKey: ConversationBackendKey, machineId: string, installId: string
+): Promise<BackendUpdateResult> {
+  return request<BackendUpdateResult>(backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/install`, machineId),
+    postJson({ install_id: installId }), QUEUED_BACKEND_UPDATE_LIMIT_MS);
+}
+
+export function queuedBackendUpdate(
+  backendKey: ConversationBackendKey, machineId: string | undefined, updateId: string, cancel = false
+): Promise<BackendUpdateResult> {
+  const path = `/backends/${encodeURIComponent(backendKey)}/update/${encodeURIComponent(updateId)}`;
+  return request<BackendUpdateResult>(backendMachinePath(path, machineId), {
+    method: cancel ? "DELETE" : "GET"
+  }, QUEUED_BACKEND_UPDATE_LIMIT_MS);
+}
+
 export type BackendSignInState =
   | "pending"
   | "awaiting_return_url"
@@ -892,6 +902,8 @@ export type BackendSignIn = {
   deadline_at: string;
   detail: string | null;
   account_label: string | null;
+  /** While awaiting_return_url: what the person pastes back. Absent from an older machine: an address. */
+  paste?: "code" | "address" | null;
 };
 
 export function startBackendSignIn(
@@ -913,6 +925,7 @@ export function readBackendSignIn(
   );
 }
 
+/** `keepalive` lets the cancel go out while its page closes. */
 export function cancelBackendSignIn(
   backendKey: ConversationBackendKey,
   sessionId: string,
@@ -920,7 +933,7 @@ export function cancelBackendSignIn(
 ): Promise<{ sign_in: BackendSignIn }> {
   return request<{ sign_in: BackendSignIn }>(
     backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}`, machineId),
-    { method: "DELETE" }
+    { method: "DELETE", keepalive: true }
   );
 }
 
@@ -938,53 +951,10 @@ export function submitBackendSignInReturnUrl(
   );
 }
 
-export function setBackendModelEnabled(
-  backendKey: ConversationBackendKey,
-  modelId: string,
-  enabled: boolean
-): Promise<BackendModelEnablementResult> {
-  return request<BackendModelEnablementResult>(
-    `/backends/${encodeURIComponent(backendKey)}/models/${encodeURIComponent(modelId)}/enablement`,
-    { ...postJson({ enabled }), method: "PUT" }
+/** Sign the backend out on one machine. */
+export function signOutBackend(backendKey: ConversationBackendKey, machineId?: string): Promise<{ sign_in: null }> {
+  return request<{ sign_in: null }>(
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId),
+    { method: "DELETE" }, BACKEND_SIGN_IN_LIMIT_MS
   );
-}
-
-export type ConversationTailHandlers = {
-  onCommittedEvent: (event: ConversationEvent) => void;
-  onLiveFrame: (frame: ConversationLiveFrame) => void;
-  /** The tail ended. `dropped` is true when the socket went, which the connection card reports. */
-  onTrouble: (dropped: boolean) => void;
-};
-
-/** Open the live tail from a position and return the way to close it.
- *
- * A tail that ends, for any reason, is closed and reported: reconnecting is a fetch from where
- * the reader actually got to, followed by a fresh tail, and that is the caller's business
- * rather than this one's. Resuming from the position this tail opened at would replay the
- * whole conversation over again.
- */
-export function openConversationTail(
-  conversationId: string,
-  after: number,
-  handlers: ConversationTailHandlers
-): () => void {
-  let closed = false;
-  const stop = subscribeLive(
-    { kind: "conversation_events", conversationId, params: { after: String(after) } },
-    {
-      frame: (event, data) => {
-        if (event === COMMITTED_EVENT_STREAM_NAME) handlers.onCommittedEvent(data as ConversationEvent);
-        else if (event === LIVE_FRAME_STREAM_NAME) handlers.onLiveFrame(data as ConversationLiveFrame);
-      },
-      lost: (loss) => {
-        if (closed) return;
-        closed = true;
-        handlers.onTrouble(loss === "dropped");
-      }
-    }
-  );
-  return () => {
-    closed = true;
-    stop();
-  };
 }

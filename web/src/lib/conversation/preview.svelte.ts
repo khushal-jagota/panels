@@ -1,3 +1,4 @@
+import { IDLE } from "../../../../server/tickets/logic/status_presentation";
 import { createQuery } from "@tanstack/svelte-query";
 import { untrack } from "svelte";
 import { jsonQuery, queries } from "../queryCatalogue";
@@ -17,8 +18,6 @@ export type ConversationPreviewSource = {
   machineId?: string;
 };
 
-/** A visible preview reads the same compact live view as the conversation dock.
- * It never fetches transcript pages or marks a conversation as read. */
 export function conversationPreview(source: () => ConversationPreviewSource) {
   const navigation = navigationApplication();
   let connected = $state.raw<ConversationViewReader | null>(null);
@@ -40,7 +39,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
     return { ...query, enabled: current.visible && target !== null && (target.kind === "ticket" || current.conversationId === null
       || Boolean(record.data && (record.data.model === null || record.data.reasoning_effort === null))), retry: false };
   });
-  const health = createQuery(() => ({ ...queries.executorHealth(source().machineId), enabled: source().visible && source().locale === EXTERNAL_LOCALE }));
+  const health = createQuery(() => ({ ...queries.executorHealth(source().machineId ?? ""), enabled: source().visible && source().locale === EXTERNAL_LOCALE && !!source().machineId }));
   const machines = createQuery(() => ({ ...queries.machines(), enabled: source().visible && source().locale === EXTERNAL_LOCALE }));
   const backends = createQuery(() => {
     const current = source();
@@ -78,8 +77,6 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
   const reader = $derived(connected?.id === activeConversationId ? connected : null);
   const turnKey = $derived(reader?.status?.turn_key);
   $effect(() => {
-    // Model changes apply when a new turn starts. Refresh once at that boundary,
-    // rather than reading the record again for every tool update in its live tail.
     const turn = turnKey;
     if (turn !== undefined && turn !== null) untrack(() => { void record.refetch(); });
   });
@@ -89,7 +86,6 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
   const currentActivity = $derived.by(() => {
     if (status) return status.activity;
     if (reader?.trouble) return null;
-    // The sidebar's busy flag also covers setup and requests for input.
     const view = navigation?.selectors.effective;
     if (!activeConversationId || !view?.runtimeCurrent) return undefined;
     const fact = view.conversations.get(activeConversationId)?.activity;
@@ -105,13 +101,13 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
   });
   const activity = $derived.by(() => {
     if (unknownMachine) return `Activity unknown on ${machineName(source().locale, source().machineId, machines.data?.machines)}`;
-    if (source().conversationId === null) return "Idle";
+    if (source().conversationId === null) return IDLE;
     if (currentActivity === undefined) return null;
     if (currentActivity === null) return "Activity unknown";
     if (currentActivity === "waiting_for_you") return waitingWords(askWaitingFor(status));
     if (currentActivity === "working" || currentActivity === "background") return "Working";
     if (currentActivity === "starting") return "Setting up";
-    return "Idle";
+    return IDLE;
   });
   return {
     get modelLabel() { return modelLabel; },

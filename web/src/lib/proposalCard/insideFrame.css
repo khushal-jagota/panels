@@ -1,0 +1,277 @@
+/* The iPhone app carries this file too, so test a change there as well. */
+/* What plain HTML looks like in the sealed frame of a card, before any style of its writer. The
+ * page adds the colours of the theme. It stands in a cascade layer, so every rule of the writer
+ * wins. */
+* {
+  box-sizing: border-box;
+}
+html {
+  background: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  /* The margin of the last element counts in the height. */
+  display: flow-root;
+  margin: 0;
+  background: transparent;
+  color: var(--text);
+  font:
+    14px/1.55 -apple-system,
+    BlinkMacSystemFont,
+    "Inter",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
+}
+h1,
+h2,
+h3,
+h4 {
+  margin: 0 0 6px;
+  font-weight: 600;
+  text-wrap: balance;
+}
+h1 {
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: -0.2px;
+}
+@media (max-width: 480px) {
+  h1 {
+    font-size: 20px;
+    line-height: 26px;
+  }
+}
+small:has(+ h1) {
+  display: block;
+  margin-bottom: 2px;
+}
+h2 {
+  font-size: 15px;
+  line-height: 20px;
+}
+h3,
+h4 {
+  font-size: 14px;
+  line-height: 20px;
+}
+p,
+ul,
+ol,
+table {
+  margin: 0 0 12px;
+}
+p,
+ul,
+ol {
+  max-width: 580px;
+}
+img,
+video {
+  border-radius: 8px;
+}
+ul,
+ol {
+  padding-left: 20px;
+}
+b,
+strong {
+  font-weight: 600;
+}
+small,
+figcaption,
+caption {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--quiet);
+}
+figure {
+  margin: 0;
+}
+img,
+svg,
+canvas,
+video {
+  max-width: 100%;
+}
+a {
+  color: var(--strong);
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+hr {
+  height: 1px;
+  border: 0;
+  background: var(--line);
+  margin: 16px 0;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+th {
+  vertical-align: bottom;
+  padding: 0 16px 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  font-weight: 450;
+  color: var(--quiet);
+  text-align: left;
+}
+td {
+  padding: 9px 16px 9px 0;
+  border-bottom: 1px solid var(--line);
+  line-height: 20px;
+  vertical-align: baseline;
+}
+tr:last-child > td {
+  border-bottom: 0;
+}
+* + table {
+  margin-top: 20px;
+}
+tr[aria-selected="true"] > td {
+  color: var(--strong);
+  font-weight: 600;
+}
+table:not(:has(tr > :nth-child(4))) tr > :first-child {
+  width: 50%;
+}
+:is(td, th):last-child {
+  padding-right: 0;
+}
+button {
+  min-height: 32px;
+  margin: 0;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--strong);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 450;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button[aria-pressed],
+button[aria-selected] {
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 74%, transparent);
+}
+button:is([aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--fill);
+  color: var(--strong);
+}
+:focus-visible {
+  outline: 1.5px solid var(--quiet);
+  outline-offset: 2px;
+}
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--strong);
+  accent-color: var(--strong);
+}
+input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"]),
+select,
+textarea {
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fill);
+}
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(var(--quiet), var(--quiet)) 0 /
+    calc(10px + (100% - 20px) * var(--at, 0)) 100% no-repeat var(--fill);
+}
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fill);
+}
+input[type="range"]::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--quiet);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--panels-knob);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0/12%),
+    0 1px 4px rgb(0 0 0/28%);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--panels-knob);
+  box-shadow: 0 1px 4px rgb(0 0 0/28%);
+}
+input[type="range"]:focus-visible {
+  outline: 0;
+}
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+  outline: 1.5px solid var(--quiet);
+  outline-offset: 2px;
+}
+input[type="range"]:focus-visible::-moz-range-thumb {
+  outline: 1.5px solid var(--quiet);
+  outline-offset: 2px;
+}
+.panels-marks {
+  position: relative;
+  height: 18px;
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--quiet);
+}
+.panels-marks span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.panels-marks span:first-child {
+  left: 0 !important;
+  transform: none;
+}
+.panels-marks span:last-child {
+  left: auto !important;
+  right: 0;
+  transform: none;
+}
+/* A part with HTML of its own, inside an author's design. */
+iframe[data-panels-frame] {
+  display: block;
+  width: 100%;
+  max-width: 580px;
+  height: 120px;
+  border: 0;
+  border-radius: 8px;
+}

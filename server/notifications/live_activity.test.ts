@@ -62,7 +62,6 @@ function setup(with_navigation = false) {
   if (with_navigation) {
     database.write((tx) => {
       tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'activity-test',0)");
-      tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     });
     producer = new SignalPublicationCoordinator({ database, require_runtime_ownership: () => {} });
     producer.bind_runtime(() => null);
@@ -126,8 +125,8 @@ test('updates follow card identity even when the count stays unchanged', () => {
   expect(plan_live_activity(running(null), [a], 2000)).toMatchObject({ content: { count: 1 } });
 });
 
-// Distinct risk: a skip on any device changes no card key, so an activity that compared keys only
-// kept calling skipped cards new. A card that turns new again is an arrival; a skipped one never is.
+// Risk: a skip on any device changes no card key, so an activity that compared keys only kept
+// calling skipped cards new.
 test('a skip or a newer part updates the activity though the same cards wait', () => {
   const skipped = card('b', 'Second', true);
   expect(plan_live_activity(running(['a', 'b']), [card('a'), skipped], 2000)).toEqual(
@@ -200,7 +199,6 @@ test('payloads share native content, require one soundless start alert, and dism
   expect(aps.alert).not.toHaveProperty('sound');
 });
 
-// A real SQLite reservation proves crash/late-response behavior that a planner alone cannot.
 test('accepted and timed-out starts remain outstanding until a fresh report acknowledges their generation', () => {
   for (const result of [
     { delivered: true, status: 200 },
@@ -209,7 +207,7 @@ test('accepted and timed-out starts remain outstanding until a fresh report ackn
     const f = setup();
     f.report();
     const start = f.reserve()!;
-    expect(f.reserve([card('a')], 2000)).toBeNull(); // Reservation precedes APNs.
+    expect(f.reserve([card('a')], 2000)).toBeNull();
     f.report({ observed_generation: start.generation }); // The in-flight start cannot be cleared.
     expect(f.row().phase).toBe('starting');
     f.finish(start, result);
@@ -259,7 +257,7 @@ test('late success and dead-token results for start, update, and end preserve a 
       selected_activity_id: 'activity-new',
       update_token: null,
     });
-    expect(f.row().update_token).toBe('ee'); // An inventory can precede this launch's token callback.
+    expect(f.row().update_token).toBe('ee');
 
     const before = f.row();
     f.finish(reservation, { delivered: false, dead_token: true, status: 410 }, 1100);
@@ -296,7 +294,6 @@ test('a late older or legacy activity report revokes clear permission until the 
   }
 });
 
-// Only the real production factory proves that persisted reservations recover after a restart.
 test('production startup marks interrupted pushes unknown and unblocks reports without blindly restarting', async () => {
   const f = setup();
   f.report();
@@ -339,7 +336,6 @@ test('report revisions and registration versions reject reversed old requests; l
   const start = f.reserve()!;
   f.finish(start);
   f.active(start.generation);
-  // Use explicit revisions because this test delivers requests in reverse order.
   f.report({
     revision: 30,
     observed_generation: start.generation,
@@ -474,7 +470,6 @@ test('runtime reserves before the async adapter and sends the actual waiting car
   );
 });
 
-// In-memory Fastify injection proves schema, registration handshake, and the authenticated diagnostic route.
 test('HTTP reports require the new inventory contract and only the owner and Chief can read device history', async () => {
   const f = setup();
   const app = Fastify();
@@ -547,7 +542,6 @@ test('HTTP reports require the new inventory contract and only the owner and Chi
     });
     expect(incomplete.statusCode).toBe(400);
     const url = '/api/notifications/apns/live-activity/history';
-    // An unauthenticated read and a signed-in Manager must both fail on the Panels target.
     for (const caller of [undefined, { kind: 'manager', id: 'm' }] as const) {
       agent = caller;
       const denied = await app.inject({ url });

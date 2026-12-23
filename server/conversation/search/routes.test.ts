@@ -33,7 +33,7 @@ function indexed_fixture() {
   setup.exec(`
     CREATE TABLE managers(id TEXT PRIMARY KEY,title TEXT NOT NULL);
     CREATE TABLE agents(agent_key TEXT PRIMARY KEY,conversation_id TEXT);
-    CREATE TABLE tickets(id TEXT PRIMARY KEY,title TEXT NOT NULL,manager_kind TEXT,manager_id TEXT,
+    CREATE TABLE tickets(id TEXT PRIMARY KEY,title TEXT NOT NULL,manager_id TEXT,
                          conversation_id TEXT,stage TEXT);
     CREATE TABLE conversations(conversation_id TEXT PRIMARY KEY,identity_environment_variables TEXT);
     CREATE TABLE conversation_history_catalog(owner_kind TEXT,owner_id TEXT,conversation_id TEXT,
@@ -41,17 +41,23 @@ function indexed_fixture() {
     CREATE TABLE conversation_events(conversation_id TEXT,sequence INTEGER,kind TEXT,payload TEXT,
                                      created_at INTEGER,PRIMARY KEY(conversation_id,sequence));
     CREATE TABLE agent_launch_tokens(token_hash TEXT PRIMARY KEY,conversation_id TEXT UNIQUE);
-    INSERT INTO managers VALUES ('a','Manager A'),('b','Manager B');
-    INSERT INTO agents VALUES ('manager_a','manager-new'),('manager_b','manager-other'),('chief_of_staff','chief-new');
-    INSERT INTO tickets VALUES ('t','Ticket A','manager','a','ticket-new','done'),
-                               ('v','Ticket B','manager','b','ticket-other','needs_brief');
+    INSERT INTO managers VALUES ('a','Manager A'),('b','Manager B'),('chief','The Boss');
+    INSERT INTO agents VALUES ('manager_a','manager-new'),('manager_b','manager-other'),('manager_chief','chief-new');
+    INSERT INTO tickets VALUES ('t','Ticket A','a','ticket-new','done'),
+                               ('v','Ticket B','b','ticket-other','needs_brief');
     INSERT INTO conversations VALUES ('chief-old','[["PLAN_ACTOR","chief"]]'),('chief-new','[]');
     INSERT INTO conversation_history_catalog VALUES
       ('manager','a','manager-old'),('manager','a','manager-new'),('manager','b','manager-other'),
       ('ticket','t','ticket-old'),('ticket','t','ticket-new'),('ticket','deleted','ticket-deleted');
   `);
   const append = setup.prepare('INSERT INTO conversation_events VALUES (?,?,?,?,?)');
-  append.run('chief-old', 1, 'prompt', stored_prompt('needle Chief old'), DAY);
+  append.run(
+    'chief-old',
+    1,
+    'prompt',
+    stored_prompt('needle Chief old', 'Owner', { kind: 'owner', id: 'owner' }),
+    DAY,
+  );
   append.run('manager-old', 1, 'prompt', stored_prompt('needle manager old'), DAY);
   append.run('manager-new', 1, 'prompt', stored_prompt('needle manager new'), DAY);
   append.run(
@@ -162,8 +168,6 @@ function references(results: SearchResults): string[] {
   return results.messages.map((message) => message.conversation_id + ':' + message.sequence);
 }
 
-// A caller with a real launch credential can regain text from old sessions, but never from
-// moved, deleted, or unrelated work. That boundary crosses HTTP identity, SQLite, and child IPC.
 test('search resolves current scope before filtering and pages equal timestamps by event identity', async () => {
   const f = await fixture();
   try {
@@ -213,6 +217,11 @@ test('search resolves current scope before filtering and pages equal timestamps 
     expect(references((await f.search({}, options)).json<SearchResults>())).toEqual(
       references(chief),
     );
+    expect(chief.messages.at(-1)).toMatchObject({
+      title: 'The Boss',
+      sender_label: 'User',
+      excerpt: '⟦needle⟧ Chief old',
+    });
     expect(references(chief)).toEqual([
       'ticket-other:1',
       'ticket-old:1',
@@ -230,7 +239,6 @@ test('search resolves current scope before filtering and pages equal timestamps 
   }
 });
 
-// The timestamp and the exact/stem tier can disagree, and a message can match both indexes.
 test('both orders page the same exact and stemmed hits with original words in excerpts', () => {
   const f = indexed_fixture();
   try {
@@ -243,7 +251,7 @@ test('both orders page the same exact and stemmed hits with original words in ex
         'ticket-old',
         2,
         'prompt',
-        stored_prompt('Database repair repair reference'),
+        stored_prompt('Database repair repair reference', 'Chief', { kind: 'chief', id: 'chief' }),
         DAY,
       ]);
       tx.run(insert, [
@@ -257,11 +265,12 @@ test('both orders page the same exact and stemmed hits with original words in ex
         'ticket-new',
         5,
         'prompt',
-        stored_prompt('Database repairs guide reference'),
+        stored_prompt('Database repairs guide reference', 'Panels deployment recovery'),
         DAY + 2,
       ]);
     });
 
+    expect(search({ from: 'chief' }).messages).toMatchObject([{ sender_label: 'The Boss' }]);
     expect(references(search({ query: 'repair' }))).toEqual([
       'ticket-old:2',
       'ticket-new:4',
@@ -278,6 +287,7 @@ test('both orders page the same exact and stemmed hits with original words in ex
       expect(third.next_cursor).toBeNull();
       const stemmed = sort === 'newest' ? first : third;
       expect(stemmed.messages[0]?.excerpt).toContain('repairs⟧');
+      expect(stemmed.messages[0]?.sender_label).toBe('Regular Staff deployment recovery');
     }
 
     expect(references(search({ query: '"database repair"' }))).toEqual(['ticket-old:2']);
@@ -344,8 +354,8 @@ test('the search step indexes only text pieces and keeps postings current over e
   }
 });
 
-// Waiting on the request thread or releasing the slot before native exit defeats the bound.
-// A one-millisecond test deadline stops a real Node reader without waiting eight seconds.
+// Waiting on the request thread or releasing the slot before native exit defeats the search time
+// bound.
 test('a concurrent search is refused and a timed-out reader leaves its slot after exit', async () => {
   const f = await fixture(1);
   try {

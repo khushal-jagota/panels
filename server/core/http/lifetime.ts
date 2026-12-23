@@ -5,7 +5,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { HttpError } from './errors.ts';
 import { MAX_PENDING_HTTP_WORK_LOG_ENTRIES } from './configuration.ts';
 
-/** Only an admitted in-process relay can attach this exact invocation's scope. */
 export const ADMITTED_REQUEST_SCOPE = Symbol('admitted request scope');
 
 declare module 'fastify' {
@@ -21,7 +20,6 @@ export function http_route_label(request: FastifyRequest): string {
   return request.routeOptions.url ?? 'unmatched route';
 }
 
-/** Socket/response completion never substitutes for actual handler/iterator work. */
 export class HttpRequestScope {
   readonly #pending = new Map<
     Promise<void>,
@@ -33,7 +31,6 @@ export class HttpRequestScope {
     this.#connections.set(socket, 0);
     socket.once('close', () => this.#connections.delete(socket));
   }
-  /** Include raw Fastify refusals and pipelined replies, before any handler runs. */
   own_response(socket: Socket, response: ServerResponse): void {
     const count = this.#connections.get(socket);
     if (count === undefined) return;
@@ -50,12 +47,10 @@ export class HttpRequestScope {
     response.once('finish', finish);
     response.once('close', finish);
   }
-  /** Flush then close both directions; active and queued responses retain their socket. */
   close_idle_connections(): void {
     for (const [socket, unfinished] of this.#connections)
       if (unfinished === 0 && !socket.destroyed) socket.destroySoon();
   }
-  /** Only sockets accepted by this invocation, including upgraded connections. */
   force_close_connections(): void {
     for (const socket of this.#connections.keys()) socket.destroy();
   }
@@ -131,8 +126,8 @@ export function install_request_lifetime(
   app.server.prependListener('request', (request, response) =>
     scope.own_response(request.socket, response),
   );
-  // Node's parser-idle list can include buffered response output. Both its
-  // standard close() and Fastify must use completed owned responses instead.
+  // Node's parser-idle list can include buffered response output, so its close() and Fastify must
+  // use completed owned responses.
   app.server.closeIdleConnections = () => scope.close_idle_connections();
   app.decorate('request_lifetime', scope);
   app.decorateRequest('request_lifetime', null);
@@ -143,10 +138,8 @@ export function install_request_lifetime(
           readonly [ADMITTED_REQUEST_SCOPE]?: HttpRequestScope;
         }
       )[ADMITTED_REQUEST_SCOPE] === scope;
-    if (scope.sealed && !continuation) {
-      reply.code(503).send({ detail: 'the server is shutting down' });
-      return;
-    }
+    if (scope.sealed && !continuation)
+      return reply.code(503).send({ detail: 'the server is shutting down' });
     request.request_lifetime = scope;
     void scope.track(
       http_route_label(request),

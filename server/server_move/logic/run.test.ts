@@ -1,18 +1,22 @@
-/**
- * New rules, no existing coverage: which moves may start, when the old server commits, and
- * what a restart does. A wrong answer here moves a server that should not move, or splits it.
- */
+/** Risk: a wrong answer here moves a server that should not move, or splits it. */
 import { expect, test } from 'vitest';
 import { validate_server_address } from '../../server_link/logic.ts';
+import {
+  SERVER_MOVE_AWAKE_STEP_SECONDS,
+  SERVER_MOVE_SILENCE_LIMIT_SECONDS,
+} from '../configuration.ts';
 import { SERVER_MOVE_PAUSE_LIMIT_SECONDS } from '../contracts.ts';
 import {
+  awake_ms,
   held_commit_state,
   new_attempt,
   new_server_took_over,
   parse_move_request,
+  pause_begun,
   report_decision,
   start_refusal,
   startup_recovery,
+  target_silent,
   transition,
 } from './run.ts';
 
@@ -27,6 +31,7 @@ const ready = {
   target_platform: 'darwin',
   server_revision: revision,
   server_active: true,
+  homes_that_move: null,
   requested_url: 'https://new.example',
   own_addresses: ['https://old.example', null],
 };
@@ -36,6 +41,7 @@ test('a move starts only for a present, current, non-server machine while nothin
   for (const [change, refusal] of [
     [{ update_running: true }, /update is running/],
     [{ move_running: true }, /Another server move/],
+    [{ homes_that_move: 'The home of "Roses" is on its way.' }, /"Roses"/],
     [{ target_runs_server: true }, /already runs on this machine/],
     [{ target_present: false }, /away/],
     [{ target_revision: 'b'.repeat(40) }, /out of date/],
@@ -77,12 +83,27 @@ test('the old server commits only on the same identity at N within the pause lim
       revision,
       location,
       trusted_ingress: null,
+      settings: {},
+      local_settings: [],
       now_ms: 0,
     }),
     'copying',
     1,
   );
-  const paused = transition(copying, 'paused', 2, { paused_at_ms: 1000 });
+  const paused = transition(pause_begun(copying, 1000), 'paused', 1002);
+  // Before the pause the silence of the target counts, and from then on only the pause.
+  const limit = SERVER_MOVE_SILENCE_LIMIT_SECONDS * 1000;
+  expect([copying, paused].map((attempt) => target_silent(attempt, limit - 1))).toEqual([
+    false,
+    false,
+  ]);
+  expect([copying, paused].map((attempt) => target_silent(attempt, limit))).toEqual([true, false]);
+  // A second counts as a second, a sleep as one step, and a clock that went back as nothing.
+  expect([6_000, 5_000 + 600_000, 4_000].map((now) => awake_ms(5_000, now))).toEqual([
+    1_000,
+    SERVER_MOVE_AWAKE_STEP_SECONDS * 1000,
+    0,
+  ]);
   const answer = { ...location, server_url: 'https://new.example' };
   const held = { move_id: 'move' };
   expect(report_decision(paused, answer, held, 2000)).toEqual({ commit: true });

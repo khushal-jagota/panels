@@ -1,4 +1,3 @@
-/** Private production configuration with the scripted peer of the default backend. */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
@@ -11,14 +10,12 @@ import { write_default_backend_peer } from './codex_peer.ts';
 const DRIVER_HOMES = BUILT_IN_MANIFESTS.flatMap(({ manifest }) =>
   manifest.home ? [manifest.home] : [],
 );
-/** Every variable that carries a driver home, each with the home's directory name. */
 export const HOME_VARIABLES = DRIVER_HOMES.flatMap((home) =>
   [home.environment_name, ...(home.extra_environment_names ?? [])].map(
     (name) => [name, home.isolated_directory_name] as const,
   ),
 );
 
-/** A loopback base on a port the kernel just handed out and released. */
 export async function reserve_loopback_base(): Promise<string> {
   const reservation = createServer();
   reservation.listen(0, '127.0.0.1');
@@ -31,7 +28,6 @@ export async function reserve_loopback_base(): Promise<string> {
   return `http://127.0.0.1:${address.port}`;
 }
 
-/** The caller admits the populated seed's readonly quiescence before server startup. */
 export async function create_environment(
   root: string,
   source: string,
@@ -76,11 +72,10 @@ export async function create_environment(
     flag: 'wx',
     mode: 0o600,
   });
-  // The Linux runtime supervisor rebuilds PATH around the account’s .local/bin.
+  // The Linux runtime supervisor rebuilds PATH around the account's .local/bin.
   const peer_bin = join(environment.HOME!, '.local/bin');
   await mkdir(peer_bin, { recursive: true, mode: 0o700 });
   await write_default_backend_peer(root, source, peer_bin);
-  // Every other driver's executable is absent, so only the peer answers.
   const peer_driver = built_in_driver_of(DEFAULT_BACKEND_INSTANCE_ID);
   const absent_executables = BUILT_IN_MANIFESTS.filter((driver) => driver !== peer_driver).flatMap(
     ({ manifest: { executable } }) =>

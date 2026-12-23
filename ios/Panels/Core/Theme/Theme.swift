@@ -3,40 +3,55 @@ import UIKit
 
 /// Mirrors assets/tokens.css. Typography uses Dynamic Type. Only the sidebar frame bounces.
 extension PanelsTheme {
-    static let surface = Color(dark: 0x151515, light: 0xfaefe3)
+    static let surface = Color(dark: 0x151515, light: Paper.page)
     /// Focus mirrors the conversation tokens without changing Full's surfaces.
     enum Focus {
         static let bubbleOwn = Color(dark: 0x2a55c9, light: 0x254fc3) // --cv-bubble-own
-        static let bubbleOwnInk = Color(dark: 0xffffff, light: 0xfefaf5) // --cv-bubble-own-ink
+        static let bubbleOwnInk = Color(hex: 0xffffff) // --cv-bubble-own-ink
         static let queuedInk = Color(dark: 0xc6d3f6, light: 0x254fc3) // --cv-queued-ink
-        static let bubble = Color(dark: 0x242424, light: 0xeee0cf) // --cv-bubble
-        static let codeSurface = Color(dark: 0x1a1a1a, light: 0xf2e6d7) // --cv-code-surface
+        static let bubble = Color(dark: 0x242424, light: Paper.card) // --cv-bubble
+        static let codeSurface = Color(dark: 0x1a1a1a, light: Paper.well) // --cv-code-surface
         static let radius: CGFloat = 18
         static let spinnerTrack = Item.ringTrack
         static let pictureWidth: CGFloat = 220
         static let threadInset: CGFloat = 16
         static let bubbleInset: CGFloat = 13
+        /// Measured before a reply is drawn, so both read these.
+        static let lineSpacing: CGFloat = 2
+        static let paragraphGap: CGFloat = 8
         // Aim for about one screen of prose per selectable view at the default size.
         static let proseLength = 360
         static let width: CGFloat = 0.76
         static let itemWidth: CGFloat = 0.88
     }
-    static let composer = Color(dark: 0x151515, light: 0xfefaf5)
-    static let bubble = Color(dark: 0x1c1c1c, light: 0xeee0cf)
-    static let progressTrack = Color(dark: 0x1c1c1c, light: 0xd6c7b3)
+    static let composer = Color(dark: 0x151515, light: Paper.card)
+    static let bubble = Color(dark: 0x1c1c1c, light: Paper.card)
+    static let progressTrack = Color(dark: 0x1c1c1c, light: Paper.edge)
     static let chartShadow = Color(dark: Color(hex: 0x0a0908).opacity(0.45), light: lift.opacity(0.10))
 
     static func providerColor(_ hex: UInt32) -> Color {
         hex == 0xe6e6e6 || hex == 0xffffff ? Color(dark: Color(hex: hex), light: Color(hex: 0x1f1e1c)) : Color(hex: hex)
     }
-    static let raised = Color(dark: 0x1c1c1c, light: 0xfefaf5)
-    static let recessed = Color(dark: 0x111111, light: 0xf1e4d4)
-    static let strong = Color(dark: 0xf2f2f2, light: 0x1a1611)
-    static let text = Color(dark: 0xd8d8d8, light: 0x312c25)
-    static let muted = Color(dark: 0xbfbfbf, light: 0x61584d)
-    static let faint = Color(dark: 0x8e8e8e, light: 0x6f6559)
+    static let raised = Color(dark: 0x1c1c1c, light: Paper.card)
+    static let chip = Color(dark: 0x1c1c1c, light: Paper.well)
+    static let dock = Color(dark: 0x1c1c1c, light: Paper.page)
+    /// --stage-ground: a text that a person edits in place.
+    static let well = Color(dark: 0x090909, light: Paper.well)
+    static let wellRadius: CGFloat = 22
+    static let recessed = Color(dark: 0x111111, light: Paper.well)
+    static let track = Color(dark: 0x111111, light: Paper.control)
+    static let strong = Color(dark: 0xf2f2f2, light: Paper.strong)
+    static let text = Color(dark: 0xd8d8d8, light: Paper.text)
+    static let muted = Color(dark: 0xbfbfbf, light: Paper.secondary)
+    /// 4.47:1 on the ground, so words there take a darker tone.
+    static let faint = Color(dark: 0x8e8e8e, light: Paper.tertiary)
+    /// Apple's gray is 3.4:1 on paper.
+    static let quietLabel = Color(dark: Color(uiColor: .secondaryLabel), light: Color(hex: Paper.tertiary))
+    static let placeholder = Color(dark: Color(uiColor: .placeholderText), light: Color(hex: 0x736c5e)) // --cv-placeholder
     static let accentSurface = Color(dark: 0x222a38, light: 0xe3e8f3)
     static let accentText = Color(dark: 0xdce6f8, light: 0x263b71)
+    static let chosenAnswer = Color(dark: 0x222a38, light: 0xe9ecf4) // --cv-ask-row-selected
+    static let chosenAnswerEdge = Color(dark: accent.opacity(0.48), light: Item.accent.opacity(0.70)) // --cv-ask-selected-edge
     static let success = Color(dark: 0x7fa564, light: 0x49772e)
     static let error = Color(dark: 0xd85d5d, light: 0xac423a)
     static let border = PanelsTheme.lift.opacity(0.10)
@@ -46,13 +61,13 @@ extension PanelsTheme {
         /// --cv-narration-ink: an item's label.
         static let label = Color(dark: 0xc4c4c4, light: 0x534b40)
         /// --cv-system-ink: an item's preview and ending, and the thread's status lines.
-        static let system = Color(dark: 0x8f8f8f, light: 0x6f6559)
+        static let system = Color(dark: 0x8f8f8f, light: Paper.tertiary)
         /// --cv-system-action-ink: a text action on a status line ("Try again").
-        static let action = Color(dark: 0xd0d0d0, light: 0x312c25)
+        static let action = Color(dark: 0xd0d0d0, light: Paper.text)
         /// --cv-t3 in the pane: icons and the words inside an open card.
-        static let quiet = Color(dark: 0xb0b0b0, light: 0x61584d)
+        static let quiet = Color(dark: 0xb0b0b0, light: Paper.secondary)
         /// --cv-ink: the label of a row being pressed.
-        static let ink = Color(dark: 0xececec, light: 0x1a1611)
+        static let ink = Color(dark: 0xececec, light: Paper.strong)
         /// --cv-accent in the pane: what needs the person.
         static let accent = Color(dark: 0xbccbf0, light: 0x385598)
         /// --cv-failure-ink: the one red dot of a failure.
@@ -60,22 +75,24 @@ extension PanelsTheme {
         /// --cv-danger in the pane: a failed turn's words.
         static let danger = Color(dark: 0xf08a7e, light: 0xac423a)
         /// --cv-well: an open card and a code block.
-        static let well = Color(dark: 0x191919, light: 0xf2e6d7)
+        static let well = Color(dark: 0x191919, light: Paper.well)
         /// --cv-control: a pressed row, a nested open step.
-        static let control = Color(dark: 0x2a2a2a, light: 0xecdecd)
+        static let control = Color(dark: 0x2a2a2a, light: Paper.control)
         /// --cv-spinner-track and the ring's turning arc.
-        static let ringTrack = Color(dark: 0x4a4a4a, light: 0xd6c7b3)
-        static let ringHead = Color(dark: 0xd9d9d9, light: 0x27211b)
-        static let keyText = Color(dark: 0xd9d9d9, light: 0x312c25)
-        static let keyWell = Color(dark: 0x121212, light: 0xfefaf5)
-        static let primaryInk = Color(dark: 0x141414, light: 0xfaefe3)
+        static let ringTrack = Color(dark: 0x4a4a4a, light: Paper.edge)
+        static let ringHead = Color(dark: 0xd9d9d9, light: Paper.text)
+        static let keyText = Color(dark: 0xd9d9d9, light: Paper.text)
+        static let keyWell = Color(dark: 0x121212, light: Paper.card)
+        static let primaryInk = Color(dark: 0x141414, light: Paper.page)
         static let primaryFill = Color(dark: 0xededed, light: 0x1a1611)
         /// --cv-type-control, --cv-type-caption, --cv-type-meta, --cv-type-output.
-        static let labelSize: CGFloat = 12.5
-        static let captionSize: CGFloat = 12
-        static let metaSize: CGFloat = 13
-        static let outputSize: CGFloat = 12
-        static let codeSize: CGFloat = 12.5
+        static let labelSize = TypeScale.smallestSize
+        static let captionSize = TypeScale.smallestSize
+        static let metaSize = TypeScale.smallestSize
+        static let outputSize = TypeScale.smallestSize
+        /// Code in a message and a proposal, and tables in Focus.
+        static let codeSize = TypeScale.smallestSize
+        static let tableSize = TypeScale.smallestSize
         static let rowHeight: CGFloat = 32
         static let nestedRowHeight: CGFloat = 28
         static let slot: CGFloat = 16
@@ -84,9 +101,12 @@ extension PanelsTheme {
         static let innerRadius: CGFloat = 8
     }
     static let inlineArtifactMediaHeight: CGFloat = 320
-    enum Space { static let xs: CGFloat = 4; static let sm: CGFloat = 8; static let md: CGFloat = 12; static let lg: CGFloat = 16; static let xl: CGFloat = 24; static let xxl: CGFloat = 32; static let hero: CGFloat = 48 }
+    enum Space { static let xs: CGFloat = 4; static let sm: CGFloat = 8; static let md: CGFloat = 12; static let lg: CGFloat = 16; static let xl: CGFloat = 24; static let hero: CGFloat = 48 }
     enum Radius { static let sm: CGFloat = 4; static let md: CGFloat = 8; static let lg: CGFloat = 12 }
     enum TypeScale {
+        /// 15 to read a chat or a proposal, 13 for what stands beside it (`small`).
+        static let readingSize: CGFloat = 15
+        static let smallestSize: CGFloat = 13
         static let caption = Font.caption2
         static let small = Font.footnote
         static let body = Font.body
@@ -96,32 +116,9 @@ extension PanelsTheme {
         // Web role weights; keep the native sizes and Dynamic Type curves.
         // TicketRoute / ManagerHeader: 600. Review title and empty state: 500.
         static let detailTitle = Font.title.weight(.semibold)
-        static let captureTitle = Font.title3.weight(.medium)
         static let itemTitle = Font.body.weight(.medium)
         static let primaryAction = Font.body.weight(.semibold)
         static let sectionLabel = Font.footnote.weight(.semibold)
-        static let reviewEyebrow = Font.caption2.weight(.semibold)
-        static let latestAction = Font.footnote.weight(.semibold)
-        static let artifactTitle = Font.subheadline
-        static let artifactLink = Font.subheadline.weight(.semibold)
-        static let configurationHeading = Font.title3.weight(.medium)
-        static let allowanceLabel = Font.body.weight(.medium)
-        static let allowanceValue = Font.body.weight(.semibold)
-        // Markdown headings share one size; the level sets the weight: h2/h3 600, others 700.
-        static func markdownHeadingWeight(_ level: Int) -> Font.Weight {
-            level == 2 || level == 3 ? .semibold : .bold
-        }
-
-        enum SectionRole {
-            case navigation, configuration, monitor, usage, notification
-            var weight: Font.Weight {
-                switch self {
-                case .navigation, .monitor: .regular
-                case .configuration, .usage, .notification: .medium
-                }
-            }
-        }
-
         enum NavigationTitleRole {
             case page, usage
             var weight: UIFont.Weight {
@@ -153,6 +150,40 @@ struct PanelsScreen: ViewModifier {
     }
 }
 extension View { func panelsScreen() -> some View { modifier(PanelsScreen()) } }
+
+/// A sheet of full height. In light, Apple's cold gray there is paper instead. Dark stays Apple's.
+struct PaperSheet: ViewModifier {
+    var isOn = true
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        let isPaper = isOn && scheme == .light
+        content.scrollContentBackground(isPaper ? .hidden : .automatic)
+            .background(isPaper ? PanelsTheme.surface : .clear)
+    }
+}
+
+/// Dark sets no style, because Apple picks its own gray for each place.
+private struct QuietOnPaper: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        if scheme == .light { content.foregroundStyle(PanelsTheme.quietLabel) } else { content }
+    }
+}
+extension View { func quietOnPaper() -> some View { modifier(QuietOnPaper()) } }
+
+struct PanelsSectionTitle: View {
+    let title: String
+    nonisolated init(_ title: String) { self.title = title }
+    var body: some View { Text(title).quietOnPaper() }
+}
+extension Section where Parent == PanelsSectionTitle, Content: View, Footer == EmptyView {
+    init(quiet title: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { PanelsSectionTitle(title) })
+    }
+}
+extension Text {
+    static func panelsPrompt(_ words: String) -> Text { Text(words).foregroundStyle(PanelsTheme.placeholder) }
+}
 
 /// Preserve the approved default size while following the user's text size.
 private struct PanelsScaledFont: ViewModifier {
@@ -254,14 +285,6 @@ private struct PanelsNavigationTypography: UIViewControllerRepresentable {
 }
 
 extension View {
-    func panelsProjectLabel() -> some View {
-        panelsScaledFont(size: 13, weight: .medium)
-    }
-
-    func panelsSectionHeading(_ role: PanelsTheme.TypeScale.SectionRole) -> some View {
-        fontWeight(role.weight)
-    }
-
     func panelsNavigationTitle(_ title: String, role: PanelsTheme.TypeScale.NavigationTitleRole = .page) -> some View {
         navigationTitle(title).background(PanelsNavigationTypography(role: role, title: title))
     }
@@ -271,18 +294,18 @@ extension View {
 extension PanelsTheme {
     enum PageKit {
         static let attention = Color(dark: 0xd4ab6c, light: 0x945e03)
-        static let faint = Color(dark: 0xa6a6a6, light: 0x6f6559)
-        static let recessed = Color(dark: 0x0d0d0d, light: 0xf1e4d4)
+        static let faint = Color(dark: 0xa6a6a6, light: Paper.tertiary)
+        static let recessed = Color(dark: 0x0d0d0d, light: Paper.well)
         static let surface = Web.surface2
-        static let raised = Color(dark: 0x252525, light: 0xecdecd)
-        static let mutedSurface = Color(dark: 0x212121, light: 0xf3e7d8)
-        static let border = PanelsTheme.lift.opacity(0.055)
-        static let grid = PanelsTheme.lift.opacity(0.047)
+        static let raised = Color(dark: 0x252525, light: Paper.well)
+        static let border = Color(dark: PanelsTheme.lift.opacity(0.055), light: PanelsTheme.cardEdge)
+        static let grid = Color(dark: PanelsTheme.lift.opacity(0.047), light: PanelsTheme.lift.opacity(0.09)) // --chart-grid
         static let reference = Color(dark: 0x777777, light: 0x8a7e6f)
-        static let range = Color(dark: 0x232323, light: 0xe7d9c7)
-        static let selectedRange = Color(dark: 0x191919, light: 0xfaefe3)
-        static let meter = Color(dark: 0x2a2a2a, light: 0xe7d9c7)
-        static let budget = Color(dark: 0x424242, light: 0xd6c7b3)
+        static let choiceShadow = Color(dark: .black.opacity(0.2), light: .black.opacity(0.12)) // --popover-choice-shadow
+        static let range = Color(dark: 0x232323, light: Paper.control)
+        static let selectedRange = Color(dark: 0x191919, light: Paper.card)
+        static let meter = Color(dark: 0x2a2a2a, light: Paper.control)
+        static let budget = Color(dark: 0x424242, light: Paper.edge)
         static let remaining = Color(dark: 0x676767, light: 0xaea08e)
         static let chartPrimary = Color(hex: 0x0064bb)
         static let chartGood = Color(hex: 0x248346)
@@ -291,7 +314,6 @@ extension PanelsTheme {
         static let seriesNames = ["blue", "orange", "teal", "plum", "ochre", "violet", "green", "red", "sky", "magenta"]
         static let palette = [chartPrimary, Color(hex: 0xc66828), Color(hex: 0x1c9987), Color(hex: 0x9e1d50), Color(hex: 0x8a6700), Color(hex: 0x965cc8), Color(hex: 0x5a9831), chartBad, Color(hex: 0x438cbf), Color(hex: 0x872c8a)]
         static let avatarColours = AvatarPalette.avatarColours
-        static let paperColours = avatarColours.map(\.onPaper)
         /// A series colour by name, or by its place in the palette when it has none. The palette repeats after ten.
         static func seriesColor(_ name: String?, index: Int, composed: Bool = false, active: Bool = false) -> Color {
             let hue = name == "blue-muted" ? "orange" : name == "blue-dark" ? "teal" : name
@@ -306,10 +328,8 @@ extension PanelsTheme {
         static let completionReading: CGFloat = 36
         static let plotHeight: CGFloat = 176
         static let cardRadius: CGFloat = 24
-        static let panelRadius: CGFloat = 28
         static let ringWidth: CGFloat = 12
         static let activeRingWidth: CGFloat = 16
-        static let ringSize: CGFloat = 200
         static let checkedHold = 0.72
         static let tickDelay = 0.05
         static func tone(_ name: String) -> Color {
@@ -320,22 +340,28 @@ extension PanelsTheme {
 
 extension PanelsTheme.Web {
     static let reviewerPressed = Color(hex: 0x1f46e0)
-    static let raised = Color(dark: 0x242424, light: 0xfefaf5)
-    static let recessed = Color(dark: 0x0e0e0e, light: 0xf1e4d4)
-    static let rail = Color(dark: 0x1b1b1b, light: 0xf3e7d8)
-    static let selected = Color(dark: 0x353535, light: 0xe3d4c1)
+    static let raised = Color(dark: 0x242424, light: Paper.page)
+    static let recessed = Color(dark: 0x0e0e0e, light: Paper.control)
+    static let ground = Color(dark: 0x121212, light: Paper.ground)
+    static let rail = Color(dark: 0x1b1b1b, light: Paper.page)
+    static let answer = Color(dark: 0x1a1a1a, light: Paper.well)
+    static let button = Color(dark: 0x2a2a2a, light: Paper.control)
+    static let quietButton = Color(dark: 0x272727, light: Paper.control)
+    static let selected = Color(dark: 0x353535, light: Paper.selected)
+    /// The chosen part of a two-part choice.
+    static let choiceFill = Color(dark: 0x353535, light: Paper.page)
     // The input hover surface keeps pressed Review labels above their original 12.40:1 contrast.
-    static let inputHover = Color(dark: 0x353535, light: 0xe4d5c2)
-    static let hover = Color(dark: 0x272727, light: 0xecdecd)
-    static let faint = Color(dark: 0x626262, light: 0xa19585)
-    static let sidebarShade = Color(dark: .black.opacity(0.55), light: Color(hex: 0x28221a).opacity(0.28))
-    static let sidebarShadow = Color(dark: .black.opacity(0.65), light: Color(hex: 0x282014).opacity(0.10))
-    static let railRow = Color(dark: 0x949494, light: 0x6d6357)
-    static let code = PanelsTheme.lift.opacity(0.03)
+    static let inputHover = Color(dark: 0x353535, light: Paper.controlHover)
+    static let hover = Color(dark: 0x272727, light: Paper.hover)
+    static let faint = Color(dark: 0x626262, light: Paper.faint)
+    static let sidebarShade = Color(dark: .black.opacity(0.55), light: Color(hex: 0x221e18).opacity(0.24)) // --scrim
+    static let sidebarShadow = Color(dark: .black.opacity(0.65), light: PanelsTheme.lift.opacity(0.10))
+    static let railRow = Color(dark: 0x949494, light: 0x655f52) // --rail-tone-rest
+    static let code = Color(dark: PanelsTheme.lift.opacity(0.03), light: Color(hex: Paper.well))
     /// The page card wash for proposals and questions.
-    static let cardFill = PanelsTheme.lift.opacity(0.045)
+    static let cardFill = Color(dark: PanelsTheme.lift.opacity(0.045), light: Color(hex: Paper.card))
     /// The summary screen's second line.
-    static let heroMuted = Color(dark: 0x8a8a93, light: 0x6f6559)
+    static let heroMuted = Color(dark: 0x8a8a93, light: Paper.tertiary)
     static let success = PanelsTheme.success
     static let attention = PanelsTheme.PageKit.attention
     static let pageTitleSize: CGFloat = 26
@@ -343,10 +369,6 @@ extension PanelsTheme.Web {
     static let rowSize: CGFloat = 13.5
     static let smallSize: CGFloat = 12.5
     static let cardRadius: CGFloat = 12
-    static let cardPadding: CGFloat = 20
-    static func statusTone(_ status: String) -> Color {
-        switch status { case "bad": error; case "attention": attention; case "good": success; default: tertiary }
-    }
     enum Rail {
         static let inset: CGFloat = 8
         static let gap: CGFloat = 8
@@ -354,6 +376,26 @@ extension PanelsTheme.Web {
         static let textInset: CGFloat = 10
         static let titleSize: CGFloat = 18
         static let titleLine: CGFloat = 24
-        static let pressWash = PanelsTheme.lift.opacity(0.06)
+    }
+}
+
+extension PanelsTheme.Web {
+    /// The felt room's colours, as `--sidebar-card-*` in `assets/tokens.css`. A scene carries its
+    /// own light, so they are the same in both themes.
+    enum SidebarCards {
+        static let dayWall = Color(hex: 0xd2af93)
+        static let dayInk = Color(hex: 0x221d17)
+        static let daySoftInk = Color(hex: 0x4a4036)
+        static let tick = Color(hex: 0x0b6b3a)
+        static let nightWall = Color(hex: 0x14161f)
+        static let nightSoftInk = Color(hex: 0xaeb3c4)
+        static let lightInk = Color(hex: 0xf4ece2)
+        static let problem = Color(hex: 0xd8401c)
+        static let problemInk = Color(hex: 0xfbf3e1)
+        static let radius: CGFloat = 14
+        /// The empty wall that the words keep to.
+        static let words: CGFloat = 152
+        /// The widest that a scene is drawn. A wider card shows more wall.
+        static let sceneWidth: CGFloat = 326
     }
 }

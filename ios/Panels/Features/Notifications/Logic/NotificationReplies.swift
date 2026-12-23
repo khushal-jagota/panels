@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// A notification callback can repeat after a launch. The same reply always owns
-/// the same outgoing identity, without keeping a second copy of its text.
+/// iOS can repeat a notification callback after a launch, so one reply must keep the same
+/// outgoing identity.
 enum NotificationReplies {
     enum ReplyError: LocalizedError {
         case invalidReply, anotherServer
@@ -15,7 +15,10 @@ enum NotificationReplies {
     }
 
     static func work(reply: NotificationReply, text: String, notificationID: String, selectedServer: URL, now: Date = .now) throws -> PendingWork {
-        guard NotificationRouting.origin(selectedServer.absoluteString) == reply.serverURL else { throw ReplyError.anotherServer }
+        // The old origin stays in the deduplication key even when delivery uses a newer address.
+        let verified = SettingsServerAddress.latest(reply.serverURL)
+        guard let selected = NotificationRouting.origin(selectedServer.absoluteString),
+              NotificationRouting.origin(verified.absoluteString) == selected else { throw ReplyError.anotherServer }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !notificationID.isEmpty else { throw ReplyError.invalidReply }
         let owner: String
@@ -37,6 +40,6 @@ enum NotificationReplies {
         }.joined(separator: "-")
         let message = ConversationSend(conversationId: reply.conversationID, content: [.init(text: text)],
             senderMessageId: id, sentAtUnixMilliseconds: Int64(now.timeIntervalSince1970 * 1000))
-        return PendingWork(id: id, created: now, kind: .message, owner: reply.owner, message: message)
+        return PendingWork(id: id, created: now, kind: .message, owner: reply.owner, message: message, notificationName: reply.name)
     }
 }

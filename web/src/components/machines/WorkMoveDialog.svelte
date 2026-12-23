@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { linkLabels } from "../../lib/markdownLinks";
   import { shownReadError } from "../../lib/connectionSign";
   import { createQuery } from "@tanstack/svelte-query";
@@ -21,8 +22,9 @@
     everything?: boolean;
     triggerLabel?: string;
     /** "status": the button shows only a move that runs or waits to be seen. A page that
-     *  offers the move elsewhere opens the dialog with `openDialog`. */
-    trigger?: "always" | "status";
+     *  offers the move elsewhere opens the dialog with `openDialog`.
+     *  "apart": the dialog alone. The page puts that button where it wants it, with `status`. */
+    trigger?: "always" | "status" | "apart";
   } = $props();
   const machines = createQuery(() => queries.machines());
   const moves = createQuery(() => queries.workMoveOperations());
@@ -49,8 +51,10 @@
   const unseen = $derived(finished && operation !== null && !seenWorkMoves.has(operation.operation_id) && finishedAt >= PAGE_STARTED_AT_MS);
   const summary = $derived(workMoveSummary(items));
   const settling = $derived(now - finishedAt < WORK_MOVE_SETTLE_MS);
-  // A finished move shows until it is seen: a problem until the dialog closes, a success for a moment.
-  const shown = $derived(active || (unseen && (!summary.ok || dialogOpen || settling)));
+  // A finished move shows until it is seen: a problem or a note until the dialog closes, any other
+  // success for a moment.
+  const mustBeRead = $derived(!summary.ok || items.some(item => item.note));
+  const shown = $derived(active || (unseen && (mustBeRead || dialogOpen || settling)));
   const busy = $derived(active || sending);
   const single = $derived(everything ? null : items[0] ?? null);
   const destinationId = $derived(shown && operation ? operation.machine_id : destination);
@@ -90,18 +94,15 @@
     return side === "destination" ? progressTarget : source?.name ?? null;
   }
 
-  // The clock ticks while a move runs or a success is settling on the page button.
   $effect(() => {
     if (!active && !(unseen && summary.ok && !dialogOpen && settling)) return;
     now = Date.now();
     const timer = setInterval(() => { now = Date.now(); }, WORK_MOVE_TICK_MS);
     return () => clearInterval(timer);
   });
-  // A success that settled while the dialog was closed has been seen, so the dialog opens idle.
   $effect(() => {
-    if (operation && unseen && summary.ok && !dialogOpen && !settling) seenWorkMoves.add(operation.operation_id);
+    if (operation && unseen && !mustBeRead && !dialogOpen && !settling) seenWorkMoves.add(operation.operation_id);
   });
-  // Move everything scrolls to the running row, then to the first failure.
   $effect(() => {
     const index = finished ? failedIndex : activeIndex;
     if (!dialogOpen || !shown || !list || index < 0) return;
@@ -111,12 +112,13 @@
     else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
   });
 
-  // Move takes focus when the dialog opens, as soon as it can (the machines may still be loading).
   $effect(() => {
     if (!focusMove || !dialogOpen || shown || busy || !destination || machines.isPending || moves.isPending) return;
     focusMove = false;
     dialog?.querySelector<HTMLElement>("[data-move-submit]")?.focus();
   });
+
+  export function status(): Snippet | null { return active || shown ? moveButton : null; }
 
   export function openDialog() {
     destination = targetMachineId ?? choices.find(machine => machine.available)?.machine_id ?? choices[0]?.machine_id ?? "";
@@ -144,7 +146,7 @@
   }
 </script>
 
-{#if trigger === "always" || active || shown}
+{#snippet moveButton()}
 <Button variant="ghost" onclick={openDialog} data-work-move={everything ? "everything" : owner?.kind}>
   {#if active}
     <span class="working-spinner" role="img" aria-label="Moving"></span>Moving · <span class="num">{workMoveDuration(totalMs)}</span>
@@ -154,7 +156,8 @@
     </span>{summary.ok ? title : "Move needs attention"}
   {:else}{triggerLabel}{/if}
 </Button>
-{/if}
+{/snippet}
+{#if trigger === "always" || (trigger === "status" && (active || shown))}{@render moveButton()}{/if}
 <dialog bind:this={dialog} aria-labelledby={id} onclose={closed} data-work-move-dialog>
   <form onsubmit={event => { event.preventDefault(); void move(); }}>
     <div class="head">
@@ -215,6 +218,7 @@
               <span class="num">{shown && (item.result || isActive) ? workMoveDuration(workMoveItemMs(item, now)) : ""}</span>
             </span>
             {#if item.result?.error}<span class="why">{item.result.moved ? "Moved, but not started. " : "Not moved. "}{item.result.error}</span>{/if}
+            {#if shown && item.result?.moved && item.note}<span class="why">{item.note}</span>{/if}
           </li>
         {/each}
       </ol>
@@ -243,16 +247,19 @@
 
     <div class="slot" class:two={everything}>
       {#if !shown}
-        <p class="note">{everything ? "Unfinished Tickets, active Managers and the Boss start new conversations from their records." : "Starts a new conversation from its record."} Push work before the move.</p>
+        <p class="note">{everything ? "Unfinished Workers, active Managers and the Boss start new conversations from their records." : "Starts a new conversation from its record."} Push work before the move.</p>
         {#if !machines.isPending && !choices.length && !targetMachineId}<p class="note">No other machine is registered.</p>{/if}
         {#if shownReadError(machines.error, machines.data !== undefined)}<ErrorLine error={machines.error} />{/if}
         {#if shownReadError(moves.error, moves.data !== undefined)}<ErrorLine error={moves.error} /><p class="note">Progress is unavailable. Reopen this dialog to check it again.</p>{/if}
         {#if error}<ErrorLine {error} />{/if}
+      {:else if finished && summary.ok && single?.note}
+        <p class="note">{single.note}</p>
       {:else if finished && !summary.ok}
         <div class="outcome">
           {#if single?.result?.error}
             <p class="reason">{single.result.error}</p>
             <p class="next">{workMoveNextStep(single, single.owner.kind, source?.name ?? null)}</p>
+            {#if single.result.moved && single.note}<p class="note">{single.note}</p>{/if}
           {:else}
             <p class="next">Nothing was lost. Fix each problem, then try that move again or choose “New conversation” on it.</p>
           {/if}
@@ -285,7 +292,6 @@
   .num { font-variant-numeric:tabular-nums; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 
-  /* header: title left; elapsed time and state mark right. Nothing here moves between states. */
   .head { display:flex; align-items:center; gap:var(--space-3); height:calc(var(--space-5) + var(--space-1)); }
   h2 { margin:0; font-size:var(--type-page-section); font-weight:var(--weight-title); color:var(--tone-strong); overflow-wrap:anywhere; }
   .head-end { margin-left:auto; display:flex; align-items:center; gap:var(--space-3); flex:none; }
@@ -294,7 +300,6 @@
   .mark-slot { display:grid; place-items:center; min-width:calc(var(--space-5) + var(--space-1)); }
 
   .working-spinner { flex:none; color:var(--tone-secondary); }
-  /* The completed move uses a solid circle with dark ink. */
   .mark { flex:none; border-radius:50%; display:grid; place-items:center; color:var(--surface-ink); }
   .mark svg { width:var(--button-icon); height:var(--button-icon); fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .mark.ok { background:var(--accent-done); }
@@ -306,7 +311,6 @@
   @keyframes draw { to { stroke-dashoffset:0; } }
   @keyframes pop { from { transform:scale(.6); opacity:0; } to { transform:none; opacity:1; } }
 
-  /* From → To */
   .pair { display:grid; grid-template-columns:1fr var(--space-5) 1fr; align-items:end; gap:var(--space-2); }
   .col { display:flex; flex-direction:column; gap:var(--space-1); min-width:0; }
   .lbl { font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }
@@ -317,7 +321,7 @@
   .m :global(svg) { width:var(--button-icon); height:var(--button-icon); }
   .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pick { background:var(--surface-input); }
-  .pick:hover:not(.locked) { background:var(--surface-input-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .pick:hover:not(.locked) { background:var(--surface-input-hover); } }
   .pick.locked { background:var(--surface-recessed); }
   .chev { margin-left:auto; width:var(--space-3); height:var(--space-3); color:var(--tone-tertiary); flex:none; }
   select { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
@@ -329,16 +333,15 @@
   .arrive svg { width:var(--button-icon); height:var(--button-icon); fill:none; stroke:var(--accent-done); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .arrive path { stroke-dasharray:20; stroke-dashoffset:20; animation:draw var(--motion-enter) var(--motion-ease) forwards; }
 
-  /* the list: one row per phase (one work item) or per piece of work (Move everything) */
   .steps { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
   .steps.scroll { min-height:calc(var(--space-7) * 4); max-height:calc(var(--space-7) * 4); overflow-y:auto; scrollbar-width:none; mask-image:linear-gradient(to bottom, transparent, #000 var(--space-3), #000 calc(100% - var(--space-3)), transparent); }
   .steps.scroll::-webkit-scrollbar { display:none; }
-  .step { display:grid; grid-template-columns:var(--space-5) 1fr auto; column-gap:var(--space-2); align-items:center; padding:var(--space-2) 0; font-size:var(--type-row); line-height:1.55; color:var(--tone-faint); }
+  .step { display:grid; grid-template-columns:var(--space-5) 1fr auto; column-gap:var(--space-2); align-items:center; padding:var(--space-2) 0; font-size:var(--type-row); line-height:1.55; color:var(--tone-faint-words); }
   .lead { display:flex; justify-content:center; }
-  .sub { color:var(--tone-faint); margin-left:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); }
+  .sub { color:var(--tone-faint-words); margin-left:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); }
   .time { display:flex; gap:var(--space-3); align-items:baseline; font-variant-numeric:tabular-nums; }
   .slow { color:var(--tone-tertiary); font-size:var(--type-small); }
-  .why { grid-column:2 / 4; color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); }
+  .why { grid-column:2 / 4; color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); overflow-wrap:anywhere; }
   .done { color:var(--tone-secondary); }
   .active, .failed { color:var(--tone-strong); }
   .active .sub, .done .sub, .failed .sub { color:var(--tone-tertiary); }
@@ -349,21 +352,18 @@
   .failed .cross { color:var(--accent-error); }
   .tick path { stroke-dasharray:20; stroke-dashoffset:20; animation:draw var(--motion-base) var(--motion-ease) forwards; }
 
-  /* under the list: the note, then a failure's reason, in the same place. A success leaves it empty. */
   .slot { min-height:calc(var(--type-row) * 1.55); overflow:hidden; }
   .slot.two { min-height:calc(var(--type-row) * 1.55 * 2); }
-  .note, .reason, .next { font-size:var(--type-row); }
+  .note, .reason, .next { font-size:var(--type-row); overflow-wrap:anywhere; }
   .outcome { display:flex; flex-direction:column; gap:var(--space-2); animation:fadein var(--motion-enter) var(--motion-ease); }
   .reason { color:var(--tone-primary); font-weight:var(--weight-title); }
   @keyframes fadein { from { opacity:0; transform:translateY(var(--space-1)); } to { opacity:1; transform:none; } }
-  /* only the slot grows on a failure */
   .slot:has(.outcome) { animation:grow var(--motion-slow) var(--motion-ease); }
   @keyframes grow { from { max-height:calc(var(--type-row) * 1.55); } to { max-height:calc(var(--space-7) * 4); } }
 
   footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); }
   footer :global(.button--primary) { min-width:calc(var(--space-6) * 2 + var(--space-5)); }
 
-  /* the page button carries the move while the dialog is closed */
   :global(.button) .working-spinner { color:inherit; }
 
   @media (max-width:720px) {

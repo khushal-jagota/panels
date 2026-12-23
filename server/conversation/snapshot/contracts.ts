@@ -5,6 +5,7 @@ import type { JsonNumber } from '../../core/http/numeric_json.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import type { BackendStateStore } from '../backend_state.ts';
 import type { DriverManifest } from '../../drivers/core/manifest.ts';
+import type { AccountInstall } from '../../drivers/core/account_install.ts';
 import type { BackendCommandOptions } from './commands.ts';
 import type { BackendUsageResult } from '../backend_usage/contracts.ts';
 import type { RemoteCatalogSource } from '../model_resolution/contracts.ts';
@@ -29,14 +30,51 @@ export interface BackendModel {
   readonly version: readonly (number | JsonNumber)[];
   readonly resolved_model_id: string | null;
 }
+// Local execution details never enter the JSON card, mailbox or HTTP result.
+export const local_action = Symbol('local backend update');
+/** What a model read proved. A hidden ID stays on the machine, because JSON has no symbol keys. */
+export const model_read_facts = Symbol('model read facts');
+export interface ModelReadFacts {
+  /** Named by the agent, with no good answer about its reasoning levels. */
+  readonly unread: ReadonlySet<string>;
+  /** Named by the agent, which then said that the choice is not valid. */
+  readonly hidden: ReadonlySet<string>;
+  /** The fixed diagnosis, when the agent refused to open a model. */
+  readonly refusal: string | null;
+  /** The rest of a pending read, on the same agent process. */
+  readonly later?: { readonly finished: Promise<CatalogAnswer>; stop(): void };
+}
+/**
+ * Absent: nothing is missing, or the reader does not say. `pending`: the names came first and their
+ * read goes on. `levels_missing`: a model gave no reasoning levels in time. `model_refused`: the
+ * agent refused to open a model, and a fixed diagnosis says so.
+ */
+export type ModelRead = 'pending' | 'levels_missing' | 'model_refused';
 export interface BackendUpdateAdvisory {
+  readonly [local_action]?:
+    { beside: true } | { source: AccountInstall } | { command: readonly string[] };
   readonly install_method: BackendInstallMethod;
   readonly update_command: readonly string[] | null;
   readonly latest_version: string | null;
   readonly update_available: boolean;
   readonly detail: string;
 }
+export const cancelled_catalog = Symbol('cancelled catalog');
+export const pending_advisory = Symbol('pending update check');
 export interface BackendSnapshot {
+  readonly [cancelled_catalog]?: boolean;
+  readonly [pending_advisory]?: Promise<
+    Pick<BackendSnapshot, 'update_advisory' | 'advisory_failed'>
+  >;
+  readonly profile_key?: string;
+  readonly login_good_at?: string;
+  readonly models_good_at?: string;
+  readonly login_failed?: boolean;
+  readonly models_failed?: boolean;
+  readonly discard_previous?: boolean;
+  readonly advisory_pending?: boolean;
+  readonly advisory_failed?: boolean;
+  readonly version_failed?: boolean;
   readonly backend_key: BackendInstanceId;
   readonly installed: boolean;
   readonly executable_path: string | null;
@@ -49,14 +87,17 @@ export interface BackendSnapshot {
   readonly update_advisory: BackendUpdateAdvisory | null;
   readonly diagnoses: readonly string[];
   readonly models_complete: boolean;
+  readonly model_read?: ModelRead;
+  readonly [model_read_facts]?: ModelReadFacts;
 }
-/** When a card's machine last answered, and the last read that failed since then. */
 export interface BackendCardRead {
   readonly read_at: Date | null;
   readonly refresh_failure: { readonly failed_at: Date; readonly reason: string } | null;
 }
 export interface BackendUpdateResult {
-  readonly outcome: 'succeeded' | 'unchanged' | 'failed';
+  readonly outcome: 'succeeded' | 'unchanged' | 'failed' | 'queued' | 'cancelled';
+  readonly update_id?: string;
+  readonly workers?: number;
   readonly detail: string;
   readonly output_tail: string;
 }
@@ -67,11 +108,28 @@ export interface CommandOutcome {
 }
 export interface ProbeCommandOptions extends Pick<
   BackendCommandOptions,
-  'timeout_seconds' | 'signal'
+  'timeout_seconds' | 'signal' | 'environment_overrides'
 > {
   readonly home?: DriverManifest['home'];
 }
 export interface BackendProbeEnvironment {
+  site_updater?(path: string): readonly string[] | undefined;
+  install_bundled?(
+    name: string,
+    source: AccountInstall,
+    /** Null: a first install. */
+    previous: Pick<BackendSnapshot, 'executable_path' | 'version'> | null,
+    options: ProbeCommandOptions,
+  ): Promise<CommandOutcome>;
+  /** The npm to run, with its arguments: the machine's own, or the engine's private one when the
+   * machine has none or `private` asks for it. */
+  npm_command?(options: {
+    readonly private: boolean;
+    readonly signal?: AbortSignal;
+  }): Promise<readonly string[]>;
+  /** The setting that names this command, when it names a missing file or another program. */
+  broken_override?(executable_name: string): string | null;
+  remove_install_leftovers?(): Promise<void>;
   shutdown?(): Promise<void>;
   executable_path(executable_name: string): string | null;
   real_path(path: string): string;
@@ -85,7 +143,14 @@ export interface BackendProbeEnvironment {
   ): Promise<string | null>;
 }
 export interface SnapshotOptions {
+  readonly signed_out?: boolean;
+  /** An earlier read can predate the change, even if it was a forced read. */
+  readonly after_change?: boolean;
+  /** The change is not a sign-in, so what earlier reads proved about each model still holds. */
+  readonly same_login?: boolean;
   readonly signal?: AbortSignal;
+  /** When a limited read must be over, on the `performance.now()` clock. */
+  readonly deadline_ms?: number;
   readonly refresh?: boolean;
   readonly discover_update_advisory?: boolean;
 }
@@ -96,6 +161,17 @@ export interface BackendSnapshotSource {
 export interface BackendSnapshotServiceContract extends BackendSnapshotSource {
   snapshots(options?: SnapshotOptions): Promise<readonly BackendSnapshot[]>;
   update_backend(
+    backend_key: BackendInstanceId,
+    options?: { signal?: AbortSignal },
+  ): Promise<BackendUpdateResult>;
+}
+/** Machine code only: the home asks a machine for it and never installs by itself. */
+export interface BackendInstaller {
+  /**
+   * Installs the agent in the machine account when the machine has none. It asks for nothing but
+   * the agent, so an update can start it too. The caller decides who may ask.
+   */
+  install_backend(
     backend_key: BackendInstanceId,
     options?: { signal?: AbortSignal },
   ): Promise<BackendUpdateResult>;
@@ -113,46 +189,49 @@ export interface BackendHttpRuntime {
       options?: { signal?: AbortSignal },
     ): Promise<BackendUsageResult>;
   };
-  /** Card order and the unknown-backend choice list. */
   readonly backend_ids: readonly BackendInstanceId[];
-  /** The backend's sign-in, or null when Panels cannot sign it in. */
   sign_in(backend_key: string): DriverSignInController | null;
   readonly machine_backends?: (
     machine_id: string,
   ) => import('../../executor/backend_control_relay.ts').MachineBackendControls | null;
   readonly machine_catalog: (machine_id: string) => RemoteCatalogSource | null;
-  /** The drivers this build carries, in registry order. GET /api/drivers lists them. */
   readonly drivers: readonly CardDriver[];
-  /** The driver behind an instance id: its registry entry's driver, else null. */
   driver_of(backend_key: string): CardDriver | null;
-  /** The instance has an allowance_usage hook. */
   reports_allowance_usage(backend_key: string): boolean;
 }
-/** The static half of a driver that cards and the driver list read. */
 export type CardDriver = BuiltInDriverFacts;
-/** One backend card: the instance it describes and the driver status that probes it. */
 export interface BackendCardSource {
+  readonly profile_key?: string;
   readonly instance_id: BackendInstanceId;
-  /** Machine mode runs this executable's `--version` before reusing a kept card. */
   readonly executable_name: string;
   readonly home?: DriverManifest['home'];
+  /** How the engine installs this agent. Absent: it cannot. */
+  readonly account_install?: AccountInstall;
   readonly status: DriverStatus;
 }
 export interface BackendSnapshotServiceOptions {
-  /** Card order. */
   readonly sources: readonly BackendCardSource[];
   readonly keep_complete_model_list?: (snapshot: BackendSnapshot) => void | Promise<void>;
   readonly environment: BackendProbeEnvironment;
   readonly now?: () => Date;
   readonly machine_catalog?: boolean;
+  readonly write_when_idle?: <T>(
+    backend: string,
+    signal: AbortSignal,
+    write: () => Promise<T>,
+  ) => Promise<T>;
+  readonly observed?: (source: BackendCardSource, snapshot: BackendSnapshot) => void;
 }
 export interface CatalogAnswer {
+  readonly cancelled?: boolean;
   readonly models: readonly BackendModel[];
   readonly reasoning_effort_options: readonly string[];
   readonly default_model_id: string | null;
   readonly default_reasoning_effort: string | null;
   readonly diagnoses: readonly string[];
   readonly complete: boolean;
+  readonly model_read?: ModelRead;
+  readonly [model_read_facts]?: ModelReadFacts;
   /**
    * Who the catalog read found signed in, for a driver with no identity command; the card
    * uses it when the recipe reads no identity, and words its sign-in diagnosis as for any
@@ -165,4 +244,7 @@ export type CatalogReader = (options: {
   readonly executable_path: string;
   readonly version: string | null;
   readonly refresh: boolean;
+  /** Aborts when the card's reader stops, or when the time of an app read is over. */
+  readonly signal?: AbortSignal;
+  readonly deadline_ms?: number;
 }) => Promise<CatalogAnswer>;

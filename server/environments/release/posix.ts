@@ -1,4 +1,3 @@
-/** POSIX replacement retains inherited descriptors without a spawned wrapper. */
 import { createRequire } from 'node:module';
 import type koffi from 'koffi';
 import { getSystemErrorMessage, getSystemErrorName } from 'node:util';

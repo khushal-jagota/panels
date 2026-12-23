@@ -1,53 +1,50 @@
 # Regular Staff
 
-Regular Staff is the workspace where the owner directs agents, reviews what they propose, and keeps the work that is actually committed.
-
-These pages are a top-level view of each system: what it is for, how it works, and roughly how. Read the page that owns your question, then go to the code for the details. [`AGENTS.md`](AGENTS.md) holds the rules for editing them.
-
-The word list lives in [`CONTEXT.md`](../CONTEXT.md), the engineering rules in [`PRINCIPLES.md`](../PRINCIPLES.md), and the visual rules in [`DESIGN.md`](../DESIGN.md). Step-by-step procedures live under [`ops/`](../ops/). Historical ticket plans live under `orchestration/tickets/` and are not this manual.
+Regular Staff is the workspace where the owner directs agents, reviews what they propose and keeps the work that is committed. Each page here describes one system. [AGENTS.md](AGENTS.md) says how to edit them. Procedures are under [`ops/`](../ops/).
 
 ## Start here
 
-- [The product](product.md) — what Regular Staff is for, and how a piece of work moves through it.
-- [Decisions that must stay put](invariants.md) — the cross-cutting rules a later change has to respect on purpose.
+- [The product](product.md): what Regular Staff is for.
+- [Khushal's decisions](invariants.md): the only settled rules.
 
 ## The work
 
-- [Ticket lifecycle](tickets.md) — one bounded piece of work, its stages, proposals, and the Reviewer for each stage.
-- [Worker types](worker-types.md) — the workflows Regular Staff ships, and where each one pulls a person in.
-- [Worker steps](worker-steps.md) — how a ready Ticket receives its next prompt.
-- [Skills](skills.md) — the instructions an agent actually reads, and who may change them.
+- [Ticket lifecycle](tickets.md): stages, proposals and Reviewers.
+- [Worker types](worker-types.md): the workflows that ship.
+- [Worker steps](worker-steps.md): how a ready Ticket gets its next prompt.
+- [Skills](skills.md): the instructions that agents read.
 
-## People, attention, and screens
+## People, attention and screens
 
-- [Managers and Chief](managers.md) — shared direction, child Tickets, and the conversations that supervise them.
-- [Needs and the mover](needs.md) — the follow-ups a change calls for, and the one loop that carries them out.
-- [Review](review.md) — the pass through everything waiting on the owner.
-- [Measures](measures.md) — dated numbers, the sources that collect them, and datasets.
-- [Historical attention](attention.md) — where the owner's recorded involvement went between two dates.
-- [Projects](projects.md) — the catalog that classifies work and points at a folder.
-- [Design](design.md) — how the visual principles show up, and the shared page kit.
-- [Live screens](live-updates.md) — why an open screen moves after a write.
-- [Usage](usage.md) — allowance, recorded spend, and backend setup.
-- [Notifications](notifications.md) — which events can reach a phone.
-- [The desktop app](desktop.md) — the Mac app: the screens inside Electron, and how they reach one server.
-- [Native iOS compatibility](ios-compatibility.md) — how the server refuses unsupported app builds.
-- [Who may act](authority.md) — the rule behind every guarded call.
+- [Managers and Chief](managers.md): shared direction and child Tickets.
+- [Needs and the mover](needs.md): follow-ups and the loop that runs them.
+- [Review](review.md): everything that waits on the owner.
+- [Sidebar cards](sidebar-cards.md): notices and setup steps in the web sidebar.
+- [Measures](measures.md): dated numbers, their sources and datasets.
+- [Historical attention](attention.md): where the owner was involved between two dates.
+- [Projects](projects.md): the catalog that classifies work.
+- [The setup office](setup-office.md): the picture and the frame of every setup step.
+- [The setup of a new home](home-setup.md): how a home knows that it is new, and the step "Choose your agents".
+- [Design](design.md): visual principles and the shared page kit.
+- [Live screens](live-updates.md): why an open screen moves after a write.
+- [Usage](usage.md): allowance, spend and backend setup.
+- [Notifications](notifications.md): which events can reach a phone.
+- [The desktop app](desktop.md): the Mac app.
+- [Native iOS compatibility](ios-compatibility.md): how the server refuses unsupported app builds.
+- [Who may act](authority.md): the rule behind every guarded call.
 
 ## Talking to an agent
 
-- [Conversations](conversations.md) — the only path into an agent, its notebook, and honest send fates.
-- [Credentials](credentials.md) — named API keys that scripts use without a secret reaching an agent.
-- [Extra machines](executor.md) — Mac and Linux executors run Workers while the home keeps the record.
-- [The command line](cli.md) — how people and Workers act through `panels`.
+- [Conversations](conversations.md): the path into an agent.
+- [Credentials](credentials.md): API keys that scripts use without showing them to an agent.
+- [Extra machines](executor.md): Workers on other Mac and Linux machines.
+- [The command line](cli.md): how people and agents use `panels`.
 
 ## Operating a host
 
-- [Environments](environments.md) — live, staging, Ticket, and local servers on one user account.
-- [Deployment](deployment.md) — how a push to `main` becomes a sealed release, and how the owner installs it.
-- [Backups](backups.md) — verified snapshots and the stopped restore.
-- [Previews](previews.md) — one tailnet link to a Ticket's own dev server.
-- [Diagnostics](vps.md) — home machine measurements.
-- [Measuring speed](../ops/runbooks/measuring-speed.md) — the scripts that time reads, stalls and clicks, and how to run them.
-
-_Last verified: 2026-11-04._
+- [Environments](environments.md): live, staging, Ticket and local servers.
+- [Deployment](deployment.md): from a push to `main` to an installed release.
+- [Backups](backups.md): snapshots and restore.
+- [Previews](previews.md): a tailnet link to a Ticket's running app.
+- [Diagnostics](vps.md): health of the home machine.
+- [Measuring speed](../ops/runbooks/measuring-speed.md): scripts that time reads, stalls and clicks.

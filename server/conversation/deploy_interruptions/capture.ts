@@ -1,4 +1,6 @@
+import { CHIEF_LABEL } from '../../shared/identity.ts';
 /** Read-only capture under the caller's existing snapshot or write transaction. */
+import { CHIEF_AGENT_KEY } from '../../managers/supervisors.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { retained_run_is_unresolved } from '../record/data/lifecycle.ts';
 import { CaptureValidationError } from './contracts.ts';
@@ -6,7 +8,7 @@ import type { CapturedTurn } from './contracts.ts';
 
 export function read_unresolved_turns(
   sql: ReadSql,
-  options: { conversation_ids?: readonly string[]; include_custody_unavailable?: boolean } = {},
+  options: { conversation_ids?: readonly string[] } = {},
 ): readonly CapturedTurn[] {
   const { conversation_ids } = options;
   const tables = new Set(
@@ -33,33 +35,12 @@ export function read_unresolved_turns(
     conversation_ids === undefined
       ? ''
       : `AND conversation_id IN (${conversation_ids.map(() => '?').join(',')}) `;
-  let eligible = "status IN ('intent','running')";
-  if (options.include_custody_unavailable) {
-    eligible +=
-      " OR (status='unavailable' AND EXISTS(SELECT 1 FROM conversation_child_custody c " +
-      'JOIN conversation_turn_occurrences o ON o.conversation_id=c.conversation_id ' +
-      'AND o.occurrence_id=c.occurrence_id AND o.runtime_epoch=c.runtime_epoch ' +
-      'WHERE c.conversation_id=conversation_lifecycle_facts.conversation_id ' +
-      'AND o.turn_number=conversation_lifecycle_facts.turn_number) ' +
-      'AND EXISTS(SELECT 1 FROM conversation_lifecycle_facts prompt ' +
-      'WHERE prompt.conversation_id=conversation_lifecycle_facts.conversation_id ' +
-      'AND prompt.turn_number=conversation_lifecycle_facts.turn_number ' +
-      "AND prompt.kind='attempt' AND prompt.operation='prompt' " +
-      "AND prompt.status IN ('started','unknown')) " +
-      'AND NOT EXISTS(SELECT 1 FROM conversation_lifecycle_facts cancelled ' +
-      'WHERE cancelled.conversation_id=conversation_lifecycle_facts.conversation_id ' +
-      'AND cancelled.turn_number=conversation_lifecycle_facts.turn_number ' +
-      "AND cancelled.kind='attempt' AND cancelled.operation='cancel' " +
-      "AND cancelled.status='accepted'))";
-  }
   const facts = sql.all<{
     conversation_id: unknown;
     turn_number: number;
     status: CapturedTurn['original_status'];
   }>(
-    "SELECT conversation_id,turn_number,status FROM conversation_lifecycle_facts WHERE kind='turn' AND (" +
-      eligible +
-      ') ' +
+    "SELECT conversation_id,turn_number,status FROM conversation_lifecycle_facts WHERE kind='turn' AND status IN ('intent','running') " +
       only +
       'ORDER BY conversation_id,turn_number',
     conversation_ids ?? [],
@@ -115,18 +96,18 @@ export function read_unresolved_turns(
       "SELECT h.owner_id,m.title FROM conversation_history_catalog h JOIN managers m ON m.id=h.owner_id WHERE h.conversation_id=? AND h.owner_kind='manager' LIMIT 1",
       [conversation_id],
     );
-    const chief = sql.get(
-      "SELECT 1 FROM agents WHERE agent_key='chief_of_staff' AND conversation_id=?",
-      [conversation_id],
-    );
+    const chief = sql.get('SELECT 1 FROM agents WHERE agent_key=? AND conversation_id=?', [
+      CHIEF_AGENT_KEY,
+      conversation_id,
+    ]);
     captured.push({
       ...turn,
       display_name:
         owner !== undefined
           ? String(owner.title)
           : chief !== undefined
-            ? 'The Boss'
-            : 'Staff conversation',
+            ? CHIEF_LABEL
+            : 'Conversation',
       owner_kind: owner !== undefined ? 'manager' : chief !== undefined ? 'chief' : 'unknown',
       owner_id: owner !== undefined ? String(owner.owner_id) : chief !== undefined ? 'chief' : null,
     });

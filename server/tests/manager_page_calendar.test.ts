@@ -1,10 +1,8 @@
 import { expect, test } from 'vitest';
 import type { ReadSql } from '../core/database/contracts.ts';
-import { page_readings, page_readings_snapshot } from '../managers/pages.ts';
+import { page_readings_snapshot } from '../managers/pages.ts';
 import { configure_manager_documents } from '../managers/document_dependencies.ts';
 
-// The fixed-date HTTP comparison cannot expose a RealClock DST boundary.
-// No database or server is needed: this seam consumes one saved plain page row.
 const plainPage: ReadSql = {
   get<Row>() {
     return { page: null, page_revision: 2 } as Row;
@@ -18,10 +16,16 @@ test('plain page refresh uses the real calendar across DST and retains fixed tes
   process.env.TZ = 'Europe/Berlin';
   try {
     const now = new Date('2026-03-29T00:30:00+01:00');
-    const real = page_readings(plainPage, null, now);
+    const real = page_readings_snapshot(plainPage, 'chief', now, undefined, {}).read();
     expect(real.status_date).toBe('2026-03-29');
     expect(real.next_refresh_at).toBe(Date.parse('2026-03-30T00:00:00+02:00') / 1000);
-    const fixed = page_readings(plainPage, null, now, '2026-03-29T00:30:00+01:00');
+    const fixed = page_readings_snapshot(
+      plainPage,
+      'chief',
+      now,
+      '2026-03-29T00:30:00+01:00',
+      {},
+    ).read();
     expect(fixed.next_refresh_at).toBe(Date.parse('2026-03-30T00:00:00+01:00') / 1000);
   } finally {
     if (previous === undefined) delete process.env.TZ;
@@ -29,8 +33,6 @@ test('plain page refresh uses the real calendar across DST and retains fixed tes
   }
 });
 
-// The kept charts answer must never outlive its revision: a data set run moves the data
-// revision, and the next read must compute again. No database is needed for this seam.
 test('a page keeps its charts answer only while the revision holds', () => {
   let data = 1,
     computed = 0;
@@ -50,7 +52,7 @@ test('a page keeps its charts answer only while the revision holds', () => {
   };
   const server = {},
     now = new Date('2026-11-04T12:00:00Z'),
-    read = (owner: object) => page_readings_snapshot(chartPage, null, now, undefined, owner);
+    read = (owner: object) => page_readings_snapshot(chartPage, 'chief', now, undefined, owner);
   expect(read(server).read()).toEqual({ computed: 1 });
   expect(read(server).read()).toEqual({ computed: 1 });
   data++;

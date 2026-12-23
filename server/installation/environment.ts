@@ -1,9 +1,8 @@
-/** Deliberate service environment, independent of the installer's runtime settings. */
 import { dirname, join, resolve } from 'node:path';
 import { find_release_executable } from '../environments/release/process.ts';
 import { resolved_path } from '../environments/paths.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
-import { home_path } from '../drivers/core/paths.ts';
+import { home_path, home_stays_unset } from '../drivers/core/paths.ts';
 import { RELEASE_REPOSITORY } from '../environments/release/source.ts';
 import { HOME_UPDATE_TOKEN_FILE } from './configuration.ts';
 import type { HomeInstallRequest, HomeInstallHost } from './contracts.ts';
@@ -23,12 +22,7 @@ export async function home_service_environment(
       if (executable) directories.push(dirname(resolve(executable)));
     }
   }
-  directories.push(
-    '/usr/local/bin',
-    '/usr/bin',
-    '/bin',
-    join(root, 'app/agent_backends/node_modules/.bin'),
-  );
+  directories.push('/usr/local/bin', '/usr/bin', '/bin');
   if (host.system === 'darwin') directories.push('/usr/sbin', '/sbin');
   const environment: Record<string, string> = {
     HOME: host.account_home,
@@ -65,24 +59,23 @@ export async function machine_service_environment(
   for (const { manifest } of BUILT_IN_MANIFESTS) {
     const home = manifest.home;
     if (!home) continue;
-    // A set variable makes macOS Claude read a suffixed Keychain item, which hides the login the
-    // owner already saved. Leave it unset unless the owner set it or the providers are isolated.
-    if (
-      host.system === 'darwin' &&
-      home.leave_unset_on_macos &&
-      !request.isolated_providers &&
-      !host.environment[home.environment_name]
-    )
+    if (request.isolated_providers) {
+      environment[home.environment_name] = await resolved_path(
+        join(root, 'machine/providers', home.isolated_directory_name),
+        host.account_home,
+      );
       continue;
-    const configured = request.isolated_providers
-      ? join(root, 'machine/providers', home.isolated_directory_name)
-      : home_path(home, host.environment, host.account_home, {
-          unset: '||',
-          expand_configured: false,
-        });
-    environment[home.environment_name] = await resolved_path(configured, host.account_home);
+    }
+    const account_path = (variables: Readonly<NodeJS.ProcessEnv>) =>
+      resolved_path(
+        home_path(home, variables, host.account_home, { unset: '||', expand_configured: false }),
+        host.account_home,
+      );
+    const path = await account_path(host.environment);
+    const configured = host.environment[home.environment_name] ? path : null;
+    if (home_stays_unset(home, host.system, configured, await account_path({}))) continue;
+    environment[home.environment_name] = path;
   }
-  // An executable override is kept only on macOS.
   if (host.system === 'darwin')
     for (const { manifest } of BUILT_IN_MANIFESTS) {
       const variable = manifest.executable.override_environment_name;

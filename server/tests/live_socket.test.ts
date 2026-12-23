@@ -1,11 +1,20 @@
+import { HomeCatalogRelay } from '../executor/catalog_relay.ts';
+import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
+import { BackendPickerResources } from '../conversation/snapshot/resource_versions.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { once } from 'node:events';
+import type { IncomingMessage } from 'node:http';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
+import { declared_client } from '../client_versions/identity.ts';
 import { requestOrigin } from '../core/http/origin.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import { requestContext } from '../core/authority/identity.ts';
-import { fixture } from './ticket_fixture.ts';
+import { create, fixture, now } from './ticket_fixture.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { OWNER } from '../core/contracts.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
 import { registerArea } from '../core/authority/register.ts';
@@ -14,10 +23,13 @@ import { loadConfig } from '../core/config.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import type { StreamCloseRecord } from '../core/http/live_streams/records.ts';
 import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
+import { create_manager } from '../managers/data.ts';
 import { LiveSubscriptions } from '../live_updates/registry.ts';
 import { install_live_socket } from '../live_updates/socket.ts';
+import { initialize_server_location } from '../server_link/data.ts';
+import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
 import type { LiveEnvelope } from '../live_updates/contracts.ts';
-import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
+import type { CurrentViewSnapshot } from '../shared/navigation.ts';
 
 // Distinct gap: no test opened a real WebSocket on the real admission, the navigation producer
 // and the close record. This host is the navigation admission test's host plus the live socket.
@@ -39,12 +51,14 @@ let changes: ChangeSignal;
 let navigation: ReturnType<typeof createSignalNavigationRuntime>;
 let producer: SignalPublicationCoordinator;
 let address: string;
+let config: ReturnType<typeof loadConfig>;
+let database: ReturnType<typeof fixture>;
 const closes: StreamCloseRecord[] = [];
 
 beforeEach(async () => {
   closes.length = 0;
   let attached = false;
-  const database = fixture({
+  database = fixture({
     commitSteps: [
       (tx) => producer?.finalize_signal(tx),
       (tx) => {
@@ -54,7 +68,6 @@ beforeEach(async () => {
   });
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'view-epoch',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
   });
   producer = new SignalPublicationCoordinator({ database, require_runtime_ownership: () => {} });
   producer.bind_runtime(() => null);
@@ -62,7 +75,7 @@ beforeEach(async () => {
   navigation = createSignalNavigationRuntime(producer);
   navigation.attach();
   attached = true;
-  const config = loadConfig(undefined, {
+  config = loadConfig(undefined, {
     PLAN_TEST_MODE: '1',
     PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
     PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: LOGIN,
@@ -73,8 +86,9 @@ beforeEach(async () => {
   const subscriptions = new LiveSubscriptions();
   app = Fastify({ forceCloseConnections: true });
   installMiddleware(app, config);
-  app.post('/api/chief/conversation/send', async (request: FastifyRequest) => ({
+  app.post('/api/managers/chief/conversation/send', async (request: FastifyRequest) => ({
     principal: requestContext(request).principal.kind,
+    name: declared_client(request.headers['x-panels-client'])?.name,
     body: request.body,
   }));
   app.get('/api/artifact-catalog/ticket/example', async (request: FastifyRequest) => ({
@@ -132,14 +146,16 @@ async function refusal(extra: Record<string, string>): Promise<number> {
   return (response as { statusCode: number }).statusCode;
 }
 
-test('the upgrade needs the login and an allowed origin, and a socket with no origin is native', async () => {
+test('the upgrade needs an allowed origin on every home and the login on a hosted one, and a socket with no origin is native', async () => {
   expect(await refusal({})).toBe(403);
   expect(await refusal(headers({ Origin: 'https://evil.example.test' }))).toBe(403);
   for (const origin of [WEB_ORIGIN, 'panels://app', undefined]) {
+    const name = origin === 'panels://app' ? 'Khushal’s MacBook Pro' : undefined;
     const client = connect(
       headers(
         origin ? { Origin: origin, Host: 'panels.example.test', 'X-Forwarded-Proto': 'https' } : {},
       ),
+      { ...browser, name },
     );
     await client.hello();
     expect(await client.next(0)).toMatchObject({ kind: 'ready', data: { requests: !!origin } });
@@ -147,7 +163,7 @@ test('the upgrade needs the login and an allowed origin, and a socket with no or
       // The upgrade alone cannot prove that the write goes through HTTP admission.
       const request = {
         op: 'request',
-        path: '/api/chief/conversation/send',
+        path: '/api/managers/chief/conversation/send',
         body: '{"text":"hello"}',
       };
       client.socket.send(JSON.stringify({ ...request, id: 1, sha: 'stale-screens' }));
@@ -158,7 +174,11 @@ test('the upgrade needs the login and an allowed origin, and a socket with no or
       client.socket.send(JSON.stringify({ ...request, id: 2 }));
       const answer = (await client.next(2)).data as { status: number; body: string };
       expect(answer.status).toBe(200);
-      expect(JSON.parse(answer.body)).toEqual({ principal: 'owner', body: { text: 'hello' } });
+      expect(JSON.parse(answer.body)).toEqual({
+        principal: 'owner',
+        name,
+        body: { text: 'hello' },
+      });
       // Absolute artifact links count only when the catalog sees the same origin as HTTP.
       const path = '/api/artifact-catalog/ticket/example?limit=1';
       client.socket.send(JSON.stringify({ op: 'request', path, id: 3 }));
@@ -167,6 +187,19 @@ test('the upgrade needs the login and an allowed origin, and a socket with no or
       client.socket.send(JSON.stringify({ op: 'request', path, id: 4, known: summary.digest }));
       expect((await client.next(4)).data).toMatchObject({ status: 304, body: '' });
     }
+    client.socket.close();
+    await client.closed;
+  }
+  // Without Tailscale, the address of the server is the Host. A raw upgrade skips the request
+  // hooks, so the HTTP write test does not cover it.
+  config.trusted_ingress_provider = null;
+  expect(await refusal({ Host: 'other.example.test' })).toBe(403);
+  for (const origin of ['https://other.example.test', 'null'])
+    expect(await refusal({ Origin: origin })).toBe(403);
+  for (const origin of [address.replace('ws:', 'http:'), 'panels://app', undefined]) {
+    const client = connect(origin ? { Origin: origin } : {});
+    await client.hello();
+    expect(await client.next(0)).toMatchObject({ kind: 'ready', data: { requests: !!origin } });
     client.socket.close();
     await client.closed;
   }
@@ -194,7 +227,7 @@ test('compression is offered to a client that asks, and a client that does not a
   plain.close();
 });
 
-test('the first frame refuses invalid identities and outdated desktop and iPhone clients', async () => {
+test('the first frame refuses invalid identities, outdated clients and a removed device', async () => {
   const bad = connect();
   await once(bad.socket, 'open');
   bad.socket.send('{"op":"subscribe"}');
@@ -217,8 +250,17 @@ test('the first frame refuses invalid identities and outdated desktop and iPhone
   const supported = connect(headers(), { ...iphone, build: MINIMUM_SUPPORTED_BUILD });
   await supported.hello();
   expect((await supported.next(0)).kind).toBe('ready');
-  supported.socket.close();
-  await supported.closed;
+
+  // Removed on another device: the open socket closes at the next change, and a new one is refused.
+  database.write((tx) =>
+    tx.run("UPDATE client_versions SET removed_at=1 WHERE kind='ios' AND device_id='phone'"),
+  );
+  changes.emit();
+  expect(await supported.closed).toBe(4004);
+  const removed = connect(headers(), { ...iphone, build: MINIMUM_SUPPORTED_BUILD });
+  await removed.hello();
+  expect(await removed.closed).toBe(4004);
+  expect(removed.frames).toEqual([]);
 });
 
 test('a subscription carries the snapshot, a failed one leaves the socket open, and the close is recorded', async () => {
@@ -238,6 +280,38 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   expect(snapshot).toMatchObject({ seq: 2, sub: 'nav', kind: 'snapshot' });
   expect(snapshot.data).toEqual(old);
 
+  // The iPhone app cannot read a Manager with a null project.
+  const manager = database.write((tx) => {
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    return create_manager(tx, { title: 'Garden', project_id: null, clock: buildClock(config) }).id;
+  });
+  const selected = JSON.stringify({
+    ...JSON.parse(view),
+    selected: { kind: 'manager', id: manager },
+  });
+  for (const [identity, project_id] of [
+    [browser, null],
+    [{ kind: 'ios', device_id: 'phone', version: '1', build: MINIMUM_SUPPORTED_BUILD }, ''],
+  ] as const) {
+    const app_client = connect(headers(), identity);
+    await app_client.hello();
+    await app_client.next(0);
+    app_client.socket.send(
+      JSON.stringify({
+        op: 'subscribe',
+        id: 'one',
+        kind: 'navigation',
+        params: { view: selected },
+      }),
+    );
+    const { data } = (await app_client.next(1)) as { data: CurrentViewSnapshot };
+    expect(data.content.records.find((row) => row.kind === 'manager')!.value).toMatchObject({
+      project_id,
+    });
+    app_client.socket.close();
+    await app_client.closed;
+  }
+
   client.socket.send(
     JSON.stringify({ op: 'subscribe', id: 'bad', kind: 'navigation', params: {} }),
   );
@@ -247,8 +321,75 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
     kind: 'ended',
     data: { status: 422 },
   });
-  changes.emit();
+  // The socket has drained all prior frames. Only this isolated card commit emits.
+  let observing = false;
+  const cards = fixture({
+    onChange: () => {
+      if (observing) changes.emit();
+    },
+  });
+  const key = parse_backend_instance_id('letta');
+  const runtime = create_backend_runtime({ database: cards, config, now: () => new Date() });
+  const resources = new BackendPickerResources({ ...runtime, backend_ids: [key] });
+  const saved = () =>
+    cards.read((sql) =>
+      resources.capture(sql, {} as FastifyRequest, '/api/conversation/backends')!,
+    );
+  const wait_result = vi
+    .fn()
+    .mockResolvedValueOnce({
+      model_list: {
+        backend_key: key,
+        installed: true,
+        version: '1',
+        executable_path: '/fixture/letta',
+        identity: null,
+        available_models: [{ model_id: 'ollama/local' }],
+        default_model_id: null,
+        reasoning_effort_options: [],
+        default_reasoning_effort: null,
+        update_advisory: null,
+        diagnoses: [],
+        models_complete: true,
+      },
+    })
+    .mockResolvedValue(null);
+  const relay = new HomeCatalogRelay(
+    cards,
+    { owns_conversation: () => false },
+    { machine_id: HOME_MACHINE_ID, current_identity: () => null, is_present: () => true },
+    {
+      put_model_list_request: async () => ({ command_id: 'fixture' }) as never,
+      wait_result,
+      withdraw_waiting: vi.fn(),
+    },
+  );
+  await relay.snapshot(key);
+  const good = saved();
+  const body = async (resource: typeof good) =>
+    JSON.parse(JSON.stringify(await resource.read())).backends[0];
+  const initial = await body(good);
+  expect(initial.readiness).toMatchObject({
+    selectable: true,
+    login: { state: 'unknown' },
+    models: { stale: false },
+  });
+  expect(initial.readiness.models.last_good_at).toBeTruthy();
+  observing = true;
+  await relay.snapshot(key, { refresh: true });
   expect(await client.next(3)).toMatchObject({ seq: 4, sub: null, kind: 'change' });
+  observing = false;
+  const updated = saved();
+  expect(updated.revision).not.toBe(good.revision);
+  const stale = await body(updated);
+  expect(stale.available_models).toEqual(initial.available_models);
+  expect(stale.readiness.models).toEqual({
+    stale: true,
+    reason: 'The machine did not answer in time.',
+    last_good_at: initial.readiness.models.last_good_at,
+  });
+  expect(wait_result).toHaveBeenCalledTimes(2);
+  await relay.stop({ deadline: performance.now() / 1000 + 5 });
 
   client.socket.close();
   expect(await client.closed).toBe(1005);
@@ -274,6 +415,31 @@ test('a stopping server closes its sockets with "server restarting"', async () =
   expect(closes.at(-1)).toMatchObject({ closed_by: 'server_pre_close', close_code: 4002 });
 });
 
+// Risk: a raw upgrade skips the request hook, so a server that moved kept its old live connections
+// and took new ones. The app then looked connected and showed old data.
+test('a server that moved ends its live connections and refuses new ones with its new address', async () => {
+  const location = initialize_server_location(database);
+  const client = connect();
+  await client.hello();
+  await client.next(0);
+  database.write((tx) =>
+    tx.run("UPDATE server_link SET state='moved', server_url='https://new.example.test'"),
+  );
+  changes.emit();
+  expect(await client.closed).toBe(4002);
+  expect(client.frames.map(({ kind }) => kind)).not.toContain('change');
+
+  const late = new WebSocket(address + '/api/live', { headers: headers() });
+  const [, response] = (await once(late, 'unexpected-response')) as [unknown, IncomingMessage];
+  const chunks: Buffer[] = [];
+  for await (const chunk of response) chunks.push(chunk as Buffer);
+  const moved = { ...location, state: 'moved', server_url: 'https://new.example.test' };
+  expect(response.statusCode).toBe(503);
+  expect(JSON.parse(Buffer.concat(chunks).toString())).toEqual(moved);
+  const header = response.headers[SERVER_LOCATION_HEADER] as string;
+  expect(JSON.parse(Buffer.from(header, 'base64url').toString())).toEqual(moved);
+});
+
 // Distinct gap: a permit assertion cannot prove that the real delivery ends. The producer is
 // revoked for real, and the same host then admits a fresh snapshot after reattachment.
 test('revoking the producer ends an open navigation subscription and reattachment admits a fresh snapshot', async () => {
@@ -295,6 +461,8 @@ test('revoking the producer ends an open navigation subscription and reattachmen
   const fresh = (await client.next(3)).data as CurrentViewSnapshot;
   expect(fresh.mode).toBe('current');
   expect(fresh.authority.permit.installation_id).not.toBe(old.authority.permit.installation_id);
+  // A device keeps its unsent skips under this name, so it must outlast a restart.
+  expect(fresh.authority.permit.scope).toBe(old.authority.permit.scope);
   expect(fresh.authority.delivery_session_id).toBe(old.authority.delivery_session_id);
 });
 
@@ -354,9 +522,72 @@ test('a scope change on an open navigation subscription answers with a rescope, 
   expect(repeat).toMatchObject({ windows: [], upserts: [] });
   expect(repeat.window_order).toHaveLength(1);
 
+  const blocker = create(database, { title: 'Blocker' });
+  const free = create(database, { title: 'Free' });
+  // 520 more Tickets go past the 512 records of a page read.
+  database.write((tx) => {
+    for (const table of ['records', 'view_index', 'view_memberships']) {
+      const columns = tx
+        .all<{ name: string }>('SELECT name FROM pragma_table_info(?)', [`navigation_${table}`])
+        .map(({ name }) => (name === 'id' ? "'quiet_'||n" : name));
+      tx.run(
+        `WITH RECURSIVE copies(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM copies WHERE n<520)
+        INSERT INTO navigation_${table} SELECT ${columns.join(',')}
+        FROM navigation_${table}, copies WHERE kind='ticket' AND id=?`,
+        [free.id],
+      );
+    }
+  });
+  type Rows = {
+    scope_generation: number;
+    upserts: Array<{ kind: string; id: string; value: { group?: string } }>;
+    windows: CurrentViewSnapshot['content']['windows'];
+  };
+  let read = 3;
+  let scope = 3;
+  /** The next frame of the asked scope that holds rows, past change signals and checkpoints. */
+  const rows = async (): Promise<Rows> => {
+    for (;;) {
+      const { kind, data } = await client.next(++read);
+      if ((kind === 'patch' || kind === 'rescope') && (data as Rows).scope_generation === scope)
+        return data as Rows;
+    }
+  };
+  const sidebar = {
+    ...JSON.parse(next),
+    windows: [{ ...JSON.parse(next).windows[0], section: 'active_tickets', limit: 0 }],
+  };
+  const ask = (selected: object | null) =>
+    client.socket.send(
+      JSON.stringify({
+        op: 'rescope',
+        id: 'nav',
+        params: { view: JSON.stringify({ ...sidebar, selected, scope_generation: ++scope }) },
+      }),
+    );
+  ask(null);
+  const whole = await rows();
+  expect(whole.windows[0]).toMatchObject({ total: 522, next: null, previous: null });
+  expect(whole.windows[0].members).toHaveLength(522);
+  expect(whole.upserts.filter((row) => row.kind === 'ticket')).toHaveLength(522);
+  ask({ kind: 'ticket', id: free.id });
+  expect(await rows()).toMatchObject({ upserts: [], windows: [] });
+  ask(null);
+  await rows();
+  const listed = (sent: Rows) => sent.windows[0].members.some((row) => row.id === free.id);
+  database.write((tx) => apply(tx, 'block', blocker.id, free.id, now));
+  changes.emit();
+  expect(listed(await rows())).toBe(false);
+  database.write((tx) => apply(tx, 'unblock', blocker.id, free.id, now));
+  changes.emit();
+  const freed = await rows();
+  expect(listed(freed)).toBe(true);
+  expect(freed.upserts.map((row) => [row.id, row.value.group])).toContainEqual([free.id, 'agent']);
+
   // A refused scope ends only that subscription, with the status a subscribe would get.
   client.socket.send(JSON.stringify({ op: 'rescope', id: 'nav', params: {} }));
-  expect(await client.next(4)).toMatchObject({ sub: 'nav', kind: 'ended', data: { status: 422 } });
+  while ((await client.next(++read)).kind !== 'ended');
+  expect(await client.next(read)).toMatchObject({ sub: 'nav', data: { status: 422 } });
   changes.emit();
-  expect(await client.next(5)).toMatchObject({ sub: null, kind: 'change' });
+  expect(await client.next(++read)).toMatchObject({ sub: null, kind: 'change' });
 });

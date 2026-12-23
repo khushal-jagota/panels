@@ -1,4 +1,3 @@
-/** The canonical consumer pair needs no transport, listener, or provider process. */
 import { readFileSync } from 'node:fs';
 import { createDatabase } from '../../core/database/index.ts';
 import { TestClock } from '../../core/clock.ts';
@@ -17,6 +16,7 @@ import { FileStaging } from '../home_files.ts';
 import { open_child_assignment } from '../data/child_custody.ts';
 import { decode_value } from '../protocol.ts';
 import type { WireTypes } from '../wire.generated.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 
 const spec = JSON.parse(readFileSync(0, 'utf8')) as unknown as {
   path: string;
@@ -52,7 +52,7 @@ const runs = {
   },
 };
 const inbox = new MachineInbox(
-  new InboxStore(database, new FileStaging(spec.path)),
+  new InboxStore(database, new FileStaging(spec.path, ORIGINAL_MAC_MACHINE_ID)),
   new TestClock('2025-10-09T08:53:20+00:00'),
   runs,
 );

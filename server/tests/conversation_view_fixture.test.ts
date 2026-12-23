@@ -42,7 +42,6 @@ const fixtures = JSON.parse(source.toString()) as Fixture[];
 const oracle = JSON.parse(
   readFileSync(resolve(root, 'server/conversation/views/fixture_oracle.json'), 'utf8'),
 ) as Oracle;
-// The same ten event histories must still produce the original wire pages.
 test('raw and saved conversation histories match both lens pages, paging and late results', () => {
   expect(createHash('sha256').update(source).digest('hex')).toBe(oracle.source_sha256);
   expect(fixtures.map((value) => value.name)).toEqual(oracle.fixtures.map((value) => value.name));
@@ -129,6 +128,18 @@ function compare_history() {
         });
     }
     for (let i = 0; i < HISTORY_PAGE_ITEMS + 1; i++) add('system_notice', { notice_text: 'Water' });
+    // Narration splits ordinary work into groups. A page through the middle
+    // must keep each boundary and count, even when the timeline skips work.
+    for (let i = 0; i < 3 * HISTORY_PAGE_ITEMS; i++) {
+      add('agent_message', { content: [{ piece: 'text', text: 'Row ' + i }] });
+      if ((i + 1) % 60 !== 0) continue;
+      add('tool_call_started', {
+        tool_call_id: 'mixed' + i,
+        title: 'Read file',
+        tool_kind: 'read',
+        detail: 'plot',
+      });
+    }
     // Neither a repeated result nor a reused call ID can hide an earlier failed send.
     const send = {
       tool_call_id: 'send',
@@ -159,7 +170,7 @@ function compare_history() {
   });
   const pages = () =>
     database.read((sql) =>
-      (['focus', 'full'] as const).map((lens) => {
+      (['focus', 'team', 'full'] as const).map((lens) => {
         const scopes: ViewHistoryScope[] = [
           { kind: 'timeline', key: null },
           { kind: 'turn', key: 'turn:e1' },
@@ -201,9 +212,7 @@ function compare_history() {
   const raw = pages();
   expect(database.write((tx) => build_facts_batch(tx, id))).toBe(true);
   expect(pages()).toEqual(raw);
-  while (database.write((tx) => build_facts_batch(tx, id))) {
-    /* resume */
-  }
+  while (database.write((tx) => build_facts_batch(tx, id))) {}
   expect(
     database.read((sql) =>
       sql.get(
@@ -213,8 +222,8 @@ function compare_history() {
   ).toEqual({ result_sequence: n, outcome: 'failed' });
   expect(pages()).toEqual(raw);
   database.write((tx) => tx.run('UPDATE conversation_fact_state SET version=0'));
-  // Only lock conflicts get a short, silent retry. A full disk must not
-  // monopolize the writer or strand the cursor after the disk recovers.
+  // Only lock conflicts get a short, silent retry; a full disk must not monopolize the writer or
+  // strand the cursor after recovery.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   const admission = new WriteAdmission(null);
@@ -270,8 +279,6 @@ function compare_history() {
     vi.useRealTimers();
   }
 }
-// A late task end and a retry affect older pages outside the turn batch.
-// Reuse the same database to compare the live frame with a fresh read.
 test('a later turn can change a task and remove a refusal outside the page', () => {
   const database = database_fixture();
   const id = 'archive';
@@ -296,7 +303,10 @@ test('a later turn can change a task and remove a refusal outside the page', () 
       failure_detail: 'lost',
     });
     for (let i = 3; i <= 203; i++)
-      add(i, 'turn_ended', { ending: i === 3 ? 'failed' : 'completed', error_summary: null });
+      add(i, 'turn_ended', {
+        ending: i === 3 || i === 96 ? 'failed' : 'completed',
+        error_summary: null,
+      });
     add(204, 'background_task_ended', {
       task_id: 'plant',
       task_description: 'Plant',
@@ -314,6 +324,7 @@ test('a later turn can change a task and remove a refusal outside the page', () 
     expect(read_page(sql, id, 'focus').items.map((item) => item.key)).toEqual([
       'e1',
       'e3',
+      'e96',
       'e205',
       'turn:e205',
     ]);
@@ -326,7 +337,6 @@ test('a later turn can change a task and remove a refusal outside the page', () 
       stopped_without_ending: false,
     } as Parameters<typeof conversation_view_changes>[5]);
     expect(changes?.removed_keys).toContain('e2');
-    // Focus never showed the failed system prompt. Its removal cannot invalidate the timeline.
     const focus = conversation_view_changes(sql, id, 'focus', 203, [], {
       stopped_without_ending: false,
     } as Parameters<typeof conversation_view_changes>[5]);

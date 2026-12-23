@@ -9,10 +9,10 @@ import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { TranscriptUsageSource } from '../../drivers/core/usage.ts';
 import type { MachineBackendControls } from '../../executor/backend_control_relay.ts';
 import type { BackendHttpRuntime } from '../snapshot/contracts.ts';
+import type { RecordedUsageWindows } from './recorded_windows.ts';
 export type NonNegativeInt = number;
 export type TrimmedNonEmptyString = string;
 export type IsoDateTime = string;
-/** A backend instance id, or a usage source that is not a backend, such as `grok`. */
 export type UsageProviderKind = string;
 export type UsageDay = string & { readonly __brand: 'UsageDay' };
 export type UsageResolution = 'day' | 'hour';
@@ -79,6 +79,43 @@ export interface UsageSummary {
   readonly pricing: UsagePricing;
   readonly scanDurationMs: NonNegativeInt;
 }
+/** A source in a merged summary, with the machine that read it. */
+export interface MergedUsageSource extends UsageSource {
+  readonly machineId: string;
+  readonly machineName: string;
+}
+export interface MergedUsageSummary extends UsageSummary {
+  readonly sources: ReadonlyArray<MergedUsageSource>;
+}
+/** One machine's part in the merged totals of a window. */
+export interface RecordedUsageMachine {
+  readonly machine_id: string;
+  readonly name: string;
+  readonly is_home: boolean;
+  /**
+   * `included`: in the totals. `reading`: not in them yet. `missing`: not in them.
+   * `saved`: its last read failed, and the totals hold the one before.
+   */
+  readonly state: 'included' | 'reading' | 'missing' | 'saved';
+  /** The server waits for this machine's answer now. */
+  readonly checking: boolean;
+  /** Why its newest read failed, on its own. Null after a success, or before any answer. */
+  readonly reason: string | null;
+  /** The sentence that every app shows. Null for an included machine. */
+  readonly notice: string | null;
+}
+/** `GET /api/conversation/usage/recorded`: every machine's recorded usage for one window. */
+export interface RecordedUsage {
+  /**
+   * False: this server holds nothing for the window, as after a restart. An app then keeps the
+   * totals that it shows. The window is held again when a page opens or refreshes it.
+   */
+  readonly held: boolean;
+  /** Null until the first machine answers. */
+  readonly summary: MergedUsageSummary | null;
+  /** Every machine, the home first. */
+  readonly machines: readonly RecordedUsageMachine[];
+}
 export interface ServerProviderUsageWindow {
   readonly id: TrimmedNonEmptyString;
   readonly kind: 'session' | 'weekly' | 'monthly' | 'other';
@@ -111,7 +148,6 @@ export class UsageReadError extends Error {
     this.detail = detail;
   }
 }
-/** The service no longer admits work after lifecycle shutdown starts. */
 export class UsageServiceStopped extends Error {
   constructor() {
     super('Usage service is stopping.');
@@ -127,19 +163,15 @@ export interface UsageModelPriceOverride {
 export interface UsageSettings {
   readonly usagePriceOverrides?: Readonly<Record<string, UsageModelPriceOverride>>;
 }
-/** One directory of transcripts, and the parser module that reads it. */
 export interface TranscriptDirectory {
   readonly provider: UsageProviderKind;
   readonly dir: string;
-  /** Restricts the walk to one basename. */
   readonly fileName?: string;
   readonly kind: TranscriptUsageSource['kind'];
-  /** An absolute file URL whose default export reads `kind` transcripts. */
   readonly parser_module: string;
 }
 export type TranscriptDirectories =
   readonly TranscriptDirectory[] | ((settings: UsageSettings) => readonly TranscriptDirectory[]);
-/** A backend instance's transcripts, under the instance id. */
 export interface UsageTranscriptSource {
   readonly provider: string;
   readonly source: TranscriptUsageSource;
@@ -150,32 +182,26 @@ export interface RatesFetcher {
 export interface UsageServiceOptions {
   readonly ratesFetcher?: RatesFetcher;
   readonly settingsProvider?: () => UsageSettings;
-  /** Epoch milliseconds. */
   readonly now?: () => number;
 }
 export interface RecordedUsageService {
   readSummary(input: UsageSummaryInput): Promise<UsageSummary>;
   refreshRates(): Promise<UsagePricing>;
   finish_operations(options: StopOptions): Promise<void>;
-  /** Actual resource completion, independent of a timed-out stop observer. */
   settled(): Promise<void>;
-  /** Shared absolute monotonic deadline, in performance.now()/1000 seconds. */
   stop?(options: { readonly deadline: number }): Promise<void>;
 }
 export interface UsageHttpRuntime {
   readonly conversation_runtime_available: boolean;
-  /** The backend instances whose allowance limits the routes report, in card order. */
   readonly backend_ids: readonly BackendInstanceId[];
   readonly recorded_usage: RecordedUsageService;
   readonly backend_state: BackendStateStore | null;
-  /** A joined machine's controls, which read that machine's recorded usage. */
   readonly machine_backends?: (machine_id: string) => MachineBackendControls | null;
-  /** The one allowance refresh. Absent: the server cannot refresh allowances. */
+  /** The merged usage that this server holds, one answer for each window. */
+  readonly recorded_windows: RecordedUsageWindows;
+  announce(): void;
+  run(operation: () => Promise<void>): Promise<void>;
   readonly allowance_refresh?: {
     readonly backends: BackendHttpRuntime;
-    /** Tell open screens to read again. */
-    announce(): void;
-    /** Shutdown waits for a run admitted here. */
-    run(operation: () => Promise<void>): Promise<void>;
   };
 }

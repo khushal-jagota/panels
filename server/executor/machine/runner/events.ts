@@ -1,10 +1,7 @@
-/** Native events share the command owner's asks and one durable publication door. */
 import {
   AgentTurnStarted,
   ToolCallStarted,
-  ToolCallProgress,
   ToolCallFinished,
-  UserInputFailed,
   PermissionAskRaised,
   UserInputRequested,
   TurnEnded,
@@ -24,22 +21,21 @@ import type {
   MachineRunnerEventsContract,
 } from './lifecycle_contracts.ts';
 import { bounded_detail, same_wire } from './logic/outcomes.ts';
+import { event_without_keys } from './logic/key_redaction.ts';
 import { randomUUID } from 'node:crypto';
 import { decode_value } from '../../protocol.ts';
 import { same_reference } from '../../child_reference.ts';
 
-function bounded_event(event: BackendEventValue): BackendEventValue {
-  if (
-    (event instanceof ToolCallStarted ||
-      event instanceof ToolCallProgress ||
-      event instanceof ToolCallFinished ||
-      event instanceof UserInputFailed) &&
-    event.detail !== null
-  )
-    return Reflect.construct(Object.getPrototypeOf(event).constructor, [
-      { ...event, detail: bounded_detail(event.detail) },
-    ]) as BackendEventValue;
-  return event;
+/** Keys go before the length cut, which could leave most of one behind. */
+function clean_arguments(event: BackendEventValue, capability: string) {
+  const [method, encoded] = encode_backend_event(event);
+  const arguments_ = event_without_keys(encoded, capability);
+  return [
+    method,
+    typeof arguments_.detail === 'string'
+      ? { ...arguments_, detail: bounded_detail(arguments_.detail) }
+      : arguments_,
+  ] as const;
 }
 export class MachineRunnerEvents implements MachineRunnerEventsContract {
   private readonly dependencies: MachineEventsDependencies;
@@ -49,7 +45,7 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
   event_sink(reference: ChildReference): BackendEventSink {
     return {
       start_agent_turn: async (reason, signal, options) => {
-        // Older homes cannot decode this event. Keep their native reader unblocked.
+        // Older homes cannot decode this event, so their native reader must stay unblocked.
         if (this.dependencies.supports_agent_turns?.() !== true) return null;
         const confirm = this.dependencies.confirm_agent_turn;
         if (confirm === undefined)
@@ -72,8 +68,9 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
             const native_timer =
               options?.native_timer === true &&
               this.dependencies.supports_native_timers?.() === true;
-            const [method, arguments_] = encode_backend_event(
+            const [method, arguments_] = clean_arguments(
               new AgentTurnStarted({ reason, native_timer }),
+              child.capability,
             );
             await this.dependencies.publication.add({
               submission_id,
@@ -114,14 +111,13 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
       admits_native_timers: () =>
         this.dependencies.supports_agent_turns?.() === true &&
         this.dependencies.supports_native_timers?.() === true,
-      report: async (turn, input) => {
-        // An older home cannot decode it, and keeps its previous idle policy.
+      report: async (turn, event) => {
+        // An older home cannot decode this event and keeps its previous idle policy.
         if (
-          input instanceof NativeTimersReported &&
+          event instanceof NativeTimersReported &&
           this.dependencies.supports_native_timers?.() !== true
         )
           return;
-        const event = bounded_event(input);
         // All events share the outbox sequence. A server pause cannot discard deltas
         // or let completed output overtake the tool progress that precedes it.
         await this.report_event(reference, turn, event);
@@ -174,7 +170,7 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
     } else if (event instanceof BackgroundTaskStarted) child.background_task_ids.add(event.task_id);
     else if (event instanceof BackgroundTaskEnded) child.background_task_ids.delete(event.task_id);
     else if (event instanceof BackendStreamEnded) child.background_task_ids.clear();
-    const [method, arguments_] = encode_backend_event(event);
+    const [method, arguments_] = clean_arguments(event, child.capability);
     const files_can_differ =
       method === 'agent_message_completed' ||
       method === 'tool_call_finished' ||

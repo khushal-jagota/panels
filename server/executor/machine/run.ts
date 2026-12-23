@@ -1,4 +1,3 @@
-/** CLI ownership around the fixed supervisor or its versioned Mac host child. */
 import { MachineServerLink } from '../../server_link/machine.ts';
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
@@ -18,6 +17,7 @@ import {
   MACHINE_SERVICE_TRIAL_ENV,
   MACHINE_WORKER_APP_ENV,
 } from './configuration.ts';
+import { removal_order } from './removal/order.ts';
 import { launch_server_folders } from './server_folders.ts';
 import { FilesService } from './files.ts';
 import { run_machine_service } from './host/entry.ts';
@@ -34,8 +34,6 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
       invocation.values.panels_server_url as string,
     ).current_url;
     validate_executor_launch(executor_id, revision, panels_server_url);
-    // Only the server's own machine code, with the home identity, works in the server's
-    // folder. The choice is saved, so it keeps those folders after the server moves away.
     const server_folders = launch_server_folders(paths.root, executor_id, panels_server_url);
     if (server_folders !== null) paths = new ExecutorPaths(paths.root, server_folders);
   } catch (error) {
@@ -53,8 +51,20 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
     panels_server_url,
   ];
   const runtime = machine_runtime_settings(invocation.environment);
+  // The outer supervisor stays at the version of the install, so the removal runs in this program.
+  const remove_when_ordered = async (): Promise<CommandResult | null> => {
+    if ((await removal_order(paths)) === null) return null;
+    const { run_removal } = await import('./removal/run.ts');
+    const { environment } = invocation;
+    const removal = { paths, executor_id, revision, panels_server_url, environment };
+    return { exit_code: await run_removal(removal), stdout: '', stderr: '' };
+  };
   if (runtime.child) {
+    const removed = await remove_when_ordered();
+    if (removed !== null) return removed;
     if (runtime.ready_path !== null && invocation.environment[MACHINE_SERVICE_TRIAL_ENV] !== '1') {
+      const { keep_agents_of_previous_runtime } = await import('./runtime/keep_previous_agents.ts');
+      await keep_agents_of_previous_runtime(paths.root, invocation.environment);
       const { bridge_machine_service } = await import('./runtime/machine_service_trial.ts');
       await bridge_machine_service(
         paths.root,
@@ -71,8 +81,8 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
         );
       } catch (error) {
         if (!(error instanceof MacLauncherRecoveryBlocked)) throw error;
-        // This supervised runtime cannot safely start Workers. A successful stop keeps
-        // the permanent launchd job from respawning it on the same retained error.
+        // This supervised runtime cannot safely start Workers, and a successful stop keeps
+        // launchd from respawning it on the same retained error.
         return { exit_code: 0, stdout: '', stderr: error.message + '\n' };
       }
     }
@@ -90,21 +100,18 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
     }
-    return {
-      exit_code: await run_machine_service(
-        {
-          paths,
-          revision,
-          ...(build_id === undefined ? {} : { build_id }),
-          executor_id,
-          panels_server_url,
-          runtime,
-        },
-        invocation.environment,
-      ),
-      stdout: '',
-      stderr: '',
-    };
+    const exit_code = await run_machine_service(
+      {
+        paths,
+        revision,
+        ...(build_id === undefined ? {} : { build_id }),
+        executor_id,
+        panels_server_url,
+        runtime,
+      },
+      invocation.environment,
+    );
+    return (await remove_when_ordered()) ?? { exit_code, stdout: '', stderr: '' };
   }
   const child_processes = new ChildProcesses();
   const one_shot_children = new OneShotChildren(child_processes);

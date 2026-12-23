@@ -8,7 +8,6 @@ function remaining(d: WorkflowDefinition, stage: string) {
   return d.stages.slice(stage_index(d, stage)).filter((s) => !s.is_terminal);
 }
 
-/** Only this summary is materialized for old clients and indexed reads. */
 export function review_plan(d: WorkflowDefinition, stage: string, reviewers: StageReviewers) {
   const stages = remaining(d, stage);
   if (
@@ -31,7 +30,6 @@ export function initial_reviews(d: WorkflowDefinition, ceiling: string, holder: 
   );
 }
 
-/** A shortcut changes only the interval through its target, inclusive. */
 export function shortcut(
   d: WorkflowDefinition,
   stage: string,
@@ -67,13 +65,13 @@ export function check_expected_reviews(plan: StageReviewers, expected?: StageRev
     );
 }
 
-export function edit_reviews(t: Ticket, edit: TicketEdit, kind: string, manager: string | null) {
+export function edit_reviews(t: Ticket, edit: TicketEdit, manager: string) {
   check_expected_reviews(t.stage_reviewers, edit.expected_stage_reviewers);
-  const moved = manager !== t.manager_id || kind !== t.manager_kind;
+  const moved = manager !== t.manager_id;
   let plan = { ...t.stage_reviewers };
   if (moved)
     for (const [stage, p] of Object.entries(plan)) {
-      if (p && !eligible_holder(p, kind, manager)) plan[stage] = edit.ceiling_holder ?? OWNER;
+      if (p && !eligible_holder(p, manager)) plan[stage] = edit.ceiling_holder ?? OWNER;
     }
   if (edit.stage_reviewers) {
     if (edit.ceiling !== undefined || edit.ceiling_holder)

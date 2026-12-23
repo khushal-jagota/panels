@@ -1,4 +1,3 @@
-/** A driver outside the built-in list reaches the backend routes through the registry alone. */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
@@ -75,11 +74,7 @@ function scripted_entry(
   };
 }
 
-// Gap: every other backend route test reaches only the built-in ids and the Codex sign-in, so a
-// route or card list that still names drivers would pass them. This drives a scripted kind,
-// through the cards, the sign-in routes and the driver list the apps draw marks and labels from.
-// It also proves the sign-in error statuses: a refused return address is 422, and a sign-out
-// that cannot reach the account is 503.
+// A route or card list that still names drivers would pass every other backend route test.
 test('a scripted driver gets its card, sign-in routes, driver list entry, icon and allowance window', async () => {
   const calls: string[] = [];
   let session: SignInSession | null = null;
@@ -97,6 +92,7 @@ test('a scripted driver gets its card, sign-in routes, driver list entry, icon a
         deadline_at: new Date('2026-11-17T10:10:00Z'),
         detail: null,
         account_label: null,
+        paste: 'address',
       };
       return session;
     },
@@ -290,14 +286,21 @@ test('a scripted driver gets its card, sign-in routes, driver list entry, icon a
     );
 
     const refreshed = await call('POST', '/refresh');
+    // The live scripted driver has no reader, so its refresh confirms unsupported, not unavailable.
     expect(refreshed.body.usage_outcomes).toEqual([
       { backend_key: 'claude', outcome: 'succeeded', detail: null },
       {
         backend_key: 'scripted',
-        outcome: 'unavailable',
-        detail: 'Scripted scripted does not expose usage to Regular Staff.',
+        outcome: 'unsupported',
+        detail: 'Scripted scripted does not report allowance.',
       },
     ]);
+    // Its card carries no refresh warning and still lists its models.
+    const scripted_card = (
+      refreshed.body.backends as { cached_usage: unknown; available_models: unknown }[]
+    )[1];
+    expect(scripted_card.cached_usage).toBeNull();
+    expect(Array.isArray(scripted_card.available_models)).toBe(true);
     expect((refreshed.body.backends as { cached_usage: unknown }[])[0].cached_usage).toEqual({
       observed_at: '2026-11-17T10:00:00Z',
       windows: [

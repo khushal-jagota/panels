@@ -1,4 +1,3 @@
-/** The mover's composition. Other loop owners attach through the lifecycle unit. */
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { ChangeSignal } from './changes/index.ts';
 import { Mover, type MoverOptions } from '../needs/mover.ts';
@@ -24,10 +23,6 @@ export class BackgroundLoops {
   }
 }
 
-/**
- * One mover per home, once dispatch is admitted: it always sends supervisor notices, and starts
- * Worker steps when Worker readiness is on.
- */
 export function prepare_background_loops(options: {
   enable_worker_readiness: boolean;
   mover: Omit<MoverOptions, 'steps'> | null;

@@ -1,4 +1,3 @@
-/** Hosted native cross-version proof. No publication, service installation, or account login. */
 import assert from 'node:assert/strict';
 import { createWriteStream } from 'node:fs';
 import { cp, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -12,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { extract } from 'tar';
 import { with_zip_member } from '../updates/zip.ts';
 import { sha256_file } from '../backup/evidence.ts';
+import { MACHINE_UPDATE_SCHEMA_VERSION } from '../../execution_configuration.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { is_record } from '../../core/records.ts';
 import { observe_shutdown } from '../../conversation/shutdown.ts';
@@ -105,16 +105,7 @@ for (const [path, value] of [
     1,
   );
 }
-const channel_configuration = await readFile(
-  join(source, 'server/executor/configuration.ts'),
-  'utf8',
-);
-assert.match(channel_configuration, /MACHINE_UPDATE_SCHEMA_VERSION\s*=\s*1\s*;/);
-const server_channel_configuration = await readFile(
-  join(source, 'server/environments/updates/machine/configuration.ts'),
-  'utf8',
-);
-assert.match(server_channel_configuration, /MACHINE_UPDATE_SCHEMA_VERSION\s*=\s*1\s*;/);
+assert.equal(MACHINE_UPDATE_SCHEMA_VERSION, 1);
 const tls = join(root, 'tls');
 await mkdir(tls);
 const openssl = owner.spawn(
@@ -236,7 +227,6 @@ try {
     PLAN_HOST: '127.0.0.1',
     PLAN_SERVER_URL: origin,
     PLAN_APP_SHA: run.source_sha,
-    PLAN_EXECUTOR_ID: 'test-executor',
     PLAN_DISPATCH_ENABLED: 'false',
     PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
     PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'compatibility@example.invalid',
@@ -337,7 +327,7 @@ try {
         '--application-revision',
         revision,
         '--executor-id',
-        'test-executor',
+        ORIGINAL_MAC_MACHINE_ID,
         '--panels-server-url',
         origin,
       ],
@@ -360,8 +350,8 @@ try {
       server!.endpoint.presence.is_present(),
   );
   console.info('Machine compatibility: previous published runtime leased');
-  // Historical Linux releases put bundled tools ahead of HOME/.local/bin.
-  // The provider's explicit executable setting selects the scripted peer.
+  // Historical Linux releases put bundled tools ahead of HOME/.local/bin, so the provider's
+  // explicit executable setting selects the scripted peer.
   const turn = await server.create_turn(SCRIPTED_MACHINE_BACKEND);
   await server.turn_result(turn.conversation_id);
   console.info(

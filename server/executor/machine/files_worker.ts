@@ -1,4 +1,3 @@
-/** This owned thread serializes file operations and retains directory capabilities. */
 import { readdirSync } from 'node:fs';
 import { parentPort } from 'node:worker_threads';
 import * as files from './file_worker_operations.ts';
@@ -128,8 +127,6 @@ async function dispatch(message: FileWorkerRequest): Promise<void> {
   if (message.operation === 'stop') {
     const failure = close_handles();
     if (failure !== undefined) {
-      // Keep the worker and every failed capability alive. The host retains the
-      // failure, and another stop retries without a renewed deadline.
       port.postMessage({ cleanup_failed: error_body(failure) } satisfies FileWorkerResponse);
       return;
     }
@@ -156,6 +153,5 @@ async function dispatch(message: FileWorkerRequest): Promise<void> {
 }
 let pending = Promise.resolve();
 port.on('message', (message: FileWorkerRequest) => {
-  // Stop joins the same ordered chain as admitted async archive work.
   pending = pending.then(() => dispatch(message));
 });

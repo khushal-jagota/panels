@@ -1,10 +1,8 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import { attachment_size } from './views/linked_media.ts';
 import { read_cancellations } from './cancellations.ts';
 import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
-import { accepted_unplaced_messages } from '../message_delivery/data/recipient_deliveries.ts';
-/** Product conversation HTTP surface, sharing the record and process runtime. */
 import { read_machine } from '../machines/data.ts';
-import { conversation_machine_waiting_reason } from '../machines/conversation_machine.ts';
 import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { homedir } from 'node:os';
@@ -20,8 +18,6 @@ import {
   keep_answer_attachments,
   type SentAnswerAttachment,
 } from './http/user_input.ts';
-import { open_event_tail, public_event } from './http/record.ts';
-import { pump_frames } from '../live_updates/frames.ts';
 import type { ConversationHttpWriteScope } from './http/writes.ts';
 import { readable_tool_call_detail } from './tool_detail.ts';
 import { MessageFileMissing } from './record/message_files.ts';
@@ -36,12 +32,7 @@ import {
   ConversationStartRequest,
 } from './contracts.ts';
 import type { ConversationAccess } from './contracts.ts';
-import {
-  PermissionAskedEventPayload,
-  UserInputRequestedEventPayload,
-  ToolCallFinishedEventPayload,
-  UserInputAnswer,
-} from './events.ts';
+import { ToolCallFinishedEventPayload, UserInputAnswer } from './events.ts';
 import {
   conversation_message_content,
   delivery_fate_json,
@@ -55,18 +46,15 @@ import {
   whole_pick,
   type SelectionChange,
 } from './logic/run_choice.ts';
+import { read_conversation_state, read_history, read_unread_messages } from './reads.ts';
 import { read_next_run_choice } from './record/data/run_choice.ts';
-import {
-  message_content_json_entries,
-  MessageContentEmpty,
-  MessageContentNotPieces,
-} from './message_content.ts';
+import { MessageContentEmpty, MessageContentNotPieces } from './message_content.ts';
 import { resolve_conversation_start_request } from './logic/conversation_start_resolution.ts';
 import type { SqliteProcessConversationSystem } from './system.ts';
-import { history_message_rows, type ConversationViewRuntime } from './views/routes.ts';
-import { VideoUploadService } from './video_uploads/service.ts';
-import { VideoUploadError } from './video_uploads/contracts.ts';
-import { video_send_admission } from './video_send_admission.ts';
+import { type ConversationViewRuntime } from './views/routes.ts';
+import { AttachmentUploadService } from './attachment_uploads/service.ts';
+import { AttachmentUploadError } from './attachment_uploads/contracts.ts';
+import { attachment_send_admission } from './attachment_send_admission.ts';
 
 interface RecordedConversationHttpRuntime {
   readonly core?: SqliteProcessConversationSystem;
@@ -107,7 +95,6 @@ function start_request(raw: unknown): ConversationStartRequest {
   }
   let workspace_folder = fields.text('workspace_folder', true, false);
   const access = fields.choice('access', ['full'], true, false);
-  // The machine that runs this conversation, fixed at its start. Default: the server's own.
   const machine_id = fields.text('machine_id', true, false);
   fields.finish();
   if (identity.length > 0)
@@ -126,7 +113,7 @@ function start_request(raw: unknown): ConversationStartRequest {
         : new ConversationRoleMaterials({ role_text, identity_environment_variables: identity }),
     workspace_folder,
     access: access as ConversationAccess | null,
-    ...(machine_id === null ? {} : { machine_id }),
+    machine_id,
   });
   try {
     resolve_conversation_start_request(request);
@@ -136,10 +123,12 @@ function start_request(raw: unknown): ConversationStartRequest {
   }
   return request;
 }
+function found<T>(conversation_id: string, value: T | null): T {
+  if (value === null) throw new HttpError(404, `no conversation ${conversation_id}`);
+  return value;
+}
 function require_conversation(runtime: RecordedConversationHttpRuntime, id: string) {
-  const record = runtime.record.store.read_conversation(id);
-  if (record === null) throw new HttpError(404, `no conversation ${id}`);
-  return record;
+  return found(id, runtime.record.store.read_conversation(id));
 }
 function integer_queries(raw: unknown, names: readonly string[]) {
   const values = scalarQueries(object(raw) ? raw : {});
@@ -176,105 +165,20 @@ export function unassociated_send(runtime: ConversationHttpRuntime, conversation
   if (associated || (actor !== undefined && ['worker', 'chief', 'manager'].includes(actor)))
     throw new HttpError(409, 'employee conversations accept messages only through Send Message');
 }
-async function state_json(
-  runtime: RecordedConversationHttpRuntime,
-  conversation_id: string,
-): Promise<Record<string, unknown>> {
-  const record = runtime.record.store.read_conversation(conversation_id);
-  if (record === null) throw new HttpError(404, `no conversation ${conversation_id}`);
-  const is_running = (await runtime.core?.is_running(conversation_id)) ?? false;
-  const held_prompts = (await runtime.core?.held_prompts(conversation_id)) ?? [];
-  const permissions = await runtime.core?.pending_permission_ask_ids(conversation_id);
-  const permission_events = permissions?.size
-    ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
-    : [];
-  const permission = permission_events.find(
-    (event) =>
-      event.payload instanceof PermissionAskedEventPayload &&
-      permissions?.has(event.payload.ask_id),
-  )?.payload;
-  const inputs = await runtime.core?.pending_user_input_request_ids(conversation_id);
-  const input_events = inputs?.size
-    ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
-    : [];
-  const input = input_events.find(
-    (event) =>
-      event.payload instanceof UserInputRequestedEventPayload &&
-      inputs?.has(event.payload.request_id),
-  )?.payload;
-  return {
-    conversation_id: record.conversation_id,
-    machine_id: runtime.record.database.read(
-      (sql) =>
-        sql.get<{ machine_id: string }>(
-          'SELECT machine_id FROM conversations WHERE conversation_id=?',
-          [conversation_id],
-        )?.machine_id,
-    ),
-    backend_key: record.backend_key,
-    supports_steer: runtime.core?.supports_active_steering(record.backend_key) ?? false,
-    model: record.model,
-    reasoning_effort: record.reasoning_effort,
-    workspace_folder:
-      record.workspace_path_policy === 'executor_default' ? null : record.workspace_folder,
-    workspace_path_policy: record.workspace_path_policy,
-    access: record.access,
-    latest_sequence: record.latest_sequence,
-    owner_read_through_sequence: record.owner_read_through_sequence,
-    is_running,
-    machine_waiting_reason: runtime.record.database.read((sql) =>
-      conversation_machine_waiting_reason(sql, conversation_id, Date.now()),
-    ),
-    pending_messages: runtime.record.database.read((sql) =>
-      accepted_unplaced_messages(
-        sql,
-        conversation_id,
-        new Set(held_prompts.flatMap((held) => held.sender_message_id ?? [])),
-      ),
-    ),
-    held_prompts: held_prompts.map((held) => ({
-      held_prompt_id: held.held_prompt_id,
-      requested_mode: held.requested_mode,
-      ...message_content_json_entries(held.content),
-      sender_label: held.sender_label,
-      sender_message_id: held.sender_message_id,
-      sent_at_unix_milliseconds: held.sent_at_unix_milliseconds,
-      sender: held.sender,
-      recipient: held.recipient,
-      queue_reason: held.queue_reason,
-      delivery_uncertain: held.delivery_uncertain,
-    })),
-    pending_permission_ask:
-      permission instanceof PermissionAskedEventPayload
-        ? {
-            ask_id: permission.ask_id,
-            title: permission.title,
-            detail: permission.detail,
-            options: permission.options.map((option) => ({
-              option_id: option.option_id,
-              label: option.label,
-              option_kind: option.option_kind,
-            })),
-          }
-        : null,
-    pending_user_input:
-      input instanceof UserInputRequestedEventPayload
-        ? {
-            request_id: input.request_id,
-            questions: input.questions.map((question) => ({
-              question_id: question.question_id,
-              header: question.header,
-              question: question.question,
-              options: question.options.map((option) => ({
-                label: option.label,
-                description: option.description,
-              })),
-              multi_select: question.multi_select,
-              allow_other: question.allow_other,
-            })),
-          }
-        : null,
+async function state_json(runtime: RecordedConversationHttpRuntime, conversation_id: string) {
+  const { core } = runtime;
+  const input = {
+    conversation_id,
+    is_running: (await core?.is_running(conversation_id)) ?? false,
+    steering_backends: core
+      ? KNOWN_BACKEND_INSTANCE_IDS.filter((key) => core.supports_active_steering(key))
+      : [],
+    now_ms: Date.now(),
   };
+  return found(
+    conversation_id,
+    runtime.record.database.read((sql) => read_conversation_state(sql, input)),
+  );
 }
 function direct_send_body(body: unknown, reply: FastifyReply) {
   const fields = body_fields(body);
@@ -299,7 +203,6 @@ function direct_send_body(body: unknown, reply: FastifyReply) {
     reasoning_effort: 'reasoning_effort_change',
   });
 }
-/** The change a direct send names, against what the conversation runs. */
 function direct_selection_change(
   database: Database,
   conversation_id: string,
@@ -322,7 +225,6 @@ function send_error(error: unknown): never {
     throw new HttpError(422, error.message);
   throw error;
 }
-/** An answer's operation ID is optional. Without one, the answer has no receipt. */
 function answer_operation_id(fields: Fields): string | null {
   const value = fields.text('operation_id', false, false);
   if (value === '') {
@@ -353,7 +255,8 @@ async function answer_error<T>(answer: () => Promise<T>): Promise<T> {
   try {
     return await answer();
   } catch (error) {
-    if (error instanceof VideoUploadError) throw new HttpError(error.status_code, error.message);
+    if (error instanceof AttachmentUploadError)
+      throw new HttpError(error.status_code, error.message);
     if (error instanceof Error && error.message === 'operation_id already names a different answer')
       throw new HttpError(422, error.message);
     throw error;
@@ -368,16 +271,82 @@ export function createRecordedConversationRoutes(
       async (request) => state_json(runtime, request.params.conversation_id),
     );
     app.get<{ Params: { conversation_id: string } }>(
+      '/conversations/:conversation_id/unread-messages',
+      (request) => {
+        const { conversation_id } = request.params;
+        return found(
+          conversation_id,
+          runtime.record.database.read((sql) => read_unread_messages(sql, { conversation_id })),
+        );
+      },
+    );
+    app.get<{ Params: { conversation_id: string; sequence: string } }>(
+      '/conversations/:conversation_id/events/:sequence/detail',
+      async (request) => {
+        const fields = new Fields({ sequence: request.params.sequence }, ['path']);
+        const sequence = fields.integer('sequence');
+        fields.finish();
+        const id = request.params.conversation_id;
+        const record = require_conversation(runtime, id);
+        const event = runtime.record.store.read_event(id, sequence!);
+        if (event === null && runtime.record.store.sequence_expired(id, sequence!))
+          throw new PlannerError('diagnostic_expired', 'This diagnostic detail expired.');
+        if (!(event?.payload instanceof ToolCallFinishedEventPayload))
+          throw new HttpError(404, `conversation ${id} has no finished tool call at ${sequence}`);
+        return {
+          detail: readable_tool_call_detail(event.payload.detail, {
+            backend_key: record.backend_key,
+          }),
+        };
+      },
+    );
+    app.get<{ Params: { conversation_id: string } }>(
+      '/conversations/:conversation_id/history',
+      (request) => {
+        const { conversation_id } = request.params;
+        const {
+          after,
+          before,
+          limit: asked,
+          message_rows,
+        } = integer_queries(request.query, ['after', 'before', 'limit', 'message_rows']);
+        const limit = asked ?? DEFAULT_LIST_LIMIT;
+        if (limit < 1 || limit > 100)
+          throw new PlannerError('validation', 'limit must be between 1 and 100', { limit });
+        if (before !== null && after !== null)
+          throw new PlannerError('validation', 'a page reads one direction: after, or before', {
+            after,
+            before,
+          });
+        return found(
+          conversation_id,
+          runtime.record.database.read((sql) =>
+            read_history(sql, {
+              conversation_id,
+              after,
+              before,
+              limit,
+              message_rows: message_rows === 1,
+            }),
+          ),
+        );
+      },
+    );
+    app.get<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/cancellations',
       (request) => {
         const { conversation_id } = request.params;
         require_conversation(runtime, conversation_id);
         const { limit, offset } = integer_queries(request.query, ['limit', 'offset']);
-        if ((limit ?? 50) < 1 || (limit ?? 50) > 100 || (offset ?? 0) < 0)
+        if (
+          (limit ?? DEFAULT_LIST_LIMIT) < 1 ||
+          (limit ?? DEFAULT_LIST_LIMIT) > 100 ||
+          (offset ?? 0) < 0
+        )
           throw new HttpError(422, 'Use a limit from 1 to 100 and a nonnegative offset');
         return {
           cancellations: runtime.record.database.read((sql) =>
-            read_cancellations(sql, conversation_id, limit ?? 50, offset ?? 0),
+            read_cancellations(sql, conversation_id, limit ?? DEFAULT_LIST_LIMIT, offset ?? 0),
           ),
         };
       },
@@ -407,18 +376,6 @@ export function createConversationRoutes(
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     await createRecordedConversationRoutes(runtime)(app, services);
-    services.live_subscriptions?.register('conversation_events', (request, sink) => {
-      if (request.conversation_id === null) throw new HttpError(422, 'conversation_id is required');
-      const { after } = integer_queries(request.params, ['after']);
-      const record = require_conversation(runtime, request.conversation_id);
-      const tail = open_event_tail(
-        runtime.record,
-        request.conversation_id,
-        record.backend_key,
-        after ?? 0,
-      );
-      return pump_frames(tail.frames, tail.close, sink);
-    });
     app.get<{
       Params: { message_id: string };
       Querystring: { owner_kind?: string; owner_id?: string };
@@ -443,7 +400,8 @@ export function createConversationRoutes(
     });
     app.post('/conversations', async (request, reply) => {
       const start = start_request(request.body);
-      runtime.record.database.read((sql) => read_machine(sql, start.machine_id));
+      const { machine_id } = start;
+      if (machine_id !== null) runtime.record.database.read((sql) => read_machine(sql, machine_id));
       try {
         await runtime.core.start_conversation(start);
       } catch (error) {
@@ -468,72 +426,6 @@ export function createConversationRoutes(
           argument_hint: entry.argument_hint,
         })),
       }),
-    );
-    app.get<{ Params: { conversation_id: string } }>(
-      '/conversations/:conversation_id/events',
-      async (request) => {
-        const { after, before, limit, message_rows } = integer_queries(request.query, [
-          'message_rows',
-          'after',
-          'before',
-          'limit',
-        ]);
-        if (limit !== null && (limit < 1 || limit > 100))
-          throw new PlannerError('validation', 'limit must be between 1 and 100', { limit });
-        if (before !== null && limit === null)
-          throw new PlannerError('validation', 'before needs a limit: it reads backwards', {
-            before,
-          });
-        if (before !== null && after !== null)
-          throw new PlannerError('validation', 'a page reads one direction: after, or before', {
-            after,
-            before,
-          });
-        const id = request.params.conversation_id;
-        const record = require_conversation(runtime, id);
-        let events;
-        let has_more;
-        if (after === null && limit !== null) {
-          events = runtime.record.store.read_latest_events(id, {
-            before_sequence: before,
-            limit: limit + 1,
-          });
-          has_more = events.length > limit;
-          events = events.slice(-limit);
-        } else {
-          events = runtime.record.store.read_events_after(id, after || 0);
-          has_more = limit !== null && events.length > limit;
-          if (limit !== null) events = events.slice(0, limit);
-        }
-        return {
-          events: events.map((event) => public_event(event, record.backend_key)),
-          ...(message_rows === 1
-            ? { message_rows: history_message_rows(runtime.record, id, events) }
-            : {}),
-          has_more,
-          diagnostics_expired: runtime.record.store.diagnostics_expired(id),
-        };
-      },
-    );
-    app.get<{ Params: { conversation_id: string; sequence: string } }>(
-      '/conversations/:conversation_id/events/:sequence/detail',
-      async (request) => {
-        const fields = new Fields({ sequence: request.params.sequence }, ['path']);
-        const sequence = fields.integer('sequence');
-        fields.finish();
-        const id = request.params.conversation_id;
-        const record = require_conversation(runtime, id);
-        const event = runtime.record.store.read_event(id, sequence!);
-        if (event === null && runtime.record.store.sequence_expired(id, sequence!))
-          throw new PlannerError('diagnostic_expired', 'This diagnostic detail expired.');
-        if (!(event?.payload instanceof ToolCallFinishedEventPayload))
-          throw new HttpError(404, `conversation ${id} has no finished tool call at ${sequence}`);
-        return {
-          detail: readable_tool_call_detail(event.payload.detail, {
-            backend_key: record.backend_key,
-          }),
-        };
-      },
     );
     for (const preview of [false, true]) {
       app.route<{ Params: { conversation_id: string; stored_file_id: string } }>({
@@ -587,10 +479,9 @@ export function createConversationRoutes(
         return conversation_link_lock(`conversation:${id}`).run(async () => {
           mutable_conversation(runtime, id);
           unassociated_send(runtime, id);
-          const admission = video_send_admission(
+          const admission = attachment_send_admission(
             services.database,
             services.config.db_path,
-            runtime.core.options.message_files,
             body.content,
             body.sender_message_id,
             { kind: 'conversation', id, expected_conversation_id: id },
@@ -601,12 +492,7 @@ export function createConversationRoutes(
             await admission?.preflight(id);
             const content = admission
               ? await admission.content(id)
-              : await conversation_message_content(
-                  runtime.core.options.message_files,
-                  id,
-                  body.content,
-                  { sender_message_id: body.sender_message_id },
-                );
+              : conversation_message_content(id, body.content);
             const fate = await runtime.core.send(id, content, {
               sender_label: body.sender_label,
               sender: services.identity(request).principal,
@@ -635,24 +521,12 @@ export function createConversationRoutes(
         return reply.code(204).send();
       },
     );
-    app.post<{ Params: { conversation_id: string } }>(
-      '/conversations/:conversation_id/kill',
-      async (request, reply) => {
-        mutable_conversation(runtime, request.params.conversation_id);
-        await runtime.core.kill(request.params.conversation_id, {
-          reason: 'explicit_kill',
-          principal: services.identity(request).principal,
-        });
-        return reply.code(204).send();
-      },
-    );
     app.delete<{
       Params: { conversation_id: string; held_prompt_id: string };
       Querystring: { for?: string; operation_id?: string };
     }>('/conversations/:conversation_id/held-prompts/:held_prompt_id', async (request) => {
       const { conversation_id, held_prompt_id } = request.params;
       mutable_conversation(runtime, conversation_id);
-      // ?for=edit: the person took the message back into the composer to edit it.
       return {
         discarded: await runtime.core.discard_held_prompt(
           conversation_id,
@@ -748,14 +622,13 @@ export function createConversationRoutes(
         answerable_conversation(runtime, request.params.conversation_id, operation_id);
         const attached = await answer_error(() =>
           keep_answer_attachments(
-            runtime.core.options.message_files,
             request.params.conversation_id,
             request_id!,
             operation_id,
             answers,
             uploads,
             services.identity(request).principal,
-            new VideoUploadService(services.database, services.config.db_path),
+            new AttachmentUploadService(services.database, services.config.db_path),
           ),
         );
         try {
@@ -773,6 +646,26 @@ export function createConversationRoutes(
           attached.finish('uncertain');
           throw error;
         }
+      },
+    );
+    app.post<{ Params: { conversation_id: string } }>(
+      '/conversations/:conversation_id/user-input-declines',
+      async (request) => {
+        const fields = body_fields(request.body);
+        const request_id = fields.text('request_id');
+        const operation_id = answer_operation_id(fields);
+        fields.extras(['request_id', 'operation_id']);
+        fields.finish();
+        answerable_conversation(runtime, request.params.conversation_id, operation_id);
+        return {
+          fate: await answer_error(() =>
+            runtime.core.decline_user_input(
+              request.params.conversation_id,
+              request_id!,
+              operation_id,
+            ),
+          ),
+        };
       },
     );
     app.get<{ Params: { conversation_id: string; operation_id: string } }>(

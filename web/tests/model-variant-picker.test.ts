@@ -4,7 +4,6 @@ import type { BackendModel, BackendSnapshot } from "../src/lib/conversation/wire
 import type { ProviderOptionDescriptor } from "../src/lib/usage/contracts/model";
 import { DRIVERS } from "./support/drivers";
 
-/** The descriptor the server builds from a model's own effort list. */
 function reasoning(efforts: string[]): ProviderOptionDescriptor[] {
   return efforts.length ? [{
     type: "select", id: "reasoning_effort", label: "Reasoning", role: "reasoning",
@@ -15,8 +14,6 @@ function reasoning(efforts: string[]): ProviderOptionDescriptor[] {
 function picker(models: BackendModel[], model = "north-star") {
   return resolveModelPicker({
     backendKey: "codex", model, reasoningEffort: "medium", backends: [], drivers: DRIVERS,
-    // Deliberate fixture shape: models carry the server's option_descriptors. These label
-    // fixtures declare known support; unknown support is tested below.
     models: models.map((entry) => ({
       ...entry,
       option_descriptors: entry.option_descriptors ?? reasoning(["medium"])
@@ -53,22 +50,22 @@ describe("current model variants in the shared picker", () => {
     expect(view.models[0].name).toBe("Custom model");
   });
 
-  it.each([
-    { resolved: null, readable: null, expected: "Full medium" },
-    { resolved: "full", readable: null, expected: "Full medium" },
-    { resolved: "unrecognized-model-vNext", readable: null, expected: "Full medium" },
-    { resolved: "provider-compact", readable: "Compact Plus", expected: "Compact Plus medium", efforts: [] }
-  ])("names the resolution from the server, else the provider label: $expected", ({
-    resolved, readable, expected, efforts
-  }) => {
-    const view = picker([{
-      model_id: "full", display_name: "Full", enabled: true,
-      selected_variant: "full", resolved_model_id: resolved, resolved_display_name: readable,
-      ...(efforts ? { option_descriptors: reasoning(efforts) } : {})
-    }], "full");
-    expect(view.face).toBe(expected);
-    expect(view.modelValue).toBe("full");
-    expect(view.models).toEqual([{ value: "full", name: expected.replace(/ medium$/, "") }]);
+  it("names the resolution from the server, else the provider label", () => {
+    for (const { resolved, readable, expected, efforts } of [
+      { resolved: null, readable: null, expected: "Full medium" },
+      { resolved: "full", readable: null, expected: "Full medium" },
+      { resolved: "unrecognized-model-vNext", readable: null, expected: "Full medium" },
+      { resolved: "provider-compact", readable: "Compact Plus", expected: "Compact Plus medium", efforts: [] }
+    ]) {
+      const view = picker([{
+        model_id: "full", display_name: "Full", enabled: true,
+        selected_variant: "full", resolved_model_id: resolved, resolved_display_name: readable,
+        ...(efforts ? { option_descriptors: reasoning(efforts) } : {})
+      }], "full");
+      expect(view.face, expected).toBe(expected);
+      expect(view.modelValue).toBe("full");
+      expect(view.models).toEqual([{ value: "full", name: expected.replace(/ medium$/, "") }]);
+    }
   });
 });
 
@@ -88,22 +85,23 @@ describe("drivers, marks and reasoning in the picker", () => {
         identity: { status: "unauthenticated", account_label: null, detail: null, login_command: null } })
     ];
     const view = resolveModelPicker({ ...input, backends });
-    expect(view.backends.map(({ key, name, mark }) => [key, name, mark.kind])).toEqual([
+    expect(view.backends.filter(b => !b.reason).map(({ key, name, mark }) => [key, name, mark.kind])).toEqual([
       ["codex", "Codex", "icon"], ["local", "My agent", "icon"]
     ]);
     expect(view.backendName).toBe("Codex");
     expect(view.backendMark).toEqual(view.backends[0].mark);
     const locked = resolveModelPicker({ ...input, backends, backendKey: "local", backendLocked: true });
-    expect(locked.backends.map(b => b.key)).toEqual(["codex", "local"]);
+    expect(locked.backends.filter(b => !b.reason).map(b => b.key)).toEqual(["codex", "local"]);
     expect(locked.backendLocked).toBe(true);
     const executor = card({backend_key:"antigravity", available_models:installed.available_models});
     const pickerFor = (status: "authenticated" | "unauthenticated") => resolveModelPicker({
       ...input, backendLocked:true, backends:[codex,{...executor,identity:{status, account_label:null,detail:null,login_command:null}}]
-    }).backends.map(b=>b.key);
+    }).backends.filter(b=>!b.reason).map(b=>b.key);
     expect(pickerFor("authenticated")).toEqual(["codex","antigravity"]);
     expect(pickerFor("unauthenticated")).toEqual(["codex"]);
     const signedOut = resolveModelPicker({ ...input, backends, backendKey: "signed-out" });
-    expect(signedOut.models).toEqual([]);
+    expect(signedOut.models).toEqual([{value:"machine-choice",name:"My agent"}]);
+    expect(signedOut.backends.find(b => b.key === "signed-out")?.reason).toBe(signedOut.emptyReason);
     expect(signedOut.emptyReason).toBe("Signed-out is not signed in.");
   });
 

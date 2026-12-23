@@ -55,14 +55,14 @@
     dialog.querySelector("button")?.focus();
   }
 
-  const offline = "Offline. Reconnect to delete this Ticket. Regular Staff did not send a request.";
+  const offline = "Offline. Reconnect to delete this Worker. Regular Staff did not send a request.";
   function refusal(error: unknown): string {
     if (error instanceof PlannerFetchError && error.isPlannerError) return error.message;
     return "Regular Staff cannot reach the server. Check the connection and try again.";
   }
 
   async function read(reason: "initial" | "changed" | "check"): Promise<void> {
-    view = { kind: "pending", label: "Checking Ticket…" };
+    view = { kind: "pending", label: "Checking Worker…" };
     try {
       if (!navigator.onLine) return present(reason === "check" ? { kind: "unknown" } : { kind: "error", message: offline });
       const preview = await fetchJson<TicketDeletionPreview>(path() + "/deletion", {
@@ -70,7 +70,7 @@
       });
       managerId = preview.manager_id;
       if (reason === "check") {
-        await present({ kind: "error", message: "The Ticket still exists. No second request was sent." });
+        await present({ kind: "error", message: "The Worker still exists. No second request was sent." });
       } else {
         await present({ kind: "confirm", preview, changed: reason === "changed" });
       }
@@ -85,9 +85,8 @@
     if (view.kind !== "confirm") return;
     if (!navigator.onLine) return present({ kind: "error", message: offline });
     const { stop_required, confirmation } = view.preview;
-    view = { kind: "pending", label: stop_required ? "Stopping Worker and deleting Ticket…" : "Deleting Ticket…" };
+    view = { kind: "pending", label: stop_required ? "Stopping and deleting Worker…" : "Deleting Worker…" };
     const query = new URLSearchParams({ confirmation });
-    if (stop_required) query.set("force", "true");
     try {
       const result = await mutateJson<TicketDeletion & { ok: true }>(path() + "?" + query, {
         method: "DELETE", transport: "http", limitMs: WORKER_CLEANUP_RECHECK_LIMIT_MS
@@ -100,7 +99,7 @@
         return present({ kind: "error", message: refusal(error) });
       }
     }
-    // A lost response might hide a committed delete. Only a read can follow it.
+    // A lost delete response might hide a committed delete, so only a read may follow it.
     await read("check");
   }
 </script>
@@ -111,12 +110,12 @@
     <h2 id={heading} role="status">{view.label}</h2>
   {:else}
     <h2 id={heading}>{view.kind === "confirm" ? `Delete “${linkLabels(view.preview.title)}”?` :
-      view.kind === "unknown" ? "Deletion status unknown" : "Ticket not deleted"}</h2>
+      view.kind === "unknown" ? "Deletion status unknown" : "Worker not deleted"}</h2>
     <div id={heading + "-detail"}>
       {#if view.kind === "confirm"}
         {@const preview = view.preview}
-        {#if view.changed}<p class="warning">The Ticket changed. Check the details again.</p>{/if}
-        <p>{preview.stop_required ? "Regular Staff will stop the Worker first. " : ""}This permanently deletes the Ticket, its artifacts and any unpushed work. This action is permanent.</p>
+        {#if view.changed}<p class="warning">The Worker changed. Check the details again.</p>{/if}
+        <p>{preview.stop_required ? "Regular Staff will stop the Worker first. " : ""}This permanently deletes the Worker, its artifacts and any unpushed work. This action is permanent.</p>
         {#if preview.blocks.length}
           <p class="warning">This removes a block on {preview.blocks.map(block => `“${linkLabels(block.title)}”`).join(", ")}. Work can start if all other checks pass.</p>
         {/if}

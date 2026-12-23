@@ -3,13 +3,22 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record as record } from '../core/records.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type {
+  CommandStageDeclaration,
   FieldDefinition,
   StageDefinition,
   WorkerProfile,
   WorkerTypeDefinition,
   TicketWorkflowDefinition,
 } from './contracts.ts';
+import { MAX_COMMAND_TIME_LIMIT_SECONDS } from './contracts.ts';
+import { MAX_NAME_LENGTH as MAX_CREDENTIAL_NAME_LENGTH } from '../credentials/configuration.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
+import { review_questions, require_review_stage } from '../tickets/logic/review_questions.ts';
+import { problem_lines } from '../tickets/logic/proposal_parts/filing.ts';
+import {
+  read_stage_settings,
+  type StageSettings,
+} from '../tickets/logic/proposal_parts/settings.ts';
 import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
@@ -30,10 +39,53 @@ function text(value: unknown, what: string): string {
     });
   return value;
 }
+function command_declaration(raw: unknown, stage_id: unknown): CommandStageDeclaration {
+  const p = exact(
+    raw,
+    ['text', 'time_limit_seconds', 'secret_names', 'safe_to_rerun'],
+    'command stage declaration',
+  );
+  const command_text = text(p.text, 'command text');
+  const limit = p.time_limit_seconds;
+  if (
+    typeof limit !== 'number' ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > MAX_COMMAND_TIME_LIMIT_SECONDS
+  )
+    return fail(
+      `command time_limit_seconds must be a whole number from 1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}`,
+      { stage: stage_id },
+    );
+  if (!Array.isArray(p.secret_names)) return fail('command secret_names must be a list');
+  const secret_names = p.secret_names.map((name) => text(name, 'command secret name'));
+  if (secret_names.some((name) => name.length > MAX_CREDENTIAL_NAME_LENGTH))
+    return fail(`a command secret name must be at most ${MAX_CREDENTIAL_NAME_LENGTH} characters`);
+  if (new Set(secret_names).size !== secret_names.length)
+    return fail('command secret names repeat', { stage: stage_id });
+  if (typeof p.safe_to_rerun !== 'boolean')
+    return fail('command safe_to_rerun must be a boolean', { stage: stage_id });
+  return {
+    text: command_text,
+    time_limit_seconds: limit,
+    secret_names,
+    safe_to_rerun: p.safe_to_rerun,
+  };
+}
 function stage(raw: unknown): StageDefinition {
+  const command_stage = record(raw) && raw.ownership_mode === 'command';
   const payload = exact(
-    record(raw) ? { instructions: '', ...raw } : raw,
-    ['id', 'label', 'gating_field', 'is_terminal', 'ownership_mode', 'instructions'],
+    record(raw) ? { instructions: '', review_questions: [], ...raw } : raw,
+    [
+      'id',
+      'label',
+      'gating_field',
+      'is_terminal',
+      'ownership_mode',
+      'instructions',
+      'review_questions',
+      ...(command_stage ? ['command'] : []),
+    ],
     'stage',
   );
   if (typeof payload.instructions !== 'string') return fail('stage instructions must be text');
@@ -41,14 +93,11 @@ function stage(raw: unknown): StageDefinition {
     payload.gating_field === null ? null : text(payload.gating_field, 'stage gating field');
   if (typeof payload.is_terminal !== 'boolean')
     return fail('stage is_terminal must be a boolean', { stage: payload.id });
+  const questions = review_questions(payload.review_questions);
+  if (questions.length) require_review_stage(payload.is_terminal);
   const ownership = payload.ownership_mode;
-  if (
-    ownership !== null &&
-    ownership !== 'worker' &&
-    ownership !== 'user' &&
-    ownership !== 'paired'
-  )
-    return fail('stage ownership_mode must be worker, user, paired, or null', {
+  if (ownership !== null && ownership !== 'worker' && ownership !== 'user' && !command_stage)
+    return fail('stage ownership_mode must be worker, user, command, or null', {
       ownership_mode: JSON.stringify(ownership) ?? String(ownership),
     });
   return {
@@ -56,8 +105,55 @@ function stage(raw: unknown): StageDefinition {
     label: text(payload.label, 'stage label'),
     gating_field,
     is_terminal: payload.is_terminal,
-    ownership_mode: ownership,
+    ownership_mode: ownership as StageDefinition['ownership_mode'],
     instructions: payload.instructions,
+    ...(command_stage ? { command: command_declaration(payload.command, payload.id) } : {}),
+    ...(questions.length ? { review_questions: questions } : {}),
+  };
+}
+/** One refusal names every mistake in the structure and the design. */
+export function check_stage_settings(
+  { id, label }: Pick<StageDefinition, 'id' | 'label'>,
+  raw: { readonly structure?: unknown; readonly design?: unknown },
+): StageSettings {
+  const { settings, problems } = read_stage_settings(raw);
+  if (problems.length)
+    fail(`The stage "${label}" is not right yet:\n${problem_lines(problems)}\nNothing was saved.`, {
+      stage: id,
+    });
+  return settings;
+}
+/** A stage from an author, who can give it a structure and a design. */
+export function stage_from_author(raw: unknown): StageDefinition {
+  if (!record(raw)) return stage(raw);
+  const { structure, design, ...rest } = raw;
+  const parsed = stage(rest);
+  if (structure === undefined && design === undefined) return parsed;
+  if (parsed.gating_field === null)
+    return fail(`"${parsed.label}" has no proposal, so it cannot have a structure.`);
+  const settings = check_stage_settings(parsed, { structure, design });
+  return {
+    ...parsed,
+    ...(settings.structure && { structure: settings.structure }),
+    ...(settings.design && { design: settings.design }),
+  };
+}
+/**
+ * A saved stage. New input cannot set the note of a review. The structure and the design passed
+ * their check when they were saved.
+ */
+function saved_stage(raw: unknown): StageDefinition {
+  if (!record(raw)) return stage(raw);
+  const { review_note, structure, design, ...rest } = raw;
+  if (structure !== undefined && !Array.isArray(structure))
+    return fail('stage structure must be a list of parts', { stage: rest.id });
+  if (design !== undefined && !record(design))
+    return fail('stage design must be an object', { stage: rest.id });
+  return {
+    ...stage(rest),
+    ...(review_note === undefined ? {} : { review_note: text(review_note, 'review note') }),
+    ...(structure === undefined ? {} : { structure }),
+    ...(design === undefined ? {} : { design }),
   };
 }
 function field(raw: unknown): FieldDefinition {
@@ -100,6 +196,10 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       is_terminal: s.is_terminal,
       ownership_mode: s.ownership_mode,
       instructions: s.instructions,
+      ...(s.command ? { command: s.command } : {}),
+      review_questions: s.review_questions,
+      structure: s.structure,
+      design: s.design,
     })),
     fields: definition.fields.map((f) => ({ id: f.id, label: f.label })),
     profile: {
@@ -111,7 +211,7 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
     },
   });
 }
-export function definition_from_json(raw: string): WorkerTypeDefinition {
+export function definition_from_json(raw: string, saved = true): WorkerTypeDefinition {
   let decoded: unknown;
   try {
     decoded = JSON.parse(raw);
@@ -129,7 +229,7 @@ export function definition_from_json(raw: string): WorkerTypeDefinition {
   return {
     worker_type: text(p.worker_type, 'worker type id'),
     label: text(p.label, 'label'),
-    stages: p.stages.map(stage),
+    stages: p.stages.map((s) => (saved ? saved_stage(s) : stage_from_author(s))),
     fields: p.fields.map(field),
     worker_profile: profile(p.profile),
     guidance: p.guidance,
@@ -243,7 +343,7 @@ function workflow_from_dict(
   const result = {
     label: text(p.label, 'workflow label'),
     guidance: p.guidance,
-    stages: p.stages.map(stage),
+    stages: p.stages.map((s) => (saved ? saved_stage(s) : stage_from_author(s))),
     fields: p.fields.map(field),
     specialist_skill,
   };

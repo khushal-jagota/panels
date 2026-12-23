@@ -4,17 +4,10 @@ import {
   SENT_MESSAGE_TOP_GAP_PIXELS
 } from "./viewportConfiguration";
 
-/** Jump to latest shows whenever the newest content is more than the "near the newest line"
- *  margin below the visible area, so it shows whenever the reader is not at the bottom.
- *  `distancePixels` is how far the thread must still scroll to reach it. A thread with no
- *  height (hidden) never shows it. */
-export function jumpToLatestWanted(distancePixels: number, viewportHeightPixels: number): boolean {
-  return viewportHeightPixels > 0 && distancePixels > NEAR_NEWEST_LINE_PIXELS;
-}
-
 export type ThreadReading = {
-  /** v5.4: the newest content is more than one viewport below the visible area. */
-  newestLineIsFarBelow: boolean;
+  distanceToEnd: number;
+  viewportHeight: number;
+  lastRowClipped: boolean;
   newestLineBottomPixels: number;
   remainingReservedSpacePixels: number;
   newestLineIsInSight: boolean;
@@ -30,21 +23,14 @@ export type ThreadGeometry = {
   ): ThreadReading;
   newestLineIsInSight(cachedNewestLineBottomPixels: number): boolean;
   newestLineIsBelowTheView(cachedNewestLineBottomPixels: number): boolean;
-  newestLineIsFarBelow(cachedNewestLineBottomPixels: number): boolean;
   newestLineScrollTop(cachedNewestLineBottomPixels: number): number;
   sentMessage(messageId: string): Element | null;
-  /** Where the thread must be for this element to sit at the top, clear of the fade. */
   elementAtTheTopScrollTop(element: Element): number;
-  /** Where a thread starts at this message: under the usual top gap, or under as much of that
-   *  gap as a thread that a dock has just started to open can spare. */
   messageStartScrollTop(message: Element): number;
-  /** Where the thread must be for this message to end the view, with the usual space under it.
-   *  A thread too short for both starts at the message instead. */
   messageAtTheEndScrollTop(message: Element): number;
   answerRoomMessage(): Element | null;
   answerRoomPixels(message: Element): number;
   sentPlacement(message: Element): { room: number; top: number };
-  /** The first row drawn after this message: the answer's words, a tool call, an ask, a turn's end. */
   rowAfter(message: Element): Element | null;
   baseHeight(): number;
   gap(): number;
@@ -64,12 +50,10 @@ export function retirementGeometry(top: number, height: number, base: number, bu
   return { top: preserved, tail: Math.min(tail, budget), insetDelta: safeInset };
 }
 
-/** A live, read-only view of where things are in one conversation thread. */
 export function threadGeometry(
   thread: HTMLDivElement,
   reservedSpaceElement: HTMLDivElement | null
 ): ThreadGeometry {
-  /** Where a sent message sits at the top, clear of the fade. */
   function elementAtTheTopScrollTop(element: Element): number {
     return Math.max(0, topWithin(element) - SENT_MESSAGE_TOP_GAP_PIXELS);
   }
@@ -100,7 +84,6 @@ export function threadGeometry(
     );
   }
 
-  /** Everything that takes up room, looking through display: contents wrappers. */
   function contentElements(): Element[] {
     const laidOut: Element[] = [];
     const consider = (element: Element): void => {
@@ -133,13 +116,8 @@ export function threadGeometry(
     );
   }
 
-  /** Only a newest line below the fold is reached by scrolling down. */
   function newestLineIsBelowTheView(cachedNewestLineBottomPixels: number): boolean {
     return newestLineScrollTop(cachedNewestLineBottomPixels) - thread.scrollTop > NEAR_NEWEST_LINE_PIXELS;
-  }
-
-  function newestLineIsFarBelow(cachedNewestLineBottomPixels: number): boolean {
-    return jumpToLatestWanted(newestLineScrollTop(cachedNewestLineBottomPixels) - thread.scrollTop, thread.clientHeight);
   }
 
   function newestLineIsInSight(cachedNewestLineBottomPixels: number): boolean {
@@ -147,7 +125,6 @@ export function threadGeometry(
     return cachedNewestLineBottomPixels >= thread.scrollTop;
   }
 
-  /** Everything about the reading that follows from where the last line ends. */
   function readFromNewestLineBottom(
     newestLineBottomPixels: number,
     reservedSpacePixels: number
@@ -172,7 +149,9 @@ export function threadGeometry(
       remainingReservedSpacePixels,
       newestLineIsInSight: newestLineIsInSight(newestLineBottomPixels),
       newestLineIsBelowTheView: newestLineIsBelowTheView(newestLineBottomPixels),
-      newestLineIsFarBelow: newestLineIsFarBelow(newestLineBottomPixels)
+      distanceToEnd: newestLineScrollTop(newestLineBottomPixels) - thread.scrollTop,
+      viewportHeight: thread.clientHeight,
+      lastRowClipped: newestLineBottomPixels > thread.scrollTop + thread.clientHeight + 1
     };
   }
 
@@ -185,16 +164,10 @@ export function threadGeometry(
       return readFromNewestLineBottom(newestLineBottom(), reservedSpacePixels);
     },
 
-    /** The same reading, without walking the thread to find where its last line ends.
-     *
-     * Finding that is the expensive half — every child is measured — and scrolling does
-     * not move it. So a caller that has done nothing but scroll since it measured can hand
-     * back what it measured instead of asking for it again. */
     readFromNewestLineBottom,
 
     newestLineIsInSight,
     newestLineIsBelowTheView,
-    newestLineIsFarBelow,
     newestLineScrollTop,
 
     sentMessage(messageId: string): Element | null {

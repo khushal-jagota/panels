@@ -1,7 +1,7 @@
-/** Machine identity changes never move a Ticket or change executor authority. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { check_edited_fields } from '../core/stale_save.ts';
+import { home_machine_id } from './home.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
 import type { TicketLocale } from '../tickets/contracts.ts';
@@ -9,34 +9,51 @@ import { MACHINE_ICONS, MACHINE_COLORS, type Machine } from './contracts.ts';
 
 export function read_machine(sql: ReadSql, machine_id: string): Machine {
   const row = sql.get<Omit<Machine, 'is_home'> & { is_home: number }>(
-    'SELECT * FROM machines WHERE machine_id=?',
+    'SELECT machine_id,name,icon,color,is_home FROM machines WHERE machine_id=?',
     [machine_id],
   );
   if (!row) throw new PlannerError('validation', 'Unknown machine destination', { machine_id });
   return { ...row, is_home: Boolean(row.is_home) };
 }
 
+export function machine_is_removed(sql: ReadSql, machine_id: string): boolean {
+  return Boolean(
+    sql.get('SELECT 1 FROM machines WHERE machine_id=? AND removed_at_ms IS NOT NULL', [
+      machine_id,
+    ]),
+  );
+}
+/** For new work and for a change. A removed machine keeps only its name, for the history. */
+export function read_present_machine(sql: ReadSql, machine_id: string): Machine {
+  const machine = read_machine(sql, machine_id);
+  if (machine_is_removed(sql, machine_id))
+    throw new PlannerError('validation', `${machine.name} was removed. Choose another machine.`, {
+      machine_id,
+    });
+  return machine;
+}
+
+/** Every machine that was not removed. */
 export function list_machines(sql: ReadSql): Machine[] {
   return sql
     .all<{ machine_id: string }>(
-      'SELECT machine_id FROM machines ORDER BY is_home DESC,name,machine_id',
+      'SELECT machine_id FROM machines WHERE removed_at_ms IS NULL ORDER BY is_home DESC,name,machine_id',
     )
     .map(({ machine_id }) => read_machine(sql, machine_id));
 }
 
-/** The stored locale is derived from the machine. Installed iPhone builds still read it. */
-export function ticket_locale(machine_id: string): TicketLocale {
-  return machine_id === HOME_MACHINE_ID ? 'vps' : 'external';
+/** The stored locale tells whether a Ticket runs on the home. The apps still read it. */
+export function ticket_locale(sql: ReadSql, machine_id: string): TicketLocale {
+  return machine_id === home_machine_id(sql) ? 'vps' : 'external';
 }
 
-/** Where a new Ticket runs: the named machine, or the home. */
 export function resolve_destination(
   sql: ReadSql,
   machine_id: string | null,
   backend: BackendInstanceId,
 ): { machine_id: string; locale: TicketLocale } {
-  const selected = machine_id ?? HOME_MACHINE_ID;
-  const machine = read_machine(sql, selected);
+  const selected = machine_id ?? home_machine_id(sql);
+  const machine = read_present_machine(sql, selected);
   if (!machine_can_run(machine_driver_kinds(sql, selected), backend))
     throw new PlannerError(
       'validation',
@@ -46,15 +63,16 @@ export function resolve_destination(
         employee_backend: backend,
       },
     );
-  return { machine_id: selected, locale: ticket_locale(selected) };
+  return { machine_id: selected, locale: ticket_locale(sql, selected) };
 }
 
 export function edit_machine(
   tx: TransactionSql,
   machine_id: string,
-  body: Record<string, unknown>,
+  payload: Record<string, unknown>,
 ): Machine {
-  const old = read_machine(tx, machine_id);
+  const old = read_present_machine(tx, machine_id);
+  const { edited_from, ...body } = payload;
   if (Object.keys(body).some((key) => !['name', 'icon', 'color'].includes(key)))
     throw new PlannerError('validation', 'Only machine name, icon, and color are editable');
   const name = Object.hasOwn(body, 'name') ? body.name : old.name;
@@ -66,6 +84,8 @@ export function edit_machine(
     !MACHINE_COLORS.some((value) => value === color)
   )
     throw new PlannerError('validation', 'Unknown machine icon or color');
+  const next = { name: display_name, icon, color };
+  check_edited_fields(edited_from, old, next, Object.keys(body), 'machine', { machine_id });
   tx.run('UPDATE machines SET name=?,icon=?,color=? WHERE machine_id=?', [
     display_name,
     icon as string,
@@ -76,7 +96,6 @@ export function edit_machine(
 }
 
 export function validated_machine_name(value: unknown): string {
-  // Match the stored label from its first through its last non-whitespace character.
   const name =
     typeof value === 'string'
       ? (value.match(

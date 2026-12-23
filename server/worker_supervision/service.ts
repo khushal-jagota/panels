@@ -1,4 +1,3 @@
-/** Launch authorization and durable custody wrap the caller's existing native owner. */
 import { accessSync, constants, statSync } from 'node:fs';
 import { lstat, mkdir, readdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -21,27 +20,20 @@ import {
   INSPECTION_SECONDS,
   NATIVE_STOP_SECONDS,
   RECORD_ROOT_ENV,
+  SCRATCH_ROOT_NAME,
   START_SECONDS,
   STOP_SECONDS,
 } from './config.ts';
 import { alive, same_process, validate_pending_shape } from './logic/ownership.ts';
-import {
-  cleanup_result,
-  failure_message,
-  inspect_record,
-  observe_unlocked,
-  stop_record,
-} from './inspection.ts';
+import { failure_message, inspect_record, observe_unlocked, stop_record } from './inspection.ts';
 import * as records from './records.ts';
 import { WorkerSupervisionRuntime } from './runtime.ts';
 import { read_launch_process, local_process_identity } from './identity.ts';
-import { cleanup_transport } from '../platform_runtime/darwin/launchd/transport.ts';
 import { app_launcher_start_budget } from '../platform_runtime/darwin/launchd/configuration.ts';
 import { launch_step_summary } from '../platform_runtime/darwin/launchd/steps.ts';
 
 /** A placeholder only. It is never reported as the reason a launch failed. */
 const PENDING_REASON = 'Launch pending';
-/** The executor's own log keeps every app-launcher failure with its last step and step times. */
 function app_launcher_failure(record: WorkerProcessRecord, reason: string): Error {
   const step = record.launch_failed_step
     ? `failed step: ${record.launch_failed_step}`
@@ -52,47 +44,6 @@ function app_launcher_failure(record: WorkerProcessRecord, reason: string): Erro
 }
 const expand_home = (path: string): string =>
   path === '~' ? homedir() : path.startsWith('~/') ? join(homedir(), path.slice(2)) : path;
-/**
- * Removes a finished record no custody row names. Pruning is best effort: a busy or unreadable
- * record, or an unknown set of records in use, leaves the record for a later scan.
- */
-async function prune_complete_record(
-  path: string,
-  runtime: WorkerSupervisionRuntime,
-  record_paths_in_use: () => ReadonlySet<string>,
-): Promise<void> {
-  // Record names are random and unique, so a name stays the same under any spelling of the
-  // root, including a symlinked or relocated data folder. A path string would not.
-  const in_use = () => new Set([...record_paths_in_use()].map((named) => basename(named)));
-  try {
-    if (in_use().has(basename(path))) return;
-    await records.locked(
-      path,
-      runtime.clock() + INSPECTION_SECONDS,
-      async () => {
-        let record: WorkerProcessRecord;
-        try {
-          record = await records.read(path);
-        } catch (error) {
-          // Locking a removed record created a fresh lock file. Remove that too.
-          if ((error as NodeJS.ErrnoException).code === 'ENOENT') await records.remove(path);
-          return;
-        }
-        // Ask again under the lock. A driver names its record before it spawns, so a finished
-        // record is named already or never will be; the earlier answer can miss a newer launch.
-        if (record.state !== 'complete' || in_use().has(basename(path))) return;
-        // A finished Mac job's transport directory is named only by its record.
-        if (record.launchd_socket_directory)
-          await cleanup_transport(record.launchd_socket_directory);
-        await records.remove(path);
-        runtime.active_jobs.delete(path);
-      },
-      { clock: runtime.clock, wait: false },
-    );
-  } catch {
-    /* Keeping a finished record costs one more scan entry; it never fails a launch. */
-  }
-}
 export class WorkerSupervisor {
   readonly environment: Record<string, string>;
   readonly working_directory: string;
@@ -124,7 +75,6 @@ export class WorkerSupervisor {
     options: {
       runtime: WorkerSupervisionRuntime;
       conversation_id: string;
-      /** From `worker_ticket_id(resolved_start)`. Null keys the record by conversation. */
       worker_ticket_id: string | null;
     },
   ): Promise<WorkerSupervisor> {
@@ -135,7 +85,6 @@ export class WorkerSupervisor {
     const same_key = (record: WorkerProcessRecord): boolean =>
       record.ticket_id === ticket_id &&
       (worker_ticket_id !== null || record.conversation_id === conversation_id);
-    // Only a Worker launch speaks of its Ticket and of Worker custody.
     const words =
       worker_ticket_id === null
         ? {
@@ -167,23 +116,23 @@ export class WorkerSupervisor {
       const context = await runtime.context(runtime.clock() + INSPECTION_SECONDS);
       for (const name of (await readdir(root)).filter((name) => name.endsWith('.json')).sort()) {
         const prior = join(root, name);
-        let previous: WorkerProcessRecord;
+        let previous: WorkerProcessRecord | null;
         try {
-          previous = await records.read(prior);
+          previous = await records.read_for_cleanup(prior, runtime, ticket_id);
         } catch (error) {
-          console.error('Worker process record could not be read', prior, error);
+          if (worker_ticket_id !== null) throw error;
           continue;
         }
+        if (!previous) continue;
         if (previous.state === 'complete') {
           if (same_key(previous)) {
             validate_pending_shape(previous);
             runtime.active_jobs.delete(prior);
           }
-          if (runtime.record_paths_in_use)
-            await prune_complete_record(prior, runtime, runtime.record_paths_in_use);
           continue;
         }
-        if (!same_key(previous)) continue;
+        // After an accepted kill the old agent runs no more code. Cleanup goes on beside this one.
+        if (!same_key(previous) || previous.killed) continue;
         if (previous.launchd && runtime.active_jobs.has(prior))
           throw new Error(`${words.holder} already has retained ${words.process_kind} job custody`);
         const inspected = await inspect_record(prior, { runtime, context });
@@ -228,7 +177,10 @@ export class WorkerSupervisor {
         worker_priority: worker_ticket_id !== null,
         ...(runtime.jobs ? { launchd: runtime.jobs.identity(root, path.slice(-37, -5)) } : {}),
       });
+      runtime.record_tickets.set(path, ticket_id);
       if (runtime.jobs) runtime.active_jobs.add(path);
+      // A retried start keeps its child ID. The kill of the last try says nothing about this one.
+      runtime.killed_children.delete(environment.PLAN_EXECUTOR_CHILD_ID ?? '');
       return new WorkerSupervisor(environment, working_directory, root, path, runtime);
     });
   }
@@ -326,6 +278,7 @@ export class WorkerSupervisor {
   started(pid: number): Promise<void> {
     return this.#runtime.operation(async () => {
       await this.spawned(pid);
+      await this.#record_scratch();
       const deadline =
         this.#runtime.clock() +
         (this.#runtime.jobs ? app_launcher_start_budget().executor : START_SECONDS);
@@ -378,6 +331,17 @@ export class WorkerSupervisor {
         throw app_launcher_failure(record, 'App-launcher launch registration deadline expired');
       throw new Error('Worker process registration deadline expired');
     });
+  }
+  /** Drivers add their scratch folder to the environment after they create this supervisor. */
+  async #record_scratch(): Promise<void> {
+    const scratch = this.environment.TMPDIR;
+    if (!scratch || basename(dirname(scratch)) !== SCRATCH_ROOT_NAME) return;
+    await records.locked(
+      this.path,
+      this.#runtime.clock() + START_SECONDS,
+      async () => records.write(this.path, { ...(await records.read(this.path)), scratch }),
+      { clock: this.#runtime.clock },
+    );
   }
   identity(): Promise<LocalChildIdentity | null> {
     return this.#runtime.operation(async () => {
@@ -499,9 +463,11 @@ export class WorkerSupervisor {
   ): Promise<CleanupResult> {
     this.#ended = true;
     await this.#runtime.observer.unregister(this.path);
-    let context: InspectionContext;
+    const diagnostics: string[] = [];
+    let context: InspectionContext | undefined;
     try {
       context = await this.#runtime.context(deadline);
+      const checked = context;
       await records.locked(
         this.path,
         deadline,
@@ -509,7 +475,7 @@ export class WorkerSupervisor {
           await observe_unlocked(this.path, {
             runtime: this.#runtime,
             deadline,
-            context,
+            context: checked,
             fresh: true,
           });
         },
@@ -532,11 +498,13 @@ export class WorkerSupervisor {
         );
       } catch (diagnostic) {
         console.error('Worker process observation failure was not recorded', this.path, diagnostic);
-        /* Missing ownership evidence never grants native cleanup authority. */
+        /* The record still names the exact launch that the stop below can end. */
       }
-      return cleanup_result(false, `Process observation failed: ${failure_message(error)}`);
+      // Missing ownership evidence never grants native cleanup authority, but a failed check must
+      // not leave the agent running either. The record stop needs no check for its kill.
+      diagnostics.push(`Process observation failed: ${failure_message(error)}`);
+      native_stop = undefined;
     }
-    const diagnostics: string[] = [];
     if (native_stop) {
       const native = Promise.resolve().then(native_stop);
       this.#native_stops.add(native);

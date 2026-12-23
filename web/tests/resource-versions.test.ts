@@ -2,9 +2,8 @@ import { QueryClient, QueryObserver } from '@tanstack/svelte-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createResourceCoordinator } from '../src/lib/resourceVersions/coordinator';
 import { resourceQuery } from '../src/lib/resourceVersions/query';
-import { boundInactiveQueries } from '../src/lib/resourceVersions/cache';
 import { queries } from '../src/lib/queryCatalogue';
-import { UsageDay } from '../src/lib/usage/contracts';
+import { boundInactiveQueries } from '../src/lib/resourceVersions/cache';
 
 const clients: QueryClient[] = [];
 function client() {
@@ -47,11 +46,26 @@ describe('resource version reconciliation', () => {
     expect(observers[0].getCurrentResult().data).toEqual({ value: '2' });
     calls.length = 0; epoch = 'two'; await coordinator.refresh();
     expect(calls.filter(call => call.startsWith('/api/resource-body'))).toHaveLength(2);
-    unsubscribes.forEach(stop => stop()); coordinator.stop();
+    unsubscribes.forEach(stop => stop());
+    // Risk (#121): a changed state sends the long text of a Ticket again, or the page loses it.
+    const text = { pending_proposal: { proposal_id: 2, body: 'Long text' }, field_values: { plan: 'Long text' } };
+    const held: (string | null)[] = [];
+    let stage = 'needs_plan';
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const query = new URL(input, 'http://panels').searchParams; held.push(query.get('held'));
+      return response({ epoch, key: query.get('key'), revision: stage, body: { stage, text_sha256: 'text-1',
+        ...(query.get('held') === 'text-1' ? { text_unchanged: true, pending_proposal: { proposal_id: 2 } } : { ...text, pending_proposal: { ...text.pending_proposal, proposal_id: 1 } }) } });
+    }));
+    const ticket = new QueryObserver(qc, queries.workspaceTicket('one')), leave = ticket.subscribe(() => {});
+    await ticket.refetch(); stage = 'needs_build'; held.length = 0;
+    coordinator.readNow(['ticket', 'one', 'workspace']);
+    await vi.waitFor(() => expect(ticket.getCurrentResult().data).toMatchObject({ stage: 'needs_build', ...text }));
+    expect(held).toEqual(['text-1']);
+    leave(); coordinator.stop();
   });
 
-  // Risk: a read that failed while the connection was down kept its error after the return,
-  // because the revision had not changed. Lost connection Ticket, fault 3.
+  // Risk: A read that failed while the connection was down kept its error after the return,
+  // because the revision had not changed.
   it('reads a body again after its last read failed, even when the revision is unchanged', async () => {
     const qc = client();
     let reachable = true;
@@ -73,61 +87,6 @@ describe('resource version reconciliation', () => {
     await vi.waitFor(() => expect(observer.getCurrentResult().isError).toBe(false));
     expect(calls).toEqual(['/api/resource-versions', '/api/resource-body']);
     stop(); coordinator.stop();
-  });
-
-  it('leaves a recorded usage scan alone while legacy queries still follow changes', async () => {
-    const qc = client(); const initial = deferred<Response>();
-    let summaryReads = 0; let legacyReads = 0; let aborted = false;
-    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
-      if (input.startsWith('/api/conversation/usage/summary')) {
-        summaryReads++;
-        init?.signal?.addEventListener('abort', () => { aborted = true; });
-        return initial.promise;
-      }
-      legacyReads++; return response({ legacy: true });
-    }));
-    const options = queries.recordedUsage({ sinceDay: UsageDay.make('2026-11-07'),
-      untilDay: UsageDay.make('2026-11-13'), timeZone: 'UTC', resolution: 'day' });
-    const usage = new QueryObserver(qc, options);
-    const legacy = new QueryObserver(qc, resourceQuery(['legacy'], '/api/legacy'));
-    const stops = [usage.subscribe(() => {}), legacy.subscribe(() => {})];
-    await legacy.refetch(); legacyReads = 0;
-    const coordinator = createResourceCoordinator(qc);
-    for (let i = 0; i < 3; i++) await coordinator.refresh();
-    expect(summaryReads).toBe(1);
-    expect(aborted).toBe(false);
-    expect(legacyReads).toBe(3);
-    initial.resolve(response({ buckets: [] }));
-    await vi.waitFor(() => expect(usage.getCurrentResult().isSuccess).toBe(true));
-    await coordinator.refresh();
-    qc.getQueryCache().onFocus(); qc.getQueryCache().onOnline();
-    await Promise.resolve();
-    expect(summaryReads).toBe(1);
-    expect(usage.getCurrentResult().data).toEqual({ buckets: [] });
-    stops.forEach(stop => stop()); coordinator.stop();
-  });
-
-  it('refreshes a usage window once before its observer selects the fresh result', async () => {
-    const qc = client(); let reads = 0;
-    qc.setDefaultOptions({ queries: { retry: 1, retryDelay: 0 } });
-    vi.stubGlobal('fetch', vi.fn(async () => response({ reads: ++reads })));
-    const input = { sinceDay: UsageDay.make('2026-11-07'),
-      untilDay: UsageDay.make('2026-11-13'), timeZone: 'UTC', resolution: 'day' as const };
-    const observer = new QueryObserver(qc, queries.recordedUsage(input));
-    const stop = observer.subscribe(() => {});
-    await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true));
-    const next = queries.recordedUsage({ ...input, untilDay: UsageDay.make('2026-11-14') });
-    await qc.fetchQuery({ ...next, staleTime: 0 });
-    observer.setOptions(next);
-    await Promise.resolve();
-    expect(reads).toBe(2);
-    await qc.fetchQuery({ ...next, staleTime: 0 });
-    expect(reads).toBe(3);
-    let failedReads = 0;
-    vi.stubGlobal('fetch', vi.fn(async () => { failedReads++; throw new Error('scan failed'); }));
-    await expect(qc.fetchQuery({ ...next, staleTime: 0 })).rejects.toThrow('network error');
-    expect(failedReads).toBe(1);
-    stop();
   });
 
   it('bounds bursts to one pending probe and stops obsolete callbacks', async () => {
@@ -176,8 +135,8 @@ describe('resource version reconciliation', () => {
     stop(); coordinator.stop();
   });
 
-  // Risk: a round waited for each body that it read, so one body with no answer stopped
-  // every later round, and live updates stopped for the whole page.
+  // Risk: A round waited for each body it read, so one body with no answer stopped every later
+  // round and live updates for the whole page.
   it('keeps other bodies current while one body never answers, and reads that body once', async () => {
     const qc = client(); const stuck = deferred<Response>(); let a = '1'; let b = '1'; let readsOfA = 0;
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
@@ -199,9 +158,7 @@ describe('resource version reconciliation', () => {
     await vi.waitFor(() => expect(readsOfA).toBe(2));
     a = '3'; b = '2'; void coordinator.refresh();
     await vi.waitFor(() => expect(second.getCurrentResult().data).toBe('2'));
-    // The later round left the read in flight alone.
     expect(readsOfA).toBe(2);
-    // That read lands with a body older than the later round saw, so one more read follows.
     stuck.resolve(response({ epoch: 'e', key: '/api/a', revision: '2', body: '2' }));
     await vi.waitFor(() => expect(first.getCurrentResult().data).toBe('3'));
     expect(readsOfA).toBe(3);
@@ -211,7 +168,6 @@ describe('resource version reconciliation', () => {
   // Risk: a read that a round left in flight is read once more when it lands. If that
   // follow-up could start a round, three bodies with no revision would read without end.
   it('reads each body at most once more after a round found it in flight', async () => {
-    // A loop of reads fails here rather than running on.
     vi.useFakeTimers({ loopLimit: 100 });
     const qc = client(); let reads = 0;
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
@@ -227,11 +183,9 @@ describe('resource version reconciliation', () => {
     void coordinator.refresh();
     await vi.advanceTimersByTimeAsync(0);
     expect(reads).toBe(6);
-    // A second round arrives while all three reads are in flight.
     const second = coordinator.refresh();
     await vi.runAllTimersAsync(); await second;
     expect(reads).toBe(9);
-    // Every timer a further read could wait on has run: there is none, and no tenth read.
     await vi.runAllTimersAsync();
     expect(vi.getTimerCount()).toBe(0);
     expect(reads).toBe(9);
@@ -276,8 +230,8 @@ it('evicts inactive decoded bodies by both count and bytes without evicting acti
 });
 
 describe('one read per click', () => {
-  // Distinct risk: the shared mount rule either sends a read again for each part of a screen
-  // that shows it, or stops a screen that opens from reading at all.
+  // Risk: The shared mount rule can send a read again for each part of a screen, or stop a screen
+  // from reading at all.
   it('reads on the first mount and not again when a second part of the screen mounts it', async () => {
     const { queryClient } = await import('../src/lib/queryClient');
     const calls: string[] = [];
@@ -290,7 +244,6 @@ describe('one read per click', () => {
     await Promise.resolve();
     expect(calls).toEqual(['/api/mount-rule']);
     stopFirst(); stopSecond();
-    // Nothing shows it now, so the next screen that opens it reads it again.
     const third = new QueryObserver(queryClient, resourceQuery(['mount-rule'], '/api/mount-rule'));
     const stopThird = third.subscribe(() => {});
     await vi.waitFor(() => expect(third.getCurrentResult().data).toEqual({ n: 2 }));

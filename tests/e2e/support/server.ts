@@ -1,26 +1,27 @@
-/** Start and stop one isolated TypeScript Panels server for one browser test. */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { createDatabase } from '../../../server/core/database/index.ts';
+import { seed_shipped_worker_types } from '../../../server/worker_types/shipped.ts';
+import { remove_home_setup } from '../../../server/home_setup/data.ts';
 
 export const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 export const FAKE_NOW = '2026-07-04T12:00:00';
-/** Every explicit browser wait carries this limit. */
 export const WAIT_MS = 10_000;
 
 export type JsonObject = Record<string, any>;
 
-/** `main` is the production entry. `test_host` adds scripted backends and /api/test routes. */
 export type ServerHost = 'main' | 'test_host';
 
 export interface ServerOptions {
   host?: ServerHost;
   fakeNow?: string;
   databaseName?: string;
-  /** Real screen files for desktop verification when build output lives outside the checkout. */
   appRoot?: string;
+  /** Settings of this server, such as a home that already trusts Tailscale. */
+  environment?: Record<string, string>;
 }
 
 export interface ServerHandle {
@@ -29,12 +30,10 @@ export interface ServerHandle {
   root: string;
   dbPath: string;
   logPath: string;
-  /** The private homes and paths the server runs with. The CLI reuses them. */
   environment: Record<string, string>;
   process: ChildProcess;
 }
 
-/** Private homes, in the same layout as the Python synthetic homes. */
 export function syntheticHomes(storage: string): Record<string, string> {
   const home = join(mkdtempSync(join(storage, 'synthetic-homes-')), 'home');
   const homes = {
@@ -47,8 +46,8 @@ export function syntheticHomes(storage: string): Record<string, string> {
 }
 
 /**
- * Runtime paths inside `root`, with no inherited PLAN_ value and no real provider opt-in.
- * The CLI also runs with this environment, so it never reaches a live server.
+ * The CLI runs with this environment, so inherited PLAN_ values would send test commands to a
+ * live server.
  */
 export function privateEnvironment(root: string): Record<string, string> {
   const inherited = Object.fromEntries(
@@ -82,11 +81,11 @@ export function privateEnvironment(root: string): Record<string, string> {
   };
 }
 
-async function loopbackListener(): Promise<Server> {
+async function loopbackListener(port = 0): Promise<Server> {
   const listener = createServer();
   await new Promise<void>((done, fail) => {
     listener.once('error', fail);
-    listener.listen(0, '127.0.0.1', done);
+    listener.listen(port, '127.0.0.1', done);
   });
   return listener;
 }
@@ -107,6 +106,21 @@ function logTail(path: string, lines = 40): string {
   }
 }
 
+function spawnServer(entry: string, environment: Record<string, string>, logPath: string, listener: Server): ChildProcess {
+  const log = openSync(logPath, 'a');
+  try {
+    return spawn(process.execPath, [entry], {
+      cwd: REPO_ROOT,
+      env: environment,
+      stdio: ['ignore', log, log, listenerDescriptor(listener)],
+    });
+  } finally {
+    closeSync(log);
+    // The server holds the only other copy, so its exit closes the listener.
+    listener.close();
+  }
+}
+
 export async function startServer(options: ServerOptions = {}): Promise<ServerHandle> {
   const started = performance.now();
   // The server refuses test databases outside the OS temporary folder.
@@ -115,7 +129,6 @@ export async function startServer(options: ServerOptions = {}): Promise<ServerHa
   const logPath = join(root, 'server.log');
   const environment = privateEnvironment(root);
   if (options.appRoot) environment.PLAN_APP_ROOT = options.appRoot;
-  // A fresh TypeScript install's database, built from the application schema seed.
   const created = spawnSync(
     process.execPath,
     [join(REPO_ROOT, 'server/installation/database_main.ts'), dbPath],
@@ -123,6 +136,15 @@ export async function startServer(options: ServerOptions = {}): Promise<ServerHa
   );
   if (created.status !== 0)
     throw new Error(`database_main.ts failed (${created.status}): ${created.stderr}`);
+  // Each test starts in the open app. A home that trusts Tailscale refuses the request that ends the setup.
+  remove_home_setup(dbPath);
+  // A new home has no Worker types. The tests create Workers of the shipped ones.
+  const database = createDatabase(dbPath);
+  try {
+    database.write((tx) => seed_shipped_worker_types(tx));
+  } finally {
+    database.close();
+  }
 
   const socketDirectory = mkdtempSync(join(tmpdir(), 'ps-'));
   const listener = await loopbackListener();
@@ -137,22 +159,10 @@ export async function startServer(options: ServerOptions = {}): Promise<ServerHa
     PLAN_SERVER_LISTENER_FD: '3',
     PLAN_SERVER_CONTROL_SOCKET: join(socketDirectory, 'control.sock'),
     PLAN_FAKE_NOW: options.fakeNow ?? FAKE_NOW,
+    ...options.environment,
   });
-  const log = openSync(logPath, 'w');
-  let child: ChildProcess;
-  try {
-    const entry = options.host === 'test_host' ? 'server/test_host.ts' : 'server/main.ts';
-    child = spawn(process.execPath, [join(REPO_ROOT, entry)], {
-      // The assets mount and config.yaml resolve from the repository root.
-      cwd: REPO_ROOT,
-      env: environment,
-      stdio: ['ignore', log, log, listenerDescriptor(listener)],
-    });
-  } finally {
-    closeSync(log);
-    // The server holds the only other copy, so its exit closes the listener.
-    listener.close();
-  }
+  const entry = options.host === 'test_host' ? 'server/test_host.ts' : 'server/main.ts';
+  const child = spawnServer(join(REPO_ROOT, entry), environment, logPath, listener);
   // The listener descriptor belongs to this child alone.
   const { PLAN_SERVER_LISTENER_FD: _listener, ...shared } = environment;
   const handle: ServerHandle = { base, port, root, dbPath, logPath, environment: shared, process: child };
@@ -188,6 +198,16 @@ export async function stopServer(handle: ServerHandle): Promise<void> {
   const timer = setTimeout(() => child.kill('SIGKILL'), 5_000);
   await exited;
   clearTimeout(timer);
+}
+
+/** The same home at the same address, with a new server process, as after an update. */
+export async function restartServer(handle: ServerHandle): Promise<void> {
+  const entry = handle.process.spawnargs[1]!;
+  await stopServer(handle);
+  const environment = { ...handle.environment, PLAN_SERVER_LISTENER_FD: '3' };
+  handle.process = spawnServer(entry, environment, handle.logPath, await loopbackListener(handle.port));
+  const meta = await fetch(`${handle.base}/api/meta`);
+  if (meta.status !== 200) throw new Error(`/api/meta after the restart -> ${meta.status}`);
 }
 
 export function serverLogTail(handle: ServerHandle, lines = 200): string {

@@ -1,4 +1,3 @@
-/** Private real TypeScript home for the hosted Darwin package rehearsal. */
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -12,11 +11,12 @@ import { startServer } from '../../../core/start.ts';
 import type { ConversationCompositionContext } from '../../../core/start.ts';
 import { OWNER } from '../../../core/contracts.ts';
 import { bootstrap_application } from '../../../environments/bootstrap.ts';
+import { seed_shipped_worker_types } from '../../../worker_types/shipped.ts';
 import { create_test_environment_runtime } from '../../../environments/testing/composition.ts';
 import { HomeExecutorRegistry } from '../../registry.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
-import { issue_original_credential } from '../../../machines/executor_credentials.ts';
+import { replace_credential } from '../../../machines/executor_credentials.ts';
 import { seed_original_mac_rows } from '../../../machines/testing/original_mac.ts';
 import { compose_production_backends } from '../../../lifecycle/production_bindings.ts';
 import {
@@ -37,7 +37,6 @@ import { MessageText, text_message_content } from '../../../conversation/message
 import type { MessageContent } from '../../../conversation/message_content.ts';
 import { apply } from '../../../tickets/core/apply.ts';
 
-/** One deadline bounds a fixture observation. Production owns every operation and process. */
 async function wait_until<T>(
   read: () => T | Promise<T>,
   accepted: (value: T) => boolean,
@@ -64,18 +63,20 @@ export async function start_native_server(
   const path = process.env.PLAN_DB_PATH;
   assert.ok(path, 'A private home database path is required');
   assert.equal(process.env.PLAN_TEST_MODE, '1');
-  assert.equal(process.env.PLAN_EXECUTOR_ID, 'test-executor');
   const seed = JSON.parse(
     readFileSync(
       new URL('../../../core/database/application_schema.json', import.meta.url),
       'utf8',
     ),
   ) as ApplicationSchemaSeed;
-  if (reopen_credential === undefined) {
+  let credential = reopen_credential;
+  if (credential === undefined) {
     const initial = createDatabaseFromSeed(path, seed, (tx) => {
       bootstrap_application(tx, Math.floor(Date.now() / 1000));
+      seed_shipped_worker_types(tx);
       seed_original_mac_rows(tx);
     });
+    credential = initial.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID)).credential;
     initial.close();
   }
   let context!: ConversationCompositionContext;
@@ -88,7 +89,6 @@ export async function start_native_server(
         db_path: path,
         changes: current.changes,
         media_signal: current.media_signal,
-        original_enabled: true,
         application_revision: current.config.app_sha ?? 'unknown',
       });
       return registry;
@@ -124,8 +124,6 @@ export async function start_native_server(
   });
   const endpoint = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
   assert.ok(endpoint);
-  const credential =
-    reopen_credential ?? issue_original_credential(context.database, randomUUID()).credential;
   if (options.platform)
     context.database.write((tx) => {
       tx.run('UPDATE machine_executor_credentials SET platform=? WHERE machine_id=?', [
@@ -140,6 +138,13 @@ export async function start_native_server(
     registry,
     endpoint,
     credential,
+    machines_named(name: string) {
+      return context.database
+        .read((sql) =>
+          sql.all<{ machine_id: string }>('SELECT machine_id FROM machines WHERE name=?', [name]),
+        )
+        .map((row) => row.machine_id);
+    },
     diagnostics() {
       return {
         health: endpoint.health_payload(),
@@ -181,6 +186,7 @@ export async function start_native_server(
     async create_turn(
       backend: 'claude' | 'codex',
       content: MessageContent = text_message_content('[CASE:plain]'),
+      machine_id = ORIGINAL_MAC_MACHINE_ID,
     ) {
       const conversation_id = 'native_' + backend + '_' + randomUUID().replaceAll('-', '');
       const model = backend === 'claude' ? 'sample-small' : NATIVE_CODEX_MODEL;
@@ -191,7 +197,7 @@ export async function start_native_server(
           now: context.clock.nowUnix(),
           title_max_chars: 200,
           worker_type: 'coding',
-          machine_id: ORIGINAL_MAC_MACHINE_ID,
+          machine_id,
           employee_backend: backend,
           employee_launch_model: model,
           employee_launch_reasoning_effort: null,

@@ -1,9 +1,5 @@
 <script lang="ts">
   import { type MenuPoint } from "../lib/contextMenu";
-  /* The Ticket's own page controls, at the right end of its top line: a machine move's
-   * status while there is one, and the ••• menu. What became of an action is bound out,
-   * so the page can show it under the recap. The sidebar's right-click menu on a Ticket
-   * row is this same component, given `at`, so both menus hold one list. */
   import { createQuery } from "@tanstack/svelte-query";
   import type { TicketDetail } from "../lib/types";
   import { mutateJsonAndWaitForScreen } from "../lib/mutate";
@@ -17,17 +13,15 @@
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
 
   let { ticket, terminal, machineId, locale, cleanupNote = $bindable(null), error = $bindable(null), at = undefined, onclose = undefined, menuState = $bindable(false), lead = [] }: {
-    ticket: Pick<TicketDetail, "id" | "manager_id" | "is_backlogged" | "starting_branch">;
+    ticket: Pick<TicketDetail, "id" | "manager_id" | "is_backlogged" | "starting_branch" | "machine_name">;
     terminal: boolean;
     machineId?: string;
     locale?: TicketLocale;
     cleanupNote?: string | null;
     error?: unknown;
-    /** A right-click menu's place; see PageActionsMenu. */
     at?: { x: number; y: number } | null;
     onclose?: (returnFocus: boolean) => void;
     menuState?: boolean | MenuPoint;
-    /** Extra rows from the sidebar or Review, put first. */
     lead?: PageMenuEntry[];
   } = $props();
   const askDelete = ticketDeletion();
@@ -64,7 +58,7 @@
     terminal,
     backlogged: Boolean(ticket.is_backlogged),
     busy,
-    machineName: machineName(locale, machineId, machines.data?.machines),
+    machineName: machineName(locale, machineId, machines.data?.machines, ticket.machine_name),
     startingBranch: ticket.starting_branch ?? null
   }, {
     setBacklogged: backlogged => void act(() =>
@@ -73,7 +67,7 @@
     moveMachine: () => move?.openDialog(),
     saveStartingBranch: branch => void saveStartingBranch(branch),
     recheckCleanup: () => void act(async () => {
-      cleanupNote = "Checking Worker cleanup…";
+      cleanupNote = "Checking cleanup…";
       cleanupNote = workerCleanupMessage(await recheckWorkerCleanup(ticket.id));
     })
   }));

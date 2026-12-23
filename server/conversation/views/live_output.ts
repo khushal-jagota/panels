@@ -1,4 +1,4 @@
-/** Demand-only output spools and bounded, contentless view wakes. */
+import { isOutcome } from '../../shared/conversation.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   appendFileSync,
@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { StoredConversationEvent } from '../record/contracts.ts';
 import * as event from '../events.ts';
 import type {
   ConversationViewLens,
@@ -25,7 +26,7 @@ import type {
 } from './contracts.ts';
 import { BODY_CHUNK_BYTES, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
 import type { Segment } from './logic/layout.ts';
-import { ViewBodyChanged } from './data/storage.ts';
+import { ViewBodyChanged, ViewBodyRequestInvalid } from './data/storage.ts';
 interface LiveConversation {
   turn_key: string | null;
   revision: number;
@@ -34,10 +35,6 @@ interface LiveConversation {
   spool_bytes: number;
   output_generation: number;
   latest_tool_id: string | null;
-  /**
-   * Changes when a message waiting for this conversation is admitted, held or settled, so a
-   * reader knows to read the held prompts and pending messages again.
-   */
   waiting_messages_revision: number;
 }
 export class ViewSubscription {
@@ -117,8 +114,6 @@ export interface OpenLiveContent {
   close(): void;
 }
 export class ConversationViewLiveOutput {
-  // One handoff from the most recent dock to its transcript. Drop it on
-  // the first write. The reader also checks the committed sequence.
   dock?: { id: string; turn: Segment };
   readonly runtime_epoch = randomUUID().replaceAll('-', '');
   #directory: string | undefined;
@@ -231,11 +226,11 @@ export class ConversationViewLiveOutput {
     writeFileSync(path + '.replacement', contents);
     renameSync(path + '.replacement', path);
   }
-  publish_event(
-    conversation_id: string,
-    sequence: number,
-    payload: event.ConversationEventPayload,
-  ): void {
+  publish_event({
+    conversation_id,
+    sequence,
+    payload,
+  }: Pick<StoredConversationEvent, 'conversation_id' | 'sequence' | 'payload'>): void {
     if (this.dock?.id === conversation_id) this.dock = undefined;
     const state = this.#conversations.get(conversation_id);
     if (state !== undefined) {
@@ -273,14 +268,7 @@ export class ConversationViewLiveOutput {
           state.latest_tool_id = null;
         }
       }
-      if (
-        (payload.kind === 'prompt' ||
-          payload.kind === 'prompt_delivery_refused' ||
-          payload.kind === 'prompt_delivery_uncertain' ||
-          payload.kind === 'prompt_discarded') &&
-        payload.sender_message_id
-      )
-        state.waiting_messages_revision++;
+      if (isOutcome(payload) && payload.sender_message_id) state.waiting_messages_revision++;
       state.revision++;
     }
     for (const watcher of [...(this.#subscriptions.get(conversation_id) ?? [])]) {
@@ -391,7 +379,7 @@ export class ConversationViewLiveOutput {
     if (reference.body_id.startsWith('progress:')) {
       const digest = reference.body_id.slice('progress:'.length);
       if (!/^[0-9a-f]{64}$/.test(digest)) {
-        throw new Error('Invalid progress identity');
+        throw new ViewBodyRequestInvalid('Invalid progress identity');
       }
       const path = join(dirname(state.spool), 'tool-' + digest);
       if (
@@ -402,12 +390,12 @@ export class ConversationViewLiveOutput {
       }
       return path;
     }
-    throw new Error('Unsupported live body');
+    throw new ViewBodyRequestInvalid('Unsupported live body');
   }
   read_chunk(conversation_id: string, reference: ViewBodyReference, offset: number): ViewBodyChunk {
     const path = this.#content_path(conversation_id, reference);
     if (offset < 0 || offset > reference.byte_count) {
-      throw new Error('Live body offset is outside the source');
+      throw new ViewBodyRequestInvalid('Live body offset is outside the source');
     }
     const fd = openSync(path, 'r');
     let encoded: Buffer;
@@ -427,7 +415,9 @@ export class ConversationViewLiveOutput {
         encoded.subarray(0, end),
       );
     } catch (error) {
-      throw new Error('Live body offset is not a UTF-8 boundary', { cause: error });
+      throw new ViewBodyRequestInvalid('Live body offset is not a UTF-8 boundary', {
+        cause: error,
+      });
     }
     const next_offset = offset + end;
     return {

@@ -1,4 +1,3 @@
-/** LaunchAgent descriptors and exact-label control for one new graphical home. */
 import { lstat, readlink, unlink } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,22 +6,28 @@ import { setTimeout as pause } from 'node:timers/promises';
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import { first_machine_arguments } from './machine.ts';
 import { home_service_environment, machine_service_environment } from './environment.ts';
-import { darwin_schedule_jobs, read_home_job } from '../environments/updates/darwin/jobs.ts';
+import { read_home_job } from '../environments/updates/darwin/jobs.ts';
 import { create_darwin_home_io } from '../environments/updates/darwin/service.ts';
 import {
   authenticate_loaded_job,
   launchd_field,
 } from '../environments/updates/darwin/logic/launchd.ts';
-import {
-  DARWIN_HOME_COMMAND_SECONDS,
-  DARWIN_HOME_POLL_MILLISECONDS,
-} from '../environments/updates/darwin/configuration.ts';
+import { DARWIN_HOME_POLL_MILLISECONDS } from '../environments/updates/darwin/configuration.ts';
 import { assert_release_execution } from '../environments/release/process.ts';
 import {
+  HOME_CLEANUP_TIMEOUT_SECONDS,
   HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
   HOME_SERVICE_OBSERVATION_TIMEOUT_SECONDS,
-  HOME_SCHEDULE_SUFFIXES,
+  HOME_SERVICE_STOP_TIMEOUT_SECONDS,
 } from './configuration.ts';
+import {
+  home_job_file,
+  home_jobs,
+  home_machine_job,
+  home_service_names,
+  login_link,
+  MACHINE_SUFFIX,
+} from './service_definition.ts';
 import type {
   HomeInstallRequest,
   HomeInstallHost,
@@ -38,71 +43,27 @@ export function darwin_home_jobs(
   machine_environment: Readonly<Record<string, string>> | null,
   host: HomeInstallHost,
 ): Record<string, Record<string, unknown>> {
-  const root = request.root,
-    label = request.service;
-  const command = [join(root, 'app/bin/panels')];
-  const common = {
-    WorkingDirectory: root,
-    EnvironmentVariables: environment,
-    LimitLoadToSessionType: 'Aqua',
-    AbandonProcessGroup: false,
-  };
-  const log_paths = (name: string) => ({
-    StandardOutPath: join(root, 'logs', name + '.stdout.log'),
-    StandardErrorPath: join(root, 'logs', name + '.stderr.log'),
-  });
+  const { root, service } = request;
   return {
-    [label]: {
-      ...common,
-      Label: label,
-      ProgramArguments: [...command, 'serve'],
-      RunAtLoad: true,
-      KeepAlive: true,
-      ThrottleInterval: 5,
-      ...log_paths('home'),
-    },
+    ...home_jobs(root, service, environment),
     ...(machine_environment && {
-      [label + '.machine']: {
-        ...common,
-        Label: label + '.machine',
-        WorkingDirectory: join(root, 'machine'),
-        EnvironmentVariables: machine_environment,
-        ProgramArguments: first_machine_arguments(request, host),
-        RunAtLoad: true,
-        KeepAlive: true,
-        ThrottleInterval: 5,
-        ...log_paths('machine'),
-      },
+      [service + MACHINE_SUFFIX]: home_machine_job(
+        root,
+        service + MACHINE_SUFFIX,
+        first_machine_arguments(request, host),
+        machine_environment,
+      ),
     }),
-    [label + '.backup']: {
-      ...common,
-      Label: label + '.backup',
-      ProgramArguments: [
-        ...command,
-        'environment',
-        'backup-current',
-        '--source-db',
-        join(root, 'data/planner.db'),
-        '--backup-dir',
-        join(root, 'data/backups'),
-        '--current-app',
-        join(root, 'app'),
-      ],
-      StartCalendarInterval: { Hour: 2, Minute: 30 },
-      ...log_paths('backup'),
-    },
-    ...darwin_schedule_jobs(root, label, command, environment),
   };
 }
-/** The home's own LaunchAgents, without the machine code job. */
-export function darwin_home_labels(service: string): string[] {
-  return [
-    service,
-    service + '.backup',
-    ...HOME_SCHEDULE_SUFFIXES.map((suffix) => service + suffix),
-  ];
+const darwin_home_labels = (service: string): string[] =>
+  home_service_names(service).filter((name) => name !== service + MACHINE_SUFFIX);
+function launchctl_seconds(args: readonly string[], observation: boolean): number {
+  if (observation) return HOME_SERVICE_OBSERVATION_TIMEOUT_SECONDS;
+  return args[0] === 'bootout'
+    ? HOME_SERVICE_STOP_TIMEOUT_SECONDS
+    : HOME_SERVICE_COMMAND_TIMEOUT_SECONDS;
 }
-/** `machine: false` plans the home without machine code, for a machine that already runs it. */
 export async function create_darwin_home_service(
   request: HomeInstallRequest,
   host: HomeInstallHost,
@@ -119,11 +80,11 @@ export async function create_darwin_home_service(
   );
   const labels = [
     ...darwin_home_labels(request.service),
-    ...(machine ? [request.service + '.machine'] : []),
+    ...(machine ? [request.service + MACHINE_SUFFIX] : []),
   ];
   const machine_index = machine ? labels.length - 1 : -1;
   const files: HomeInstallationFile[] = labels.map((label) => ({
-    path: join(request.root, 'agents', label + '.plist'),
+    path: home_job_file(request.root, label),
     content: JSON.stringify(jobs[label]) + '\n',
     mode: 0o600,
     format: 'plist-json',
@@ -143,7 +104,7 @@ export async function create_darwin_home_service(
     mode: 0o600,
   });
   const links = labels.map((label, index) => ({
-    path: join(host.account_home, 'Library/LaunchAgents', label + '.plist'),
+    path: login_link(host.account_home, label),
     target: files[index]!.path,
   }));
   const domain = `gui/${host.uid}`;
@@ -158,9 +119,7 @@ export async function create_darwin_home_service(
       ['/bin/launchctl', ...args],
       execution,
       Math.min(
-        observation
-          ? HOME_SERVICE_OBSERVATION_TIMEOUT_SECONDS
-          : HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
+        launchctl_seconds(args, observation),
         execution.deadline === null ? Infinity : execution.deadline - performance.now() / 1000,
       ),
       allow_nonzero,
@@ -205,7 +164,7 @@ export async function create_darwin_home_service(
         ...execution,
         deadline: Math.min(
           execution.deadline ?? Infinity,
-          performance.now() / 1000 + DARWIN_HOME_COMMAND_SECONDS,
+          performance.now() / 1000 + HOME_CLEANUP_TIMEOUT_SECONDS,
         ),
       };
       const io = create_darwin_home_io(scope, host.environment, {
@@ -289,27 +248,22 @@ export const remove_darwin_home_service: HomeServiceRemoval = async (
     ...execution,
     deadline: Math.min(
       execution.deadline ?? Infinity,
-      performance.now() / 1000 + DARWIN_HOME_COMMAND_SECONDS,
+      performance.now() / 1000 + HOME_CLEANUP_TIMEOUT_SECONDS,
     ),
   };
   const command = (args: readonly string[], observation = false, allow_nonzero = false) =>
     host.command(
       ['/bin/launchctl', ...args],
       scope,
-      Math.min(
-        observation
-          ? HOME_SERVICE_OBSERVATION_TIMEOUT_SECONDS
-          : HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
-        scope.deadline - performance.now() / 1000,
-      ),
+      Math.min(launchctl_seconds(args, observation), scope.deadline - performance.now() / 1000),
       allow_nonzero,
     );
   const missing = (result: { code: number; stderr: string }) =>
     result.code !== 0 && result.stderr.includes('Could not find service');
   const jobs = darwin_home_labels(service).map((label) => ({
     label,
-    plist: join(root, 'agents', label + '.plist'),
-    link: join(host.account_home, 'Library/LaunchAgents', label + '.plist'),
+    plist: home_job_file(root, label),
+    link: login_link(host.account_home, label),
   }));
   const belongs = (text: string, job: (typeof jobs)[number]) =>
     [job.plist, job.link].includes(launchd_field(text, 'path') ?? '') &&

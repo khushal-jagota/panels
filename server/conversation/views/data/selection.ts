@@ -1,10 +1,10 @@
-/** Read complete turn segments around the cursor. Only the requested page needs bodies. */
+/** Read turn segments around the cursor. Only the requested page needs bodies. */
 import type { ReadSql } from '../../../core/database/contracts.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
 import { ConversationEventKind } from '../../events.ts';
 import { conversation_event_payload_from_canonical_json as decode } from '../../record/codec.ts';
-import { PROMPT_OUTCOMES } from '../../record/data/sender.ts';
+import { PROMPT_OUTCOMES, OUTCOME_KINDS_SQL } from '../../record/data/sender.ts';
 import { launches_subagent, sends_panels_message } from '../../recognized_tool_calls.ts';
 import { event_effect } from '../logic/effects.ts';
 import {
@@ -24,34 +24,72 @@ import { HISTORY_PAGE_ITEMS, TIMELINE_TURN_BATCH } from '../configuration.ts';
 type Position = { sequence: number };
 const calls = "kind IN ('tool_call_started','tool_call_finished')";
 
-// A link or outcome can arrive in a different turn. Read only the task
-// identities and positions once per selection, never once per launch.
+// A link or outcome can arrive in a different turn, so read task identities and positions once
+// per selection, never once per launch.
 function read_task_positions(sql: ReadSql, id: string) {
   const starts = new Map<string, number>();
   const launches = new Map<string, number>();
   const linked_runs = new Map<string, number>();
   const previous = new Map<number, number>();
+  const parents = new Map<number, number>();
+  const children = new Map<number, number[]>();
+  const agents = new Map<string, number>();
+  const updates = new Map<number, number>();
+  const enriched = new Map<number, number>();
   const next = new Map<number, number>();
   const rows = sql.all<
-    Position & { kind: string; task: string; run_id: string | null; tool_call_id: string | null }
+    Position & {
+      kind: string;
+      task: string;
+      parent: string | null;
+      run_id: string | null;
+      tool_call_id: string | null;
+    }
   >(
     `SELECT sequence,kind,json_extract(payload,'$.task_id') AS task,
+      json_extract(payload,'$.parent_task_id') AS parent,
       json_extract(payload,'$.run_id') AS run_id,json_extract(payload,'$.tool_call_id') AS tool_call_id
      FROM conversation_events WHERE conversation_id=? AND kind IN ('background_task_started','background_task_ended')
      ORDER BY sequence`,
     [id],
   );
-  for (const { sequence, kind, task, run_id, tool_call_id } of rows) {
+  const active = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.task, row.run_id]);
+    const prior = active.get(key);
+    if (row.kind === 'background_task_ended') active.delete(key);
+    else if (prior && row.parent && !prior.parent && prior.tool_call_id === row.tool_call_id) {
+      prior.parent = row.parent;
+      updates.set(row.sequence, prior.sequence);
+      enriched.set(prior.sequence, row.sequence);
+    } else active.set(key, row);
+  }
+  // A list can report the child first. The first linked launch supplies the missing parent; later
+  // runs of the same agent own only new children.
+  for (const row of rows)
+    if (row.tool_call_id && !agents.has(row.task)) agents.set(row.task, row.sequence);
+  for (const { sequence, kind, task, run_id, tool_call_id, parent } of rows) {
+    if (updates.has(sequence)) continue;
     const key = JSON.stringify([task, run_id]);
     const start = starts.get(key);
     if (kind === 'background_task_started') {
       if (tool_call_id) {
         launches.set(tool_call_id, sequence);
+        agents.set(task, sequence);
         if (run_id) {
           linked_runs.set(key, sequence);
           if (start !== undefined) previous.set(sequence, start);
         }
       } else if (linked_runs.has(key)) continue;
+      const owner = parent && parent !== task ? agents.get(parent) : undefined;
+      if (owner !== undefined) {
+        parents.set(sequence, owner);
+        if (owner > sequence) {
+          const pending = children.get(owner) ?? [];
+          pending.push(sequence);
+          children.set(owner, pending);
+        }
+      }
       starts.set(key, sequence);
     } else if (start !== undefined) {
       previous.set(sequence, start);
@@ -59,7 +97,7 @@ function read_task_positions(sql: ReadSql, id: string) {
       if (run_id || !next.has(start)) next.set(start, sequence);
     }
   }
-  return { launches, linked_runs, previous, next };
+  return { launches, linked_runs, previous, next, parents, children, updates, enriched };
 }
 
 export function message_sequence(
@@ -87,6 +125,9 @@ export class Selection {
   private tasks?: ReturnType<typeof read_task_positions>;
   private task_positions() {
     return (this.tasks ??= read_task_positions(this.sql, this.id));
+  }
+  task_start(sequence: number) {
+    return this.task_positions().updates.get(sequence) ?? sequence;
   }
   private prior?: OpenTurn;
   constructor(sql: ReadSql, id: string, prior?: OpenTurn, newest?: Segment) {
@@ -121,8 +162,7 @@ export class Selection {
       )?.sequence ?? (older ? 0 : this.latest)
     );
   }
-  // These identities can outlive a turn. In particular a task can finish after
-  // another turn starts. Only unmatched ends and still-open starts need the seek.
+  // These identities can outlive a turn: a task can finish after another turn starts.
   private neighbor(fact: Pick<Source, 'sequence' | 'effect'>, previous: boolean) {
     const { lookup_kind, lookup_id } = fact.effect;
     let predicate: string;
@@ -150,8 +190,8 @@ export class Selection {
   private partner(fact: Pick<Source, 'sequence' | 'effect'>, previous: boolean) {
     const { lookup_kind } = fact.effect;
     const match = this.neighbor(fact, previous);
-    // A provider can reuse an ID in a later turn. A finish belongs only
-    // to the nearest start, even if that start lies outside this page.
+    // A provider can reuse an ID in a later turn, so a finish belongs only to the nearest start,
+    // even if that start lies outside this page.
     if (
       !previous &&
       match !== undefined &&
@@ -167,15 +207,25 @@ export class Selection {
     for (const fact of events) {
       const { effect, sequence, payload } = fact;
       if (effect.sender_message_id) {
+        const uncertain = effect.row_kind === 'prompt_uncertain';
         const replacement = this.sql.get<Position>(
           `SELECT sequence FROM conversation_events WHERE conversation_id=? AND ${PROMPT_OUTCOMES}
-          AND json_extract(payload,'$.sender_message_id')=? AND sequence>? AND (kind!='prompt_discarded' OR NOT coalesce(json_extract(payload,'$.withdrawn_for_edit'),0)) ORDER BY sequence LIMIT 1`,
-          [this.id, effect.sender_message_id, sequence],
+          AND json_extract(payload,'$.sender_message_id')=? AND sequence>? AND (kind!='prompt_discarded' OR ? OR NOT coalesce(json_extract(payload,'$.withdrawn_for_edit'),0)) ORDER BY sequence LIMIT 1`,
+          [this.id, effect.sender_message_id, sequence, uncertain ? 1 : 0],
         );
         if (replacement) {
           fact.removed = true;
           fact.changed_sequence = replacement.sequence;
         }
+        // The message proved unread and went back to the queue, which shows it as waiting.
+        else if (
+          uncertain &&
+          this.sql.get(
+            "SELECT 1 FROM messages WHERE conversation_id=? AND message_id=? AND state IN ('waiting','sending')",
+            [this.id, effect.sender_message_id],
+          )
+        )
+          fact.removed = true;
       }
       if (effect.row_kind === 'prompt_refused' || effect.row_kind === 'prompt_uncertain') {
         const resend = this.sql.get<Position>(
@@ -190,13 +240,21 @@ export class Selection {
       }
       if (!effect.lookup_kind) continue;
       if (this.saved && !prior && effect.lookup_kind === 'tool') {
-        // A provider can repeat a terminal update. The first finish releases
-        // a send command, while the final outcome supplies the tool body.
+        // A provider can repeat a terminal update; the first finish releases a send command,
+        // while the final outcome supplies the tool body.
         if (fact.sends_message) fact.first_finish = this.neighbor(fact, false);
         continue;
       }
-      // A provisional copy never owns the result of a linked run, even if
-      // the list arrived last. Leave the linked start in the open set.
+      if (
+        payload.kind === 'background_task_started' &&
+        payload.parent_task_id &&
+        this.task_positions().updates.has(sequence)
+      ) {
+        effect.row_kind = null;
+        continue;
+      }
+      // A provisional copy never owns a linked run's result, even if the list arrived last; leave
+      // the linked start in the open set.
       if (payload.kind === 'background_task_started' && payload.run_id && !payload.tool_call_id) {
         const linked = this.task_positions().linked_runs.get(effect.lookup_id!);
         if (linked !== undefined) {
@@ -254,8 +312,21 @@ export class Selection {
           fact.changed_sequence = next;
         }
       }
-    // The linked task owns the row, including when its link arrived after
-    // the launch result or a list already reported the same run.
+    for (const fact of events) {
+      if (fact.payload.kind !== 'background_task_started') continue;
+      const tasks = this.task_positions();
+      const parent = tasks.parents.get(fact.sequence);
+      if (parent !== undefined) {
+        fact.parent_task_key = 'e' + parent;
+        fact.changed_sequence = Math.max(
+          fact.changed_sequence,
+          parent,
+          tasks.enriched.get(fact.sequence) ?? 0,
+        );
+      }
+    }
+    // The linked task owns the row, including when its link arrived after the launch result or a
+    // list already reported the same run.
     for (const fact of events) {
       const p = fact.payload;
       if (p.kind !== 'tool_call_started' || !fact.subagent) continue;
@@ -267,7 +338,14 @@ export class Selection {
     }
     return layout(first, last, events, prior);
   }
-  private sources(first: number, last: number, raw = false, target?: number, after?: number) {
+  private sources(
+    first: number,
+    last: number,
+    raw = false,
+    target?: number,
+    after?: number,
+    timelineCursor?: number,
+  ) {
     if (this.saved && !raw) {
       const rule = built_in_driver_of(this.backend)?.recorded_subagent_launches;
       return this.decode_sources(
@@ -279,6 +357,7 @@ export class Selection {
           rule?.kind === 'completed_tool' ? rule.titles : [],
           target,
           after,
+          timelineCursor,
         ),
       );
     }
@@ -308,6 +387,7 @@ export class Selection {
         tool_status: row.outcome ?? null,
         changed_sequence: row.result_sequence ?? row.sequence,
         skipped_calls: row.skipped_calls ?? 0,
+        skipped_work: row.skipped_work,
         removed: false,
       };
     });
@@ -318,16 +398,18 @@ export class Selection {
     count: number,
     target?: number,
     after?: number,
+    timeline = false,
   ): Segment[] {
     const first = this.edge(sequence, true, older ? count : 1) + 1;
     const last = this.edge(sequence, false, older ? 1 : count);
-    // Status, the initial page and its reverse cursor can all touch the
-    // newest turn. Only reuse a complete turn, never a live continuation.
+    // Status and the newest timeline page share a cursor. Other cursors
+    // and detail reads cannot reuse a head that skipped distant messages.
     const head =
       !this.prior &&
       last === this.latest &&
       after === undefined &&
-      (!target || this.head?.rows.has(target))
+      ((timeline && sequence === this.latest) ||
+        (!this.head?.compact && (!target || this.head?.rows.has(target))))
         ? this.head
         : undefined;
     if (head && first === head.first) return [head];
@@ -335,7 +417,14 @@ export class Selection {
     let start = first,
       events: Source[] = [];
     const segments: Segment[] = [];
-    for (const row of this.sources(first, end, false, target, after)) {
+    for (const row of this.sources(
+      first,
+      end,
+      false,
+      target,
+      after,
+      timeline && after === undefined ? sequence : undefined,
+    )) {
       events.push(row);
       if (row.payload.kind === 'turn_ended') {
         segments.push(this.resolve(events, start, row.sequence));
@@ -345,22 +434,32 @@ export class Selection {
     }
     if (start <= end) segments.push(this.resolve(events, start, end));
     if (head) segments.push(head);
-    else if (!this.prior && last === this.latest) this.head = segments.at(-1);
+    else if (!this.prior && last === this.latest && sequence === this.latest)
+      this.head = segments.at(-1);
     return segments;
   }
   at(sequence: number) {
     if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > this.latest) return;
     return this.batch(sequence, true, 1, sequence)[0];
   }
-  // If a whole batch is silent, seek to the next possible Focus or Team row.
-  // This is a superset: layout still decides about retries, send commands, and
-  // turns. A completed silent turn cannot have a Focus head by itself.
-  private nextShown(sequence: number, older: boolean, lens: 'focus' | 'team') {
+  private nextShown(
+    sequence: number,
+    older: boolean,
+    lens: 'focus' | 'team',
+    seeks: Map<ConversationEventKind, number>,
+  ) {
     const comparison = older ? '<=' : '>=',
       order = older ? 'DESC' : 'ASC';
     let next = older ? 0 : this.latest;
     const subagents = built_in_driver_of(this.backend)?.recorded_subagent_launches;
     for (const kind of Object.values(ConversationEventKind)) {
+      // A walk moves in one direction in one database snapshot. Do not scan for
+      // the same distant failure or subagent again at every silent stretch.
+      const held = seeks.get(kind);
+      if (held !== undefined && (older ? held <= sequence : held >= sequence)) {
+        next = older ? Math.max(next, held) : Math.min(next, held);
+        continue;
+      }
       let condition = '',
         index = '';
       switch (kind) {
@@ -400,9 +499,9 @@ export class Selection {
         WHERE conversation_id=? AND kind=? AND sequence${comparison}? ${condition} ORDER BY sequence ${order} LIMIT 1`,
         parameters,
       );
+      seeks.set(kind, match?.sequence ?? (older ? 0 : this.latest));
       if (match) next = older ? Math.max(next, match.sequence) : Math.min(next, match.sequence);
     }
-    // A forward seek always visits the open turn, even without a visible prompt.
     return next;
   }
   *segments(
@@ -411,8 +510,16 @@ export class Selection {
     lens?: ConversationViewLens,
     after?: number,
   ): Generator<Segment> {
+    const seeks = new Map<ConversationEventKind, number>();
     while (sequence > 0 && sequence <= this.latest) {
-      const records = this.batch(sequence, older, TIMELINE_TURN_BATCH, undefined, after);
+      const records = this.batch(
+        sequence,
+        older,
+        TIMELINE_TURN_BATCH,
+        undefined,
+        after,
+        lens !== undefined,
+      );
       if (older) records.reverse();
       yield* records;
       const edge = records.at(-1)!;
@@ -426,7 +533,7 @@ export class Selection {
           (s) => s.turn?.focus_head || [...s.rows.values()].some((r) => shown_in(r.effect, lens)),
         )
       )
-        sequence = this.nextShown(sequence, older, lens);
+        sequence = this.nextShown(sequence, older, lens, seeks);
     }
   }
   // Common streaming events extend a turn without revisiting its prefix.
@@ -442,8 +549,8 @@ export class Selection {
     for (const e of events) {
       switch (e.payload.kind) {
         case 'prompt': {
-          // A new steer extends this turn. A replacement can remove a prior
-          // row and must go through the ordinary layout and repair pass.
+          // A new steer extends this turn, but a replacement can remove a prior row and must go
+          // through the ordinary layout and repair pass.
           const p = e.payload;
           if (
             p.mode !== 'steer' ||
@@ -480,7 +587,9 @@ export class Selection {
   newest() {
     return (this.head ??=
       (this.prior && this.prior.last <= this.latest ? this.extend(this.prior) : undefined) ??
-      (this.latest ? this.batch(this.latest, true, 1, undefined, this.prior?.last)[0] : undefined));
+      (this.latest
+        ? this.batch(this.latest, true, 1, undefined, this.prior?.last, true)[0]
+        : undefined));
   }
   *recent(lens: ConversationViewLens) {
     const newest = this.newest();
@@ -516,8 +625,6 @@ export class Selection {
       if (scope.kind === 'work_group' && s.compact) {
         const group = s.groups.get(scope.key!);
         if (!group) return;
-        // The layout already has the edges and all exceptional calls. Fill
-        // only the missing part of the requested page, never the entire run.
         const items = [...group.entries];
         if (older) items.reverse();
         for (const [index, row] of items.entries()) {
@@ -564,7 +671,6 @@ export class Selection {
     }
   }
 
-  // A tail must revisit an earlier segment when a new fact changes a row there.
   *affected(after: number) {
     const visited = new Set<number>();
     if (after >= this.latest) return;
@@ -580,7 +686,7 @@ export class Selection {
       const prior = new Set<number>();
       const events = this.sql.all<Fact>(
         `SELECT kind,sequence,CASE WHEN kind='tool_call_finished' THEN json_remove(payload,'$.detail') ELSE payload END AS payload FROM conversation_events WHERE conversation_id=? AND sequence BETWEEN ? AND ?
-        AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded','tool_call_finished','background_task_started','background_task_ended','credential_request','answer_applied')`,
+        AND kind IN (${OUTCOME_KINDS_SQL},'tool_call_finished','background_task_started','background_task_ended','credential_request','answer_applied')`,
         [this.id, Math.max(after + 1, s.first), s.last],
       );
       for (const row of events) {
@@ -591,7 +697,11 @@ export class Selection {
             message_sequence(this.sql, this.id, effect.sender_message_id, row.sequence) ?? 0,
           );
         if (effect.reconciles_sequence) prior.add(effect.reconciles_sequence);
+        if (payload.kind === 'background_task_started' && payload.parent_task_id)
+          prior.add(this.task_positions().updates.get(row.sequence) ?? 0);
         if (payload.kind === 'background_task_started' && payload.tool_call_id) {
+          for (const child of this.task_positions().children.get(row.sequence) ?? [])
+            prior.add(child);
           prior.add(
             this.partner(
               {

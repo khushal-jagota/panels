@@ -1,4 +1,3 @@
-/** One new Apple Silicon installation owns its files and job until a fresh accepted lease or rollback. */
 import { lstat, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,7 +6,7 @@ import { extract } from 'tar';
 import { copy_environment } from '../../core/environment.ts';
 import { is_record } from '../../core/records.ts';
 import { valid_uuid } from '../../execution_identity.ts';
-import { validate_server_url } from '../../executor/machine/configuration.ts';
+import { validate_server_address } from '../../server_link/logic.ts';
 import { credential_path, write_credential } from '../../executor/credential_file.ts';
 import {
   mac_backend_path,
@@ -76,7 +75,6 @@ function join_environment(home: string, ambient: Readonly<NodeJS.ProcessEnv>) {
   return environment;
 }
 
-/** The archive must be the one the bootstrap checked, and it must name this release. */
 async function install_runtime(
   request: MacExecutorJoinRequest,
   supervisor: string,
@@ -106,12 +104,13 @@ export async function install_mac_executor(
   ambient: Readonly<NodeJS.ProcessEnv> = process.env,
 ): Promise<void> {
   assert_release_execution(execution);
-  const home_url = validate_server_url(request.home_url);
+  const home_url = validate_server_address(request.home_url);
   if (!valid_uuid(request.machine_id)) throw new Error('Join needs a valid machine UUID');
   if (!/^[A-Za-z0-9_-]{43}$/.test(request.credential))
     throw new Error('The private machine credential is invalid');
   validate_app_sha(request.revision, 'release revision');
-  // The signed launcher finds its Node below the account's home, so the install must use that home.
+  // The signed launcher finds its Node below the account's home, so the install must use that
+  // home.
   if (request.home !== userInfo().homedir)
     throw new Error(`HOME must be this account's home folder: ${userInfo().homedir}`);
   const backend_path = mac_backend_path(request.home);
@@ -153,8 +152,7 @@ export async function install_mac_executor(
     await mkdir(dirname(paths.console), { mode: 0o700 });
     await writeFile(paths.console, console_script, { flag: 'wx', mode: 0o755 });
     assert_release_execution(execution);
-    // The join owns the app folder before the copy, so a failed copy leaves nothing behind.
-    // ditto keeps the bundle exactly as signed. The check proves that the copy still verifies.
+    // ditto keeps the bundle exactly as signed.
     await mkdir(paths.app, { mode: 0o700 });
     owned.push(paths.app);
     await run_release_command(
@@ -186,7 +184,6 @@ export async function install_mac_executor(
     await wait_for_lease(request, paths, execution, environment);
   } catch (error) {
     const cleanup: ReleaseExecution = { ...execution, signal: new AbortController().signal };
-    // The state folder holds the credential and leaves with the rollback. Keep its last launch error.
     const launch_error = await launch_error_tail(paths.stderr);
     try {
       if (bootstrapped) {

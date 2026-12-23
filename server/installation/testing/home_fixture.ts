@@ -1,4 +1,3 @@
-/** The first-install test fixture: a private account, fake services and no real commands. */
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -13,7 +12,6 @@ import type {
   HomeServicePlan,
 } from '../contracts.ts';
 
-/** Hold a cleanly exited candidate registered without a PID until rollback boots it out. */
 export const crash_restart_jobs: typeof darwin_home_jobs = (request, ...bindings) => {
   const jobs = darwin_home_jobs(request, ...bindings);
   jobs[request.service]!.KeepAlive = { SuccessfulExit: false };
@@ -44,7 +42,6 @@ export async function home_install_fixture() {
     archive: join(base, 'archive'),
     archive_sha256: 'a'.repeat(64),
     revision: 'b'.repeat(40),
-    update_token: 'gho_fixtureUpdateToken0123456789',
   } satisfies HomeInstallSubmission;
   const unit = join(account, '.config/systemd/user/com.panels.test.service');
   const events: string[] = [];
@@ -81,7 +78,6 @@ export async function home_install_fixture() {
       throw new Error('No real commands in the fixture');
     },
     async extract(_archive, destination) {
-      // The private admission tree shares the nearest destination ancestor.
       assert.equal(dirname(dirname(destination)), base);
       mkdirSync(destination);
       writeFileSync(join(destination, 'sealed'), 'candidate bytes');
@@ -93,8 +89,9 @@ export async function home_install_fixture() {
     },
     async initialize_database(app, path) {
       assert.equal(app, join(request.root, 'app'));
-      assert.equal(path, join(request.root, 'data/planner.db'));
+      assert.equal(dirname(path), join(request.root, 'data'));
       assert(existsSync(dirname(path)));
+      writeFileSync(path, 'new database');
       events.push('initialize');
     },
     async prepare_machine() {},

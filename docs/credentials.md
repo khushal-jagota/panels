@@ -1,14 +1,14 @@
 # Credentials
 
-A credential is a named API key that Regular Staff keeps for scripts that call outside services, such as a measure source that reads production usage from PostHog. Credentials exist so an agent can use a key by name without the secret ever passing through a prompt, a chat message, or a file the agent writes.
+A credential is a named API key that Regular Staff keeps for scripts that call outside services. An agent can use a key by name without the secret passing through a prompt, a chat message or a file that the agent writes.
 
-## What it is made of
+## The parts
 
-- **The store.** Encrypted values in the database, sealed with a separate local key file. A key can be a bearer token, a named header, basic authentication, or named fields. Named fields are several values under one name, such as an App Store Connect key ID, issuer ID and .p8 private key.
-- **The name.** Each credential has a descriptive, reusable name such as `Panels_posthog_production`. The name says what the key is for. It is not owned by a Project, and a matching name can serve any source.
-- **The resolver.** The host-only lookup that turns a name into a secret at the moment a script asks for it. There is no environment-variable fallback.
-- **Requests.** An agent's ask, inside its own conversation, for a key it needs. The ask appears as a card in Chat, at its place in the conversation, and nowhere else.
-- **The command.** `panels credential` lists names and metadata, files a request, and lets the owner rename a key. It never carries a secret.
+- **The store.** Encrypted values in the database, sealed with a separate local key file. A key can be a bearer token, a named header, basic authentication or a set of named fields.
+- **The name.** A descriptive, reusable name such as `Panels_posthog_production`. No Project owns it.
+- **The resolver.** A lookup on the host that turns a name into the secret when a script asks. See [Project measures](measures.md).
+- **Requests.** An agent asks for a key from inside its conversation, and a card appears in Chat.
+- **The command.** `panels credential` lists 30 names and their metadata by default, files requests and renames keys. Only `panels credential read`, for a running command, prints a value.
 
 ```
  agent ── panels credential request ──► card in its own conversation
@@ -17,37 +17,53 @@ A credential is a named API key that Regular Staff keeps for scripts that call o
                                               │
                     store ◄── save ───────────┤
                       │                       ▼
-                      │          result prompt, ordinary send path ──► agent
+                      │              result prompt ──► agent
                       ▼
- measure source script asks for the name ──► resolver ──► secret, on the host only
+          script asks for the name ──► resolver ──► secret, on the host
 ```
 
-## How a request works
+## Requests
 
-An agent requests a key by name, provider, and purpose, with optional help for finding it. A request for named fields also lists the field names, and marks the fields that the owner enters from a file. The card shows one private input for each field. The server binds the request to the agent's exact current conversation, taken from its identity, so a request cannot be aimed anywhere else and a retired conversation cannot redirect one into its replacement. If a saved key already has that name and kind, the request is satisfied at once and nothing is asked.
+The owner or Chief can save a value. Anyone above the requesting work can decline. A request does not stop the agent. The web and iPhone apps both answer it. The agent learns the result through an ordinary prompt. A saved value does not prove that the provider accepts it.
 
-Otherwise the owner answers on the card. The owner and Chief can write to the shared credential store. Anyone above the requesting work can review or decline its request and retry delivery. The secret goes through a private path, never through a question answer or the conversation. The save, the request's outcome, and the intent to tell the agent commit together.
+## Dangers
 
-A save keeps the key that was meant, not the paste around it. Spaces at either end of a typed value go, and a bearer token also loses a pasted `Bearer ` prefix, because the script sends that word itself. A value read from a file is kept exactly. Every save goes through the same store writer, so the card, the settings screen and the command all follow this rule. The card shows the length that will be saved and what the save removes, never the key.
+- The database and its key file belong together. Without the right key file, the stored secrets cannot be read. Do not reset the encrypted records to recover.
+- This is not a sandbox. A name keeps the secret out of a script's source, but the running script receives it.
 
-The agent then learns the outcome through an ordinary prompt that names the request and the credential's name. The card shows that delivery's fate separately from the save. A delivery that may have reached the agent is not resent automatically. The owner can retry only a delivery that provably did not happen, and a retry never repeats the save.
+Regular Staff knows no provider's token rules. A script for an API that needs a signed or exchanged token makes that token itself from the stored fields.
 
-## Decisions that shape it
+## Keys for command runs
 
-- A secret never appears in a prompt, a chat row, browser storage, or any public read. Agents see names and metadata only.
-- A request lives in the requester's own conversation, because that is the only place an agent can be told the result. See [Conversations](conversations.md).
-- A request does not stop the agent, as a question or a permission ask does. So it never takes over the composer: the owner can still write to the agent while a key waits. The conversation still counts as needing the owner's answer until the request is settled.
-- The iPhone answers a request as the web does. It draws the same card in Chat, with the same fields, Save and Decline, through the same private path and save rule. A typed value stays in the card's memory only. It never goes through the phone's offline outbox, its saved conversation or its drafts. It survives a visit to another app, so a key can be copied from a browser, and leaving the conversation forgets it. Retry of a refused delivery stays on the web.
-- Replacement and rename name the revision they started from, so a stale edit fails instead of overwriting newer work.
-- The database and its key file belong together. A missing or wrong key is a real failure. Regular Staff does not reset encrypted records to recover.
-- Names hide the secret from scripts' source, not from the running script. Resolution is key indirection, not a sandbox. See [Project measures](measures.md).
-- Regular Staff knows no provider's token rules. Some APIs need a short-lived token that is signed or exchanged from stored values: App Store Connect, Google service accounts, AWS request signing. The script reads the named fields and makes that token itself. A new provider needs a script, not a Regular Staff change.
+A command stage declares the names of the keys that its command uses (see [Worker steps](worker-steps.md#command-stages)). The command reads one with `panels credential read NAME`, which prints the value with no newline, so `KEY="$(panels credential read NAME)"` gives it to the command without a file. A bearer key prints its token and a header key its value. A fields or basic key needs `--field` to name one value.
+
+The call goes to the command's machine code, which sends it to the home as "the command run of this Ticket and attempt". The home serves the value only when all of these hold:
+
+- it sent that run to the asking machine;
+- that machine is the home's own, because a saved key never leaves the home;
+- the run has not ended, and its attempt is still the Ticket's open attempt;
+- the stage declares the name.
+
+Otherwise the command gets the reason, for example "This command stage does not declare the credential". An agent that runs the command gets a refusal: agents use names only. Machine code writes `[redacted:NAME]` in place of each value that the command read, in its output and log, so a printed key never reaches the proposal body or the run record. It matches the exact value, with or without the newlines at its end: a key that the command encodes first, for example in base64, is not found. The machine check is where sending declared keys to another machine for one run would go, if the owner chooses it.
+
+## Keys that an agent prints
+
+Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`) and AWS (`AKIA…`) keys, and private key blocks. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also writes `[redacted:PLAN_EXECUTOR_CAPABILITY]` in place of the value that Regular Staff gives each agent process. The text of a failed delivery gets the check for the forms too.
+
+These stay as they are:
+
+- a key with no form in the list, such as a password;
+- a key that arrives in two pieces in the live view. The finished message is one text, and it is clean;
+- a piece of a key that an agent adapter cut before the check, such as the end of a long error text;
+- the agent's own files on the machine;
+- text that is saved already;
+- text that an agent sends with a `panels` command, such as a proposal or a message.
 
 ## Code
 
-- `server/credentials/`: the store, cipher, resolver, public metadata routes, and the CLI.
-- `server/credentials/requests/`: requests, owner answers, and result delivery.
+- `server/credentials/`: the store, cipher, resolver, routes and CLI.
+- `server/credentials/requests/`: requests and result delivery.
+- `server/command_runs/home.ts`: the home's checks for a command run's key read. `server/command_runs/redaction.ts`: the redaction of read values.
+- `server/conversation/backends/known_keys.ts`: the key forms. `server/executor/machine/runner/logic/key_redaction.ts`: the redaction of agent events.
 - `web/src/components/conversation/ConversationCredentialRequestCard.svelte`: the web card.
-- `ios/Panels/Features/Conversation/Views/ConversationCredentialCard.swift` and `Logic/CredentialRequestEntry.swift`: the iPhone card.
-
-_Last verified: 2026-11-29._
+- `ios/Panels/Features/Conversation/Views/ConversationCredentialCard.swift` and `ios/Panels/Features/Conversation/Logic/CredentialRequestEntry.swift`: the iPhone card.

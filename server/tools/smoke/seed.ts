@@ -1,4 +1,3 @@
-/** The populated fixture: a fresh TypeScript database filled through the comparison host's HTTP API. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -13,6 +12,7 @@ import {
   onlineBackup,
 } from '../../core/database/index.ts';
 import { bootstrap_application } from '../../environments/bootstrap.ts';
+import { seed_shipped_worker_types } from '../../worker_types/shipped.ts';
 import { issue_launch_token } from '../../agent_identity/data.ts';
 import { DEFAULT_LAUNCH } from '../../drivers/built_in.ts';
 import { load_worker_runtime_definitions } from '../../worker_types/configuration.ts';
@@ -101,7 +101,6 @@ const send = (text: string) => ({
   content: [{ piece: 'text', text }],
 });
 
-/** The ordinary populated records of the retired navigation comparison seed. */
 async function populate(
   request: SeedRequest,
   database: Database,
@@ -162,7 +161,6 @@ async function populate(
   const signal = AbortSignal.timeout(15_000);
   let claimed: Json;
   try {
-    // The test route waits for the mover's pass to drain. Give it only the Agent claim.
     await request('POST', '/api/test/poll/mover', undefined, { signal });
     claimed = await request('GET', `/api/tickets?detail=full&id=${agent}`, undefined, { signal });
   } catch (error) {
@@ -232,12 +230,15 @@ async function populate(
     { target: { kind: 'owner', id: 'owner' }, message: 'Unread navigation proof', mode: 'queue' },
     { authorization: 'Bearer ' + issue_launch_token(database, current.conversation_id) },
   );
-  const chief = await request('POST', '/api/chief/conversation/send', send('Chief conversation'));
+  const chief = await request(
+    'POST',
+    '/api/managers/chief/conversation/send',
+    send('Chief conversation'),
+  );
   await interrupt(current.conversation_id);
   await interrupt(chief.conversation_id);
 }
 
-/** Seeds root/data from a fresh database and returns the private homes the fixture used. */
 export async function seed_populated_fixture(
   root: string,
   source: string,
@@ -257,9 +258,10 @@ export async function seed_populated_fixture(
   const schema = JSON.parse(
     await readFile(join(source, 'server/core/database/application_schema.json'), 'utf8'),
   ) as ApplicationSchemaSeed;
-  const fresh = createDatabaseFromSeed(database_path, schema, (tx) =>
-    bootstrap_application(tx, Math.floor(Date.now() / 1000)),
-  );
+  const fresh = createDatabaseFromSeed(database_path, schema, (tx) => {
+    bootstrap_application(tx, Math.floor(Date.now() / 1000));
+    seed_shipped_worker_types(tx);
+  });
   try {
     checkpointDatabase(fresh, 'TRUNCATE');
   } finally {

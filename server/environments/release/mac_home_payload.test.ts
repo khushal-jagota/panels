@@ -30,7 +30,6 @@ it('composes the Mac home from the selected files and schema frontier', async ()
     const checkout = fileURLToPath(new URL('../../../', import.meta.url));
     const payload = join(root, 'payload'),
       modules = join(root, 'payload-modules'),
-      providers = join(root, 'payload-providers'),
       web = join(root, 'payload-web');
     const put = (path: string, bytes: string) => {
       mkdirSync(dirname(path), { recursive: true });
@@ -53,9 +52,8 @@ it('composes the Mac home from the selected files and schema frontier', async ()
       'better-sqlite3/prebuilds/win32-x64.node': 'copy-only Windows bytes',
     };
     for (const [name, bytes] of Object.entries(package_bytes)) put(join(modules, name), bytes);
-    put(join(providers, 'package.json'), '{"name":"provider-copy-fixture"}');
-    for (const name of ['@anthropic-ai/claude-code', '@openai/codex'])
-      put(join(providers, 'node_modules', name, 'package.json'), JSON.stringify({ name }));
+    const sdk_claude = '@anthropic-ai/claude-agent-sdk-darwin-arm64';
+    put(join(modules, sdk_claude, 'claude'), 'the SDK copy of Claude');
     put(join(web, 'index.html'), '<!doctype html>copied web input');
     const original_graph = await read_migration_graph(checkout);
     const schema_path = 'server/core/database/application_schema.json';
@@ -66,12 +64,13 @@ it('composes the Mac home from the selected files and schema frontier', async ()
         exported_source: checkout,
         app: payload,
         production_node_modules: modules,
-        agent_backends_root: providers,
         web_dist: web,
       },
       execution,
     );
     assert.deepEqual(await read_migration_graph(payload), original_graph);
+    assert(!existsSync(join(payload, 'server/node_modules', sdk_claude)));
+    assert(!existsSync(join(payload, 'agent_backends')));
     assert.deepEqual(readFileSync(join(payload, schema_path)), schema_bytes);
     assert.deepEqual(
       [...migration_frontier(original_graph)],
@@ -82,9 +81,9 @@ it('composes the Mac home from the selected files and schema frontier', async ()
     for (const name of [
       'server/skills/seeds/panels/SKILL.md',
       'server/worker_types/shipped_worker_types.json',
-      'web/src/lib/conversation/view/contracts.ts',
+      'server/shared/conversationView.ts',
       'server/conversation/attachment_policy.ts',
-      'web/src/lib/navigation/views/rescopeFrame.ts',
+      'server/shared/rescopeFrame.ts',
       'server/environments/release/static_imports.ts',
       'assets/tokens.css',
       'assets/app.css',

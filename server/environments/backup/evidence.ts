@@ -1,8 +1,7 @@
-/** Read-only proof shared by status, cleanup, and future backup publication. */
 import { is_record as object } from '../../core/records.ts';
 import { createHash } from 'node:crypto';
-import { lstat, stat, readFile, readdir } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { lstat, stat, readFile, readdir, rm } from 'node:fs/promises';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { expand_path, resolved_path } from '../paths.ts';
 export { expand_path, resolved_path } from '../paths.ts';
 import { sha256_file, relative_manifest, manifests_equal } from '../server_state/checksums.ts';
@@ -14,7 +13,6 @@ export function missing(error: unknown): boolean {
     error instanceof Error && 'code' in error && ['ENOENT', 'ENOTDIR'].includes(String(error.code))
   );
 }
-/** Existence includes every object that stat follows, not only files and directories. */
 export async function exists(path: string): Promise<boolean> {
   try {
     await stat(path);
@@ -98,7 +96,6 @@ async function read_metadata(path: string): Promise<unknown> {
       console.warn('backup metadata could not be read', path, error);
     return undefined;
   }
-  // Invalid UTF-8 propagates; malformed JSON makes the metadata unavailable.
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   try {
     return JSON.parse(text);
@@ -106,10 +103,42 @@ async function read_metadata(path: string): Promise<unknown> {
     return undefined;
   }
 }
-export async function is_verified_snapshot(
+// A replacement or an in-place write invalidates this run's checks before deletion.
+export async function file_version(path: string): Promise<string> {
+  const info = await lstat(path, { bigint: true });
+  return `${info.dev}:${info.ino}:${info.ctimeNs}:${info.size}`;
+}
+
+export async function snapshot_version(path: string, managed: boolean): Promise<string> {
+  const versions = [
+    await file_version(join(path, 'database.sqlite')),
+    await file_version(join(path, 'metadata.json')),
+  ];
+  if (managed) {
+    const files = join(path, 'files');
+    if (await is_symlink(files)) throw new Error('managed files directory changed');
+    versions.push(await file_version(files));
+    const entries = await readdir(files, { recursive: true, withFileTypes: true });
+    for (const entry of entries) {
+      const child = join(entry.parentPath, entry.name);
+      versions.push(relative(files, child) + ':' + (await file_version(child)));
+    }
+    versions.sort();
+  }
+  return JSON.stringify(versions);
+}
+
+export interface CheckedSnapshot {
+  path: string;
+  created: string;
+  managed: unknown;
+  version: string;
+}
+
+export async function check_snapshot(
   candidate: string,
   expected_sha256?: string,
-): Promise<boolean> {
+): Promise<CheckedSnapshot | undefined> {
   const metadataPath = join(candidate, 'metadata.json');
   const databasePath = join(candidate, 'database.sqlite');
   if (
@@ -120,54 +149,94 @@ export async function is_verified_snapshot(
     (await is_symlink(databasePath)) ||
     !(await is_file(databasePath))
   )
-    return false;
+    return;
+  const before = await file_version(metadataPath);
   const metadata = await read_metadata(metadataPath);
   if (
     !object(metadata) ||
     metadata.format !== SNAPSHOT_FORMAT ||
     metadata.verified !== true ||
-    (expected_sha256 !== undefined && metadata.sha256 !== expected_sha256) ||
-    metadata.sha256 !== (await sha256_file(databasePath))
+    (expected_sha256 !== undefined && metadata.sha256 !== expected_sha256)
   )
-    return false;
-  return (
-    metadata.managed_files == null ||
-    (await managed_files_valid(join(candidate, 'files'), metadata.managed_files))
-  );
+    return;
+  const managed = metadata.managed_files;
+  if (managed != null) {
+    const files = join(candidate, 'files');
+    if ((await is_symlink(files)) || !(await is_directory(files))) return;
+  }
+  const version = await snapshot_version(candidate, managed != null);
+  if (
+    before !== (await file_version(metadataPath)) ||
+    metadata.sha256 !== (await sha256_file(databasePath)) ||
+    (managed != null && !(await managed_files_valid(join(candidate, 'files'), managed)))
+  )
+    return;
+  return {
+    path: candidate,
+    created: typeof metadata.created_at === 'string' ? metadata.created_at : '',
+    managed,
+    version,
+  };
 }
+
 function compare_strings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
-export async function verified_snapshots(backupDirectory: string): Promise<string[]> {
+export async function verified_snapshots(
+  backupDirectory: string,
+  { current, exclude }: { current?: CheckedSnapshot; exclude?: string } = {},
+): Promise<CheckedSnapshot[]> {
   const configured = expand_path(backupDirectory);
   if ((await is_symlink(configured)) || !(await is_directory(configured))) return [];
   const root = await resolved_path(configured);
-  const snapshots: { path: string; created: string }[] = [];
+  const snapshots: CheckedSnapshot[] = [];
   for (const name of await readdir(configured)) {
-    if (!name.startsWith('snapshot-')) continue;
+    if (!name.startsWith('snapshot-') || name === exclude) continue;
     const path = join(configured, name);
-    if (
-      (await is_symlink(path)) ||
-      (await resolved_path(dirname(path))) !== root ||
-      !(await is_verified_snapshot(path))
-    )
-      continue;
-    const metadata = await read_metadata(join(path, 'metadata.json'));
-    if (metadata === undefined) continue;
-    snapshots.push({
-      path,
-      created:
-        object(metadata) && typeof metadata.created_at === 'string' ? metadata.created_at : '',
-    });
+    if ((await is_symlink(path)) || (await resolved_path(dirname(path))) !== root) continue;
+    const checked =
+      current && basename(current.path) === name
+        ? { ...current, path }
+        : await check_snapshot(path);
+    if (checked) snapshots.push(checked);
   }
-  // Order raw timestamp text, then names. Age and retention remain separate.
-  snapshots.sort(
+  return snapshots.sort(
     (a, b) =>
       -compare_strings(a.created, b.created) ||
       -compare_strings(basename(a.path), basename(b.path)),
   );
-  return snapshots.map((snapshot) => snapshot.path);
 }
-export async function verified_snapshot_retention_plan(root: string): Promise<string[]> {
-  return (await verified_snapshots(root)).slice(RETENTION_COUNT).reverse();
+
+export function retention_targets(snapshots: readonly CheckedSnapshot[]) {
+  return snapshots.slice(RETENTION_COUNT).reverse();
+}
+
+export async function apply_retention(
+  root: string,
+  snapshots: readonly CheckedSnapshot[],
+  signal?: AbortSignal,
+  admit_path?: (path: string) => string,
+) {
+  const targets = retention_targets(snapshots);
+  if (!targets.length) return;
+  signal?.throwIfAborted();
+  const canonical = await resolved_path(admit_path?.(root) ?? root);
+  if ((await is_symlink(root)) || !(await is_directory(canonical)))
+    throw new Error('backup retention root is no longer a regular directory');
+  async function unchanged(snapshot: CheckedSnapshot) {
+    const path = admit_path?.(snapshot.path) ?? (await resolved_path(snapshot.path));
+    if (
+      (await is_symlink(snapshot.path)) ||
+      dirname(path) !== canonical ||
+      (await snapshot_version(path, snapshot.managed != null)) !== snapshot.version
+    )
+      throw new Error('backup changed after verification');
+    return path;
+  }
+  for (const target of targets) {
+    for (const kept of snapshots.slice(0, RETENTION_COUNT)) await unchanged(kept);
+    const path = await unchanged(target);
+    signal?.throwIfAborted();
+    await rm(path, { recursive: true });
+  }
 }

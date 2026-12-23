@@ -1,4 +1,3 @@
-/** Job lifecycle decisions must never depend on a stale or inaccessible PID. */
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
@@ -53,15 +52,12 @@ class Jobs implements WorkerJobPrimitives {
   stopped = 0;
   swept = 0;
   fail_stop = false;
-  /** Seconds each launchctl bootstrap takes, by attempt: the app first, then bare Node. */
   bootstrap_delays: number[] = [];
-  /** Plays the launch entry once launchd would start it. */
   started_entry: ((plist: string) => Promise<void>) | undefined;
   async bootstrap(_job: WorkerJobIdentity, plist: string, deadline: number) {
     const delay = this.bootstrap_delays.shift() ?? 0;
     const remaining = deadline - performance.now() / 1000;
     await pause(Math.max(0, Math.min(delay, remaining)) * 1000);
-    // launchctl runs under the deadline, as DarwinWorkerJobs.command does.
     if (delay >= remaining) throw new Error('Mac Worker job command deadline expired');
     this.state = 'running';
     void this.started_entry?.(plist);
@@ -82,6 +78,7 @@ class Jobs implements WorkerJobPrimitives {
     this.stopped++;
     if (this.fail_stop) throw new Error('launchd denied job removal');
     this.state = 'absent';
+    return 'absent' as const;
   }
 }
 function runtime(jobs: Jobs) {
@@ -178,11 +175,9 @@ test('the app-launcher budget nests every timer inside the next, with room for t
   expect(budget.proxy).toBe(30);
   expect(budget.entry).toBeLessThan(budget.app_attempt);
   expect(budget.app_attempt).toBeLessThan(budget.proxy);
-  // The entry's slice follows admission, so the executor covers it with a margin to spare.
   expect(budget.executor).toBeGreaterThan(budget.proxy + budget.entry);
 });
 
-/** A launcher file that passes the app binary check. */
 async function usable_app(root: string): Promise<string> {
   const app = join(root, 'Panels');
   await writeFile(app, `${WORKER_LAUNCHER_MODE}\0`);
@@ -193,7 +188,6 @@ const scaled = { proxy: 1.2, app_attempt: 0.6, entry: 0.2, executor: 1.6 };
 
 test('a slow launch step fails in the proxy first, and the executor reports its reason and step', async () => {
   const { root, jobs, supervisor } = await setup();
-  // The app attempt overruns its share. The bare Node fallback overruns what is left.
   jobs.bootstrap_delays = [5, 5];
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -224,10 +218,8 @@ test('a slow launch step fails in the proxy first, and the executor reports its 
 test('a slow launch step inside its share starts the Worker', async () => {
   const { root, jobs, supervisor } = await setup();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  // Scaled: half of the app share stands for a 7.5 s launchctl bootstrap in a 15 s share.
   jobs.bootstrap_delays = [0.3];
   jobs.started_entry = async (plist) => {
-    // Play entry.ts: authenticate each channel, wait for admission, record the start, exit 0.
     const argv = [...(await readFile(plist, 'utf8')).matchAll(/<string>([^<]*)<\/string>/g)].map(
       (match) => match[1]!,
     );
@@ -293,7 +285,6 @@ test('the executor waits past the old five seconds, and never reports the placeh
   await records.write(slow.path, record);
   jobs.state = 'running';
   await expect(starting).resolves.toBeUndefined();
-  // A proxy that ends without a recorded reason leaves only the placeholder.
   const ended = await records.read(slow.path);
   Object.assign(ended, { state: 'pending', reason: 'Launch pending', launch_revoked: true });
   ended.launch_steps = [{ step: 'proxy_started', at: 0 }];

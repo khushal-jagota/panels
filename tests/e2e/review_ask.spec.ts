@@ -1,16 +1,8 @@
-/**
- * Prove that an agent's question and permission ask are answered from the Review queue.
- *
- * Component and API tests cannot show that the real navigation projection admits a stopped
- * conversation to the queue, that the browser draws the ask on the right card, and that the
- * answer reaches the backend through the conversation's own routes. One Ticket holds a
- * question beside its proposal, the other a permission ask alone. The scripted backend raises
- * the asks and records what it is answered.
- */
 import {
   api,
   decide,
   bindConversation,
+  captureSuccess,
   expect,
   openReviewPass,
   proposeAsWorker,
@@ -20,7 +12,6 @@ import {
 } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
-/** A Ticket waiting on its owner for the Brief's next step, with a started scripted conversation. */
 async function ticketWithConversation(server: ServerHandle, projectId: string, title: string, conversationId: string): Promise<string> {
   const ticket = await api.post(server, '/api/tickets', {
     title,
@@ -67,11 +58,9 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
   await expect(page.locator('[data-review-badge]').first()).toHaveText('2');
 
   const card = (ticketId: string) => page.locator(`[data-review-ticket-card][data-ticket-id="${ticketId}"]`);
-  // Whichever waited longer is first. Each card is answered when it comes up.
   const answerQuestion = async () => {
     const shown = card(questionTicket);
     await expect(shown.locator('[data-review-ask="question"]')).toBeVisible();
-    // The proposal stays on the card while the question is open.
     await expect(shown.locator('[data-accept]')).toBeVisible();
     await shown.locator('[data-review-ask-choice="Composer"]').click();
     await shown.locator('[data-review-ask-choice="Transcript"]').click();
@@ -86,29 +75,57 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     await words.fill('Recorded replay');
     await sendAnswer.click();
     await expect(shown.locator('[data-review-ask="question"]')).toHaveCount(0);
-    // Answering the question does not decide the proposal: the card stays for it.
+    // A question that can be declined asks first when the answer has words. Cancel and a refusal keep
+    // them. An empty answer declines with one press.
+    await post(server, '/api/test/signals/review-ask-question/backend-news', {
+      events: [{ kind: 'UserInputRequested', values: { request: { request_id: 'form-1', can_decline: true, questions: [{
+        question_id: 'place', header: 'Place', question: 'Where does it go first?', options: [],
+        multi_select: false, allow_other: true, text_only: true,
+      }] } } }],
+    });
+    const declines: string[] = [];
+    page.on('request', (sent) => { if (sent.method() === 'POST' && sent.url().endsWith('/user-input-declines')) declines.push(sent.url()); });
+    const decline = shown.locator('[data-review-ask-decline]');
+    const confirm = page.locator('[data-decline-confirm]');
+    await words.fill('After the review.');
+    await decline.click();
+    await expect(confirm.getByRole('heading', { name: 'Decline this question?' })).toBeVisible();
+    await captureSuccess(page, 'review-decline-asks-first.png');
+    await confirm.locator('[data-decline-cancel]').click();
+    await expect(confirm).toBeHidden();
+    await expect(words).toHaveValue('After the review.');
+    expect(declines).toHaveLength(0);
+    await page.route('**/user-input-declines', (route) => route.fulfill({ json: { fate: 'refused' } }), { times: 1 });
+    await decline.click();
+    await confirm.locator('[data-decline-confirmed]').click();
+    // The dialog holds the page until it has left.
+    await expect(confirm).toBeHidden();
+    await expect(shown.locator('[data-review-ask-note]')).toContainText('The backend did not take that decline.');
+    await expect(words).toHaveValue('After the review.');
+    expect(declines).toHaveLength(1);
+    await words.fill('');
+    await decline.click();
+    await expect(shown.locator('[data-review-ask="question"]')).toHaveCount(0);
+    expect(declines).toHaveLength(2);
     await expect(shown.locator('[data-accept]')).toBeVisible();
-    // Approve from inside the note, by keys alone. Only a real browser carries the press
-    // from the note's text box, through the stage picker, to the server's approval. Esc
-    // leaves the picker with the caret back in the note, never on Approve.
     const note = shown.locator('[data-review-revision-input]');
     const decisions = '**/decision-operations/*';
     const refuseNextDecision = async (reason: string) => {
       await page.route(decisions, (route) => route.request().method() === 'POST'
-        ? route.fulfill({ status: 422, json: { detail: reason } })
+        ? route.fulfill({ status: 422, json: { error: { code: 'validation', message: reason, detail: {} } } })
         : route.fallback(), { times: 2 });
     };
     await refuseNextDecision('Send-back note was refused.');
     await note.fill('Keep this send-back note');
     await shown.locator('[data-send-back]').click();
-    await expect(shown.getByText('Send-back note was refused.', { exact: true })).toBeVisible();
+    await expect(shown.locator('[data-decision-returned]')).toHaveText('Not sent back. Send-back note was refused.');
     await expect(note).toHaveValue('Keep this send-back note');
     await note.fill('Keep this approval note');
     await refuseNextDecision('Approval note was refused.');
     await shown.locator('[data-accept]').click();
     await page.locator('[data-ceiling-picker-choice="needs_implementation"]:visible').click();
     await page.locator('[data-scope-holder="owner"]:visible').click();
-    await expect(shown.getByText('Approval note was refused.', { exact: true })).toBeVisible();
+    await expect(shown.locator('[data-decision-returned]')).toHaveText('Not approved. Approval note was refused.');
     await expect(note).toHaveValue('Keep this approval note');
     await note.fill('');
     await note.click();
@@ -144,6 +161,6 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
       proof: { answers: ['Recorded replay'] },
     },
   });
-  const events = (await (await fetch(server.base + '/api/conversation/conversations/review-ask-permission/events')).json()).events;
+  const events = (await (await fetch(server.base + '/api/conversation/conversations/review-ask-permission/history?limit=100')).json()).events;
   expect(events.filter((event: { kind: string }) => event.kind === 'permission_answered').map((event: { payload: { option_id: string } }) => event.payload.option_id)).toEqual(['once']);
 });

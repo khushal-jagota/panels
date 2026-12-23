@@ -1,7 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,13 +36,16 @@ import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { routes as file_routes } from '../files/routes.ts';
 import { routes as machine_routes } from '../machines/routes.ts';
+import { delete_manager_rows } from '../managers/data.ts';
 import { write_credential } from './credential_file.ts';
-import { verified_version } from './files.ts';
+import { ExecutorPaths } from './machine/configuration.ts';
 import { FilesService } from './machine/files.ts';
+import { DeletedManagerFolders } from './machine/runner/deleted_manager_folders.ts';
 import { MachineFileTransport } from './machine/transport/files.ts';
 import { MachineHttpClient } from './machine/transport/http.ts';
 import { read_bounded } from './machine/transport/sessions.ts';
 import { HomeExecutorRegistry } from './registry.ts';
+import { check_home_moves } from './testing/home_moves.ts';
 
 const old_id = 'si_artifacts';
 const current_id = 'm_artifacts';
@@ -117,8 +129,6 @@ async function loopback_certificate(root: string) {
   return { key: await readFile(key), cert: await readFile(cert) };
 }
 
-// The former service-only Manager check could not prove joined credentials, transfer, or legacy
-// routing. Use one TLS listener with the real app, transport and stopped-schema fixture.
 test('a joined machine syncs and reads Manager artifacts across the ID cutover', async () => {
   const start = performance.now();
   const root = await mkdtemp(join(await realpath(tmpdir()), 'manager-artifact-sync-'));
@@ -135,7 +145,7 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
     });
     const files = new FilesService();
     const listener = createServer(tls);
-    let client: MachineHttpClient | undefined;
+    let stop_clients = async () => {};
     let close_app: (() => Promise<void>) | undefined;
     const options = () => ({ deadline: performance.now() / 1000 + 5 });
     try {
@@ -168,54 +178,60 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
         request.headers['tailscale-user-login'] = owner_login;
         app.server.emit('request', request, response);
       });
-      const enrollment = await app.inject({
-        method: 'POST',
-        url: '/api/machines',
-        remoteAddress: '127.0.0.1',
-        headers: { 'tailscale-user-login': owner_login },
-        payload: { name: 'Joined artifact proof', platform: process.platform },
-      });
-      expect(enrollment.statusCode).toBe(200);
-      const grant = enrollment.json<{ machine_id: string; credential: string }>();
-      const unexpected = async () => {
-        throw new Error('The artifact proof does not start a provider conversation');
+      const clients: MachineHttpClient[] = [];
+      const join_machine = async (name: string) => {
+        const enrollment = await app.inject({
+          method: 'POST',
+          url: '/api/machines',
+          remoteAddress: '127.0.0.1',
+          headers: { 'tailscale-user-login': owner_login },
+          payload: { name, platform: process.platform },
+        });
+        expect(enrollment.statusCode).toBe(200);
+        const grant = enrollment.json<{ machine_id: string; credential: string }>();
+        const unexpected = async () => {
+          throw new Error('The artifact proof does not start a provider conversation');
+        };
+        registry.get(grant.machine_id)!.runs.conversations = {
+          emit_answer: unexpected,
+          retire_replaced_remote_child: unexpected,
+          confirm_remote_child_termination: unexpected,
+          confirm_remote_prompt_accepted: unexpected,
+          reconcile_remote_command: unexpected,
+          stop_interrupted_remote_child: unexpected,
+        };
+        const identity = {
+          protocol_version: PROTOCOL_VERSION,
+          application_revision: 'a'.repeat(40),
+          spool_format_version: 5,
+          executor_incarnation: randomUUID(),
+          connection_generation: 0,
+        };
+        const client = new MachineHttpClient(origin, grant.machine_id, identity, {
+          tls: { ca: tls.cert },
+        });
+        clients.push(client);
+        stop_clients = () => Promise.all(clients.map((one) => one.stop(options()))).then(() => {});
+        const credential = join(root, `${name}-credential`);
+        await write_credential(credential, grant.credential);
+        await client.use_saved_credential(credential);
+        const lease = await client.lease({
+          identity,
+          process_id: process.pid,
+          mac_wall_clock_ms: Date.now(),
+          queue_depth: 0,
+          oldest_item_age_ms: null,
+          waiting_conversations: [],
+          waiting_conversations_truncated: false,
+          working_turns: [],
+          admission_stopped: false,
+          cleanup_uncertainties: [],
+        });
+        expect('error' in lease).toBe(false);
+        expect(registry.is_present(grant.machine_id)).toBe(true);
+        return { machine_id: grant.machine_id, client, identity };
       };
-      registry.get(grant.machine_id)!.runs.conversations = {
-        emit_answer: unexpected,
-        retire_replaced_remote_child: unexpected,
-        resume_undelivered_prompt: unexpected,
-        await_late_steer: unexpected,
-        confirm_remote_child_termination: unexpected,
-        confirm_remote_prompt_accepted: unexpected,
-        reconcile_remote_command: unexpected,
-        stop_interrupted_remote_child: unexpected,
-      };
-      const identity = {
-        protocol_version: PROTOCOL_VERSION,
-        application_revision: 'a'.repeat(40),
-        spool_format_version: 5,
-        executor_incarnation: randomUUID(),
-        connection_generation: 0,
-      };
-      client = new MachineHttpClient(origin, grant.machine_id, identity, { tls: { ca: tls.cert } });
-      const credential = join(root, 'joined-credential');
-      await write_credential(credential, grant.credential);
-      await client.ensure_credential(credential);
-      const lease = await client.lease({
-        identity,
-        process_id: process.pid,
-        mac_wall_clock_ms: Date.now(),
-        queue_depth: 0,
-        oldest_item_age_ms: null,
-        waiting_conversations: [],
-        waiting_conversations_truncated: false,
-        working_turns: [],
-        admission_stopped: false,
-        cleanup_uncertainties: [],
-      });
-      expect('error' in lease).toBe(false);
-      expect(registry.is_present(grant.machine_id)).toBe(true);
-      const joined = client;
+      const { client: joined, identity, ...grant } = await join_machine('joined');
       const transfer = new MachineFileTransport(joined, files);
       const read = (family: string, id: string, leaf: string) =>
         joined.sessions.request(
@@ -274,9 +290,7 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
       }
       await upload(current_id, 'preserved');
       const target = join(root, 'files/managers', current_id, 'artifacts');
-      expect(
-        await verified_version(join(target, report), manifest(current_id, 'preserved')),
-      ).not.toBeNull();
+      await assert_bytes(report, 'preserved');
       await symlink(join(root, 'files/managers', current_id), join(target, 'linked'));
       await expect(
         transfer.upload_ticket_file(
@@ -319,6 +333,46 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
         transfer.remove_ticket_file(manifest(old_id, 'preserved')),
       ).rejects.toMatchObject({ code: 'agent_forbidden' });
       await assert_bytes(report, 'preserved');
+
+      // The Manager left this machine, and its folder here still has the ID from before the change.
+      const machine_paths = new ExecutorPaths(join(root, 'joined-machine'));
+      const left_folder = join(machine_paths.managers, old_id);
+      const unknown_folder = join(machine_paths.managers, 'm_unknown');
+      for (const folder of [left_folder, unknown_folder]) {
+        await mkdir(join(folder, 'logs'), { recursive: true });
+        await writeFile(join(folder, 'notes.md'), 'notes');
+      }
+      const cleanup = () =>
+        new DeletedManagerFolders({
+          paths: machine_paths,
+          folders_are_served: () => false,
+          client: joined,
+          children: () => [],
+          warn: (message) => {
+            throw new Error(message);
+          },
+        }).cleanup(media.signal);
+      database.write((tx) =>
+        tx.run(
+          "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms,closed_at_ms) VALUES(?,'child','report-conversation','manager',?,1,2)",
+          [identity.executor_incarnation, current_id],
+        ),
+      );
+      await cleanup();
+      expect(await readdir(machine_paths.managers)).toEqual(['m_unknown', old_id]);
+      database.write((tx) => delete_manager_rows(tx, current_id, 3));
+      await cleanup();
+      expect(await readdir(machine_paths.managers)).toEqual(['m_unknown']);
+
+      const other = await join_machine('other');
+      await check_home_moves({
+        root,
+        database,
+        registry,
+        files,
+        read: (path) => app.inject({ url: path, headers: { 'tailscale-user-login': owner_login } }),
+        machines: [{ machine_id: grant.machine_id, client: joined }, other],
+      });
       console.info('MANAGER_ARTIFACT_SYNC', {
         platform: process.platform,
         arch: process.arch,
@@ -332,7 +386,7 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
     } finally {
       media.abort();
       const stopped = await Promise.allSettled([
-        client?.stop(options()),
+        stop_clients(),
         files.stop(options()),
         registry.stop(options()),
       ]);
@@ -348,4 +402,4 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 20_000);
+}, 30_000);

@@ -1,16 +1,16 @@
-import { SvelteMap } from "svelte/reactivity";
+import { keepField } from "../updates/restartHandoff";
+import { draftWords as edits, isMessageDraft, openDraft, saveDraft } from "../outbox/drafts";
 import { readConversationSessionValue } from "./managerPersistence";
 import type { SendOwner } from "./ownerSend";
 
-/** The words somebody typed and has not sent.
- *
- * They live outside the component that draws them, because the component can be taken
- * away by anything above it — a brief disconnection, a reload, a pane that is rebuilt —
- * and words that were never sent cannot be recovered by retrying anything.
+/**
+ * Drafts live outside the component that draws them, because a remount, reload or pane rebuild
+ * would otherwise lose words that were never sent.
  */
 const PREFIX = "panels:composer-draft:";
 
 export function readComposerDraft(key: string): string {
+  if (isMessageDraft(key)) { void openDraft(key).catch(() => undefined); return edits.get(key) ?? ""; }
   try {
     return readConversationSessionValue(PREFIX, key) ?? "";
   } catch {
@@ -19,22 +19,19 @@ export function readComposerDraft(key: string): string {
 }
 
 export function writeComposerDraft(key: string, text: string): boolean {
+  if (isMessageDraft(key)) { void saveDraft(key, { words: text }); return true; }
   try {
     if (text === "") window.sessionStorage.removeItem(PREFIX + key);
+    else if (key.startsWith("proposal:") || key.startsWith("structured-answer:")) keepField(PREFIX + key, text);
     else window.sessionStorage.setItem(PREFIX + key, text);
     return true;
   } catch { return false; }
 }
 
-/** Review, the workspace and file previews address the same recipient. */
 export function messageDraftKey(owner: SendOwner): string {
   if (owner.kind === "chief") return "owner:chief";
   return `owner:${owner.kind}:${owner.id}`;
 }
-
-// A card and its file bar can be on screen together. Edits reach both immediately.
-// Session storage also carries them across a reload.
-const edits = new SvelteMap<string, string>();
 
 export function textDraft(key: string) {
   return {

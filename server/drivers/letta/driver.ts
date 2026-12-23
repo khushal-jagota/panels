@@ -5,6 +5,10 @@ export const letta_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('letta'),
   client: {
     label: 'Letta Code',
+    installed_by_person: {
+      how: 'Install the CLI in a terminal on {machine}. It runs with Ollama, so {machine} needs Ollama and a model.',
+      page: 'https://github.com/letta-ai/letta-code',
+    },
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#d97745',
   },
@@ -28,11 +32,13 @@ export const letta_driver: AgentDriver<null> = {
         'Install Letta Code and put `letta` on PATH or set PLAN_LETTA_EXECUTABLE.',
       identity_arguments: null,
       login_command: null,
-      registry_package_name: null,
+      registry_package_name: '@letta-ai/letta-code',
       native_path_marker: null,
       native_update_command: null,
       manual_only_detail: 'Update Letta Code on the machine that runs it.',
     },
+    // No sign-in recipe: Regular Staff runs Letta in local mode with Ollama, and its card cannot
+    // say whether an account is signed in.
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../../resource_versions/contracts.ts';
-import { HOME_MACHINE_ID } from '../../execution_identity.ts';
+import { home_machine_id } from '../../machines/home.ts';
 import { read_ticket } from '../../tickets/data/index.ts';
 import { read_machine } from '../../machines/data.ts';
 import { machine_can_run } from '../../executor/machine_drivers.ts';
@@ -19,17 +19,15 @@ import type { BackendHttpRuntime, BackendSnapshot } from './contracts.ts';
 
 export function backend_resource_key(
   selection: { machine_id: string } | { ticket_id: string },
+  home: string,
 ): string {
   if ('ticket_id' in selection)
     return `/api/conversation/backends?ticket_id=${encodeURIComponent(selection.ticket_id)}`;
   return (
     '/api/conversation/backends' +
-    (selection.machine_id === HOME_MACHINE_ID
-      ? ''
-      : `?machine_id=${encodeURIComponent(selection.machine_id)}`)
+    (selection.machine_id === home ? '' : `?machine_id=${encodeURIComponent(selection.machine_id)}`)
   );
 }
-/** Saved facts only. Cold hydration stays in the asynchronous backend HTTP routes. */
 export class BackendPickerResources implements ResourceProvider {
   private readonly runtime: BackendHttpRuntime;
   constructor(runtime: BackendHttpRuntime) {
@@ -46,7 +44,7 @@ export class BackendPickerResources implements ResourceProvider {
     const ticket_id = url.searchParams.get('ticket_id');
     const machine_id =
       ticket_id === null
-        ? (url.searchParams.get('machine_id') ?? HOME_MACHINE_ID)
+        ? (url.searchParams.get('machine_id') ?? home_machine_id(sql))
         : read_ticket(sql, ticket_id).machine_id;
     read_machine(sql, machine_id);
     const presence = read_presence(sql, machine_id);
@@ -59,7 +57,6 @@ export class BackendPickerResources implements ResourceProvider {
         'SELECT snapshot_json FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?',
         [machine_id, backend_key],
       );
-      // A failed cold discovery remains retryable through the ordinary backend route.
       const snapshot: BackendSnapshot | null = row
         ? decode_machine_snapshot(row.snapshot_json)
         : this.runtime.machine_backends === undefined

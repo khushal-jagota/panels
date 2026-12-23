@@ -1,10 +1,3 @@
-/**
- * Prove lifecycle controls across UI, real writers, SSE, and durable history.
- *
- * Mocked frontend responses cannot establish that approval controls, persisted state,
- * and backlog state agree after a durable write and reload. This bounded synthetic
- * proof uses the existing deterministic conversation adapter and no provider calls.
- */
 import { chooseLens } from './support/conversation.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -66,7 +59,6 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await page.setViewportSize(lifecycleViewport);
   const worker = page.locator('[data-screen="ticket"]');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
-  // Closing an approved step must save its editor while the next proposal stays live.
   const brief = worker.locator('[data-stage-state][data-field="brief"]');
   const heading = brief.locator('.step');
   await heading.click();
@@ -124,7 +116,6 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const deferredRow = children.locator(`[data-ticket-id="${ticketId}"]`);
   await expect(deferredRow).toBeVisible();
   await expect(deferredRow).toContainText(ticket.title);
-  // Neither Backlogged row is in the sidebar.
   const sidebar = page.locator(`.board-workspace-left .manager-card[data-manager="${item.id}"]`);
   await expect(sidebar).toBeVisible();
   await expect(sidebar.locator(`[data-ticket-id="${ticketId}"], [data-ticket-id="${sibling.id}"]`)).toHaveCount(0);
@@ -132,6 +123,49 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await deferredRow.hover();
   await deferredRow.focus();
   await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"]')).toHaveCount(0);
+  // Risk (#1912): a page waits for its read before it draws. Risk: a page that opens again shows
+  // the title of its last copy beside a newer one in the sidebar.
+  const renamed = 'Renamed while its page was closed';
+  await api.patch(server, `/api/tickets/${ticketId}`, { title: renamed });
+  await expect(deferredRow).toContainText(renamed);
+  const bodies = (url: URL) => url.pathname === '/api/resource-body' && url.searchParams.get('key') === `/api/tickets/${ticketId}/workspace`;
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route(bodies, async (route) => { await held; await route.continue(); });
+  const firstFrame = await deferredRow.evaluate((row: HTMLElement) => new Promise((resolve) => {
+    row.click();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const screen = document.querySelector('[data-screen="ticket"]');
+      resolve({ title: screen?.querySelector('[data-page-title]')?.textContent?.trim(),
+        state: document.querySelector('[data-page-state]')?.textContent?.trim(),
+        messageBox: Boolean(screen?.querySelector('[data-conversation-layer-host] :is(textarea, [contenteditable="true"])')) });
+    }));
+  }));
+  expect(firstFrame).toEqual({ title: renamed, state: 'Backlogged', messageBox: true });
+  const read = page.waitForResponse((response) => bodies(new URL(response.url())));
+  answer();
+  await read;
+  await page.unroute(bodies);
+
+  // Risk: after a failed read, the page offers a decision on the proposal of an earlier visit.
+  const shownProposal = worker.locator('[data-approval-block][data-proposal-id]');
+  await expect(shownProposal).toHaveAttribute('data-proposal-id', String(before.pending_proposal.proposal_id));
+  await page.goto(server.base + `/#/workspace/item/${item.id}`);
+  const replaced = 'Renamed again while closed';
+  await api.patch(server, `/api/tickets/${ticketId}`, { title: replaced, ceiling_holder: { kind: 'manager', id: item.id } });
+  await api.patch(server, `/api/tickets/${ticketId}`, { ceiling_holder: { kind: 'owner', id: 'owner' } });
+  const parked = (await api.get(server, path)).pending_proposal;
+  expect(parked.proposal_id).not.toBe(before.pending_proposal.proposal_id);
+  await backlogGroup.locator('.group-head').click();
+  await expect(deferredRow).toContainText(replaced);
+  await page.route(bodies, (route) => route.fulfill({ status: 500, body: '{}' }));
+  await deferredRow.click();
+  await expect(worker.locator('.error-line').first()).toBeVisible();
+  await expect(shownProposal).toHaveCount(0);
+  await expect(worker.locator('[data-page-title]')).toHaveText(replaced);
+  await expect(worker.locator('.page-body-placeholder')).toBeVisible();
+  await page.unroute(bodies);
+  await expect(shownProposal).toHaveAttribute('data-proposal-id', String(parked.proposal_id), { timeout: WAIT_MS });
   await page.setViewportSize(lifecycleViewport);
   await page.goto(server.base + `/#/workspace/item/${item.id}/${ticketId}`);
   await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
@@ -142,10 +176,10 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expectResponse(resumeResponse.ok(), true, resumeResponse);
   const resumed = await api.get(server, path);
   expect(resumed.is_backlogged).toBe(false);
-  expect(resumed.pending_proposal).toEqual(before.pending_proposal);
-  await expectLifecycleAction('Backlog ticket');
+  expect(resumed.pending_proposal).toEqual(parked);
+  await expectLifecycleAction('Move to backlog');
   await page.reload();
-  await expectLifecycleAction('Backlog ticket');
+  await expectLifecycleAction('Move to backlog');
   await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
   await chooseLens(page, 'full');
   await expect(page.getByText(transcript, { exact: true })).toBeVisible();
@@ -154,7 +188,17 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
 
   await api.patch(server, `/api/managers/${item.id}/settled`, { settled: true });
   await page.goto(server.base + '/#/workspace');
-  // Settled opens in the sidebar's bottom card.
+  // On a desktop, a card taller than the window scrolls inside, and the buttons that close it stay on screen.
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 1100, height: 460 });
+  const settings = page.locator('[data-stage-bottom-card] [data-stage-place="settings"]');
+  await settings.click();
+  const lastSection = page.locator('[data-stage-bottom-card] .settings-iphone-link');
+  await lastSection.scrollIntoViewIfNeeded();
+  await expect(lastSection).toBeInViewport({ ratio: 1 });
+  await expect(settings).toBeInViewport({ ratio: 1 });
+  await settings.click();
+  await page.setViewportSize(viewport);
   const settled = page.locator('[data-stage-bottom-card] [data-stage-place="settled"]');
   await expect(settled).toBeVisible();
   await settled.click();

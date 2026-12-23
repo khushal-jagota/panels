@@ -1,4 +1,3 @@
-/** Claude's selection rule, the only proof of it now that the adapter no longer throws. */
 import { expect, it } from 'vitest';
 import type { BackendSelection } from '../../core/selection.ts';
 import { claude_selection_transition } from '../models.ts';
@@ -8,7 +7,7 @@ const session_capabilities = {
   turns: { supportsActiveSteering: true, wakesOnBackgroundCompletion: true },
 };
 const current: BackendSelection = { model: 'sample-small', reasoning_effort: 'low' };
-it.each<[string, BackendSelection, BackendSelection, string]>([
+const changes: [string, BackendSelection, BackendSelection, string][] = [
   [
     'a model change',
     current,
@@ -39,8 +38,12 @@ it.each<[string, BackendSelection, BackendSelection, string]>([
     { model: 'sample-small', reasoning_effort: null },
     'apply_on_next_turn',
   ],
-])('plans %s', (_case, from, target, type) => {
-  expect(claude_selection_transition({ current: from, target, session_capabilities })).toEqual({
-    type,
-  });
+];
+it('restarts for a model or an effort Claude cannot change live, else applies on the next turn', () => {
+  expect(
+    changes.map(([change, from, target]) => [
+      change,
+      claude_selection_transition({ current: from, target, session_capabilities }),
+    ]),
+  ).toEqual(changes.map(([change, , , type]) => [change, { type }]));
 });

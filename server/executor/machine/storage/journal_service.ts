@@ -1,4 +1,4 @@
-/** Internal owned service. Public construction binds the shared codec and worker entry. */
+import type { CleanupCommandEvidence, CleanupQuery } from '../cleanup_contracts.ts';
 import { Worker } from 'node:worker_threads';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
@@ -24,7 +24,6 @@ import type {
 import type {
   AsyncCommandJournal,
   CanonicalReader,
-  CleanupJournalCommand,
   JournalCursor,
   JournalSpoolOwner,
   SidecarOpenScope,
@@ -333,8 +332,8 @@ export class CommandJournal implements AsyncCommandJournal {
   }
   private transport_failure(worker: Worker, error: unknown): void {
     this.fail(error instanceof Error ? error : new Error(String(error)), true);
-    // A broken callback transport cannot drain its waiter. This is a fatal transport
-    // failure, not normal close: native addon cleanup runs before actual worker exit.
+    // Fatal transport failure, not a normal close: native addon cleanup runs before actual worker
+    // exit.
     void worker
       .terminate()
       .catch((error: unknown) =>
@@ -503,8 +502,8 @@ export class CommandJournal implements AsyncCommandJournal {
   private call_cleanup<T>(
     action: JournalAction & { operation: 'report_feedback' | 'reader_close' },
   ): Promise<T> {
-    // These capabilities already belong to bounded selections and readers.
-    // Queue their release behind ordinary work without refusing cleanup for its count.
+    // Queue this release behind ordinary work without refusing the cleanup because of the
+    // operation count.
     return this.enqueue(() => this.raw(action) as Promise<T>, true);
   }
   private enqueue<T>(work: () => Promise<T>, owned_cleanup = false): Promise<T> {
@@ -711,13 +710,8 @@ export class CommandJournal implements AsyncCommandJournal {
   mark_outputs_published(command_id: string): Promise<void> {
     return this.call({ operation: 'mark_outputs_published', command_id });
   }
-  async cleanup_evidence(): Promise<JournalCursor<CleanupJournalCommand>> {
-    const value = await this.call<{ cursor: number }>({ operation: 'cleanup_evidence' });
-    return new Cursor(this, value.cursor, (row, reader) => ({
-      command_id: row.command_id,
-      command: reader(row.command!),
-      result: row.result === undefined ? null : reader(row.result),
-    }));
+  cleanup_evidence(query?: CleanupQuery): Promise<CleanupCommandEvidence> {
+    return this.call({ operation: 'cleanup_evidence', query });
   }
   async unpublished(): Promise<JournalCursor<UnpublishedJournalCommand>> {
     const value = await this.call<{ cursor: number }>({ operation: 'unpublished' });
@@ -801,7 +795,6 @@ export class CommandJournal implements AsyncCommandJournal {
               }
             });
           } catch (error) {
-            // Worker loss rejects pending requests and must join actual exit.
             if (!this.failure) throw error;
           }
           // A real close-error reply proves a live retry port, even after an

@@ -1,16 +1,11 @@
 <script lang="ts">
-  /** The backend's own words behind a status's Details: kept whole and selectable, with a
-   *  copy button. Open from the start when they are the only explanation there is. */
+  import { copyToClipboard } from "../../lib/clipboard";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   let { id, detail, open }: { id: string; detail: string; open: boolean } = $props();
   let copied = $state(false);
   async function copyDetails(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(detail);
-      copied = true;
-      setTimeout(() => (copied = false), 1_500);
-    } catch {
-      copied = false;
-    }
+    copied = await copyToClipboard(detail);
+    if (copied) setTimeout(() => (copied = false), COPIED_MARK_MS);
   }
 </script>
 
@@ -26,7 +21,6 @@
 </div>
 
 <style>
-  /* A backend's own words: a code block, 8 under its line, with Copy in its corner. */
   .c2-backend-words { position: relative; min-width: 0; margin-block-start: var(--cv-s2); text-align: start; }
   .c2-backend-words[hidden] { display: none; }
   .c2-backend-words-text {

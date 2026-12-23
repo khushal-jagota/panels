@@ -1,4 +1,3 @@
-/** Export-only provider proof through a scripted fetch transport and real ZIP/files. */
 import { createReadStream, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -39,7 +38,6 @@ export async function probe_update_provider(request: Request) {
       production_timeout = 0;
     const inactivity_ms = item.inactivity_ms;
     if (inactivity_ms !== undefined) {
-      // Scale only the production 60s network deadline in this isolated RPC.
       globalThis.setTimeout = ((...[handler, delay, ...args]: Parameters<typeof setTimeout>) => {
         if (delay === 60_000) production_timeout = delay;
         return original_timeout(handler, delay === 60_000 ? inactivity_ms : delay, ...args);

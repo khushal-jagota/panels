@@ -1,4 +1,3 @@
-/** One agent backend kind, and the live instance it creates. (T3 provider-core driver.ts) */
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
 import type { BackendUsageAdapter } from '../../conversation/backend_usage/contracts.ts';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
@@ -15,44 +14,29 @@ import type { TranscriptUsageSource } from './usage.ts';
 
 export interface DriverCreateInput<Config> {
   readonly instance_id: BackendInstanceId;
-  /** Already parsed. */
   readonly config: Config;
 }
-/** create calls with a different instance_id or config share no mutable state. */
 export interface AgentDriver<Config> {
   readonly driver_kind: DriverKind;
-  /** Default true. Read by default_instance_configs. */
   readonly has_default_instance?: boolean;
   readonly client: DriverClientDefinition;
   readonly manifest: DriverManifest;
   readonly capabilities: BackendCapabilities;
   plan_selection_transition(input: SelectionTransitionInput): SelectionTransitionPlan;
-  /** The file this agent reads from its start folder for standing instructions. */
   readonly home_instructions_file: string;
-  /** Startup also resolves a saved explicit model outside the discovery menu. */
-  readonly resolves_saved_models?: boolean;
   readonly config: { parse(raw: unknown): Config; defaults(host: DriverHost): Config };
-  /** A throw becomes an unavailable registry entry. */
   create(
     input: DriverCreateInput<Config>,
     host: DriverHost,
     signal: AbortSignal,
   ): Promise<DriverInstance>;
-  /** Loads the executor, or null when this machine has no configuration for it. */
   executor(machine_id?: string): Promise<ExecutorDriver | null>;
-  /** Readable form of a stored tool-call detail, or null when it holds nothing readable. Absent: as stored. */
   readable_tool_call_detail?(detail: string): string | null;
-  /** Direct subagent evidence already retained in the home conversation record. */
   readonly recorded_subagent_launches?:
     | { readonly kind: 'completed_tool'; readonly titles: readonly string[] }
     | { readonly kind: 'background_start'; readonly id_prefix: string };
-  /**
-   * Where this driver's transcripts live under `environment`, for recorded usage. On the driver,
-   * so the server reads transcripts without a live instance. Absent: the driver keeps none.
-   */
   transcript_usage?(environment: DriverHost['environment']): Promise<TranscriptUsageSource>;
 }
-/** Each driver decodes its own config, so a list of drivers erases it. */
 export type AnyAgentDriver = AgentDriver<any>;
 
 export interface DriverInstance {
@@ -65,12 +49,11 @@ export interface DriverInstance {
   readonly sign_in?: DriverSignInController;
   /** Every local child reports a supervision record before `start()` resolves. */
   readonly supervises_local_launches?: boolean;
-  /** How a running child takes a new model or effort. Must not use `this`: callers spread instances. */
+  /** Must not use `this`: callers spread instances. */
   plan_selection_transition(input: SelectionTransitionInput): SelectionTransitionPlan;
   /** Must not rely on `this`: callers may spread an instance. May be called again. */
   dispose(options?: StopOptions): Promise<void>;
 }
-/** The config of a driver that takes none. */
 export const NO_DRIVER_CONFIG: AgentDriver<null>['config'] = {
   parse: () => null,
   defaults: () => null,

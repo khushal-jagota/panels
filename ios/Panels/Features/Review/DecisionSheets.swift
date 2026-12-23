@@ -1,7 +1,5 @@
 import SwiftUI
 
-enum DecisionSheet: String, Identifiable { case approve, reviewer; var id: String { rawValue } }
-
 private struct ApprovalSheet: View {
     let ticket: TicketDetail
     let manifest: ReviewWorkerManifest
@@ -12,7 +10,7 @@ private struct ApprovalSheet: View {
     @State private var action = SheetAction()
     @Environment(\.dismiss) private var dismiss
 
-    private var choices: [ReviewWorkerManifest.Stage] { manifest.approvalStages(after: ticket.stage) }
+    private var choices: [ReviewWorkerManifest.Stage] { manifest.approvalStages(after: ticket.stage).filter { !manifest.isTerminal($0) } }
     private var savedPlan: String {
         guard let plan = ticket.stageReviewers else { return "Keep saved plan" }
         for choice in choices {
@@ -20,7 +18,7 @@ private struct ApprovalSheet: View {
                 return "Review at \(InlineMarkdown.label(choice.label)) · \(ticket.reviewerRole(person))"
             }
         }
-        return "No further review"
+        return "Keep saved plan"
     }
 
     var body: some View {
@@ -28,14 +26,14 @@ private struct ApprovalSheet: View {
             let holder: Principal? = stage == nil ? nil : (reviewer ?? ticket.ceilingHolder)
             action.start({ try await approve(stage, holder) }, onSuccess: { dismiss() })
         }) {
-            Section("Saved plan") {
+            Section(quiet: "Saved plan") {
                 CheckRow(label: savedPlan, selected: stage == nil) { stage = nil; reviewer = nil }
                     .accessibilityIdentifier("decision.savedPlan")
             }
             if let plan = ticket.stageReviewers {
-                Section("Change next review") {
+                Section(quiet: "Change next review") {
                     ForEach(choices) { choice in
-                        CheckRow(label: choice.id == "done" ? "No further review" : "Review at \(InlineMarkdown.label(choice.label))",
+                        CheckRow(label: "Review at \(InlineMarkdown.label(choice.label))",
                                  selected: choice.id == stage) {
                             stage = choice.id
                             reviewer = plan[choice.id] ?? nil
@@ -43,10 +41,11 @@ private struct ApprovalSheet: View {
                         }.accessibilityIdentifier("decision.stage.\(choice.id)")
                     }
                 }
-                if let stage, stage != "done" {
-                    Section("Reviewer") {
+                if stage != nil {
+                    Section(quiet: "Reviewer") {
                         ForEach(ticket.holders, id: \.self) { person in
-                            CheckRow(label: ticket.reviewerRole(person), selected: (reviewer ?? ticket.ceilingHolder) == person) {
+                            CheckRow(label: ticket.reviewerRole(person), selected: (reviewer ?? ticket.ceilingHolder) == person,
+                                     face: .forReviewer(person)) {
                                 reviewer = person
                                 Haptics.play(.selection)
                             }.accessibilityIdentifier("decision.holder.\(person.kind)")
@@ -55,7 +54,7 @@ private struct ApprovalSheet: View {
                 }
             }
             if let note, !note.isEmpty {
-                Section("Note to Worker") { Text(note).textSelection(.enabled).accessibilityIdentifier("decision.note") }
+                Section(quiet: "Note to Worker") { Text(note).textSelection(.enabled).accessibilityIdentifier("decision.note") }
             }
         }
         .presentationDetents([.medium, .large])
@@ -66,13 +65,12 @@ extension View {
     func decisionSheets(_ sheet: Binding<DecisionSheet?>, ticket: TicketDetail?, manifest: ReviewWorkerManifest?, note: String?,
                         onDismiss: @escaping () -> Void,
                         approve: @escaping (String?, Principal?) async throws -> Void,
-                        setReviewer: ((TicketDetail, Principal) async throws -> Void)? = nil) -> some View {
+                        setReviewer: ((TicketDetail, Principal, String) async throws -> Void)? = nil,
+                        reviewerFound: @escaping (TicketDetail, Principal) -> Void = { _, _ in }) -> some View {
         self.sheet(item: sheet, onDismiss: onDismiss) { kind in
             if let ticket, let manifest {
                 if kind == .reviewer, let setReviewer {
-                    StageReviewerSheet(ticket: ticket, stage: ticket.stage) { original, reviewer in
-                        if let reviewer { try await setReviewer(original, reviewer) }
-                    }
+                    ReviewMoveSheet(ticket: ticket, save: setReviewer, found: reviewerFound)
                 } else {
                     ApprovalSheet(ticket: ticket, manifest: manifest, note: note, approve: approve)
                 }

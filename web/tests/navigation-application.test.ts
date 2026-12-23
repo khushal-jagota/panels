@@ -46,7 +46,6 @@ describe('application presentation',()=>{
       expect(read.publication).toBe(view.publication);
       expect(presentationFor(read).tickets[0].conversation_signal?.message_for_owner).toBeUndefined();
       expect(presentationFor(read)).not.toBe(next);
-      // A receipt beats a stale sidebar read position but never hides a newer message.
       const withMessage = (sequence: number) => knowledge.accept({...view.publication,
         records: records.map(row => row.kind === 'conversation'
           ? {...row, value: {...row.value, latest_owner_message_sequence: sequence}} : row)});
@@ -56,8 +55,6 @@ describe('application presentation',()=>{
       expect(presentationFor(confirmed).tickets[0].awaiting_reply).toBe(false);
       expect(presentationFor(withMessage(11)).tickets[0].awaiting_reply).toBe(false);
       expect(presentationFor(withMessage(12)).tickets[0].awaiting_reply).toBe(true);
-      // Settled messages retain historical done/blocked Tickets, even when the
-      // Ticket has no current conversation pointer and is absent from groups.
       const historicalRecords:NavigationRecord[]=[...records.map(record=>record.kind==='ticket' && !('integrity_error' in record.value)
         ? {...record,value:{...record.value,stage:'done',terminal:true,blocked:true,conversation_id:null}}
         : record.kind==='manager' ? {...record,value:{...record.value,settled:true}} : record),
@@ -83,12 +80,12 @@ describe('application presentation',()=>{
       const history=conversation('history');
       const window={window_id:'parent-unread',request:{section:'unread' as const,owner:{kind:'manager' as const,id:'parent'},group:'all' as const,child_filter:'all' as const,anchor:null,direction:'after' as const,limit:60},
         members:[{kind:'address' as const,id:'history-address'}],total:7,previous:null,next:'more',forward_overlap:null,backward_overlap:null};
-      const scopedRecords=[...base.records.filter(row=>row.kind!=='totals').map(row=>row.kind==='ticket' ? {...row,value:{...row.value,recap_reference:null,stage:'done',conversation_id:null}}
-        : row.kind==='manager' ? {...row,value:{...row.value,recap:'Parent recap',recap_reference:null,settled:true}} : row),
+      const scopedRecords=[...base.records.filter(row=>row.kind!=='totals').map(row=>row.kind==='ticket' ? {...row,value:{...row.value,stage:'done',conversation_id:null}}
+        : row.kind==='manager' ? {...row,value:{...row.value,recap:'Parent recap',settled:true}} : row),
         history,{kind:'address',id:'history-address',value:{owner_kind:'ticket',owner_id:'a',conversation_id:'history',current:false,parent_kind:'manager',parent_id:'parent'}},
         {kind:'manager',id:'lean',value:{title:'Lean row',created_at:2,updated_at:2,settled:true,conversation_id:null}}] as ViewRecord[];
       const publication={...base,records:scopedRecords,view:{id:'scoped',scopeGeneration:1,contentVersion:'one',orderingGeneration:'fixture',
-        windows:[window,{...window,window_id:'global-unread',request:{...window.request,owner:null,limit:0},members:[],total:7}],counts:{running_conversations:1,out_claims:0,review:0,unread:7,settled:2}}};
+        windows:[window,{...window,window_id:'global-unread',request:{...window.request,owner:null,limit:0},members:[],total:7}],counts:{running_conversations:1,out_claims:0,review:0,unread:7,settled:2},workingTickets:[]}};
       const effective=knowledge.accept(publication),first=presentationFor(effective);
       expect(presentationFor(effective)).toBe(first);
       expect(first.unreadConversationIdsByWindow.get('parent-unread')).toEqual(new Set(['history']));

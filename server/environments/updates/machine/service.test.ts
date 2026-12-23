@@ -1,5 +1,4 @@
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
-/** Reports must prove the leased content identity without rewriting release provenance. */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +14,7 @@ test('current accepts matching leased content across revisions and rejects unlea
   const children = new ChildProcesses();
   const service = new MachineUpdateService({
     root,
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
     machines: () => [],
     attempts: new FileUpdateAttemptStore(join(root, 'attempt.json'), () => {}),
     provider: null,
@@ -34,7 +34,6 @@ test('current accepts matching leased content across revisions and rejects unlea
     archive_size: 1,
     mode: 'now',
   };
-  // Target selection has separate archive coverage. This proof isolates report admission.
   vi.spyOn(service as unknown as { target(): MacUpdateTarget }, 'target').mockReturnValue(target);
   const identity = parse_identity({
     application_revision: 'b'.repeat(40),
@@ -72,8 +71,6 @@ test('current accepts matching leased content across revisions and rejects unlea
   }
 });
 
-// Earlier report-admission coverage does not prove independent machine requests,
-// restart recovery, or server-side suppression of unchanged platform downloads.
 import { mkdirSync, readdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import { attempt_to_dict } from '../codec.ts';
 import { afterEach } from 'vitest';
@@ -139,11 +136,19 @@ function machine_fixture(platform = 'darwin') {
     executor_incarnation: '11111111-1111-4111-8111-111111111111',
   });
   let machines: MachineUpdateMachine[] = [
-    { machine_id: ORIGINAL_MAC_MACHINE_ID, name: 'Machine', platform, present: true, identity },
+    {
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+      is_home: false,
+      name: 'Machine',
+      platform,
+      present: true,
+      identity,
+    },
   ];
   const attempts = new FileUpdateAttemptStore(join(root, 'attempt.json'), () => {});
   const context = {
     root,
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
     attempts,
     provider: {
       available: async () => null,
@@ -236,7 +241,14 @@ test.each(['darwin', 'linux'])(
     delete f.release.parts;
     const machine_id = '33333333-3333-4333-8333-333333333333';
     f.set_machines([
-      { machine_id, name: 'Machine', platform, present: true, identity: f.identity },
+      {
+        machine_id,
+        is_home: false,
+        name: 'Machine',
+        platform,
+        present: true,
+        identity: f.identity,
+      },
     ]);
     f.attempts.create(f.attempt);
     expect(f.service.machine_states()[0]).toMatchObject({ state: 'updating', changed: true });
@@ -260,7 +272,9 @@ test.each(['darwin', 'linux'])(
         prefetch: null,
       });
     }
-    f.set_machines([{ machine_id, name: 'Machine', platform, present: false, identity: null }]);
+    f.set_machines([
+      { machine_id, is_home: false, name: 'Machine', platform, present: false, identity: null },
+    ]);
     expect(reconstructed.machine_states()[0]).toMatchObject({ state: 'waiting', changed: true });
     expect(f.context.provider.download_artifact).not.toHaveBeenCalled();
     await reconstructed.settled();
@@ -274,12 +288,20 @@ test('retry changes only the selected machine request and survives service recon
   f.set_machines([
     {
       machine_id: ORIGINAL_MAC_MACHINE_ID,
+      is_home: false,
       name: 'One',
       platform: 'darwin',
       present: false,
       identity: f.identity,
     },
-    { machine_id: other, name: 'Two', platform: 'darwin', present: false, identity: f.identity },
+    {
+      machine_id: other,
+      is_home: false,
+      name: 'Two',
+      platform: 'darwin',
+      present: false,
+      identity: f.identity,
+    },
   ]);
   f.attempts.create(f.attempt);
   const before = f.service.machine_states();
@@ -314,12 +336,20 @@ test('a durable trial keeps its exact offer across replacement and releases the 
   f.set_machines([
     {
       machine_id: ORIGINAL_MAC_MACHINE_ID,
+      is_home: false,
       name: 'One',
       platform: 'darwin',
       present: true,
       identity: f.identity,
     },
-    { machine_id: other_id, name: 'Two', platform: 'darwin', present: true, identity: f.identity },
+    {
+      machine_id: other_id,
+      is_home: false,
+      name: 'Two',
+      platform: 'darwin',
+      present: true,
+      identity: f.identity,
+    },
   ]);
   expect(() => f.service.for_machine(other_id).authorize(authorization, predecessor)).toThrow();
   expect(() =>
@@ -408,10 +438,16 @@ test('Linux validates retained archive bytes after restart and finishes acknowle
   delete f.identity.build_id;
   f.attempts.create(f.attempt);
   f.cache();
-  // The original id's platform is Darwin in legacy root composition. Use another registered Linux machine.
   const linux_id = '33333333-3333-4333-8333-333333333333';
   f.set_machines([
-    { machine_id: linux_id, name: 'Linux', platform: 'linux', present: true, identity: f.identity },
+    {
+      machine_id: linux_id,
+      is_home: false,
+      name: 'Linux',
+      platform: 'linux',
+      present: true,
+      identity: f.identity,
+    },
   ]);
   const linux = f.service.for_machine(linux_id);
   linux.check();
@@ -427,7 +463,6 @@ test('Linux validates retained archive bytes after restart and finishes acknowle
     },
     { presence: 'present', identity: f.identity },
   );
-  // Model an older home that saved the exact activated offer and progress, without a trial slot.
   unlinkSync(join(f.root, 'linux', 'machines', linux_id, 'trial.json'));
   f.attempts.create({ ...f.attempt, attempt_id: 'new-home-attempt', mac_attempt_id: 'new-offer' });
   const reconstructed = new MachineUpdateService(f.context);
@@ -615,7 +650,6 @@ test('a refusal recorded by earlier home code is prepared once more by this home
   expect(f.context.provider.download_artifact).toHaveBeenCalledTimes(1);
 });
 
-// Every preparation path keeps the prepared archive, the one in use and the one an update installs.
 test.each(['darwin', 'linux'])(
   'preparing a %s archive removes every other archive except the one in use',
   async (platform) => {
@@ -641,7 +675,6 @@ test.each(['darwin', 'linux'])(
       join(owner, 'applied.json'),
       JSON.stringify(attempt_to_dict({ ...f.attempt, release: with_archive(in_use) })),
     );
-    // An update in progress installs a release that is neither prepared now nor in use yet.
     f.attempts.create({ ...f.attempt, state: 'installing', release: with_archive(installing) });
     for (const name of [in_use, installing, '2'.repeat(64)])
       writeFileSync(join(archives, name + '.tar.gz'), 'older');
@@ -655,6 +688,22 @@ test.each(['darwin', 'linux'])(
         installing + '.tar.gz',
         f.archive.sha + '.tar.gz',
       ].sort(),
+    );
+    // The update prepares the package of the machine with the home mark, and names its system.
+    const broken = with_archive('4'.repeat(64));
+    const download = f.context.provider.download_artifact as ReturnType<typeof vi.fn>;
+    download.mockImplementation(async (_id: number, path: string) => writeFileSync(path, 'no zip'));
+    await f.service.prepare_home(broken);
+    expect(download).not.toHaveBeenCalled();
+    f.set_machines(
+      f.context.machines().map((machine) => ({
+        ...machine,
+        machine_id: '33333333-3333-4333-8333-333333333333',
+        is_home: true,
+      })),
+    );
+    await expect(f.service.prepare_home(broken)).rejects.toThrow(
+      `The ${platform === 'linux' ? 'Linux' : 'Mac'} runtime archive is invalid.`,
     );
   },
 );

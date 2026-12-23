@@ -1,3 +1,5 @@
+import { CHIEF_ID } from '../../managers/supervisors.ts';
+import { numeric_kind, numeric_value } from '../../core/http/numeric_json.ts';
 import { legacyActor, PlannerError, type Principal } from '../../core/contracts.ts';
 import {
   BRIEF_FIELD_ID,
@@ -21,8 +23,6 @@ export function validate_creation_ceiling(ceiling: string): void {
       'A new Ticket cannot use Done as its ceiling. Choose an earlier stage.',
     );
 }
-// A Brief from a different Ticket needs its source. A later proposal by the
-// new Ticket's own Worker still uses the ordinary 'worker' label.
 const SOURCE_TICKET = 'ticket:';
 export function brief_author(creator: Principal): string {
   return creator.kind === 'ticket' ? SOURCE_TICKET + creator.id : legacyActor(creator);
@@ -33,13 +33,13 @@ export function brief_from_another_ticket(proposal: PendingTicketProposal | null
 export function validate_worker_creation(
   brief: string | null | undefined,
   ceiling: string,
-  manager: string | null,
+  manager: string,
   supervisor: string | null,
 ): void {
   if (!brief?.trim()) throw new PlannerError('validation', 'A Worker must supply a written Brief.');
   if (ceiling !== NEEDS_BRIEF_STAGE_ID)
     throw new PlannerError('validation', 'A Worker must leave the ceiling at Brief.');
-  if (manager !== null && manager !== supervisor)
+  if (manager !== CHIEF_ID && manager !== supervisor)
     throw new PlannerError(
       'agent_forbidden',
       'A Worker can assign a Ticket only to The Boss or its own Manager.',
@@ -48,7 +48,7 @@ export function validate_worker_creation(
 export function validate_title(title: string, max_chars: number): void {
   if (!title) throw new PlannerError('validation', 'title must be non-empty');
   if (title.split(' ').filter(Boolean).length > 6)
-    throw new PlannerError('validation', 'A Ticket title must have at most 6 words.');
+    throw new PlannerError('validation', 'A Worker title must have at most 6 words.');
   const length = Array.from(title).length;
   if (length > max_chars)
     throw new PlannerError('title_too_long', `title exceeds ${max_chars} characters`, {
@@ -98,6 +98,14 @@ export function has_revision_attachments(command: DecisionCommand): boolean {
   return (
     command.decision === 'send_back' && command.field !== 'brief' && !!command.attachments?.length
   );
+}
+/** The note that a proposal names. A missing field stays missing, because it marks an older CLI. */
+export function read_note_of(body: Record<string, unknown>): number | null | undefined {
+  const sent = body.read_note;
+  if (sent === undefined || sent === null) return sent;
+  if (numeric_kind(sent) !== 'integer')
+    throw new PlannerError('validation', 'read_note must be the number of a proposal');
+  return numeric_value(sent);
 }
 export function validate_revision_guidance(message: string): void {
   validate_body(message, 'revision guidance');

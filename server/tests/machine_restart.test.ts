@@ -15,6 +15,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
+import { isDeepStrictEqual } from 'node:util';
+import { PromptDeliveryStarted } from '../conversation/contracts.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import {
@@ -134,7 +136,6 @@ test.each(['socket', 'https'] as const)(
       PLAN_DB_PATH: database,
       PLAN_PORT: '0',
       PLAN_TEST_MODE: '1',
-      PLAN_EXECUTOR_ID: 'test-executor',
       PLAN_DISPATCH_ENABLED: 'false',
       PLAN_LOGS_DIR: join(root, 'logs'),
       PLAN_BACKUP_DIR: join(root, 'backups'),
@@ -407,7 +408,7 @@ test.each(['socket', 'https'] as const)(
             "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('diagnostic-chief','codex','/','full',0)",
           );
           tx.run(
-            "INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','diagnostic-chief') ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
+            "INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','diagnostic-chief') ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
           );
         });
         const chief = launch_headers(server.context.database, 'diagnostic-chief');
@@ -468,6 +469,68 @@ test.each(['socket', 'https'] as const)(
             }),
           ]),
         );
+        // The kill of one agent cannot be sent. Only its Ticket waits, the home shows it, and the
+        // same stop gets its answer when the kill goes out, also after a restart of the home.
+        const blocked = await server.create_turn('codex');
+        const working = await server.create_turn('codex');
+        const listed = () => server!.endpoint.health_payload().cleanup_uncertainties;
+        const held = () => server!.endpoint.runs.owns_conversation(blocked.conversation_id);
+        const row = {
+          ticket_id: blocked.ticket_id,
+          conversation_id: blocked.conversation_id,
+          reason: 'Worker stop deadline expired',
+        };
+        const lists = (rows: unknown[]) =>
+          until(
+            async () => {
+              await command('lease');
+              return listed();
+            },
+            (value) => isDeepStrictEqual(value, rows),
+          );
+        await command('emit', { kind: 'session', conversation_id: blocked.conversation_id });
+        await command('configure', { ignored_stops: [blocked.conversation_id] });
+        const killing = server.core.kill(blocked.conversation_id);
+        void killing.catch(() => {});
+        await lists([row]);
+        await server.stop();
+        server = await start_native_server(credential);
+        target = server.address;
+        await server.wait_for_presence();
+        const during = await command('state');
+        expect(held()).toBe(true);
+        expect(during.identity).toEqual(before.identity);
+        expect(during.admission_stopped).toBe(false);
+        expect(server.core.runtime_turn(working.conversation_id)).toBeTruthy();
+        await command('configure', { ignored_stops: [] });
+        await lists([]);
+        await until(
+          async () => held(),
+          (value) => !value,
+        );
+        const send = () =>
+          server!.core.send(blocked.conversation_id, text_message_content('Again'), {
+            sender_label: 'owner',
+          });
+        // The next start fails too, and its process does not take the kill. The User reads why.
+        // When the kill is sent, the next message starts an agent.
+        const faults = [blocked.conversation_id];
+        await command('configure', { failed_starts: faults, ignored_stops: faults });
+        expect(await send()).toMatchObject({ refusal_reason: 'backend_did_not_start' });
+        const saved = server.context.database.read((sql) =>
+          sql.all('SELECT * FROM conversation_events WHERE conversation_id=?', [
+            blocked.conversation_id,
+          ]),
+        );
+        expect(JSON.stringify(saved)).toContain('No session');
+        expect(held()).toBe(true);
+        await command('configure', { failed_starts: [], ignored_stops: [] });
+        await until(
+          async () => held(),
+          (value) => !value,
+        );
+        const again = await send();
+        expect(again, JSON.stringify(again)).toBeInstanceOf(PromptDeliveryStarted);
         console.log(
           JSON.stringify({
             cancellation_seconds: (performance.now() - cancellation_started) / 1000,

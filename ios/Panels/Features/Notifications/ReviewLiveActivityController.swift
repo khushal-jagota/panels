@@ -1,7 +1,8 @@
 import ActivityKit
 import Foundation
 
-/// Enumerate before token callbacks. ActivityKit can retain ended and stale cards.
+/// ActivityKit can retain ended and stale cards, so enumerate activities before handling token
+/// callbacks.
 @MainActor final class ReviewLiveActivityController {
     static let shared = ReviewLiveActivityController()
     private var pushToStart: String?
@@ -52,8 +53,15 @@ import Foundation
         }
     }
 
+    func endAll() {
+        for activity in Activity<ReviewActivityAttributes>.activities {
+            let id = activity.id
+            Task { await Self.dismissActivity(id: id) }
+        }
+    }
+
     private func follow(_ activity: Activity<ReviewActivityAttributes>) {
-        // Keep the generation even after ActivityKit removes this activity from its inventory.
+        // Keep the generation after ActivityKit removes an activity from its inventory.
         highestGeneration = max(highestGeneration, activity.attributes.generation.map(Int.init) ?? 0)
         guard followed.insert(activity.id).inserted else { return }
         if let token = activity.pushToken { tokens[activity.id] = Self.hex(token) }
@@ -80,7 +88,7 @@ import Foundation
         if state == .ended { return "ended" }
         if state == .dismissed { return "dismissed" }
         if #available(iOS 26.0, *), state == .pending { return "pending" }
-        // Unknown states cannot establish absence.
+        // An unknown ActivityKit activity state cannot establish that the activity is absent.
         return "stale"
     }
     private static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }

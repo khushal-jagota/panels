@@ -1,13 +1,29 @@
+import { machine_event_routes } from '../environments/vps_metrics/routes.ts';
+import { failure_sources } from '../environments/vps_metrics/data/failure_sources.ts';
 import { routes as messages } from '../message_delivery/routes.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import {
   attachment_test_core,
   prove_message_attachment_delivery,
 } from './testing/message_attachment_delivery.ts';
+import { routes as files } from '../files/routes.ts';
+import { prove_file_copies } from './testing/file_copies.ts';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, mkdirSync, realpathSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  readFileSync,
+  mkdirSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MachineServerLink } from '../server_link/machine.ts';
+import { FILE_TRANSFER_STALL_SECONDS } from './configuration.ts';
+import { write_credential } from './credential_file.ts';
+import { FileHasher } from './file_hasher.ts';
+import { FilesService } from './machine/files.ts';
+import { MachineFileTransport } from './machine/transport/files.ts';
 import { request } from 'node:http';
 import { once } from 'node:events';
 import WebSocket from 'ws';
@@ -23,33 +39,115 @@ import { expect, test, vi } from 'vitest';
 import { createApp } from '../app.ts';
 import { RealClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
-import { createReadAccess } from '../core/database/index.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
+import { clear_abandoned_server_state } from '../core/abandoned_state_cleanup.ts';
 import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID, parse_identity } from '../execution_identity.ts';
-import { issue_original_credential } from '../machines/executor_credentials.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID, parse_identity } from '../execution_identity.ts';
+import {
+  issue_home_machine_credential,
+  replace_credential,
+} from '../machines/executor_credentials.ts';
 import { create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
-import { EXECUTOR_HANDOVER_CLOSE_PATH } from './configuration.ts';
 import { HomeExecutorRegistry } from './registry.ts';
 import { executor_link_socket_path, open_executor_link } from '../core/http/executor_link.ts';
 import { MachineHttpClient } from './machine/transport/http.ts';
 import { read_bounded } from './machine/transport/sessions.ts';
 import { prove_prompt_input_delivery } from './testing/prompt_input_delivery.ts';
 
-// A trial's accepted report precedes the supervisor's final keep decision.
-// Inject proves the real route/auth/commit boundary without a new network host.
-test('only an explicit credentialed close commits the original executor handover', async () => {
-  const database = fixture(),
-    path = fixture_path(database);
-  const grant = issue_original_credential(database, '11111111-1111-4111-8111-111111111111');
+const unexpected_conversation_work = async () => {
+  throw new Error('No conversation work belongs to this proof');
+};
+const no_conversation_work = {
+  emit_answer: unexpected_conversation_work,
+  retire_replaced_remote_child: unexpected_conversation_work,
+  confirm_remote_child_termination: unexpected_conversation_work,
+  confirm_remote_prompt_accepted: unexpected_conversation_work,
+  reconcile_remote_command: unexpected_conversation_work,
+  stop_interrupted_remote_child: unexpected_conversation_work,
+};
+const MAC_LEASE = {
+  process_id: 1,
+  mac_wall_clock_ms: 0,
+  queue_depth: 0,
+  oldest_item_age_ms: null,
+  waiting_conversations: [],
+  waiting_conversations_truncated: false,
+  working_turns: [],
+  admission_stopped: false,
+  cleanup_uncertainties: [],
+};
+async function mac_server(database: ReturnType<typeof fixture>) {
+  const path = fixture_path(database);
   const registry = new HomeExecutorRegistry(database, new RealClock(), {
     db_path: path,
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,
-    original_enabled: true,
   });
+  const ensure = registry.ensure.bind(registry);
+  registry.ensure = async (machine_id) => {
+    const endpoint = await ensure(machine_id);
+    endpoint.runs.conversations = no_conversation_work;
+    return endpoint;
+  };
   database.read((sql) => registry.load(sql));
+  const config = loadConfig(undefined, {
+    PLAN_DB_PATH: path,
+    PLAN_TEST_MODE: '1',
+    // Installed settings can still hold the old name of the Mac.
+    PLAN_EXECUTOR_ID: 'old-name',
+    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
+    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
+  });
+  const app = await createApp(config, { database, executor: registry });
+  const incarnation = '11111111-1111-4111-8111-111111111111';
+  const identity = {
+    application_revision: 'c'.repeat(40),
+    protocol_version: PROTOCOL_VERSION,
+    spool_format_version: 5,
+    executor_incarnation: incarnation,
+  };
+  const post = (url: string, headers: Record<string, string>, payload: object) =>
+    app.inject({
+      method: 'POST',
+      url,
+      remoteAddress: '127.0.0.1',
+      headers: { 'Tailscale-User-Login': 'owner@example.com', ...headers },
+      payload,
+    });
+  return {
+    registry,
+    identity,
+    post,
+    lease: async (name: string, credential?: string) =>
+      (
+        await post(
+          '/api/executor/lease',
+          {
+            'X-Panels-Executor-ID': name,
+            'X-Panels-Executor-Incarnation': incarnation,
+            'X-Panels-Executor-Protocol': String(PROTOCOL_VERSION),
+            ...(credential ? { 'X-Panels-Executor-Credential': credential } : {}),
+          },
+          { ...MAC_LEASE, identity },
+        )
+      ).statusCode,
+    async close() {
+      await registry.stop({ deadline: performance.now() / 1000 + 5 });
+      await registry.settled();
+      await app.close();
+    },
+  };
+}
+
+// Risk: a failed update returns to the version before, and the home locks that version out
+// (072d68031).
+test('the first requests of the version before change no credential, and its saved one checks in', async () => {
+  const database = fixture();
+  const { credential } = database.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID));
+  const home = await mac_server(database);
   const unexpected = () => {
     throw new Error('No archive or preparation belongs to this proof');
   };
@@ -71,161 +169,118 @@ test('only an explicit credentialed close commits the original executor handover
       detail: null,
     })),
   };
-  registry.bind_updates(service);
-  const config = loadConfig(undefined, {
-    PLAN_DB_PATH: path,
-    PLAN_TEST_MODE: '1',
-    PLAN_EXECUTOR_ID: 'test-executor',
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
-  });
-  const app = await createApp(config, { database, executor: registry });
-  const legacy = {
-    'Tailscale-User-Login': 'owner@example.com',
-    'X-Panels-Executor-ID': 'test-executor',
-  };
-  const credentialed = { ...legacy, 'X-Panels-Executor-Credential': grant.credential };
-  const row = () => {
-    const fresh = createReadAccess(path);
-    try {
-      return fresh.read((sql) =>
-        sql.get<Record<string, unknown>>(
-          'SELECT * FROM machine_executor_credentials WHERE machine_id=?',
-          [ORIGINAL_MAC_MACHINE_ID],
-        ),
-      )!;
-    } finally {
-      fresh.close();
-    }
-  };
-  const before = row(),
-    ensure = vi.spyOn(registry, 'ensure');
+  home.registry.bind_updates(service);
+  const row = () =>
+    database.read((sql) =>
+      sql.get('SELECT * FROM machine_executor_credentials WHERE machine_id=?', [
+        ORIGINAL_MAC_MACHINE_ID,
+      ]),
+    );
+  const before = row();
+  const named = { 'X-Panels-Executor-ID': ORIGINAL_MAC_MACHINE_ID };
+  const keyed = { ...named, 'X-Panels-Executor-Credential': credential };
+  const trial = { request_id: 'trial', application_revision: 'a'.repeat(40) };
   try {
-    expect(before.legacy_closed_at_ms).toBeNull();
-    expect(before.pending_credential).toBe(grant.credential);
-    const current = await app.inject({
-      method: 'POST',
-      url: '/api/executor/update',
-      remoteAddress: '127.0.0.1',
-      headers: credentialed,
-      payload: { request_id: 'trial', application_revision: 'a'.repeat(40), phase: 'current' },
-    });
-    expect(current.statusCode).toBe(200);
-    expect(current.json()).toEqual({ confirmed: true });
-    expect(service.report).toHaveBeenCalledOnce();
-    expect(row()).toEqual(before);
     const authorize = (headers: Record<string, string>) =>
-      app.inject({
-        method: 'POST',
-        url: '/api/executor/update/authorize',
-        remoteAddress: '127.0.0.1',
-        headers,
-        payload: {
-          request_id: 'trial',
-          application_revision: 'a'.repeat(40),
-          archive_sha256: 'b'.repeat(64),
-          identity: {
-            application_revision: 'c'.repeat(40),
-            protocol_version: PROTOCOL_VERSION,
-            spool_format_version: 5,
-            executor_incarnation: '11111111-1111-4111-8111-111111111111',
-          },
-        },
+      home.post('/api/executor/update/authorize', headers, {
+        ...trial,
+        archive_sha256: 'b'.repeat(64),
+        identity: home.identity,
       });
     expect(
-      (await authorize({ ...credentialed, 'X-Panels-Executor-Credential': 'invalid' })).statusCode,
+      (await authorize({ ...keyed, 'X-Panels-Executor-Credential': 'invalid' })).statusCode,
     ).toBe(403);
     expect(service.authorize).not.toHaveBeenCalled();
-    const authorized = await authorize(credentialed);
+    const authorized = await authorize(keyed);
     expect(authorized.statusCode).toBe(200);
     expect(authorized.json()).toEqual({ remaining_ms: 120_000 });
-    expect(service.authorize).toHaveBeenCalledOnce();
-    ensure.mockClear();
-    const refused = await app.inject({
-      method: 'POST',
-      url: EXECUTOR_HANDOVER_CLOSE_PATH,
-      remoteAddress: '127.0.0.1',
-      headers: legacy,
-    });
-    expect(refused.statusCode).toBe(403);
-    expect(refused.json().error.code).toBe('agent_forbidden');
+    const current = await home.post('/api/executor/update', keyed, { ...trial, phase: 'current' });
+    expect(current.json()).toEqual({ confirmed: true });
     expect(row()).toEqual(before);
-    const close = () =>
-      app.inject({
-        method: 'POST',
-        url: EXECUTOR_HANDOVER_CLOSE_PATH,
-        remoteAddress: '127.0.0.1',
-        // The close needs neither work-version admission nor a current incarnation.
-        headers: { ...credentialed, 'X-Panels-Executor-Protocol': '0' },
-      });
-    const closed = await close();
-    expect(closed.statusCode).toBe(200);
-    expect(closed.json()).toEqual({ closed: true });
-    const committed = row();
-    expect(committed).toEqual({
-      ...before,
-      pending_credential: null,
-      legacy_closed_at_ms: expect.any(Number),
-    });
-    const repeated = await close();
-    expect(repeated.statusCode).toBe(200);
-    expect(repeated.json()).toEqual({ closed: true });
-    expect(row()).toEqual(committed);
-    expect(ensure).not.toHaveBeenCalled();
-    expect(
-      (
-        await app.inject({
-          method: 'GET',
-          url: '/api/executor/update',
-          remoteAddress: '127.0.0.1',
-          headers: legacy,
-        })
-      ).statusCode,
-    ).toBe(403);
+
+    // It asks for a credential at each start, and later closes its old sign-in. A refusal makes it
+    // go on with its saved credential.
+    for (const [url, headers] of [
+      ['/api/executor/credential', named],
+      ['/api/executor/credential/handover/close', keyed],
+    ] as const)
+      expect((await home.post(url, headers, home.identity)).statusCode).toBe(404);
+    expect(await home.lease(ORIGINAL_MAC_MACHINE_ID, credential)).toBe(200);
+    expect(row()).toEqual(before);
+
+    expect(await home.lease(ORIGINAL_MAC_MACHINE_ID)).toBe(403);
+    expect(await home.lease('old-name')).toBe(403);
+    expect(await home.lease('old-name', credential)).toBe(403);
   } finally {
-    ensure.mockRestore();
-    await registry.stop({ deadline: performance.now() / 1000 + 5 });
-    await registry.settled();
-    await app.close();
+    await home.close();
+  }
+});
+
+test('a machine that a restored database refuses takes a new credential and checks in', async () => {
+  const database = fixture();
+  const ticket = create(database);
+  const replace = () =>
+    database.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID)).credential;
+  const row = () =>
+    database.read((sql) =>
+      sql.get<Record<string, unknown>>(
+        'SELECT * FROM machine_executor_credentials WHERE machine_id=?',
+        [ORIGINAL_MAC_MACHINE_ID],
+      ),
+    )!;
+  replace();
+  const snapshot = row();
+  const present = replace();
+  database.write((tx) => {
+    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [ORIGINAL_MAC_MACHINE_ID, ticket.id]);
+    tx.run('UPDATE machine_executor_credentials SET credential_sha256=? WHERE machine_id=?', [
+      String(snapshot.credential_sha256),
+      ORIGINAL_MAC_MACHINE_ID,
+    ]);
+  });
+  const home = await mac_server(database);
+  try {
+    expect(await home.lease(ORIGINAL_MAC_MACHINE_ID, present)).toBe(403);
+    const credential = replace();
+    expect(await home.lease(ORIGINAL_MAC_MACHINE_ID, present)).toBe(403);
+    expect(await home.lease(ORIGINAL_MAC_MACHINE_ID, credential)).toBe(200);
+    expect(home.registry.is_present(ORIGINAL_MAC_MACHINE_ID)).toBe(true);
+    expect(
+      database.read((sql) => sql.get('SELECT machine_id FROM tickets WHERE id=?', [ticket.id])),
+    ).toEqual({ machine_id: ORIGINAL_MAC_MACHINE_ID });
+    // The previous version reads the closing time, so a new credential must keep it.
+    expect(row()).toMatchObject({
+      legacy_closed_at_ms: expect.any(Number),
+      pending_credential: null,
+    });
+  } finally {
+    await home.close();
   }
 });
 
 // The file sync has no child and no conversation. Inject proves its real route, executor
 // admission, and Ticket ownership check together with the served folder.
-test('a machine saves and removes files for its own Ticket only', async () => {
+test('a machine reports work and saves files for its own Tickets only', async () => {
   const database = fixture(),
     path = fixture_path(database);
-  const grant = issue_original_credential(database, '11111111-1111-4111-8111-111111111111');
+  const grant = database.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID));
   const own = create(database),
     foreign = create(database);
-  database.write((tx) =>
-    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [ORIGINAL_MAC_MACHINE_ID, own.id]),
-  );
+  database.write((tx) => {
+    issue_home_machine_credential(tx, 'linux');
+    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [ORIGINAL_MAC_MACHINE_ID, own.id]);
+  });
   const registry = new HomeExecutorRegistry(database, new RealClock(), {
     db_path: path,
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,
-    original_enabled: true,
   });
   database.read((sql) => registry.load(sql));
-  const unexpected = async () => {
-    throw new Error('No conversation work belongs to this proof');
-  };
-  registry.get(ORIGINAL_MAC_MACHINE_ID)!.runs.conversations = {
-    emit_answer: unexpected,
-    retire_replaced_remote_child: unexpected,
-    resume_undelivered_prompt: unexpected,
-    await_late_steer: unexpected,
-    confirm_remote_child_termination: unexpected,
-    confirm_remote_prompt_accepted: unexpected,
-    reconcile_remote_command: unexpected,
-    stop_interrupted_remote_child: unexpected,
-  };
+  for (const machine_id of [ORIGINAL_MAC_MACHINE_ID, HOME_MACHINE_ID])
+    registry.get(machine_id)!.runs.conversations = no_conversation_work;
   const config = loadConfig(undefined, {
     PLAN_DB_PATH: path,
     PLAN_TEST_MODE: '1',
-    PLAN_EXECUTOR_ID: 'test-executor',
     PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
     PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
     PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
@@ -240,7 +295,7 @@ test('a machine saves and removes files for its own Ticket only', async () => {
   };
   const headers = {
     'Tailscale-User-Login': 'owner@example.com',
-    'X-Panels-Executor-ID': 'test-executor',
+    'X-Panels-Executor-ID': ORIGINAL_MAC_MACHINE_ID,
     'X-Panels-Executor-Credential': grant.credential,
     'X-Panels-Executor-Incarnation': identity.executor_incarnation,
     'X-Panels-Executor-Protocol': String(PROTOCOL_VERSION),
@@ -292,6 +347,32 @@ test('a machine saves and removes files for its own Ticket only', async () => {
     });
   try {
     expect((await lease(PROTOCOL_VERSION)).statusCode).toBe(200);
+    // A changed executable can only invalidate its own machine's card. No models cross this route.
+    const notification = (selected: Record<string, string>) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/executor/backends/example/changed',
+        remoteAddress: '127.0.0.1',
+        headers: selected,
+      });
+    expect(
+      (await notification({ ...headers, 'X-Panels-Executor-Credential': 'invalid' })).statusCode,
+    ).toBe(403);
+    expect((await notification(headers)).statusCode).toBe(404);
+    const catalog = registry.get(ORIGINAL_MAC_MACHINE_ID)!.catalog;
+    const reread = vi.spyOn(catalog, 'snapshot').mockResolvedValueOnce({} as never);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/executor/backends/antigravity/changed',
+          remoteAddress: '127.0.0.1',
+          headers,
+        })
+      ).statusCode,
+    ).toBe(202);
+    expect(reread).toHaveBeenCalledWith('antigravity', { refresh: true, after_change: true });
+    reread.mockRestore();
     // The authenticated endpoint owns this transient provider code, not its durable mailbox.
     const controls = registry.get(ORIGINAL_MAC_MACHINE_ID)!.backend_controls;
     let secret_id = '';
@@ -339,6 +420,12 @@ test('a machine saves and removes files for its own Ticket only', async () => {
       await submitted;
       submit.mockRestore();
     }
+    // A half-finished upload in the old folder of Mac 1 goes at the start.
+    const old_folder = join(dirname(path), 'executor-uploads');
+    mkdirSync(old_folder, { recursive: true });
+    writeFileSync(join(old_folder, '.incoming-old'), bytes.subarray(0, 6));
+    await clear_abandoned_server_state(path);
+    expect(existsSync(old_folder)).toBe(false);
     expect((await request('PUT', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
     expect(readFileSync(served(own.id))).toEqual(bytes);
     const refused = await request('PUT', foreign.id, 'artifacts/report.txt');
@@ -348,6 +435,233 @@ test('a machine saves and removes files for its own Ticket only', async () => {
     expect((await request('DELETE', foreign.id, 'artifacts/report.txt')).statusCode).toBe(403);
     expect((await request('DELETE', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
     expect(existsSync(served(own.id))).toBe(false);
+    // Risk: one machine uses another machine's status (e65ef0a9b). Its only test went with the
+    // Python suite in b97642730. The refusal must also leave the other machine as it was.
+    const home = registry.get(HOME_MACHINE_ID)!;
+    const home_child = {
+      executor_incarnation: '33333333-3333-4333-8333-333333333333',
+      child_id: 'home-child',
+      conversation_id: 'home-conversation',
+    };
+    const home_lease = (reported: object) =>
+      home.presence.accept_lease({
+        identity: { ...identity, executor_incarnation: home_child.executor_incarnation },
+        process_id: 2,
+        mac_wall_clock_ms: Date.now(),
+        queue_depth: 0,
+        oldest_item_age_ms: null,
+        waiting_conversations: [],
+        waiting_conversations_truncated: false,
+        working_turns: [],
+        admission_stopped: false,
+        cleanup_uncertainties: [],
+        ...reported,
+      });
+    await home_lease({});
+    home.runs.store.register_child(home_child, 'ticket', foreign.id, 1);
+    database.write((tx) =>
+      tx.run('UPDATE machine_runs SET turn_number=1 WHERE conversation_id=?', [
+        home_child.conversation_id,
+      ]),
+    );
+    const working_turns = [
+      {
+        child: home_child,
+        turn: { conversation_id: home_child.conversation_id, turn_number: 1 },
+        tool_running: false,
+      },
+    ];
+    await home_lease({ working_turns });
+    const status = () => ({
+      home: structuredClone(home.presence.record()),
+      waits: home.presence.tracked_waits(),
+      saved: database.read((sql) =>
+        sql.all('SELECT * FROM machine_presence WHERE machine_id=?', [HOME_MACHINE_ID]),
+      ),
+      runs: database.read((sql) => sql.all('SELECT * FROM machine_runs')),
+    });
+    const before = status();
+    expect(before.waits).toHaveLength(1);
+    for (const reported of [
+      { working_turns },
+      {
+        waiting_conversations: [
+          { conversation_id: home_child.conversation_id, oldest_sequence: 1 },
+        ],
+      },
+    ]) {
+      const answer = await lease(PROTOCOL_VERSION, reported);
+      expect(answer.statusCode).toBe(403);
+      expect(answer.json().error.message).toBe("lease references another machine's work");
+      expect(status()).toEqual(before);
+    }
+    // An old cleanup record names work that left this machine. The check-in still counts, the
+    // record stays with this machine, and an unchanged record is logged once.
+    const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const record = {
+      ticket_id: foreign.id,
+      conversation_id: home_child.conversation_id,
+      reason: 'Recorded tool remains',
+    };
+    for (let count = 0; count < 2; count++)
+      expect((await lease(PROTOCOL_VERSION, { cleanup_uncertainties: [record] })).statusCode).toBe(
+        200,
+      );
+    expect(warnings.mock.calls.filter(([line]) => String(line).includes(foreign.id))).toHaveLength(
+      1,
+    );
+    warnings.mockRestore();
+    const machine = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
+    expect(machine.presence.is_present()).toBe(true);
+    expect(machine.health().cleanup_uncertainties).toEqual([record]);
+    expect(status()).toEqual(before);
+    // Risk: an old process writes over a Ticket that moved. An earlier assignment is no authority.
+    expect((await request('PUT', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
+    database.write((tx) => {
+      tx.run("INSERT INTO executor_child_assignments VALUES (?,'old','old','ticket',?,1,2,NULL)", [
+        identity.executor_incarnation,
+        own.id,
+      ]);
+      tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [HOME_MACHINE_ID, own.id]);
+    });
+    writeFileSync(served(own.id), 'newer file');
+    for (const method of ['PUT', 'DELETE'] as const)
+      expect((await request(method, own.id, 'artifacts/report.txt')).statusCode).toBe(403);
+    // Risk: the Ticket returns, and this machine's old copy replaces the newer file. The home takes
+    // nothing from a machine that does not have the home's files yet.
+    database.write((tx) =>
+      apply(tx, 'move', own.id, {
+        machine_id: ORIGINAL_MAC_MACHINE_ID,
+        proof: { published_branch: null, published_revision: null },
+        now: 1,
+      }),
+    );
+    for (const method of ['PUT', 'DELETE'] as const)
+      expect((await request(method, own.id, 'artifacts/report.txt')).statusCode).toBe(403);
+    expect(readFileSync(served(own.id), 'utf8')).toBe('newer file');
+    // The machine reads the files of its own Ticket only, and says when it has them.
+    // One machine's checkout record never goes to another machine.
+    const folder = dirname(served(own.id));
+    mkdirSync(join(folder, '../logs'));
+    writeFileSync(join(folder, '../logs/.panels-checkout.json'), 'one machine');
+    // What the home cannot send is named, and the other files still go.
+    writeFileSync(join(folder, 'private.txt'), 'closed');
+    chmodSync(join(folder, 'private.txt'), 0o000);
+    mkdirSync(join(folder, 'closed'), { mode: 0o000 });
+    symlinkSync('/nowhere', join(folder, 'link'));
+    const files_unsent = ['artifacts/closed', 'artifacts/link', 'artifacts/private.txt'];
+    // The real client of a machine, which refuses an answer without the server's identity.
+    const socket_path = executor_link_socket_path(path);
+    const link = await open_executor_link(app.server, socket_path);
+    const machine_root = join(dirname(path), 'reading-machine');
+    mkdirSync(machine_root);
+    const client = new MachineHttpClient(socket_path, ORIGINAL_MAC_MACHINE_ID, identity, {
+      server_link: new MachineServerLink(machine_root, socket_path),
+    });
+    const credential = join(machine_root, 'credential.json');
+    await write_credential(credential, grant.credential);
+    await client.use_saved_credential(credential);
+    const machine_files = new FilesService();
+    const transport = new MachineFileTransport(client, machine_files);
+    try {
+      const forbidden = { status: 403 };
+      await expect(transport.list_ticket_files(foreign.id)).rejects.toMatchObject(forbidden);
+      await expect(transport.confirm_ticket_files(foreign.id)).rejects.toMatchObject(forbidden);
+      const newer = Buffer.from('newer file');
+      const listed = await transport.list_ticket_files(own.id);
+      const file = {
+        scope: 'ticket' as const,
+        owner_id: own.id,
+        relative_path: 'artifacts/report.txt',
+        sha256: createHash('sha256').update(newer).digest('hex'),
+        byte_count: newer.byteLength,
+      };
+      expect(listed).toEqual({
+        files: [file],
+        unsent: [
+          { relative_path: 'artifacts/closed', reason: 'unreadable' },
+          { relative_path: 'artifacts/link', reason: 'not_a_file' },
+          { relative_path: 'artifacts/private.txt', reason: 'unreadable' },
+        ],
+      });
+      // A disk can fail for a moment, so one failed read names no file.
+      vi.spyOn(FileHasher.prototype, 'digest').mockRejectedValueOnce(
+        Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' }),
+      );
+      expect((await transport.list_ticket_files(own.id)).files).toEqual([file]);
+      // The home hashes a very large file in silence. The list says that it still works.
+      const hashed = Promise.withResolvers<void>();
+      vi.spyOn(registry.get(ORIGINAL_MAC_MACHINE_ID)!, 'ticket_files').mockImplementationOnce(
+        async function* () {
+          await hashed.promise;
+          yield { file };
+        },
+      );
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      let lines = '';
+      const slow = client.sessions.request(
+        { loop: 'downloads', method: 'GET', path: `/api/executor/tickets/${own.id}/files` },
+        client.headers,
+        async (response) => {
+          for await (const part of response) lines += part;
+        },
+      );
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+      vi.advanceTimersByTime(FILE_TRANSFER_STALL_SECONDS * 1000 - 1);
+      await vi.waitFor(() => expect(lines).toMatch(/^({}\n){3,}$/));
+      hashed.resolve();
+      await slow;
+      vi.useRealTimers();
+      expect(JSON.parse(lines.replaceAll('{}\n', ''))).toEqual({ file });
+      const target = join(machine_root, 'report.txt');
+      await expect(
+        transport.download_ticket_file({ ...file, byte_count: 1 }, target),
+      ).rejects.toMatchObject({ status: 503 });
+      await expect(
+        transport.download_ticket_file({ ...file, owner_id: foreign.id }, target),
+      ).rejects.toMatchObject(forbidden);
+      await transport.download_ticket_file(file, target);
+      expect(readFileSync(target)).toEqual(newer);
+      // The socket takes a short file at once. Only the home's answer says that it moved.
+      const moved = vi.fn();
+      await expect(
+        transport.upload_ticket_file(file, target, undefined, moved),
+      ).rejects.toMatchObject(forbidden);
+      expect(moved).not.toHaveBeenCalled();
+      await transport.confirm_ticket_files(own.id);
+    } finally {
+      const stop = { deadline: performance.now() / 1000 + 5 };
+      await client.stop(stop);
+      await machine_files.stop(stop);
+      await link!.close();
+    }
+    // Large files can take longer than one answer of the old machine. The same question goes again.
+    expect((await lease(PROTOCOL_VERSION, { supports_work_moves: true })).statusCode).toBe(200);
+    const { mailbox } = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
+    const proof = { published_branch: null, published_revision: null };
+    const answers = vi
+      .spyOn(mailbox, 'wait_result')
+      .mockResolvedValueOnce({
+        work_move_result: { proof: null, error: 'still sends', files_sending: true },
+      } as never)
+      .mockResolvedValueOnce({
+        work_move_result: { proof, error: null, files_refused: ['artifacts/large.bin'] },
+      } as never)
+      .mockResolvedValueOnce({ work_move_result: { proof: null, error: 'home is away' } } as never);
+    const source = { kind: 'ticket' as const, id: own.id };
+    expect(await registry.work_move_source(ORIGINAL_MAC_MACHINE_ID, source)).toEqual({
+      ...proof,
+      files_refused: ['artifacts/large.bin'],
+      files_unsent,
+    });
+    chmodSync(join(folder, 'closed'), 0o700);
+    await expect(registry.work_move_source(ORIGINAL_MAC_MACHINE_ID, source)).rejects.toThrow(
+      'home is away',
+    );
+    answers.mockRestore();
+    // Back on this machine, a removal names the version that this machine sent. The newer stays.
+    expect((await request('DELETE', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
+    expect(readFileSync(served(own.id), 'utf8')).toBe('newer file');
     // Additive capability leaves compatible historical work admitted without granting moves.
     for (const protocol_version of [PROTOCOL_VERSION - 1, PROTOCOL_VERSION]) {
       expect(parse_identity({ ...identity, protocol_version }).supports_work_moves).toBe(false);
@@ -380,32 +694,39 @@ test('a machine saves and removes files for its own Ticket only', async () => {
 test('machine code on the home account reaches executor routes, and only those, over the local link', async () => {
   const database = fixture(),
     path = fixture_path(database);
+  const grant = database.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID));
   const registry = new HomeExecutorRegistry(database, new RealClock(), {
     db_path: path,
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,
-    original_enabled: true,
   });
   database.read((sql) => registry.load(sql));
   const config = loadConfig(undefined, {
     PLAN_DB_PATH: path,
     PLAN_TEST_MODE: '1',
-    PLAN_EXECUTOR_ID: 'test-executor',
     PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
     PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
     PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
   });
   const previews = createPreviewRoutes();
   const attachment_core = attachment_test_core(database, registry);
+  const record_client_events = vi.fn(async () => {});
   const app = await createApp(config, {
+    executorRoutes: [
+      machine_event_routes(
+        { wall_clock: () => Date.now() / 1000, record_client_events },
+        { database, config },
+      ),
+    ],
     database,
     executor: registry,
     previews,
     conversationSystem: attachment_core,
-    uploads: new VideoUploadService(database, path),
+    uploads: new AttachmentUploadService(database, path),
     areas: [
       { prefix: '', routes: previews.routes },
       { prefix: '/api', routes: messages },
+      { prefix: '', routes: files },
     ],
   });
   registry.configure(attachment_core, app, undefined);
@@ -422,7 +743,9 @@ test('machine code on the home account reaches executor routes, and only those, 
   };
   // The machine's server memory proves its identity probe also goes over the local link.
   const server_link = new MachineServerLink(join(dirname(path), 'machine'), socket_path);
-  const client = new MachineHttpClient(socket_path, 'test-executor', identity, { server_link });
+  const client = new MachineHttpClient(socket_path, ORIGINAL_MAC_MACHINE_ID, identity, {
+    server_link,
+  });
   const lease = {
     identity,
     process_id: 1,
@@ -450,9 +773,54 @@ test('machine code on the home account reaches executor routes, and only those, 
       },
     );
   try {
-    await client.ensure_credential(join(dirname(path), 'link-credential.json'));
-    expect(client.headers['X-Panels-Executor-Credential']).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const credential_file = join(dirname(path), 'link-credential.json');
+    await expect(client.use_saved_credential(credential_file)).rejects.toThrow(
+      'This machine has no saved credential',
+    );
+    await write_credential(credential_file, grant.credential);
+    await client.use_saved_credential(credential_file);
     expect('error' in (await client.lease(lease))).toBe(false);
+    // Failure queries must use the machine identity that the server authenticated, even before a
+    // failure.
+    const source = (now: number) =>
+      database
+        .read((sql) => failure_sources(sql, now))
+        .find((row) => row.device_id === ORIGINAL_MAC_MACHINE_ID);
+    expect(source(Date.now())).toMatchObject({ contact: 'present', supported: true });
+    expect(source(Date.now() + 3600_000)).toMatchObject({
+      contact: 'not_heard_from',
+      supported: true,
+    });
+    const report = (kind: string) =>
+      client.report_failures(
+        Buffer.from(
+          JSON.stringify({
+            version: 1,
+            events: [{ kind, at: 1, reason: 'Permission denied', count: 1 }],
+          }),
+        ),
+        new AbortController().signal,
+      );
+    expect(await report('command_failed')).toBe(200);
+    expect(await report('update_failed')).toBe(422);
+    expect(record_client_events).toHaveBeenCalledExactlyOnceWith(
+      ORIGINAL_MAC_MACHINE_ID,
+      'machine',
+      [expect.objectContaining({ kind: 'command_failed', count: 1 })],
+    );
+    // A command run's key read crosses this same route. Its client and route agree on the path,
+    // the body and the refusal; the home's checks have their case in the Ticket behavior suite.
+    await expect(
+      client.command_run_credential({
+        attempt_id: 'a_never_sent',
+        ticket_id: 't_never_sent',
+        name: 'reviewer_api',
+        field: null,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      message: 'This machine did not receive that command run.',
+    });
     // Reuse this authenticated local-link host to prove the Chief's route, the machine's
     // mailbox request, native registration and byte relay together.
     const preview_started = performance.now();
@@ -466,7 +834,7 @@ test('machine code on the home account reaches executor routes, and only those, 
       conversation_id: 'preview-conversation',
     };
     database.write((tx) =>
-      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL)', [
+      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL,NULL)', [
         identity.executor_incarnation,
         child_reference.child_id,
         child_reference.conversation_id,
@@ -494,9 +862,14 @@ test('machine code on the home account reaches executor routes, and only those, 
       );
       tx.run("UPDATE tickets SET conversation_id='worker-conversation' WHERE id=?", [ticket.id]);
       tx.run(
-        "INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','chief-conversation') " +
+        "INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','chief-conversation') " +
           'ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
       );
+    });
+    await prove_file_copies(database, path, client, {
+      ticket_id: ticket.id,
+      child: child_reference,
+      server_url: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`,
     });
     const chief = { authorization: `Bearer ${issue_launch_token(database, 'chief-conversation')}` };
     const chief_call = (method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) =>
@@ -662,4 +1035,4 @@ test('machine code on the home account reaches executor routes, and only those, 
     await app.close();
   }
   expect(existsSync(socket_path)).toBe(false);
-}, 15_000);
+}, 30_000);

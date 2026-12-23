@@ -1,13 +1,14 @@
-/** Stored event payloads and transient frames. The backend seam shares these value types. */
 import type { Principal } from '../core/contracts.ts';
-import type { CredentialRequestRowBody } from '../../web/src/lib/conversation/view/contracts.ts';
+import type { CredentialRequestRowBody } from '../shared/conversationView.ts';
 import type { MessageContent, MessageImage, MessageFile } from './message_content.ts';
 import {
   AnswerFate,
+  UserInputAction,
   PromptDeliveryMode,
   PromptDeliveryRefusalReason,
   DeploymentRecoveryReference,
 } from './contracts.ts';
+import type { RefusalCode } from './contracts.ts';
 
 export const ConversationEventKind = {
   credential_request: 'credential_request',
@@ -39,6 +40,7 @@ export const ConversationEventKind = {
   safety_check_refused: 'safety_check_refused',
   system_notice: 'system_notice',
   ticket_created: 'ticket_created',
+  package_drafted: 'package_drafted',
   proposal_filed: 'proposal_filed',
   proposal_decided: 'proposal_decided',
   turn_ended: 'turn_ended',
@@ -104,6 +106,11 @@ export class UserInputQuestion {
   readonly options: readonly UserInputOption[];
   readonly multi_select: boolean;
   readonly allow_other: boolean;
+  /**
+   * The backend can carry only the picked options and at most one typed answer, and no file. The
+   * core refuses anything else before it saves the answer, so the question stays correctable.
+   */
+  declare readonly text_only?: true;
   constructor(values: {
     question_id: string;
     header: string;
@@ -111,6 +118,7 @@ export class UserInputQuestion {
     options: readonly UserInputOption[];
     multi_select: boolean;
     allow_other: boolean;
+    text_only?: boolean;
   }) {
     this.question_id = values.question_id;
     this.header = values.header;
@@ -118,6 +126,7 @@ export class UserInputQuestion {
     this.options = values.options;
     this.multi_select = values.multi_select;
     this.allow_other = values.allow_other;
+    if (values.text_only) this.text_only = true;
   }
 }
 
@@ -150,15 +159,18 @@ export class BackgroundTaskStartedEventPayload {
   readonly task_id: string;
   readonly task_description: string;
   declare readonly run_id?: string;
+  declare readonly parent_task_id?: string;
   declare readonly tool_call_id?: string;
   constructor(values: {
     run_id?: string;
+    parent_task_id?: string;
     tool_call_id?: string;
     task_id: string;
     task_description: string;
   }) {
     this.task_id = values.task_id;
     if (values.run_id !== undefined) this.run_id = values.run_id;
+    if (values.parent_task_id !== undefined) this.parent_task_id = values.parent_task_id;
     if (values.tool_call_id !== undefined) this.tool_call_id = values.tool_call_id;
     this.task_description = values.task_description;
   }
@@ -182,7 +194,6 @@ export class BackgroundTaskEndedEventPayload {
   }
 }
 
-/** The sender label of the prompt that opens or resumes a Ticket's Worker step. */
 export const WORKER_STEP_SENDER_LABEL = 'loop';
 
 /**
@@ -192,16 +203,12 @@ export const WORKER_STEP_SENDER_LABEL = 'loop';
  */
 export interface StepDecision {
   readonly decision: 'approve' | 'send_back';
-  /** The field's label when the decision was made, such as "Wireframe". */
   readonly field_label: string;
   readonly proposal_id: number | null;
   readonly decided_by: Principal;
-  /** The decider's name when the decision was made. */
   readonly decided_by_label: string;
   readonly note: string | null;
-  /** Pictures and files sent with the note. They follow the opener's words. */
   readonly attachment_count: number;
-  /** This decision's words in the opener, exactly as the Worker received them. */
   readonly worker_text: string;
 }
 
@@ -217,7 +224,6 @@ export class PromptEventPayload {
   readonly recovery_references: readonly DeploymentRecoveryReference[];
   readonly reconciles_sequence: number | null;
   readonly system_generated: boolean;
-  /** The decisions a Worker step opener carries, in the order its words give them. */
   readonly step_decisions: readonly StepDecision[];
   constructor(values: {
     content: MessageContent;
@@ -254,22 +260,31 @@ export class PromptDeliveryRefusedEventPayload {
   readonly kind = ConversationEventKind.prompt_delivery_refused;
   readonly content: MessageContent;
   readonly sender_label: string;
+  /** How the delivery was tried, which can differ from the sender's choice. */
   readonly mode: PromptDeliveryMode;
+  /** What the sender chose. Null on a refusal saved before this was kept. */
+  readonly requested_mode: PromptDeliveryMode | null;
   readonly refusal_reason: PromptDeliveryRefusalReason;
   readonly refusal_detail: string | null;
+  /** Absent when the reason says it all, and on a refusal saved before this was kept. */
+  declare readonly refusal_code?: RefusalCode;
+  /** The saved session identifier is gone, so only a new conversation can continue. */
+  readonly saved_session_missing: boolean;
   readonly sender_message_id: string | null;
   readonly sent_at_unix_milliseconds: number | null;
   readonly sender: Principal | null;
   readonly recipient: Principal | null;
   readonly recovery_references: readonly DeploymentRecoveryReference[];
-  /** A Worker step opener's decisions, so the refused opener still shows who decided what. */
   readonly step_decisions: readonly StepDecision[];
   constructor(values: {
     content: MessageContent;
     sender_label: string;
     mode: PromptDeliveryMode;
+    requested_mode?: PromptDeliveryMode | null;
     refusal_reason: PromptDeliveryRefusalReason;
     refusal_detail?: string | null;
+    refusal_code?: RefusalCode | null;
+    saved_session_missing?: boolean;
     sender_message_id?: string | null;
     sent_at_unix_milliseconds?: number | null;
     sender?: Principal | null;
@@ -280,8 +295,11 @@ export class PromptDeliveryRefusedEventPayload {
     this.content = values.content;
     this.sender_label = values.sender_label;
     this.mode = values.mode;
+    this.requested_mode = values.requested_mode ?? null;
     this.refusal_reason = values.refusal_reason;
     this.refusal_detail = values.refusal_detail === undefined ? null : values.refusal_detail;
+    if (values.refusal_code) this.refusal_code = values.refusal_code;
+    this.saved_session_missing = values.saved_session_missing ?? false;
     this.sender_message_id =
       values.sender_message_id === undefined ? null : values.sender_message_id;
     this.sent_at_unix_milliseconds =
@@ -299,7 +317,6 @@ export class PromptDeliveryUncertainEventPayload {
   readonly content: MessageContent;
   readonly sender_label: string;
   readonly mode: PromptDeliveryMode;
-  /** Why delivery is uncertain: redacted and capped failure text, or null. */
   readonly failure_detail: string | null;
   readonly sender_message_id: string | null;
   readonly sent_at_unix_milliseconds: number | null;
@@ -432,7 +449,6 @@ export class MessageToAgentEventPayload {
   readonly sender_label: string;
   readonly sender_message_id: string | null;
   readonly sent_at_unix_milliseconds: number | null;
-  /** Why Panels could not deliver it, or null when it was delivered or queued. */
   readonly delivery_failure: string | null;
   constructor(values: {
     content: MessageContent;
@@ -529,7 +545,6 @@ export class PermissionAnsweredEventPayload {
   readonly answer_id: string | null;
   /** The caller's own name for this answer. A repeat with the same name gets this row back. */
   readonly operation_id: string | null;
-  /** Dangerous mode gave this answer. No person chose it. */
   readonly answered_by_dangerous_mode: boolean;
   constructor(values: {
     ask_id: string;
@@ -572,9 +587,16 @@ export class UserInputRequestedEventPayload {
   readonly kind = ConversationEventKind.user_input_requested;
   readonly request_id: string;
   readonly questions: readonly UserInputQuestion[];
-  constructor(values: { request_id: string; questions: readonly UserInputQuestion[] }) {
+  /** Whether a person may decline the whole request. An older reader without this shows no decline. */
+  readonly can_decline: boolean;
+  constructor(values: {
+    request_id: string;
+    questions: readonly UserInputQuestion[];
+    can_decline?: boolean;
+  }) {
     this.request_id = values.request_id;
     this.questions = values.questions;
+    this.can_decline = values.can_decline ?? false;
   }
 }
 
@@ -586,18 +608,24 @@ export class UserInputAnsweredEventPayload {
   readonly answer_id: string | null;
   /** The caller's own name for this answer. A repeat with the same name gets this row back. */
   readonly operation_id: string | null;
+  /** `answer` is an ordinary reply; `decline` is the explicit refusal of the whole request,
+   * which carries no selections. A row without the tag is an answer, so older rows read
+   * correctly. Decline is never inferred from an empty `answers`. */
+  readonly user_input_action: UserInputAction;
   constructor(values: {
     request_id: string;
     answers: readonly UserInputAnswer[];
     fate?: AnswerFate;
     answer_id?: string | null;
     operation_id?: string | null;
+    user_input_action?: UserInputAction;
   }) {
     this.request_id = values.request_id;
     this.answers = values.answers;
     this.fate = values.fate === undefined ? AnswerFate.applied : values.fate;
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
+    this.user_input_action = values.user_input_action ?? UserInputAction.answer;
   }
 }
 
@@ -688,19 +716,22 @@ export class TurnEndedEventPayload {
   readonly ending: ConversationTurnEnding;
   readonly error_summary: string | null;
   readonly automatic_compaction_result: AutomaticCompactionResult | null;
+  /** The saved session identifier is gone, so only a new conversation can continue. */
+  readonly saved_session_missing: boolean;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
     automatic_compaction_result?: AutomaticCompactionResult | null;
+    saved_session_missing?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
     this.automatic_compaction_result =
       values.automatic_compaction_result === undefined ? null : values.automatic_compaction_result;
+    this.saved_session_missing = values.saved_session_missing ?? false;
   }
 }
 
-/** The agent in this chat created a Ticket. The title is the one it had at creation. */
 export class TicketCreatedEventPayload {
   readonly kind = ConversationEventKind.ticket_created;
   readonly ticket_id: string;
@@ -711,7 +742,17 @@ export class TicketCreatedEventPayload {
   }
 }
 
-/** The agent in this chat filed a proposal on a Ticket. Names are the ones at filing. */
+/** The Manager in this chat drafted its package. The iPhone app shows only the title. */
+export class PackageDraftedEventPayload {
+  readonly kind = ConversationEventKind.package_drafted;
+  readonly manager_id: string;
+  readonly title: string;
+  constructor(values: { manager_id: string; title: string }) {
+    this.manager_id = values.manager_id;
+    this.title = values.title;
+  }
+}
+
 export class ProposalFiledEventPayload {
   readonly kind = ConversationEventKind.proposal_filed;
   readonly ticket_id: string;
@@ -724,7 +765,6 @@ export class ProposalFiledEventPayload {
   }
 }
 
-/** The agent in this chat approved or sent back a proposal on a Ticket. */
 export class ProposalDecidedEventPayload {
   readonly kind = ConversationEventKind.proposal_decided;
   readonly ticket_id: string;
@@ -802,6 +842,7 @@ export type ConversationEventPayload =
   | SafetyCheckRefusedEventPayload
   | MessageToAgentEventPayload
   | TicketCreatedEventPayload
+  | PackageDraftedEventPayload
   | ProposalFiledEventPayload
   | ProposalDecidedEventPayload
   | TurnEndedEventPayload;

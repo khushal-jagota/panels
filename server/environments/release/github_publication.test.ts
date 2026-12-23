@@ -1,16 +1,19 @@
-/** Risk: server publication steals desktop latest, or exposes a manifest before all checked assets exist.
- * Existing archive proofs do not exercise the GitHub Release write boundary. These isolated adapter
- * cases reuse temporary files and mock HTTP; neither starts a browser or a connected host.
+/**
+ * Risk: server publication steals desktop latest, or exposes a manifest before all checked assets
+ * exist. The files for first installs go back to an older release, or are public in part.
  */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { publish_github_release } from './github_publication.ts';
+import { INSTALLATION_FILES_TAG, publish_installation_files } from './installation_files.ts';
+import { RELEASE_REPOSITORY } from './source.ts';
+import { fictional_release } from './testing/published_releases.ts';
 
-async function fixture(historical = false) {
+async function fixture(historical = false, internal = false) {
   const root = await mkdtemp(join(tmpdir(), 'github-publication-'));
   await mkdir(join(root, 'inputs'));
   await mkdir(join(root, 'receipt'));
@@ -70,13 +73,23 @@ async function fixture(historical = false) {
       source_run,
       release_checks: historical ? ['machine-compatibility'] : [],
       publishing_run: { ...source_run, source_sha: main_sha },
-      ios_review: {
-        external_testflight: {
-          group: 'Panels beta',
-          build: 42,
-          expires_at: '2099-01-01T00:00:00Z',
-        },
-      },
+      ios_review: internal
+        ? {
+            internal_testflight: {
+              group: 'Team',
+              build: 42,
+              expires_at: '2027-01-03T00:00:00Z',
+              read_at: '2027-01-01T12:00:00Z',
+              external_groups: [{ name: 'Public', testers: 0 }],
+            },
+          }
+        : {
+            external_testflight: {
+              group: 'Panels beta',
+              build: 42,
+              expires_at: '2099-01-01T00:00:00Z',
+            },
+          },
       artifacts,
     }),
   );
@@ -145,6 +158,7 @@ async function permanentAssets(historical: boolean) {
       expires_at: null,
       parts: receipt.parts,
       artifact_id: uploaded.get('app.zip')!.id,
+      artifact_size: 'app.zip'.length,
       publishing_run: { source_sha: main_sha },
       source_run: { source_sha: sha, run_id: '10', run_attempt: '2' },
     });
@@ -156,6 +170,7 @@ async function permanentAssets(historical: boolean) {
       expect(durable[part!]).toMatchObject({
         artifact_source: 'github-release',
         artifact_id: uploaded.get(name!)!.id,
+        artifact_size: name!.length,
       });
     return [...uploaded.keys()];
   } finally {
@@ -163,7 +178,75 @@ async function permanentAssets(historical: boolean) {
   }
 }
 
-test('historical checks add only their evidence to the permanent release and keep desktop latest', async () => {
+/** GitHub with the given releases, and the permanent release that the publisher makes. */
+function installation_files_host(numbers: readonly number[]) {
+  const releases = numbers.map((number) =>
+    fictional_release({ number, published_at: '2026-12-20T00:00:00Z' }),
+  );
+  const files = new Map<number, { name: string; text: string }>();
+  const changes: string[] = [];
+  let next_id = 1000;
+  const tags = new Map(releases.map(({ release }) => [release.tag_name, release.target_commitish]));
+  let holder: Record<string, unknown> | null = null;
+  const fetcher = (async (input, init) => {
+    const url = new URL(String(input)),
+      method = init!.method!,
+      last = url.pathname.split('/').at(-1)!;
+    if (method === 'POST' && url.hostname === 'uploads.github.com') {
+      const name = url.searchParams.get('name')!,
+        text = init!.body as string,
+        id = next_id++;
+      files.set(id, { name, text });
+      changes.push(`upload ${name}`);
+      return Response.json({ id, name, state: 'uploaded', size: text.length });
+    }
+    if (method === 'POST') {
+      holder = { id: 9, ...JSON.parse(init!.body as string) };
+      return Response.json(holder);
+    }
+    if (method === 'DELETE') {
+      changes.push(`delete ${files.get(Number(last))!.name}`);
+      files.delete(Number(last));
+      return new Response(null, { status: 204 });
+    }
+    if (method === 'PATCH') {
+      const file = files.get(Number(last))!;
+      file.name = JSON.parse(init!.body as string).name;
+      changes.push(`name ${file.name}`);
+      return Response.json(file);
+    }
+    if (last === 'assets') return Response.json([...files].map(([id, { name }]) => ({ id, name })));
+    if (url.pathname.includes('/git/ref/tags/'))
+      return Response.json({ object: { type: 'commit', sha: tags.get(last) } });
+    if (url.pathname.includes('/releases/assets/')) {
+      const file = files.get(Number(last));
+      if (file) return new Response(file.text);
+      return Response.json(releases[numbers.indexOf(Number(last) / 10)]!.publication);
+    }
+    if (last === INSTALLATION_FILES_TAG)
+      return holder ? Response.json(holder) : new Response('{}', { status: 404 });
+    return Response.json(releases.find(({ release }) => release.tag_name === last)!.release);
+  }) as typeof fetch;
+  return {
+    changes,
+    tags,
+    holder: () => holder,
+    named: (name: string) => {
+      const text = [...files.values()].find((file) => file.name === name)?.text;
+      return text === undefined ? undefined : JSON.parse(text).manifest.app_sha[0];
+    },
+    publish: (number: number) =>
+      publish_installation_files({
+        repository: RELEASE_REPOSITORY,
+        release_tag: releases[numbers.indexOf(number)]!.release.tag_name as string,
+        token: 'secret',
+        signal: AbortSignal.timeout(10_000),
+        fetch: fetcher,
+      }),
+  };
+}
+
+test('historical checks add only their evidence, desktop stays latest and first installs never go back', async () => {
   const packages = [
     'app.zip',
     'mac.zip',
@@ -188,17 +271,43 @@ test('historical checks add only their evidence to the permanent release and kee
   );
   expect(workflow.permissions.contents).toBe('read');
   expect(workflow.jobs.receipt.permissions.contents).toBe('write');
+  expect(workflow.jobs['installation-files'].needs).toBe('receipt');
+  const host = installation_files_host([1, 2, 3]);
+  const [first, second, third] = ['1', '2', '3'].map((digit) => `${digit.repeat(40)}.json`);
+  const placed = (name: string) => [`upload waiting-${name}`, `name ${name}`];
+  expect(await host.publish(2)).toEqual([second, 'newest.json']);
+  expect(host.changes.splice(0)).toEqual([...placed(second!), ...placed('newest.json')]);
+  expect(host.holder()).toMatchObject({ prerelease: true, draft: false, make_latest: 'false' });
+  // The older build publishes later. A repeated run changes nothing.
+  expect(await host.publish(1)).toEqual([first]);
+  expect(await host.publish(2)).toEqual([]);
+  expect(host.named('newest.json')).toBe('2');
+  host.changes.length = 0;
+  await host.publish(3);
+  expect(host.changes).toEqual([
+    ...placed(third!),
+    'upload waiting-newest.json',
+    'delete newest.json',
+    'name newest.json',
+  ]);
+  expect(host.named('newest.json')).toBe('3');
+  const moved = installation_files_host([1]);
+  for (const tag of moved.tags.keys()) moved.tags.set(tag, 'f'.repeat(40));
+  await expect(moved.publish(1)).rejects.toThrow('points to another commit');
+  expect(moved.changes).toEqual([]);
   const steps = workflow.jobs.receipt.steps;
   expect(steps.at(-1).run).toContain('github_publication_main.ts');
   expect(steps.at(-2).with.name).toBe('panels-publication-proof');
 });
 
-test('changed checked ZIP leaves the release as a draft and never publishes', async () => {
-  const { root, main_sha } = await fixture();
+test('a changed ZIP or stale TestFlight reading keeps the release in draft', async () => {
+  const { root, main_sha, sha } = await fixture(false, true);
+  const now = Date.parse('2027-01-02T00:00:00Z');
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
   const methods: string[] = [];
   try {
     await writeFile(join(root, 'inputs/mac.zip'), 'different bytes');
-    await expect(
+    const publish = () =>
       publish_github_release({
         repository: 'owner/repo',
         source_sha: main_sha,
@@ -207,20 +316,31 @@ test('changed checked ZIP leaves the release as a draft and never publishes', as
         signal: AbortSignal.timeout(10_000),
         fetch: (async (input, init) => {
           methods.push(init!.method!);
+          if (init!.method === 'PATCH')
+            return Response.json({ draft: false, tag_name: `server-${sha}-10-2` });
           if (!String(input).includes('/assets?')) return Response.json({ id: 55 });
+          const name = new URL(String(input)).searchParams.get('name')!;
+          if (name === 'publication.json') clock.mockReturnValue(Date.now() + 1000);
           const blob = init!.body as Blob;
           const bytes = await blob.text();
           return Response.json({
             id: 100,
-            name: 'app.zip',
+            name,
             size: blob.size,
             digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex'),
           });
         }) as typeof fetch,
-      }),
-    ).rejects.toThrow('differs from checked Actions artifact');
+      });
+    await expect(publish()).rejects.toThrow('differs from checked Actions artifact');
     expect(methods).toEqual(['POST', 'POST']);
+    await writeFile(join(root, 'inputs/mac.zip'), 'mac.zip');
+    await expect(publish()).rejects.toThrow(/Refresh the TestFlight reading/);
+    expect(methods).not.toContain('PATCH');
+    clock.mockReturnValue(now - 1000);
+    await publish();
+    expect(methods.at(-1)).toBe('PATCH');
   } finally {
+    clock.mockRestore();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -246,15 +366,22 @@ test('staging runs fast suites and only the main release path schedules installe
     'mac-upgrade',
     'mac-join',
     'first-install',
-    'machine-compatibility',
+    'machine-compatibility-linux',
+    'machine-compatibility-darwin',
     'web-suite',
     'server-suite',
   ];
   expect(release.jobs['release-gate'].needs).toEqual(expect.arrayContaining(choices));
   for (const job of choices) {
     expect(release.jobs[job].needs).toContain('inventory');
-    expect(release.jobs[job].if).toContain(`'${job}'`);
+    expect(release.jobs[job].if).toContain(`'${job.replace(/-(linux|darwin)$/, '')}'`);
   }
+  // Each half must start without the other system's package.
+  expect(release.jobs['machine-compatibility-linux'].needs).toEqual([
+    'inventory',
+    'linux-executor',
+  ]);
+  expect(release.jobs['machine-compatibility-darwin'].needs).toEqual(['inventory', 'mac']);
   expect(release.jobs.receipt.needs).toEqual(['select', 'sign']);
   expect(release.jobs.inventory.if).toContain("github.event_name != 'push'");
   expect(staging.jobs['mac-upgrade']).toBeUndefined();

@@ -5,59 +5,100 @@ extension APIClient {
     func reviewAsk(_ conversationID: String) async throws -> ReviewAskState {
         try await get("/api/conversation/conversations/\(conversationID)")
     }
-    /// The last read of this conversation saved on the phone, with when it was saved.
     @MainActor func savedReviewAsk(_ conversationID: String) -> (value: ReviewAskState, saved: Date)? {
         cachedRead("/api/conversation/conversations/\(conversationID)")
     }
 }
 
-/// One ask card. The answer is saved in the outbox and the card leaves at once. Otherwise it
-/// leaves only when the queue drops it, never because its read finds no ask.
+/// The card leaves once the answer is saved in the outbox or the queue drops it, never because
+/// its read finds no ask.
 @MainActor @Observable final class ReviewAskDecision {
     private(set) var state: ReviewAskState?
-    /// Read live, or from the phone's saved copy while the server cannot be reached.
     private(set) var loaded = false
     var error: String?
-    /// Chosen labels per question.
+    private(set) var readLost = false
     private(set) var selected: [String: [String]] = [:]
-    private(set) var editors: [String: ConversationModel] = [:]
+    private(set) var editors: [String: ComposerDraft] = [:]
     private(set) var preparing = false
     private(set) var owner: ConversationOwner?
     private(set) var conversationID: String?
     private var waitingSince: Double?
     private var server: String?
     private(set) var operation: OutgoingStore.Summary?
-    var saved: Bool { operation.map { !$0.refused } ?? false }
-    var deliveryUncertain: Bool { operation?.gaveUp == true && operation?.attempted == true }
-    var retryTitle: String {
-        guard let server, let operation, let answer = Outbox.shared.work(server, id: operation.id)?.askAnswer,
-              case .permission = answer.request, let label = answer.questions.first?.labels.first else { return "Retry saved answer" }
-        return "Retry “\(label)”"
-    }
+    @ObservationIgnored private let stateChange = MessageStateChange()
+    /// The saved answer. It stays after a refusal, so the question opens with it.
+    private(set) var savedAnswer: AskAnswer?
+    /// The saved answer was refused, or possibly arrived.
+    private(set) var undelivered: Undelivered?
+    var saved: Bool { operation != nil && undelivered == nil }
+    var unconfirmed: Bool { undelivered?.unconfirmed == true }
 
-    func retry(api: APIClient) async {
-        guard deliveryUncertain, let operation, server == LocalStore.server(api.baseURL) else { return }
+    /// The same answer goes again under its own ID, so it counts once.
+    func sendAgain(api: APIClient) async {
+        guard unconfirmed, let operation, server == LocalStore.server(api.baseURL) else { return }
         _ = await Outbox.shared.retry(operation.id, api: api)
         refreshOperation()
     }
-
-    var feedback: String? {
-        if let error { return error }
-        if deliveryUncertain { return nil }
-        guard let operation else { return nil }
-        if operation.refused { return operation.note }
-        return operation.state == "sent" ? "Answer received by the server." : "Answer saved on this iPhone. Waiting for delivery."
+    /// What the User answered, in one line: "Rye".
+    var answerWords: String? {
+        guard let savedAnswer else { return nil }
+        if savedAnswer.isDecline { return "Declined" }
+        return savedAnswer.questions.map { question in
+            question.labels.isEmpty ? (question.attachments ?? []).compactMap(\.fileName).joined(separator: ", ")
+                : question.labels.map(InlineMarkdown.label).joined(separator: ", ")
+        }.joined(separator: ", ")
+    }
+    /// The folded question: "Rye · Answered", or "Rye · Goes when you’re back online".
+    func foldedAnswer(banner: ConnectionBannerState?) -> String? {
+        guard let operation, let answerWords else { return nil }
+        if unconfirmed { return answerWords }
+        return "\(answerWords) · \(operation.messageState(banner: banner, now: .now).line ?? "Answered")"
+    }
+    private func given(_ question: ReviewAskState.Question) -> [String] {
+        savedAnswer?.questions.first { $0.id == question.questionId }?.answers ?? []
+    }
+    /// An answer that possibly arrived stays on screen, also after its draft is gone.
+    func isChosen(_ label: String, in question: ReviewAskState.Question) -> Bool {
+        (unconfirmed ? given(question) : selected[question.questionId] ?? []).contains(label)
+    }
+    /// The choice that has the sign: the first one of a question.
+    func hasSign(_ label: String, in question: ReviewAskState.Question) -> Bool {
+        undelivered != nil && given(question).first == label && (unconfirmed || saves(question))
+    }
+    /// The permission that was refused or possibly arrived.
+    func hasSign(_ option: ReviewAskState.PermissionOption) -> Bool {
+        undelivered != nil && savedAnswer?.isDecline == false && savedAnswer?.questions.first?.answers.first == option.optionId
+    }
+    /// What the User wrote, when no choice can show that it possibly arrived.
+    func unconfirmedWords(_ question: ReviewAskState.Question) -> String? {
+        guard unconfirmed, savedAnswer?.isDecline == false else { return nil }
+        let words = given(question)
+        if let first = words.first, question.options.contains(where: { $0.label == first }) { return nil }
+        return words.first ?? answerWords
+    }
+    /// The question still shows what was refused.
+    private func saves(_ question: ReviewAskState.Question) -> Bool {
+        guard undelivered?.unconfirmed == false, let given = savedAnswer?.questions.first(where: { $0.id == question.questionId }) else { return false }
+        return given.answers == answers(for: question) && (given.attachments ?? []) == (editors[question.questionId]?.attachments ?? [])
+    }
+    /// The refused answer in the User's own words, for the sign in its box.
+    func boxSign(_ question: ReviewAskState.Question) -> Undelivered? {
+        guard saves(question), editors[question.questionId]?.hasDraft == true else { return nil }
+        return undelivered
     }
 
     func refreshOperation() {
-        guard let server, let conversationID, let id = state?.askIdentity else { operation = nil; return }
+        guard let server, let conversationID, let id = state?.askIdentity else { operation = nil; savedAnswer = nil; undelivered = nil; return }
         operation = try? LocalStore.shared.outgoing.summaries(server: server, conversationID: conversationID)
             .last { $0.askID == id }
+        savedAnswer = operation.flatMap { Outbox.shared.work(server, id: $0.id)?.askAnswer }
+        undelivered = operation?.messageState(banner: nil, now: .now).undelivered
+        stateChange.schedule(operation?.nextMessageState(after: .now, hasFiles: false)) { [weak self] in self?.refreshOperation() }
     }
 
     private func draftKey(_ questionID: String) -> String {
         let parts = [conversationID ?? "", userInput?.requestId ?? "", questionID]
-        return "answer:" + parts.map { "\($0.utf8.count):\($0)" }.joined()
+        return LocalStore.questionDraftPrefix + parts.map { "\($0.utf8.count):\($0)" }.joined()
     }
 
     private var choicesKey: String { draftKey("") + ":choices" }
@@ -83,7 +124,11 @@ extension APIClient {
         self.owner = owner
         conversationID = id
         server = LocalStore.server(api.baseURL)
-        error = nil
+        error = nil; readLost = false
+        if let saved = api.savedReviewAsk(id), let match = saved.value.matching(request) {
+            accept(match, knownAt: saved.saved, api: api)
+            return
+        }
         do {
             let read = try await api.reviewAsk(id)
             guard !Task.isCancelled else { return }
@@ -95,28 +140,25 @@ extension APIClient {
             }
             accept(match, knownAt: .now, api: api)
         } catch {
-            if !Task.isCancelled { self.error = error.localizedDescription }
+            if !Task.isCancelled { showReadFailure(error) }
         }
     }
 
-    /// Values typed into a key request on this card. Memory only.
+    /// Values typed into a credential request are held in memory only and never persisted.
     let credentialDrafts = CredentialRequestDrafts()
     private var loading = false
 
     var permission: ReviewAskState.Permission? { state?.pendingPermissionAsk }
     var userInput: ReviewAskState.UserInput? { state?.pendingUserInput }
-    /// Read, and the read holds no question and no permission ask.
     var foundNoAsk: Bool { loaded && permission == nil && userInput == nil }
-    /// The executor still stops on this ask, as the web's executorAnswerAvailable reads it.
     /// An ask taken from the view counts only while that view is recent.
     var available: Bool {
-        !saved && !deliveryUncertain && !preparing && state?.isRunning == true && state?.waiting == true && windowFreshAt.map { Self.windowAskCurrent(viewFreshAt: $0, now: .now) } ?? true
+        !saved && !unconfirmed && !preparing && state?.isRunning == true && state?.waiting == true && windowFreshAt.map { Self.windowAskCurrent(viewFreshAt: $0, now: .now) } ?? true
     }
     /// The view's ask stands in for a read only while the view's last fresh snapshot is recent.
     static func windowAskCurrent(viewFreshAt: Date?, now: Date) -> Bool {
         viewFreshAt.map { now.timeIntervalSince($0) <= DisplayCacheConfiguration.pendingAskMaximumAge } ?? false
     }
-    /// When the view behind the shown ask was fresh; nil when the ask came from a read.
     private var windowFreshAt: Date?
 
     func load(item: ReviewItem, api: APIClient, viewFreshAt: Date?, now: Date = .now) async {
@@ -129,8 +171,8 @@ extension APIClient {
         for editor in editors.values { editor.reloadDraft() }
         restoreChoices()
         if state == nil, let saved = api.savedReviewAsk(id) { accept(saved.value, knownAt: saved.saved, api: api) }
-        // The view's ask stands in only for a read that predates it: with no read, or a read
-        // made before the ask was raised. A later read already knows whether it still waits.
+        // The view's ask stands in only when there is no read or the read predates the ask; a
+        // later read already knows.
         if let windowAsk = item.pendingAsk, windowAsk.askIdentity != state?.askIdentity,
            Self.windowAskCurrent(viewFreshAt: viewFreshAt, now: now) {
             // An ask with no raised time is never newer than a read.
@@ -138,20 +180,23 @@ extension APIClient {
             if stateKnownAt.map({ $0 < raised }) ?? true { accept(windowAsk, knownAt: raised, api: api); windowFreshAt = viewFreshAt }
         }
         loading = true; defer { loading = false }
+        readLost = false
         do {
             let read = try await api.reviewAsk(id)
             guard !Task.isCancelled else { return }
             accept(read, knownAt: .now, api: api)
-            error = nil
+            error = nil; readLost = false
         } catch {
-            // Offline the saved copy stays; the answer is saved and sent when the server answers.
             guard !Task.isCancelled else { return }
-            if state == nil { self.error = error.localizedDescription }
+            if state == nil { showReadFailure(error) }
         }
     }
-    /// When the shown ask was known to wait: a read's time, or the view's ask's raised time.
+    private func showReadFailure(_ error: any Error) {
+        let failure = ServerReadFailure(error)
+        readLost = failure.cannotReach
+        self.error = failure.note
+    }
     private var stateKnownAt: Date?
-    /// An ask taken from a view that has since grown old waits for the connection.
     @discardableResult private func dropStaleWindowAsk(now: Date) -> Bool {
         guard let windowFreshAt, !Self.windowAskCurrent(viewFreshAt: windowFreshAt, now: now) else { return false }
         state = nil; stateKnownAt = nil; self.windowFreshAt = nil; loaded = false
@@ -170,8 +215,8 @@ extension APIClient {
             restoreChoices()
             if let owner, let userInput {
                 for question in userInput.questions where question.takesWords {
-                    let editor = ConversationModel()
-                    editor.restore(owner: owner, api: api, draftID: draftKey(question.questionId), savedWork: [], recoverConversationID: false)
+                    let editor = ComposerDraft()
+                    editor.restore(owner: owner, api: api, draftID: draftKey(question.questionId))
                     editors[question.questionId] = editor
                 }
             }
@@ -207,18 +252,43 @@ extension APIClient {
         return question.multiSelect ? chosen + [own] : [own]
     }
 
+    var chatQuestionIndex = 0
+
+    var started: Bool { selected.values.contains { !$0.isEmpty } || editors.values.contains { $0.hasDraft || $0.preparingPhoto } }
+
     var complete: Bool {
         guard let questions = userInput?.questions, !questions.isEmpty else { return false }
-        return questions.allSatisfy { question in
-            let editor = editors[question.questionId]
-            let values = answers(for: question)
-            guard editor?.preparingPhoto != true, editor?.failedAttachment == nil,
-                  question.multiSelect || values.count <= 1 else { return false }
-            if !question.allowOther {
-                return !values.isEmpty && values.allSatisfy { value in question.options.contains { $0.label == value } }
-            }
-            return !values.isEmpty || editor?.attachments.isEmpty == false
+        return questions.allSatisfy { isAnswered($0) }
+    }
+
+    func isAnswered(_ question: ReviewAskState.Question) -> Bool {
+        let editor = editors[question.questionId]
+        let values = answers(for: question)
+        guard editor?.preparingPhoto != true, editor?.failedAttachment == nil, editor?.hasPendingVoice != true, !filesRefused(for: question),
+              question.multiSelect || values.count <= 1 else { return false }
+        if !question.allowOther {
+            return !values.isEmpty && values.allSatisfy { value in question.options.contains { $0.label == value } }
         }
+        return !values.isEmpty || editor?.attachments.isEmpty == false
+    }
+
+    func filesRefused(for question: ReviewAskState.Question) -> Bool {
+        question.textOnly == true && editors[question.questionId]?.attachments.isEmpty == false
+    }
+
+    var canDecline: Bool { userInput?.canDecline == true }
+    var declineReady: Bool { canDecline && available && !editors.values.contains { $0.preparingPhoto || $0.hasPendingVoice } }
+    var declineLosesAnswer: Bool {
+        userInput?.questions.contains { !answers(for: $0).isEmpty || editors[$0.questionId]?.attachments.isEmpty == false } ?? false
+    }
+
+    /// Declines only the question that the User saw.
+    func decline(_ input: ReviewAskState.UserInput, api: APIClient, now: Date = .now) -> Bool {
+        guard !dropStaleWindowAsk(now: now), declineReady, userInput == input, let id = conversationID else { return false }
+        let drafts = input.questions.filter { editors[$0.questionId] != nil }.map {
+            AskAnswer.Question(id: $0.questionId, prompt: $0.question, answers: [], labels: [], draftID: draftKey($0.questionId))
+        }
+        return enqueue(AskAnswer(conversationID: id, request: .decline(requestID: input.requestId), questions: drafts), api: api)
     }
 
     func sendAnswer(api: APIClient, current: () -> Bool = { true }) async -> Bool {
@@ -257,14 +327,14 @@ extension APIClient {
     private func enqueue(_ answer: AskAnswer, api: APIClient) -> Bool {
         guard let owner, server == LocalStore.server(api.baseURL) else { return false }
         refreshOperation()
-        guard !saved, !deliveryUncertain else { return false }
+        guard !saved, !unconfirmed else { return false }
         do {
             try Outbox.shared.enqueueAskAnswer(answer, owner: owner, api: api,
                 draftID: answer.request.id == userInput?.requestId ? choicesKey : nil, reviewAskWaitingSince: waitingSince)
             refreshOperation()
             error = nil
             return true
-        } catch { self.error = "Couldn’t save this answer: \(error.localizedDescription)"; return false }
+        } catch { self.error = "Couldn’t save this \(answer.isDecline ? "decline" : "answer"): \(error.localizedDescription)"; return false }
     }
 }
 

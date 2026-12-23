@@ -4,7 +4,6 @@ import { with_message_attachment } from '../../../message_delivery/local_attachm
 import { setTimeout as sleep } from 'node:timers/promises';
 import { is_os_error } from '../../../core/system_errors.ts';
 import { MachinePermissionDenied } from '../runner/contracts.ts';
-/** Capability-scoped CLI work remains owned after its caller loses the response. */
 import { FifoLock } from '../../../conversation/runtime/state.ts';
 import {
   observe_shutdown,
@@ -29,21 +28,12 @@ import { failure_detail } from '../failure_detail.ts';
 import type { GatewayOptions, Publication } from './contracts.ts';
 import { GatewayListener } from './listener.ts';
 import { child_ticket_id } from '../runner/logic/child_owner.ts';
+import { COMMAND_RUN_CREDENTIAL_READ_PATH } from '../../../command_runs/contracts.ts';
+import type { CommandRunIdentity } from '../../../command_runs/machine.ts';
 const monotonic = () => {
   const [seconds, nanoseconds] = process.hrtime();
   return seconds + nanoseconds / 1_000_000_000;
 };
-/** Writes that an older home cannot accept. The executor asks before it saves one. */
-const HOME_SUPPORT: ReadonlyMap<
-  string,
-  { readonly capability: string; readonly name: string; readonly label: string }
-> = new Map([
-  ['ticket.send_back', { capability: 'ticket_send_back', name: 'send-back', label: 'Send-back' }],
-  [
-    'cli.request',
-    { capability: 'cli_request', name: 'command', label: 'This command through machine code' },
-  ],
-]);
 class GatewayConnectionError extends Error {}
 const permission = (message: string) => new MachinePermissionDenied(message);
 const connection = (message: string) => new GatewayConnectionError(message);
@@ -124,10 +114,21 @@ export class AgentGateway {
           error: null,
         };
       if (request.operation === 'quiesce') return await this.quiesce(request);
-      // Older Worker CLIs still send this. The Chief now publishes previews through the home.
+      // Older Worker CLIs still send preview requests, so this refusal must stay.
       if (request.operation === 'preview')
         throw new ExecutorValidationError(
           'This machine no longer publishes previews for Workers. Ask The Boss to publish it',
+        );
+      // A running command has its own identity. It may read its declared credentials, and
+      // nothing else.
+      const command_run =
+        this.options.runner.command_runs?.identify(request.child_id, request.capability) ?? null;
+      if (command_run !== null) return await this.command_run_credential(request, command_run);
+      // The CLI hides the text of a permission refusal from an agent, so these refusals are
+      // validation errors: the caller needs the reason.
+      if (request.operation === 'read' && request.payload.path === COMMAND_RUN_CREDENTIAL_READ_PATH)
+        throw new ExecutorValidationError(
+          'Only a running command can read a credential value. Agents use credential names.',
         );
       const child = this.options.runner.authenticate(request.child_id, request.capability);
       let deadline = monotonic() + CLI_RESULT_TIMEOUT_SECONDS;
@@ -191,15 +192,17 @@ export class AgentGateway {
       const incoming = decode_value(request.payload, 'IpcWritePayload');
       const submission = safe_component(request.request_id);
       if (this.options.runner.admission_stopped) throw permission('executor admission stopped');
-      if (incoming.operation === 'simulator.clone') {
+      if (incoming.operation === 'simulator.clone' || incoming.operation === 'simulator.handoff') {
         const { simulators, runner } = this.options;
         const ticket = child_ticket_id(child.owner);
         const workspace = child.workspace;
         if (!simulators || !ticket || !workspace)
-          throw permission('Only a Mac Ticket Worker can clone a simulator.');
+          throw permission('Only a Mac Ticket Worker can manage a simulator.');
         // Keep the child busy through registration, even if the CLI disconnects.
         const result = await runner.source_work(child.reference, async () => {
           try {
+            if (incoming.operation === 'simulator.handoff')
+              return { udid: await simulators.handoff(ticket, incoming.arguments.udid) };
             return { udid: await simulators.create(ticket, workspace, incoming.arguments.source) };
           } catch (error) {
             return new ExecutorValidationError(failure_detail(error));
@@ -251,30 +254,6 @@ export class AgentGateway {
               : failure_detail(error);
           throw new ExecutorValidationError(`Could not attach ${filename}. ${reason}`);
         }
-      }
-      const support = HOME_SUPPORT.get(incoming.operation);
-      if (support !== undefined) {
-        if (this.options.client === null)
-          throw connection(`Home unavailable; ${support.name} support is unconfirmed`);
-        const update = `${support.label} is not supported by Home yet; update Home before retrying`;
-        let capabilities: JsonObject;
-        try {
-          capabilities = await this.read_through_restart(
-            { child: child.reference, path: '/api/executor/capabilities', params: {} },
-            deadline,
-          );
-        } catch (error) {
-          if (error instanceof ExecutorHttpError) {
-            if (error.status === 400 && error.message === 'unsupported executor read')
-              throw new ExecutorValidationError(update);
-            if (error.status === 403) throw permission(error.message || 'support read forbidden');
-            throw connection(`Home support read failed: HTTP ${error.status} ${error.code}`);
-          }
-          throw connection(
-            `Home support read failed: ${error instanceof Error ? error.name : 'Error'}`,
-          );
-        }
-        if (capabilities[support.capability] !== true) throw new ExecutorValidationError(update);
       }
       const write = {
         operation: incoming.operation,
@@ -328,6 +307,49 @@ export class AgentGateway {
     }
   }
   /** Reads have no effects. Only transport failures and temporary refusals repeat. */
+  /**
+   * A running command's credential read goes to the home as that run. The run remembers the
+   * value before the command sees it, so the run record never holds it.
+   */
+  private async command_run_credential(
+    request: IpcRequest,
+    run: CommandRunIdentity,
+  ): Promise<IpcResponse> {
+    if (request.operation !== 'read' || request.payload.path !== COMMAND_RUN_CREDENTIAL_READ_PATH)
+      throw new ExecutorValidationError(
+        `A command run can only read its declared credentials (Ticket ${run.ticket_id}, attempt ${run.attempt_id}).`,
+      );
+    const params = request.payload.params;
+    const name = is_record(params) ? params.name : undefined,
+      field = is_record(params) ? (params.field ?? null) : undefined;
+    if (typeof name !== 'string' || (field !== null && typeof field !== 'string'))
+      throw new ExecutorValidationError('A credential read names one credential.');
+    const client = this.options.client;
+    if (!client?.command_run_credential)
+      throw connection('Home unavailable; credentials stay on the home.');
+    let value: string;
+    try {
+      value = await client.command_run_credential(
+        { attempt_id: run.attempt_id, ticket_id: run.ticket_id, name, field },
+        AbortSignal.any([
+          this.controller.signal,
+          AbortSignal.timeout(CLI_RESULT_TIMEOUT_SECONDS * 1000),
+        ]),
+      );
+    } catch (error) {
+      if (error instanceof ExecutorHttpError) {
+        // The home's reason is what the command's author needs, so it stays readable.
+        if (error.status === 403 || error.status === 400)
+          throw new ExecutorValidationError(error.message || 'credential read refused');
+        throw connection(`Home credential read failed: HTTP ${error.status} ${error.code}`);
+      }
+      throw connection(
+        `Home credential read failed: ${error instanceof Error ? error.name : 'Error'}`,
+      );
+    }
+    this.options.runner.command_runs!.remember(run.attempt_id, name, value);
+    return { request_id: request.request_id, result: { value }, error: null };
+  }
   private async read_through_restart(
     request: LiveReadRequest,
     deadline: number,

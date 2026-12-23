@@ -5,6 +5,8 @@ import { StoredTicketIntegrityError, type DecisionCommand } from '../contracts.t
 import * as data from '../data/index.ts';
 import { apply, lookup, parse_command } from './decide.ts';
 import {
+  accept,
+  advance,
   fixture,
   create,
   propose,
@@ -34,7 +36,6 @@ function command(revision: number, decision: DecisionCommand['decision']): Decis
   };
 }
 
-// Existing transition coverage does not prove immutable receipt recovery after later work.
 test.each(['approve', 'send_back'] as const)(
   '%s replay preserves its original outcome and feedback',
   (decision) => {
@@ -47,13 +48,11 @@ test.each(['approve', 'send_back'] as const)(
     const body = { ...command(original.proposal_id, decision) };
     const result = db.write((tx) => apply(tx, original.id, 'lost-response', body, OWNER, now));
     expect(result.receipt).toMatchObject({ outcome: 'applied', message: body.message });
-    if (decision === 'send_back') {
-      const step = start_step(db, original.id)!.step_attempt!;
-      db.write((tx) => {
-        apply_ticket(tx, 'opener_dispatched', step.attempt_id, now);
-        apply_ticket(tx, 'opener_outcome', step.attempt_id, { kind: 'delivered' }, now);
-      });
-    }
+    const step = start_step(db, original.id)!.step_attempt!;
+    db.write((tx) => {
+      apply_ticket(tx, 'opener_dispatched', step.attempt_id, now);
+      apply_ticket(tx, 'opener_outcome', step.attempt_id, { kind: 'delivered' }, now);
+    });
     const next = propose(db, read(db, original.id), 'A later proposal');
     const saved = state(db);
     expect(db.read((sql) => lookup(sql, original.id, 'lost-response', OWNER))).toEqual(result);
@@ -65,7 +64,6 @@ test.each(['approve', 'send_back'] as const)(
     );
     unavailable.mockRestore();
     expect(state(db)).toEqual(saved);
-    // The decision's note went on the attempt it opened, once.
     expect(
       db.read((sql) =>
         sql.all(
@@ -76,12 +74,23 @@ test.each(['approve', 'send_back'] as const)(
     ).toHaveLength(1);
     const refused = db.write((tx) => apply(tx, next.id, 'stale', body, OWNER, now + 2));
     expect(refused.receipt?.outcome).toBe('refused');
-    propose(db, next, 'Another proposal');
+    const another = propose(db, next, 'Another proposal');
     expect(db.write((tx) => apply(tx, next.id, 'stale', body, OWNER, now + 3))).toEqual(refused);
+
+    // The Ticket ends on another device. A decision that waited is refused, and keeps its note.
+    const accepted = accept(db, another, another.pending_proposal!.field, 'needs_consequences');
+    const last = propose(db, advance(db, accepted, 'needs_consequences'), 'The last report');
+    const ticket = accept(db, last, 'consequences', null);
+    expect(ticket.stage).toBe('done');
+    const late = { ...command(last.proposal_id, decision), field: 'consequences' };
+    const ended = state(db);
+    expect(
+      db.write((tx) => apply(tx, ticket.id, 'after-done', late, OWNER, now + 5)).receipt,
+    ).toMatchObject({ outcome: 'refused', message: late.message });
+    expect(state(db)).toEqual(ended);
   },
 );
 
-// Receipt identity must not reveal another actor's saved decision or merge null with omission.
 test('private receipt identity preserves submitted keys and global ownership', () => {
   const db = fixture(),
     original = propose(db, create(db), 'Original');
@@ -107,7 +116,6 @@ test('private receipt identity preserves submitted keys and global ownership', (
   );
 });
 
-// A receipt failure must roll back canonical writes; a retained refusal needs a savepoint.
 test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
   '%s failure retains only admitted durable effects',
   (failure) => {
@@ -137,7 +145,6 @@ test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
     if (failure === 'business') expect(run().receipt?.outcome).toBe('refused');
     else expect(run).toThrow();
     expect(state(db)).toEqual(before);
-    // The fixture's own approval of the Brief keeps its receipt too.
     expect(
       db.read((sql) => sql.all("SELECT * FROM api_operations WHERE operation_id='atomic'")),
     ).toHaveLength(failure === 'business' ? 1 : 0);
@@ -147,8 +154,7 @@ test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
   },
 );
 
-// Exact JSON numeric kinds precede every write and retry.
-test('command admission preserves integer digits and holder kinds', () => {
+test('command admission preserves integer digits and holder kinds, and refuses an upload piece with half a size', () => {
   const base = command(1, 'approve');
   for (const proposal_id of [true, null, '1', 0, new JsonNumber('1.0')])
     expect(() => parse_command({ ...base, proposal_id })).toThrow('positive integer');
@@ -178,18 +184,17 @@ test('command admission preserves integer digits and holder kinds', () => {
   expect(result.receipt?.outcome).toBe('refused');
   expect(stringify_numeric_json(result)).toContain('"proposal_id":' + revision);
   expect(db.read((sql) => lookup(sql, original.id, 'large', OWNER))).toEqual(result);
-});
 
-// The command body reads whole numbers as JsonNumber, so a video's size must still pass admission.
-test('command admission accepts an upload piece with a size and refuses a half size', () => {
-  const base = { ...command(1, 'send_back'), message: '' };
-  const piece = { piece: 'attachment_upload', upload_id: 'vu_1' };
-  const size = { width: new JsonNumber('160'), height: new JsonNumber('96') };
-  expect(() => parse_command({ ...base, attachments: [] })).toThrow(
-    'revision guidance must be non-empty',
-  );
-  expect(() => parse_command({ ...base, attachments: [{ ...piece, ...size }] })).not.toThrow();
-  expect(() => parse_command({ ...base, attachments: [{ ...piece, width: size.width }] })).toThrow(
-    'image or file piece',
-  );
+  {
+    const base = { ...command(1, 'send_back'), message: '' };
+    const piece = { piece: 'attachment_upload', upload_id: 'vu_1' };
+    const size = { width: new JsonNumber('160'), height: new JsonNumber('96') };
+    expect(() => parse_command({ ...base, attachments: [] })).toThrow(
+      'revision guidance must be non-empty',
+    );
+    expect(() => parse_command({ ...base, attachments: [{ ...piece, ...size }] })).not.toThrow();
+    expect(() =>
+      parse_command({ ...base, attachments: [{ ...piece, width: size.width }] }),
+    ).toThrow('each attachment must name an upload');
+  }
 });

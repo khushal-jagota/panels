@@ -1,15 +1,19 @@
 <script lang="ts">
-  // Limits: one panel, one account after another, every bar and number in one column.
   import { untrack } from "svelte";
   import type { DriverPresentation } from "../../lib/drivers/contracts";
   import { driverFor } from "../../lib/drivers/presentation";
   import { usageSourceColor, usageSourceLabel } from "../../lib/usage/usageProviders";
   import { usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
-  import { failureNote, resetsIn, type UsageAccount } from "../../lib/usage/usageAccounts";
+  import { failureNote, limitHasReset, RESET_LIMIT, resetsIn, type UsageAccount } from "../../lib/usage/usageAccounts";
   let { accounts, drivers, now }: {
     accounts: readonly UsageAccount[]; drivers: readonly DriverPresentation[] | undefined; now: number;
   } = $props();
   const UPDATED_SHOWS_MS = 1800;
+  /** A near-white accent is for the dark ground only, so its bar takes the page's own ink. */
+  function meterColor(key: string): string {
+    const color = usageSourceColor(key, drivers);
+    return /^#([ef].)\1\1$/i.test(color) ? "var(--tone-primary)" : color;
+  }
   // An account that just answered draws its bars and numbers once at their value, and says
   // "Updated" for a moment. Both follow the server's own answer, never a timer of the page.
   let answered = $state<ReadonlySet<string>>(new Set());
@@ -37,7 +41,7 @@
     {@const icon = driverFor(account.backend_key, drivers)?.icon}
     {@const failure = failureNote(account, now)}
     {@const fresh = answered.has(account.account_key) && !account.checking}
-    <section class="account" class:is-reading={account.checking} style:--account-color={usageSourceColor(account.backend_key, drivers)}
+    <section class="account" class:is-reading={account.checking} style:--account-color={meterColor(account.backend_key)}
       data-usage-account={account.backend_key} aria-busy={account.checking}>
       <div class="head">
         {#if icon}<img class="mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}
@@ -58,15 +62,16 @@
         <p class="none">No figures for this account yet.</p>
       {:else}
         {#each account.windows as window (window.id)}
-          {@const left = window.remaining_percent}
+          {@const hasReset = limitHasReset(window.resets_at, now)}
+          {@const left = hasReset ? 0 : window.remaining_percent}
           {@const reset = resetsIn(window.resets_at, now)}
-          <div class="window" class:is-spent={!account.checking && usageIsNearlySpent(window.used_percent)} data-allowance-window={window.id}>
+          <div class="window" class:is-spent={!account.checking && !hasReset && usageIsNearlySpent(window.used_percent)} data-allowance-window={window.id}>
             <span class="window-label">{window.label}</span>
-            <span class="meter" role="meter" aria-label={`${window.label} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left}>
+            <span class="meter" role="meter" aria-label={`${window.label} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left} aria-valuetext={hasReset ? RESET_LIMIT.spoken : undefined}>
               {#if !account.checking}<span class="fill" class:is-new={fresh} style:width={`${left}%`}></span>{/if}
             </span>
-            <span class="left"><span class:is-new={fresh}>{left}% left</span></span>
-            <span class="reset">{reset ? `resets ${reset}` : ""}</span>
+            <span class="left"><span class:is-new={fresh}>{hasReset ? RESET_LIMIT.percent : `${left}% left`}</span></span>
+            <span class="reset">{hasReset ? RESET_LIMIT.time : reset ? `resets ${reset}` : ""}</span>
           </div>
         {/each}
       {/if}
@@ -77,7 +82,7 @@
 </div>
 
 <style>
-  .ledger { background:var(--page-card-fill); border-radius:var(--page-card-radius); padding:var(--space-1) 0; }
+  .ledger { background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); }
   .account { padding:var(--space-3) var(--page-card-pad) var(--space-2); min-width:0; }
   .account + .account { border-top:var(--border-hairline) solid var(--border-color); }
   .head { display:flex; align-items:center; gap:var(--space-2); min-width:0; min-height:28px; }
@@ -87,7 +92,6 @@
   .plan { color:var(--tone-tertiary); font-size:var(--type-small); white-space:nowrap; }
   .state { margin-left:auto; padding-left:var(--space-3); flex:none; display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); white-space:nowrap; }
   .state.is-failed { color:var(--accent-error); white-space:normal; text-align:right; flex:0 1 auto; }
-  /* "Updated" stays a moment to be read, then fades on the colour timing. */
   .state.is-updated { --usage-updated-stay: 1.2s; animation:usage-fade var(--timing-colour-duration) var(--timing-ease) var(--usage-updated-stay) forwards; }
   @keyframes usage-fade { to { opacity:0; } }
   .spinner { width:12px; height:12px; border-radius:50%; border:1.5px solid var(--border-color); border-top-color:var(--tone-secondary); animation:panels-spin var(--motion-loop-spin) linear infinite; }
@@ -103,7 +107,6 @@
   .meter { position:relative; display:block; height:4px; border-radius:var(--radius-pill); background:var(--surface-recessed); overflow:hidden; }
   .fill { position:absolute; inset:0 auto 0 0; border-radius:inherit; background:var(--account-color); }
   .is-spent .fill { background:var(--accent-error); }
-  /* A bar shows nothing while its account is checked, then its figure appears once. */
   .fill.is-new { animation:usage-appear var(--timing-move-duration) var(--timing-ease); }
   @keyframes usage-appear { from { opacity:0; } }
   .is-reading .meter::after { content:""; position:absolute; inset:0; width:36%; background:linear-gradient(90deg, transparent, rgb(var(--lift-rgb) / 16%), transparent); animation:usage-sweep 1.2s var(--motion-ease) infinite; }

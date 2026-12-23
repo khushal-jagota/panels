@@ -1,7 +1,5 @@
-import { TICKET_PROJECT_ID } from '../tickets/data/project.ts';
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 
-// Use role identity for retained past sessions. Canonical associations also cover legacy
-// conversations that predate role markers, and project assignment comes from current records.
 export function activity_roles(scope: 'all' | 'starts') {
   return `
   identities AS MATERIALIZED (
@@ -18,22 +16,22 @@ export function activity_roles(scope: 'all' | 'starts') {
       ${scope === 'starts' ? 'AND c.conversation_id IN (SELECT conversation_id FROM starts)' : ''}
   ), ownership AS (
     SELECT *, coalesce(ticket_id, CASE WHEN role='worker' THEN role_ticket END) AS worker,
-      coalesce(history_manager, CASE WHEN current_agent GLOB 'manager_*' THEN substr(current_agent,9) END) AS manager
+      coalesce(history_manager, CASE WHEN current_agent GLOB 'manager_*' AND current_agent<>'${CHIEF_AGENT_KEY}' THEN substr(current_agent,9) END) AS manager
     FROM identities
   ), tracked AS MATERIALIZED (
     SELECT c.conversation_id, c.backend_key, c.worker,
       CASE WHEN worker IS NOT NULL THEN 'worker:'||worker
            WHEN manager IS NOT NULL THEN 'manager:'||manager ELSE 'chief' END AS agent,
-      CASE WHEN worker IS NOT NULL THEN ${TICKET_PROJECT_ID} ELSE supervisor.project_id END AS project_id
+      CASE WHEN worker IS NOT NULL THEN t.project_id ELSE supervisor.project_id END AS project_id
     FROM ownership c
     LEFT JOIN tickets t ON t.id=c.worker
-    LEFT JOIN managers m ON m.id=t.manager_id
     LEFT JOIN managers supervisor ON supervisor.id=c.manager
-    WHERE worker IS NOT NULL OR manager IS NOT NULL OR role='chief' OR current_agent='chief_of_staff'
+    WHERE worker IS NOT NULL OR manager IS NOT NULL OR role='chief' OR current_agent='${CHIEF_AGENT_KEY}'
   )`;
 }
 
-// Extra prompts in one accepted batch are adjacent records with the same timestamp.
+// Extra prompts in one accepted batch are adjacent records with the same timestamp, so only the
+// first counts as a start.
 export const PROMPT_START = `e.kind='prompt' AND coalesce(json_extract(e.payload,'$.mode'),'')<>'steer'
           AND NOT EXISTS (
             SELECT 1 FROM conversation_events p

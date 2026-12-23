@@ -1,15 +1,6 @@
-<script module lang="ts">
-  import { SvelteMap, SvelteSet } from "svelte/reactivity";
-  /** The conversations being marked read, and why the last try failed. A card and the bar under
-   *  its artifact are two copies of one message, so both show it, whichever of them pressed Mark
-   *  read, and the card still shows it after the artifact closed. */
-  const markingReadConversations = new SvelteSet<string>();
-  const markReadFailures = new SvelteMap<string, unknown>();
-</script>
-
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
-  import { isPastUnreachable, NOT_DONE_UNREACHABLE, reachPanels, shownConnection } from "../lib/connectionSign";
+  import { isPastUnreachable, shownConnection } from "../lib/connectionSign";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewTopLine from "./ReviewTopLine.svelte";
@@ -17,14 +8,13 @@
   import { createQuery } from '@tanstack/svelte-query';
   import type { ReviewMessageItem } from '../lib/types';
   import { queries } from '../lib/queryCatalogue';
-  import { selectedRecap } from '../lib/navigation/views/recap.svelte';
   import { queryClient } from '../lib/queryClient';
   import { reviewMessages } from '../lib/review/prepare';
-  import { advanceOwnerRead, messageContentOf } from '../lib/conversation/wire';
+  import { messageContentOf, type OwnerMessage } from '../lib/conversation/wire';
   import ReviewReplyInput from './ReviewReplyInput.svelte';
   import ReviewSentLine from './ReviewSentLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
-  import { reviewMessageHref, draftStorageKey, attemptStorageKey, type OwnerMessage } from '../lib/review/messages';
+  import { reviewMessageHref, draftStorageKey } from '../lib/review/messages';
   import MessagePieces from './conversation/MessagePieces.svelte';
   import MarkdownBlock from './MarkdownBlock.svelte';
   import ClampedText from './ClampedText.svelte';
@@ -33,17 +23,17 @@
   import ErrorLine from './ErrorLine.svelte';
 
   let { item, onSkip, onResolved, onBusy, onShown, shownThrough, footer, decisionActions, embedded=false, replyOnly=false }: {
-    /** The queue's Skip / Open ticket for the Ticket this message belongs to, in the card's action row. */
     decisionActions?:Snippet;
     embedded?:boolean;
-    /** Only the reply and its row, for the bar under an artifact opened from this message. */
     replyOnly?:boolean;
     /** The card reports the newest message it shows, or null while it shows none. */
     onShown?:(through:number|null)=>void;
     /** The bar's bound: the newest message the card showed. The bar reads nothing itself, so
      *  Mark read and a reply from under a file never cover a message the card did not show. */
     shownThrough?:number;
-    item:ReviewMessageItem; onSkip:()=>void; onResolved:(through:number)=>void;
+    item:ReviewMessageItem; onSkip:()=>void;
+    /** `marked`: Mark read was pressed, and the server does not have it yet. */
+    onResolved:(through:number, marked?:boolean)=>void;
     onBusy?:(busy:boolean,conversationId:string)=>void; footer?:Snippet;
   } = $props();
   // The route keys this component by conversation, never by changing attention facts.
@@ -53,31 +43,26 @@
     attachmentDraftId: conversationId,
     owner: untrack(() => ({ kind: item.owner_kind, id: item.owner_kind === 'chief' ? 'chief' : item.owner_id })),
     destination: () => conversationId,
-    attemptKey: attemptStorageKey(conversationId),
-    attemptMetadataKey: `panels:review-reply-attempts:${conversationId}`,
     legacyConversationId: conversationId
   });
   let cardLoaded = $state(false);
   let loaded = $derived(replyOnly ? shownThrough !== undefined : cardLoaded);
-  let events = $state.raw<OwnerMessage[]>([]);
+  let messages = $state.raw<OwnerMessage[]>([]);
   let error = $state<unknown>(null);
   const pending = $derived(!loaded && !error);
-  let markingRead = $derived(markingReadConversations.has(conversationId));
-  let markReadFailure = $derived(markReadFailures.get(conversationId) ?? null);
   // A Mark read that Panels was out of reach for does not hide a later problem once that drop is over.
-  const shownProblem = $derived([error, markReadFailure, composer.error].find(problem => problem && !isPastUnreachable(problem, $shownConnection)) ?? null);
+  const shownProblem = $derived([error, composer.error].find(problem => problem && !isPastUnreachable(problem, $shownConnection)) ?? null);
   let leaving = $state(false);
   let destroyed = false;
   let voiceActive = $state(false);
   let root = $state<HTMLElement>();
   let reply = $state<ReviewReplyInput>();
-  let busy = $derived(markingRead || composer.submitting);
+  let busy = $derived(composer.submitting);
   let intakeBusy = $derived(composer.intakeBusy);
   let ownerReadThrough = $state<number | null>(null);
-  let through = $derived(replyOnly ? shownThrough ?? 0 : events.at(-1)?.sequence ?? ownerReadThrough ?? 0);
+  let through = $derived(replyOnly ? shownThrough ?? 0 : messages.at(-1)?.sequence ?? ownerReadThrough ?? 0);
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === 'chief' }));
-  const recapBody = selectedRecap(() => item.recap_reference, () => !embedded);
-  let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : recapBody.body ?? item.recap);
+  let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : item.recap);
   $effect(() => {
     const active = busy || intakeBusy || voiceActive;
     untrack(() => onBusy?.(active, conversationId));
@@ -87,7 +72,7 @@
     const acceptedThrough = composer.accepted?.through;
     // A replacement card can share the receipt while showing a newer unread message.
     const accepted = acceptedThrough !== undefined && acceptedThrough >= through;
-    const settled = accepted ? acceptedThrough : events.length === 0 ? ownerReadThrough : null;
+    const settled = accepted ? acceptedThrough : messages.length === 0 ? ownerReadThrough : null;
     if (settled === null || !composer.ready || busy || intakeBusy || voiceActive || composer.hasDraft || composer.hasUnsettled) return;
     resolve(settled);
   });
@@ -95,11 +80,11 @@
   async function load(): Promise<void> {
     error = null;
     try {
-      const { messages, after } = await queryClient.fetchQuery(reviewMessages(item));
+      const unread = await queryClient.fetchQuery(reviewMessages(item));
       if (destroyed) return;
-      events = messages;
+      messages = unread.messages;
       cardLoaded = true;
-      ownerReadThrough = after;
+      ownerReadThrough = unread.owner_read_through_sequence;
       onShown?.(through);
     } catch (problem) { if (!destroyed) error = problem; }
   }
@@ -107,30 +92,19 @@
   onMount(() => {
     const unmount = composer.mount();
     if (!replyOnly) { onShown?.(null); void load(); }
-    // The other copy of this message still reports work that both share, such as a Mark read
-    // sent from the bar under an artifact that closed meanwhile.
-    return () => { destroyed = true; unmount(); if (!markingReadConversations.has(conversationId) && !composer.submitting && !composer.intakeBusy) onBusy?.(false, conversationId); };
+    return () => { destroyed = true; unmount(); if (!composer.submitting && !composer.intakeBusy) onBusy?.(false, conversationId); };
   });
 
   function resolve(bound: number): void {
-    // With the artifact open its bar is the active copy of this card.
     if (destroyed || leaving || root?.closest('[inert]')) return;
     leaving = true;
     onResolved(bound);
   }
 
-  async function markRead(): Promise<void> {
-    if (busy || !loaded || !through || voiceActive) return;
-    markingReadConversations.add(conversationId);
-    markReadFailures.delete(conversationId);
-    try {
-      const bound = through;
-      await reachPanels(NOT_DONE_UNREACHABLE);
-      await advanceOwnerRead(conversationId, bound);
-      // The copy that was pressed answers for it, even when its artifact closed meanwhile.
-      if (!leaving) { leaving = true; onResolved(bound); }
-    } catch (problem) { markReadFailures.set(conversationId, problem); }
-    finally { markingReadConversations.delete(conversationId); }
+  function markRead(): void {
+    if (busy || leaving || !loaded || !through || voiceActive) return;
+    leaving = true;
+    onResolved(through, true);
   }
 </script>
 
@@ -149,8 +123,7 @@
   </div>
   {/if}
 
-<!-- Only this message waits. The title stays visible and a discarded render
-     takes its hold with it, even if its read never finishes. -->
+<!-- A discarded render takes its hold with it, even if its read never finishes. -->
 {#if pending && !replyOnly}
   <SkeletonRegion shape="block" loadingText="Loading messages..." />
   <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div></div>
@@ -159,15 +132,15 @@
     {#if loaded}
       <div class="review-message-card" class:review-message-card--reply-only={replyOnly}>
         {#if !replyOnly}<div class="review-message-run">
-          {#each events as event (event.sequence)}<div class="review-message-said" data-review-message-sequence={event.sequence}><MessagePieces content={messageContentOf(event.payload)} {conversationId}/></div>{/each}
+          {#each messages as message (message.sequence)}<div class="review-message-said" data-review-message-sequence={message.sequence}><MessagePieces content={messageContentOf(message)} {conversationId}/></div>{/each}
         </div>{/if}
         <ReviewSentLine {composer} />
-        <ReviewReplyInput bind:this={reply} draftKey={composer.draftKey} uploadDestination={composer.uploadDestination}
-          bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
-          bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady || markingRead}
-          sendDisabled={markingRead || !composer.ready || !through}
+        <ReviewReplyInput bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
+          bind:text={composer.text}
+          bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady}
+          sendDisabled={!composer.ready || !through}
           sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
-        <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={()=>void markRead()}>Mark read</Button></div>
+        <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={markRead}>Mark read</Button></div>
         {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}
       </div>
     {:else if error}<ErrorLine {error}/><div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}
@@ -175,21 +148,16 @@
 {@render footer?.()}
 
 <style>
-  /* Every button row sits at the right, the most important action furthest right: the actions
-     about the queue, 16px, then Mark read (or Retry). */
   .review-card-utilities{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--space-2);min-width:0}
   .review-card-utilities :global(.review-ticket-decision-line){flex-wrap:wrap;justify-content:flex-end}
   .review-read-row:has(:global(.review-card-main)) .review-card-utilities{margin-right:calc(var(--space-4) - var(--space-2))}
-  .review-message-card{margin-top:var(--space-5);padding:var(--space-5);background:var(--surface-2);border-radius:var(--radius-lg)}
-  /* Under an artifact the reply stands bare, like the composer it takes the place of. */
-  .review-message-card--reply-only{margin-top:0;padding:0;background:none;border-radius:0}
+  .review-message-card{margin-top:var(--space-5);padding:var(--space-5);background:var(--surface-2);box-shadow:var(--page-card-lift);border-radius:var(--radius-lg)}
+  .review-message-card--reply-only{margin-top:0;padding:0;background:none;box-shadow:none;border-radius:0}
   .review-message-card--reply-only :global(.review-reply){margin-top:0}
   .review-message-run{font-family:var(--font-ui);font-size:var(--type-md);line-height:1.68}
   .review-message-said+.review-message-said{position:relative;margin-top:var(--space-5);padding-top:var(--space-4)}
   .review-message-said+.review-message-said::before{content:"";position:absolute;inset-block-start:0;inset-inline-start:0;inline-size:var(--space-6);border-block-start:var(--border-hairline) solid var(--text-faintest);opacity:.55}
   .review-recap-request{display:flex;justify-content:flex-end;margin-top:var(--space-2);font-size:var(--type-sm)}
-  /* Where the row does not fit, its buttons wrap at the right; none is ever cut off. Mark
-     read keeps staging's 37px height. */
   .review-read-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-2);margin-top:var(--space-3)}
   .review-read-row :global(.review-card-main.button){height:auto;min-height:37px;line-height:1.6}
 </style>

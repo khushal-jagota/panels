@@ -1,11 +1,9 @@
-/** Stop a caller's wait without cancelling an exchange owned by the conversation core. */
 export class ConversationStartAborted extends Error {
   constructor() {
     super('conversation start aborted');
     this.name = 'AbortError';
   }
 }
-/** Invocation-owned raw exchanges survive cancellation of their caller's observer. */
 export interface ConversationOperationScope {
   settled(): Promise<void>;
 }

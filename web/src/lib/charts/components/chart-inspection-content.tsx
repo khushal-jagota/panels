@@ -1,11 +1,9 @@
 import type { CSSProperties } from 'react';
 import styles from './line-chart.module.css';
 
-/** Shared inspection rows. Each chart retains its own interaction and tooltip position. */
 export function ChartInspectionContent({ label, rows, empty }: {
   label: string;
   rows: Array<{ key: string; label: string; value: string; color: string; dashed?: boolean; square?: boolean }>;
-  /** Said under the label when no row is left. */
   empty?: string;
 }) {
   return <>

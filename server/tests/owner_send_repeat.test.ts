@@ -1,7 +1,11 @@
-import { model_name } from '../conversation/logic/model_name.ts';
+import {
+  BackgroundTaskStarted,
+  BackgroundTaskEnded,
+  VendorSessionCursorRebound,
+} from '../conversation/backends/contracts.ts';
+import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
 import { once } from 'node:events';
-import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import WebSocket from 'ws';
 import type { LiveEnvelope, LiveResponse } from '../live_updates/contracts.ts';
@@ -45,7 +49,6 @@ test('a repeated first message reaches each owner once and the repeat is answere
   const manager = database.write((tx) => {
     // The rows application bootstrap writes and the rules seed lacks.
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'repeat-view',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'repeat')");
     tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-manager','high')");
     return create_manager(tx, {
@@ -65,7 +68,6 @@ test('a repeated first message reaches each owner once and the repeat is answere
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
     PLAN_CREDENTIAL_KEY_PATH: path + '.credential-key',
-    PLAN_EXECUTOR_ID: '',
     PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
     PLAN_APP_ROOT: resolve(import.meta.dirname, '../..'),
   }))
@@ -90,33 +92,34 @@ test('a repeated first message reaches each owner once and the repeat is answere
             environment: new RecordingBackendProbeEnvironment(),
           }),
         createConversationCore(context) {
-          return new SqliteProcessConversationSystem({
-            store: context.record.store,
-            execution_refusal: (id) =>
-              context.database.read((sql) =>
-                conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
-              ),
-            delivery_model_refusal: (backend, model, ticket_id) =>
-              new BackendStateStore(context.database).delivery_model_refusal(
-                backend,
-                model,
-                ticket_id,
-              ),
-            backend_registry: registry.registry,
-            message_files: new ConversationMessageFiles(context.config.db_path),
-            require_runtime_ownership: context.require_runtime_ownership,
-            require_signal_current: () => context.publication.current_read(),
-            save_attempt: context.publication.save_attempt,
-            publish_event: (event) => context.record.live_tail.publish_event(event),
-            publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
-            publish_status_changed: (id) =>
-              context.record.live_tail.views.publish_status_changed(id),
-          });
+          return registry.attach_core(
+            new SqliteProcessConversationSystem({
+              store: context.record.store,
+              execution_refusal: (id) =>
+                context.database.read((sql) =>
+                  conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
+                ),
+              delivery_model_refusal: (backend, model, ticket_id) =>
+                new BackendStateStore(context.database).delivery_model_refusal(
+                  backend,
+                  model,
+                  ticket_id,
+                ),
+              backend_registry: registry.registry,
+              message_files: new ConversationMessageFiles(context.config.db_path),
+              require_runtime_ownership: context.require_runtime_ownership,
+              require_signal_current: () => context.publication.current_read(),
+              save_attempt: context.publication.save_attempt,
+              publish_event: (event) => context.record.live_tail.publish_event(event),
+              publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
+              publish_status_changed: (id) => context.record.live_tail.publish_status_changed(id),
+            }),
+          );
         },
       });
     server = await start();
     const call = async (
-      method: 'GET' | 'POST',
+      method: 'GET' | 'POST' | 'DELETE',
       route: string,
       body?: string,
       iosBuild?: number,
@@ -125,7 +128,17 @@ test('a repeated first message reaches each owner once and the repeat is answere
         method,
         headers: {
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-          ...(iosBuild === undefined ? {} : { 'x-panels-ios-build': String(iosBuild) }),
+          ...(iosBuild === undefined
+            ? {}
+            : {
+                'x-panels-ios-build': String(iosBuild),
+                'x-panels-client': JSON.stringify({
+                  kind: 'ios',
+                  device_id: 'phone',
+                  version: '1',
+                  build: iosBuild,
+                }),
+              }),
         },
         ...(body === undefined ? {} : { body }),
       });
@@ -157,12 +170,12 @@ test('a repeated first message reaches each owner once and the repeat is answere
       {
         kind: 'chief',
         id: 'chief',
-        base: '/chief/conversation',
+        base: '/managers/chief/conversation',
         link: () =>
           database.read(
             (sql) =>
               sql.get<{ conversation_id: string | null }>(
-                "SELECT conversation_id FROM agents WHERE agent_key='chief_of_staff'",
+                "SELECT conversation_id FROM agents WHERE agent_key='manager_chief'",
               )?.conversation_id,
           ),
       },
@@ -259,7 +272,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
         conversation_id: id,
         outcome: 'delivered',
         refusal_reason: null,
+        refusal_code: null,
         reason: null,
+        conversation_removed: false,
       });
       const later = await send();
       expect(later, owner.kind).toEqual({
@@ -285,8 +300,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
       expect(children, owner.kind).toHaveLength(1);
     }
     expect(snapshot).not.toHaveBeenCalled();
-    // A catalog update can retire the saved model after the conversation already exists.
-    // Observe both HTTP acceptance and the persisted receipt for each owner route.
+    // A list can lose a model that still runs, as Claude's did after an account switch. Each
+    // owner route must still deliver to an agent on that model.
     for (const owner of owners) {
       const child = registry.child(owner.link()!);
       await child.finish();
@@ -314,26 +329,17 @@ test('a repeated first message reaches each owner once and the repeat is answere
         content: [{ piece: 'text', text }],
         sender_label: 'You',
         mode: 'queue',
-        sender_message_id: `retired-${owner.kind}-model`,
+        sender_message_id: `unlisted-${owner.kind}-model`,
       };
       const response = await call('POST', owner.base + '/send', JSON.stringify(submission));
       const result = await settled(owner.kind, owner.id, submission.sender_message_id);
-      const saved_model = JSON.parse(first_bodies.get(owner.kind)!).model;
-      const reason = `Model "${model_name(saved_model)}" is not offered by codex on Home. Choose one of: Available Model.`;
-      expect.soft({ response, result }, owner.kind).toMatchObject({
-        response: { status: 400, body: { error: { message: reason } } },
-        result: { outcome: 'refused', refusal_reason: 'refused_before_acceptance', reason },
+      expect({ response, result }, owner.kind).toMatchObject({
+        response: { status: 200, body: { conversation_id, fate: 'accepted' } },
+        result: { outcome: 'delivered', refusal_reason: null },
       });
-      expect
-        .soft(
-          database.read((sql) =>
-            sql.get('SELECT 1 FROM recipient_deliveries WHERE submission_id=?', [
-              `${conversation_id}:${submission.sender_message_id}`,
-            ]),
-          ),
-          owner.kind,
-        )
-        .toBeUndefined();
+      const unlisted = registry.child(conversation_id);
+      await unlisted.finish();
+      await unlisted.flush_events();
       const retry_id = `retry-${owner.kind}-model`;
       const body = JSON.stringify({
         ...submission,
@@ -362,7 +368,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
           socket.send(JSON.stringify({ op: 'request', id: 1, path: '/api' + route, body }));
           const receipts = () =>
             database.read((sql) =>
-              sql.all('SELECT message_id FROM owner_send_receipts WHERE message_id=?', [retry_id]),
+              sql.all('SELECT message_id FROM messages WHERE message_id=?', [retry_id]),
             );
           await vi.waitFor(() => expect(receipts()).toHaveLength(1));
           const fallback = await call('POST', route, body);
@@ -394,16 +400,85 @@ test('a repeated first message reaches each owner once and the repeat is answere
     }
     // Native builds use these same routes without a sender ID. Reuse the three linked owners
     // and the same private host so the compatibility check exercises actual HTTP and queue output.
+    const held_notices = (id: string) =>
+      database.read((sql) =>
+        sql.all<{ held_prompt_id: string; state: string; text: string }>(
+          "SELECT message_id AS held_prompt_id, state, json_extract(payload,'$.text') AS text FROM messages WHERE conversation_id=? AND state IN ('waiting','sending') ORDER BY queue_order",
+          [id],
+        ),
+      );
+    const phone_queue = (id: string) => {
+      const lookup = '/conversation/conversations/' + id;
+      const path = (held: string) => lookup + '/held-prompts/' + held;
+      return {
+        read: () => call('GET', lookup, undefined, MINIMUM_SUPPORTED_BUILD),
+        steer: async (held: string) =>
+          (await call('POST', path(held) + '/promote', '{"mode":"steer"}', MINIMUM_SUPPORTED_BUILD))
+            .body,
+        remove: async (held: string) =>
+          (await call('DELETE', path(held), undefined, MINIMUM_SUPPORTED_BUILD)).body,
+      };
+    };
     for (const owner of owners) {
       const conversation_id = owner.link()!;
+      // A phone renders a control for every held prompt. Only the User copy can have one.
+      const phone = phone_queue(conversation_id);
+      let text = 'reply without a sender ID';
+      if (owner.kind === 'ticket') {
+        scripted_instance_controls(
+          registry.registry,
+          'codex',
+        ).capabilities.turns.wakesOnBackgroundCompletion = false;
+        const child = registry.child(conversation_id);
+        for (const task_id of ['agent:a', 'agent:b', 'command:1', 'command:2']) {
+          const task_description = task_id.startsWith('agent:') ? 'Check' : 'run ' + task_id;
+          await child.emit(new BackgroundTaskStarted({ task_id, task_description }), null);
+          await child.emit(new BackgroundTaskEnded({ task_id, task_status: 'completed' }), null);
+        }
+        await child.emit(
+          new BackgroundTaskEnded({ task_id: 'command:2', task_status: 'completed' }),
+          null,
+        );
+        await child.flush_events();
+        await vi.waitFor(() =>
+          expect(
+            database.read((sql) =>
+              sql.all(
+                "SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='background_task_ended'",
+                [conversation_id],
+              ),
+            ),
+          ).toHaveLength(4),
+        );
+        const notices = held_notices(conversation_id);
+        expect(notices).toHaveLength(1);
+        text = notices[0].text;
+        expect(await phone.steer(notices[0].held_prompt_id)).toEqual({ promoted: false });
+        expect(await phone.remove(notices[0].held_prompt_id)).toEqual({ discarded: false });
+      }
       const body = JSON.stringify({
         conversation_id,
-        content: [{ piece: 'text', text: 'reply without a sender ID' }],
+        content: [{ piece: 'text', text }],
         sender_label: 'You',
         mode: 'queue',
       });
       const send = owner.base + '/send';
       if (owner.kind === 'manager') {
+        const old = JSON.stringify({
+          ...JSON.parse(body),
+          sender_message_id: 'old-file',
+          content: [
+            { piece: 'text', text },
+            { piece: 'image', media_type: 'image/png', data: 'iVBORw0KGgo=' },
+          ],
+        });
+        expect(await call('POST', send, old, MINIMUM_SUPPORTED_BUILD)).toMatchObject({
+          status: 422,
+          body: { detail: 'This file was sent in an old way. Attach it again.' },
+        });
+        expect(
+          database.read((sql) => sql.get("SELECT 1 FROM messages WHERE message_id='old-file'")),
+        ).toBeUndefined();
         expect(await call('POST', send, body, MINIMUM_SUPPORTED_BUILD - 1)).toMatchObject({
           status: 426,
           body: { error: { code: 'ios_update_required' } },
@@ -413,11 +488,66 @@ test('a repeated first message reaches each owner once and the repeat is answere
         status: 200,
         body: { conversation_id, fate: 'queued', queue_position: 1 },
       });
-      const lookup = '/conversation/conversations/' + conversation_id;
-      expect(await call('GET', lookup, undefined, MINIMUM_SUPPORTED_BUILD)).toMatchObject({
+      const view = await phone.read();
+      expect(view).toMatchObject({
         status: 200,
-        body: { conversation_id, held_prompts: [{ sender_label: 'owner' }] },
+        body: {
+          conversation_id,
+          held_prompts: [{ sender_label: 'owner', text }],
+          pending_messages: [],
+        },
       });
+      if (owner.kind === 'ticket') {
+        expect(await phone.steer(view.body.held_prompts[0].held_prompt_id)).toMatchObject({
+          promoted: true,
+          fate: 'injected',
+        });
+        await call('POST', send, body, MINIMUM_SUPPORTED_BUILD);
+        const again = (await phone.read()).body.held_prompts[0];
+        expect(await phone.remove(again.held_prompt_id)).toEqual({ discarded: true });
+        const child = registry.child(conversation_id);
+        const late = { task_id: 'command:late', task_description: 'Late result' };
+        await child.emit(new BackgroundTaskStarted(late), null);
+        const before = (await child.inspect()).delivered_text.length;
+        await child.configure('write_prompt', { barrier: 'task-notice' });
+        await child.finish();
+        await child.wait_for_barrier('task-notice');
+        try {
+          // A completion before the native receipt must create a separate durable notice.
+          await child.emit(
+            new BackgroundTaskEnded({ task_id: late.task_id, task_status: 'completed' }),
+            null,
+          );
+          await child.flush_events();
+          await vi.waitFor(() =>
+            expect(held_notices(conversation_id)).toMatchObject([
+              { state: 'sending', text },
+              { state: 'waiting', text: expect.stringContaining(late.task_description) },
+            ]),
+          );
+          const dispatch = await phone.read();
+          expect(dispatch.body).toMatchObject({ held_prompts: [], pending_messages: [] });
+          const prompt = (await child.inspect()).delivered_text.at(-1)!;
+          expect(prompt).toContain(text);
+          expect(prompt).not.toContain(late.task_description);
+          expect(prompt.match(/Check \(agent:[ab]\)|run command:[12]/g)).toEqual([
+            'Check (agent:a)',
+            'Check (agent:b)',
+            'run command:1',
+            'run command:2',
+          ]);
+        } finally {
+          await child.release('task-notice');
+        }
+        await child.finish();
+        await vi.waitFor(() => expect(held_notices(conversation_id)).toEqual([]), {
+          timeout: 5000,
+        });
+        const prompts = (await child.inspect()).delivered_text.slice(before);
+        expect(prompts).toHaveLength(2);
+        expect(prompts[1].match(/Late result/g)).toEqual(['Late result']);
+        expect(prompts[1]).not.toMatch(/Check \(agent:|run command:/);
+      }
     }
     for (const reconnect of [false, true]) {
       const frames = live_frames(
@@ -437,8 +567,12 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // A missing HTTP response before reset must neither create nor send to a second Chief.
     const chief = owners[0];
     const first = chief.link()!;
-    expect((await call('POST', '/chief/conversation/reset')).status).toBe(200);
-    const repeated = await call('POST', chief.base + '/send', first_bodies.get('chief'));
+    expect((await call('POST', '/managers/chief/conversation/reset')).status).toBe(200);
+    const repeated = await call(
+      'POST',
+      '/managers/chief/conversation/send',
+      first_bodies.get('chief'),
+    );
     expect(repeated).toEqual({ status: 200, body: { conversation_id: first, fate: 'started' } });
     expect(chief.link()).toBeNull();
     expect(prompts('repeat-chief')).toEqual([{ conversation_id: first, kind: 'prompt' }]);
@@ -449,7 +583,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
         conversation_id: first,
         outcome: 'delivered',
         refusal_reason: null,
+        refusal_code: null,
         reason: null,
+        conversation_removed: false,
       },
     });
     expect(
@@ -475,9 +611,16 @@ test('a repeated first message reaches each owner once and the repeat is answere
       sender_label: 'You',
       mode: 'queue',
       sender_message_id: queued_id,
+      notification_name: 'Wren',
     });
     const lookup = `/conversation/owner-sends/${queued_id}?owner_kind=manager&owner_id=${manager.id}`;
-    const queued = await call('POST', manager_owner.base + '/send', queued_body);
+    // A phone's reply to a notification keeps its mark through the restart.
+    const queued = await call(
+      'POST',
+      manager_owner.base + '/send',
+      queued_body,
+      MINIMUM_SUPPORTED_BUILD,
+    );
     expect(queued).toEqual({
       status: 200,
       body: { conversation_id: target, fate: 'accepted', message_id: queued_id },
@@ -488,15 +631,28 @@ test('a repeated first message reaches each owner once and the repeat is answere
         conversation_id: target,
         outcome: 'pending',
         refusal_reason: null,
+        refusal_code: null,
         reason: null,
+        conversation_removed: false,
       },
     });
+    // A real agent reports its session before a restart needs it.
+    const holder = registry.child(target);
+    await holder.emit(
+      new VendorSessionCursorRebound({ vendor_session_cursor: 'manager-session' }),
+      null,
+    );
+    await holder.flush_events();
+    await registry.machine.core!.wait_until_quiescent();
     // A held message has no final answer yet, so none is stored.
     expect(
       database.read((sql) =>
-        sql.get('SELECT response FROM owner_send_receipts WHERE message_id=?', [queued_id]),
+        sql.get(
+          "SELECT outcome,json_extract(payload,'$.notification_reply') AS notification_reply FROM messages WHERE message_id=?",
+          [queued_id],
+        ),
       ),
-    ).toEqual({ response: null });
+    ).toEqual({ outcome: null, notification_reply: '{"device_id":"phone","name":"Wren"}' });
     await server.close({ deadline: performance.now() / 1000 + 30 });
     server = undefined;
     server = await start();
@@ -537,28 +693,12 @@ test('a repeated first message reaches each owner once and the repeat is answere
     });
     expect(
       database.read((sql) =>
-        sql.get('SELECT 1 AS held FROM recipient_deliveries WHERE submission_id=?', [
-          `${target}:named-send`,
+        sql.get('SELECT 1 AS held FROM messages WHERE conversation_id=? AND message_id=?', [
+          target,
+          'named-send',
         ]),
       ),
     ).toEqual({ held: 1 });
-    // A file sent with a plain-HTTP message is kept for the recipient's conversation and named in its prompt.
-    const with_file = await call(
-      'POST',
-      '/messages/send',
-      JSON.stringify({
-        ...named,
-        message: 'see file',
-        message_id: 'file-send',
-        files: [{ file_name: 'notes.txt', data: Buffer.from('hello').toString('base64') }],
-      }),
-    );
-    expect(with_file).toMatchObject({ status: 200, body: { fate: 'accepted' } });
-    // The server keeps the bytes under the recipient's conversation before it delivers.
-    const folder = join(dirname(path), 'files', 'conversations', target);
-    expect(
-      readdirSync(folder).some((name) => readFileSync(join(folder, name), 'utf8') === 'hello'),
-    ).toBe(true);
     // The first request failed before selecting content. A lost response and later
     // reset cannot turn it into a first send with a configuration that now validates.
     const preflight_id = 'refused-before-destination';
@@ -576,6 +716,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(failed.body.outcome).toEqual({
       message_id: preflight_id,
       conversation_id: null,
+      refusal_code: null,
+      conversation_removed: false,
       outcome: 'refused',
       // The stored outcome names the cause, not a backend write.
       refusal_reason: 'refused_before_acceptance',

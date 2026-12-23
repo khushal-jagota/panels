@@ -5,6 +5,7 @@ export const mastracode_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('mastracode'),
   client: {
     label: 'MastraCode',
+    account_name: 'Mastra',
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#258867',
   },
@@ -22,17 +23,31 @@ export const mastracode_driver: AgentDriver<null> = {
       feature: 'the MastraCode session and headless APIs',
       version_pattern: /^(\d+\.\d+\.\d+)$/,
     },
+    account_install: { kind: 'npm', package: 'mastracode' },
     status_recipe: {
       executable_name: 'mastracode',
       missing_binary_diagnosis:
         'Install MastraCode and put `mastracode` on PATH or set PLAN_MASTRACODE_EXECUTABLE.',
       identity_arguments: null,
       login_command: null,
-      registry_package_name: null,
+      registry_package_name: 'mastracode',
       native_path_marker: null,
       native_update_command: null,
       manual_only_detail: 'Update MastraCode on the machine that runs it.',
     },
+    sign_in: {
+      kind: 'command',
+      confirms_on_exit: true,
+      arguments: ['login'],
+      answers: [
+        { prompt: /(\d+)\. ChatGPT Plus\/Pro[\s\S]*?Choose an option/, send: '$1' },
+        { prompt: /(\d+)\. Device code[\s\S]*?:/, send: '$1' },
+      ],
+      link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
+      code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
+    // No logout command or ACP logout. auth.json holds every provider it signed in.
+    sign_out: { kind: 'remove_files', paths: ['auth.json'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

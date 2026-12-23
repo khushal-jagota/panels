@@ -10,15 +10,9 @@ import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardWindow } f
 import type { WorkItemTicketGroupKey } from "./workItemPresentation";
 import { whatTheAddressOpens, type WorkspaceAddress, type WorkspaceOpening } from "./workspaceAddress";
 
-// What a page in the workspace reads before its body can draw whole, in one place. The pointer
-// on a link starts these reads. A page changes at the click and draws its head from what the
-// sidebar already holds. Its body waits for these reads and then comes in one piece, so it does
-// not fill in part by part and shows no placeholder for a short wait.
-
 export const ticketView = () => cachedImport("./TicketRoute.svelte", () => import("../routes/TicketRoute.svelte"));
 export const managerView = () => cachedImport("../components/ManagerWorkspace.svelte", () => import("../components/ManagerWorkspace.svelte"));
 
-/** The page an address shows: another view or file on the same page is the same page. */
 export function pageOf(address: WorkspaceAddress): string {
   const opening = whatTheAddressOpens(address);
   if (opening.markedTicketId) return `ticket:${opening.markedTicketId}`;
@@ -27,11 +21,9 @@ export function pageOf(address: WorkspaceAddress): string {
 }
 
 export type PageReads = {
-  /** Everything is already here, so the page can draw now. */
   ready: boolean;
   /** Settles when everything is here. It never rejects: a failed read is the page's to show. */
   done: Promise<void>;
-  /** Stop waiting: the reader went somewhere else. */
   cancel: () => void;
 };
 
@@ -41,17 +33,16 @@ const AHEAD_DEMAND = "page-ahead";
 function has(options: Read): boolean {
   return queryClient.getQueryData(options.queryKey) !== undefined;
 }
-// A read under ten seconds old is not sent again, nor one its query keeps for longer.
 function fetched(options: Read): Promise<unknown> {
   const kept = typeof options.staleTime === "number" ? options.staleTime : 0;
   return queryClient.prefetchQuery({ ...(options as Parameters<typeof queryClient.prefetchQuery>[0]), staleTime: Math.max(10_000, kept) });
 }
-function artifactReads(kind: "ticket" | "manager", id: string): Read[] {
-  return [queries.artifactCatalogSummary(kind, id), queries.artifactCatalogCount(kind, id)];
+/** The closed Artifacts row. No page waits for it: its number comes in a place that is already there. */
+function warmArtifacts(kind: "ticket" | "manager", id: string): void {
+  void fetched(queries.artifactCatalogSummary(kind, id));
+  void fetched(queries.artifactCatalogCount(kind, id));
 }
 
-/** The Tickets card of a Manager's or the Chief's page, as ManagerChildren first asks for it:
- * every group's count, then the rows of the groups that start open. */
 function ticketsCardWindows(navigation: NavigationApplication, owner: ViewOwner): { ready: boolean; next: ViewWindowRequest[] } {
   const effective = navigation.selectors.effective;
   const view = effective ? navigation.presentationFor(effective) : undefined;
@@ -66,7 +57,6 @@ function ticketsCardWindows(navigation: NavigationApplication, owner: ViewOwner)
 
 const settled = (): PageReads => ({ ready: true, done: Promise.resolve(), cancel: () => {} });
 
-// One page's windows are asked for ahead at a time: the latest page the reader reached.
 let stopAhead = () => {};
 
 function ticketsCardRead(navigation: NavigationApplication | undefined, owner: ViewOwner): PageReads {
@@ -91,7 +81,6 @@ function ticketsCardRead(navigation: NavigationApplication | undefined, owner: V
   return { ready: false, done, cancel: () => stop() };
 }
 
-/** The page has drawn and asks for its own windows: the reads made ahead of it can go. */
 export function releasePageAhead(navigation: NavigationApplication | undefined): void {
   navigation?.owner.setDemand(AHEAD_DEMAND, undefined);
 }
@@ -107,15 +96,15 @@ export function readPage(opening: Pick<WorkspaceOpening, "markedTicketId" | "ope
     const id = opening.markedTicketId;
     module(ticketView, "./TicketRoute.svelte");
     reads.push(queries.workspaceTicket(id));
-    // Warm the composer and file band without holding the stage behind either.
+    // Warm the composer without holding the stage behind it.
     void fetched(queries.ticketConversationStartValues(id));
-    for (const read of artifactReads("ticket", id)) void fetched(read);
+    warmArtifacts("ticket", id);
   } else if (opening.openManagerId) {
     const id = opening.openManagerId;
     module(managerView, "../components/ManagerWorkspace.svelte");
-    // The composer names the model it will send to, from the backends list.
     reads.push(queries.managerWorkspaceContent(id), holderPageQuery({ kind: "manager", id }),
-      queries.managerConversationStartValues(id), queries.backends(), ...artifactReads("manager", id));
+      queries.managerConversationStartValues(id), queries.backends());
+    warmArtifacts("manager", id);
     waits.push(ticketsCardRead(navigation, { kind: "manager", id }));
   } else if (opening.chiefMarked) {
     reads.push(queries.chiefSettings(), holderPageQuery({ kind: "chief", id: "chief" }), queries.chiefConversationStartValues(), queries.backends());

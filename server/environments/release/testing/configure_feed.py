@@ -23,8 +23,8 @@ def linux_start(root, service, values, restore):
 
     verify(public_cli if restore else original)
     if restore:
-        # End the catalog experiment. The original unit starts the candidate with no test CA
-        # and no update repository, so this last ordinary-use check cannot contact GitHub.
+        # The original unit starts the candidate with no test CA and no update repository, so this
+        # last check cannot contact GitHub.
         override.write_text("[Service]\nEnvironment=PLAN_UPDATE_REPOSITORY=\n")
     else:
         # The shipped Linux launcher drops NODE_EXTRA_CA_CERTS before exec. The other
@@ -75,11 +75,11 @@ def mac_feed(root, service, values):
         raise RuntimeError(f"No running supervisor for {target}")
     previous = int(pid[1])
     command("bootout", target)
-    # bootout returns while launchd still owns the old job and its server shuts down.
+    # launchctl bootout returns while launchd still owns the old job and its server shuts down.
     while True:
         if inspect() is None:
             try:
-                os.kill(previous, 0)  # Observe the supervisor. No signal is delivered.
+                os.kill(previous, 0)
             except ProcessLookupError:
                 break
         time.sleep(0.25)
@@ -103,7 +103,8 @@ def configure(root, operation, service):
     token.write_text("local-qualification\n")
     token.chmod(0o600)
     values = {
-        "PLAN_UPDATE_REPOSITORY": "qualification/panels",
+        # A home from before the rename still has this name saved, and must find each new release.
+        "PLAN_UPDATE_REPOSITORY": "khushal-jagota/headroom",
         "PLAN_UPDATE_TOKEN_FILE": str(token),
         "HTTPS_PROXY": "http://127.0.0.1:" + str(int(operation)),
         "NO_PROXY": "127.0.0.1,localhost,::1",

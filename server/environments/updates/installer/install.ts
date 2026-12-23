@@ -1,12 +1,19 @@
 import { existsSync, lstatSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { is_object } from '../codec.ts';
-import { read_record_json } from '../attempts.ts';
 import { release_update_marker, with_installer_lock } from '../../write_admission.ts';
 import { forget_served_folder_moves } from './folder_moves.ts';
-import { assert_installer_path, PREVIOUS_APP_PREFIX, STAGED_APP_PREFIX } from './configuration.ts';
+import { assert_installer_path, STAGED_APP_PREFIX } from './configuration.ts';
 import { error_detail, InstallFailed } from './commands.ts';
-import { pin_existing, release_path, select_release, selected_release } from './selection.ts';
+import {
+  installed_sha,
+  release_path,
+  select_release,
+  selected_release,
+  selected_sha,
+} from './selection.ts';
+import { next_recovery_action } from '../logic/recovery.ts';
+import { read_recovery_facts, restore_previous_release } from '../recovery.ts';
 import { InstallationRecord } from './record.ts';
 import type { InstallerEffects, InstallerIO, InstallerRequest } from './contracts.ts';
 
@@ -27,22 +34,6 @@ function directory(path: string): boolean {
       ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(String(error.code))
     )
       return false;
-    throw error;
-  }
-}
-function installed_sha(app: string): unknown {
-  assert_installer_path(app);
-  assert_installer_path(join(app, 'manifest.json'));
-  try {
-    const value = read_record_json(join(app, 'manifest.json'));
-    return is_object(value) ? (value.app_sha ?? null) : null;
-  } catch (error) {
-    if (
-      (error instanceof Error && 'code' in error) ||
-      error instanceof SyntaxError ||
-      error instanceof TypeError
-    )
-      return null;
     throw error;
   }
 }
@@ -75,25 +66,31 @@ async function roll_back(
   request: InstallerRequest,
   effects: InstallerEffects,
   record: InstallationRecord,
-  attempt: Record<string, unknown>,
   reason: string,
-  previous_moved: boolean,
-  new_app_moved: boolean,
+  resumed: boolean,
   signal: AbortSignal,
   lifetime_lock_fd: number,
 ): Promise<1> {
   signal.throwIfAborted();
-  const from_sha = field(attempt, 'from_sha'),
-    to_sha = field(attempt, 'to_sha');
-  const staged = join(request.current_root, STAGED_APP_PREFIX + to_sha);
-  const backup = attempt.backup,
-    restore_data = new_app_moved && typeof backup === 'string';
+  const next = next_recovery_action(
+    read_recovery_facts(request.data_directory, request.current_root),
+  );
+  // The record keeps its last durable step, so the next reader refuses for the same reason.
+  if (next.action !== 'restore_previous' && next.action !== 'check_previous')
+    throw new InstallFailed(
+      next.action === 'keep_closed'
+        ? next.reason
+        : 'The update record changed while its installer ran',
+    );
+  // This process stopped the service and selected nothing, so there is nothing to undo.
+  const unchanged = !resumed && next.action === 'check_previous';
+  const data_restored =
+    next.action === 'restore_previous' ? next.backup !== null : next.data_restored;
   try {
     if (
-      !previous_moved &&
-      !new_app_moved &&
+      unchanged &&
       effects.recover_unchanged &&
-      (await effects.recover_unchanged(from_sha))
+      (await effects.recover_unchanged(next.from_sha))
     ) {
       record.record(
         'failed',
@@ -103,31 +100,27 @@ async function roll_back(
       release_update_marker(request.data_directory, request.attempt_id);
       return 1;
     }
-    if (previous_moved || new_app_moved) {
+    if (!unchanged) {
       signal.throwIfAborted();
       await effects.service('stop');
       signal.throwIfAborted();
       record.record('rollback_service_stopped');
     }
-    // Data before apps: a kill between them leaves the new app in place, which its
-    // next start settles before admission (interrupted_install.ts).
-    if (restore_data) {
-      signal.throwIfAborted();
-      await effects.restore(backup, lifetime_lock_fd);
-      signal.throwIfAborted();
-      record.record('rollback_database_restored');
-    }
-    if (new_app_moved) {
-      select_release(request.current_root, from_sha);
-      move(release_path(request.current_root, to_sha), staged, signal);
-    }
-    record.record('rollback_app_restored');
+    if (next.action === 'restore_previous')
+      await restore_previous_release(
+        request.current_root,
+        next,
+        record,
+        (backup) => effects.restore(backup, lifetime_lock_fd),
+        signal,
+      );
+    else record.record('rollback_app_restored');
     signal.throwIfAborted();
     await effects.service('start');
     signal.throwIfAborted();
     record.record('rollback_service_started');
     signal.throwIfAborted();
-    const healthy = await effects.healthy(from_sha, request.attempt_id);
+    const healthy = await effects.healthy(next.from_sha, request.attempt_id);
     signal.throwIfAborted();
     if (!healthy)
       throw new InstallFailed('the previous version did not pass its health check either');
@@ -151,7 +144,7 @@ async function roll_back(
   record.record(
     'failed',
     'failed',
-    `${reason}, so Regular Staff went back to ${restore_data ? 'the previous version and its data' : 'the previous version'}.${auxiliary_detail ? ' ' + auxiliary_detail : ''}`,
+    `${reason}, so Regular Staff went back to ${data_restored ? 'the previous version and its data' : 'the previous version'}.${auxiliary_detail ? ' ' + auxiliary_detail : ''}`,
   );
   release_update_marker(request.data_directory, request.attempt_id);
   return 1;
@@ -191,16 +184,10 @@ async function install_locked(
   const record = new InstallationRecord(request),
     attempt = record.claim();
   if (attempt === null) {
-    const existing = record.read();
-    if (
-      existing.attempt_id === request.attempt_id &&
-      (existing.state === 'done' || existing.state === 'failed') &&
-      is_object(existing.steps) &&
-      !Object.hasOwn(existing.steps, 'rollback_failed')
-    ) {
-      // A power loss can separate the durable result from the unlink.
+    const facts = read_recovery_facts(request.data_directory, request.current_root);
+    // A power loss can separate the durable result from the unlink.
+    if (next_recovery_action(facts).action === 'open_writes')
       release_update_marker(request.data_directory, request.attempt_id);
-    }
     io.stderr('This update attempt is not waiting to install; nothing was changed.\n');
     return 2;
   }
@@ -210,20 +197,12 @@ async function install_locked(
     staged = join(request.current_root, STAGED_APP_PREFIX + to_sha);
   if (is_object(attempt.steps) && Object.hasOwn(attempt.steps, 'installer_started')) {
     await effects.resume_interrupted?.();
-    const active = selected_release(request.current_root);
-    const candidate_selected = active === release_path(request.current_root, to_sha);
-    if (!candidate_selected && installed_sha(app) !== from_sha)
-      throw new InstallFailed(
-        'Unable to identify the installed release after an interrupted update',
-      );
     return roll_back(
       request,
       effects,
       record,
-      attempt,
       'The installer restarted before it committed the update',
       true,
-      candidate_selected,
       signal,
       lifetime_lock_fd,
     );
@@ -237,7 +216,7 @@ async function install_locked(
     release_update_marker(request.data_directory, request.attempt_id);
     return 1;
   }
-  if (installed_sha(app) !== from_sha) {
+  if (selected_sha(request.current_root) !== from_sha || installed_sha(app) !== from_sha) {
     record.record(
       'failed',
       'failed',
@@ -255,11 +234,8 @@ async function install_locked(
     return 1;
   }
 
-  // The serving home staged and fully checked this copy before the stop (service.ts).
   const staged_copy =
     typeof attempt.staged_snapshot === 'string' ? attempt.staged_snapshot : undefined;
-  let previous_moved = false,
-    new_app_moved = false;
   try {
     signal.throwIfAborted();
     await effects.service('stop');
@@ -279,17 +255,16 @@ async function install_locked(
       if (typeof attempt.backup !== 'string')
         throw new InstallFailed('The database snapshot was not recorded');
     }
-    pin_existing(request.current_root, from_sha);
-    previous_moved = true;
     const target = release_path(request.current_root, to_sha);
     if (existsSync(target)) rmtree(target);
     move(staged, target, signal);
     record.record('selecting');
     select_release(request.current_root, to_sha);
-    new_app_moved = true;
     record.record('app_swapped');
     signal.throwIfAborted();
     await effects.schema_steps(lifetime_lock_fd, typeof attempt.backup === 'string');
+    signal.throwIfAborted();
+    await effects.correct_services?.();
     signal.throwIfAborted();
     await effects.service('start');
     signal.throwIfAborted();
@@ -304,17 +279,7 @@ async function install_locked(
       error instanceof InstallFailed
         ? error.message
         : `The new version could not be installed (${problem(error)})`;
-    return roll_back(
-      request,
-      effects,
-      record,
-      attempt,
-      reason,
-      previous_moved,
-      new_app_moved,
-      signal,
-      lifetime_lock_fd,
-    );
+    return roll_back(request, effects, record, reason, false, signal, lifetime_lock_fd);
   }
   record.record('healthy');
   let completion_detail: string | null = null;
@@ -335,21 +300,19 @@ async function install_locked(
   for (const folder of readdirSync(request.current_root)) {
     const path = join(request.current_root, folder);
     if (
-      (folder.startsWith(PREVIOUS_APP_PREFIX) || /^\.release-[0-9a-f]{40}$/.test(folder)) &&
+      /^\.release-[0-9a-f]{40}$/.test(folder) &&
       path !== release_path(request.current_root, from_sha) &&
       path !== selected_release(request.current_root)
     )
       rmtree(path, true);
   }
-  rmtree(join(request.current_root, 'app-previous'), true);
   if (staged_copy !== undefined && typeof attempt.backup === 'string')
     await verify_caught_up_snapshot(effects, record, attempt.backup, from_sha, signal);
   return 0;
 }
 /**
- * The stopped check covered the source. Check the published image independently. The home
- * serves again, so nothing here can undo the update. The check's child records its result.
- * Restore checks every image again before use.
+ * The home already serves again, so this late snapshot check cannot undo the update; its child
+ * records the result.
  */
 async function verify_caught_up_snapshot(
   effects: InstallerEffects,

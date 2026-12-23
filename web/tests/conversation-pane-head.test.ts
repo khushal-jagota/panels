@@ -1,6 +1,6 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
-import { conversationState, copyText, dockStatusFrom, type ConversationStateFacts, type DockStatus, interruptedFrom, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../src/lib/conversation/dockPresentation";
+import { askWaitingFor, conversationState, copyText, dockStatusFrom, type ConversationStateFacts, type DockStatus, interruptedFrom, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../src/lib/conversation/dockPresentation";
 import ConversationDockRow from "../src/components/conversation/ConversationDockRow.svelte";
 import { conversationMenuRows } from "../src/lib/pageHeader/logic/conversationMenu";
 
@@ -33,13 +33,10 @@ describe("the opened pane's top bar", () => {
 
   it("says a failure honestly, from what last happened", () => {
     expect(paneFailureFrom({ lastBoundaryFailed: true, latestKind: "turn_ended" })).toBe("turn_failed");
-    // A refused message is the newest thing; the failed turn before it is not repeated.
     expect(paneFailureFrom({ lastBoundaryFailed: false, latestKind: "prompt_refused" })).toBe("not_delivered");
     expect(paneFailureFrom({ lastBoundaryFailed: true, latestKind: "prompt_refused" })).toBe("not_delivered");
-    // A message sent after a failure is the person moving on.
     expect(paneFailureFrom({ lastBoundaryFailed: false, latestKind: "prompt" })).toBeNull();
     expect(paneFailureFrom({ lastBoundaryFailed: false, latestKind: "prompt_uncertain" })).toBeNull();
-    // The failure's callout in the thread says it; the top bar does not say it again.
     expect(paneHeadStatus({ ...quiet, failure: "turn_failed" })).toBeNull();
     expect(conversationState({ ...quiet, failure: "turn_failed" })).toMatchObject({ state: "failed", text: "Turn failed", mark: "alert" });
     expect(conversationState({ ...quiet, failure: "not_delivered" })).toMatchObject({ state: "undelivered", text: "Message not delivered", mark: "alert" });
@@ -55,7 +52,7 @@ describe("the opened pane's top bar", () => {
     expect(conversationState({ ...all, activity: "background", failure: "not_delivered" }).state).toBe("undelivered");
     expect(conversationState({ ...all, activity: "working", failure: null }).state).toBe("working");
     expect(conversationState({ ...all, activity: "idle", failure: null }).state).toBe("setting-up");
-    expect(conversationState({ ...all, activity: "idle", failure: null, workerSetup: false })).toMatchObject({ state: "interrupted", text: "Interrupted", mark: "stop" });
+    expect(conversationState({ ...all, activity: "idle", failure: null, workerSetup: false })).toMatchObject({ state: "interrupted", text: "Stopped", mark: "stop" });
     expect(conversationState(quiet)).toMatchObject({ state: "idle", text: "", mark: null });
   });
 
@@ -74,18 +71,26 @@ describe("the dock's status line", () => {
     dockStatusFrom({ ...clocks, offline, conversation: { ...quiet, ...facts } });
   it("says the agent's activity, whatever else waits", () => {
     expect(status({ workerSetup: true })).toEqual({ kind: "setting-up", clock: null });
+    const firstCopy = dockStatusFrom({ ...clocks, setupClock: "1m 12s", conversation: { ...quiet, workerSetup: true, firstCopy: true } });
+    expect(rest(firstCopy)).toContain("Getting the code for the first time · ");
+    expect(rest(firstCopy)).toContain("1m 12s");
+    expect(rest(firstCopy)).toContain('data-conversation-system-mark="spinner"');
     expect(status({ activity: "working" })).toEqual({ kind: "working", clock: "2m 14s" });
     const failedSend = rest(status({ activity: "background", failure: "not_delivered" }));
     expect(failedSend).toContain("Message not delivered");
     expect(failedSend).toContain("2m 14s");
     expect(status({})).toEqual({ kind: "idle", clock: null });
-    // A failure, a stop or a proposal on the page says itself elsewhere; the dock says Idle.
     for (const facts of [{ waitingOnPage: "approval" as const },
       { failure: "turn_failed" as const }, { failure: "not_delivered" as const }, { interrupted: true }]) {
       expect(status(facts)).toEqual({ kind: "idle", clock: null });
     }
-    // A proposal on the page does not stop the agent: a running turn still says Working.
-    expect(status({ activity: "working", waitingOnPage: "approval" })).toEqual({ kind: "working", clock: "2m 14s" });
+    const proposal = { waitingOnPage: "approval" as const };
+    for (const activity of ["working", "background"] as const) {
+      expect(status({ activity, ...proposal })).toEqual({ kind: "working", clock: "2m 14s" });
+      expect(status({ activity, failure: "not_delivered" }).kind).toBe("working");
+    }
+    expect(status({ workerSetup: true, ...proposal }).kind).toBe("setting-up");
+    expect(status({ workerSetup: true, failure: "turn_failed" }).kind).toBe("setting-up");
   });
   it("says only Machine offline while the machine cannot be read, setting up or not", () => {
     expect(status({ activityUncertain: true, workerSetup: true }, true)).toEqual({ kind: "offline", clock: null });
@@ -93,11 +98,14 @@ describe("the dock's status line", () => {
   });
   const rest = (status: DockStatus, props: Record<string, unknown> = {}) =>
     render(ConversationDockRow, { props: { onToggle: () => {}, status, ...props } }).body.replace(/<!--[^]*?-->/g, "");
-  // Risk: a running turn with an open ask read "Working" in the dock while the rest of the app
-  // said it waits. Every reader draws the server's one activity. The open row is the open
-  // conversation's only live clock, so it must keep its status, readable, once opened.
+  // Risk: A running turn with an open ask read Working in the dock while the rest of the app said
+  // it waits.
   it("says a running turn with an open ask waits, in the closed and the open dock row and the conversation state", () => {
-    for (const waitingFor of ["approval", "answer"] as const) {
+    const permission = { kind: "permission" as const, request_id: "a", row_key: "e1", source_sequence: 1 };
+    const input = { kind: "user_input" as const, request_id: "b", row_key: "e2", source_sequence: 2 };
+    for (const pending_user_input of [null, input]) {
+      const waitingFor = askWaitingFor({ pending_permission: permission, pending_user_input });
+      expect(waitingFor).toBe(pending_user_input ? "answer" : "approval");
       const facts = { ...quiet, activity: "waiting_for_you" as const, waitingFor, elapsed: "41s" };
       const words = waitingFor === "approval" ? "Needs User permission" : "Needs User answer";
       const dock = dockStatusFrom({ conversation: facts, offline: false, turnClock: "41s" });
@@ -124,16 +132,14 @@ describe("the options menu's workspace fact", () => {
 
 describe("the open conversation's options in the page's ••• menu", () => {
   const actions = { stop: () => {}, startNew: () => {}, openHistory: () => {}, copyWorkspace: () => {} };
-  const rows = (readOnly: boolean, stoppable: boolean) => conversationMenuRows(
-    { readOnly, stoppable, hasHistory: true, workspaceFolder: "/srv/t/worktree" }, actions)
-    .map(row => "run" in row && row.confirm ? `${row.label} (asks)` : row.label);
+  const rows = (readOnly: boolean, stoppable: boolean, messagesWaitInTheQueue = false) => conversationMenuRows(
+    { readOnly, stoppable, messagesWaitInTheQueue, hasHistory: true, workspaceFolder: "/srv/t/worktree" }, actions)
+    .map(row => "run" in row && row.confirm ? `${row.label}: ${row.confirm}` : row.label);
 
-  it("leads with Stop while a turn is open, and asks before New conversation ends the current one", () => {
-    expect(rows(false, true)).toEqual(["Stop the turn", "New conversation (asks)", "Earlier conversations…", "Copy workspace path"]);
-    expect(rows(false, false)).toEqual(["New conversation (asks)", "Earlier conversations…", "Copy workspace path"]);
-  });
-
-  it("offers a read-only conversation nothing that changes it", () => {
+  it("leads with Stop while a turn is open, says what New conversation ends, and changes nothing when read-only", () => {
+    const ends = "New conversation: Confirm — this ends the current one";
+    expect(rows(false, true)).toEqual(["Stop the turn", ends, "Earlier conversations…", "Copy workspace path"]);
+    expect(rows(false, false, true)).toEqual([`${ends}. Queued messages will be discarded.`, "Earlier conversations…", "Copy workspace path"]);
     expect(rows(true, true)).toEqual(["Earlier conversations…", "Copy workspace path"]);
   });
 });

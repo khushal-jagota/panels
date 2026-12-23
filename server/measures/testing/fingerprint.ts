@@ -1,4 +1,3 @@
-/** Fixed-identity direct oracle companion. No database or server starts. */
 import { readFileSync } from 'node:fs';
 import { parse_numeric_json } from '../../core/http/numeric_json.ts';
 import { fingerprint_bytes, fingerprint, parse_write } from '../logic/manual.ts';

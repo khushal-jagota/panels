@@ -1,36 +1,41 @@
-/** Risk: a Ticket that an agent creates leaves no entry in its chat, an entry lands for a
- * creation that was refused, or a person's own creation lands in some chat. Gap: the create
- * route was proven only for the Ticket it makes. Reuse the real core and record fixture.
- * The same risk holds for a proposal an agent files and a decision it makes: Team shows them
- * only from these rows, and a replayed decision must not add a second one. A chat that cannot
- * take the row must not stop the decision. */
+/** Risk: An agent-created Ticket can leave no chat entry, or an entry for a refused creation. A drafted
+ *  package can leave no card or a card for each draft, or an open page can miss the new draft. */
 import { expect, test } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { loadConfig } from '../core/config.ts';
+import { RealClock } from '../core/clock.ts';
+import { manager_agent_key } from '../managers/supervisors.ts';
+import { create_manager } from '../managers/data.ts';
+import { CODING_PACKAGE } from '../packages/coding/package.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket, read_ticket_by_conversation_id } from '../tickets/data/index.ts';
+import { routes as packages } from '../packages/routes.ts';
 import { routes } from '../tickets/routes.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
-import { manager } from './ticket_fixture.ts';
 import { setup } from './conversation_core_fixture.ts';
 
 test('an agent creation records the real Ticket in the chat that asked, and only there', async () => {
-  const f = setup();
+  let changes = 0;
+  const f = setup({ database: { onChange: () => (changes += 1) } });
   const conversation_id = 'creating-chat';
   await f.core.start_conversation(
     new ConversationStartRequest({ conversation_id, model: 'model', workspace_folder: '/w' }),
   );
   f.database.write((tx) =>
     tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
-      'chief_of_staff',
+      'manager_chief',
       conversation_id,
     ]),
   );
   const app = await createApp(
     loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path }),
-    { database: f.database, conversationSystem: f.core, areas: [{ prefix: '/api', routes }] },
+    {
+      database: f.database,
+      conversationSystem: f.core,
+      areas: [routes, packages].map((area) => ({ prefix: '/api', routes: area })),
+    },
   );
   const headers = { Authorization: `Bearer ${issue_launch_token(f.database, conversation_id)}` };
   const create = (payload: Record<string, unknown>, as: Record<string, string>) =>
@@ -44,7 +49,11 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     expect((await create({ ...ticket, worker_type: 'absent' }, headers)).statusCode).toBe(400);
     expect((await create(ticket, {})).statusCode).toBe(200);
     expect(entries()).toEqual([]);
-    const supervisor = { kind: 'manager', id: manager(f.database, 'Orchard') };
+    const orchard = f.database.write((tx) => {
+      tx.run("INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','model','medium')");
+      return create_manager(tx, { title: 'Orchard', project_id: null, clock: new RealClock() }).id;
+    });
+    const supervisor = { kind: 'manager', id: orchard };
     const created = await create(
       { ...ticket, manager: supervisor, ceiling_holder: supervisor, ceiling: 'what_changes' },
       headers,
@@ -54,8 +63,8 @@ test('an agent creation records the real Ticket in the chat that asked, and only
       { kind: 'ticket_created', ticket_id: created.json().id, title: 'Named in the chat' },
     ]);
 
-    // The source Ticket owns this chat even after a restart. Only an accepted handoff
-    // can leave a creation event there, and it must not start a step on the new Ticket.
+    // Only an accepted handoff can leave a creation event in the source Ticket's chat, and it
+    // must not start a step on the new Ticket.
     const chat = 'worker-chat';
     await f.core.start_conversation(
       new ConversationStartRequest({
@@ -106,8 +115,6 @@ test('an agent creation records the real Ticket in the chat that asked, and only
       { kind: 'ticket_created', ticket_id: delegated.json().id, title: handoff.title },
     ]);
 
-    // The Worker's proposal lands in its own chat. The decision lands in the deciding chat,
-    // once: a replay or a refused decision made nothing new.
     const ticket_id: string = created.json().id;
     const stage = f.database.read((sql) => read_ticket(sql, ticket_id).stage);
     const proposed = await app.inject({
@@ -126,6 +133,27 @@ test('an agent creation records the real Ticket in the chat that asked, and only
       expect.objectContaining({ kind: 'ticket_created' }),
       { kind: 'proposal_filed', ...named },
     ]);
+    for (const decision of ['approve', 'send_back']) {
+      const old = await app.inject({
+        method: 'POST',
+        url: `/api/tickets/${ticket_id}/decision-operations/op-1`,
+        headers,
+        payload: {
+          decision,
+          field,
+          proposal_id: Number(pending.proposal_id),
+          message: 'Keep the proposal.',
+          attachments: [
+            { piece: 'file', data: 'YQ==', file_name: 'review.txt', media_type: 'text/plain' },
+          ],
+        },
+      });
+      expect(old.statusCode).toBe(422);
+      expect(old.json()).toEqual({ detail: 'This file was sent in an old way. Attach it again.' });
+      expect(f.database.read((sql) => read_ticket(sql, ticket_id).pending_proposal)).toEqual(
+        pending.pending_proposal,
+      );
+    }
     const decide = (operation: string) =>
       app.inject({
         method: 'POST',
@@ -146,8 +174,36 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     ]);
     expect(f.store.read_events_after(chat, 0)).toHaveLength(3);
 
-    // The row is a courtesy. While the chat refuses writes (sealed for an update here), the
-    // Chief still decides, and no chat gains a row.
+    const author = 'author-chat';
+    await f.core.start_conversation(
+      new ConversationStartRequest({
+        conversation_id: author,
+        model: 'model',
+        workspace_folder: '/w',
+      }),
+    );
+    f.database.write((tx) =>
+      tx.run('UPDATE agents SET conversation_id=? WHERE agent_key=?', [
+        author,
+        manager_agent_key(orchard),
+      ]),
+    );
+    const { avatar: _avatar, colour: _colour, ...draft } = CODING_PACKAGE;
+    for (const line of ['First line', 'Second line']) {
+      const before = changes;
+      const saved = await app.inject({
+        method: 'PUT',
+        url: `/api/managers/${orchard}/package`,
+        headers: { Authorization: `Bearer ${issue_launch_token(f.database, author)}` },
+        payload: { ...draft, line },
+      });
+      expect(saved.json().draft.line).toBe(line);
+      expect(changes).toBeGreaterThan(before);
+    }
+    expect(f.store.read_events_after(author, 0).map((row) => row.payload)).toEqual([
+      { kind: 'package_drafted', manager_id: orchard, title: 'Coding' },
+    ]);
+
     f.core.write_admission.close('update', 'sealed');
     const brief = f.database.read((sql) => read_ticket(sql, delegated.json().id));
     const approved = await app.inject({

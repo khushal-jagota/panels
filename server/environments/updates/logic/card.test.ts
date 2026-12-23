@@ -1,6 +1,6 @@
 /**
- * Risk: the card is the one source of update words for web, iPhone and the desktop page. A
- * wrong rule hides an action, claims a finished update, or misses a device that must update.
+ * Risk: A wrong rule hides an action, claims a finished update, or misses a device that must
+ * update.
  */
 import { expect, test } from 'vitest';
 import { installed_update_labels } from '../../release/testing/installed_update_labels.ts';
@@ -165,6 +165,8 @@ test('only an offer warns about the devices its limits leave behind', () => {
     'Your desktop app needs an update first.',
     'Office needs an update to continue.',
   ]);
+  const old_name = { ...office, device_id: 'old-name', protocol_version: 3 };
+  expect(at('available', { ...offer, client_versions: [old_name] }).warnings).toEqual([]);
   for (const client of [
     { ...office, protocol_version: 3, outbox_format: 2 },
     { ...office, protocol_version: 6, outbox_format: 1 },
@@ -209,6 +211,11 @@ test('keeps old card fields readable and only promises restoration after the pre
   expect(() =>
     installed_update_labels({ ...copy, failed: { ...previous, title: current.title } }),
   ).toThrow();
+  // The server adds why it refuses the newest release. The failed-update screen must show it.
+  const refused = 'It is back. The newest release failed its trust check.';
+  expect(at('failed', { attempt: failed, detail: refused }).experience?.failure?.detail).toBe(
+    refused,
+  );
   for (const facts of [
     { ...running, app_sha: failed.to_sha },
     { ...running, writes_admitted: false },

@@ -1,4 +1,3 @@
-/** Fixed foreground entry. The supervisor, not APP, owns ordinary signals. */
 import {
   application_launch,
   lifecycle_launch_root,
@@ -8,7 +7,7 @@ import { run_server_supervisor } from './supervisor.ts';
 
 try {
   if (process.argv.length !== 2)
-    throw new Error('Foreground Panels entrypoint accepts no arguments');
+    throw new Error('Foreground Regular Staff entrypoint accepts no arguments');
   const root = await lifecycle_launch_root();
   const context = await resolve_unit_lifecycle_context(
     { runtime_directory: '' },
@@ -23,6 +22,6 @@ try {
     port: context.port,
   });
 } catch (error) {
-  console.error(error instanceof Error ? error.message : 'Panels foreground startup failed');
+  console.error(error instanceof Error ? error.message : 'Regular Staff foreground startup failed');
   process.exitCode = 1;
 }

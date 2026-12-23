@@ -1,9 +1,9 @@
-/** Machine-scoped control requests share the authenticated mailbox and its journal. */
 import type { SqliteCommandMailbox } from './home_mailbox.ts';
 import type { MachinePresenceService } from './home_presence.ts';
 import type { BackendRequest, JsonObject } from './wire.generated.ts';
 import { BackendControlSecrets } from './backend_control_secrets.ts';
 import { BACKEND_CONTROL_LIMIT_SECONDS, USAGE_SUMMARY_LIMIT_SECONDS } from './configuration.ts';
+import { GITHUB_CONTROL_KEY } from '../github/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -11,6 +11,8 @@ import { observe_shutdown } from '../conversation/shutdown.ts';
 export interface MachineBackendControls {
   request(request: BackendRequest, options?: { signal?: AbortSignal }): Promise<JsonObject>;
   readonly available: boolean;
+  /** The machine's code can install agents. Absent: it cannot. */
+  readonly installs?: boolean;
   submit_return_url?(
     backend_key: string,
     session_id: string,
@@ -45,18 +47,28 @@ export class HomeBackendControlRelay implements MachineBackendControls {
       this.presence.supports_backend_controls()
     );
   }
+  get installs(): boolean {
+    return this.presence.supports_backend_controls('install_backend');
+  }
   request(request: BackendRequest, options: { signal?: AbortSignal } = {}): Promise<JsonObject> {
     if (this.cancellation.signal.aborted)
       return Promise.reject(new ServerLifecycleError('Machine backend controls are stopped.'));
     if (!this.available)
       return Promise.reject(new HttpError(503, 'The selected machine is unavailable.'));
+    if (
+      request.backend_key === GITHUB_CONTROL_KEY &&
+      !this.presence.supports_backend_controls('github_status')
+    )
+      return Promise.reject(new HttpError(503, 'Update machine code before you connect GitHub.'));
     if (!this.presence.supports_backend_controls(request.operation))
       return Promise.reject(
         new HttpError(
           503,
           request.operation === 'read_usage_summary'
             ? 'Update machine code before you read its recorded usage.'
-            : 'Update machine code before you update a provider CLI.',
+            : request.operation === 'install_backend'
+              ? 'Update Regular Staff on this machine before you install an agent.'
+              : 'Update machine code before you update a provider CLI.',
         ),
       );
     const signal =
@@ -100,13 +112,19 @@ export class HomeBackendControlRelay implements MachineBackendControls {
         command.command_id,
         request.operation === 'update_backend'
           ? null
-          : request.operation === 'read_usage_summary'
+          : ['read_usage_summary', 'github_repositories'].includes(request.operation)
             ? USAGE_SUMMARY_LIMIT_SECONDS
             : BACKEND_CONTROL_LIMIT_SECONDS,
         { signal },
       );
-      if (result?.backend_result == null)
-        throw new HttpError(503, 'The selected machine did not answer.');
+      if (result?.backend_result == null) {
+        // 503: taken back before the machine got it. 504: the machine can still run it.
+        const taken_back = await this.mailbox.withdraw_waiting(
+          command.command_id,
+          'delivery_withdrawn',
+        );
+        throw new HttpError(taken_back ? 503 : 504, 'The selected machine did not answer.');
+      }
       const error = result.backend_result.error;
       if (error && typeof error === 'object' && !Array.isArray(error))
         throw new HttpError(

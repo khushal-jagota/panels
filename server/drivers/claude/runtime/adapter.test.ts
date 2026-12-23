@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { setup } from '../../../tests/conversation_core_fixture.ts';
 import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_safety_refusal } from '../../../conversation/safety_refusal.ts';
@@ -10,8 +11,10 @@ import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { expect, it, vi } from 'vitest';
 import { ResolvedConversationStart } from '../../../conversation/contracts.ts';
+import type { BackendEventValue, TurnToken } from '../../../conversation/backends/contracts.ts';
 import {
   AgentMessageCompleted,
+  AgentTurnStarted,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
   BackendStreamEnded,
@@ -207,6 +210,7 @@ async function live_child(
     model?: string;
     vendor_session_cursor?: string | null;
     client?: Partial<ClaudeSdkClient>;
+    notice?: import('../../../conversation/backends/contracts.ts').SessionNotice;
     start_agent_turn?: import('../../../conversation/backends/contracts.ts').BackendEventSink['start_agent_turn'];
     report?: import('../../../conversation/backends/contracts.ts').BackendEventSink['report'];
     message_files?: import('../../../conversation/message_files.ts').ConversationMessageFiles;
@@ -302,7 +306,10 @@ async function live_child(
       path_of: () => '/synthetic/unused',
     },
   });
-  await child.start(start, { vendor_session_cursor: options.vendor_session_cursor ?? null });
+  await child.start(start, {
+    vendor_session_cursor: options.vendor_session_cursor ?? null,
+    notice: options.notice,
+  });
   const content = text_message_content('hello');
   const prompt = (turn_number: number, reasoning_effort_change: string | null) =>
     child.write_prompt({ conversation_id, turn_number }, content, {
@@ -485,7 +492,18 @@ it('restarts shell clocks after a Worker turn and retries only a shell Claude st
       uuid: 'notice',
       session_id: null,
     });
+    // A shell's launch can name its parent before the list. A second
+    // shell can carry that link only in the list, ahead of the Agent start.
+    emit({
+      ...idle,
+      type: 'system',
+      subtype: 'task_started',
+      parent_task_id: 'agent',
+      uuid: 'shell',
+      session_id: null,
+    });
     snapshot([idle, active, agent]);
+    snapshot([idle, { ...active, parent_task_id: 'agent' }, agent]);
     emit({
       ...agent,
       type: 'system',
@@ -496,8 +514,17 @@ it('restarts shell clocks after a Worker turn and retries only a shell Claude st
     });
     await vi.advanceTimersByTimeAsync(5 * hour);
     expect(state.reported.filter((event) => event instanceof BackgroundTaskStarted)).toEqual([
-      new BackgroundTaskStarted({ task_id: 'idle', task_description: 'Quiet' }),
+      new BackgroundTaskStarted({
+        task_id: 'idle',
+        task_description: 'Quiet',
+        parent_task_id: 'agent',
+      }),
       new BackgroundTaskStarted({ task_id: 'active', task_description: 'Busy' }),
+      new BackgroundTaskStarted({
+        task_id: 'active',
+        task_description: 'Busy',
+        parent_task_id: 'agent',
+      }),
       new BackgroundTaskStarted({ task_id: 'agent', task_description: 'Other' }),
     ]);
     await state.prompt(1, 'low');
@@ -591,6 +618,19 @@ it('ends a resumed turn on the result for its prompt, not on the CLI result befo
     TurnEnded,
   ]);
   expect(relevant[1]).toMatchObject({ input_tokens: 7, output_tokens: 3 });
+  // Claude's own answer for a model that it cannot use, as version 2.1.354 sends it.
+  await prompt(2, 'low');
+  frame({
+    type: 'assistant',
+    uuid: 'refusal',
+    session_id: null,
+    parent_tool_use_id: null,
+    error: 'model_not_found',
+    message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'No.' }] },
+  });
+  result('refused-result', [prompt_uuids[1]!], { is_error: true, result: 'No.' });
+  await vi.waitFor(() => expect(turn_endings).toHaveLength(2));
+  expect(turn_endings.map((ending) => ending.model_not_found)).toEqual([false, true]);
   await child.stop();
 });
 
@@ -611,10 +651,14 @@ it('keeps a turn open across an error result for no prompt, and fails it when th
 });
 
 // Risk: a turn whose prompt has no id, or a cancelled turn, stops ending on a result that names no
-// prompt. A steer into a compaction turn, or a cancel, would then leave the turn open.
+// prompt. A steer into a compaction turn, or a cancel, would then leave the turn open. The cancel
+// also names the steers that Claude dropped unread, and only from its answer to the interrupt.
 it('ends a turn without a prompt id, and a cancelled turn, on a result that names no prompt', async () => {
-  const { child, content, prompt, turn_endings, result } =
-    await child_with_named_results('old-endings');
+  let dropped: string[] = [];
+  const { child, content, prompt, turn_endings, result } = await child_with_named_results(
+    'old-endings',
+    { interrupt_and_cancel_queued: async () => [new Set(dropped), new Set()] },
+  );
   const token = { conversation_id: 'old-endings', turn_number: 1 };
   await child.write_prompt(token, content, {
     sender_label: 'Owner',
@@ -628,9 +672,14 @@ it('ends a turn without a prompt id, and a cancelled turn, on a result that name
   await vi.waitFor(() => expect(turn_endings).toHaveLength(1));
   expect(turn_endings[0]).toMatchObject({ ending: 'completed' });
   await prompt(2, 'low');
+  const [read, unread] = [randomUUID(), randomUUID()];
+  for (const message_id of [read, unread])
+    await child.steer({ ...token, turn_number: 2 }, content, { sender_label: 'Owner', message_id });
+  // Claude can also name a message that this turn does not own.
+  dropped = [unread, randomUUID()];
   const cancelled = child.cancel_running_turn();
   result('interrupted-result', [], { terminal_reason: 'aborted_streaming' });
-  await cancelled;
+  expect(await cancelled).toEqual({ unread_steers: [unread] });
   expect(turn_endings[1]).toMatchObject({ ending: 'interrupted', child_disposition: 'reusable' });
   await child.stop();
 });
@@ -989,10 +1038,14 @@ it('waits for autonomous activation before cancellation and then accepts the nex
   >();
   const start_agent_turn = vi.fn(() => gate.promise);
   const interrupt = vi.fn(async () => [new Set<string>(), new Set<string>()] as const);
+  const checkout = { text: 'Fresh checkout', delivered: vi.fn() };
   const state = await live_child('pending-cancel', {
     start_agent_turn,
+    notice: checkout,
     client: { interrupt_and_cancel_queued: interrupt },
   });
+  expect(state.sdk_options.systemPrompt).toMatchObject({ append: checkout.text });
+  expect(checkout.delivered).toHaveBeenCalledOnce();
   try {
     state.deliver({ value: snapshot, done: false });
     state.deliver({
@@ -1059,18 +1112,25 @@ it('aborts a pending autonomous receipt when the Claude child stops', async () =
   }
 });
 
+type CoreFixture = ReturnType<typeof setup>;
+/** The core takes a saved event as the machine inbox gives it. */
+function take_event(f: CoreFixture, turn: TurnToken | null, event: BackendEventValue) {
+  return f.core.take_backend_event(turn, event, { conversation_id: 'core' });
+}
+async function start_core_turn(f: CoreFixture, reason: string): Promise<TurnToken | null> {
+  const { result } = await take_event(f, null, new AgentTurnStarted({ reason }));
+  return result.applied ? (result.turn as unknown as TurnToken) : null;
+}
+
 // Prior driver-only cases miss the core settlement barrier that must release a stale steer.
-it('a stale local steer releases the prior ending and autonomous activation', async () => {
+it('a stale steer releases the prior ending and autonomous activation', async () => {
   const { observe_promise } = await import('../../../core/promise_observer.ts');
   const { PromptDeliveryQueued } = await import('../../../conversation/contracts.ts');
   const f = setup();
   await f.start();
   await f.send();
   const core_state = f.core.conversations.get('core')!;
-  const sink = core_state.child_event_sink!;
-  const start_agent_turn = vi.fn((reason: string, signal?: AbortSignal) =>
-    sink!.start_agent_turn!(reason, signal),
-  );
+  const start_agent_turn = vi.fn((reason: string) => start_core_turn(f, reason));
   const native = await live_child('core', { start_agent_turn });
   core_state.child = native.child;
   const gate = new Deferred<void>();
@@ -1092,7 +1152,7 @@ it('a stale local steer releases the prior ending and autonomous activation', as
     });
     await entered.promise;
     // The driver ended its old turn. Its durable end waits behind the admitted steer.
-    await sink.report(core_state.running_turn!.token, new TurnEnded({ ending: 'completed' }));
+    void take_event(f, core_state.running_turn!.token, new TurnEnded({ ending: 'completed' }));
     const frames = JSON.parse(
       readFileSync(
         new URL('../testing/fixtures/background-handback.recorded.json', import.meta.url),
@@ -1135,15 +1195,14 @@ it('interrupts a refused autonomous activation and keeps a fresh prompt separate
   await f.start();
   await f.send();
   const core_state = f.core.conversations.get('core')!;
-  const sink = core_state.child_event_sink!;
-  const start_agent_turn = vi.fn((reason: string, signal?: AbortSignal) =>
-    sink!.start_agent_turn!(reason, signal),
-  );
+  const start_agent_turn = vi.fn((reason: string) => start_core_turn(f, reason));
   const interrupt_native = vi.fn(async () => [new Set<string>(), new Set<string>()] as const);
   let fresh_uuid = '';
   const native = await live_child('core', {
     start_agent_turn,
-    report: (turn, event) => sink.report(turn, event),
+    report: async (turn, event) => {
+      await take_event(f, turn, event);
+    },
     client: {
       interrupt_and_cancel_queued: interrupt_native,
       watch_user_message: (uuid) => {
@@ -1168,7 +1227,7 @@ it('interrupts a refused autonomous activation and keeps a fresh prompt separate
     steering = f.core.interrupt('core');
     await entered.promise;
     // The driver ended its old turn. The core owns cancellation of the prior turn.
-    await sink.report(core_state.running_turn!.token, new TurnEnded({ ending: 'completed' }));
+    void take_event(f, core_state.running_turn!.token, new TurnEnded({ ending: 'completed' }));
     const frames = JSON.parse(
       readFileSync(
         new URL('../testing/fixtures/background-handback.recorded.json', import.meta.url),
@@ -1263,6 +1322,7 @@ it.each(['owned-first', 'background-first'] as const)(
     };
     const child = {
       reference,
+      capability: 'native-refused-capability',
       native: native.child,
       active_turn: null,
       pending_agent_turn: null,
@@ -1279,7 +1339,6 @@ it.each(['owned-first', 'background-first'] as const)(
       native_children:
         children as unknown as import('../../../executor/machine/runner/contracts.ts').MachineNativeChildrenContract,
       publication: { add: async () => {} },
-      live: null,
       supports_agent_turns: () => true,
       confirm_agent_turn: confirm,
     }).event_sink(reference);

@@ -1,8 +1,12 @@
+import { read_supervisor, update_supervisor } from '../managers/data.ts';
+import { CHIEF_ID } from '../managers/supervisors.ts';
+import { is_new_skill_name } from '../skills/new_name.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { check_edited_from } from '../core/stale_save.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
@@ -26,6 +30,7 @@ import {
   delete_definition,
   find_definition,
 } from '../worker_types/store.ts';
+import { keep_stage_designs } from '../worker_types/stage_designs.ts';
 import { render_workflow_guide } from '../worker_types/guidance.ts';
 import {
   read_skill,
@@ -35,7 +40,12 @@ import {
   publish_skill,
   with_skill_publication_lock,
 } from '../skills/service.ts';
-import { has_skill, read_skill_source, write_skill_source } from '../skills/data.ts';
+import {
+  has_skill,
+  read_skill_source,
+  read_skill_source_rows,
+  write_skill_source,
+} from '../skills/data.ts';
 import { render_skill_from_existing_frontmatter, render_new_skill } from '../skills/logic.ts';
 import type {
   ManagedChiefSettings,
@@ -44,16 +54,14 @@ import type {
   WorkerManagementSummary,
   WorkerManagementDetail,
 } from './contracts.ts';
-export const CHIEF_SETTINGS_KEY = 'chief_of_staff';
 export const CHIEF_SKILL_NAME = 'panels-chief-of-staff';
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
-/** The model is checked on `machine_id`: the Chief's machine for the Chief, else the home. */
 export function resolve_launch_defaults(
   sql: ReadSql,
   raw: unknown,
-  machine_id = HOME_MACHINE_ID,
+  machine_id = home_machine_id(sql),
 ): ManagedWorkerLaunchDefaults {
   const defaults = validate_launch_defaults(raw);
   require_usable_model(
@@ -99,12 +107,6 @@ export function read_worker_management_detail(
     settings: read_worker_settings(sql, registry, worker_type),
   };
 }
-export function read_worker_launch_defaults_for_ticket_creation(
-  registry: WorkerTypeRegistry,
-  worker_type: string,
-): ManagedWorkerLaunchDefaults {
-  return launch_defaults(registry.require(worker_type).worker_profile);
-}
 export function update_worker_launch_defaults(
   database: Database,
   worker_type: string,
@@ -122,7 +124,6 @@ export function update_worker_launch_defaults(
     read_worker_settings(sql, configured_worker_type_registry(), worker_type),
   );
 }
-/** `GET /api/workers`: the supported Workers and the Chief with its conversation signals. */
 export function read_worker_roster(sql: ReadSql) {
   return {
     workers: read_worker_management_index(configured_worker_type_registry()),
@@ -130,31 +131,16 @@ export function read_worker_roster(sql: ReadSql) {
   };
 }
 export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
-  const row = sql.get<
-    LaunchConfiguration & {
-      label: string;
-      recap: string;
-      recap_updated_at: number | null;
-      recap_requested_at: number | null;
-    }
-  >(
-    'SELECT label, employee_backend, employee_launch_model, employee_launch_reasoning_effort, recap, recap_updated_at, recap_requested_at FROM chief_settings WHERE employee_id = ?',
-    [CHIEF_SETTINGS_KEY],
-  );
-  if (!row) fail('managed Chief settings are invalid');
+  const row = read_supervisor(sql, CHIEF_ID);
   return {
-    employee_id: CHIEF_SETTINGS_KEY,
-    label: row!.label,
-    recap: row!.recap,
-    recap_updated_at: row!.recap_updated_at,
-    recap_requested_at: row!.recap_requested_at,
+    employee_id: CHIEF_ID,
+    label: row.title,
+    recap: row.recap,
+    recap_updated_at: row.recap_updated_at,
+    recap_requested_at: row.recap_requested_at,
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
     skill: read_skill(sql, CHIEF_SKILL_NAME),
-    launch_defaults: {
-      employee_backend: row!.employee_backend,
-      employee_launch_model: row!.employee_launch_model,
-      employee_launch_reasoning_effort: row!.employee_launch_reasoning_effort,
-    },
+    launch_defaults: { ...row.manager_launch_configuration },
   };
 }
 export function update_chief_recap(
@@ -176,37 +162,36 @@ export function update_chief_recap_in_transaction(
     Object.keys(payload).join(',') !== 'recap' ||
     typeof (payload as Record<string, unknown>).recap !== 'string'
   )
-    fail('Chief recap requires exactly one string recap');
+    fail('The Boss recap requires exactly one string recap');
   const recap = (payload as { recap: string }).recap;
-  validate_recap(recap);
-  tx.run(
-    'UPDATE chief_settings SET recap = ?, recap_updated_at = ?, recap_requested_at = ? WHERE employee_id = ?',
-    [
-      recap,
-      recap.trim() ? options.now : null,
-      options.recap_requested ? options.now : null,
-      CHIEF_SETTINGS_KEY,
-    ],
-  );
+  update_supervisor(tx, CHIEF_ID, { ...options, edits: { recap } });
   return read_chief_settings(tx);
 }
 export function update_chief_launch_defaults(
   database: Database,
   payload: unknown,
+  edited_from?: unknown,
 ): ManagedChiefSettings {
   const d = validate_launch_defaults(payload);
   return database.write((tx) => {
-    tx.run(
-      'UPDATE chief_settings SET employee_backend = ?, employee_launch_model = ?, employee_launch_reasoning_effort = ? WHERE employee_id = ?',
-      [
-        d.employee_backend,
-        d.employee_launch_model,
-        d.employee_launch_reasoning_effort,
-        CHIEF_SETTINGS_KEY,
-      ],
-    );
+    check_edited_from(edited_from, read_chief_settings(tx).launch_defaults, d, 'model choice');
+    write_chief_launch_defaults(tx, d);
     return read_chief_settings(tx);
   });
+}
+export function write_chief_launch_defaults(
+  tx: TransactionSql,
+  defaults: ManagedWorkerLaunchDefaults,
+): void {
+  tx.run(
+    'UPDATE managers SET manager_backend=?,manager_model=?,manager_reasoning_effort=? WHERE id=?',
+    [
+      defaults.employee_backend,
+      defaults.employee_launch_model,
+      defaults.employee_launch_reasoning_effort,
+      CHIEF_ID,
+    ],
+  );
 }
 export function save_worker_type_definition(
   database: Database,
@@ -214,23 +199,39 @@ export function save_worker_type_definition(
   skill: Record<string, unknown> | null,
   options: { now: number; database_parent: string },
   edited_from: WorkerTypeDefinition | null = null,
+  /** What must be saved together with the Worker type, or not at all. */
+  with_save: (tx: TransactionSql) => void = () => {},
 ): WorkerTypeDefinition {
   return with_skill_publication_lock(options.database_parent, (root) => {
     const { definition, text } = database.write((tx) => {
       const stored = find_definition(tx, submitted.worker_type);
-      const definition = resolve_preset_save(stored, edited_from, submitted, skill !== null);
+      const definition = resolve_preset_save(
+        stored,
+        edited_from,
+        // The stored record names each design, so a repeat must name it too.
+        keep_stage_designs(tx, submitted),
+        skill !== null,
+      );
       const profile = definition.worker_profile;
       require_usable_model(
         tx,
         require_conversation_backend_key(profile.default_backend),
         profile.default_model,
-        HOME_MACHINE_ID,
-        stored?.worker_profile.default_backend === profile.default_backend &&
-          stored.worker_profile.default_model === profile.default_model
-          ? 'saved'
-          : 'pick',
+        home_machine_id(tx),
       );
       const name = profile.specialist_skill;
+      if (stored?.worker_profile.specialist_skill !== name) {
+        if (!is_new_skill_name(name))
+          fail(
+            `The skill name "${name}" is not valid. Use lowercase letters a to z, digits, hyphens and underscores. Start with a letter or a digit.`,
+            { skill_name: name },
+          );
+        // Old names can have capitals. Agent launches and Mac disks treat both spellings as one name.
+        if (read_skill_source_rows(tx).some((row) => row.skill_name.toLowerCase() === name))
+          fail(`The skill name "${name}" is taken. Choose another skill name.`, {
+            skill_name: name,
+          });
+      }
       const patch = skill === null ? null : normalize_skill_patch(name, skill);
       const body = render_workflow_guide(definition);
       if (patch && 'markdown_body' in patch && patch.markdown_body !== body)
@@ -252,7 +253,8 @@ export function save_worker_type_definition(
       parse_skill(text, name);
       write_skill_source(tx, name, text, { now: options.now, generated_from_workflow: true });
       write_definition(tx, definition, options.now);
-      return { definition, text };
+      with_save(tx);
+      return { definition: read_definition(tx, definition.worker_type), text };
     });
     database.read(load_worker_runtime_definitions);
     try {

@@ -1,9 +1,6 @@
 <script lang="ts">
+  import { CHIEF_LABEL } from "../../../../server/shared/identity.ts";
   import { linkLabels } from "../../lib/markdownLinks";
-  /** The ⌘K command menu: a search field over every command, grouped. "This page" holds the
-   *  current page's actions, "Go to" the places, "App" the window's own. Typing also lists
-   *  Managers and Tickets from the sidebar's data, which is already loaded. Every row shows its
-   *  key. ↑↓ move, ↩ runs, esc or ⌘K closes. */
   import { tick } from "svelte";
   import KeyCaps from "./KeyCaps.svelte";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../../lib/review/return";
@@ -18,7 +15,6 @@
   let { place }: { place: "review" | "settings" | "other" } = $props();
 
   type Row = { label: string; detail?: string; key?: ShortcutId; run: () => void };
-  /** Shown before a search narrows them, Managers and Tickets join only while typing. */
   const SEARCH_LIMIT = 40;
 
   const navigation = navigationApplication();
@@ -31,7 +27,6 @@
 
   const open = $derived(keyboardOverlay.open === "commands");
 
-  /** The menu stays on screen while it leaves, so it can turn back if it is opened again. */
   let closing = $state(false);
   $effect(() => {
     if (!dialog) return;
@@ -53,7 +48,7 @@
 
   const PAGE_ACTIONS: { id: ShortcutId; name: string }[] = [
     { id: "approve", name: "Approve" }, { id: "sendBack", name: "Send back" }, { id: "skip", name: "Skip" },
-    { id: "openTicket", name: "Open ticket" }, { id: "conversation", name: "Open conversation" }, { id: "lens", name: "Focus or Full" },
+    { id: "openTicket", name: "Open Worker" }, { id: "conversation", name: "Open conversation" }, { id: "lens", name: "Focus or Full" },
     { id: "reviewNew", name: NEW_RETURN_LABEL }, { id: "reviewSkipped", name: SKIPPED_RETURN_LABEL },
   ];
 
@@ -70,7 +65,7 @@
     const here = PAGE_ACTIONS.flatMap(({ id, name }) => pageAction(id, name));
     const places: Row[] = [
       ...(place === "review" ? [] : [{ label: "Review", detail: waiting ? `${waiting} waiting` : "Nothing waiting", key: "review" as const, run: () => runShortcut("review") }]),
-      { label: "The Boss", run: () => { window.location.hash = workspaceAddress({ kind: "chief" }); } },
+      { label: CHIEF_LABEL, run: () => { window.location.hash = workspaceAddress({ kind: "chief" }); } },
       ...(shortcutAction("usage") ? [{ label: "Usage", key: "usage" as const, run: () => runShortcut("usage") }] : []),
       ...(place === "settings" ? [] : [{ label: "Settings", key: "settings" as const, run: () => runShortcut("settings") }]),
     ];
@@ -86,7 +81,7 @@
         label: manager.title, detail: manager.project ?? undefined,
         run: () => { window.location.hash = workspaceAddress({ kind: "manager", id: manager.id }); },
       }))]);
-      all.push(["Tickets", presentation.tickets.filter((ticket) => !ticket.terminal).map((ticket) => ({
+      all.push(["Workers", presentation.tickets.filter((ticket) => !ticket.terminal).map((ticket) => ({
         label: ticket.title, detail: ticket.awaiting_approval ? "Needs User review" : ticket.stage_label ?? ticket.stage,
         run: () => { window.location.hash = workspaceAddress({ kind: "ticket", id: ticket.id }); },
       }))]);
@@ -131,7 +126,6 @@
       event.preventDefault();
       close();
     } else return;
-    // The menu answered it: nothing under it hears the key.
     event.stopPropagation();
   }
 </script>
@@ -164,7 +158,6 @@
 </dialog>
 
 <style>
-  /* On the raised plane, over a scrim, a little below the window's top. */
   .command-menu { width:min(600px, calc(100% - 32px)); max-width:none; max-height:none; margin:min(14vh, 120px) auto auto; padding:0; border:0; border-radius:var(--radius-lg);
     background:var(--surface-raised); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-dialog); overflow:hidden; }
   .command-menu::backdrop { background:var(--scrim); }

@@ -1,17 +1,39 @@
 import CryptoKit
 import Foundation
 
-/// Names can change, and two homes can use the same Manager ID. Never put the home URL in an intent.
+/// Never put the home URL in an intent; names can change, and two homes can use the same Manager
+/// ID.
 enum ShareSuggestion {
     static func identifier(home: URL, owner: ConversationOwner) -> String {
-        SHA256.hash(data: Data((home.absoluteString + "\n" + owner.path).utf8)).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: Data((home.absoluteString + "\n" + owner.savedName).utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }
 
 struct ShareManager: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let title: String
-    let project: String
+    let project: String?
+}
+
+/// The Manager list lives beside the home's address in the keychain, because the app cannot erase
+/// what the extension keeps on its own.
+struct SavedShareManagers: Sendable {
+    static let key = "Share managers"
+    private struct Saved: Codable { let home: URL; let managers: [ShareManager] }
+    var read: @Sendable () -> Data?
+    var store: @Sendable (Data) -> Void
+
+    func managers(for home: URL) -> [ShareManager] {
+        guard let saved = read().flatMap({ try? JSONDecoder().decode(Saved.self, from: $0) }), saved.home == home else { return [] }
+        return saved.managers
+    }
+    func save(_ managers: [ShareManager], for home: URL) {
+        if let data = try? JSONEncoder().encode(Saved(home: home, managers: managers)) { store(data) }
+    }
+
+    static let shared = SavedShareManagers(
+        read: { (try? SharedServerAddress.read(key)) ?? nil },
+        store: { try? SharedServerAddress.store($0, for: key) })
 }
 
 private struct ShareManagerPage: Decodable {
@@ -29,7 +51,7 @@ extension MessageTransport {
             var request = try self.request(try url("/api/managers", query: [
                 .init(name: "detail", value: "summary"), .init(name: "settled", value: "false"),
                 .init(name: "limit", value: "100"), .init(name: "offset", value: String(offset))]))
-            request.timeoutInterval = 25
+            request.timeoutInterval = RequestLimits.standard
             let (data, response) = try await self.data(for: request, navigation: false)
             try Self.validate(response, data: data)
             let page = try Self.decoder().decode(ShareManagerPage.self, from: data)
@@ -45,8 +67,6 @@ import Intents
 import UIKit
 import os
 
-/// The app publishes the avatar choices. Both processes paint only the recipient
-/// of an accepted message, from the artwork in the containing app.
 struct SharePortrait: Codable, Equatable, Sendable {
     let name: String
     let look: AvatarLook
@@ -73,17 +93,28 @@ struct SharePortrait: Codable, Equatable, Sendable {
 }
 
 extension ShareSuggestion {
+    static let portraitsKey = "Share portraits"
     private static let log = Logger(subsystem: "com.khushaljagota.panels", category: "Share suggestions")
-    private static let key = "Share portraits"
+
+    static func forgetSaved() throws {
+        let portraits = Result { try SharedServerAddress.remove(portraitsKey) }
+        let managers = Result { try SharedServerAddress.remove(SavedShareManagers.key) }
+        try portraits.get(); try managers.get()
+    }
+
+    static func forgetHome() {
+        do { try forgetSaved() } catch { log.error("Could not forget the old home's Managers: \(error.localizedDescription)") }
+        Task { try? await INInteraction.deleteAll() }
+    }
 
     private static func portraits() -> [String: SharePortrait] {
-        guard let data = SharedServerAddress.data(for: key) else { return [:] }
+        guard let data = SharedServerAddress.data(for: portraitsKey) else { return [:] }
         return (try? JSONDecoder().decode([String: SharePortrait].self, from: data)) ?? [:]
     }
 
     /// Only a full active list can establish that a Manager disappeared. Keep the old key
     /// if SiriKit fails, so another refresh can retry the deletion.
-    static func refresh(active: Set<String>, updates: [String: SharePortrait]) async {
+    static func refresh(home: URL, active: Set<String>, updates: [String: SharePortrait]) async {
         let old = portraits()
         var next = old.merging(updates) { _, new in new }
         for id in old.keys where !active.contains(id) {
@@ -94,9 +125,10 @@ extension ShareSuggestion {
                 next[id] = nil
             } catch { log.error("Could not remove a share suggestion: \(error.localizedDescription)") }
         }
-        guard !Task.isCancelled else { return }
+        // An erase or a change of home can finish while this waits. Its names must not come back.
+        guard !Task.isCancelled, SharedServerAddress.read() == home else { return }
         if old != next, let data = try? JSONEncoder().encode(next) {
-            SharedServerAddress.write(data, for: key)
+            SharedServerAddress.write(data, for: portraitsKey)
         }
     }
 

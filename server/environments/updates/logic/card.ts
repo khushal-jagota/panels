@@ -1,4 +1,3 @@
-/** The update card's words. Web, the iPhone and the desktop update page draw this card. */
 import type {
   MachineUpdateState,
   UpdateCardFacts,
@@ -52,7 +51,7 @@ function experience(facts: UpdateCardFacts): UpdateCardExperience {
     failure:
       attempt?.state === 'failed'
         ? {
-            detail: attempt.detail,
+            detail: (facts.state === 'failed' ? facts.detail : null) ?? attempt.detail,
             previous_version_available:
               !!attempt.from_sha &&
               attempt.from_sha === facts.app_sha &&
@@ -118,7 +117,6 @@ export function update_card(facts: UpdateCardFacts): UpdateCardView {
   }
 }
 
-/** With no server update in question, the card speaks for the machines and the last check. */
 function settled(facts: UpdateCardFacts): Pick<UpdateCardView, 'title' | 'tone' | 'detail'> {
   const installed =
     facts.attempt?.state === 'done' &&
@@ -133,7 +131,6 @@ function settled(facts: UpdateCardFacts): Pick<UpdateCardView, 'title' | 'tone' 
     return { title: 'Updating machines…', tone: 'changing', detail };
   if (rows.some((row) => row.state === 'waiting'))
     return { title: 'Machine updates', tone: 'done', detail };
-  // A failed check is a problem even after an install. The install shows only while unchecked.
   if (unchecked)
     return { title: 'Couldn’t check for updates', tone: 'wrong', detail: facts.detail };
   if (facts.state === 'up_to_date') return { title: 'Up to date', tone: 'done', detail: null };
@@ -141,7 +138,6 @@ function settled(facts: UpdateCardFacts): Pick<UpdateCardView, 'title' | 'tone' 
   return { title: 'Not checked for updates', tone: 'done', detail: null };
 }
 
-/** An offer, a running update, or a failed one that offers Try again, which stops agents again. */
 function impact(facts: UpdateCardFacts): UpdateCardView['impact'] {
   const interruption: UpdateInterruption | null | undefined =
     facts.state === 'available'
@@ -156,10 +152,6 @@ function impact(facts: UpdateCardFacts): UpdateCardView['impact'] {
     : { sentence: 'Work continues', agents: [] };
 }
 
-/**
- * While a newer release is offered, each machine describes that offer. Only a target that the
- * last update left unfinished stays, so the owner can still see and retry it.
- */
 function card_machines(facts: UpdateCardFacts): readonly MachineUpdateState[] {
   if (facts.state !== 'available' || facts.available === null) return facts.machines;
   return facts.machines.map((machine) =>
@@ -187,7 +179,6 @@ function machine_label(machine: MachineUpdateState): UpdateCardMachine['label'] 
   }
 }
 
-/** Only the update on offer warns about the devices it will affect. */
 function device_warnings(facts: UpdateCardFacts): string[] {
   const limits = facts.available?.compatibility;
   if (!limits) return [];
@@ -212,8 +203,9 @@ function device_warnings(facts: UpdateCardFacts): string[] {
           client.protocol_version > limits.machine.maximum_protocol_version)) ||
         (client.outbox_format !== undefined && client.outbox_format !== limits.outbox_format))
     ) {
-      const name = facts.machines.find((row) => row.machine_id === client.device_id)?.name;
-      warnings.add(`${name ?? 'A machine'} needs an update to continue.`);
+      // The record of a name that a machine no longer uses stays, and no update can change it.
+      const machine = facts.machines.find((row) => row.machine_id === client.device_id);
+      if (machine) warnings.add(`${machine.name} needs an update to continue.`);
     }
   }
   return [...warnings];

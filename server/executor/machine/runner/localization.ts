@@ -1,4 +1,4 @@
-/** Resolve each child's native folder and replace only the VPS transport identity. */
+import { CHIEF_LABEL } from '../../../shared/identity.ts';
 import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { stat } from 'node:fs/promises';
@@ -32,6 +32,7 @@ import {
   EXECUTOR_CAPABILITY_ENV,
   NATIVE_SKILLS_DIR_ENV,
 } from '../configuration.ts';
+import type { ExecutorPaths } from '../configuration.ts';
 import type { MachineNativeChildrenOptions } from './contracts.ts';
 import { prepare_agent_home } from '../../../agent_homes/agent_home.ts';
 import { child_owner } from './logic/child_owner.ts';
@@ -84,7 +85,6 @@ function workspace_failure(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   return error.message;
 }
-/** A workspace that the start names: a home-relative mapping, an absolute path, or the executor's. */
 async function mapped_workspace(
   input: StartRun,
   options: MachineNativeChildrenOptions,
@@ -122,11 +122,11 @@ async function mapped_workspace(
     throw new BackendSpawnFailed(`Workspace unavailable: ${workspace_failure(error)}`);
   }
 }
-type LocalizationOptions = MachineNativeChildrenOptions & Pick<WorkspaceOptions, 'defer_clone'>;
+type LocalizationOptions = MachineNativeChildrenOptions &
+  Pick<WorkspaceOptions, 'defer_clone' | 'on_fresh_copy' | 'on_default_branch'>;
 interface LocalizedFolder {
   readonly workspace_folder: string;
   readonly role_text: string;
-  /** A Ticket's `artifacts/` folder, named to its Worker as PLAN_TICKET_ARTIFACTS_DIR. */
   readonly ticket_artifacts: string | null;
   readonly managed_ticket_folder: string | null;
 }
@@ -153,6 +153,9 @@ async function localize_ticket_folder(
       }
       workspace = await prepare_workspace(folder, ticket_id, repository, {
         ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
+        on_fresh_copy: options.on_fresh_copy,
+        on_default_branch: options.on_default_branch,
+        after_move: input.bring_ticket_files === true,
         git_execution: options.workspace_git,
         mirror_root: join(options.paths.root, 'cache', 'git-mirrors'),
       });
@@ -162,18 +165,24 @@ async function localize_ticket_folder(
     throw new BackendSpawnFailed(`Ticket worktree unavailable: ${workspace_failure(error)}`);
   }
   const link = served_ticket_link(ticket_id, '<relative-path>');
+  const open_file =
+    'To open a file that your Brief or a message names, run `panels file get <link>`. ';
   const role_text = managed
-    ? `\n\nPanels starts you in the Ticket folder at ${folder}. ` +
-      'Panels owns this Ticket workspace. ' +
+    ? `\n\nRegular Staff starts you in the Ticket folder at ${folder}. ` +
+      'Regular Staff owns this Ticket workspace. ' +
       `Use the supplied worktree at ${workspace}. ` +
-      'Do not create or remove worktrees. Keep scratch and dependencies inside it. ' +
+      'Do not create or remove worktrees. Keep dependencies inside it, and use TMPDIR for files that you can lose. ' +
       `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
+      open_file +
       'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +
-      'Panels removes the complete Ticket folder seven days after the Ticket ends, ' +
-      'unless unpublished or uncommitted work prevents safe removal.'
+      'Remove your disposable build output after its last use. Keep only rebuildable files in build-cache/. ' +
+      'Regular Staff can clear that cache on backlog. Rebuild missing output on resume or reopen. ' +
+      'Before Done, check that origin holds your commits. ' +
+      'Regular Staff clears all but logs seven days after Done or on deletion.'
     : `\n\nThis existing conversation keeps its original workspace at ${workspace}. ` +
       'Continue the work there, including any unpublished changes. ' +
-      `Write reviewable output under ${artifacts}, and link it as ${link}.`;
+      `Write reviewable output under ${artifacts}, and link it as ${link}. ` +
+      open_file.trimEnd();
   return {
     workspace_folder: managed ? folder : workspace,
     role_text,
@@ -181,37 +190,45 @@ async function localize_ticket_folder(
     managed_ticket_folder: managed ? folder : null,
   };
 }
-/**
- * Machine code prepares the Chief's or a Manager's own home, including on the local link.
- */
+export type Supervisor = Extract<MachineChildOwner, { kind: 'chief' | 'manager' }>;
+/** Called under the workspace lock, because a Manager's older folder can get its new owner here. */
+export function supervisor_folder(
+  paths: ExecutorPaths,
+  owner: Supervisor,
+  { previous_manager_id, resuming }: { previous_manager_id?: string; resuming: boolean },
+): string {
+  if (owner.kind === 'chief') return paths.chief_home;
+  if (previous_manager_id !== undefined)
+    paths.manager_workspaces.handoff(
+      paths.managers,
+      owner.id,
+      previous_manager_id,
+      resuming,
+      paths.former_manager_root,
+    );
+  return paths.manager_home(owner.id);
+}
 async function supervisor_home(
   input: StartRun,
-  owner: Extract<MachineChildOwner, { kind: 'chief' | 'manager' }>,
+  owner: Supervisor,
   options: MachineNativeChildrenOptions,
 ): Promise<string> {
   try {
-    if (owner.kind === 'manager' && input.previous_manager_id !== undefined)
-      options.paths.manager_workspaces.handoff(
-        options.paths.managers,
-        owner.id,
-        input.previous_manager_id,
-        input.vendor_session_cursor != null,
-        options.paths.former_manager_root,
-      );
-    const home =
-      owner.kind === 'chief' ? options.paths.chief_home : options.paths.manager_home(owner.id);
+    const home = supervisor_folder(options.paths, owner, {
+      previous_manager_id: input.previous_manager_id,
+      resuming: input.vendor_session_cursor != null,
+    });
     const new_home =
       owner.kind === 'chief' ||
       options.paths.manager_workspaces.existing_folder(owner.id) === undefined;
     await create_directory(options, home, new_home);
-    // The file sync sends a Manager's artifacts/, and the owner sees it. The Chief has none.
     if (owner.kind === 'manager') await create_directory(options, join(home, ARTIFACTS_DIRECTORY));
     await prepare_agent_home(home, owner.kind);
     return home;
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;
     throw new BackendSpawnFailed(
-      `${owner.kind === 'chief' ? 'Chief' : 'Manager'} home unavailable: ${workspace_failure(error)}`,
+      `${owner.kind === 'chief' ? CHIEF_LABEL : 'Manager'} home unavailable: ${workspace_failure(error)}`,
     );
   }
 }
@@ -256,7 +273,10 @@ export async function localize_start(
   let role_text = (resolved.role_materials?.role_text ?? '') + folder.role_text;
   if (folder.managed_ticket_folder !== null && platform() === 'darwin') {
     role_text +=
-      '\nFor a disposable simulator, use `panels simulator clone <SOURCE_UDID>`. Use the returned UDID only for this Ticket. Never share the clone. After the Ticket ends, Panels can shut down the clone and delete it on a later pass.';
+      '\nFor a disposable simulator, use `panels simulator clone <SOURCE_UDID>`. Record the exact UDID of every simulator you create, including direct simctl devices. ' +
+      'After last use, shut down and delete each by UDID. Never select by name or delete the source device. ' +
+      'If a Manager requests a handoff, keep that device active. For a Regular Staff clone, first run `panels simulator handoff <UDID>` and check that it succeeds. ' +
+      'Pass its UDID and deletion duty to the next Worker. Delete any device you receive after last use.';
     identity.set(
       'XCODE_XCCONFIG_FILE',
       await prepare_xcode_compilation_cache(

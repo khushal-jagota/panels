@@ -1,4 +1,5 @@
 /** Hosted Python/VPS peer. One real Mac invocation, with scripted provider bindings. */
+import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -82,7 +83,7 @@ const options = () => ({ deadline: performance.now() / 1000 + 20 });
 const configuration = {
   paths: new ExecutorPaths(input.root),
   revision: input.revision,
-  executor_id: 'test-executor',
+  executor_id: ORIGINAL_MAC_MACHINE_ID,
   panels_server_url: server_address,
   runtime: input.runtime ?? { child: true, ready_path: null, handoff_path: null },
   http: local === null ? { tls: { ca: await readFile(input.ca_path) } } : {},
@@ -120,6 +121,9 @@ const opened = (gate: Promise<void>, signal?: AbortSignal) =>
         }),
       ]);
 let final_event_on_stop = false;
+/** Conversations whose agent process cannot get its kill. */
+let ignored_stops: string[] = [];
+let failed_starts: string[] = [];
 const catalog_observed = { calls: 0, cancelled: 0 };
 const calls = {
   starts: 0,
@@ -149,6 +153,7 @@ const real_children = new Map<
     release: (() => void) | null;
   }
 >();
+const real_child_starts: { conversation_id: string; vendor_session_cursor: string | null }[] = [];
 let retired_sink: BackendEventSink | undefined;
 const sinks = new Map<string, BackendEventSink>(),
   turns = new Map<string, TurnToken>();
@@ -186,7 +191,7 @@ const bindings: MachineHostBindings = {
       factory: (resolved) => {
         if (real_child_conversations.has(resolved.conversation_id)) {
           return (values) => {
-            const child = new ScriptedChild(values.event_sink);
+            const child = new ScriptedChild(values.event_sink, { binds_session_cursor: true });
             const entry: {
               child: ScriptedChild;
               dead: boolean;
@@ -195,6 +200,14 @@ const bindings: MachineHostBindings = {
               release: (() => void) | null;
             } = { child, dead: false, entered: false, hold: null, release: null };
             real_children.set(resolved.conversation_id, entry);
+            const start = child.start.bind(child);
+            child.start = async (resolved_start, start_options) => {
+              real_child_starts.push({
+                conversation_id: resolved.conversation_id,
+                vendor_session_cursor: start_options.vendor_session_cursor,
+              });
+              await start(resolved_start, start_options);
+            };
             const write_prompt = child.write_prompt.bind(child);
             child.write_prompt = async (...args) => {
               if (entry.dead)
@@ -271,7 +284,6 @@ const bindings: MachineHostBindings = {
               });
           };
           return {
-            stop_outside_lock: false,
             withdraw_delivery: unsupported,
             detach: unsupported,
             async start(resolved, start_options) {
@@ -280,6 +292,7 @@ const bindings: MachineHostBindings = {
                 calls.held_starts.push(resolved.conversation_id);
                 await held_start;
               }
+              if (failed_starts.includes(resolved.conversation_id)) throw new Error('No session');
               calls.starts++;
               calls.starts_details.push({
                 conversation_id: resolved.conversation_id,
@@ -344,6 +357,8 @@ const bindings: MachineHostBindings = {
                   new VendorSessionCursorRebound({ vendor_session_cursor: 'cleanup-cursor' }),
                 );
               calls.stops++;
+              if (ignored_stops.includes(resolved.conversation_id))
+                throw new Error('Worker stop deadline expired');
               calls.stops_by_conversation[resolved.conversation_id] =
                 (calls.stops_by_conversation[resolved.conversation_id] ?? 0) + 1;
             },
@@ -353,6 +368,10 @@ const bindings: MachineHostBindings = {
             },
             async answer_user_input(id, answers) {
               calls.user_answers.push([id, answers]);
+              return 'applied';
+            },
+            async decline_user_input(id) {
+              calls.user_answers.push([id, []]);
               return 'applied';
             },
           } as BackendChild;
@@ -457,6 +476,7 @@ async function state() {
     minted: published.length,
     receipts: receipts.map((receipt) => as_object(receipt, 'AcceptanceReceipt')),
     calls,
+    real_child_starts,
     real_child_stopping: [...real_children].filter(([, entry]) => entry.entered).map(([id]) => id),
     turn,
     children: service.runner.native_children.retained_children().map((child) => ({
@@ -513,6 +533,11 @@ async function emit(
       }),
     );
   if (kind === 'end') return sink.report(token, new TurnEnded({ ending: 'completed' }));
+  if (kind === 'session')
+    return sink.report(
+      null,
+      new VendorSessionCursorRebound({ vendor_session_cursor: id ?? 'cursor' }),
+    );
   if (kind === 'tool')
     return sink.report(
       token,
@@ -745,6 +770,7 @@ try {
       } else if (command.operation === 'claude_hold_cleanup') claude_cleanup!.hold_cleanup();
       else if (command.operation === 'claude_release_cleanup') claude_cleanup!.release_cleanup();
       else if (command.operation === 'emit') await emit(command.kind, command.native_id, command);
+      else if (command.operation === 'lease') service.lease.wake();
       else if (command.operation === 'configure') {
         if ('expected_input' in command) expected_input = command.expected_input;
         if ('early_event' in command) early_event = command.early_event;
@@ -752,6 +778,8 @@ try {
         if ('catalog_model' in command) catalog_model = command.catalog_model;
         if ('catalog_models' in command) catalog_models = command.catalog_models;
         if ('catalog_complete' in command) catalog_complete = command.catalog_complete;
+        if ('ignored_stops' in command) ignored_stops = command.ignored_stops;
+        if ('failed_starts' in command) failed_starts = command.failed_starts;
         if ('final_event_on_stop' in command) final_event_on_stop = command.final_event_on_stop;
         if ('hold_start' in command) {
           if (command.hold_start)

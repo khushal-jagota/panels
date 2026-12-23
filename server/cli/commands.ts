@@ -1,4 +1,6 @@
-/** Native command declarations. Runtime handlers load only after selection. */
+import { NO_FURTHER_REVIEW } from '../shared/identity.ts';
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
+/** Runtime handlers load only after selection. */
 import {
   CliCommand,
   argument,
@@ -15,15 +17,16 @@ import {
 import { TICKET_NEEDS } from '../tickets/contracts.ts';
 import { SEARCH_SENDER_KINDS, SEARCH_SORTS } from '../conversation/search/contracts.ts';
 
-/** `--json` means one thing on every command. */
 const json_output = (key = 'as_json') =>
   option(key, '--json', boolean, { default: false, description: 'Print the result as JSON.' });
-/** The JSON input rule: `--input-json FILE`, `-` for stdin, or stdin when the flag is absent. */
 const json_input = () =>
   option('input_json', '--input-json <FILE>', readable_file, {
     description: 'Read the JSON object from this file, or - for stdin. Default: stdin.',
   });
-/** The text input rule: the inline flag, `--body-file FILE`, or stdin when neither is given. */
+const out_folder = () =>
+  option('out', '--out <DIR>', text, {
+    description: 'Save the images in this folder. Default: TMPDIR.',
+  });
 const text_input = (inline: 'message' | 'value' = 'message') => [
   inline === 'message'
     ? option('message', '--message <TEXT>', text, { description: 'Use this text.' })
@@ -32,8 +35,13 @@ const text_input = (inline: 'message' | 'value' = 'message') => [
     description: 'Read the text from this file, or - for stdin. Default: stdin.',
   }),
 ];
+const limit_input = (max: number, default_limit = DEFAULT_LIST_LIMIT, description = '') =>
+  option('limit', '--limit <INTEGER>', integer(1, max), {
+    default: default_limit,
+    description: `${description} From 1 to ${max}.`.trim(),
+  });
 const page_inputs = () => [
-  option('limit', '--limit <INTEGER>', integer(1), { default: 30 }),
+  option('limit', '--limit <INTEGER>', integer(1), { default: DEFAULT_LIST_LIMIT }),
   option('offset', '--offset <INTEGER>', integer(0), { default: 0 }),
 ];
 const MANAGER_ID = () => argument('manager_id', '<MANAGER_ID>', text);
@@ -48,7 +56,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   const by_path = new Map<string, CliCommand>([['', root]]);
   const group_audiences = new Map<string, Audience>();
-  /** A group: its leaves take the group's audience unless they state their own. */
   const group = (path: string, description: string, audience: Audience | null = null) => {
     const words = path.split(' ');
     const current = new CliCommand(words, description);
@@ -124,29 +131,39 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       choice(['owner_messages', 'owner_approvals', 'approval_wait_seconds']),
       { default: 'owner_messages' },
     ),
-    option('limit', '--limit <INTEGER>', integer(), { default: 50 }),
+    option('limit', '--limit <INTEGER>', integer(), { default: DEFAULT_LIST_LIMIT }),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
 
   group('connection', 'Read why live streams and client connections closed.', 'data');
-  command('connection records', 'List live stream closes and client events by time and device.', [
-    option('since', '--since <TIME>', text, {
-      description:
-        'Start of the window: an ISO time with an offset, or an age such as 30m, 24h, 7d. Default: 24h.',
-    }),
-    option('until', '--until <TIME>', text, {
-      description: 'End of the window, in the same forms. Default: now.',
-    }),
-    option('device_id', '--device-id <TEXT>', text, {
-      description: 'Only this device, from the X-Panels-Client identity.',
-    }),
-    option('limit', '--limit <INTEGER>', integer(1, 500), {
-      default: 100,
-      description: 'Newest rows kept for each kind, shown oldest first.',
-    }),
-    json_output(),
-  ]);
+  command(
+    'connection records',
+    'List connection records or reported failures by time and device.',
+    [
+      option('failures', '--failures', boolean, {
+        description: 'Show machine and desktop failures with current contact and support.',
+      }),
+      option('machine', '--machine <NAME>', text, {
+        description: 'Narrow --failures to this machine name.',
+      }),
+      option('desktop', '--desktop <NAME>', text, {
+        description: 'Narrow --failures to this desktop name.',
+      }),
+      option('since', '--since <TIME>', text, {
+        description:
+          'Start of the window: an ISO time with an offset, or an age such as 30m, 24h, 7d. Default: 24h.',
+      }),
+      option('until', '--until <TIME>', text, {
+        description: 'End of the window, in the same forms. Default: now.',
+      }),
+      option('device_id', '--device-id <TEXT>', text, {
+        description: 'Only this device, from the X-Panels-Client identity.',
+      }),
+      limit_input(500, 100, 'Newest rows kept for each kind, shown oldest first.'),
+      json_output(),
+    ],
+  );
 
   group('conversation', 'Find messages in past conversations.', 'everyone');
   command(
@@ -154,7 +171,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Read why turns were cancelled in a conversation.',
     [
       argument('conversation_id', '<CONVERSATION_ID>', text),
-      option('limit', '--limit <COUNT>', integer(1, 100), { default: 50 }),
+      limit_input(100),
       option('offset', '--offset <COUNT>', integer(0), { default: 0 }),
       json_output(),
     ],
@@ -174,19 +191,34 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('before', '--before <DATE>', text, {
       description: 'First excluded UTC date (YYYY-MM-DD).',
     }),
-    option('limit', '--limit <INTEGER>', integer(1, 100), { default: 30 }),
+    limit_input(100),
     option('sort', '--sort <ORDER>', choice([...SEARCH_SORTS]), {
       description: 'Order by relevance (default) or newest.',
     }),
     option('cursor', '--cursor <TOKEN>', text, { description: 'Continue the same search.' }),
     json_output(),
   ]);
-  group('credential', 'List and request credentials by name, never by secret value.', 'data');
+
+  group(
+    'credential',
+    'List and request credentials by name. Only a running command reads a value.',
+    'data',
+  );
   command('credential list', 'List credential names and metadata without secret values.', [
-    option('limit', '--limit <INTEGER>', integer(), { default: 30 }),
+    limit_input(100),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
+  command(
+    'credential read',
+    'Print one credential value for a running command stage that declares its name. Agents cannot read values.',
+    [
+      argument('name', '<NAME>', text, {}),
+      option('field', '--field <NAME>', text, {
+        description: 'The value to print from a fields or basic credential.',
+      }),
+    ],
+  );
   command('credential rename', 'Rename a credential without exposing its value.', [
     argument('credential_id', '<CREDENTIAL_ID>', text, {}),
     option('name', '--name <TEXT>', text, { required: true }),
@@ -230,7 +262,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('dataset list', 'List dataset definitions.', [
     option('project_id', '--project-id <TEXT>', text, {}),
     option('source_id', '--source-id <TEXT>', text, {}),
-    option('limit', '--limit <INTEGER>', integer(), { default: 30 }),
+    limit_input(100),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -385,17 +417,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('panels_server_url', '--panels-server-url <TEXT>', text, { required: true }),
   ]);
 
-  group('legacy-agents', 'Inspect agents from an old Regular Staff build.', 'host');
-  command(
-    'legacy-agents dry-run',
-    'Read startup retirement candidates without source writes or target signals.',
-    [
-      option('database_path', '--database-path <PATH>', readable_path('any', false), {
-        required: true,
-      }),
-    ],
-  );
-
   group('machine', 'Read and register named execution destinations.', 'data');
   command('machine models', 'List enabled models from the installed tools on a machine.', [
     argument('machine_id', '<MACHINE_ID>', text, {}),
@@ -415,6 +436,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('everything', '--everything', boolean, { default: false }),
       json_output(),
     ],
+    { audience: 'supervisor' },
+  );
+  command(
+    'machine follow-move',
+    'Follow a recorded move or read its final result.',
+    [argument('operation_id', '<MOVE_ID>', text, {}), json_output()],
     { audience: 'supervisor' },
   );
   command(
@@ -474,7 +501,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command('manager create', 'Create one Manager.', [
     option('title', '--title <TEXT>', text, { description: 'Manager title.', required: true }),
-    option('project', '--project <TEXT>', text, { description: 'Project name.' }),
+    option('project', '--project <TEXT>', text, { description: 'Project name. Default: none.' }),
     option('project_id', '--project-id <TEXT>', text, { description: 'Project id.' }),
     option('backend', '--backend <BACKEND>', text, {
       description: 'Backend for its conversation.',
@@ -499,8 +526,23 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
-  command('manager delete', 'Delete one empty Manager permanently.', [
+  const tickets_to = (which: string) =>
+    option('tickets_to', '--tickets-to <HOLDER>', text, {
+      description: `Who takes its ${which}: chief for The Boss, or a Manager id. Their Workers keep going.`,
+    });
+  command(
+    'manager archive',
+    'Stop a Manager and keep its record. User and The Boss only. Restore brings it back.',
+    [MANAGER_ID(), tickets_to('open Tickets'), json_output()],
+  );
+  command('manager delete', 'Delete one Manager permanently. User and The Boss only.', [
     MANAGER_ID(),
+    tickets_to('Tickets, open and done'),
+    option('delete_tickets', '--delete-tickets', boolean, {
+      default: false,
+      description:
+        'Delete its Tickets too. This stops their Workers and removes files and unpushed work.',
+    }),
     option('yes', '--yes', boolean, {
       default: false,
       description: 'Confirm the permanent deletion.',
@@ -519,6 +561,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('all', '--all', boolean, {
         default: false,
         description: 'Show active and settled Managers.',
+      }),
+      option('archived', '--archived', boolean, {
+        default: false,
+        description: 'Show archived Managers only.',
       }),
       option('project', '--project <TEXT>', text, { description: 'Only this project name.' }),
       option('project_id', '--project-id <TEXT>', text, { description: 'Only this project id.' }),
@@ -547,6 +593,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Start a fresh session for a Manager. It keeps its files and notes but loses its chat context.',
     [MANAGER_ID(), json_output()],
   );
+  command('manager restore', 'Return an archived Manager to active. User and The Boss only.', [
+    MANAGER_ID(),
+    json_output(),
+  ]);
   command('manager set', 'Change one Manager field. The goal field is its purpose.', [
     MANAGER_ID(),
     argument('field', '<FIELD>', choice(['goal', 'project', 'project-id', 'recap', 'title']), {}),
@@ -592,7 +642,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('measure list', 'List measure definitions.', [
     option('project_id', '--project-id <TEXT>', text, {}),
     option('source_id', '--source-id <TEXT>', text, {}),
-    option('limit', '--limit <INTEGER>', integer(), { default: 30 }),
+    limit_input(100),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -619,6 +669,59 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group('package', 'Find, add and write packages. A package is a ready Manager.', 'supervisor');
+  command('package list', 'List the packages that this Regular Staff installation can add.', [
+    json_output(),
+  ]);
+  command('package show', 'Read everything in one package.', [
+    argument('package_id', '<PACKAGE_ID>', text),
+    json_output(),
+  ]);
+  command(
+    'package add',
+    'Add the Manager of a package and its types of Ticket. User and The Boss only.',
+    [argument('package_id', '<PACKAGE_ID>', text), json_output()],
+  );
+  command('package guide', 'Print how a Manager turns itself into a package.', [json_output()]);
+  command(
+    'package draft',
+    'Save your own package as a draft, from a folder. The User publishes it.',
+    [argument('folder', '<FOLDER>', readable_path('directory', true)), json_output()],
+  );
+
+  group('schedule', 'Manage schedules for the current Manager or The Boss.', 'supervisor');
+  const scheduleName = () => argument('name', '<NAME>', text);
+  command('schedule list', 'List schedules and their last and next runs.', [json_output()]);
+  command('schedule show', 'Read one complete schedule.', [scheduleName(), json_output()]);
+  command('schedule stop', 'Stop future runs. Existing Tickets continue.', [
+    scheduleName(),
+    json_output(),
+  ]);
+  for (const action of ['create', 'edit']) {
+    command(
+      'schedule ' + action,
+      action === 'create'
+        ? 'Schedule a note or Ticket. Use --note or supply ticket create JSON.'
+        : 'Change future runs. Ticket JSON replaces the specified fields.',
+      [
+        scheduleName(),
+        option('once', '--once <DATE>', text, { description: 'One date in YYYY-MM-DD format.' }),
+        option('daily', '--daily', boolean, { default: false }),
+        option('weekly', '--weekly <DAYS>', text, {
+          description: 'Weekdays, for example monday,thursday.',
+        }),
+        option('at', '--at <TIMES>', text, {
+          description: 'Local times, for example 09:00,15:00,21:00.',
+        }),
+        option('zone', '--zone <ZONE>', text, {
+          description: 'Time zone, for example Europe/London.',
+        }),
+        option('note', '--note <TEXT>', text, { description: 'Wake with this note.' }),
+        json_input(),
+        json_output(),
+      ],
+    );
+  }
   group('measure-source', 'Configure measure sources and their runs.', 'data');
   command('measure-source create', 'Create a measure source from a JSON definition.', [
     json_input(),
@@ -630,7 +733,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command('measure-source list', 'List measure sources and their collection health.', [
     option('project_id', '--project-id <TEXT>', text, {}),
-    option('limit', '--limit <INTEGER>', integer(), { default: 30 }),
+    limit_input(100),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -645,7 +748,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command('measure-source runs', 'List the runs of one measure source.', [
     argument('source_id', '<SOURCE_ID>', text, {}),
-    option('limit', '--limit <INTEGER>', integer(), { default: 30 }),
+    limit_input(100),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
@@ -704,9 +807,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       default: false,
       description: 'Render the page for The Boss.',
     }),
-    option('out', '--out <DIR>', text, {
-      description: 'Save the images in this folder. Default: TMPDIR.',
-    }),
+    out_folder(),
     json_output(),
   ]);
   command('page schema', 'Show the page edit envelope, document schema, and examples.', [
@@ -726,6 +827,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   group('simulator', 'Manage disposable simulators for a Mac Ticket.', 'worker');
   command('simulator clone', 'Clone a simulator for this Ticket and print its new UDID.', [
     argument('source', '<SOURCE_UDID>', text),
+    json_output(),
+  ]);
+
+  command('simulator handoff', 'Exclude this Ticket’s clone from cleanup for a Manager handoff.', [
+    argument('udid', '<UDID>', text),
     json_output(),
   ]);
 
@@ -789,6 +895,28 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group(
+    'ready-command',
+    'Run a command that Regular Staff ships, from a command stage on a Ticket machine.',
+    'host',
+  );
+  command(
+    'ready-command external-review',
+    "Review the Ticket's commits against its starting branch with another agent, read-only. Prints the review.",
+    [
+      option('agent', '--agent <DRIVER>', text, {
+        required: true,
+        description:
+          "The agent that reviews, by driver name. Another agent than the Ticket's Worker gives a more independent read.",
+      }),
+    ],
+  );
+
+  group('file', 'Open files that Regular Staff serves.', 'everyone');
+  command('file get', 'Copy a file that a Brief or a message names, and print its path.', [
+    argument('link', '<LINK>', text),
+    json_output(),
+  ]);
   command('recap', 'Write a recap for the current Ticket, Manager, or The Boss.', text_input(), {
     audience: 'everyone',
   });
@@ -849,6 +977,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
 
   const skill_change_help =
     "The User can edit skills directly. The Boss must first get the User's explicit approval in chat for the exact change. If the proposal changes, The Boss must ask again. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
+  const worker_type_save_help =
+    "A save also writes the skill of the Worker type. The Boss and Managers must first get the User's explicit approval in chat for the exact change. If the change is different after that, ask again. The one exception is a message from the Proposal part of a Worker type page: The Boss answers it with structure answer. The server does not check consent. Only the User and The Boss can delete a Worker type.";
   const skill_change_command = (
     path: string,
     summary: string,
@@ -902,12 +1032,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('ticket approve', 'Approve a proposal and keep the plan unless a shortcut is given.', [
     TICKET_ID(),
     option('ceiling', '--ceiling <STAGE>', text, {
-      description:
-        'Skip reviews up to this stage. Later choices stay. Use done for No further review.',
+      description: `Skip reviews up to this stage. Later choices stay. Use done for ${NO_FURTHER_REVIEW}.`,
     }),
     option('holder', '--holder <HOLDER>', text, {
       description:
-        'Choose a Reviewer. Use owner for User, chief for The Boss, or the assigned Manager id. Consequences keeps the current eligible Reviewer. Otherwise the caller is the default if eligible. If neither applies, name a Reviewer.',
+        'Choose a Reviewer. Use owner for User, chief for The Boss, or the assigned Manager id. Default: the Reviewer that the plan names for the --ceiling stage, or else the present one.',
     }),
     option('note', '--note <TEXT>', text, {
       description: 'Include instructions for the Worker in the approval.',
@@ -951,19 +1080,19 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       json_output(),
     ],
   );
-  command('ticket delete', 'Delete one Ticket permanently.', [
+  command('ticket delete', 'Delete one Ticket permanently. Its running work is stopped.', [
     TICKET_ID(),
-    option('force', '--force', boolean, {
-      default: false,
-      description: 'Delete a Ticket that still looks running.',
-    }),
     json_output(),
   ]);
-  command('ticket edit', 'Change Ticket fields from a JSON object.', [
-    argument('ticket_id', '[TICKET_ID]', text, { description: 'Default: your own Ticket.' }),
-    json_input(),
-    json_output(),
-  ]);
+  command(
+    'ticket edit',
+    'Change Ticket fields, or add and remove stages ahead, from a JSON object. Keys: panels ticket schema edit.',
+    [
+      argument('ticket_id', '[TICKET_ID]', text, { description: 'Default: your own Ticket.' }),
+      json_input(),
+      json_output(),
+    ],
+  );
   command(
     'ticket history',
     "Read the messages in a Ticket's Worker conversation.",
@@ -976,7 +1105,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         default: false,
         description: 'Read the Worker conversation before the current one.',
       }),
-      option('limit', '--limit <INTEGER>', integer(1, 100), { default: 30 }),
+      limit_input(100),
       option('before', '--before <INTEGER>', integer(), {
         description: 'Read the page before this sequence.',
       }),
@@ -1046,7 +1175,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     text_input().concat([
       option('stage', '--stage <STAGE>', text, {
         description:
-          'Refuse to file unless the Ticket is at this Stage, for example needs_implementation.',
+          'Refuse to file unless the Ticket is at this Stage. Give the Stage or its field, for example needs_implementation or implementation.',
+      }),
+      option('read_note', '--read-note <NUMBER>', integer(1), {
+        description:
+          'Say that you read the note of the last decision, by the number of its proposal. Needed only for a note that came during your turn.',
       }),
       json_output(),
     ]),
@@ -1056,6 +1189,18 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'ticket recheck-worker-cleanup',
     'Recheck Worker cleanup without starting work or discarding evidence.',
     [TICKET_ID(), json_output()],
+  );
+  command(
+    'ticket preview',
+    'Draw the card of a proposal with parts, on web and on a phone, as two images.',
+    [
+      TICKET_ID(),
+      argument('field', '[RESULT]', text, {
+        description: 'The result to draw. Default: the proposal that waits, or the last result.',
+      }),
+      out_folder(),
+      json_output(),
+    ],
   );
   command('ticket request-recap', 'Ask a Ticket below you for a fresh recap.', [
     TICKET_ID(),
@@ -1067,6 +1212,13 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('model', '--model <MODEL>', text, { description: 'Model on that backend.' }),
     option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
       description: 'Reasoning effort, for a model that takes one.',
+    }),
+    json_output(),
+  ]);
+  command('ticket rerun', 'Rerun the command of a Ticket at a command stage.', [
+    argument('ticket_id', '[TICKET_ID]', text, {
+      envNames: ['PLAN_TICKET_ID'],
+      description: 'Default: your own Ticket.',
     }),
     json_output(),
   ]);
@@ -1096,10 +1248,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description: 'A Ticket id (t_...). Default: your own Ticket.',
       }),
       argument('part_names', '[PART_NAMES...]', text, {
-        description: 'Parts to print. Separate them by spaces or commas.',
+        description:
+          'Parts to print. Separate them by spaces or commas. If a result has parts, RESULT.PART prints one of them, and RESULT.design.html prints the HTML that draws its card.',
       }),
-      option('send_back', '--send-back', boolean, {
-        description: 'Read the current send-back reason and its delivery status.',
+      option('decision', '--decision', boolean, {
+        description: 'Read the last decision, its full note, and whether the note arrived.',
       }),
       json_output(),
     ],
@@ -1114,21 +1267,96 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('worker-type', skill_change_help, 'config').summary('Read and declare the Worker types.');
+  group(
+    'structure',
+    'Say which parts the proposal of a Stage has, and how its card looks.',
+    'data',
+  );
+  command('structure schema', 'Show how to write a structure and a design.', [json_output()]);
+  command(
+    'structure preview',
+    'Check a structure file, draw its card on web and phone, and show the text for the agent.',
+    [
+      json_input(),
+      option('content', '--content <FILE>', readable_file, {
+        description:
+          'Fill the card with this proposal text. Its files count from its folder. Default: sample content.',
+      }),
+      out_folder(),
+      json_output(),
+    ],
+  );
+  command(
+    'structure save',
+    'Put a structure file on one Stage of a saved Worker type. ' + worker_type_save_help,
+    [
+      option('worker_type', '--worker-type <TEXT>', text, {
+        description: 'The Worker type.',
+        required: true,
+      }),
+      option('stage', '--stage <STAGE>', text, {
+        description: 'The Stage or its result, for example needs_implementation.',
+        required: true,
+      }),
+      json_input(),
+      json_output(),
+    ],
+  ).summary('Put a structure file on one Stage of a saved Worker type.');
+  const message_id = () =>
+    argument('message_id', '<MESSAGE_ID>', text, {
+      description: 'The ID in the last line of the message.',
+    });
+  command(
+    'structure show',
+    'Write the parts and the card that a message from a Worker type page is about to files.',
+    [
+      message_id(),
+      option('out', '--out <DIR>', text, {
+        description: 'Write shape.json, and card.html for a card with its own design, here.',
+        required: true,
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'structure answer',
+    'Answer a message from the Proposal part of a Worker type page. With a structure file, save it on that Stage together with the answer. Without one, only answer, for example with a question. Each message takes one answer. Only The Boss can do this.',
+    [
+      message_id(),
+      option('input_json', '--input-json <FILE>', readable_file, {
+        description: 'The changed shape.json of structure show.',
+      }),
+      ...text_input(),
+      json_output(),
+    ],
+  ).summary('Answer a message from the Proposal part of a Worker type page.');
+
+  group('worker-type', worker_type_save_help, 'config').summary(
+    'Read and declare the Worker types.',
+  );
   command('worker-type delete', 'Remove a Worker type. Its Tickets keep their stages and skill.', [
     argument('worker_type', '<WORKER_TYPE>', text, {}),
     json_output(),
   ]);
   command('worker-type list', 'List the Worker types.', [json_output()]);
-  skill_change_command(
+  const save_worker_type =
+    'Save a Worker type from JSON and generate its specialist skill. Put the Brief stage and its result first. To edit a saved type, first run worker-type show NAME without --out, and put that whole output in your JSON as the object edited_from. Do this also for a copy from --out, before you change it. The save is refused if somebody changed the type after that.';
+  command(
     'worker-type save',
-    'Save a Worker type from JSON and generate its specialist skill. Put the Brief stage and its result first. For edits, include the original worker-type show record as edited_from.',
+    `${save_worker_type} A design can name an HTML file beside the JSON file: {"html": "@card.html"}. To change only the structure and the design of one Stage, use structure save. ${worker_type_save_help}`,
     [json_input(), json_output()],
-  );
+  ).summary(save_worker_type);
   command(
     'worker-type show',
-    'Print a Worker type. Keep this original record for edited_from when you save an edit.',
-    [argument('worker_type', '<WORKER_TYPE>', text, {}), json_output()],
+    'Print a Worker type. To edit it, keep this output, without --out, for the key edited_from of worker-type save.',
+    [
+      argument('worker_type', '<WORKER_TYPE>', text, {}),
+      option('out', '--out <DIR>', text, {
+        description:
+          'Write the record and the HTML of its designs as files in this folder. worker-type save takes that record, also in another Regular Staff.',
+      }),
+      json_output(),
+    ],
   );
   skill_change_command(
     'worker-type skill',

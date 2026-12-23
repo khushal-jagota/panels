@@ -1,4 +1,3 @@
-/** The server composes pure driver rules and machine services. */
 import { afterEach, expect, test, vi } from 'vitest';
 import { dirname, join, resolve } from 'node:path';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
@@ -40,7 +39,6 @@ function private_production_environment(
     PLAN_SERVER_URL: 'http://127.0.0.1:0',
     PLAN_TEST_MODE: '1',
     PLAN_DISPATCH_ENABLED: 'false',
-    PLAN_EXECUTOR_ID: '',
     PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
@@ -57,7 +55,6 @@ function private_production_environment(
   vi.stubEnv('PLAN_TICKET_SCRATCH_DATABASE', undefined);
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'old-view',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
   });
   return { path, root, claude_path };
@@ -90,8 +87,8 @@ test('default production startup binds the real installer and environment runtim
     const updates = await fetch(server.address + '/api/updates');
     expect(updates.status).toBe(200);
     expect(await updates.json()).not.toHaveProperty('mac_details');
-    // Risk: since 22 Nov the server's stub instances supplied no transcripts, so Tokens and
-    // Cost read nothing. Test mode reads each driver's transcripts from a synthetic home.
+    // Risk: Since 22 Nov the server's stub instances supplied no transcripts, so Tokens and Cost
+    // read nothing.
     const projects = join(dirname(path), 'usage-synthetic-homes', 'claude', 'projects', 'p');
     mkdirSync(projects, { recursive: true });
     writeFileSync(

@@ -1,29 +1,42 @@
 # Projects
 
-A Project is a named catalog entry that classifies work and points at a folder. Projects exist so Tickets, Managers, and measures can say what they belong to, and so agents start work in the right place. A new install starts with an empty catalog, and the owner adds the first Project.
-
-## What it is made of
-
-A stable id, a display name, a summary, an optional folder on disk, and an optional Git repository URL and default branch. The summary is context for people and agents: what the Project is and which paths matter. Regular Staff stores the folder but does not create it or manage its contents. The catalog has no delete and no archive. It grows by create and changes by edit.
+A Project is a named catalog entry that classifies work. Tickets, Managers and measures use it to say what they belong to. It has a name, a summary and an optional Git repository URL and default branch. `panels project` and `/api/projects` read and write the catalog.
 
 ## How work is classified
 
-Managers and standalone Tickets each store a Project. A standalone Ticket made without one has none. A Ticket under a Manager takes its effective Project from that Manager. Moving a Manager moves its children. Measure sources are scoped to a Project too. A source's datasets must match its Project.
+Each Ticket stores its own Project, or none. A new Ticket takes the Project of its Manager and cannot name another. If the Manager has none, the Ticket can name any Project.
+
+A Ticket keeps its Project when its Worker has started, because its checkout holds that code. After the start, an edit can only choose a Project with the same repository.
+
+A Ticket that still waits follows its Manager while both have the same Project, or both have none:
+
+- When the Manager changes to another Project, the Ticket changes too.
+- When the Ticket moves to a Manager with a Project, it takes that Project. The Boss counts as a Manager without one.
+- When the Manager loses its Project, or the Ticket moves to a Manager without one or to The Boss, the Ticket keeps its Project.
+
+A scheduled Ticket is a new Ticket at each run, so it starts with the Project that the Manager has then.
+
+The iPhone app cannot read a Manager with an empty Project, so the home sends it empty text (`server/ios_compatibility/manager_projects.ts`).
 
 ## What the folder and repository do
 
-When the owner adds or changes a repository URL, the home executor can begin filling a missing Git mirror before any Ticket starts. It attempts one local file or plain HTTPS repository at a time. HTTPS preparation can contact the server early and skips Git credential helpers. SSH and joined machines wait for a Ticket.
+Each new Ticket in a Project with a repository URL gets its own checkout. A Ticket can name a starting branch. Otherwise Regular Staff uses the Project default branch, or the remote HEAD. The starting branch is also the default pull request target. A Ticket without one gets a plain workspace folder.
 
-Each new Ticket refreshes the repository and gets an independent checkout even if the early fetch failed or never ran. A Ticket can name a starting branch. Otherwise Regular Staff uses the Project default branch, or the remote HEAD if none is set. The starting branch is also the default pull request target unless the Ticket explicitly names another target. A change does not switch an existing checkout. A Project without a repository URL gets a plain Ticket workspace folder. Neither the home nor remote machines inspect local folders to discover a repository.
+A missing checkout is restored from a saved commit or from the Ticket branch on origin. If neither exists, the Worker gets a fresh copy and a notice to check the work against the artifacts.
 
-The optional folder on disk is a stored note. No system reads it. The summary does not enter a prompt by itself. An agent that wants it reads the Project.
+The optional folder path on a Project is a stored note. The system does not create or manage it.
 
-## Where it shows up
+## Code from GitHub
 
-Ticket and Manager editors use the Project catalog. Charts split by `project` or `project_id` match exact ids to Project names. Other codes keep their dataset label or code. Each chart uses the shared series palette in order. A press names the parts. `panels project` and `/api/projects` read and write the same catalog.
+In Settings, under GitHub, a person can connect each machine and choose code from a list. Each chosen repository becomes a Project, unless one has it already. The choice does not limit anyone. Agents run in the same account, so they can use the sign-in for every repository that the person can reach, also to change GitHub's automation files.
+
+GitHub's own tool, `gh`, does the sign-in and keeps it on the machine. If it is missing, the sign-in [installs it](conversations.md#install-an-agent) first, as it does for an agent, and Workers find that copy too. Regular Staff stores no part of it. A machine where `gh` is signed in already counts as connected. Git keeps a sign-in of its own if GitHub still accepts it, and otherwise takes the one of `gh`. Sign-out ends the sign-in at GitHub, also for the person's terminal on that machine, and Git goes back to what it used before. Copilot does not see this sign-in.
+
+If a machine cannot get the code, the Ticket names the cause and the machine. Public code needs no sign-in for a copy, so a wrong account shows only when the Worker pushes.
 
 ## Code
 
-`server/projects/`. Workspace preparation is in `server/ticket_workspaces/filesystem/preparation.ts`, and conversation start is in `server/runtime/conversation_start.ts`.
-
-_Last verified: 2026-12-18._
+- `server/projects/`: the catalog.
+- `server/github/`: `machine.ts` runs on each machine, `routes.ts` on the home.
+- `server/ticket_workspaces/filesystem/preparation.ts`: workspace preparation.
+- `server/runtime/conversation_start.ts`: conversation start.

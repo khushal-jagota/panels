@@ -3,7 +3,7 @@ import { createMetricsApi } from './api';
 import { historySignals, metricsConfig } from './config';
 import { buildTrends, historyRanges, joinHistory } from './logic/history';
 export function createMetricsController(api: MetricsApi = createMetricsApi()): MetricsController {
-  let state: VpsMetricsState = { latest: null, processes: null, window: '5m', history: {}, loading: true, historyLoading: false, failed: false, now: Date.now() / 1000, processError: null, historyError: null };
+  let state: VpsMetricsState = { latest: null, processes: null, window: '5m', history: {}, loading: true, historyLoading: false, failed: false, now: Date.now() / 1000, processError: null, historyError: null, latestError: null };
   const listeners = new Set<(state: VpsMetricsState) => void>();
   let visible = false, destroyed = false, generation = 0, latestFailed = false;
   let cycle: AbortController | null = null, history: AbortController | null = null;
@@ -38,7 +38,6 @@ export function createMetricsController(api: MetricsApi = createMetricsApi()): M
     }
   }
   async function readProcesses(signal: AbortSignal, sequence: number | null = null): Promise<ProcessPage> {
-    // First page discovers a snapshot, later pages pin its immutable sequence.
     let first = await api.processes(sequence, 0, signal);
     const records = [...first.processes];
     while (first.next_offset !== null) {
@@ -72,7 +71,7 @@ export function createMetricsController(api: MetricsApi = createMetricsApi()): M
           if (!request.signal.aborted && token === generation) emit({ processes, processError: null, failed: latestFailed || state.historyError !== null });
         } catch (error) { if (!request.signal.aborted && token === generation) emit({ failed: true, processError: error instanceof Error ? error.message : 'Processes unavailable' }); }
       }
-    } catch { if (!request.signal.aborted && token === generation) { latestFailed = true; emit({ failed: true, loading: false, now: Date.now() / 1000 }); } }
+    } catch (error) { if (!request.signal.aborted && token === generation) { latestFailed = true; emit({ failed: true, latestError: error instanceof Error ? error.message : 'The machine could not be read.', loading: false, now: Date.now() / 1000 }); } }
     finally {
       // A rejected latest/activity read can leave its Promise.all sibling pending.
       request.abort();
@@ -84,6 +83,7 @@ export function createMetricsController(api: MetricsApi = createMetricsApi()): M
     subscribe(listener) { listeners.add(listener); listener(state); return () => listeners.delete(listener); },
     setVisible(value) { if (destroyed || visible === value) return; visible = value; cancel(); if (visible) { clock = setInterval(() => emit({ now: Date.now() / 1000 }), metricsConfig.clockMilliseconds); historyBucket = null; historySequence = null; void tick(); } },
     setWindow(window: WindowId) { if (destroyed || state.window === window) return; cancel(); historyBucket = null; historySequence = null; emit({ window, history: {}, historyLoading: visible }); if (visible) { clock = setInterval(() => emit({ now: Date.now() / 1000 }), metricsConfig.clockMilliseconds); void tick(); } },
+    retry() { if (destroyed || !visible || cycle) return; if (timer !== null) clearTimeout(timer); timer = null; emit({ loading: true }); void tick(); },
     destroy() { destroyed = true; visible = false; cancel(); listeners.clear(); }
   };
 }

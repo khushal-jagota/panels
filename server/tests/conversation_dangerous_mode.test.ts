@@ -1,4 +1,3 @@
-/** Dangerous mode answers permission asks at the conversation core, for every backend. */
 import { expect, test, vi } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
 import { BackendPermissionAsk, PermissionAskRaised } from '../conversation/backends/contracts.ts';
@@ -11,7 +10,8 @@ import {
 } from '../conversation/events.ts';
 import type { ConversationEventPayload } from '../conversation/events.ts';
 import { row_body } from '../conversation/views/logic/bodies.ts';
-import { conversation_attention } from '../notifications/attention.ts';
+import { current_attention } from '../conversation/publication/attention.ts';
+import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 
 const allow = new PermissionAskOption({
   option_id: 'allow',
@@ -28,9 +28,24 @@ const deny = new PermissionAskOption({
 // whose asks and answers cross the same core path as every backend's, local or remote.
 // `next` holds the switch's next reads, so a test can turn it off between two of them.
 async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
+  let producer: SignalPublicationCoordinator | undefined;
   const f = setup({
-    core: { dangerous_mode: () => dangerous_mode.next?.shift() ?? dangerous_mode.on },
+    database: { commitSteps: [(tx) => producer?.finalize_signal(tx)] },
+    binds_session_cursor: true,
+    core: {
+      dangerous_mode: () => dangerous_mode.next?.shift() ?? dangerous_mode.on,
+      save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations),
+    },
   });
+  /** Each published answer to "does this wait on the User?". */
+  const published: boolean[] = [];
+  producer = new SignalPublicationCoordinator({
+    database: f.database,
+    require_runtime_ownership: () => {},
+    published: (_tx, _id, attention) => published.push(attention.awaiting_answer),
+  });
+  producer.bind_runtime((id) => f.core.runtime_turn(id));
+  producer.initialize();
   await f.start();
   await f.send();
   const child = await f.child;
@@ -54,30 +69,28 @@ async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
       .map((row) => row.payload)
       .filter((payload): payload is T => payload instanceof type);
   const pending_ask = () =>
-    f.database.read((sql) => conversation_attention(sql, 'core').get('core')!.pending_ask);
+    f.database.read((sql) => current_attention(sql, ['core']).get('core')!.awaiting_answer);
   const waiting = () => [...f.core.runtime_turn('core')!.pending_permission_ask_ids];
   const answer_calls = async () =>
     (await child.inspect()).calls
       .filter((call) => call.command === 'answer_permission_ask')
       .map((call) => call.arguments?.option_id);
-  return { f, child, raise, rows, pending_ask, waiting, answer_calls };
+  return { f, child, raise, rows, pending_ask, published, waiting, answer_calls };
 }
 
 test('Dangerous mode allows an ask at once; a failed or switched-off answer and the next ask wait; agents restart', async () => {
   const dangerous_mode: { on: boolean; next?: boolean[] } = { on: true };
-  const { f, child, raise, rows, pending_ask, waiting, answer_calls } =
+  const { f, child, raise, rows, pending_ask, published, waiting, answer_calls } =
     await conversation(dangerous_mode);
   await child.configure('answer_permission_ask', { barrier: 'answer' });
   await raise('first');
-  // The automatic answer is on its way. The ask is recorded with its choice and waits for no one.
   await child.wait_for_barrier('answer');
   expect(rows(PermissionAskedEventPayload).map((ask) => ask.dangerous_mode_option_id)).toEqual([
     'allow',
   ]);
   expect(pending_ask()).toBe(false);
-  // The switch goes off while that answer is already with the agent. Settling waits for it,
-  // but only up to its bound: a hung agent must not hold the switch's route. The answer that
-  // missed the bound counts as sent, so it is not given back, and it lands when the agent replies.
+  // A hung agent must not hold the switch's route; an answer that misses the bound counts as sent
+  // and is not given back.
   dangerous_mode.on = false;
   let settled = false;
   const settling = f.core.settle_permission_asks_for_dangerous_mode(0.3).then(() => {
@@ -103,7 +116,6 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
     answered_by_dangerous_mode: true,
   });
 
-  // The agent refuses the automatic answer. The ask goes back to people, with its alert.
   await child.configure('answer_permission_ask', {
     error: { name: 'PermissionAnswerWriteFailed', message: 'The agent refused the answer.' },
   });
@@ -115,8 +127,6 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
   expect(await f.core.answer_permission_ask('core', waiting()[0]!, 'deny')).toBe('applied');
   expect(pending_ask()).toBe(false);
 
-  // The switch goes off after the ask was claimed and before it was answered. Nothing answers
-  // it, because the answer reads the switch again, and it goes back to people.
   dangerous_mode.on = false;
   dangerous_mode.next = [true];
   await raise('claimed');
@@ -126,7 +136,6 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
   expect(pending_ask()).toBe(true);
   expect(await answer_calls()).toEqual(['allow', 'allow', 'deny']);
 
-  // Switched off: the very next ask is not claimed and waits for a person, as before.
   await raise('second');
   await f.core.wait_until_quiescent();
   expect(rows(PermissionAskedEventPayload).at(-1)!.dangerous_mode_option_id).toBeNull();
@@ -134,8 +143,23 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
   expect(rows(PermissionAnsweredEventPayload)).toHaveLength(2);
   expect(await answer_calls()).toEqual(['allow', 'allow', 'deny']);
 
-  // A backend that fixes Dangerous mode at its start, as Letta Code and MastraCode do, gets a
-  // fresh child before the next message after the switch changed. The running turn ends first.
+  // The switch goes on while both asks wait on people, and the agent refuses both answers. Each ask
+  // stayed open all the time: a close and a new opening would send a second alert for it.
+  for (const _ of waiting())
+    await child.configure('answer_permission_ask', {
+      error: { name: 'PermissionAnswerWriteFailed', message: 'The agent refused the answer.' },
+    });
+  published.length = 0;
+  dangerous_mode.on = true;
+  await f.core.settle_permission_asks_for_dangerous_mode();
+  expect(await answer_calls()).toEqual(['allow', 'allow', 'deny', 'allow', 'allow']);
+  expect(waiting()).toHaveLength(2);
+  expect(pending_ask()).toBe(true);
+  expect(published).not.toContain(false);
+  dangerous_mode.on = false;
+
+  // Letta Code and MastraCode fix Dangerous mode when their child starts, so a switch change
+  // needs a fresh child.
   scripted_instance_controls(
     f.core.options.backend_registry,
     f.core.conversations.get('core')!.record.backend_key,
@@ -155,8 +179,7 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
   await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
 });
 
-// Distinct gap: an ACP agent that does not say what it will touch gets deny-only choices. The
-// child now accepts its withheld allow choice, so the core alone keeps it from people.
+// Risk: an ACP agent that does not say what it will touch offers a person its allow choice.
 test('a withheld allow choice is refused to people, and switching Dangerous mode on uses it', async () => {
   const dangerous_mode = { on: false };
   const { f, child, raise, rows } = await conversation(dangerous_mode);

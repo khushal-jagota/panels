@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
-import { CodexAppServerClient, CodexWireFailed } from './client.ts';
+import { CodexAppServerClient, CodexOutputLineLimitExceeded, CodexWireFailed } from './client.ts';
+import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from './configuration.ts';
+import { OUTPUT_LINE_LIMIT_REASON } from '../../../conversation/backends/safe_failures.ts';
 import { stringify_numeric_json } from '../../../core/http/numeric_json.ts';
 import { WorkerSupervisor } from '../../../worker_supervision/service.ts';
 import { WorkerScratch } from '../../../conversation/worker_scratch.ts';
@@ -145,6 +147,155 @@ test('write error rejects pending and suspended writes immediately and leaves la
   } finally {
     await client.stop();
   }
+
+  // Exact 50 MiB byte boundary with split UTF-8 and split newline, then prompt overflow failure,
+  // unsent vs uncertain writes, single cleanup with alive or exiting child, and next-child safety.
+  {
+    const { client: c, wire: w, notifications: n, ended: e } = await start();
+    try {
+      // Valid lines at limit - 1 and exact limit, split across chunks, multi-byte UTF-8 and final newline.
+      const prefix = '{"id":1,"result":{"pad":"';
+      const suffix = '"}}\n';
+      const payload_limit_minus_one =
+        CHILD_OUTPUT_LINE_LIMIT_BYTES - 1 - Buffer.byteLength(prefix) - Buffer.byteLength('"}}');
+      const r1 = c.request('boundary-minus-one');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      w.child.stdout.write(Buffer.from(prefix));
+      w.child.stdout.write(Buffer.alloc(payload_limit_minus_one, 0x61));
+      w.child.stdout.write(Buffer.from(suffix));
+      expect(((await r1) as { pad: string }).pad.length).toBe(payload_limit_minus_one);
+
+      const prefix2 = '{"id":2,"result":{"mark":"';
+      const utf8 = Buffer.from('☃', 'utf8'); // 3 bytes
+      const pad_exact =
+        CHILD_OUTPUT_LINE_LIMIT_BYTES -
+        Buffer.byteLength(prefix2) -
+        utf8.length -
+        Buffer.byteLength('"}}');
+      const r2 = c.request('boundary-exact');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      w.child.stdout.write(Buffer.from(prefix2));
+      w.child.stdout.write(Buffer.alloc(pad_exact, 0x62));
+      w.child.stdout.write(utf8.subarray(0, 1));
+      w.child.stdout.write(utf8.subarray(1));
+      w.child.stdout.write(Buffer.from('"}}'));
+      w.child.stdout.write(Buffer.from('\n'));
+      const exact_reply = (await r2) as { mark: string };
+      expect(exact_reply.mark.endsWith('☃')).toBe(true);
+      expect(exact_reply.mark.length).toBe(pad_exact + 1);
+
+      // Concurrent pending requests + blocked active write + queued unsent write + unidentified oversized notification.
+      const pending_a = c.request('pending-a', {}, { timeout_seconds: 60 });
+      const pending_b = c.request('pending-b', {}, { timeout_seconds: 60 });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const stdin_write = vi.spyOn(w.child.stdin, 'write').mockImplementation(() => true);
+      const active_write = c.request('active-write', {}, { timeout_seconds: 60 });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const writes_before_queue = stdin_write.mock.calls.length;
+      const queued_write = c.request('queued-write', {}, { timeout_seconds: 60 });
+      const started_ms = performance.now();
+
+      // Overflow by 1 byte on an unidentified notification split mid-UTF-8; child stays alive (no exit).
+      w.owned.stop.mockImplementation(async () => {
+        w.child.exitCode = 0;
+        w.finish();
+        w.child.stderr.end();
+      });
+      const notif_prefix = Buffer.from('{"method":"unidentified/huge","params":{"d":"');
+      w.child.stdout.write(notif_prefix);
+      w.child.stdout.write(
+        Buffer.alloc(CHILD_OUTPUT_LINE_LIMIT_BYTES - notif_prefix.length - 1, 0x63),
+      );
+      w.child.stdout.write(utf8); // pushes line to limit + 2 bytes across multi-byte UTF-8
+
+      const [ea, eb, eact, eq] = await Promise.all([
+        pending_a.catch((err) => err),
+        pending_b.catch((err) => err),
+        active_write.catch((err) => err),
+        queued_write.catch((err) => err),
+      ]);
+      expect(performance.now() - started_ms).toBeLessThan(5000);
+      for (const err of [ea, eb, eact]) {
+        expect(err).toBeInstanceOf(CodexOutputLineLimitExceeded);
+        expect(err).toMatchObject({
+          message: OUTPUT_LINE_LIMIT_REASON,
+          request_may_have_been_written: true,
+        });
+      }
+      expect(eq).toBeInstanceOf(CodexOutputLineLimitExceeded);
+      expect(eq).toMatchObject({
+        message: OUTPUT_LINE_LIMIT_REASON,
+        request_may_have_been_written: false,
+      });
+      expect(stdin_write.mock.calls.length).toBe(writes_before_queue);
+      await expect(c.notify('after-overflow')).rejects.toMatchObject({
+        message: OUTPUT_LINE_LIMIT_REASON,
+        request_may_have_been_written: false,
+      });
+      await vi.waitFor(() => expect(e).toEqual(['ended']));
+      expect(w.owned.stop).toHaveBeenCalledTimes(1);
+      expect(c.end_reason).toBe(OUTPUT_LINE_LIMIT_REASON);
+      expect(c.ended_by_output_line_limit).toBe(true);
+      await c.stop();
+      expect(w.owned.stop).toHaveBeenCalledTimes(1);
+
+      // Start a clean next child; stale output on the old child cannot affect it.
+      const next = fake();
+      vi.mocked(spawn_owned_process).mockResolvedValueOnce(next.owned as unknown as OwnedProcess);
+      await c.start({
+        argv: ['/synthetic/codex', 'app-server'],
+        environment: {},
+        working_directory: '/tmp',
+      });
+      w.child.stdout.emit(
+        'data',
+        Buffer.from(
+          '{"method":"item/agentMessage/delta","params":{"threadId":"old","turnId":"old","itemId":"m","delta":"stale"}}\n',
+        ),
+      );
+      expect(c.is_alive).toBe(true);
+      expect(c.end_reason).toBeNull();
+      expect(c.ended_by_output_line_limit).toBe(false);
+      expect(n).toEqual([]);
+      const fresh_req = await c.begin_request('after-restart');
+      const fresh = c.finish_request('after-restart', fresh_req);
+      next.child.stdout.write(`{"id":${fresh_req.request_id},"result":{"ok":true}}\n`);
+      expect(await fresh).toEqual({ ok: true });
+    } finally {
+      await c.stop();
+    }
+  }
+
+  // An exit during an overflow keeps the fixed reason and a complete earlier line. A failed cleanup
+  // keeps the reason too, and a later stop tries it again.
+  {
+    const { client: c, wire: w, notifications: n, ended: e } = await start();
+    w.owned.stop.mockRejectedValueOnce(new Error('cleanup failed'));
+    try {
+      const pending = c.request('exit-case', {}, { timeout_seconds: 60 });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const complete = Buffer.from(
+        '{"method":"item/agentMessage/delta","params":{"threadId":"t","turnId":"u","itemId":"m","delta":"kept"}}\n',
+      );
+      w.child.stdout.write(
+        Buffer.concat([complete, Buffer.alloc(CHILD_OUTPUT_LINE_LIMIT_BYTES + 1, 0x78)]),
+      );
+      w.finish();
+      w.child.stderr.end();
+      await expect(pending).rejects.toMatchObject({
+        message: OUTPUT_LINE_LIMIT_REASON,
+        request_may_have_been_written: true,
+      });
+      await vi.waitFor(() => expect(e).toEqual(['ended']));
+      expect(n).toHaveLength(1);
+      expect(w.owned.stop).toHaveBeenCalledTimes(1);
+      expect(c.end_reason).toBe(OUTPUT_LINE_LIMIT_REASON);
+      await c.stop();
+      expect(w.owned.stop).toHaveBeenCalledTimes(2);
+    } finally {
+      await c.stop();
+    }
+  }
 });
 
 test('a retired watcher and queued notification cannot reach a restarted wire', async () => {
@@ -161,7 +312,6 @@ test('a retired watcher and queued notification cannot reach a restarted wire', 
     cleanup_count += 1;
     if (cleanup_count > 1) await gate;
   });
-  // This notification waits behind a handler that stop invalidates before dispatch.
   wire.child.stdout.write(
     '{"method":"item/agentMessage/delta","params":{"threadId":"old","turnId":"old","itemId":"m","delta":"stale"}}\n',
   );
@@ -195,7 +345,6 @@ test('shutdown joins a pending version probe and prevents a later app-server lau
     (_backend, _executable, options) =>
       new Promise((_resolve, reject) => {
         probe_signal = options!.signal!;
-        // A killed probe reads no version, which the real check reports as unreadable.
         probe_signal.addEventListener('abort', () =>
           reject(new Error('Cannot read the Codex version at /synthetic/codex.')),
         );
@@ -394,7 +543,6 @@ test('explicit Worker admission reports custody before success and retains incom
     expect(f.scratch.close).not.toHaveBeenCalled();
     await expect(f.client.start(f.options)).rejects.toThrow('cleanup handles');
     f.prove();
-    // Native exit can precede both pipe EOF and the watcher's captured cleanup.
     f.wire.owned.stop.mockImplementation(async () => {
       f.wire.finish();
     });
@@ -476,7 +624,7 @@ test('a conversation launch without supervision never starts even a version prob
   expect(spawn_owned_process).not.toHaveBeenCalled();
 });
 
-// Risk (review B1): a Mac runner sink has only `report`, and its launch must still start.
+// Risk: a Mac runner sink has only `report`, and its launch must still start.
 test('a supervised launch whose sink has no reporters still starts under supervision', async () => {
   const f = await supervised_client();
   const { supervision_reporter: _record, custody_reporter: _custody, ...options } = f.options;
@@ -494,8 +642,7 @@ test('a supervised launch whose sink has no reporters still starts under supervi
   }
 });
 
-// Risk: a non-Worker launch escapes custody or takes the Worker settings. A real record and a
-// real supervised child prove what the Chief's custody row will name.
+// Risk: a non-Worker launch escapes custody or takes the Worker settings.
 test('a Chief launch is supervised by its conversation, never by an inherited Ticket', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'codex-chief-'));
   const child_processes = new ChildProcesses();

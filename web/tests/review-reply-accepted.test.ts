@@ -1,22 +1,27 @@
-import { tabStorage } from './support/tabStorage';
-import { expect, it, vi } from 'vitest';
+// @vitest-environment happy-dom
+import { refuseDatabase, tabStorage } from './support/tabStorage';
+import { beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
   ...(await original<typeof import('../src/lib/conversation/ownerSend')>()),
   postOwnerSend: vi.fn(async () => ({ fate: 'queued', queue_position: 1, conversation_id: 'conversation-1' }))
 }));
 
+// The composer lives in a card. No card is drawn here.
+vi.mock('svelte', async (original) => ({ ...(await original<typeof import('svelte')>()), onDestroy: () => undefined }));
+
 import { messageDraftKey, textDraft } from '../src/lib/conversation/composerDraft';
 import { ReviewReplyComposer } from '../src/lib/review/replyComposer.svelte';
 import { sentMessageLedgerFor } from '../src/lib/conversation/sentMessages/ledger.svelte';
 
-// A reply that home holds for a busy agent is done at acceptance: the composer counts it as
-// sent, and the ledger keeps it as held for the conversation, not as a reply still going.
+// Reads of the queue and the record find no server here.
+beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); })); });
+
 it('ends a queued reply at acceptance and keeps it as held in the ledger', async () => {
   tabStorage();
   const composer = new ReviewReplyComposer({
     draftKey: 'review-accepted-test', attachmentDraftId: 'review-accepted-test', owner: { kind: 'chief', id: 'chief' },
-    destination: () => 'conversation-1', attemptKey: 'review-accepted-attempts', attemptMetadataKey: 'review-accepted-meta'
+    destination: () => 'conversation-1'
   });
   composer.ready = true;
   const page = textDraft(messageDraftKey({ kind: 'chief', id: 'chief' }));
@@ -29,4 +34,58 @@ it('ends a queued reply at acceptance and keeps it as held in the ledger', async
   expect(composer.sending).toBe(false);
   expect(sentMessageLedgerFor({ kind: 'chief', id: 'chief' }).messages.map(message => [message.sentFrom, message.fate.kind]))
     .toEqual([['review-accepted-test', 'held']]);
+});
+
+// A saved draft that could not be read is still there, so the box cannot be saved. A refused reply
+// then stays above the box, once, and a later save of the box brings the saved file back.
+it('keeps an unread draft file and a refused reply, and brings both back when the browser can read', async () => {
+  tabStorage();
+  const options = {
+    draftKey: 'review-unread-test', attachmentDraftId: 'review-unread-test', owner: { kind: 'chief' as const, id: 'chief' },
+    destination: () => 'conversation-1'
+  };
+
+  const { saveReviewDraft } = await import('../src/lib/review/messages');
+  expect(await saveReviewDraft(options.attachmentDraftId,
+    [{ piece: 'file', data: 'aGVsbG8=', media_type: 'text/plain', file_name: 'kept.txt' }])).toBe(true);
+  vi.resetModules();
+  const { reviewReplyComposer } = await import('../src/lib/review/replyComposer.svelte');
+  const { readReviewDraft } = await import('../src/lib/review/messages');
+  const { postOwnerSend } = await import('../src/lib/conversation/ownerSend');
+  const allow = refuseDatabase();
+  const composer = reviewReplyComposer(options);
+  const close = composer.mount();
+  await vi.waitFor(() => expect(composer.ready).toBe(true));
+
+  vi.mocked(postOwnerSend).mockResolvedValueOnce({ fate: 'refused', refusal_reason: 'x', reason: 'busy', conversation_id: 'conversation-1' } as never);
+  composer.text = 'hello';
+  await composer.send(3);
+  await vi.waitFor(() => expect(composer.messagesAboveTheBox).toHaveLength(1));
+  const opens = vi.mocked(indexedDB.open).mock.calls.length;
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(vi.mocked(indexedDB.open).mock.calls.length).toBe(opens);
+  expect([composer.text, composer.messagesAboveTheBox.length]).toEqual(['', 1]);
+  expect(String(composer.error)).toContain('could not be read');
+
+  allow();
+  const { attachmentUploadAdapter } = await import('../src/lib/conversation/attachmentUploads/adapter');
+  const status = (filename: string) => ({ upload_id: filename, filename, state: 'ready' as const, destination: composer.uploadDestination,
+    byte_count: 5, received_bytes: 5, media_type: 'text/plain', expires_at: 999999, error: null });
+  vi.spyOn(attachmentUploadAdapter, 'reserve').mockImplementation(async (_, file) => status(file.name));
+  const transfer = vi.spyOn(attachmentUploadAdapter, 'transfer').mockImplementation(async id => status(id));
+  const reply = composer.messagesAboveTheBox[0]!;
+  // An older refused message can still carry inline image bytes.
+  reply.content = [...reply.content, { piece: 'image', data: 'aGVsbG8=', media_type: 'image/png', file_name: 'proof.png' }];
+  expect(await composer.edit(reply)).toBe(true);
+  await vi.waitFor(() => expect(composer.uploads.map(file => file.phase)).toEqual(['ready', 'ready']));
+  expect(await readReviewDraft(options.attachmentDraftId)).toEqual([]);
+  expect([composer.text, composer.messagesAboveTheBox.length]).toEqual(['hello', 0]);
+  await (await import('../src/lib/outbox/drafts')).flushDrafts();
+  close();
+  window.dispatchEvent(new Event('pagehide'));
+  vi.resetModules();
+  await (await import('../src/lib/outbox/drafts')).openDraft(composer.textKey);
+  const { openAttachmentDraft } = await import('../src/lib/conversation/attachmentUploads/uploads');
+  expect(openAttachmentDraft(composer.textKey).map(file => file.uploadId)).toEqual(['kept.txt', 'proof.png']);
+  expect(transfer).toHaveBeenCalledTimes(2);
 });

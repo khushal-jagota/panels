@@ -26,6 +26,7 @@ import { issue_home_machine_credential } from '../machines/executor_credentials.
 import { write_credential } from '../executor/credential_file.ts';
 import { InstallationRecord } from '../environments/updates/installer/record.ts';
 import { FileUpdateAttemptStore } from '../environments/updates/attempts.ts';
+import { saved_attempt } from '../environments/updates/testing/attempt.ts';
 import { startServer } from '../core/start.ts';
 import type { TestCompositionContext } from '../core/start.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -59,7 +60,6 @@ import {
   SUPPORTED_CPU_FEATURES,
   SUPPORTED_PLATFORMS,
 } from '../environments/updates/logic/runtime_contract.ts';
-import { collect_vps_status } from '../environments/vps_status/collect.ts';
 import { instant } from '../environments/updates/logic/experience.ts';
 
 afterEach(() => {
@@ -173,7 +173,6 @@ async function owned_server(
   const source = fixture();
   source.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'update-core',11,'proof-epoch',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
   });
   source.close();
@@ -221,30 +220,32 @@ async function owned_server(
     const server = await startServer({
       enableWorkerReadiness: startup?.worker_readiness ?? true,
       createConversationCore(value) {
-        return new SqliteProcessConversationSystem({
-          store: value.record.store,
-          delivery_model_refusal: (backend, model, conversation_id) =>
-            new BackendStateStore(value.database).delivery_model_refusal(
-              backend,
-              model,
-              conversation_id,
-            ),
-          execution_refusal: (id) =>
-            value.database.read((sql) =>
-              conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
-            ),
-          backend_registry: registry.registry,
-          message_files: new ConversationMessageFiles(value.config.db_path),
-          unix_time_now: () => value.clock.nowUnix(),
-          require_runtime_ownership: value.require_runtime_ownership,
-          require_signal_current: () => value.publication.current_read(),
-          save_attempt: value.publication.save_attempt,
-          on_shutdown: value.revoke_signal,
-          publish_event: (event) => value.record.live_tail.publish_event(event),
-          publish_frame: (id, frame) => value.record.live_tail.publish_frame(id, frame),
-          publish_status_changed: (id) => value.record.live_tail.views.publish_status_changed(id),
-          emit_change: () => value.changes.emit(),
-        });
+        return registry.attach_core(
+          new SqliteProcessConversationSystem({
+            store: value.record.store,
+            delivery_model_refusal: (backend, model, conversation_id) =>
+              new BackendStateStore(value.database).delivery_model_refusal(
+                backend,
+                model,
+                conversation_id,
+              ),
+            execution_refusal: (id) =>
+              value.database.read((sql) =>
+                conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
+              ),
+            backend_registry: registry.registry,
+            message_files: new ConversationMessageFiles(value.config.db_path),
+            unix_time_now: () => value.clock.nowUnix(),
+            require_runtime_ownership: value.require_runtime_ownership,
+            require_signal_current: () => value.publication.current_read(),
+            save_attempt: value.publication.save_attempt,
+            on_shutdown: value.revoke_signal,
+            publish_event: (event) => value.record.live_tail.publish_event(event),
+            publish_frame: (id, frame) => value.record.live_tail.publish_frame(id, frame),
+            publish_status_changed: (id) => value.record.live_tail.publish_status_changed(id),
+            emit_change: () => value.changes.emit(),
+          }),
+        );
       },
       async createEnvironments(value) {
         context = value;
@@ -281,7 +282,6 @@ async function owned_server(
             return mac_composition;
           },
           // The status collector is real and is never requested by these proofs.
-          collect_status: collect_vps_status,
         });
         startup?.configure_environment?.(environment);
         return environment;
@@ -294,9 +294,10 @@ async function owned_server(
         body: JSON.stringify(body),
       });
     const send = (text: string) =>
-      post('/api/chief/conversation/send', {
+      post('/api/managers/chief/conversation/send', {
         content: [{ piece: 'text', text }],
         sender_label: 'Owner',
+        mode: 'queue',
         sender_message_id: text,
       });
     // A send answers at acceptance. Its stored outcome reports the delivery.
@@ -693,7 +694,6 @@ test.each(['candidate', 'retained'] as const)(
           JSON.stringify({
             attempt_id: id,
             state: 'installing',
-            mode: 'now',
             from_sha: side === 'retained' ? current : other,
             to_sha: side === 'candidate' ? current : other,
             created_at: now,
@@ -744,7 +744,7 @@ test.each(['candidate', 'retained'] as const)(
       );
       const secret = join(owned.root, 'credential');
       await write_credential(secret, grant.credential);
-      await client.ensure_credential(secret);
+      await client.use_saved_credential(secret);
       const lease = {
         identity,
         process_id: 1,
@@ -946,17 +946,22 @@ test('startup puts back the previous app before admission refuses a database an 
         } finally {
           database.close();
         }
-        mkdirSync(join(root, '.app-previous-' + 'c'.repeat(40)));
+        writeFileSync(join(root, 'app/manifest.json'), JSON.stringify({ app_sha: 'a'.repeat(40) }));
+        pin_existing(root, 'a'.repeat(40));
+        const previous = join(root, '.release-' + 'c'.repeat(40));
+        mkdirSync(previous);
+        writeFileSync(join(previous, 'manifest.json'), JSON.stringify({ app_sha: 'c'.repeat(40) }));
+        new WriteAdmission(join(root, 'data/update-barrier.json')).freeze('killed');
         writeFileSync(
           join(root, 'data/update-attempt.json'),
-          JSON.stringify({
-            attempt_id: 'killed',
-            state: 'installing',
-            from_sha: 'c'.repeat(40),
-            to_sha: 'a'.repeat(40),
-            backup: null,
-            steps: { app_swapped: '2026-11-17T00:00:00+00:00' },
-          }),
+          JSON.stringify(
+            saved_attempt({
+              attempt_id: 'killed',
+              from_sha: 'c'.repeat(40),
+              to_sha: 'a'.repeat(40),
+              steps: { installer_started: '2026-12-01T00:00:00+00:00' },
+            }),
+          ),
         );
       },
       configure_environment() {

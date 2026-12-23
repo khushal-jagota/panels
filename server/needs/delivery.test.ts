@@ -1,21 +1,19 @@
 /**
- * Batching against Mac mailbox custody. A notice submission is one recipient-ledger row. The
+ * Batching against Mac mailbox custody. A notice submission is one message. The
  * behavior suite proves the local path; this proves the mailbox path that it does not reach: a
  * submission placed in a mailbox, or held behind a running turn, keeps its notices in flight, and
  * only the ledger's settle finishes or reopens them.
  */
 import { expect, test } from 'vitest';
 import { setup } from '../tests/conversation_core_fixture.ts';
+import { PromptDeliveryRefused } from '../conversation/contracts.ts';
+import { uncertain_row } from '../conversation/runtime/messages.ts';
 import {
-  PromptDeliveryQueued,
-  PromptDeliveryRefused,
-  PromptDeliveryUncertain,
-} from '../conversation/contracts.ts';
-import {
-  decode_recipient_message,
-  finish_recipient_delivery,
-  mark_recipient_attempt,
-} from '../message_delivery/data/recipient_deliveries.ts';
+  begin_message_attempt,
+  decode_message,
+  message_row,
+  settle_message_without_row,
+} from '../message_delivery/data/messages.ts';
 import type { Database } from '../core/database/index.ts';
 
 function seed_notices(database: Database, submission_id: string): void {
@@ -45,50 +43,41 @@ test('a notice held in a Mac mailbox stays in flight until the ledger settles it
   seed_notices(f.database, submission_id);
   await f.send('notices', submission_id);
   try {
-    const held = f.database.read((sql) =>
-      sql.get<{ submission_id: string; attempt_id: string; payload: string }>(
-        'SELECT submission_id,attempt_id,payload FROM recipient_deliveries WHERE submission_id=?',
-        [`core:${submission_id}`],
-      ),
-    )!;
-    const message = f.database.read((sql) => decode_recipient_message(sql, 'core', held.payload));
-    // Placed in a mailbox, then held again behind the turn: no outcome yet.
-    const [dispatch] = mark_recipient_attempt(f.database, 'core', [message], 2, 'mailbox');
-    finish_recipient_delivery(f.database, held, new PromptDeliveryQueued({ queue_position: 1 }));
-    expect(states(f.database).map((row) => row.state)).toEqual(['in_flight', 'in_flight']);
-    // The machine cannot say whether it arrived. The notices are not sent again: the derived one
-    // is kept as done, and the written one has nothing left to do.
-    finish_recipient_delivery(f.database, dispatch!, new PromptDeliveryUncertain());
+    const message = f.database.read((sql) =>
+      decode_message(sql, 'core', message_row(sql, 'core', submission_id)!.payload!),
+    );
+    // Placed in a mailbox: no outcome yet.
+    begin_message_attempt(f.database, 'core', [message]);
+    expect(states(f.database).map((need) => need.state)).toEqual(['in_flight', 'in_flight']);
+    // When the machine cannot say whether notices arrived, they are not sent again.
+    f.store.append_events('core', [uncertain_row(message, 'queue')]);
     expect(states(f.database)).toEqual([
       { need_key: 'review_notice:t_a:1:manager:m', state: 'done', not_before: null },
     ]);
-  } finally {
-    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  }
-});
 
-test('a notice the conversation refuses opens again after the retry wait', async () => {
-  const f = setup();
-  await f.start();
-  await f.send('running');
-  const submission_id = 'notice_refused';
-  seed_notices(f.database, submission_id);
-  await f.send('notices', submission_id);
-  try {
-    const held = f.database.read((sql) =>
-      sql.get<{ submission_id: string; attempt_id: string }>(
-        'SELECT submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
-        [`core:${submission_id}`],
-      ),
-    )!;
-    finish_recipient_delivery(
-      f.database,
-      held,
-      new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' }),
-    );
-    const rows = states(f.database);
-    expect(rows.map((row) => row.state)).toEqual(['open', 'open']);
-    expect(rows.every((row) => row.not_before !== null)).toBe(true);
+    // Risk: a lost session refuses every notice, and each refusal comes back at the same short
+    // interval without end. Only the ledger sees a refusal that a remote machine reports.
+    f.database.write((tx) => tx.run('DELETE FROM needs'));
+    seed_notices(f.database, 'notice_refused_0');
+    const waits: number[] = [];
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const id = `notice_refused_${attempt}`;
+      f.database.write((tx) => tx.run("UPDATE needs SET state='in_flight',submission_id=?", [id]));
+      await f.send('notices', id);
+      settle_message_without_row(
+        f.database,
+        'core',
+        id,
+        new PromptDeliveryRefused({ refusal_reason: 'session_did_not_load' }),
+      );
+      expect(states(f.database).map((need) => need.state)).toEqual(['open', 'open']);
+      waits.push(
+        f.database.read((sql) =>
+          sql.get<{ wait: number }>('SELECT MIN(not_before-updated_at) AS wait FROM needs'),
+        )!.wait,
+      );
+    }
+    expect(waits).toEqual([5, 10, 20, 40, 80, 160, 300, 300]);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }

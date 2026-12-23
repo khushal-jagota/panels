@@ -1,4 +1,3 @@
-/** Bind real environment adapters to one server invocation. Default activation stays separate. */
 import { dirname } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { update_repository_configuration } from '../core/config.ts';
@@ -10,11 +9,9 @@ import { create_installer_operations } from './updates/installation.ts';
 import { GitHubUpdateProvider } from './updates/provider.ts';
 import { create_machine_update_composition } from './updates/machine/composition.ts';
 import { assert_installer_path, installer_test_mode } from './updates/installer/configuration.ts';
-import { collect_vps_status } from './vps_status/collect.ts';
 import { MAC_HOME } from './release/contracts.ts';
 import { GitHubReleaseServerPackages } from '../server_move/packages/github_releases.ts';
 
-/** Python selects the unified cgroup's service leaf and excludes the user manager. */
 export function own_service_unit(cgroup: string): string | null {
   for (const line of cgroup.split(/\r?\n/)) {
     const separator = line.indexOf('::');
@@ -44,9 +41,6 @@ export const create_production_environment_operations: ProductionEnvironmentFact
   context,
   dependencies,
 ) => {
-  if (context.config.executor_id !== null && dependencies.executor === null)
-    throw new Error('Configured production executor bindings are required');
-
   const environment = Object.freeze({ ...process.env });
   const signal = context.one_shot_children.signal;
   signal.throwIfAborted();
@@ -67,7 +61,6 @@ export const create_production_environment_operations: ProductionEnvironmentFact
         environment,
       );
     } catch (error) {
-      /* A source checkout or an unproven login job cannot offer home updates. */
       console.warn('Home updates are unavailable: the login job is not proven', error);
     }
   }
@@ -84,6 +77,9 @@ export const create_production_environment_operations: ProductionEnvironmentFact
     app_root: application_root,
     service_unit,
     async ensure_home_machine(root, unit, revision) {
+      const { keep_agents_of_previous_home } =
+        await import('../executor/machine/runtime/keep_previous_agents.ts');
+      await keep_agents_of_previous_home(root, environment);
       const { ensure_upgrade_machine } = await import('../installation/upgrade_machine.ts');
       const { production_home_dependencies } = await import('../installation/production.ts');
       await ensure_upgrade_machine(
@@ -98,7 +94,6 @@ export const create_production_environment_operations: ProductionEnvironmentFact
         ),
       );
     },
-    // Runtime invokes this only after installed_update_root accepts the actual paths/unit.
     provider: () =>
       repository === null
         ? null
@@ -129,6 +124,5 @@ export const create_production_environment_operations: ProductionEnvironmentFact
       module_url: new URL('./vps_metrics/collectors/index.ts', import.meta.url).href,
       export_name: 'build_home_collector',
     },
-    collect_status: collect_vps_status,
   };
 };

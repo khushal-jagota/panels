@@ -1,6 +1,5 @@
 import { parse_safety_refusal } from '../safety_refusal.ts';
 import { dangerous_mode_option_id } from './dangerous_mode.ts';
-/** Translate backend facts without provider execution or database access. */
 import {
   AgentMessageCompleted,
   CommandReplyReported,
@@ -39,6 +38,7 @@ import {
   LifecycleOperation as O,
   LifecycleStatus as S,
 } from '../record/lifecycle.ts';
+import { without_known_keys } from '../backends/known_keys.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
 
 export interface InterpretedBackendEvent {
@@ -48,17 +48,18 @@ export interface InterpretedBackendEvent {
   readonly compacted: boolean;
   readonly compaction_result: AutomaticCompactionResult | null;
 }
-/** The longest failed-turn summary and recorded backend failure detail. */
 const FAILURE_SUMMARY_MAXIMUM_CHARACTERS = 240;
-// A credential in a URL query, such as `?key=` or `&access_token=`.
 const SECRET_QUERY_VALUE =
   /([?&](?:[\p{L}\p{N}]+[_-])*(?:key|token|secret|password|signature|sig)=)[^&#\s]+/giu;
+const ADDRESS_SIGN_IN = /(\bhttps?:\/\/)[^\s/@]+@/giu;
 /** Failure text on one line with credentials redacted, before any length cap. */
 export function redacted_failure_text(detail: string | null): string {
-  let text = (detail ?? '').trim().replace(/\s+/gu, ' ');
+  let text = without_known_keys(detail ?? '')
+    .trim()
+    .replace(/\s+/gu, ' ');
   text = text.replace(SECRET_QUERY_VALUE, '$1[redacted]');
-  // Credential recognition retains control separators even when native display whitespace keeps them.
-  // Keep Unicode credential-name boundaries and redaction for dotted/dotless I.
+  text = text.replace(ADDRESS_SIGN_IN, '$1[redacted]@');
+  // Credential redaction must match dotted and dotless I, such as İ and ı, in credential names.
   const assignment =
     /(["']?(?<![\p{L}\p{N}_])(?:author[iİı]zat[iİı]on|password|ap[iİı][ \u0085\u001c-\u001f-]key|(?:[a-z0-9İı]+[_-])*(?:ap[iİı][_-]?key|author[iİı]zat[iİı]on|password|secret|token)(?:[_-][a-z0-9İı]+)*)(?![\p{L}\p{N}_])["']?[ \u0085\u001c-\u001f]*[:=][ \u0085\u001c-\u001f]*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:bearer[ \u0085\u001c-\u001f]+)?[^,;}]+)/giu;
   text = text.replace(assignment, '$1[redacted]');
@@ -68,7 +69,6 @@ export function redacted_failure_text(detail: string | null): string {
   );
   return text;
 }
-/** Redacted failure text cut to at most `maximum` characters. */
 export function capped_failure_text(text: string, maximum: number): string {
   const points = Array.from(text);
   return points.length > maximum
@@ -83,9 +83,7 @@ export function normalized_failure_summary(detail: string | null): string {
   if (!text) return 'the turn failed for an unknown reason';
   return capped_failure_text(text, FAILURE_SUMMARY_MAXIMUM_CHARACTERS);
 }
-/** A CLI error often ends with its cause, so a cut keeps the start and the end. */
 const RECORDED_FAILURE_DETAIL_CUT_MARKER = ' … ';
-/** A backend's failure text as a refusal records it: redacted and capped like a failed turn. */
 export function recorded_failure_detail(detail: string | null): string | null {
   const text = redacted_failure_text(detail);
   if (!text) return null;
@@ -102,16 +100,19 @@ export function recorded_failure_detail(detail: string | null): string | null {
       .trimStart()
   );
 }
+export function without(ids: ReadonlySet<string>, id: string): Set<string> {
+  return new Set([...ids].filter((held) => held !== id));
+}
 function copy_turn(running: RunningTurn): RunningTurn {
   return {
     ...running,
     pending_permission_ask_ids: new Set(running.pending_permission_ask_ids),
     pending_user_input_questions: new Map(running.pending_user_input_questions),
+    pending_user_input_can_decline: new Set(running.pending_user_input_can_decline),
     permission_provider_ids: new Map(running.permission_provider_ids),
     user_input_provider_ids: new Map(running.user_input_provider_ids),
   };
 }
-/** Events that report on a turn without changing its state, so they stay valid after the turn ended. */
 export function is_late_turn_event(event: BackendEventValue): boolean {
   return (
     event instanceof AgentMessageCompleted ||
@@ -125,7 +126,7 @@ export function interpret_backend_event(
   token: TurnToken | null,
   event: BackendEventValue,
   running: RunningTurn | null,
-  known_lifecycle: readonly LifecycleFact[],
+  open_requests: readonly LifecycleFact[],
   dangerous_mode = false,
 ): InterpretedBackendEvent {
   let payloads: readonly ConversationEventPayload[] = [];
@@ -137,6 +138,7 @@ export function interpret_backend_event(
     (compacted ||
       event instanceof PermissionAskRaised ||
       event instanceof UserInputRequested ||
+      event instanceof UserInputFailed ||
       event instanceof TurnEnded)
       ? copy_turn(running)
       : null;
@@ -191,13 +193,30 @@ export function interpret_backend_event(
     ];
     predicted?.pending_user_input_questions.set(identity, event.request.questions);
     predicted?.user_input_provider_ids.set(identity, event.request.request_id);
+    if (event.request.can_decline) predicted?.pending_user_input_can_decline.add(identity);
   } else if (event instanceof UserInputFailed && token) {
-    payloads = [
-      new UserInputFailedEventPayload({
-        ...event,
-        request_id: `${token.turn_number}:user_input:${event.request_id}`,
-      }),
-    ];
+    const identity = `${token.turn_number}:user_input:${event.request_id}`;
+    payloads = [new UserInputFailedEventPayload({ ...event, request_id: identity })];
+    // A question that was asked and then failed waits for nobody, also after a restart and also
+    // when an answer is on its way.
+    if (
+      predicted &&
+      (predicted.pending_user_input_questions.delete(identity) ||
+        predicted.answering_request_ids.has(identity))
+    ) {
+      predicted.answering_request_ids = without(predicted.answering_request_ids, identity);
+      predicted.user_input_provider_ids.delete(identity);
+      lifecycle = [
+        {
+          kind: K.request,
+          identity,
+          turn_number: token.turn_number,
+          operation: O.user_input,
+          status: S.unavailable,
+          provider_identity: event.request_id,
+        },
+      ];
+    }
   } else if (event instanceof TurnEnded && running) {
     compaction_result =
       running.automatic_compaction && event.ending === 'completed' && !running.compaction_confirmed
@@ -220,19 +239,16 @@ export function interpret_backend_event(
         status: event.ending,
         provider_identity: null,
       },
-      ...known_lifecycle
-        .filter(
-          (fact) =>
-            fact.kind === K.request &&
-            fact.turn_number === running.token.turn_number &&
-            (fact.status === S.pending || fact.status === S.answering),
-        )
+      ...open_requests
+        .filter((fact) => fact.turn_number === running.token.turn_number)
         .map((fact) => ({ ...fact, status: S.unavailable })),
     ];
     if (predicted) {
       predicted.ended = true;
       predicted.pending_permission_ask_ids.clear();
       predicted.pending_user_input_questions.clear();
+      predicted.pending_user_input_can_decline.clear();
+      predicted.answering_request_ids = new Set();
       predicted.permission_provider_ids.clear();
       predicted.user_input_provider_ids.clear();
     }

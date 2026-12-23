@@ -1,12 +1,8 @@
-/**
- * Read a stopped, checkpointed server folder, or a running one with a database copy. This
- * module never copies or changes it.
- */
 import { lstat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
 import { is_private_ticket_name } from '../../files/logic/paths.ts';
-import { manifests_equal, relative_manifest, sha256_file } from './checksums.ts';
+import { relative_manifest, sha256_file } from './checksums.ts';
 import type {
   ChecksumManifest,
   ServerStateManifestOptions,
@@ -22,7 +18,6 @@ async function info(path: string) {
   }
 }
 
-/** Only actual served files belong to a move. Ticket checkouts stay on their machine. */
 export function excluded_served_path(path: string): boolean {
   const parts = path.split('/');
   return (
@@ -65,7 +60,6 @@ export async function server_state_manifest(
   if (!running) await file(database, true);
   else if (options.database_copy !== null)
     await file(resolve(options.database_copy), true, database);
-  // Check each ancestor, so a configured key cannot escape through a directory link.
   let ancestor = dirname(key);
   while (ancestor !== root) {
     const present = await info(ancestor);
@@ -79,6 +73,9 @@ export async function server_state_manifest(
     if (!(await info(directory))) continue;
     const tree = await relative_manifest(directory, {
       strict: true,
+      ...(name === 'files'
+        ? { leave_out: (path: string) => options.leave_out?.(`files/${path}`) }
+        : {}),
       exclude:
         name === 'files'
           ? excluded_served_path
@@ -98,11 +95,4 @@ export async function server_state_manifest(
   return Object.fromEntries(
     Object.entries(manifest).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   );
-}
-
-export async function server_state_valid(
-  paths: ServerStatePaths,
-  recorded: unknown,
-): Promise<boolean> {
-  return manifests_equal(await server_state_manifest(paths), recorded);
 }

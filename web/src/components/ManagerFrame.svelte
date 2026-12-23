@@ -1,11 +1,4 @@
 <script lang="ts">
-  /** The pane the Chief and every Manager are drawn in: a document, an artifact over it,
-   *  and the conversation in its own layer below.
-   *
-   *  The artifact lives here rather than in each pane, so a press on a link to one is
-   *  claimed across the whole pane — the conversation included. That is the point: the
-   *  artifact and the conversation it was named in belong on the screen together, and an
-   *  artifact named in a conversation is usually some other Ticket's. */
   import { conversationDock } from "../lib/conversation/layout/dock";
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
@@ -27,9 +20,7 @@
     conversationState?: ConversationState;
     children: Snippet;
     conversation: Snippet;
-    /** The artifact a host that keeps one in the address wants shown. */
     openedFile?: ViewerTarget | null;
-    /** How that host stores it. Without this the pane keeps its own. */
     onOpenFile?: (file: ViewerTarget | null) => void;
   } = $props();
 
@@ -49,8 +40,6 @@
 
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
-<!-- Links keep their keyboard behavior. Enter on a link raises this same event, so the
-     claim needs no key handling of its own. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div bind:this={paneRoot} use:conversationDock use:dismissOutsideConversation class={`manager-page ${className}`} {...attributes} onclick={artifact.claimPress}>

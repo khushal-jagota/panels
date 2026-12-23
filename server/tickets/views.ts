@@ -1,29 +1,42 @@
+import { reviewerLabel, NO_FURTHER_REVIEW } from '../shared/identity.ts';
+import {
+  CHIEF_ID,
+  ORDINARY_MANAGERS,
+  supervisor_with_id,
+  ticket_manager_fields,
+} from '../managers/supervisors.ts';
 import { reviewChoices } from './logic/review_choices.ts';
 /** Public Ticket reads. All queries share the caller's read snapshot. */
 import type { ReadSql } from '../core/database/contracts.ts';
-import { PlannerError } from '../core/contracts.ts';
-import { TICKET_PROJECT_ID } from './data/project.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
 import { TICKET_NEEDS } from './contracts.ts';
 import type {
   LegacyTicketListFilters,
   Ticket,
   TicketListFilters,
+  TicketFieldApproval,
   TicketNeed,
 } from './contracts.ts';
-import { settled_ticket_group } from './logic/status_presentation.ts';
+import { approvalLabel, settled_ticket_group } from './logic/status_presentation.ts';
 import * as data from './data/index.ts';
+import { read_machine } from '../machines/data.ts';
 import { blocker_summary } from './data/blocks.ts';
-import { current_send_back } from './data/step_attempts.ts';
+import { current_decision } from './data/step_attempts.ts';
+import { filed_card, filed_texts_for_agents } from './data/filed_texts.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { stage_line } from './logic/rules/stage_changes.ts';
+import { stage_owner_label } from '../worker_types/guidance.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
+import { quote_search_term } from '../conversation/search/match.ts';
 export type Json = Record<string, unknown>;
 
 export function broken_ticket(sql: ReadSql, id: string): Json | null {
   const row = sql.get<Record<string, unknown>>(
-    `SELECT t.*, ${TICKET_PROJECT_ID} AS effective_project_id, p.name AS project_name, m.title AS manager_title
-     FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id
-     LEFT JOIN projects p ON p.id=${TICKET_PROJECT_ID} WHERE t.id=?`,
+    `SELECT t.*, p.name AS project_name, m.title AS manager_title, h.name AS machine_name
+     FROM tickets t LEFT JOIN ${ORDINARY_MANAGERS} m ON m.id=t.manager_id LEFT JOIN machines h USING(machine_id)
+     LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?`,
     [id],
   );
   if (!row?.integrity_error_reason) return null;
@@ -46,6 +59,7 @@ export function broken_ticket(sql: ReadSql, id: string): Json | null {
   return {
     id: row.id,
     machine_id: row.machine_id,
+    machine_name: row.machine_name,
     title: row.title,
     worker_type: row.worker_type,
     stage: row.stage,
@@ -55,10 +69,9 @@ export function broken_ticket(sql: ReadSql, id: string): Json | null {
     recap_updated_at: row.recap_updated_at,
     recap_stage_changed: Boolean(row.recap_stage_changed),
     conversation_id: row.conversation_id,
-    manager_id: row.manager_id,
-    manager_kind: row.manager_kind,
+    ...ticket_manager_fields(String(row.manager_id)),
     manager_title: row.manager_title,
-    project_id: row.effective_project_id,
+    project_id: row.project_id,
     project: row.project_name,
     is_backlogged: Boolean(row.is_backlogged),
     created_at: row.created_at,
@@ -72,17 +85,28 @@ export function blocker_summary_json(summary: ReturnType<typeof blocker_summary>
       .map((r) => ({ ticket_id: r.ticket_id, title: r.title, stage: r.stage, href: r.href })),
   };
 }
+function approval_label(approval: TicketFieldApproval): string {
+  return approval.principal?.kind === 'manager'
+    ? approval.display_label
+    : approvalLabel(approval, false);
+}
+/** Also of a removed machine, which is on no list any more. */
+export function ticket_machine_name(sql: ReadSql, ticket: Pick<Ticket, 'machine_id'>): string {
+  return read_machine(sql, ticket.machine_id).name;
+}
 export function ticket_json(ticket: Ticket, _now = 0): Json {
+  const workflow = workflow_manifest(
+    ticket.workflow,
+    ticket.worker_type,
+    ticket.workflow.specialist_skill,
+  );
   return {
     is_backlogged: ticket.is_backlogged,
     id: ticket.id,
     title: ticket.title,
     worker_type: ticket.worker_type,
-    workflow: workflow_manifest(
-      ticket.workflow,
-      ticket.worker_type,
-      ticket.workflow.specialist_skill,
-    ),
+    // The Worker reads this too. How the card of a proposal looks is not its concern.
+    workflow: { ...workflow, stages: workflow.stages.map(({ design: _design, ...s }) => s) },
     locale: ticket.locale,
     machine_id: ticket.machine_id,
     employee_backend: ticket.employee_backend,
@@ -93,11 +117,8 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     starting_branch: ticket.starting_branch,
     project_id: ticket.project_id,
     project: ticket.project_name,
-    manager_id: ticket.manager_id,
-    manager: {
-      kind: ticket.manager_kind,
-      id: ticket.manager_kind === 'manager' ? ticket.manager_id : 'chief',
-    },
+    manager_id: ticket_manager_fields(ticket.manager_id).manager_id,
+    manager: supervisor_with_id(ticket.manager_id),
     manager_title: ticket.manager_title,
     recap: ticket.recap,
     recap_updated_at: ticket.recap_updated_at,
@@ -109,9 +130,17 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     ...(ticket.step_attempt?.error_reason
       ? { worker_error_reason: ticket.step_attempt.error_reason }
       : {}),
+    ...(ticket.step_attempt?.error_detail
+      ? { worker_error_detail: ticket.step_attempt.error_detail }
+      : {}),
     conversation_id: ticket.conversation_id,
     field_values: { ...ticket.field_values },
-    field_approvals: ticket.field_approvals,
+    field_approvals: Object.fromEntries(
+      Object.entries(ticket.field_approvals).map(([field, approval]) => [
+        field,
+        { ...approval, display_label: approval_label(approval) },
+      ]),
+    ),
     pending_proposal:
       ticket.pending_proposal === null
         ? null
@@ -120,34 +149,105 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     updated_at: ticket.updated_at,
   };
 }
+function reviewer_name(p: Principal | null | undefined, ticket: Ticket): string {
+  if (!p) return 'None';
+  return p.kind === 'manager' ? `${reviewerLabel(p)} ${ticket.manager_title}` : reviewerLabel(p);
+}
+/** What an edit did to the stages ahead, for the agent that made it. */
+export function stage_change_receipt(before: Ticket, after: Ticket): string {
+  const had = new Map(before.workflow.stages.map((s) => [s.id, s]));
+  const has = new Set(after.workflow.stages.map((s) => s.id));
+  const reviewer = (id: string) => reviewer_name(after.stage_reviewers[id], after);
+  let reviews_moved = false;
+  const lines = [
+    `Before: ${stage_line(before.workflow, before.stage)}`,
+    `After: ${stage_line(after.workflow, after.stage)}`,
+  ];
+  for (const s of after.workflow.stages) {
+    const old = had.get(s.id);
+    if (!old || !isDeepStrictEqual(old, s))
+      lines.push(
+        `${old ? 'Changed' : 'Added'}: ${s.label} (${s.id}). ${stage_owner_label(s.ownership_mode)}. Reviewer: ${reviewer(s.id)}.`,
+      );
+    else if (!isDeepStrictEqual(before.stage_reviewers[s.id], after.stage_reviewers[s.id])) {
+      reviews_moved = true;
+      lines.push(
+        `Reviewer of ${s.label}: ${reviewer(s.id)}. Before: ${reviewer_name(before.stage_reviewers[s.id], before)}.`,
+      );
+    }
+  }
+  for (const s of had.values()) if (!has.has(s.id)) lines.push(`Removed: ${s.label} (${s.id}).`);
+  lines.push(
+    // An agent that sees the ceiling move can think that a later review is lost.
+    `Reviewers now: ${after.workflow.stages
+      .filter((s) => s.id in after.stage_reviewers)
+      .map((s) => `${s.label} ${reviewer(s.id)}`)
+      .join(
+        ', ',
+      )}.${reviews_moved ? '' : ' All other reviews are as before.'} The ceiling is only the first stage with a Reviewer.`,
+  );
+  if (after.conversation_id)
+    lines.push(
+      'The Worker gets the change with the message that starts its next turn. If it waits for your answer, send it a message.',
+    );
+  return lines.join('\n');
+}
 export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number): Json {
   const stages = ticket.workflow.stages.filter((s) => Object.hasOwn(ticket.stage_reviewers, s.id));
   const parts: string[] = [];
-  if (ticket.ceiling === 'done') parts.push('No further review.');
+  if (ticket.ceiling === 'done') parts.push(NO_FURTHER_REVIEW + '.');
   for (const s of stages) {
     const p = ticket.stage_reviewers[s.id];
-    const label =
-      p?.kind === 'chief'
-        ? 'The Boss'
-        : p?.kind === 'manager'
-          ? `Manager ${ticket.manager_title}`
-          : 'User';
-    parts.push(p ? `Review at ${s.label}. Reviewer ${label}.` : `${s.label} · Reviewer None.`);
+    parts.push(
+      p
+        ? `Review at ${s.label}. Reviewer ${reviewer_name(p, ticket)}.`
+        : `${s.label} · Reviewer None.`,
+    );
     if (s.ownership_mode === 'user') parts.push(`${s.label} is a Paired stage.`);
   }
+  if (ticket.manager_id !== CHIEF_ID && ticket.project_id === null)
+    parts.push('This Ticket has no project, so its Worker gets no code.');
   return { ...ticket_json(ticket, now), supervision_receipt: parts.join(' ') };
 }
-export function ticket_detail(sql: ReadSql, id: string, now: number): Json {
+/** Who decided last, and the note. Panels decides alone below the ceiling, which leaves no note. */
+function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
+  const decision = current_decision(sql, ticket);
+  if (decision !== null) return { ...decision };
+  const { stages } = ticket.workflow;
+  const before = stages[stages.findIndex((stage) => stage.id === ticket.stage) - 1];
+  const field = before?.gating_field ?? null;
+  const approval = field === null ? undefined : ticket.field_approvals[field];
+  if (field === null || approval === undefined || approval.method === 'unknown') return null;
+  return {
+    decision: approval.method === 'auto_accept' ? 'accepted_automatically' : 'approve',
+    field,
+    field_label: ticket.workflow.fields.find(({ id }) => id === field)?.label ?? field,
+    proposal_id: null,
+    actor: approval.principal,
+    actor_label: approval_label(approval),
+    message: null,
+    attachment_count: 0,
+    delivery: null,
+  };
+}
+export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Principal): Json {
   const broken = broken_ticket(sql, id);
   if (broken) return broken;
   const ticket = data.read_ticket(sql, id),
-    summary = blocker_summary(sql, id);
+    summary = blocker_summary(sql, id),
+    detail = ticket_json(ticket, now),
+    pending = ticket.pending_proposal;
+  // The iPhone app draws the card. An agent reads the filed text.
+  const card = pending && reader.kind === 'owner' && filed_card(sql, ticket, pending.field)?.card;
   const result = {
-    ...ticket_json(ticket, now),
-    send_back: current_send_back(sql, ticket),
+    ...detail,
+    machine_name: ticket_machine_name(sql, ticket),
+    ...(card && { pending_proposal: { ...(detail.pending_proposal as Json), card } }),
+    decision: last_decision(sql, ticket),
+    ...filed_texts_for_agents(sql, ticket),
     record_sha256: data.ticket_record_sha256(sql, id),
     blocked: summary.blocked,
-    ...reviewChoices(ticket),
+    ...reviewChoices(ticket, reader),
     employee_configuration_editable: data.employee_configuration_editable(ticket),
     conversation_history: sql.all<{ conversation_id: string; created_at: number }>(
       'SELECT tc.conversation_id,c.created_at FROM ticket_conversations tc JOIN conversations c ON c.conversation_id=tc.conversation_id WHERE tc.ticket_id=? ORDER BY c.created_at,tc.conversation_id',
@@ -170,7 +270,7 @@ export function list_tickets(
     params.push(stage);
   }
   if (project_id !== null) {
-    clauses.push(`${TICKET_PROJECT_ID}=?`);
+    clauses.push('t.project_id=?');
     params.push(project_id);
   }
   if (manager_id !== null) {
@@ -179,7 +279,7 @@ export function list_tickets(
   }
   return sql
     .all<{ id: string }>(
-      'SELECT t.id FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id' +
+      'SELECT t.id FROM tickets t' +
         (clauses.length ? ' WHERE ' + clauses.join(' AND ') : '') +
         ' ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id',
       params,
@@ -192,16 +292,81 @@ interface SummaryRecord {
   value: string;
   project_name: string | null;
   manager_title: string | null;
+  machine_name: string | null;
   recap: string;
   field_values: string;
   pending_proposal: string | null;
 }
-function summary_records(sql: ReadSql, search: string | null): SummaryRecord[] {
-  // Only a text search needs the bodies. The navigation record already carries the recap.
-  const text = search ? ',t.recap,t.field_values,t.pending_proposal' : '';
+/** The filters that the `idx_tickets_list` index answers. Null keeps both kinds of Ticket. */
+interface ListedTickets {
+  manager: LegacyTicketListFilters['manager'];
+  manager_id: string | null;
+  done: boolean | null;
+  is_backlogged: boolean | null;
+}
+/** A broken Ticket passes `done` and `is_backlogged`: each list decides itself if it shows one. */
+function listed_where(listed: ListedTickets): { where: string; params: string[] } {
+  const clauses = ['TRUE'],
+    params: string[] = [],
+    settled: string[] = [];
+  if (listed.manager) {
+    clauses.push('t.manager_id=?');
+    params.push(listed.manager.id);
+  }
+  if (listed.manager_id !== null) {
+    clauses.push('t.manager_id=?');
+    params.push(listed.manager_id);
+  }
+  if (listed.done !== null) settled.push(listed.done ? "t.stage='done'" : "t.stage<>'done'");
+  if (listed.is_backlogged !== null)
+    settled.push(listed.is_backlogged ? 't.is_backlogged' : 'NOT t.is_backlogged');
+  if (settled.length)
+    clauses.push(`(t.integrity_error_reason IS NOT NULL OR (${settled.join(' AND ')}))`);
+  return { where: clauses.join(' AND '), params };
+}
+/** A long search with repeated words costs the text index more than a read of all text. */
+const LONGEST_INDEXED_SEARCH = 200;
+/**
+ * The search in the query language of the text index, or null if all text must be read. The index
+ * finds no text under three characters or across two fields, and its language stops at a NUL.
+ */
+function text_index_match(search: string): string | null {
+  return [...search].length < 3 || search.length > LONGEST_INDEXED_SEARCH || /[\n\0]/.test(search)
+    ? null
+    : quote_search_term(search);
+}
+function summary_records(
+  sql: ReadSql,
+  search: string | null,
+  listed: ListedTickets,
+): SummaryRecord[] {
+  const match = search ? text_index_match(search) : null;
+  const text = search && match === null ? ',t.recap,t.field_values,t.pending_proposal' : '';
+  const { where, params } = listed_where(listed);
+  // A broken Ticket shows other text than it stores, so each list searches it itself.
+  const found =
+    match === null
+      ? ''
+      : ' AND (t.integrity_error_reason IS NOT NULL OR t.id IN (SELECT ticket_id FROM ticket_search_documents WHERE id IN (SELECT rowid/4 FROM ticket_search WHERE ticket_search MATCH ?)))';
+  // The index picks and orders the Tickets, then each summary is one lookup. Left to choose, SQLite
+  // walks through the long text of every Ticket to its `done_at`, or builds an index of every
+  // summary for one request. So the query names both steps.
   return sql.all<SummaryRecord>(
-    `SELECT r.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title${text} FROM navigation_records r LEFT JOIN managers m ON m.id=json_extract(r.value,'$.manager_id') LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') JOIN tickets t ON t.id=r.id WHERE r.kind='ticket' ORDER BY t.done_at IS NOT NULL,t.done_at DESC,json_extract(r.value,'$.created_at'),r.id`,
+    `SELECT t.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title,h.name AS machine_name${text} FROM tickets t INDEXED BY idx_tickets_list CROSS JOIN navigation_records r INDEXED BY sqlite_autoindex_navigation_records_1 ON r.kind='ticket' AND r.id=t.id LEFT JOIN ${ORDINARY_MANAGERS} m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') LEFT JOIN machines h ON h.machine_id=json_extract(r.value,'$.machine_id') WHERE ${where}${found} ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id`,
+    match === null ? params : [...params, match],
   );
+}
+/** How many done and backlogged Tickets a live list hides, when no other filter applies. */
+function hidden_counts(
+  sql: ReadSql,
+  manager: ListedTickets['manager'],
+  manager_id: string | null,
+): { backlog: number; done: number } {
+  const { where, params } = listed_where({ manager, manager_id, done: null, is_backlogged: null });
+  return sql.get<{ backlog: number; done: number }>(
+    `SELECT COUNT(*) FILTER (WHERE t.stage<>'done' AND t.is_backlogged) AS backlog,COUNT(*) FILTER (WHERE t.stage='done') AS done FROM tickets t WHERE ${where} AND t.integrity_error_reason IS NULL`,
+    params,
+  )!;
 }
 function summary_row(row: SummaryRecord, v: Json): Json {
   return {
@@ -210,6 +375,7 @@ function summary_row(row: SummaryRecord, v: Json): Json {
     title: v.title,
     locale: v.locale,
     machine_id: v.machine_id,
+    machine_name: row.machine_name,
     worker_type: v.worker_type,
     stage: v.stage,
     ticket_status: v.ticket_status,
@@ -244,7 +410,18 @@ export function list_ticket_summaries_by_flags(
 ): { tickets: Json[]; page: ReturnType<typeof pageFacts> } {
   checkPage(page);
   const matches: Json[] = [];
-  for (const row of summary_records(sql, filters.search)) {
+  const live_only = filters.active || !filters.include_terminal;
+  const records = summary_records(sql, filters.search, {
+    manager: filters.manager,
+    manager_id,
+    done: live_only
+      ? false
+      : filters.stages.length === 1 && filters.stages[0] === 'done'
+        ? true
+        : null,
+    is_backlogged: filters.active ? false : filters.is_backlogged,
+  });
+  for (const row of records) {
     const v = JSON.parse(row.value) as Json;
     if (!in_manager(filters, v)) continue;
     if (
@@ -280,21 +457,22 @@ export function list_ticket_summaries_by_flags(
     )
       continue;
     if (filters.search) {
+      // The text index also holds the text of stages that the workflow no longer declares.
       const ticket = data.read_ticket(sql, row.id);
       const text = [
         v.title,
-        row.recap,
+        ticket.recap,
         ...ticket.workflow.fields
           .filter((field) => Object.hasOwn(ticket.field_values, field.id))
           .map((field) => ticket.field_values[field.id]),
-        row.pending_proposal ? (JSON.parse(row.pending_proposal) as { body: string }).body : '',
+        ticket.pending_proposal?.body ?? '',
       ].join('\n');
       if (!text.toLowerCase().includes(filters.search.toLowerCase())) continue;
     }
     // The iPhone orders loaded rows by activity_at, then by title.
     matches.push({
       ...summary_row(row, v),
-      ...(row.done_at != null ? { activity_at: row.done_at } : {}),
+      activity_at: row.done_at ?? v.updated_at,
     });
   }
   const tickets = matches.slice(page.offset, page.offset + page.limit);
@@ -316,10 +494,36 @@ export function list_ticket_summaries(
   project_id: string | null,
   manager_id: string | null,
 ): { matches: TicketSummaryMatch[]; not_shown: { backlog: number; done: number } | null } {
-  const records = summary_records(sql, filters.search);
   const matches: TicketSummaryMatch[] = [];
   const not_shown = filters.scope === 'live' ? { backlog: 0, done: 0 } : null;
   const wanted = (need: TicketNeed) => !filters.needs.length || filters.needs.includes(need);
+  // A live list only counts the Tickets it hides. Without another filter, the index counts them,
+  // so their summaries stay unread. Any other filter needs each summary, and the loop counts.
+  const count_by_index =
+    not_shown !== null &&
+    project_id === null &&
+    filters.machine_id === null &&
+    !filters.unblocked &&
+    !filters.worker_types.length &&
+    !filters.stages.length &&
+    !filters.excluded_stages.length &&
+    !filters.search;
+  if (count_by_index) {
+    const hidden = hidden_counts(sql, filters.manager, manager_id);
+    if (wanted('backlog')) not_shown.backlog = hidden.backlog;
+    if (wanted('done')) not_shown.done = hidden.done;
+  }
+  const records = summary_records(sql, filters.search, {
+    manager: filters.manager,
+    manager_id,
+    done:
+      filters.scope === 'done'
+        ? true
+        : filters.scope === 'backlog' || count_by_index
+          ? false
+          : null,
+    is_backlogged: filters.scope === 'backlog' ? true : count_by_index ? false : null,
+  });
   for (const row of records) {
     const v = JSON.parse(row.value) as Json;
     if (!in_manager(filters, v)) continue;
@@ -354,7 +558,8 @@ export function list_ticket_summaries(
     const in_scope = filters.scope === 'all' || filters.scope === (settled_need ?? 'live');
     if (!in_scope && !not_shown) continue;
     if (settled_need !== null && !wanted(settled_need)) continue;
-    if (filters.search) {
+    // The text index already answered a search that it can match.
+    if (filters.search && text_index_match(filters.search) === null) {
       // The stored columns hold the whole text, so no row needs a full Ticket read.
       const text = [
         v.title,

@@ -1,9 +1,3 @@
-/** One read of a managed file, shared — and let go of the moment it settles.
- *
- * These are the rules the previews depend on. The fetch is stubbed, because what is
- * under test is when a read is started, shared, abandoned and forgotten, not what the
- * network does.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readManagedFile } from "../src/lib/managedFileRead";
 
@@ -31,7 +25,7 @@ describe("reading a managed file", () => {
     vi.unstubAllGlobals();
   });
 
-  it("reads once for three previews that name the same file", async () => {
+  it("reads once for three previews that name the same file, and apart for another file", async () => {
     const { calls, gates } = stubFetch();
     const previews = [
       readManagedFile("/files/tickets/t_1/note.md", reader().signal),
@@ -40,11 +34,13 @@ describe("reading a managed file", () => {
     ];
 
     expect(calls).toHaveLength(1);
+    void readManagedFile("/files/tickets/t_1/other.md", reader().signal);
+    expect(calls.map((call) => call.href)).toEqual(["/files/tickets/t_1/note.md", "/files/tickets/t_1/other.md"]);
     gates[0].settle(answer("the note"));
     expect(await Promise.all(previews)).toEqual(["the note", "the note", "the note"]);
   });
 
-  it("shares HTML reads only across the same confinement and freshness, with independent readers", async () => {
+  it("shares HTML reads only across the same confinement and freshness, and one reader leaving does not take the read from another", async () => {
     const { calls, gates } = stubFetch();
     const leaving = reader();
     const options = { artifactRootHref: '/files/tickets/t_1/site/index.html' };
@@ -70,7 +66,6 @@ describe("reading a managed file", () => {
     expect(await first).toBe("before the rewrite");
     departing.abort();
 
-    // Nothing was kept: the next reader has to go and ask again.
     const later = readManagedFile("/f/a.md", reader().signal);
     expect(calls).toHaveLength(2);
     gates[1].settle(answer("after the rewrite"));
@@ -96,20 +91,6 @@ describe("reading a managed file", () => {
     await expect(read).rejects.toThrow("file fetch failed: 500");
   });
 
-  it("one preview leaving does not take the read away from another", async () => {
-    const { calls, gates } = stubFetch();
-    const leaving = reader();
-    const staying = reader();
-    const abandoned = readManagedFile("/f/d.md", leaving.signal);
-    const wanted = readManagedFile("/f/d.md", staying.signal);
-
-    leaving.abort();
-    expect(calls[0].signal.aborted).toBe(false);
-    gates[0].settle(answer("it still arrived"));
-    expect(await wanted).toBe("it still arrived");
-    await expect(abandoned).resolves.toBe("it still arrived");
-  });
-
   it("abandons the read when the last preview leaves", async () => {
     const { calls } = stubFetch();
     const only = reader();
@@ -133,8 +114,6 @@ describe("reading a managed file", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    // The read that replaced it is still the one on offer: a third preview joins it
-    // rather than starting a fourth request.
     const third = readManagedFile("/f/h.md", reader().signal);
     expect(gates).toHaveLength(2);
 
@@ -142,12 +121,5 @@ describe("reading a managed file", () => {
     expect(await arriving).toBe("still here");
     expect(await third).toBe("still here");
     void abandoned.catch(() => undefined);
-  });
-
-  it("two different files are two reads", async () => {
-    const { calls } = stubFetch();
-    readManagedFile("/f/one.md", reader().signal);
-    readManagedFile("/f/two.md", reader().signal);
-    expect(calls.map((call) => call.href)).toEqual(["/f/one.md", "/f/two.md"]);
   });
 });

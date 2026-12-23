@@ -181,14 +181,23 @@ describe('ported Python measure rules', () => {
       expect(ctx.expression(formula, day, 'UTC').coverage_status).toBe('not_applicable');
     }
   });
-  it.each([
-    [true, null, null],
-    [null, Infinity, null],
-    [2, 2, null],
-    [3, 2, null],
-    [null, null, ' '],
-  ])('rejects malformed coverage %s %s %s', (start, end, limitation) => {
-    expect(() => validate_coverage(start, end, limitation)).toThrow();
+  it('rejects malformed coverage bounds and a blank limitation', () => {
+    const rows: [unknown, unknown, unknown][] = [
+      [true, null, null],
+      [null, Infinity, null],
+      [2, 2, null],
+      [3, 2, null],
+      [null, null, ' '],
+    ];
+    const accepted = rows.filter((row) => {
+      try {
+        validate_coverage(...row);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    expect(accepted).toEqual([]);
   });
   it('arithmetic follows corrections, missing and zero', () => {
     const formula = binary(
@@ -241,7 +250,6 @@ describe('ported Python measure rules', () => {
     expect(evaluate([{ measure_id: 'week', date: day }], defs, rows, NOW)[0]!.status).toBe(
       'missing_input',
     );
-    // Native addition loses the small contribution between canceling large values.
     const values = [1e16, 1, -1e16, 0, 0, 0, 0];
     const dates = expression_references(weekly.formula!, day, 'UTC', NOW);
     for (const [index, pair] of dates.entries())

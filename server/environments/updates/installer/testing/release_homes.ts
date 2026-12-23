@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { VideoUploadService } from '../../../../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../../../../conversation/attachment_uploads/service.ts';
 import { clear_abandoned_server_state } from '../../../../core/abandoned_state_cleanup.ts';
 import { require_application_schema } from '../../../../core/database/admission.ts';
 import type { ApplicationSchemaSeed } from '../../../../core/database/contracts.ts';
@@ -14,8 +14,6 @@ import { export_goal_files, remove_goal_files } from '../../retired_goal_files.t
 import { prepare_assertions } from './upgrade_assertions.ts';
 import { SEED_PATH } from '../../../release/migrations.ts';
 
-// An installed home can lag behind main. Read each starting schema from main's first-parent
-// history. For legacy folders, replay the steps up to the Manager preparation release below.
 export function release_seeds(): ApplicationSchemaSeed[] {
   const git = (...args: string[]) =>
     execFileSync('git', args, { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
@@ -44,8 +42,6 @@ export function release_seeds(): ApplicationSchemaSeed[] {
 export const manager_preparation = 'ts_20261217_manager_terms';
 const manager_report = 'artifacts/report.txt';
 
-// A home with old folders must install the preparation release before the Manager ID change.
-// Check the intermediate schema against its release seed before the candidate takes over.
 export function prepare_legacy_home(
   path: string,
   revision: string,
@@ -150,7 +146,7 @@ export async function check_upgraded_home(path: string, before: ReturnType<typeo
   require_application_schema(path);
   const db = createDatabase(path);
   try {
-    new VideoUploadService(db, path, { now: () => 20 }).recover_and_cleanup();
+    new AttachmentUploadService(db, path, { now: () => 20 }).recover_and_cleanup();
     db.read((sql) => {
       assert.deepEqual(sql.all('SELECT * FROM pragma_foreign_key_check'), []);
       before.check(sql);

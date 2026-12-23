@@ -1,13 +1,3 @@
-/**
- * Prove that an open conversation keeps marking messages read after a quiet turn.
- *
- * A quiet turn starts from a hidden prompt (Ask for a recap) and says nothing to the
- * owner. In Focus it leaves the timeline as a membership removal with no new item, and
- * that removal took the reader's newest read witness. The reader then stopped sending
- * reads until a reload. Reader unit tests prove the reader's response to such a frame;
- * only the real server proves that a recap turn produces that frame, and that the
- * browser's read reaches the server.
- */
 import { api, bindConversation, expect, openPage, test, WAIT_MS } from './support/fixtures.ts';
 import { getJson, post } from './support/conversation.ts';
 
@@ -28,7 +18,8 @@ test('an open conversation reads through a quiet recap turn and the turns after 
   await page.setViewportSize({ width: 1440, height: 1000 });
   const readThroughEnd = () => expect.poll(async () => {
     const state = await getJson(server, `/api/conversation/conversations/${conversation}`);
-    return state.owner_read_through_sequence === state.latest_sequence;
+    const history = await getJson(server, `/api/conversation/conversations/${conversation}/history?limit=1`);
+    return state.owner_read_through_sequence === (history.events.at(-1)?.sequence ?? 0);
   }, { timeout: WAIT_MS }).toBe(true);
 
   for (let round = 1; round <= 2; round++) {
@@ -42,7 +33,6 @@ test('an open conversation reads through a quiet recap turn and the turns after 
       { kind: 'AgentMessageCompleted', text: `I filed recap ${round}.` },
     ] });
     await post(server, `${signals}/finish`);
-    // The turn files its recap, so the page offers the next ask.
     await api.patch(server, `/api/managers/${item.id}`, { recap: `Recap ${round} filed.` });
     await readThroughEnd();
   }

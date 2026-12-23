@@ -18,6 +18,9 @@ import {
   QueryIntegerError,
 } from '../list_reads/http.ts';
 import { body_str } from '../tickets/routes.ts';
+import { filed_reference } from '../tickets/logic/proposal_parts/addresses.ts';
+import { read_filed_file } from '../tickets/proposal_files.ts';
+import { read_stage_design } from '../worker_types/stage_designs.ts';
 import type { OwnerKind } from './contracts.ts';
 import {
   resolveFile,
@@ -28,11 +31,18 @@ import {
   filesRoot,
 } from './logic/paths.ts';
 import { ownerRoot, writeText, deleteFile } from './managed_files.ts';
-import { count_documents, list_folder, listed_targets } from './catalog/folder.ts';
+import { list_folder, listed_targets } from './catalog/folder.ts';
 import { linked, link_targets } from './catalog/read.ts';
+import { count_documents } from './walks.ts';
 import { PAGE_SIZE, PAGE_MAX_BYTES } from './catalog/config.ts';
+import { ARTIFACTS_DIRECTORY } from './logic/ticket_folder.ts';
+import {
+  FILE_PART_BYTES,
+  FILE_PART_QUERY,
+  type FilePart,
+  type MissingTicketFile,
+} from './contracts.ts';
 const REUSE_MEMORY_BOUND_BYTES = 2 * 1024 * 1024;
-/** Sends one resolved managed file with its validators and range support. */
 async function serve(request: FastifyRequest, reply: FastifyReply, file: string): Promise<void> {
   const { mime, precompressed } = file_type(file);
   const filename = basename(file),
@@ -55,7 +65,10 @@ async function serve(request: FastifyRequest, reply: FastifyReply, file: string)
     let modified: string;
     const handle = await open(file, 'r');
     try {
-      modified = (await handle.stat()).mtime.toUTCString();
+      const info = await handle.stat();
+      modified = info.mtime.toUTCString();
+      // A compressed answer has no length, and the Mac app reads this before it loads a page early.
+      reply.header('x-panels-file-bytes', info.size);
       // Read through EOF or one byte over the bound, even if the file grows.
       while (length < bytes.length) {
         const read = await handle.read(bytes, length, bytes.length - length, null);
@@ -94,9 +107,68 @@ async function serve(request: FastifyRequest, reply: FastifyReply, file: string)
   await sendFile(request, reply, file, {
     mime: contentType,
     precompressed,
+    conditional: true,
     rangeErrorHeaders: ['cache-control', 'content-disposition'],
   });
 }
+/**
+ * One part of a file as JSON, for `panels file get`. Machine code relays an agent's reads as JSON
+ * with a size limit, so a picture or a large file cannot pass in one text answer.
+ */
+async function file_part(file: string, start: string): Promise<FilePart> {
+  const from = part_start(start);
+  const handle = await open(file, 'r');
+  try {
+    const revision = async () => {
+      const { ino, size, mtimeNs, ctimeNs } = await handle.stat({ bigint: true });
+      return { size: Number(size), version: `${ino}-${size}-${mtimeNs}-${ctimeNs}` };
+    };
+    const before = await revision();
+    const bytes = Buffer.alloc(FILE_PART_BYTES);
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, from);
+    if ((await revision()).version !== before.version)
+      throw new PlannerError('retry_later', 'the file changed during the read', {});
+    return { base64: bytes.toString('base64', 0, bytesRead), ...before };
+  } finally {
+    await handle.close();
+  }
+}
+function part_start(start: string): number {
+  if (!/^\d{1,15}$/.test(start)) throw new PlannerError('validation', 'invalid file part', {});
+  return Number(start);
+}
+/** The same for HTML that the database keeps. */
+function text_part(text: string, start: string): FilePart {
+  const bytes = Buffer.from(text);
+  const from = part_start(start);
+  return {
+    base64: bytes.toString('base64', from, from + FILE_PART_BYTES),
+    size: bytes.length,
+    version: createHash('sha256').update(bytes).digest('hex'),
+  };
+}
+/**
+ * HTML of an agent often has no look of its own, because a card gives it one. Alone it gets a
+ * simple one, with the colour names that a card has. Every rule of the writer wins.
+ */
+const PLAIN_LOOK =
+  '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>@layer panels{:root{color-scheme:light dark;--text:CanvasText;--strong:CanvasText;--quiet:GrayText;--line:color-mix(in srgb,CanvasText 14%,transparent);--fill:color-mix(in srgb,CanvasText 7%,transparent);--page:Canvas;--accent:CanvasText;--good:#2e9e5b;--bad:#d9493a;--series-1:#3b8fd4;--series-2:#d9822b;--series-3:#1f9e8f;--series-4:#8a63d2}body{margin:20px;max-width:720px;font:15px/1.5 system-ui,sans-serif}table{border-collapse:collapse}th,td{padding:6px 12px 6px 0;text-align:left}}</style>';
+/**
+ * HTML from an agent opens as a small page with a sealed frame in it. The page inside has no login
+ * and cannot reach Panels. It also cannot move the outer page.
+ */
+function send_sealed_page(reply: FastifyReply, html: string) {
+  const inside = (PLAIN_LOOK + html).replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+  return reply
+    .header('cache-control', 'private, no-cache')
+    .header('content-security-policy', 'sandbox allow-scripts allow-forms')
+    .type('text/html; charset=utf-8')
+    .send(
+      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms" srcdoc="${inside}"></iframe>`,
+    );
+}
+const requested_part = (request: FastifyRequest) =>
+  (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   for (const family of ['tickets', 'managers', 'sprint-items'] as const) {
     const kind: OwnerKind = family === 'tickets' ? 'ticket' : 'manager';
@@ -112,13 +184,48 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();
           const owner = params[parameter]!;
           const key = `${kind}/${owner}/${params['*']!}`;
+          const part = requested_part(request);
           let file: string;
+          const stored_id = kind === 'ticket' ? filed_reference(params['*']!) : null;
+          const filed =
+            stored_id === null
+              ? null
+              : services.database.read((sql) =>
+                  read_filed_file(sql, services.config.db_path, owner, stored_id),
+                );
+          if (filed && 'html' in filed && !preview) {
+            if (part !== undefined) return text_part(filed.html, part);
+            return send_sealed_page(reply, filed.html);
+          }
           try {
-            file = resolveFile(services.config.db_path, kind, owner, params['*']!);
+            if (filed && 'file' in filed) file = filed.file;
+            // Admission lets a Worker read only the artifacts of its own Manager.
+            else
+              file = resolveFile(
+                services.config.db_path,
+                kind,
+                owner,
+                params['*']!,
+                kind === 'manager' && services.identity(request).principal.kind === 'ticket'
+                  ? ARTIFACTS_DIRECTORY
+                  : '',
+              );
           } catch {
             if (preview && services.chatPreviews) return services.chatPreviews.missing(key, reply);
+            if (kind === 'ticket' && part !== undefined) {
+              const ticket = services.database.read((sql) =>
+                sql.get<NonNullable<MissingTicketFile['ticket']>>(
+                  'SELECT title,done_at FROM tickets WHERE id=?',
+                  [owner],
+                ),
+              );
+              throw new PlannerError('not_found', 'ticket file not found', {
+                ticket: ticket ?? null,
+              });
+            }
             throw missing();
           }
+          if (!preview && part !== undefined) return file_part(file, part);
           if (!preview) return serve(request, reply, file);
           if (!services.chatPreviews) return preview_missing(reply);
           return services.chatPreviews.send(request, reply, key, file, file_type(file).mime);
@@ -147,13 +254,23 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         },
       });
   }
+  // The HTML of a design, sealed like the HTML of an agent. The card reads it in parts.
+  app.get<{ Params: { sha256: string } }>(
+    '/files/stage-designs/:sha256/card.html',
+    async (request, reply) => {
+      const html = services.database.read((sql) => read_stage_design(sql, request.params.sha256));
+      if (html === null) throw new PlannerError('not_found', 'design not found', {});
+      const part = requested_part(request);
+      return part === undefined ? send_sealed_page(reply, html) : text_part(html, part);
+    },
+  );
   // The Chief's home has no writes and no owner ID. Only identified callers read it.
   for (const preview of [false, true]) {
     app.route({
       method: ['GET', 'HEAD'],
       url: `/files/${preview ? 'chat-previews/' : ''}chief/*`,
       handler: async (request, reply) => {
-        const missing = () => new PlannerError('not_found', 'Chief file not found', {});
+        const missing = () => new PlannerError('not_found', 'The Boss file not found', {});
         if (services.identity(request).principal.kind === 'unidentified')
           throw new PlannerError('agent_forbidden', 'this request has no Regular Staff identity');
         if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();
@@ -166,6 +283,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           if (preview && services.chatPreviews) return services.chatPreviews.missing(key, reply);
           throw missing();
         }
+        const part = requested_part(request);
+        if (!preview && part !== undefined) return file_part(file, part);
         if (!preview) return serve(request, reply, file);
         if (!services.chatPreviews) return preview_missing(reply);
         return services.chatPreviews.send(request, reply, key, file, file_type(file).mime);
@@ -216,7 +335,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       query.count === 'files' && !directory ? await count_documents(root, kind === 'ticket') : null;
     const listing = documents ? null : await list_folder(root, prefix, directory);
     const rows = listing?.rows ?? [];
-    // Only the Ticket root merges linked files, and it hides those that a folder already lists.
     const listed =
       !directory && kind === 'ticket'
         ? await listed_targets(

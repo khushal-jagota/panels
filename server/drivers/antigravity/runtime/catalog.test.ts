@@ -1,15 +1,24 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
+import type { ExecutorCatalogCustody } from '../../core/executor.ts';
+import { RecordingBackendProbeEnvironment } from '../../../conversation/snapshot/recording_environment.ts';
+import { answer, model } from '../../../conversation/snapshot/catalogs/readers.ts';
 import { AntigravityModelCatalog } from './catalog.ts';
+import type { AntigravityCatalogRead } from './contracts.ts';
+import { create_antigravity_status } from './status.ts';
 
-/**
- * A stand-in for `agy`: `--version`, then ACP over stdio as agy 1.5.10 answers it. It keeps the
- * session's files where agy does, and is signed out when its home holds `signed_out`.
- */
 const FAKE_AGY = `#!/usr/bin/env node
 const { mkdirSync, writeFileSync, existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -46,10 +55,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 let home: string;
 let agy: string;
 const children = new ChildProcesses();
-const catalog = () =>
+const catalog = (custody?: Pick<ExecutorCatalogCustody, 'probe'>) =>
   new AntigravityModelCatalog(
     { home, worker_process_root: home, panels_server_url: 'http://127.0.0.1:9' },
-    { child_processes: children, one_shot_children: new OneShotChildren(children) },
+    { child_processes: children, one_shot_children: new OneShotChildren(children), custody },
   );
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'agy-catalog-'));
@@ -63,18 +72,34 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-// Risk: the only path from a live agy to the card — its process, stdio and cleanup — breaks or
-// leaves a throwaway session and directory behind, or a signed-out agy reads as a failure.
+// Risk: the path from a live agy to the card breaks or leaves a throwaway session behind, or a
+// signed-out agy reads as a failure.
 test('the catalog reads each model from a throwaway session it then removes', async () => {
   const read = await catalog().read(agy);
   if (!read.signed_in) throw new Error('the fake agy is signed in');
-  const menu = read.initial.find((option) => option.category === 'model');
-  if (menu?.type !== 'select') throw Error('missing menu');
-  expect([...read.after_selecting.keys()]).not.toContain(menu.currentValue);
-  const extended = read.after_selecting
-    .get([...read.after_selecting.keys()][0]!)!
-    .find((option) => option.category === 'thought_level');
-  expect(extended?.type === 'select' && extended.options).toHaveLength(4);
+  const { models, default_model_id, default_reasoning_effort, complete } = read.models;
+  const recorded = JSON.parse(readFileSync(join(home, 'session_new.json'), 'utf8'));
+  const menu = recorded.configOptions.find((o: { category: string }) => o.category === 'model');
+  const three = ['low', 'medium', 'high'];
+  expect(models.map((m) => [m.model_id, m.display_name, m.reasoning_effort_options])).toEqual(
+    menu.options.map(({ value, name }: { value: string; name: string }, index: number) => [
+      value,
+      name,
+      value === menu.currentValue
+        ? three
+        : index === 1
+          ? [...three, 'xhigh']
+          : index === menu.options.length - 1
+            ? null
+            : three,
+    ]),
+  );
+  expect(read.models.reasoning_effort_options).toEqual([...three, 'xhigh']);
+  expect({ default_model_id, default_reasoning_effort, complete }).toEqual({
+    default_model_id: menu.currentValue,
+    default_reasoning_effort: 'medium',
+    complete: true,
+  });
   const session = 'd054a0e0-e154-41e0-8aa7-38cef63181da';
   expect(existsSync(join(home, 'antigravity-cli', 'conversations', `${session}.db`))).toBe(false);
   expect(existsSync(join(home, 'antigravity-cli', 'brain', session))).toBe(false);
@@ -82,4 +107,46 @@ test('the catalog reads each model from a throwaway session it then removes', as
 
   writeFileSync(join(home, 'signed_out'), '');
   expect(await catalog().read(agy)).toEqual({ signed_in: false });
+
+  // A cancelled read says nothing about the login.
+  const cancelled = AbortSignal.abort(new DOMException('over', 'AbortError'));
+  rmSync(join(home, 'signed_out'));
+  await expect(catalog({ probe: (run) => run(cancelled) }).read(agy)).rejects.toThrow();
+  await card_shows_the_login();
 });
+
+// Risk: agy has no identity command, so a card without a catalog-derived identity never offers
+// the sign-in the web gates on.
+async function card_shows_the_login() {
+  const environment = new RecordingBackendProbeEnvironment();
+  environment.executables.set('agy', '/synthetic/agy');
+  const folder = mkdtempSync(join(tmpdir(), 'agy-login-'));
+  const log_directory = join(folder, 'log');
+  mkdirSync(log_directory);
+  writeFileSync(
+    join(log_directory, 'acp-server-20261126_211159-1.log'),
+    'OAuth: authenticated successfully as owner@example.com\n',
+  );
+  const card = async (read: () => Promise<AntigravityCatalogRead>) =>
+    create_antigravity_status({ catalog: read, log_directory }).probe({
+      environment,
+      refresh: true,
+      discover_update_advisory: false,
+      now: new Date(0),
+    });
+  expect((await card(async () => ({ signed_in: false }))).identity?.status).toBe('unauthenticated');
+  const signed_in = await card(async () => ({
+    signed_in: true,
+    models: answer({ models: [model({ model_id: 'synthetic' })], complete: true }),
+  }));
+  expect(signed_in.identity?.status).toBe('authenticated');
+  expect(signed_in.identity?.account_label).toBe('owner@example.com');
+  expect(
+    (
+      await card(async () => {
+        throw new Error('agy did not answer');
+      })
+    ).identity?.status,
+  ).toBe('unknown');
+  rmSync(folder, { recursive: true, force: true });
+}

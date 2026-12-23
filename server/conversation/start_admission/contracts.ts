@@ -9,6 +9,10 @@ export interface StartRequest {
   readonly work_class: WorkClass;
   readonly destination: string;
 }
+/** The start brings a decision of the User. It starts at once, unless it waited for its machine. */
+export interface UserDecisionStart {
+  readonly waited_for_machine: boolean;
+}
 export interface StartSnapshot {
   readonly request: StartRequest;
   readonly state: 'active' | 'deferred' | 'queued' | 'uncertain';

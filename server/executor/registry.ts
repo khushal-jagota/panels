@@ -1,6 +1,12 @@
-import type { WorkMoveOwner, WorkMoveProof } from '../work_moves/contracts.ts';
+import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
+import type { WorkMoveOwner, WorkMoveSource } from '../work_moves/contracts.ts';
+import { begin_home_move } from '../work_moves/home_moves.ts';
+import type { HomeMove } from '../work_moves/home_moves.ts';
+import { owners_with_awaited_home } from '../work_moves/homes_data.ts';
+import { MovingHomes } from './moving_homes.ts';
 import { HttpError } from '../core/http/errors.ts';
 /** One executor owner per destination, shared by startup adoption and new work. */
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type {
   BackendChildFactory,
@@ -15,10 +21,9 @@ import { retained_open_runs } from '../conversation/runtime/remote.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { Clock } from '../core/clock.ts';
-import type { Database, ReadSql } from '../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { ServerLifecycleError } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { StallSource } from '../stalls/contracts.ts';
@@ -29,10 +34,24 @@ import type { MachineRemoteChild } from './home_remote_child.ts';
 import { HomeExecutor } from './home_transport.ts';
 import type { MachineBackendControls } from './backend_control_relay.ts';
 import type { HomeExecutorOptions } from './home_transport.ts';
-import type { PreviewRequest, ServerMoveNotice } from './wire.generated.ts';
+import type {
+  CommandRunRequest,
+  CommandRunStopRequest,
+  PreviewRequest,
+  ServerMoveNotice,
+  KeptWork,
+  WorkMoveSourceRequest,
+  WorkMoveSourceResult,
+} from './wire.generated.ts';
+import { CommandRunReceiverSlot } from '../command_runs/home.ts';
+import { CommandRunRefused } from '../command_runs/contracts.ts';
+import type { CommandRunReceiver } from '../command_runs/contracts.ts';
 import type { PreviewMachine } from '../previews/remote.ts';
 import { PreviewError } from '../previews/contracts.ts';
-import { PREVIEW_REGISTRATION_LIMIT_SECONDS } from './configuration.ts';
+import {
+  PREVIEW_REGISTRATION_LIMIT_SECONDS,
+  WORK_MOVE_FILES_LIMIT_SECONDS,
+} from './configuration.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -40,15 +59,18 @@ declare module 'fastify' {
   }
 }
 
+export type HomeExecutorRegistryOptions = Omit<HomeExecutorOptions, 'machine_id'>;
+
 export class HomeExecutorRegistry {
   readonly db_path: string;
   private readonly database: Database;
   private readonly clock: Clock;
-  private readonly options: HomeExecutorOptions;
-  private readonly original_enabled: boolean;
+  private readonly options: HomeExecutorRegistryOptions;
   private readonly owners = new Map<string, HomeExecutor>();
   /** Includes an endpoint whose asynchronous start did not finish. */
   private readonly owned = new Set<HomeExecutor>();
+  readonly command_runs = new CommandRunReceiverSlot();
+  private readonly moving_homes: MovingHomes;
   private readonly pending = new Map<string, Promise<HomeExecutor>>();
   private configuration:
     | {
@@ -59,22 +81,19 @@ export class HomeExecutorRegistry {
     | undefined;
   private updates: MachineUpdateServiceContract | undefined;
   private server_move_notice: ((machine_id: string) => ServerMoveNotice | null) | undefined;
+  private server_move: { is_running(): boolean } | undefined;
   private started = false;
   private starting: Promise<void> | undefined;
   private closed = false;
   private actual_stop: Promise<void> | undefined;
   private readonly completion = Promise.withResolvers<void>();
 
-  constructor(
-    database: Database,
-    clock: Clock,
-    options: HomeExecutorOptions & { readonly original_enabled?: boolean },
-  ) {
+  constructor(database: Database, clock: Clock, options: HomeExecutorRegistryOptions) {
     this.database = database;
     this.clock = clock;
     this.options = options;
     this.db_path = options.db_path;
-    this.original_enabled = options.original_enabled ?? false;
+    this.moving_homes = new MovingHomes(options.db_path);
     void this.completion.promise.catch(() => {});
   }
 
@@ -83,7 +102,13 @@ export class HomeExecutorRegistry {
   }
 
   private new_owner(machine_id: string): HomeExecutor {
-    const owner = new HomeExecutor(this.database, this.clock, { ...this.options, machine_id });
+    const owner = new HomeExecutor(this.database, this.clock, {
+      ...this.options,
+      machine_id,
+      moving_homes: this.moving_homes,
+    });
+    owner.inbox.command_runs = this.command_runs;
+    owner.mailbox.command_runs = this.command_runs;
     this.owned.add(owner);
     const configuration = this.configuration;
     if (configuration)
@@ -97,8 +122,7 @@ export class HomeExecutorRegistry {
   load(sql: ReadSql): void {
     this.admit();
     for (const { machine_id } of sql.all<{ machine_id: string }>(
-      'SELECT machine_id FROM machine_executor_credentials WHERE credential_sha256 IS NOT NULL OR (machine_id=? AND ?)',
-      [ORIGINAL_MAC_MACHINE_ID, this.original_enabled ? 1 : 0],
+      'SELECT machine_id FROM machine_executor_credentials JOIN machines USING(machine_id) WHERE removed_at_ms IS NULL AND credential_sha256 IS NOT NULL',
     )) {
       if (!this.owners.has(machine_id)) this.owners.set(machine_id, this.new_owner(machine_id));
     }
@@ -134,24 +158,132 @@ export class HomeExecutorRegistry {
     return creation;
   }
 
-  async work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveProof> {
+  /** Ends when the machine sent the Ticket's files. Its Worker can still run, so this is no proof. */
+  async work_move_files_sent(machine_id: string, ticket_id: string): Promise<void> {
+    await this.ask_work_move_source(machine_id, {
+      owner_kind: 'ticket',
+      owner_id: ticket_id,
+      files_only: true,
+    });
+  }
+  async work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveSource> {
+    if (owner.kind !== 'ticket')
+      return this.ask_work_move_source(machine_id, {
+        owner_kind: owner.kind,
+        owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
+      });
+    const repository = this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
+    const source = await this.ask_work_move_source(machine_id, {
+      owner_kind: 'ticket',
+      owner_id: owner.id,
+      repository,
+    });
+    // This names files for a person. It never decides about the move.
+    const files_unsent = await this.get(machine_id)!
+      .unsent_ticket_files(owner.id)
+      .catch((error: unknown) => {
+        console.warn(`Cannot check which files of ${owner.id} the home can send`, error);
+        return [];
+      });
+    return {
+      ...source,
+      files_unsent,
+      ...(source.published_revision === null && repository.repository_url !== null
+        ? {
+            home_start:
+              repository.published_branch != null && repository.published_revision != null
+                ? { branch: repository.published_branch, revision: repository.published_revision }
+                : {
+                    branch:
+                      repository.starting_branch ??
+                      repository.default_branch ??
+                      'the default branch of origin',
+                    revision: null,
+                  },
+          }
+        : {}),
+    };
+  }
+  exclude_server_move(
+    bind: (homes_collected: () => readonly string[]) => { is_running(): boolean },
+  ): void {
+    this.server_move = bind(() => this.moving_homes.collected_owners());
+  }
+  /** The caller must end the move, also after a failure. */
+  begin_home_move(owner: Exclude<WorkMoveOwner, { kind: 'ticket' }>): HomeMove {
+    this.admit();
+    // The server move copies the database, so it must not miss a home that is recorded later.
+    if (this.server_move?.is_running())
+      throw new HttpError(409, 'The server moves now. Move this agent after that.');
+    return begin_home_move(
+      {
+        database: this.database,
+        homes: this.moving_homes,
+        ask: async (machine_id, request) =>
+          (
+            await this.ask_until_answered(machine_id, request, () =>
+              this.moving_homes.last_received(request.owner_id),
+            )
+          ).home ?? {},
+      },
+      owner,
+    );
+  }
+  /** The move of the server and the removal of a machine exclude each other. */
+  server_moves(): boolean {
+    return this.server_move?.is_running() ?? false;
+  }
+  /** What only this machine has. It can read each Ticket folder and ask origin about it. */
+  async kept_work(machine_id: string): Promise<KeptWork> {
+    const answer = await this.ask_until_answered(machine_id, {
+      owner_kind: 'machine',
+      owner_id: randomUUID(),
+    });
+    if (!answer.kept_work)
+      throw new HttpError(409, 'The machine did not say which work only it has.');
+    return answer.kept_work;
+  }
+  private async ask_work_move_source(
+    machine_id: string,
+    request: WorkMoveSourceRequest,
+  ): Promise<WorkMoveSource> {
+    const answer = await this.ask_until_answered(machine_id, request);
+    const { files_refused, files_refused_count, checkout_note } = answer;
+    return { ...answer.proof!, files_refused, files_refused_count, checkout_note };
+  }
+  private async ask_until_answered(
+    machine_id: string,
+    request: WorkMoveSourceRequest,
+    /** A large home on a slow line can take hours, so its limit counts from its last bytes. */
+    last_received: () => number = () => 0,
+  ): Promise<WorkMoveSourceResult> {
+    const started = performance.now();
+    for (;;) {
+      const answer = await this.ask_work_move_source_once(machine_id, request);
+      // Large files take longer than one answer can. A machine says so only while files arrive.
+      const deadline = Math.max(started, last_received()) + WORK_MOVE_FILES_LIMIT_SECONDS * 1000;
+      if (answer.files_sending === true && performance.now() < deadline) continue;
+      if (answer.error || !answer.proof)
+        throw new HttpError(409, answer.error ?? 'The source machine could not verify its work.');
+      return answer;
+    }
+  }
+  private async ask_work_move_source_once(
+    machine_id: string,
+    request: WorkMoveSourceRequest,
+  ): Promise<WorkMoveSourceResult> {
     this.admit();
     const endpoint = this.get(machine_id);
     if (!endpoint?.presence.is_present())
       throw new HttpError(503, 'The source machine is unavailable.');
     if (endpoint.presence.current_identity()?.supports_work_moves !== true)
       throw new HttpError(503, 'Update source machine code before a work move.');
-    const command = await endpoint.mailbox.put_work_move_request({
-      owner_kind: owner.kind,
-      owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
-    });
+    const command = await endpoint.mailbox.put_work_move_request(request);
     try {
       const result = await endpoint.mailbox.wait_result(command.command_id, 60);
       const answer = result?.work_move_result;
       if (!answer) throw new HttpError(503, 'The source machine did not answer.');
-      if (answer.error || !answer.proof)
-        throw new HttpError(409, answer.error ?? 'The source machine could not verify its work.');
-      return answer.proof;
+      return answer;
     } finally {
       await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
     }
@@ -189,6 +321,46 @@ export class HomeExecutorRegistry {
     } finally {
       await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
     }
+  }
+
+  /** "Command stages in the core" binds the one receiver of every machine's run results. */
+  bind_command_run_receiver(receiver: CommandRunReceiver): void {
+    this.admit();
+    this.command_runs.receiver = receiver;
+  }
+  /**
+   * Puts a run in its machine's mailbox. A machine that is away gets it when it returns. A
+   * machine whose code predates command runs is refused, and its other work goes on.
+   */
+  async send_command_run(
+    machine_id: string,
+    request: CommandRunRequest,
+    options: { in_transaction?: (tx: TransactionSql) => void } = {},
+  ): Promise<void> {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    if (!endpoint || endpoint.presence.current_identity() === null)
+      throw new CommandRunRefused('machine_unknown', "The Ticket's machine has not connected.");
+    if (!endpoint.presence.supports_command_runs())
+      throw new CommandRunRefused(
+        'update_machine_code',
+        "Update the Ticket's machine code before a command run.",
+      );
+    // Older machine code would run the command without the moved Ticket's files.
+    if (request.bring_ticket_files && !endpoint.presence.brings_ticket_files())
+      throw new CommandRunRefused(
+        'update_machine_code',
+        "Update the Ticket's machine code. It cannot bring the moved Ticket's files.",
+      );
+    await endpoint.mailbox.put_command_run(request, options);
+  }
+  /** Stops a run, as a stop of an agent turn does. A run that already ended needs nothing. */
+  async stop_command_run(machine_id: string, request: CommandRunStopRequest): Promise<void> {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    if (!endpoint)
+      throw new CommandRunRefused('machine_unknown', "The Ticket's machine has not connected.");
+    await endpoint.mailbox.put_command_run_stop(request);
   }
 
   configure(
@@ -239,9 +411,10 @@ export class HomeExecutorRegistry {
     if (!this.starting) {
       // Later ensures start their endpoint before they publish it in the registry.
       this.started = true;
-      this.starting = Promise.all([...this.owners.values()].map((owner) => owner.start())).then(
-        () => {},
-      );
+      this.starting = Promise.all([
+        ...[...this.owners.values()].map((owner) => owner.start()),
+        this.moving_homes.remove_all_except(this.database.read(owners_with_awaited_home)),
+      ]).then(() => {});
     }
     return this.starting;
   }
@@ -256,6 +429,7 @@ export class HomeExecutorRegistry {
       const pending = [...this.pending.values(), ...(this.starting ? [this.starting] : [])];
       const drain = Promise.allSettled(pending).then(async () => {
         const results = await Promise.allSettled(owners.map((owner) => owner.settled()));
+        await this.moving_homes.stop();
         const failures = results.flatMap((result) =>
           result.status === 'rejected' ? [result.reason] : [],
         );

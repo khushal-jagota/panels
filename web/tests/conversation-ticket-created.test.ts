@@ -1,6 +1,7 @@
-/** Risk: the projected entry draws no line, the line does not link the recorded Ticket, or it
- * still links a Ticket that was deleted. SSR proves the body reaches the line; the Ticket
- * read is the one fact it adds. */
+/**
+ * Risk: The projected entry draws no line, the line does not link the recorded Ticket, or it
+ * still links a Ticket that was deleted.
+ */
 import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
 import ConversationTranscript from "../src/components/conversation/ConversationTranscript.svelte";
@@ -17,8 +18,6 @@ function draw(): string {
   );
   return render(ConversationTranscript, {
     props: {
-      rows: [],
-      visibleRows: [],
       lens: "focus",
       conversationId: "c",
       projectedItems: [{ kind: "row", key: row.key, row, behindTheFoldOf: null }],
@@ -32,14 +31,14 @@ describe("a created Ticket", () => {
     const html = draw();
     expect(html).toContain('href="#/workspace/t_synthetic"');
     expect(html).toContain("Renamed since");
-    expect(html).toContain("Ticket created");
+    expect(html).toContain("Worker created");
   });
 
   it("keeps the title from creation and no link once the Ticket is deleted", () => {
     read.error = new PlannerFetchError("ticket not found", "not_found", { status: 404 });
     const html = draw();
     expect(html).toContain("Title at creation");
-    expect(html).toContain("Ticket deleted");
+    expect(html).toContain("Worker deleted");
     expect(html).not.toContain("href=");
   });
 });

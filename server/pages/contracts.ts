@@ -1,4 +1,4 @@
-import type * as Wire from '../../web/src/lib/pageKit/contracts.ts';
+import type * as Wire from '../shared/pages.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
 export type PageDocument = NumericJSON<Wire.PageDocument>;
 export type ChartBlock = NumericJSON<Wire.ChartBlock>;
@@ -16,7 +16,6 @@ export type DatasetResult = Wire.DatasetResult;
 export type CategoryChartRange = Wire.CategoryChartRange;
 export type CategoryChartValue = Wire.CategoryChartValue;
 export type CategoryChartSummary = Wire.CategoryChartSummary;
-/** A Manager or Chief page as the reading engine reads it. */
 export interface ReadingSubject {
   id: string;
   page: PageDocument;

@@ -1,5 +1,5 @@
-/** Machine catalogs travel through the mailbox; SQLite owns their last complete copy. */
-import { with_previous_catalog } from '../conversation/snapshot/logic/catalog.ts';
+import { identity } from '../conversation/snapshot/identity.ts';
+import { merge_card } from '../conversation/snapshot/logic/catalog.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
@@ -25,7 +25,6 @@ import { CommandSettlementReason } from './contracts.ts';
 import { decode_json, ExecutorValidationError } from './protocol.ts';
 
 export const MACHINE_AWAY_DIAGNOSIS = 'The machine is away.';
-/** A plain read of a card older than this asks its machine again, in the background. */
 export const CARD_REREAD_AFTER_MS = 60_000;
 export interface CatalogRunAuthority {
   owns_conversation(conversation_id: string): boolean;
@@ -37,6 +36,8 @@ type Mailbox = Pick<
 >;
 interface CatalogRead {
   readonly refresh: boolean;
+  /** Set for the one ordinary read that collects the rest of a card with names only. */
+  readonly follow_up: boolean;
   readonly controller: AbortController;
   readonly promise: Promise<BackendSnapshot>;
 }
@@ -51,10 +52,11 @@ function aborted(signal: AbortSignal): void {
 function cancelled(): DOMException {
   return new DOMException('Executor catalog read cancelled.', 'AbortError');
 }
-/** The database, mailbox, and presence service remain owned by the invocation. */
 export class HomeCatalogRelay implements RemoteCatalogSource {
   readonly machine_id: string;
   private readonly tasks = new Map<BackendInstanceId, CatalogRead>();
+  // The home can request every card at once. Leave room for a slow tool without launching all of them.
+  private readonly active_reads = new Set<Promise<BackendSnapshot>>();
   private readonly operations = new Set<Promise<BackendSnapshot>>();
   private closed = false;
   private shutdown_deadline: number | null = null;
@@ -119,19 +121,37 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       )
     )
       return empty_machine_snapshot(backend_key);
-    const kept = this.retained(backend_key);
+    let kept = this.retained(backend_key);
+    if (options.signed_out && kept) {
+      this.tasks.get(backend_key)?.controller.abort(cancelled());
+      this.tasks.delete(backend_key);
+      const signed_out = {
+        ...empty_machine_snapshot(backend_key),
+        installed: kept.installed,
+        version: kept.version,
+        executable_path: kept.executable_path,
+        profile_key: kept.profile_key,
+        identity: identity('unauthenticated'),
+        login_good_at: new Date().toISOString(),
+        diagnoses: [],
+      };
+      this.database.write((tx) => save_machine_model_list(tx, this.machine_id, signed_out));
+      kept = signed_out;
+    }
     if (!this.presence.is_present()) {
       const answer = this.answer(backend_key, kept);
       return { ...answer, diagnoses: [...answer.diagnoses, MACHINE_AWAY_DIAGNOSIS] };
     }
     if (kept !== null && !refresh) {
-      // The saved card answers now. An old one is read again, so a sign-in or an update made
-      // outside Panels reaches the card without a forced refresh.
       if (!this.tasks.has(backend_key) && this.card_is_old(backend_key))
         this.start_read(backend_key, false);
       return kept;
     }
-    let active = this.tasks.get(backend_key);
+    if (refresh && options.after_change) {
+      this.tasks.get(backend_key)?.controller.abort(cancelled());
+      this.tasks.delete(backend_key);
+    }
+    let active = this.shared_read(backend_key, refresh);
     if (active && refresh && !active.refresh) {
       try {
         await observe_executor_wait(active.promise, signal);
@@ -140,15 +160,21 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
         if (signal?.aborted) throw signal.reason ?? cancelled();
       }
       this.admit();
-      active = this.tasks.get(backend_key);
+      active = this.shared_read(backend_key, refresh);
     }
     const pending = active ?? this.start_read(backend_key, refresh);
     try {
-      return await observe_executor_wait(pending.promise, signal);
+      const result = await observe_executor_wait(pending.promise, signal);
+      // Settings asks for update information. Versioned pickers receive the saved change live.
+      if (result.advisory_pending && options.discover_update_advisory) {
+        const follow = this.tasks.get(backend_key);
+        if (follow?.follow_up) return await observe_executor_wait(follow.promise, signal);
+        return this.retained(backend_key) ?? result;
+      }
+      return result;
     } catch (error) {
       if (signal?.aborted) throw signal.reason ?? cancelled();
       if (pending.controller.signal.aborted && !this.closed) {
-        // A reconnect replaced this read. Its replacement answers.
         const next = this.tasks.get(backend_key);
         if (next !== undefined && next !== pending)
           return await observe_executor_wait(next.promise, signal);
@@ -157,7 +183,14 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       throw error;
     }
   }
-  /** No answer and no failed attempt within the window. A failing machine is asked once a window. */
+  /** The rest of an older read cannot answer a refresh, so a refresh ends it. */
+  private shared_read(backend_key: BackendInstanceId, refresh: boolean): CatalogRead | undefined {
+    const active = this.tasks.get(backend_key);
+    if (!active?.follow_up || !refresh) return active;
+    active.controller.abort(cancelled());
+    this.tasks.delete(backend_key);
+    return undefined;
+  }
   private card_is_old(backend_key: BackendInstanceId): boolean {
     const { read_at, refresh_failure } = this.database.read((sql) =>
       read_backend_card(sql, this.machine_id, backend_key),
@@ -165,11 +198,23 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     const last_asked = Math.max(read_at?.getTime() ?? 0, refresh_failure?.failed_at.getTime() ?? 0);
     return Date.now() - last_asked >= CARD_REREAD_AFTER_MS;
   }
-  private start_read(backend_key: BackendInstanceId, refresh: boolean): CatalogRead {
+  private start_read(
+    backend_key: BackendInstanceId,
+    refresh: boolean,
+    follow_up_by_ms?: number,
+  ): CatalogRead {
     this.admit();
     const controller = new AbortController();
-    const promise = this.read(backend_key, refresh, controller.signal);
-    const pending = { refresh, controller, promise };
+    const by_ms = follow_up_by_ms ?? performance.now() + MODEL_LIST_LIMIT_SECONDS * 1000;
+    // Only the machine's own answer to this command counts. A saved card can still say `pending`.
+    let names_only = false;
+    const promise = this.with_slot(controller.signal, () =>
+      this.read(backend_key, refresh, controller.signal, by_ms, (snapshot) => {
+        names_only = snapshot.model_read === 'pending' || !!snapshot.advisory_pending;
+      }),
+    );
+    const follow_up = follow_up_by_ms !== undefined;
+    const pending = { refresh, follow_up, controller, promise };
     this.tasks.set(backend_key, pending);
     this.operations.add(promise);
     const discard = () => {
@@ -177,32 +222,57 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       if (this.tasks.get(backend_key) === pending) this.tasks.delete(backend_key);
     };
     // One observer owns a background rejection even when a cached picker returns early.
-    void promise.then(discard, (error) => {
+    const collect_rest = () => {
+      const current = this.tasks.get(backend_key) === pending;
+      discard();
+      if (names_only && !follow_up && current && !controller.signal.aborted && !this.closed)
+        this.start_read(backend_key, false, by_ms);
+    };
+    void promise.then(collect_rest, (error) => {
       discard();
       if (!is_shutdown_business_cancellation(error)) console.warn(error);
     });
     return pending;
   }
+  private async with_slot(signal: AbortSignal, read: () => Promise<BackendSnapshot>) {
+    while (this.active_reads.size >= 3) {
+      await observe_executor_wait(
+        Promise.race([...this.active_reads].map((job) => job.catch(() => null))),
+        signal,
+      );
+    }
+    aborted(signal);
+    const job = read();
+    this.active_reads.add(job);
+    try {
+      return await job;
+    } finally {
+      this.active_reads.delete(job);
+    }
+  }
   private async read(
     backend_key: BackendInstanceId,
     refresh: boolean,
     signal: AbortSignal,
+    by_ms: number,
+    answered: (snapshot: BackendSnapshot) => void,
   ): Promise<BackendSnapshot> {
     let command_id: string | null = null;
     let timed_out = false;
-    let failure = 'The machine gave no card.';
+    let failure = 'The agent did not answer in time, or its model list could not be read.';
     let cleanup: CatalogCleanup | null = null;
     const start_cleanup = () => (cleanup ??= this.begin_cleanup());
     signal.addEventListener('abort', start_cleanup, { once: true });
     if (signal.aborted) start_cleanup();
     try {
       // Observe the admitted put itself so cancellation cannot hide its committed row ID.
+      if (performance.now() >= by_ms)
+        throw new ExecutorValidationError('The machine did not answer in time.');
       const command = await this.mailbox.put_model_list_request({ backend_key, refresh });
       command_id = command.command_id;
       aborted(signal);
-      const result = await this.mailbox.wait_result(command.command_id, MODEL_LIST_LIMIT_SECONDS, {
-        signal,
-      });
+      const wait_seconds = Math.max(0, (by_ms - performance.now()) / 1000);
+      const result = await this.mailbox.wait_result(command.command_id, wait_seconds, { signal });
       aborted(signal);
       if (result === null) {
         timed_out = true;
@@ -211,6 +281,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
         const snapshot = this.decode(JSON.stringify(result.model_list));
         if (snapshot.backend_key !== backend_key)
           throw new ExecutorValidationError('unexpected machine snapshot');
+        answered(snapshot);
         return this.keep(backend_key, snapshot);
       }
     } catch (error) {
@@ -235,7 +306,8 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
           this.cap_cleanup(owned_cleanup, owned_cleanup.deadline);
           aborted(owned_cleanup.controller.signal);
         } catch (error) {
-          // The mailbox observer wraps non-business reasons. Keep cleanup failure visible at stop.
+          // The mailbox observer wraps non-business reasons; keep cleanup failure visible at
+          // stop.
           const failure = owned_cleanup.controller.signal.aborted
             ? owned_cleanup.controller.signal.reason
             : error;
@@ -247,7 +319,6 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       } else if (cleanup !== null) this.finish_cleanup(cleanup);
     }
     aborted(signal);
-    // The last card stays, marked as failed. It is never presented as a fresh reading.
     this.admit();
     this.database.write((tx) =>
       keep_backend_card_failure(tx, this.machine_id, backend_key, failure),
@@ -284,7 +355,27 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   }
   private keep(backend_key: BackendInstanceId, snapshot: BackendSnapshot): BackendSnapshot {
     this.admit();
-    snapshot = with_previous_catalog(snapshot, this.retained(backend_key));
+    const previous = this.retained(backend_key);
+    const saved_at =
+      previous &&
+      this.database
+        .read((sql) => read_backend_card(sql, this.machine_id, backend_key).read_at)
+        ?.toISOString();
+    const before =
+      previous && saved_at
+        ? {
+            ...previous,
+            ...(previous.identity && !previous.login_good_at && !previous.login_failed
+              ? { login_good_at: saved_at }
+              : {}),
+            ...(previous.available_models.length &&
+            !previous.models_good_at &&
+            !previous.models_failed
+              ? { models_good_at: saved_at }
+              : {}),
+          }
+        : previous;
+    snapshot = merge_card(snapshot, before, new Date());
     this.database.write((tx) => save_machine_model_list(tx, this.machine_id, snapshot));
     return snapshot;
   }
@@ -292,13 +383,22 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     return kept ?? empty_machine_snapshot(backend_key);
   }
 
+  private connection = 0;
   connected(): void {
     if (this.closed) return;
     const driver_kinds = this.database.read((sql) => machine_driver_kinds(sql, this.machine_id));
-    for (const backend of machine_backend_ids(driver_kinds)) {
-      this.tasks.get(backend)?.controller.abort(cancelled());
-      this.start_read(backend, true);
-    }
+    const connection = ++this.connection;
+    for (const task of this.tasks.values()) task.controller.abort(cancelled());
+    this.tasks.clear();
+    const refresh = async () => {
+      for (const backend of machine_backend_ids(driver_kinds)) {
+        if (this.closed || this.connection !== connection || !this.presence.is_present()) return;
+        if (this.tasks.has(backend)) continue;
+        // A recent saved card still needs the machine's file and account freshness checks.
+        await this.start_read(backend, this.card_is_old(backend)).promise.catch(() => {});
+      }
+    };
+    void refresh();
   }
   stop(options: StopOptions): Promise<void> {
     this.shutdown_deadline = Math.min(this.shutdown_deadline ?? options.deadline, options.deadline);
@@ -326,7 +426,10 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   }
 }
 
-export function empty_machine_snapshot(backend_key: BackendInstanceId): BackendSnapshot {
+export function empty_machine_snapshot(
+  backend_key: BackendInstanceId,
+  diagnosis = 'No model list has been read from the machine yet.',
+): BackendSnapshot {
   return {
     backend_key,
     installed: false,
@@ -338,7 +441,7 @@ export function empty_machine_snapshot(backend_key: BackendInstanceId): BackendS
     default_model_id: null,
     default_reasoning_effort: null,
     update_advisory: null,
-    diagnoses: ['No model list has been read from the machine yet.'],
+    diagnoses: [diagnosis],
     models_complete: false,
   };
 }

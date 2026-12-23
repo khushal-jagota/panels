@@ -1,8 +1,6 @@
-/** How a backend key is named and drawn from the server's driver list.
- *
- * The risk is an unknown backend, such as a saved Hermes key now that Hermes is not built in.
- * It must get its own capitalised name and its initials, never a blank or another driver's
- * mark, and a list still loading must hold the place without a guess.
+/**
+ * Risk: an unknown backend shows a blank or another driver's mark instead of its own name and
+ * initials.
  */
 import { describe, expect, it } from "vitest";
 
@@ -15,15 +13,12 @@ import {
 import { DRIVERS } from "./support/drivers";
 
 describe("a backend key and the driver list", () => {
-  it("draws a known driver with its own label and icon", () => {
+  it("draws a known driver with its own label and icon, a full-colour icon as a picture", () => {
     expect(driverFor("codex", DRIVERS)?.label).toBe("Codex");
     expect(backendLabel("claude", DRIVERS)).toBe("Claude");
     expect(backendMark("claude", DRIVERS)).toEqual({
       kind: "icon", url: "/api/drivers/claude/icon?v=cccccccccccc", picture: false
     });
-  });
-
-  it("draws a full-colour icon as a picture", () => {
     const picture = {
       driver_kind: "picture", label: "Picture", accent_color: "#a78bfa", checks_for_updates: false,
       icon: { url: "/api/drivers/picture/icon?v=aaaaaaaaaaaa", media_type: "image/png", monochrome: false }

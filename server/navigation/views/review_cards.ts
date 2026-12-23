@@ -1,16 +1,5 @@
-/**
- * The owner's Review queue as one server-owned read.
- *
- * `read_review_queue` is the single source of truth for Web, desktop, iPhone, CLI (`panels review`),
- * and the iPhone Live Activity. It reads membership and order from the committed navigation
- * projection, joins `review_skips` on the server, evaluates `skipped` per part once, and computes
- * exact entry and card counts.
- */
 import type { ReadSql } from '../../core/database/contracts.ts';
-import type {
-  PendingAsk,
-  ViewContentReference,
-} from '../../../web/src/lib/navigation/contracts.ts';
+import type { PendingAsk } from '../../shared/navigation.ts';
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../../review_skips/contracts.ts';
 import { read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
@@ -47,9 +36,7 @@ export interface ReviewCard {
   title: string;
   waits: ReviewWait[];
   stage: string | null;
-  /** Unix seconds of the card's oldest item. Null for an ask that holds no time. */
   waiting_since: number | null;
-  /** The conversation a Manager's or Chief's card holds. Null for a Ticket, which holds several. */
   conversation_id: string | null;
 }
 export type ReviewBody =
@@ -58,7 +45,10 @@ export type ReviewBody =
 
 const EMPTY_MARKS: ReviewSkipMarks = { proposal: null, messages: {}, asks: {} };
 
-/** Canonical server identity for a waiting proposal. Every client and skip record uses it. */
+/**
+ * The proposal identity format is stored in skip records and used by every client, so it cannot
+ * change.
+ */
 export function canonicalProposalIdentity(ticketId: string, ticket: Fact): string {
   return JSON.stringify([
     ticketId,
@@ -73,8 +63,8 @@ function isPartSkipped(skip: ReviewSkipEntry | undefined, partMark: ReviewSkipMa
   return skip !== undefined && !shows_newer(skip.marks, partMark);
 }
 
-// Clients merge skips by map key, so two requests in one conversation must have different
-// keys even if their timestamps match. Attention alone can still yield a card without an ask.
+// Clients merge skips by map key, so two asks in one conversation need distinct keys even with
+// equal timestamps.
 function askMark(conversation: Fact | null, id: string, raised: number): ReviewSkipMarks {
   return {
     proposal: null,
@@ -85,15 +75,6 @@ function askMark(conversation: Fact | null, id: string, raised: number): ReviewS
 
 function combinedMark(parts: readonly ReviewSkipMarks[]): ReviewSkipMarks {
   return parts.reduce((acc, part) => merge_marks(acc, part), EMPTY_MARKS);
-}
-
-function ownerRecap(
-  kind: 'ticket' | 'manager' | 'chief',
-  id: string,
-  owner: Fact,
-): { recap: string; recap_reference: ViewContentReference | null } {
-  if (kind === 'chief') return { recap: '', recap_reference: null };
-  return projectRecap(kind, id, owner);
 }
 
 function buildEntry(
@@ -109,7 +90,7 @@ function buildEntry(
   if (kind === 'ticket') {
     const skip = skips.get(`ticket:${id}`);
     const title = String(value.title ?? '');
-    const ticketRecap = ownerRecap('ticket', id, value);
+    const recap = projectRecap(value);
     let proposal: ReviewQueueProposal | null = null;
     if (!('integrity_error' in value) && eligibleForOwnerReview(value)) {
       const revision = typeof value.proposal_id === 'number' ? value.proposal_id : 0;
@@ -155,8 +136,7 @@ function buildEntry(
         waiting_since: item.waiting_since,
         owner_read_through_sequence: Number(conversation.owner_read_through_sequence ?? 0),
         latest_sequence,
-        recap: ticketRecap.recap,
-        recap_reference: ticketRecap.recap_reference,
+        recap,
         skipped: isPartSkipped(skip, skip_mark),
         skip_mark,
       });
@@ -175,8 +155,7 @@ function buildEntry(
         owner_id: id,
         title,
         waiting_since: askWaiting,
-        recap: ticketRecap.recap,
-        recap_reference: ticketRecap.recap_reference,
+        recap,
         pending_ask: (conversation?.pending_ask ?? null) as PendingAsk | null,
         skipped: isPartSkipped(skip, skip_mark),
         skip_mark,
@@ -215,7 +194,6 @@ function buildEntry(
     };
   }
 
-  // Manager or Chief conversation address.
   const ownerKind = value.owner_kind as 'manager' | 'chief';
   const ownerId = String(value.owner_id);
   const conversationId = String(value.conversation_id);
@@ -224,7 +202,7 @@ function buildEntry(
   if (owner === null || conversation === null)
     throw new NavigationUnavailable('review member owner is absent');
   const title = String(owner.title ?? owner.label ?? '');
-  const { recap, recap_reference } = ownerRecap(ownerKind, ownerId, owner);
+  const recap = ownerKind === 'chief' ? '' : projectRecap(owner);
   const skip = skips.get(`conversation:${conversationId}`);
 
   let message: ReviewQueueMessage | null = null;
@@ -250,7 +228,6 @@ function buildEntry(
       owner_read_through_sequence: Number(conversation.owner_read_through_sequence ?? 0),
       latest_sequence,
       recap,
-      recap_reference,
       skipped: isPartSkipped(skip, skip_mark),
       skip_mark,
     };
@@ -268,7 +245,6 @@ function buildEntry(
       title,
       waiting_since: askWaiting,
       recap,
-      recap_reference,
       pending_ask: (conversation.pending_ask ?? null) as PendingAsk | null,
       skipped: isPartSkipped(skip, skip_mark),
       skip_mark,
@@ -304,10 +280,7 @@ function buildEntry(
   };
 }
 
-/**
- * The owner's complete Review queue with server-evaluated skips and exact counts.
- * An untrustworthy navigation index fails closed (`available: false`), never empty.
- */
+/** An untrustworthy navigation index fails closed (`available: false`), never empty. */
 export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
   try {
     continuity(sql);
@@ -323,10 +296,9 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     );
     if (members.length !== total)
       throw new NavigationUnavailable('navigation ordered projection is incomplete');
-    const installation_id =
-      sql.get<{ installation_id: string }>(
-        'SELECT installation_id FROM navigation_signal_installation WHERE singleton=1',
-      )?.installation_id ?? null;
+    const installation = sql.get<{ installation_id: string; scope: string }>(
+      'SELECT installation_id,scope FROM navigation_signal_installation WHERE singleton=1',
+    );
     const skips = new Map<string, ReviewSkipEntry>(
       read_review_skips(sql).map((skip) => [`${skip.kind}:${skip.id}`, skip]),
     );
@@ -379,7 +351,8 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     }
     return {
       available: true,
-      installation_id,
+      installation_id: installation?.installation_id ?? null,
+      scope: installation?.scope ?? null,
       counts,
       entries,
     };
@@ -393,13 +366,13 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     return {
       available: false,
       installation_id: null,
+      scope: null,
       counts: null,
       entries: [],
     };
   }
 }
 
-/** Oldest first, every card for CLI `panels review` (`GET /api/review`). */
 export function review_body(sql: ReadSql): ReviewBody {
   const queue = read_review_queue(sql);
   if (!queue.available) return { available: false, total: null, cards: [] };

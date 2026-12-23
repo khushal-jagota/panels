@@ -4,8 +4,6 @@ This package is the Regular Staff backend. The home server and the machine code 
 
 `server/main.ts` selects the production entry in normal mode. Normal startup requires real backend and environment bindings, and it fails clearly when one is missing. The test-mode switch selects the bare fixture entry in the same file. A test-mode entry does not establish production composition.
 
-Accepted design decisions and their reasons live in [DEVIATIONS.md](DEVIATIONS.md).
-
 `ios_compatibility/check.ts` hashes the accepted production TypeScript inventory, eight fixed JSON inputs and any Python script a built-in driver ships (none today). It includes raw comments and sorts paths component by component. The checker and HTTP middleware share `ios_compatibility/policy.ts` for the native build floor. The agent doing a release writes and commits `ios_compatibility/review.json` after it checks iOS compatibility. Its `contract_sha256` must match the current contract, so any change to these inputs needs a new review. With `server/node_modules` installed, print the current value with `node -e "import('./server/ios_compatibility/check.ts').then(async (m) => console.log(await m.contract_digest('.')))"` from the repository root. Missing fixed inputs, including the generated migration graph, fail the check. The main-only publication workflow reads that review from HEAD in a clean tree and records its commit author. Signed-device evidence remains a separate requirement.
 The source CLI at `server/cli/main.ts` connects all seventeen operator commands.
 `environment app-build` uses the release builder. `environment run` replaces its process
@@ -31,7 +29,7 @@ scripts/dev npm --prefix server run format:check
 
 `node server/main.ts` in normal mode requires the complete real production dependencies. Test fixtures use its existing test-mode path with isolated `PLAN_*` settings. Once admitted, the listener comes from `PLAN_SERVER_LISTENER_FD` when present, otherwise loopback `PLAN_PORT`. The database must exist. Startup takes the owner lock before it opens that database. The dispatcher lock remains separate.
 
-Startup installs signal handlers before asynchronous setup. Before a writer opens, readonly admission compares the complete existing Alembic revision set to `core/database/application_schema.json::alembicRevision`. Missing, empty, older, newer, unknown, and extra revisions fail with actual and expected values. Startup never migrates or stamps that database; only the installer runs schema steps. Fresh test fixtures seed their own revision metadata explicitly.
+Startup installs signal handlers before asynchronous setup. Before a writer opens, readonly admission compares the complete existing Alembic revision set to `core/database/application_schema.json::alembicRevision`. Missing, empty, older, newer, unknown, and extra revisions fail with actual and expected values. Startup never migrates or stamps that database; only the installer runs schema steps. Fresh test fixtures seed their own revision metadata explicitly. Four executor tables have the ID of Mac 1 as the default of `machine_id`. No code uses that default: each insert names its machine.
 
 Area preparation retains the exact new Ticket integrity faults from one audit. The owned recovery flight sends their ordinary owner-to-Chief system notices before lost-background-task notices and automatic recovery. A failed notice logs and does not stop startup. App and environment shutdown record each actual identity before callbacks, so a late setup continuation never closes the same identity again. A stop after successful listen is normal shutdown. A pre-listen failure remains a startup error.
 
@@ -77,15 +75,17 @@ An area that owns a commit projection exports a synchronous `CommitStep` from it
 
 A step receives the same transaction capability as a state transition. It must not commit, open another writer, retain SQL access, or return a promise. Any step failure rolls back the entire transaction. A successful transaction emits one contentless signal if rows changed. Use `{ changeSignal: 'silent' }` only for the existing cases that do not invalidate screens.
 
+`database_readers/` owns the reader threads. Add a read to its table in `reads.ts`, and answer the route with `read_answer`. Such a read is a plain function of the connection and its input. Resolve the caller, the clock and the parameters on the main line and pass them in. Load everything else inside the read. Without readers, `read_answer` runs the same function on the main line, so a route test needs no thread.
+
 `createReadAccess(path)` supplies read-only connections for worker threads. It cannot create another writer. A future write-heavy rebuild needs exclusive writer transfer and all commit steps before it can run in a worker.
 
 ## Test selection and current boundaries
 
-The ten browser checks in `tests/e2e/*.spec.ts` run against this server. `typescript-backend.yml` runs them on schedule or by hand. Each test builds its database with `server/installation/database_main.ts`, supplies private homes, and passes a bound listener. Tests that need scripted backends or `/api/test` routes start `server/test_host.ts`; the others start `server/main.ts`, which in test mode runs no conversation system.
+The ten browser checks in `tests/e2e/*.spec.ts` run against this server. `typescript-backend.yml` runs them on each merge into `staging`, on schedule or by hand. Each test builds its database with `server/installation/database_main.ts`, supplies private homes, and passes a bound listener. Tests that need scripted backends or `/api/test` routes start `server/test_host.ts`; the others start `server/main.ts`, which in test mode runs no conversation system.
 
 Registered areas supply their domain routes and projections. The conversation test host supplies a scripted backend through the real core. The installer runs schema steps; startup never does. Embedded `startServer` has unavailable catalog/sign-in providers by default, while an explicit normal-mode embedding still permits generic machine probes. It is not a claim that all machine I/O is disabled.
 
-`worker_supervision` supplies durable custody records, bounded cleanup, and the pre-execution bootstrap. Codex, Claude, and Antigravity share the invocation's runtime and process owners. Explicit Worker starts use P4's scratch helper and report supervision before spawn, then exact identity before startup succeeds. Cleanup retains scratch until retirement is proven. Linux uses pidfds and delegated cgroup identities. New macOS Workers use individual launchd jobs with durable domain and label identities. Historical Mac PID records retain exact birth checks. Journals preserve device and inode integers exactly. Durable conversation custody remains a later binding. [Conversations](../docs/conversations.md#worker-processes) describes the complete Worker behavior.
+`worker_supervision` supplies durable custody records, bounded cleanup, and the pre-execution bootstrap. Codex, Claude, and Antigravity share the invocation's runtime and process owners. Explicit Worker starts use P4's scratch helper and report supervision before spawn, then exact identity before startup succeeds. Cleanup retains scratch until retirement is proven. Linux uses pidfds and delegated cgroup identities. New macOS Workers use individual launchd jobs with durable domain and label identities. Historical Mac PID records retain exact birth checks. Journals preserve device and inode integers exactly. [Conversations](../docs/conversations.md#worker-processes) describes the complete Worker behavior.
 
 ## Known follow-ups
 
@@ -98,9 +98,7 @@ The write door prepares each statement on every call. Measure this cost before a
 
 Each area adds one registration to the `testAreas` list in `test_host.ts`. Test routes do not enter the normal `areas` list.
 
-With `PLAN_COMPARE_CONVERSATION_SYSTEM=in_memory`, the host creates one `InMemoryConversationSystem` for its test routes and all ordinary areas. Areas receive it as `services.conversationSystem`. The test endpoints start a conversation, send a message, read fake state, and complete a turn beneath `/api/test/in-memory-conversations`.
-
-Without this switch, the host composes `SqliteProcessConversationSystem` with the record runtime's single store and tail. `createConversationCore(context)` receives that runtime and the shared clock after record initialization. Runtime facts attach to that same record runtime. Shutdown begins HTTP closure and core cancellation together. Actual request and core work must settle before the record and database close.
+The host composes `SqliteProcessConversationSystem` with the record runtime's single store and tail. `createConversationCore(context)` receives that runtime and the shared clock after record initialization. Runtime facts attach to that same record runtime. Shutdown begins HTTP closure and core cancellation together. Actual request and core work must settle before the record and database close.
 
 The test host uses `conversation/testing/scripted_process.ts` behind the TypeScript backend adapters. Existing signal controls retain their meanings. Configuration and inspection controls expose process behavior and actual backend observations; backend news enters through the real core rather than direct event-row inserts.
 
@@ -108,7 +106,7 @@ The test host also supplies ten browser controls: signal `start`, `finish`, `mes
 
 ## Conversation HTTP surface
 
-`conversation/routes.ts` supplies seventeen route seams under `/api/conversation` when a real core is composed:
+`conversation/routes.ts` supplies sixteen route seams under `/api/conversation` when a real core is composed:
 
 | Method | Path |
 |---|---|
@@ -117,27 +115,28 @@ The test host also supplies ten browser controls: signal `start`, `finish`, `mes
 | GET | `/conversations/:conversation_id/cancellations` |
 | POST | `/conversations/:conversation_id/owner-read` |
 | GET | `/conversations/:conversation_id/composer-catalog` |
-| GET | `/conversations/:conversation_id/events` |
+| GET | `/conversations/:conversation_id/history` |
+| GET | `/conversations/:conversation_id/unread-messages` |
 | GET | `/conversations/:conversation_id/events/:sequence/detail` |
 | POST | `/conversations/:conversation_id/send` |
 | GET, HEAD | `/conversations/:conversation_id/files/:stored_file_id` |
 | POST | `/voice-transcriptions` |
 | POST | `/conversations/:conversation_id/interrupt` |
-| POST | `/conversations/:conversation_id/kill` |
 | DELETE | `/conversations/:conversation_id/held-prompts/:held_prompt_id` |
 | POST | `/conversations/:conversation_id/held-prompts/:held_prompt_id/promote` |
 | POST | `/conversations/:conversation_id/permission-answers` |
 | POST | `/conversations/:conversation_id/user-input-answers` |
+| POST | `/conversations/:conversation_id/user-input-declines` |
 
 The five record-owned `/view`, `/view/pages`, `/view/body`, `/view/receipts`, and `/view/body/content` routes remain on that same record runtime, store, and live tail. Startup reconciles once and rotates one epoch. Product routes do not create another store or rerun reconciliation.
 
-The event/live tail subscribes before replay, joins at its sequence high-water mark, and emits separate `conversation-event` and `conversation-frame` SSE names. It includes the initial held-line refresh and heartbeat comments, and closes its subscription on disconnect. The selected-view tail remains the record owner's protocol. Event paging caps a page at 100 rows; public tool detail is capped at 1024 Unicode code points, with full readable output available through the detail route.
+The live socket sends conversation snapshots and changes through `conversation_view`. History returns up to 100 events per page. Tool output in history is limited to 1024 Unicode code points. The detail route returns the full readable output.
 
 The owner and Chief can mark messages read. Answers and cancellation history follow the work behind the conversation. Mutations preserve the active Ticket conversation guard, and raw sends reject employee-owned conversations. All five send entry points share the existing 20 MiB pre-parser limit, including streamed bodies. Kept message-file reads reuse the file delivery implementation, with private immutable caching and `nosniff`.
 
 `ConversationHttpWriteScope` owns owner-read writes through SQLite BUSY contention without adopting core runtime state. Shutdown seals this scope before new writes can enter. Its actual drain and core cancellation begin before the shared wait. Both must settle before record cleanup. Other semantic errors propagate once. It does not change the record contract or retry provider actions.
 
-Voice transcription currently provides request-shape validation and the exact unconfigured 503 answer. No configured transcription provider is connected; audio/media/base64 processing and provider policy remain with the uploads/service unit. Valid video upload and credential-wire gates also remain with their owners. Backend catalog/admin/sign-in services are outside the seventeen seams above. A stored composer catalog read is separate from backend discovery.
+Voice transcription currently provides request-shape validation and the exact unconfigured 501 answer. No configured transcription provider is connected; audio/media/base64 processing and provider policy remain with the uploads/service unit. Valid video upload and credential-wire gates also remain with their owners. Backend catalog/admin/sign-in services are outside the sixteen seams above. A stored composer catalog read is separate from backend discovery.
 
 The scripted test host can open and continue conversations through these routes.
 
@@ -156,7 +155,7 @@ Workers no longer add a `BASH_ENV` override. The shared bootstrap sets the Worke
 ## In-memory conversation instrument
 
 `conversation/contracts.ts` is the 15-member in-process conversation boundary.
-`conversation/in_memory_conversation_system.ts` is an in-process fake without database rows or agent output.
+`conversation/in_memory_conversation_system.ts` is a small fake for tests that only need messages to start, queue and end.
 Backend adapters implement `conversation/backends/contracts.ts`, with 19 event classes and 11 exception classes.
 Message content remains an ordered array of typed pieces. Runtime callers use `text_message_content` or the piece classes.
 
@@ -249,7 +248,7 @@ and drops. Session, turn, outcome, permission, and numeric-kind checks remain st
 Usage reads consume parsed JSON values without retaining numeric token spelling.
 
 The adapter bounds ask withdrawal to two seconds before child shutdown, then always
-invokes client cleanup. `DEVIATIONS.md` records the reason.
+invokes client cleanup.
 
 ### Codex process lifetime and wire limits
 

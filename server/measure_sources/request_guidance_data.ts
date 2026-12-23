@@ -1,4 +1,3 @@
-/** Offline source creation declarations. */
 export const CREATE = JSON.parse(`{
   "schema": {
     "$defs": {
@@ -68,12 +67,11 @@ export const CREATE = JSON.parse(`{
   },
   "notes": [
     "Replace placeholder IDs with existing records. Send this flat object to panels measure-source create on stdin. account is source metadata, not a credential.",
-    "responsible uses kind and id (not manager_id). Chief uses {kind: chief, id: chief}; a Manager or Ticket uses its existing ID. Responsibility and Project authorization are checked by the existing writer.",
+    "responsible uses kind and id (not manager_id). The Boss uses {kind: chief, id: chief}; a Manager or Ticket uses its existing ID. Responsibility and Project authorization are checked by the existing writer.",
     "Creation stores configuration only. Script submission, credentials, collection scheduling and runs are separate operations. Before writing a source script, read panels measure-source runtime --json, then panels measure-source schema script --json and panels measure-source schema run --json."
   ]
 }`) as Record<string, any>;
 
-/** Offline script submission declarations. */
 export const SCRIPT_DATA = JSON.parse(`{
   "schema": {
     "additionalProperties": false,
@@ -113,7 +111,6 @@ export const SCRIPT_NOTES = {
 
 export const SCRIPT: Record<string, any> = { ...SCRIPT_DATA, notes: Object.values(SCRIPT_NOTES) };
 
-/** Offline source run declarations. */
 export const RUN_DATA = JSON.parse(`{
   "schema": {
     "$defs": {

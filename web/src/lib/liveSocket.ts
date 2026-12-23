@@ -1,6 +1,7 @@
 import { noteServerTime } from "./serverClock";
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
 import { LIVE_CLOSE_CODES, LIVE_HEARTBEAT_MS, LIVE_SOCKET_PATH } from "../../../server/live_updates/contracts";
+import { deviceRemoved, isRemovedHere } from "./deviceRemoval";
 import { answerLiveRequest, closeLiveRequests, openLiveRequests } from "./liveRequests";
 import type { LiveClientFrame, LiveEnvelope, LiveResponse, LiveSubscriptionKind } from "../../../server/live_updates/contracts";
 import type { PanelsBridge } from "../../../desktop/src/bridge";
@@ -8,6 +9,7 @@ import { browserClientIdentity } from "./clientIdentity";
 import {
   flushConnectionEvents, recordProbe, startConnectionLog, stopConnectionLog, watchStream, type EndReason,
 } from "./connectionLog";
+import { askWhetherItMoved, noteServer } from "./serverMove";
 import { CONNECTION_PROBE_TIMEOUT_MS, UPDATE_RECOVERY_POLL_MS } from "./updates/config";
 
 // One WebSocket carries every live feed of the page: the change signal and each subscription
@@ -96,14 +98,14 @@ let nextSubscriptionId = 0;
 let heartbeatMs = LIVE_HEARTBEAT_MS;
 let probing = false;
 /** The server said "update needed". No socket opens again until the page asks for one. */
-let updateNeeded = false;
+export const appTooOld = writable(false);
 const connectedListeners = new Set<() => void>();
 
 /** Start the page's connection. Only a started page writes `connectionStatus`. */
 export function startLiveSocket(next: LiveSocketHandlers): void {
   if (handlers !== null) return;
   handlers = next;
-  updateNeeded = false;
+  appTooOld.set(false);
   startConnectionLog();
   window.addEventListener("offline", onNetworkOffline);
   window.addEventListener("online", onNetworkOnline);
@@ -152,6 +154,7 @@ export async function probeServer(): Promise<boolean> {
   try {
     const response = await fetch("/api/meta", { signal: AbortSignal.timeout(CONNECTION_PROBE_TIMEOUT_MS), cache: "no-store" });
     recordProbe(response.ok, Date.now() - sent);
+    noteServer(response);
     return response.ok;
   } catch {
     recordProbe(false, Date.now() - sent);
@@ -161,7 +164,7 @@ export async function probeServer(): Promise<boolean> {
 
 /**
  * A lost socket shows the card at once. The drop of a socket that had been ready asks the server
- * once, for the connection log. A reopen that fails asks nothing more.
+ * once, for the connection log. A reopen that fails asks only whether the server moved.
  */
 function socketLost(hadBeenReady: boolean): void {
   if (handlers === null) return;
@@ -170,6 +173,8 @@ function socketLost(hadBeenReady: boolean): void {
     return setStatus("offline");
   }
   setStatus("unreachable");
+  // A browser hides why a socket was refused. The Mac app finds a moved server itself.
+  if (!hadBeenReady && desktopBridge() === undefined) void askWhetherItMoved();
   if (!hadBeenReady || probing) return;
   probing = true;
   void probeServer().finally(() => { probing = false; });
@@ -186,7 +191,7 @@ function onNetworkOnline(): void {
   if (!networkWasOffline) return;
   networkWasOffline = false;
   if (handlers === null) return;
-  if (updateNeeded) return setStatus("connected");
+  if (get(appTooOld)) return setStatus("connected");
   // The route can already be usable when resume reaches the page, before this event arrives.
   const reuseAttempt = hasCurrentAttempt() && !attemptNeedsNetworkRetry;
   if (!ready || !reuseAttempt) setStatus("unreachable");
@@ -199,7 +204,7 @@ function hasCurrentAttempt(): boolean {
 }
 
 function onResume(resumedAt: number): void {
-  if (handlers === null || updateNeeded) return;
+  if (handlers === null || get(appTooOld)) return;
   // Keep the post-wake attempt that the online edge already picked.
   const reuseAttempt = hasCurrentAttempt() && !attemptNeedsNetworkRetry &&
     onlineAttemptId === attemptId && attemptStartedAt >= resumedAt;
@@ -212,7 +217,7 @@ function onResume(resumedAt: number): void {
 
 /** The owner's Try now can explicitly retry after an update-required close. */
 export function retryLiveSocket(): void {
-  updateNeeded = false;
+  appTooOld.set(false);
   replaceSocket();
 }
 
@@ -273,7 +278,7 @@ function sendSubscribe(subscription: Subscription): void {
 }
 
 function ensureSocket(): void {
-  if (socket !== null || reopenTimer !== null || opening || updateNeeded) return;
+  if (socket !== null || reopenTimer !== null || opening || get(appTooOld) || isRemovedHere()) return;
   void openSocket();
 }
 
@@ -346,6 +351,7 @@ async function openSocket(): Promise<void> {
   opened.onclose = (event) => {
     if (socket !== opened) return;
     if (event.code === LIVE_CLOSE_CODES.update_needed) end(opened, "close", event.code, "update_needed");
+    else if (event.code === LIVE_CLOSE_CODES.device_removed) end(opened, "close", event.code, "device_removed");
     else end(opened, "close", event.code, "drop");
   };
 }
@@ -435,7 +441,7 @@ function armSilence(own: WebSocket): void {
 }
 
 /** The one place a socket ends. Every subscriber is told, and the consumers recover themselves. */
-function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, how: "drop" | "update_needed"): void {
+function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, how: "drop" | "update_needed" | "device_removed"): void {
   if (socket !== own) return;
   clearWakeAttempt();
   own.onopen = own.onmessage = own.onclose = null;
@@ -448,12 +454,17 @@ function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, h
   watch?.ended(reason, { close_code: closeCode, last_seq: lastSeq });
   watch = null;
   if (how === "update_needed") {
-    updateNeeded = true;
+    appTooOld.set(true);
     wakeRetryUntil = 0;
     loseSubscribers("dropped");
-    // The server answered, so Panels is reachable. The existing update prompt reads the status.
+    // The server answered, so Panels is reachable. The sidebar card asks for the app update.
     setStatus("connected");
     return handlers?.updateNeeded();
+  }
+  // The owner removed this device. It erases itself and does not reopen.
+  if (how === "device_removed") {
+    loseSubscribers("dropped");
+    return deviceRemoved();
   }
   scheduleReopen();
   loseSubscribers("dropped");

@@ -1,22 +1,20 @@
+import { publishAttachmentDraft, removeDraftUploads } from "./attachmentUploads/uploads";
 import { readComposerDraft, textDraft, writeComposerDraft } from "./composerDraft";
 import type {
   UserInputAnswers,
   UserInputAttachment,
   UserInputQuestion
 } from "./wire";
-import { pendingUploadsAsPieces } from "./videoUploads/pieces";
-import type { PendingAttachment } from "./videoUploads/contracts";
-import { pendingFilesAsPieces, type PendingConversationFile } from "./pendingFiles";
-import { pendingImagesAsPieces, type PendingConversationImage } from "./pendingImages";
-
-export function pendingAnswerAttachments(
-  images: readonly PendingConversationImage[],
-  files: readonly PendingConversationFile[],
-  uploads: readonly PendingAttachment[] = []
-): UserInputAttachment[] {
-  return [...pendingImagesAsPieces(images), ...pendingFilesAsPieces(files), ...pendingUploadsAsPieces(uploads)].filter(
-    (piece): piece is UserInputAttachment => piece.piece === "image" || piece.piece === "file" || piece.piece === "attachment_upload"
-  );
+import type { PendingAttachment } from "./attachmentUploads/contracts";
+import { recallDraftUploads } from "./attachmentUploads/localSends";
+/** Why an answer cannot go yet, when the agent takes words only and files are attached to it. */
+export function filesRefusedNote(
+  questions: readonly UserInputQuestion[],
+  attachmentsByQuestion: Record<string, readonly UserInputAttachment[]>
+): string | null {
+  return questions.some((question) => question.text_only && attachmentsByQuestion[question.question_id]?.length)
+    ? "This question takes words only. Remove the attached files to answer it."
+    : null;
 }
 
 export type UserInputDraft = {
@@ -67,13 +65,12 @@ export function completeUserInputAnswers(
     const given = userInputAnswerFor(draft, question);
     const attachments = attachmentsByQuestion[question.question_id] ?? [];
     if (given.length === 0 && (!question.allow_other || attachments.length === 0)) return null;
-    if (attachments.length && !question.allow_other) return null;
+    if (attachments.length && (!question.allow_other || question.text_only)) return null;
     answers[question.question_id] = { answers: given, ...(attachments.length ? { attachments } : {}) };
   }
   return answers;
 }
 
-/** The option a number key picks in a question (1–9), or null. */
 export function userInputOptionForKey(
   question: Pick<UserInputQuestion, "options"> | undefined,
   key: string
@@ -82,10 +79,6 @@ export function userInputOptionForKey(
   return question.options[Number(key) - 1]?.label ?? null;
 }
 
-/** The person's own answer, written in the composer while a question waits. The composer is
- *  the one place to type: its words are the "something else" answer to the question on
- *  screen. On a single-answer question they replace a chosen option; on a multi-answer one
- *  they join the chosen ones. Clearing the words takes the own answer back. */
 export function withOwnAnswer(
   draft: UserInputDraft,
   question: UserInputQuestion,
@@ -111,7 +104,7 @@ export type SavedUserInputDraft = {
 const userInputStorageKey = (conversationId: string, requestId: string) => `structured-answer:${conversationId}:${requestId}`;
 export function rememberUserInputDraft(conversationId: string, saved: SavedUserInputDraft): void {
   const attachmentsByQuestion = Object.fromEntries(Object.entries(saved.attachmentsByQuestion).map(([id, pieces]) => [id,
-    pieces.filter((piece) => piece.piece === "attachment_upload" || piece.piece === "video_upload")
+    pieces.filter((piece) => piece.piece === "attachment_upload")
   ]));
   writeComposerDraft(userInputStorageKey(conversationId, saved.requestId), JSON.stringify({ ...saved, attachmentsByQuestion }));
 }
@@ -126,7 +119,9 @@ export function recallUserInputDraft(conversationId: string, request: { requestI
       draft.selected[id] = Array.isArray(raw.draft.selected[id]) ? raw.draft.selected[id].filter((word: unknown) => typeof word === "string") : [];
       draft.other[id] = typeof raw.draft.other[id] === "string" ? raw.draft.other[id] : "";
       const pieces = raw.attachmentsByQuestion[id];
-      attachmentsByQuestion[id] = Array.isArray(pieces) ? pieces.filter((piece) => piece && (piece.piece === "attachment_upload" || piece.piece === "video_upload") && typeof piece.upload_id === "string") : [];
+      attachmentsByQuestion[id] = Array.isArray(pieces) ? pieces
+        .filter(piece => piece && (piece.piece === "attachment_upload" || piece.piece === "video_upload") && typeof piece.upload_id === "string")
+        .map(piece => ({ ...piece, piece: "attachment_upload" })) : [];
     }
     return { inheritedText: typeof raw.inheritedText === "string" ? raw.inheritedText : undefined,
       requestId: request.requestId, step: Number.isInteger(raw.step) ? Math.max(0, Math.min(raw.step, request.questions.length - 1)) : 0, draft, attachmentsByQuestion };
@@ -136,7 +131,33 @@ export function clearUserInputDraft(conversationId: string, requestId: string): 
   writeComposerDraft(userInputStorageKey(conversationId, requestId), "");
 }
 
-/** A fresh question inherits the current composer draft. A reload restores its exact pager. */
+/** A file of an answer: as it goes out, or as a draft still holds it. */
+type AnswerFile = UserInputAttachment | PendingAttachment;
+function fileNames(file: AnswerFile): string[] {
+  return ["upload_id" in file ? file.upload_id : undefined, "uploadId" in file ? file.uploadId : undefined,
+    "fileKey" in file ? file.fileKey : undefined].filter((name): name is string => typeof name === "string");
+}
+
+/** Whether a decline throws away something that the person put into this answer: a choice, words or a
+ *  file, on any of its questions. Chat and Review ask first when it does. A message that the question
+ *  only borrowed does not count, because it goes back to the box. */
+export function declineLosesAnswer(
+  questions: readonly UserInputQuestion[],
+  draft: UserInputDraft,
+  files: readonly AnswerFile[],
+  borrowed: { words: string | undefined; files: readonly AnswerFile[] }
+): boolean {
+  const borrowedFiles = new Set(borrowed.files.flatMap(fileNames));
+  return files.some((file) => !fileNames(file).some((name) => borrowedFiles.has(name)))
+    || questions.some((question, position) => {
+      const words = (draft.other[question.question_id] ?? "").trim();
+      return Boolean(draft.selected[question.question_id]?.length)
+        || words !== "" && !(position === 0 && words === borrowed.words?.trim());
+    });
+}
+
+/** A fresh question inherits the current composer draft. A reload restores its exact pager.
+ *  A question that takes words only leaves the draft's files alone. */
 export function initialUserInputDraft(
   request: { requestId: string; questions: readonly UserInputQuestion[] },
   saved: SavedUserInputDraft | null,
@@ -148,10 +169,9 @@ export function initialUserInputDraft(
   return { requestId: request.requestId, step: 0,
     inheritedText: first?.allow_other && ownWords ? ownWords : undefined,
     draft: first && first.allow_other && ownWords !== null ? withOwnAnswer(emptyUserInputDraft(), first, ownWords) : emptyUserInputDraft(),
-    attachmentsByQuestion: first && first.allow_other && ownAttachments.length ? { [first.question_id]: ownAttachments } : {} };
+    attachmentsByQuestion: first && first.allow_other && !first.text_only && ownAttachments.length ? { [first.question_id]: ownAttachments } : {} };
 }
 
-/** Either view can submit a draft that began in the other one. */
 export function finishUserInputDraft(
   conversationId: string,
   request: { requestId: string; questions: readonly UserInputQuestion[] },
@@ -165,15 +185,32 @@ export function finishUserInputDraft(
     && !first.options.some(option => option.label === offered.trim())) {
     textDraft(messageKey).clearSubmitted(offered);
   }
+  removeDraftUploads([...answeredUploadIds(answers)].map(uploadId => ({ uploadId })));
+  for (const question of request.questions)
+    publishAttachmentDraft(userInputUploadDraftKey(messageKey, conversationId, request.requestId, question.question_id), []);
   clearUserInputDraft(conversationId, request.requestId);
 }
 
-/** The uploads an answer carried. They went out, so no draft gets them back. */
 export function answeredUploadIds(answers: UserInputAnswers): Set<string> {
   return new Set(Object.values(answers).flatMap((answer) => (answer.attachments ?? [])
     .flatMap((piece) => ("upload_id" in piece && typeof piece.upload_id === "string" ? [piece.upload_id] : []))));
 }
 
-/** Pending file metadata uses the existing upload draft store, under its exact answer. */
 export const userInputUploadDraftKey = (composerKey: string, conversationId: string, requestId: string, questionId: string): string =>
   `${composerKey}:conversation:${conversationId}:answer:${requestId}:${questionId}`;
+
+/** The files that Review attached to an answer, in the same store. */
+export const reviewUploadDraftKey = (conversationId: string, requestId: string, questionId: string): string =>
+  `answer:${conversationId}:${requestId}:${questionId}`;
+
+/** The files that either view saved for an answer. Neither view draws the files of the other one. */
+export function savedAnswerFiles(
+  composerKey: string,
+  conversationId: string,
+  request: { requestId: string; questions: readonly UserInputQuestion[] }
+): PendingAttachment[] {
+  return request.questions.flatMap(({ question_id }) => [
+    ...recallDraftUploads(userInputUploadDraftKey(composerKey, conversationId, request.requestId, question_id)),
+    ...recallDraftUploads(reviewUploadDraftKey(conversationId, request.requestId, question_id))
+  ]);
+}

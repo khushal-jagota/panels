@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { staffWorking } from "../src/lib/crew/words";
 import { ticketMenuGroups } from "../src/lib/pageHeader/logic/ticketMenu";
+import { archivedText, machineStatus, managerDeleteWarning } from "../src/lib/settings/statusText";
 import { recheckWorkerCleanup, workerCleanupMessage } from "../src/lib/workerCleanup";
 
 const labels = (terminal: boolean, backlogged: boolean): string[][] => ticketMenuGroups(
@@ -10,14 +12,26 @@ const labels = (terminal: boolean, backlogged: boolean): string[][] => ticketMen
 describe("the Ticket's menu", () => {
   it("offers deferral or resume with the move, the branch and the cleanup check", () => {
     expect(labels(false, false)).toEqual([
-      ["Backlog ticket", "Move machine… (VPS 1)", "Starting branch (Project default)"],
-      ["Recheck Worker cleanup"], ["Delete ticket…"]
+      ["Move to backlog", "Move machine… (VPS 1)", "Starting branch (Project default)"],
+      ["Recheck cleanup"], ["Delete Worker…"]
     ]);
-    expect(labels(false, true)[0][0]).toBe("Resume ticket");
+    expect(labels(false, true)[0][0]).toBe("Resume");
+    expect([staffWorking(0), staffWorking(1), staffWorking(2)]).toEqual([
+      "No Workers running", "1 Worker running", "2 Workers running"
+    ]);
+    const away = { machine_id: "m1", name: "Mac", icon: "laptop" as const, color: "jade" as const, is_home: false, available: false, running_workers: 1, joined: true, waiting_tickets: 1 };
+    expect(machineStatus(away).rest).toBe("1 Worker running · 1 Worker waits");
+    expect(machineStatus({ ...away, waiting_tickets: 2 }).rest).toBe("1 Worker running · 2 Workers waiting");
+    expect(archivedText(1700000000, 1, new Date(1700000000 * 1000))).toContain("1 done Worker");
+    expect(archivedText(1700000000, 2, new Date(1700000000 * 1000))).toContain("2 done Workers");
+    expect(managerDeleteWarning(0, 1)).toBe("This deletes the Worker. Its files and any unpushed work are gone for good.");
+    expect(managerDeleteWarning(1, 0)).toBe("This stops and deletes the Worker. Its files and any unpushed work are gone for good.");
+    expect(managerDeleteWarning(0, 2)).toBe("This deletes the Workers. Their files and any unpushed work are gone for good.");
+    expect(managerDeleteWarning(2, 1)).toBe("This stops and deletes the Workers. Their files and any unpushed work are gone for good.");
   });
 
   it("keeps only what a done or cancelled Ticket can still do, and its starting branch", () => {
-    expect(labels(true, true)).toEqual([["Starting branch (Project default)"], ["Recheck Worker cleanup"], ["Delete ticket…"]]);
+    expect(labels(true, true)).toEqual([["Starting branch (Project default)"], ["Recheck cleanup"], ["Delete Worker…"]]);
   });
 });
 
@@ -30,6 +44,6 @@ it("rechecks exact cleanup and preserves an unproven result without a start requ
   try {
     const result = await recheckWorkerCleanup("ended ticket");
     expect(requests).toEqual([{ url: "/api/tickets/ended%20ticket/recheck-worker-cleanup", method: "POST" }]);
-    expect(workerCleanupMessage(result)).toBe("Worker cleanup not proven. Recorded tool remains");
+    expect(workerCleanupMessage(result)).toBe("Cleanup not proven. Recorded tool remains");
   } finally { vi.unstubAllGlobals(); }
 });

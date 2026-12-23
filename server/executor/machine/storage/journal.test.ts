@@ -1,4 +1,3 @@
-/** Journal worker lifecycle gaps that value/SQL comparison cannot prove. */
 import {
   existsSync,
   mkdtempSync,
@@ -25,7 +24,8 @@ import { OutboxStore } from './outbox.ts';
 import { open_test_command_journal } from './testing/journal_factory.ts';
 import type { TestJournalDependencies } from './testing/journal_factory.ts';
 import { COMMAND_JOURNAL_FORMAT_VERSION, JOURNAL_NAME, JOURNAL_SCHEMA } from './journal_schema.ts';
-import { read_cleanup_commands, stopped_sources } from '../cleanup_reconciliation.ts';
+import { snapshot_cleanup, LEGACY_CLEANUP_RECEIPT } from '../cleanup_reconciliation.ts';
+import { fixture_cleanup_dependencies } from '../testing/runner_fixture.ts';
 import { open_command_journal } from './journal.ts';
 import type { AsyncCommandJournal, CanonicalReader } from './journal_contracts.ts';
 import type { OutboxCleanup } from './resources.ts';
@@ -58,7 +58,7 @@ async function actual_failure(owner: OutboxCleanup, message: string): Promise<vo
   );
 }
 const command =
-  '{"command_sequence":1,"command_id":"stop","created_at_vps_ms":1,"child_command":{"command_id":"stop","child":{"executor_incarnation":"inc","child_id":"child","conversation_id":"c"},"operation":"stop","turn":null,"arguments":{"kind":"stop"},"file_dependencies":[]},"model_list_request":null,"backend_request":null,"work_move_request":null,"preview_request":null}';
+  '{"command_sequence":1,"command_id":"stop","created_at_vps_ms":1,"child_command":{"command_id":"stop","child":{"executor_incarnation":"inc","child_id":"child","conversation_id":"c"},"operation":"stop","turn":null,"arguments":{"kind":"stop"},"file_dependencies":[]},"model_list_request":null,"backend_request":null,"work_move_request":null,"preview_request":null,"command_run_request":null,"command_run_stop_request":null}';
 const reply = '{"commands":[' + command + ']}';
 const result =
   '{"command_id":"stop","child_outcome":null,"model_list":null,"backend_result":null,"work_move_result":null,"preview_result":null}';
@@ -251,7 +251,6 @@ test('stop during module load owns the unstarted journal and never opens its dat
   expect(() => acquire_process_lock(f.spool)).toThrow('outbox is already owned');
   writeFileSync(f.release, 'release');
   expect(await opening).toBeInstanceOf(ServerLifecycleError);
-  // Observed timeout does not require a retry just to resume real cleanup.
   await observe_shutdown(f.owner.settled(), deadline(), 'module-load cleanup stalled');
   expect(existsSync(f.database)).toBe(false);
   const lease = acquire_process_lock(f.spool);
@@ -295,11 +294,12 @@ test('shutdown drains one admitted multi-chunk finish and retains the lock acros
   const delivery = item.value!.command[Symbol.asyncIterator]();
   expect(Buffer.from((await delivery.next()).value!)).toEqual(Buffer.from(command));
   await fresh.close();
-  const cleanup = read_cleanup_commands(journal)()[Symbol.asyncIterator]();
-  const evidence = await cleanup.next();
-  expect(Buffer.from(evidence.value!.command_json).toString()).toBe(command);
-  expect(evidence.value!.result_json).toBeNull();
-  await cleanup.return?.();
+  expect(await journal.cleanup_evidence()).toEqual({
+    sources: [],
+    modern: [],
+    stopped: [],
+    problems: [],
+  });
   // Issued cursors have their own bound and explicit close returns their capacity.
   const cursors = [];
   for (let i = 0; i < 32; i++) cursors.push(await journal.unreported(1));
@@ -316,7 +316,6 @@ test('shutdown drains one admitted multi-chunk finish and retains the lock acros
   const excess = expect(journal.poll_cursor()).rejects.toThrow('operation capacity');
   const stopping = expect(f.owner.stop(deadline())).rejects.toThrow('journal close blocked');
   await Promise.all([finishing, ...queued, excess, stopping]);
-  // Every advertised byte arrived before stop. EOF needs no further admission.
   expect((await delivery.next()).done).toBe(true);
   expect(f.journal_fault).not.toHaveBeenCalled();
   const snapshot = createReadAccess(f.database);
@@ -481,10 +480,48 @@ async function stored_outputs(journal: AsyncCommandJournal) {
   }
 }
 
+// Risk: a process that no kill can end adds one journal row each minute.
+async function check_repeated_stops(journal: AsyncCommandJournal, db: BetterSqlite3.Database) {
+  const before = await journal.poll_cursor();
+  const stop = decode_json(command, 'MailboxCommand');
+  const attempt = async (id: string, child_id: string, disposition: 'uncertain' | 'succeeded') => {
+    const child = { ...stop.child_command!.child, child_id };
+    const cursor = await journal.poll_cursor();
+    await deliver(
+      journal,
+      {
+        ...stop,
+        command_id: id,
+        command_sequence: cursor + 1,
+        child_command: { ...stop.child_command!, command_id: id, child },
+      },
+      cursor,
+    );
+    const outcome = {
+      command_id: id,
+      child_outcome: { command_id: id, child, disposition, result: {} },
+    };
+    await journal.finish(id, JSON.stringify(encode_value(outcome, 'CommandResult')), false);
+    await journal.mark_reported([id]);
+  };
+  for (const id of ['first', 'second', 'third']) await attempt(id, 'stuck', 'uncertain');
+  await attempt('other', 'other', 'uncertain');
+  await attempt('proof', 'stuck', 'succeeded');
+  const kept = () =>
+    db
+      .prepare('SELECT command_id FROM commands WHERE command_sequence>? ORDER BY command_sequence')
+      .pluck()
+      .all(before);
+  await vi.waitFor(() => expect(kept()).toEqual(['third', 'other', 'proof']));
+  expect(await journal.poll_cursor()).toBe(before + 5);
+  expect((await journal.cleanup_evidence()).stopped.map((child) => child.child_id)).toEqual([
+    'stuck',
+  ]);
+}
+
 test('failed compaction preserves settlement and restart rechecks rearmed outputs', async () => {
   const f = await fixture();
   let journal = await open_production_journal(f.owner);
-  // An optional cache hint travels only with an empty reply and consumes no journal sequence.
   const hint = { commands: [], warm_repository: 'file:///example' };
   const received = await journal.record_decoded_poll_reply(JSON.stringify(hint), 'inc', 0);
   expect(received.warm_repository).toBe(hint.warm_repository);
@@ -543,7 +580,6 @@ test('failed compaction preserves settlement and restart rechecks rearmed output
       expect(db.prepare('SELECT command_id FROM command_compaction_queue').all()).toEqual([]),
     );
     expect((await stored_outputs(journal)).map((row) => row.command_id)).toEqual(['prompt']);
-    // A settled result can also be waiting on output publication.
     await journal.mark_reported(['prompt']);
     await journal.mark_outputs_published('prompt');
     await vi.waitFor(() =>
@@ -557,6 +593,7 @@ test('failed compaction preserves settlement and restart rechecks rearmed output
       outcome.child_outcome,
     );
     expect((await stored_outputs(journal)).map((row) => row.command_id)).toEqual(['prompt']);
+    await check_repeated_stops(journal, db);
   } finally {
     db.close();
   }
@@ -590,7 +627,10 @@ test('legacy compaction resumes from its last batch and preserves cleanup eviden
             conversation_id: 'c',
             model: 'test',
             reasoning_effort: null,
-            role_materials: null,
+            role_materials: {
+              role_text: '',
+              identity_environment_variables: [['PLAN_TICKET_ID', 't_old']],
+            },
             workspace_folder: f.root,
           },
         },
@@ -634,7 +674,6 @@ test('legacy compaction resumes from its last batch and preserves cleanup eviden
     let journal = await open_production_journal(f.owner);
     const progress = () =>
       db.prepare('SELECT last_rowid FROM command_compaction_scan').pluck().get();
-    // Recovery enqueues one command, so the first batch visits 31 legacy rows.
     await vi.waitFor(() => expect(progress()).toBe(31));
     expect(await journal.poll_cursor()).toBe(65);
     const payload_size = (id: string) =>
@@ -645,18 +684,102 @@ test('legacy compaction resumes from its last batch and preserves cleanup eviden
     expect(payload_size('old-65')).toBe(0);
     expect(payload_size('old-33')).toBeGreaterThan(0);
 
+    insert.run('broken', 67, Buffer.from('{'), 'finished', null, 0);
+    const broken = await snapshot_cleanup({ run: f.root }, fixture_cleanup_dependencies(journal), {
+      ticket_id: 't_other',
+    });
+    expect(broken.uncertainties).toMatchObject([
+      { ticket_id: 't_other', reason: expect.stringContaining('command broken') },
+    ]);
+    db.exec("DELETE FROM commands WHERE command_id='broken'");
     await f.owner.stop(deadline());
     expect(progress()).toBe(31);
     db.exec('DROP TRIGGER test_interrupt_scan');
     journal = await open_production_journal(await f.open_owner());
     await vi.waitFor(() => expect(progress()).toBe(65));
     expect(payload_size('old-33')).toBe(0);
-    const evidence = read_cleanup_commands(journal);
-    const retained: string[] = [];
-    for await (const row of evidence())
-      retained.push(decode_json(row.command_json, 'MailboxCommand').command_id);
-    expect(retained).toEqual(['start', 'stop']);
-    expect(await stopped_sources(evidence)).toEqual([child]);
+    // Seed pre-upgrade rows before the first index build. A change to an unrelated wire
+    // field must not hide a launch, and only the stored supervision field separates the eras.
+    const add = (id: string, protocol?: number, invalid = false) => {
+      const source = { ...child, child_id: id, conversation_id: id };
+      const raw = JSON.stringify(start, (name, value) => {
+        if (name === 'command_id') return id;
+        if (name === 'child') return invalid ? {} : source;
+        if (name === 'arguments') return { ...value, supervision_protocol: protocol };
+        if (name === 'access') return 'retired-policy';
+        return value === 't_old' ? 't_' + id : value;
+      });
+      insert.run(
+        id,
+        66,
+        Buffer.from(raw),
+        'finished',
+        Buffer.from(JSON.stringify({ command_id: id, child_outcome: null })),
+        0,
+      );
+      return source;
+    };
+    // A future command without a child must not block every Ticket.
+    insert.run(
+      'future',
+      67,
+      Buffer.from('{"command_id":"future","inventory":{}}'),
+      'finished',
+      null,
+      0,
+    );
+    add('legacy');
+    const modern = add('modern', 24);
+    const refused = add('refused', 24);
+    add('invalid', 24, true);
+    const set_result = db.prepare('UPDATE commands SET result_json=? WHERE command_id=?');
+    set_result.run(
+      Buffer.from(
+        JSON.stringify({
+          command_id: 'refused',
+          child_outcome: {
+            command_id: 'refused',
+            child: refused,
+            disposition: 'refused',
+            result: {},
+          },
+        }),
+      ),
+      'refused',
+    );
+    const deps = fixture_cleanup_dependencies(journal);
+    const check = (ticket_id?: string) => snapshot_cleanup({ run: f.root }, deps, { ticket_id });
+    expect((await check('t_legacy')).uncertainties).toHaveLength(1);
+    expect((await check('t_refused')).uncertainties).toEqual([]);
+    writeFileSync(
+      join(f.root, LEGACY_CLEANUP_RECEIPT),
+      JSON.stringify({ version: 1, attempted: true, targets: [] }),
+    );
+    expect((await check('t_legacy')).uncertainties).toEqual([]);
+    expect((await check('t_modern')).uncertainties).toMatchObject([
+      { ticket_id: 't_modern', conversation_id: modern.conversation_id },
+    ]);
+    expect((await check('t_invalid')).uncertainties[0]?.reason).toContain('command invalid');
+    expect((await check('t_old')).stopped).toEqual([child]);
+    expect(await journal.cleanup_evidence({ ticket_id: 't_other' })).toEqual({
+      sources: [],
+      modern: [],
+      stopped: [],
+      problems: [],
+    });
+    set_result.run(Buffer.from('{'), 'refused');
+    const whole = await check();
+    expect(whole.uncertainties).toContainEqual(
+      expect.objectContaining({ ticket_id: 't_modern', conversation_id: 'modern' }),
+    );
+    expect(whole.sources).toContainEqual({ ticket_id: 't_refused', source: refused });
+    expect(whole.uncertainties).toContainEqual(
+      expect.objectContaining({
+        ticket_id: 't_refused',
+        reason: expect.stringContaining('command refused'),
+      }),
+    );
+    expect((await check('t_other')).uncertainties).toEqual([]);
   } finally {
     db.close();
   }

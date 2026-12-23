@@ -1,10 +1,8 @@
-/** Existing comparison host: retained metrics, local update files, no external effects. */
 import { dirname } from 'node:path';
 import type { TestCompositionContext } from '../../core/start.ts';
 import { createEnvironmentRuntime } from '../runtime.ts';
 import type { EnvironmentOperations } from '../runtime.ts';
 import { create_machine_update_composition } from '../updates/machine/composition.ts';
-import { collect_vps_status } from '../vps_status/collect.ts';
 
 const unavailable = (): never => {
   throw new Error('External environment operations are unavailable in the comparison host');
@@ -28,7 +26,6 @@ export function create_test_environment_operations(
       launch: async () => unavailable(),
     },
     create_machine: (mac_context) => ({
-      // Late setup still returns an inert test runtime after its invocation stops.
       service: mac_context.signal.aborted
         ? {
             machine_states: () => [],
@@ -50,17 +47,5 @@ export function create_test_environment_operations(
         prepare: async () => unavailable(),
       },
     }),
-    collect_status: (config) =>
-      collect_vps_status(config, {
-        application_root: dirname(config.db_path),
-        dependencies: {
-          now: () => context.clock.isoformat(),
-          statvfs: unavailable,
-          process_lines: unavailable,
-          git_worktree_output: unavailable,
-          live_reference_paths: async () => [],
-          platform_name: () => (process.platform === 'darwin' ? 'Darwin' : 'Linux'),
-        },
-      }),
   };
 }

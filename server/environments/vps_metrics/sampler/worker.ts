@@ -40,18 +40,10 @@ port.on('message', (message: SamplerCommand) => {
     wake = undefined;
     return;
   }
-  if (message.type === 'stream_close' || message.type === 'client_events') {
-    // Nobody waits for these writes. A lost record must never disturb the stream or the request.
+  if (message.type === 'stream_close') {
     if (stopped) return;
     try {
-      if (message.type === 'stream_close') store.add_stream_close(message.record);
-      else
-        store.add_client_events(
-          message.device_id,
-          message.client_kind,
-          message.received_at,
-          message.events,
-        );
+      store.add_stream_close(message.record);
     } catch (error) {
       console.warn('VPS metrics could not store a connection record: ' + reason(error));
     }
@@ -66,6 +58,16 @@ port.on('message', (message: SamplerCommand) => {
     return;
   }
   try {
+    if (message.type === 'client_events') {
+      store.add_client_events(
+        message.device_id,
+        message.client_kind,
+        message.received_at,
+        message.events,
+      );
+      send({ type: 'stored', request: message.request });
+      return;
+    }
     const expiry = store.renew_activity(float(message.now));
     send({ type: 'activity', request: message.request, expiry: encode(float(expiry)) });
   } catch (error) {
@@ -86,7 +88,6 @@ async function sample_loop(): Promise<void> {
       cadence = active ? boot.config.active_seconds : boot.config.idle_seconds;
       if (active && !was_active) next_sample = tick;
       was_active = active;
-      // A pass already inside collect settles once after stop, as Python's thread does.
       if (tick >= next_sample) {
         const sample = await collector!.collect({ include_slow: tick >= next_slow });
         sample.expected_interval = float(cadence);

@@ -1,4 +1,3 @@
-/** Reuse the authenticated local-link host: real HTTP and machine inputs, synthetic provider. */
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -57,8 +56,6 @@ export async function prove_prompt_input_delivery(
       mode: 'queue',
     },
   };
-  // Linux descriptor custody has separate HomeFiles coverage. Supply its admitted bytes
-  // here so this HTTP/provider-boundary regression also runs on a native Mac host.
   const served = new Map([
     [image.stored_file_id, image_bytes],
     [file.stored_file_id, file_bytes],
@@ -84,7 +81,6 @@ export async function prove_prompt_input_delivery(
           expect.objectContaining({ text: expect.stringContaining('Look at these attachments') }),
         ]),
       );
-      // This is the provider boundary: files must already be readable before delivery.
       expect(readFileSync(store.path_of(reference.conversation_id, image.stored_file_id))).toEqual(
         image_bytes,
       );

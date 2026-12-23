@@ -1,4 +1,3 @@
-/** Exact-SHA source export and transactional Node application construction. */
 import {
   chmod,
   lstat,
@@ -127,14 +126,6 @@ async function install_app_dependencies(
   await run('server', ['npm', 'ci', '--omit=dev', '--prefix', join(root, 'server')]);
   if (await exists(join(root, 'web/package-lock.json')))
     await run('web', ['npm', 'ci', '--prefix', join(root, 'web')]);
-  if (await exists(join(root, 'agent_backends/package.json')))
-    await run('agent_backends', [
-      'npm',
-      'install',
-      '--no-package-lock',
-      '--prefix',
-      join(root, 'agent_backends'),
-    ]);
   if (await exists(join(root, 'web/package.json')))
     await run('web', ['npm', 'run', 'build', '--prefix', join(root, 'web')]);
   for (const name of PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES) {
@@ -142,11 +133,9 @@ async function install_app_dependencies(
     assert_release_execution(execution);
     if (await exists(scratch_file)) await unlink(scratch_file);
   }
-  // The server serves web/dist, so browser build tools are no longer needed. Each driver names
-  // the dependencies the supported Linux runtime does not use.
   for (const name of [
     'web/node_modules',
-    ...BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.linux_pruned_paths ?? []),
+    ...BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.pruned_paths ?? []),
   ]) {
     const unused_dependency = join(root, name);
     if (await exists(unused_dependency)) {
@@ -282,7 +271,6 @@ export async function build_exported_app(
   try {
     await remove_owned_tree(workspace);
     assert_release_execution(execution);
-    // Publication is the final fallible operation. No successful-path cleanup follows it.
     await rename(payload, destination);
   } catch (error) {
     return fail_after_cleanup(error, [payload]);

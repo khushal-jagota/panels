@@ -1,9 +1,8 @@
-/** Publish the checked bytes as permanent assets, without replacing the desktop's latest release. */
 import { openAsBlob } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { is_record } from '../../core/records.ts';
-import { check_external_testflight } from '../../ios_compatibility/check.ts';
+import { check_testflight } from '../../ios_compatibility/check.ts';
 import { sha256_file } from '../backup/evidence.ts';
 import type { PublicationSourceRun } from './publication_contracts.ts';
 import type { GitHubPublicationOptions } from './github_publication_contracts.ts';
@@ -90,7 +89,7 @@ export async function publish_github_release(options: GitHubPublicationOptions):
       (sha256 !== undefined && result.digest !== `sha256:${sha256}`)
     )
       throw new Error('GitHub release asset differs from checked bytes');
-    return id(result.id);
+    return { artifact_id: id(result.id), artifact_size: body.size };
   };
   if (!Array.isArray(audit.artifacts)) throw new Error('Publication audit has no artifacts');
   const artifacts = audit.artifacts.map(record);
@@ -108,7 +107,7 @@ export async function publish_github_release(options: GitHubPublicationOptions):
     publishing_run: publisher,
     artifact_source: 'github-release',
     expires_at: null,
-    artifact_id: await checked_zip('app.zip', receipt.artifact_id),
+    ...(await checked_zip('app.zip', receipt.artifact_id)),
   };
   for (const [key, name] of [
     ['mac', 'mac.zip'],
@@ -120,10 +119,9 @@ export async function publish_github_release(options: GitHubPublicationOptions):
     permanent[key] = {
       ...part,
       artifact_source: 'github-release',
-      artifact_id: await checked_zip(name, part.artifact_id),
+      ...(await checked_zip(name, part.artifact_id)),
     };
   }
-  // The proof and all producer evidence remain available after Actions retention ends.
   for (const name of [
     'build.zip',
     'mac-home-build.zip',
@@ -149,9 +147,9 @@ export async function publish_github_release(options: GitHubPublicationOptions):
     'publication.json',
     new Blob([JSON.stringify(permanent) + '\n'], { type: 'application/json' }),
   );
-  // Availability can expire while the checked assets upload to the draft.
-  check_external_testflight(
-    record(audit.ios_review).external_testflight,
+  // TestFlight availability can lapse while the checked assets upload to the draft.
+  check_testflight(
+    record(audit.ios_review),
     id(record(record(receipt.compatibility).ios).minimum_build),
   );
   const published = await request(

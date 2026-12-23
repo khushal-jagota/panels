@@ -11,15 +11,13 @@ import { PlannerError } from '../../core/contracts.ts';
 import { as_object } from '../../executor/protocol.ts';
 import {
   AgentMessageDelta,
+  BackgroundTaskStarted,
+  BackgroundTaskEnded,
   ModelThinkingHappened,
   ToolCallProgress,
-  BackendPermissionAsk,
   BackendPromptAccepted,
-  BackendUserInputRequest,
-  PermissionAskRaised,
   RetainedBackendRun,
   TurnEnded,
-  UserInputRequested,
 } from '../backends/contracts.ts';
 import type { WireValue } from '../../executor/contracts.ts';
 import { text_message_content } from '../message_content.ts';
@@ -159,7 +157,6 @@ test('retained-run admission drops explicit rejections and propagates programmin
   const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     expect(retained_open_runs([factory]).size).toBe(0);
-    // A malformed internal turn triggers a real property-read TypeError in admission.
     Reflect.set(run, 'turn', undefined);
     expect(() => retained_open_runs([factory])).toThrow(TypeError);
   } finally {
@@ -280,7 +277,10 @@ test('a refused remote take restores runtime before the global finalizer and pub
       payload: {},
       file_dependencies: [],
     };
-    const inbox = new InboxStore(f.database, new FileStaging(f.database_path));
+    const inbox = new InboxStore(
+      f.database,
+      new FileStaging(f.database_path, ORIGINAL_MAC_MACHINE_ID),
+    );
     const result = await f.core.take_backend_event(
       running.token,
       new TurnEnded({ ending: 'completed' }),
@@ -302,7 +302,6 @@ test('a refused remote take restores runtime before the global finalizer and pub
     );
     expect(result.taken).toBe(false);
     expect(result.result.disposition).toBe('refused');
-    // Positive current-turn activity proves agent acceptance before record admission.
     expect(f.core.start_admission.snapshots()).toEqual([]);
     expect(f.database.read((sql) => sql.all('SELECT * FROM automatic_start_bindings'))).toEqual([]);
     expect(f.core.runtime_turn('core')).toBe(running);
@@ -350,24 +349,22 @@ test('a remote event that times out behind earlier work leaves the retry its loc
   }
 });
 
-// Reuse the existing real core/record/process fixture; hold only its native replay reply.
-// Earlier receipt tests do not kill an already-recorded turn during a replay write.
-test('kill during replay ends its turn and asks before a late successful reply', async () => {
+// Reuse the existing real core/record/process fixture; hold only its native reply.
+// Earlier receipt tests do not kill a retained agent while it holds an unanswered prompt.
+test('kill during an unanswered prompt keeps its result unknown after a late successful reply', async () => {
   let now = 0;
-  const close_rewritten = vi.fn();
   const f = setup({
     core: {
       monotonic_now: () => now,
       remote_recovery: {
         retire_replaced() {},
-        close_rewritten,
         async recover() {},
       },
     },
   });
   const entered = new Deferred<void>(),
     release = new Deferred<void>();
-  let replay: Promise<void> | undefined;
+  let sending: ReturnType<typeof f.send> | undefined;
   try {
     await f.start();
     await f.send();
@@ -380,17 +377,21 @@ test('kill during replay ends its turn and asks before a late successful reply',
     };
     await child.finish();
     await f.core.wait_until_quiescent();
-    const before_reused_turn = f.store.read_conversation('core')!.latest_sequence;
     state.retained_child_reference = reference;
-    Object.defineProperty(child, 'stop_outside_lock', { value: true });
     Object.defineProperty(child, 'reference', { value: reference });
     expect(
       f.core.start_admission.try_start(
         await f.core.automatic_start_request('reused-remote', 'core'),
       ),
     ).toBe(true);
-    await f.send('second write on retained child', 'reused-remote');
-    const token = state.running_turn!.token;
+    const write = vi.spyOn(child, 'write_prompt').mockImplementation(async () => {
+      entered.resolve();
+      await release.promise;
+      return new BackendPromptAccepted({ composed_content_delivered: true });
+    });
+    sending = f.send('second write on retained child', 'reused-remote');
+    await entered.promise;
+    const { token } = state.reserved_turn!;
     expect(
       f.database.read((sql) =>
         sql.get(
@@ -425,50 +426,6 @@ test('kill during replay ends its turn and asks before a late successful reply',
       await detach();
       detached = true;
     });
-    const write = vi.spyOn(child, 'write_prompt').mockImplementation(async () => {
-      entered.resolve();
-      await release.promise;
-      return new BackendPromptAccepted({ composed_content_delivered: true });
-    });
-    await f.core.take_backend_event(
-      token,
-      new PermissionAskRaised({
-        ask: new BackendPermissionAsk({
-          ask_id: 'permission',
-          title: 'Permission',
-          detail: null,
-          options: [],
-        }),
-      }),
-    );
-    await f.core.take_backend_event(
-      token,
-      new UserInputRequested({
-        request: new BackendUserInputRequest({ request_id: 'input', questions: [] }),
-      }),
-    );
-    const content = text_message_content('original');
-    replay = f.core.resume_undelivered_prompt(
-      reference,
-      {
-        turn_number: token.turn_number,
-        content,
-        sender_content: content,
-        sender_label: 'Owner',
-        sender_message_count: 1,
-        mode: 'queue',
-        model_change: null,
-        reasoning_effort_change: null,
-        reasoning_effort_is_set: false,
-        automatic_compaction: false,
-      },
-      { start_needed: false },
-    );
-    await entered.promise;
-    expect(state.reserved_turn?.token).toEqual(token);
-    const prompt_fact = f.store
-      .lifecycle_facts('core')
-      .find((fact) => fact.operation === 'prompt' && fact.turn_number === token.turn_number);
     await f.core.kill('core');
     expect(f.database.read((sql) => read_cancellations(sql, 'core', 10, 0))).toEqual([
       expect.objectContaining({
@@ -482,24 +439,10 @@ test('kill during replay ends its turn and asks before a late successful reply',
       }),
     ]);
     expect(state.running_turn).toBeNull();
-    const requests = f.store.lifecycle_facts('core').filter((fact) => fact.kind === 'request');
-    expect(requests.map((fact) => fact.status)).toEqual(['unavailable', 'unavailable']);
-    const endings = f.store
-      .read_events_after('core', before_reused_turn)
-      .filter((row) => row.kind === 'turn_ended');
-    expect(endings).toHaveLength(1);
-    expect(endings[0]!.payload).toMatchObject({ ending: 'interrupted' });
-    expect(
-      f.store
-        .lifecycle_facts('core')
-        .find((fact) => fact.operation === 'prompt' && fact.turn_number === token.turn_number),
-    ).toEqual(prompt_fact);
     release.resolve();
-    await replay;
-    expect(close_rewritten).toHaveBeenCalledExactlyOnceWith(
-      'core',
-      token.turn_number,
-      'The turn ended before its message was written again.',
+    expect((await sending).constructor.name).toBe('PromptDeliveryUncertain');
+    expect(f.store.sender_message_outcome('core', 'reused-remote')?.payload.kind).toBe(
+      'prompt_delivery_uncertain',
     );
     expect(write).toHaveBeenCalledTimes(1);
     expect(f.children).toHaveLength(1);
@@ -532,14 +475,13 @@ test('kill during replay ends its turn and asks before a late successful reply',
     expect(f.database.read((sql) => sql.all('SELECT * FROM automatic_start_bindings'))).toEqual([]);
   } finally {
     release.resolve();
-    await replay;
+    await sending;
     await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
   }
 });
 
-// Risk: a retained remote child whose backend has no live instance on this home loses its
-// prompts to "unknown agent backend" and its steer to a refusal.
-// Gap: every other test runs a remote child on a backend that is live here.
+// Risk: a retained remote child whose backend has no live instance here loses its prompts to
+// "unknown agent backend" and its steer to a refusal.
 test('a retained remote child takes prompts and steers without a live instance here', async () => {
   const f = setup();
   try {
@@ -554,7 +496,6 @@ test('a retained remote child takes prompts and steers without a live instance h
       executor_incarnation: 'remote',
       child_id: 'retained',
     };
-    Object.defineProperty(child, 'stop_outside_lock', { value: true });
     const registry = f.core.options.backend_registry;
     vi.spyOn(registry, 'get').mockImplementation((id) => ({
       kind: 'unavailable',
@@ -572,6 +513,14 @@ test('a retained remote child takes prompts and steers without a live instance h
     ).toBeInstanceOf(PromptDeliveryInjected);
     const calls = (await child.inspect()).calls.map((call) => call.command);
     expect(calls.filter((command) => command === 'write_prompt')).toHaveLength(2);
+    // A missing local driver cannot prevent the remote task receipt.
+    const task_id = 'remote-task';
+    await child.emit(new BackgroundTaskStarted({ task_id, task_description: 'Check' }), null);
+    await child.emit(new BackgroundTaskEnded({ task_id, task_status: 'completed' }), null);
+    await child.flush_events();
+    await f.core.wait_until_quiescent();
+    expect(f.store.read_events_after('core', 0).at(-1)?.kind).toBe('background_task_ended');
+    expect(state.held_prompts).toEqual([]);
     expect(calls.at(-1)).toBe('steer');
   } finally {
     vi.restoreAllMocks();
@@ -603,7 +552,10 @@ test('remote transient frames publish once after their durable receipt without t
     // Admission announces the accepted message; count only the transient frames below.
     publish_frame.mockClear();
     const token = f.core.runtime_turn('core')!.token;
-    const inbox = new InboxStore(f.database, new FileStaging(f.database_path));
+    const inbox = new InboxStore(
+      f.database,
+      new FileStaging(f.database_path, ORIGINAL_MAC_MACHINE_ID),
+    );
     const before = f.database.read((sql) => sql.all('SELECT * FROM conversation_events'));
     const events = [
       new AgentMessageDelta({ text_delta: 'offline output' }),

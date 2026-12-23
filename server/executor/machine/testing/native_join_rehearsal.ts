@@ -1,10 +1,6 @@
-/**
- * A clean hosted Apple Silicon machine joins a private TypeScript server with the server's own
- * join command. The command gets a local release, because releases publish only from main.
- * The runner is disposable, so the join writes the real fixed paths of its account.
- */
 import assert from 'node:assert/strict';
-import { cp, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { setTimeout as pause } from 'node:timers/promises';
 import { createServer } from 'node:https';
 import { request as http_request } from 'node:http';
 import { userInfo } from 'node:os';
@@ -46,7 +42,6 @@ const run = async (args: string[], environment = process.env, allow_nonzero = fa
   if (!allow_nonzero) assert.equal(result.code, 0, result.stdout + result.stderr);
   return result;
 };
-// Only a disposable hosted runner may receive these fixed paths. A live machine keeps its own.
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Run this rehearsal only on a hosted runner');
 await mkdir(evidence, { recursive: true });
 let server:
@@ -79,7 +74,6 @@ const proxy = createServer(
   },
 );
 const domain = `gui/${process.getuid!()}`;
-/** Run a join command as a person does in a terminal, with the credential at its prompt. */
 async function bootstrap(command: string, credential: string, log: string) {
   const child = owner.spawn('/bin/bash', ['-c', command], {
     env: {
@@ -141,7 +135,6 @@ try {
   assert.ok(address && typeof address !== 'string');
   const origin = `https://127.0.0.1:${address.port}`;
   Object.assign(process.env, {
-    PLAN_EXECUTOR_ID: 'test-executor',
     PLAN_APP_SHA: revision,
     PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
     PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: login,
@@ -152,7 +145,6 @@ try {
   proxy_target = server.address;
   steps.local_server = 'passed';
 
-  // The owner asks the server for a join command, as the Settings page does.
   const response = await fetch(new URL('/api/machines/join-command', server.address), {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'tailscale-user-login': login },
@@ -169,7 +161,7 @@ try {
   await writeFile(join(evidence, 'join-command.txt'), grant.command + '\n');
   steps.join_command = 'passed';
 
-  // Only the launchd domain needs the private certificate. The join itself never calls the server.
+  // Only the launchd domain needs the private certificate environment variable.
   await run(['launchctl', 'setenv', 'NODE_EXTRA_CA_CERTS', join(root, 'tls/cert.pem')]);
   const local_release =
     ' --archive ' +
@@ -196,7 +188,6 @@ try {
   const signature = await run(['codesign', '-dv', '--verbose=2', paths.app]);
   assert.match(signature.stderr, /Identifier=com\.panels\.executor\.typescript\.app/);
   steps.launch_agent = 'passed';
-  // The same command again must refuse before it changes the installation.
   const second = await bootstrap(grant.command + local_release, grant.credential, 'again.log');
   assert.notEqual(second.code, 0, second.output);
   assert.match(second.output, /This machine already has Regular Staff machine code/);
@@ -206,8 +197,120 @@ try {
   const quiesce = await run([paths.console, 'executor', 'quiesce', '--exit-when-ready']);
   assert.equal(JSON.parse(quiesce.stdout).exit_committed, true);
   steps.quiesce = 'passed';
+
+  // The machine takes itself off, as after Remove in Settings. Only a real launchd proves the end.
+  const { registry, context } = server;
+  const running_program = () =>
+    context.database.read((sql) =>
+      sql.get<{ id: string }>(
+        'SELECT executor_incarnation AS id FROM machine_presence WHERE machine_id=?',
+        [grant.machine_id],
+      ),
+    )?.id;
+  const wait_for = async (what: string, ready: () => Promise<boolean> | boolean) => {
+    const signal = AbortSignal.timeout(120_000);
+    while (!(await ready())) await pause(500, undefined, { signal }).catch(() => assert.fail(what));
+  };
+  const ended_program = running_program();
+  // A kickstart does nothing while the old program still ends, and a clean end starts nothing.
+  await wait_for('The program did not end after the quiesce', async () => {
+    const { stdout } = await run(['launchctl', 'print', `${domain}/${paths.job}`]);
+    return !/^\tpid = /m.test(stdout);
+  });
+  await run(['launchctl', 'kickstart', `${domain}/${paths.job}`]);
+  const own_file = join(account, 'Library/LaunchAgents/com.example.mine.plist');
+  await writeFile(own_file, 'the person made this');
+  const loaded = async () =>
+    (await run(['launchctl', 'print', `${domain}/${paths.job}`], process.env, true)).code === 0;
+  const all_gone = async () => {
+    await wait_for('The job is still loaded', async () => !(await loaded()));
+    joined = false;
+    // No job comes back, and no program of the machine goes on.
+    await pause(20_000);
+    assert.equal(await loaded(), false);
+    const running = await run(['/bin/ps', '-axo', 'args']);
+    assert.ok(!running.stdout.includes(paths.app), 'A program of the removed machine still runs');
+    for (const path of [paths.install, paths.app, paths.plist, paths.state])
+      await assert.rejects(lstat(path), { code: 'ENOENT' }, path);
+    assert.equal(await readFile(own_file, 'utf8'), 'the person made this');
+  };
+  // The ended program counts as present for a moment, and it cannot answer the check.
+  await wait_for(
+    'The machine did not return',
+    () => running_program() !== ended_program && registry.is_present(grant.machine_id),
+  );
+  const programs = await run(['/bin/ps', '-axo', 'args']);
+  assert.ok(programs.stdout.includes(paths.app), 'The app does not run while it is removed');
+  const removal = await fetch(new URL(`/api/machines/${grant.machine_id}/remove`, server.address), {
+    method: 'POST',
+    headers: { 'tailscale-user-login': login },
+  });
+  assert.equal(removal.status, 202, await removal.clone().text());
+  await wait_for('The check of the machine did not end', async () => {
+    const view = await fetch(
+      new URL(`/api/machines/${grant.machine_id}/removal`, server!.address),
+      { headers: { 'tailscale-user-login': login } },
+    );
+    const { machine } = (await view.json()) as { machine: { check: { state: string } } | null };
+    if (machine === null) return true;
+    assert.equal(machine.check.state, 'checking', JSON.stringify(machine.check));
+    return false;
+  });
+  await all_gone();
+
+  // The same Mac joins again. Its deletion fails, stops half way, and ends after the cause is gone.
+  const again = (await (
+    await fetch(new URL('/api/machines/join-command', server.address), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'tailscale-user-login': login },
+      body: JSON.stringify({ name: 'The same Mac' }),
+    })
+  ).json()) as typeof grant;
+  const rejoined = await bootstrap(again.command + local_release, again.credential, 'rejoin.log');
+  assert.equal(rejoined.code, 0, rejoined.output);
+  joined = true;
   await run(['launchctl', 'bootout', `${domain}/${paths.job}`]);
-  joined = false;
+  await wait_for('The job is still loaded', async () => !(await loaded()));
+  const blocker = join(root, 'server-without-database');
+  await mkdir(join(blocker, 'data'), { recursive: true });
+  await writeFile(join(blocker, 'data/files'), 'whose is it?');
+  const { server_id } = JSON.parse(await readFile(join(paths.state, 'server-link.json'), 'utf8'));
+  await writeFile(
+    join(paths.state, 'removal.json'),
+    JSON.stringify({
+      server_id,
+      erasing: {
+        start_file: paths.plist,
+        start_file_target: null,
+        servers: [{ root: blocker, service: null }],
+        scratch: [],
+        programs: [paths.app, paths.install, join(paths.state, 'updates')],
+      },
+    }),
+  );
+  context.database.write((tx) =>
+    tx.run('UPDATE machines SET removed_at_ms=1 WHERE machine_id=?', [again.machine_id]),
+  );
+  const problem = () =>
+    context.database.read((sql) =>
+      sql.get<{ report: string | null }>(
+        'SELECT kept_work_json AS report FROM machines WHERE machine_id=?',
+        [again.machine_id],
+      ),
+    )?.report;
+  await run(['launchctl', 'bootstrap', domain, paths.plist]);
+  await wait_for(
+    'The failed deletion was not reported',
+    () => problem()?.includes(blocker) === true,
+  );
+  assert.ok(await loaded());
+  await lstat(paths.plist);
+  await rm(blocker, { recursive: true });
+  await run(['launchctl', 'kickstart', '-k', `${domain}/${paths.job}`]);
+  await all_gone();
+  assert.equal(problem(), null);
+  await rm(own_file);
+  steps.removal = 'passed';
   steps.passed = true;
 } catch (error) {
   await writeFile(join(evidence, 'failure.txt'), String((error as Error).stack ?? error));

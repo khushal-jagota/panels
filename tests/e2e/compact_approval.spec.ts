@@ -1,9 +1,6 @@
 /**
- * Prove the shared compact card reaches the real atomic approval writer.
- *
- * Mock browser tests cannot establish that proposal text, reviewer and proposal id
- * survive Ticket/Review's separate request adapters. This isolated real-server proof
- * checks both adapters and a replacement racing the request, without live state or agents.
+ * Risk: the proposal text, the reviewer or the proposal id is lost in the separate request
+ * adapters of Ticket and Review.
  */
 import type { Route } from '@playwright/test';
 import {
@@ -14,6 +11,7 @@ import {
   decide,
   expect,
   openPage,
+  openReviewPass,
   test,
   type JsonObject,
   type ServerHandle,
@@ -32,12 +30,11 @@ async function propose(server: ServerHandle, ticketId: string, body: string): Pr
   expect(response.ok, text).toBe(true);
 }
 
-// The Python gate is parametrized over the host; this gate fixes host=ticket.
 test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ railServer, newContext }) => {
   const server = railServer;
   const project = await api.post(server, '/api/projects', { name: 'Approval proof' });
   const item = await api.post(server, '/api/managers', {
-    title: 'Named Manager must not appear',
+    title: 'Manager must not appear',
     project_id: project.id,
   });
   const ticket = await api.post(server, '/api/tickets', {
@@ -56,31 +53,94 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
     next_holder: owner,
   });
   await propose(server, ticketId, BODY);
-  // host == "ticket": the Ticket screen inside its Manager's workspace.
-  const path = `#/workspace/item/${item.id}/${ticketId}`;
-  const page = await openPage(await newContext(), server, path, '[data-approval-block]');
-  page.setDefaultTimeout(WAIT_MS);
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(String(error)));
-  const card = page.locator('[data-approval-block]');
-  const panel = page.locator('[data-ceiling-picker-panel]:visible');
-  await page.setViewportSize({ width: 1440, height: 1100 });
   const original = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
-  // The heading's reviewer gesture performs only a reroute, leaving the proposal parked.
-  await card.locator('[data-reviewer-heading]').click();
-  const reroutePromise = page.waitForResponse(
+  const errors: string[] = [];
+  const context = await newContext();
+  // In Review, the Reviewer popover moves the review with a note and leaves the proposal parked.
+  // Ctrl+Enter approves on this page, so the popover must hold the focus until the move is saved:
+  // from its first focus, while a refused save is slow, and after the refusal.
+  const review = await openReviewPass(context, server, '[data-review-card] [data-accept]');
+  review.setDefaultTimeout(WAIT_MS);
+  review.on('pageerror', (error) => errors.push(String(error)));
+  const mover = review.locator('[data-ceiling-picker-panel]:visible');
+  // The key's face, word and accessible name are one Reviewer, and follow the choice before it is saved.
+  const key = review.locator('[data-review-card] [data-reviewer-heading]');
+  const showsReviewer = async (name: string, face: string): Promise<void> => {
+    await expect(key).toHaveAccessibleName(`What Changes · Reviewer ${name}`);
+    await expect(key.locator('.name > :not([inert])')).toHaveText(name);
+    await expect(key.locator(`.name > :not([inert]) ${face}`)).toBeVisible();
+  };
+  await showsReviewer('User', '[data-user-avatar]');
+  await key.click();
+  await expect(mover.locator(`[data-scope-holder="${item.id}"] input`)).toBeFocused();
+  await showsReviewer('Manager', '[data-felt]');
+  await review.keyboard.press('ArrowLeft');
+  await showsReviewer('User', '[data-user-avatar]');
+  await review.keyboard.press('ArrowRight');
+  await showsReviewer('Manager', '[data-felt]');
+  let refuse = (): void => {};
+  const refused = new Promise<void>((resolve) => { refuse = resolve; });
+  const moves: string[] = [];
+  await review.route(`**/api/tickets/${ticketId}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    moves.push('refused');
+    await refused;
+    return route.fulfill({ status: 422, json: { detail: 'The move was refused.' } });
+  });
+  await review.keyboard.press('ControlOrMeta+Enter');
+  await expect.poll(() => moves.length).toBe(1);
+  await review.keyboard.press('ControlOrMeta+Enter');
+  await expect(mover.locator('[data-review-move-save]')).toHaveAttribute('aria-disabled', 'true');
+  refuse();
+  await expect(mover.getByText('The move was refused.')).toBeVisible();
+  expect(moves).toHaveLength(1);
+  await review.keyboard.press('ControlOrMeta+Enter');
+  await expect.poll(() => moves.length).toBe(2);
+  await expect(mover.getByText('The move was refused.')).toBeVisible();
+  await review.keyboard.press('s');
+  // A scroll that hides the panel drops the focus to the page. The open popover still holds the keys.
+  await review.evaluate(() => (document.activeElement as HTMLElement).blur());
+  for (const key of ['ControlOrMeta+Enter', 'ControlOrMeta+Shift+Enter', 's']) await review.keyboard.press(key);
+  await expect(mover).toBeVisible();
+  // The Worker files again and takes the popover away. The keys wait for a press in the new card.
+  await propose(server, ticketId, BODY);
+  const parked = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
+  const refiled = review.locator(`[data-review-card] [data-proposal-id="${parked.pending_proposal.proposal_id}"]`);
+  await expect(refiled).toBeVisible();
+  await expect(mover).toHaveCount(0);
+  for (const key of ['ControlOrMeta+Enter', 's']) await review.keyboard.press(key);
+  await expect(refiled).toBeVisible();
+  await expect(refiled.locator('[data-accept]')).toHaveAttribute('aria-expanded', 'false');
+  const kept = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
+  expect([kept.stage, kept.pending_proposal.proposal_id, kept.ceiling_holder]).toEqual(
+    [original.stage, parked.pending_proposal.proposal_id, owner],
+  );
+  expect(moves).toHaveLength(2);
+  await review.unroute(`**/api/tickets/${ticketId}`);
+  await review.locator('[data-review-card] [data-reviewer-heading]').click();
+  const note = mover.locator('[data-review-move-note]');
+  await note.fill('Does the card keep the proposal text?');
+  const reroutePromise = review.waitForResponse(
     (response) => response.request().method() === 'PATCH' && response.url().endsWith(`/tickets/${ticketId}`),
   );
-  await panel.locator(`[data-scope-holder="${item.id}"]`).click();
+  await note.press('ControlOrMeta+Enter');
   const reroute = await reroutePromise;
   await expectResponse(reroute.ok(), true, reroute);
+  await review.close();
   const rerouted = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
   expect(rerouted.ceiling_holder).toEqual(manager);
+  expect(rerouted.review_note).toBe('Does the card keep the proposal text?');
   expect(rerouted.stage).toEqual(original.stage);
   expect(rerouted.ceiling).toEqual(original.ceiling);
   expect(rerouted.pending_proposal.body).toBe(BODY);
   expect(rerouted.field_values.what_changes).toBeFalsy();
-  // Put the same ask back in the owner's Review queue through the canonical writer.
+  const path = `#/workspace/item/${item.id}/${ticketId}`;
+  const page = await openPage(context, server, path, '[data-approval-block]');
+  page.setDefaultTimeout(WAIT_MS);
+  page.on('pageerror', (error) => errors.push(String(error)));
+  const card = page.locator('[data-approval-block]');
+  const panel = page.locator('[data-ceiling-picker-panel]:visible');
+  await page.setViewportSize({ width: 1440, height: 1100 });
   await api.patch(server, `/api/tickets/${ticketId}`, { ceiling_holder: owner });
   await page.reload();
   await expect(card).toBeVisible();
@@ -102,6 +162,10 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   await page.route(`${decisionUrl}*`, replaceBeforeAccept);
   await card.locator('[data-accept]').click();
   await panel.locator('[data-ceiling-picker-choice="needs_implementation"]').click();
+  // Faces stand beside the Reviewer choices only. The summary rows stay text.
+  await expect(panel.locator('[data-scope-holder="owner"] [data-user-avatar]')).toBeVisible();
+  await expect(panel.locator(`[data-scope-holder="${item.id}"] [data-felt]`)).toBeVisible();
+  await expect(panel.locator('[data-ceiling-rail] canvas')).toHaveCount(0);
   const stalePromise = page.waitForResponse(
     (response) => response.request().method() === 'POST' && response.url().startsWith(decisionUrl),
   );
@@ -109,8 +173,6 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   const stale = await stalePromise;
   await page.unroute(`${decisionUrl}*`, replaceBeforeAccept);
   await expectResponse(stale.ok(), true, stale);
-  // The receipt's own fields are the server's decision contract (server/tickets/core/decide.test.ts).
-  // Here the card sent the proposal it showed, and the writer refused it as changed.
   expect((await stale.json()).receipt.outcome).toBe('refused');
   expect(stalePayloads[0].decision).toBe('approve');
   expect(stalePayloads[0].field).toBe('what_changes');

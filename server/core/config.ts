@@ -7,18 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { PlannerError } from './contracts.ts';
 import { copy_environment } from './environment.ts';
+import { current_release_repository } from '../environments/release/source.ts';
+import { settings_to_move, VOICE_KEY_FILE, type SettingsToMove } from './moved_settings.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
-export { executor_client_settings, worker_unit_prefix } from './environment.ts';
+export { executor_client_settings } from './environment.ts';
 export const HOST = '127.0.0.1';
-export const DB_BUSY_TIMEOUT_MS = 5000;
 export { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 export const MAX_CONVERSATION_SEND_REQUEST_BYTES = 20 * 1024 * 1024;
-export function worker_read_only_paths(env: Readonly<NodeJS.ProcessEnv> = process.env): string[] {
-  const paths = env.PLAN_WORKER_READ_ONLY_PATHS?.split(delimiter) ?? [];
-  if (paths.some((path) => !isAbsolute(path) || /[\0\r\n]/.test(path)))
-    throw new Error('Worker read-only paths must be absolute paths');
-  return paths;
-}
 /** Only these explicit host inputs cross the installed application launcher boundary. */
 export const EXTERNAL_RUNTIME_ENVIRONMENT_KEYS: ReadonlySet<string> = new Set([
   'HOME',
@@ -40,14 +35,14 @@ export const EXTERNAL_RUNTIME_ENVIRONMENT_KEYS: ReadonlySet<string> = new Set([
   'PLAN_DISPATCH_ENABLED',
   'PLAN_AUTOMATIC_TICKETS_CREATED_AFTER',
   'PLAN_NOTIFICATIONS_ENABLED',
-  'PLAN_WORKER_UNIT_PREFIX',
-  'PLAN_WORKER_READ_ONLY_PATHS',
+  'PLAN_READ_THREADS_LISTS',
   'PLAN_DISPATCHER_LOCK_PATH',
   'PLAN_LOGS_DIR',
   'PLAN_BACKUP_DIR',
   'PLAN_TRUSTED_INGRESS_PROVIDER',
   'PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN',
   'PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN',
+  'PLAN_HOME_NAME',
   'PLAN_GROQ_API_KEY',
   'PLAN_APNS_KEY_PATH',
   'PLAN_APNS_KEY_ID',
@@ -72,6 +67,9 @@ export interface Config {
   port: number;
   tick_seconds: number;
   dispatch_enabled: boolean;
+  /** Ticket lists and Ticket search read on their own threads. Off sends them to the main line. */
+  read_threads_lists?: boolean;
+  read_threads_versions?: boolean;
   automatic_tickets_created_after?: number;
   notifications_enabled?: boolean;
   dispatcher_lock_path: string;
@@ -80,12 +78,19 @@ export interface Config {
   trusted_ingress_provider: string | null;
   trusted_ingress_allowed_login: string | null;
   trusted_ingress_canonical_origin: string | null;
+  /** Empty means no list. */
+  package_list_url: string;
+  /** Without trusted ingress, one more name of the home, for example through the owner's proxy. */
+  home_name: string | null;
+  /** Only the public demo sets this, in code. It holds fictional work. */
+  answers_to_any_name?: boolean;
   voice_transcription_base_url: string;
   voice_transcription_model: string;
   voice_transcription_api_key: string | null;
+  /** What a server move takes along. */
+  moved_settings: SettingsToMove;
   test_mode: boolean;
   fake_now: string | null;
-  executor_id: string | null;
   app_sha: string | null;
   credential_key_path: string;
   measure_source_timeout_seconds: number;
@@ -133,8 +138,8 @@ export function update_repository_configuration(
   environment: Readonly<NodeJS.ProcessEnv>,
   server_root?: string,
 ): { readonly repository: string; readonly token_file: string | null } | null {
-  const repository = environment.PLAN_UPDATE_REPOSITORY;
-  if (!repository) return null;
+  if (!environment.PLAN_UPDATE_REPOSITORY) return null;
+  const repository = current_release_repository(environment.PLAN_UPDATE_REPOSITORY);
   const default_file = server_root ? resolve(server_root, 'secrets/update-token') : null;
   const setting = environment.PLAN_UPDATE_TOKEN_FILE ?? default_file;
   const token_file = setting && server_root ? resolve(server_root, setting) : setting || null;
@@ -232,6 +237,11 @@ export function installer_unit_environment(env: Readonly<NodeJS.ProcessEnv>): {
 export function applicationRootFromEnvironment(env: NodeJS.ProcessEnv = process.env): string {
   return env.PLAN_APP_ROOT ?? fileURLToPath(new URL('../../', import.meta.url));
 }
+/** A server move brings the key as this private file, because the new service has no such variable. */
+function saved_voice_key(state_root: string): string | null {
+  const path = join(state_root, VOICE_KEY_FILE);
+  return existsSync(path) ? readFileSync(path, 'utf8').trim() || null : null;
+}
 export function loadConfig(
   path: string | undefined = undefined,
   env: NodeJS.ProcessEnv = process.env,
@@ -317,9 +327,6 @@ export function loadConfig(
   const app_sha = optional('app_sha', 'PLAN_APP_SHA');
   if (app_sha && !/^[a-f0-9]{40}$/.test(app_sha))
     throw new PlannerError('validation', 'app SHA must be a 40-character lowercase Git SHA');
-  const executor_id = optional('executor_id', 'PLAN_EXECUTOR_ID');
-  if (executor_id && !/^[A-Za-z0-9_.:-]{1,128}$/.test(executor_id))
-    throw new PlannerError('validation', 'executor_id must name a logical executor');
   // An explicit root is relative to the settings file, never the launch directory.
   // Legacy settings without a root retain their existing path interpretation.
   const configured_root = optional('server_root', 'PLAN_SERVER_ROOT');
@@ -363,7 +370,8 @@ export function loadConfig(
       `measure_source_timeout_seconds must be greater than zero: ${timeout}`,
     );
   return {
-    apns: load_apns_config(env, state_root),
+    apns: load_apns_config(env, state_root, values),
+    moved_settings: settings_to_move(env, values),
     db_path,
     automatic_tickets_created_after,
     port: integer('port', 'PLAN_PORT', 8767),
@@ -371,6 +379,14 @@ export function loadConfig(
     dispatch_enabled: parseConfigBoolean(
       raw('dispatch_enabled', 'PLAN_DISPATCH_ENABLED', true),
       'dispatch_enabled',
+    ),
+    read_threads_lists: parseConfigBoolean(
+      raw('read_threads_lists', 'PLAN_READ_THREADS_LISTS', true),
+      'read_threads_lists',
+    ),
+    read_threads_versions: parseConfigBoolean(
+      raw('read_threads_versions', 'PLAN_READ_THREADS_VERSIONS', true),
+      'read_threads_versions',
     ),
     notifications_enabled:
       raw('notifications_enabled', 'PLAN_NOTIFICATIONS_ENABLED') == null
@@ -393,6 +409,12 @@ export function loadConfig(
     trusted_ingress_provider: provider,
     trusted_ingress_allowed_login: login,
     trusted_ingress_canonical_origin: origin,
+    package_list_url: text(
+      'package_list_url',
+      'PLAN_PACKAGE_LIST_URL',
+      test_mode ? '' : 'https://packages.regularstaff.com',
+    ),
+    home_name: optional('home_name', 'PLAN_HOME_NAME'),
     voice_transcription_base_url: text(
       'voice_transcription_base_url',
       'PLAN_VOICE_TRANSCRIPTION_BASE_URL',
@@ -403,10 +425,9 @@ export function loadConfig(
       'PLAN_VOICE_TRANSCRIPTION_MODEL',
       'whisper-large-v3-turbo',
     ),
-    voice_transcription_api_key: env.PLAN_GROQ_API_KEY || null,
+    voice_transcription_api_key: env.PLAN_GROQ_API_KEY || saved_voice_key(state_root),
     test_mode,
     fake_now: test_mode ? env.PLAN_FAKE_NOW || null : null,
-    executor_id,
     app_sha,
     credential_key_path: server_path(
       'credential_key_path',

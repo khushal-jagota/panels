@@ -1,6 +1,7 @@
 import { CHIEF, OWNER } from '../contracts.ts';
 import type { Principal } from '../contracts.ts';
 import { is_record } from '../records.ts';
+import { ARTIFACTS_DIRECTORY } from '../../files/logic/ticket_folder.ts';
 
 /** A Ticket and its contents have different parents. Its Worker owns the latter. */
 export type Target =
@@ -97,6 +98,10 @@ export function commandTarget(
   const fallback = read ? null : panels;
   const ticket = (id: string): Target => ({ kind: 'ticket', id });
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
+  if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
+  // A Manager can save a Worker type. The rule to ask the User first is for the agent.
+  if (family === 'worker-types' && method === 'POST' && actor.kind === 'manager')
+    return owned(actor);
   if (family === 'tickets') {
     const id = params.ticket_id;
     if (read) return route.includes('/decision-operations/') ? ticket(id) : null;
@@ -111,14 +116,14 @@ export function commandTarget(
     if (route.endsWith('/propose')) return proposalTarget(id);
     if (method === 'PATCH' && !action && Object.keys(body).every((key) => key === 'recap'))
       return owned({ kind: 'ticket', id });
+    // A Worker reruns the command of its own Ticket. It never restarts itself.
+    if (route.endsWith('/restart-worker') && body.rerun_command === true)
+      return owned({ kind: 'ticket', id });
     return ticket(id);
   }
   if (family === 'collections')
     return ticket(params.collection === 'blockers' ? params.container_id : params.member_id);
-  if (
-    family === 'chief' ||
-    (family === 'workers' && section === 'chief-of-staff' && action !== 'skill')
-  )
+  if (family === 'managers' && section === 'chief' && !params.item_id && action !== 'skill')
     return read ? null : { kind: 'chief', id: 'chief' };
   if (family === 'managers') {
     const id = params.item_id;
@@ -127,6 +132,7 @@ export function commandTarget(
     if (
       read ||
       route.endsWith('/page') ||
+      route.endsWith('/package') ||
       (method === 'PATCH' &&
         !action &&
         Object.keys(body).every((k) => k === 'goal' || k === 'recap'))
@@ -136,6 +142,16 @@ export function commandTarget(
   }
   if (family === 'files' || family === 'conversation-history' || family === 'artifact-catalog') {
     const id = params.manager_id ?? (params.kind === 'manager' ? params.owner_id : undefined);
+    // A Worker reads the artifacts of its own Manager. The file route keeps links inside them.
+    if (
+      family === 'files' &&
+      read &&
+      id &&
+      actor.kind === 'ticket' &&
+      facts.supervisor(actor.id) === id &&
+      params['*']?.startsWith(ARTIFACTS_DIRECTORY + '/')
+    )
+      return null;
     return id ? owned({ kind: 'manager', id }) : fallback;
   }
   if (family === 'work-moves') {
@@ -152,7 +168,7 @@ export function commandTarget(
   if (family === 'conversation') {
     if (section === 'search') return owned(actor);
     if (route.endsWith('/sign-in')) return panels;
-    if (section === 'video-uploads') {
+    if (section === 'attachment-uploads') {
       const upload = params.upload_id ? facts.upload(params.upload_id) : undefined;
       const dest = params.upload_id ? upload?.destination : body.destination;
       const target =
@@ -193,6 +209,8 @@ export function commandTarget(
   if (
     family === 'previews' ||
     family === 'updates' ||
+    // The names of private code, and a sign-in of the owner's own account.
+    family === 'github' ||
     (family === 'server-move' && !section) ||
     // Device data includes APNs Live Activity history, even on a GET.
     (family === 'notifications' && (section === 'desktop' || section === 'apns'))

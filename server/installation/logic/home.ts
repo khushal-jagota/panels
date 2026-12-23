@@ -1,8 +1,9 @@
+import { join } from 'node:path';
+import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { is_record } from '../../core/records.ts';
 import { timezone } from '../../measures/logic/dates.ts';
 import type { HomeInstallHost, HomeInstallRequest, HomeInstallSubmission } from '../contracts.ts';
 
-/** One required request text field: present, non-empty, and without NUL. */
 export function request_text(value: Record<string, unknown>, name: string): string {
   const item = value[name];
   if (typeof item !== 'string' || !item || item.includes('\0'))
@@ -21,7 +22,6 @@ export function request_service(value: Record<string, unknown>): string {
     throw new Error('Use a valid service name');
   return service;
 }
-/** The fields of a sealed release installation that the first install and a move share. */
 export function release_install_fields(
   value: Record<string, unknown>,
 ): Omit<HomeInstallRequest, 'isolated_providers' | 'skip_command_link'> {
@@ -49,23 +49,20 @@ export function home_install_request(value: unknown): HomeInstallSubmission {
     throw new Error('isolated_providers must be a boolean');
   if (value.skip_command_link !== undefined && typeof value.skip_command_link !== 'boolean')
     throw new Error('skip_command_link must be a boolean');
+  if (value.remove_unfinished !== undefined && typeof value.remove_unfinished !== 'boolean')
+    throw new Error('remove_unfinished must be a boolean');
   const owner_time_zone = timezone(
     value.owner_time_zone === undefined
       ? Intl.DateTimeFormat().resolvedOptions().timeZone
       : request_text(value, 'owner_time_zone'),
   );
-  const request = {
+  return {
     ...release_install_fields(value),
     owner_time_zone,
     skip_command_link: value.skip_command_link ?? false,
     isolated_providers: value.isolated_providers,
+    ...(value.remove_unfinished === true && { remove_unfinished: true }),
   };
-  if (value.update_token === undefined) return request;
-  // Earlier bootstraps supplied a credential. The message never repeats it.
-  const update_token = request_text(value, 'update_token');
-  if (!/^[\x21-\x7e]+$/.test(update_token))
-    throw new Error('The update token must be printable text without spaces');
-  return { ...request, update_token };
 }
 export function validate_home_host(
   request: Pick<HomeInstallRequest, 'service'>,
@@ -78,4 +75,9 @@ export function validate_home_host(
     throw new Error('Use an Apple Silicon Mac or a Linux x86_64 machine');
   if (host.system === 'darwin' && !/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(request.service))
     throw new Error('Use a valid launchd label');
+}
+/** A wrapper, not a link: the app's own bin/panels finds its app from its own path. */
+export function home_command_wrapper(root_path: string): string {
+  // It names the app folder, so it follows each update that swaps that folder.
+  return `#!/bin/sh\nexec ${shell_quote(join(root_path, 'app/bin/panels'))} "$@"\n`;
 }

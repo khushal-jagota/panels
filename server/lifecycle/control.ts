@@ -70,10 +70,10 @@ export async function request_control(
   } catch (error) {
     if (error instanceof ServerRestartProtocolError)
       throw new ServerRestartProtocolError(
-        `Panels supervisor returned an incompatible response: ${error.message}`,
+        `Regular Staff supervisor returned an incompatible response: ${error.message}`,
       );
     throw new ServerRestartConnectionError(
-      `Could not connect to the Panels supervisor at ${path}: ${error instanceof Error ? error.message : 'connection failure'}`,
+      `Could not connect to the Regular Staff supervisor at ${path}: ${error instanceof Error ? error.message : 'connection failure'}`,
     );
   } finally {
     socket.end();
@@ -185,8 +185,7 @@ export async function open_control_server(
         server.close((error) => (error ? reject(error) : resolve())),
       );
       await Promise.allSettled([...flights]);
-      // libuv unlinks the pathname as it closes this bound server. The supervisor
-      // retains its lease through this entire operation, before a successor binds.
+      // libuv unlinks the socket pathname as it closes a bound server.
     },
   };
 }

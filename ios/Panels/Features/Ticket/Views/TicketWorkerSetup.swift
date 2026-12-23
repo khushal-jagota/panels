@@ -2,69 +2,85 @@ import SwiftUI
 
 struct TicketWorkerSetup: View {
     let ticket: TicketDetail
+    private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(.ticket(ticket.id), machineID: ticket.machineId) }
     let refresh: () async -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var backends: [TicketBackend] = []
-    @State private var backend: String
-    @State private var model: String
-    @State private var effort: String
+    private var backends: [TicketBackend] { read.loaded ? catalog.value?.pickerChoices(saved: ticket.employeeBackend) ?? [] : [] }
+    @State private var choice = ModelChoice()
     @State private var action = SheetAction()
-    @State private var loaded = false
-    @State private var loadError: String?
-    private var selected: TicketBackend? { backends.first { $0.id == backend } }
-    private var efforts: [String] { selected?.availableModels.first { $0.id == model }?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
+    @State private var read = ModelListRead()
+    private var selected: TicketBackend? { backends.first { $0.id == choice.backend } }
+    private var efforts: [String] { choice.efforts(in: selected) }
+    private var canSave: Bool { choice.usable(in: selected) }
 
-    private var canSave: Bool {
-        guard let selected else { return false }
-        return model.isEmpty || selected.availableModels.contains { $0.enabled && $0.id == model }
+    // An effort-only edit must preserve the original ID or inherited default.
+    private var savedModel: String? {
+        if choice.backend == ticket.employeeBackend, selected?.keeps(ticket.employeeLaunchModel, picked: choice.model) == true {
+            return ticket.employeeLaunchModel
+        }
+        return choice.model
     }
 
-    init(ticket: TicketDetail, refresh: @escaping () async -> Void) {
-        self.ticket = ticket; self.refresh = refresh
-        _backend = State(initialValue: ticket.employeeBackend)
-        _model = State(initialValue: ticket.employeeLaunchModel ?? "")
-        _effort = State(initialValue: ticket.employeeLaunchReasoningEffort ?? "")
+    private var saved: ModelChoice {
+        ModelChoice(backend: ticket.employeeBackend, model: ticket.employeeLaunchModel ?? "", effort: ticket.employeeLaunchReasoningEffort ?? "")
     }
+
     var body: some View {
-        SheetForm(title: "Worker setup", confirmTitle: "Save", canConfirm: canSave, action: action, confirm: {
+        SheetForm(title: "Worker setup", confirmTitle: "Save", canConfirm: canSave, isFullHeight: true, action: action, confirm: {
             Task {
                 if await action.run({
-                    try await store.client.setTicketWorkerConfiguration(ticket.id, backend: backend, model: model.isEmpty ? nil : model, effort: effort.isEmpty ? nil : effort)
+                    try await store.client.setTicketWorkerConfiguration(ticket.id, backend: choice.backend, model: savedModel, effort: choice.effort.isEmpty ? nil : choice.effort)
                     await refresh()
                 }) { dismiss() }
             }
         }) {
-            TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, selectable: true)
-            if !loaded && loadError == nil { RingSpinner("Loading models…") }
-            if loaded && selected == nil {
-                Text("\(store.backendLabel(backend)) is unavailable on this machine.")
-            }
+            TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, machineName: ticket.machineName, selectable: true)
+            ModelListStatus(catalog: catalog, read: read, backend: choice.backend, selected: selected)
             if !backends.isEmpty {
-                Picker("Backend", selection: $backend) {
-                    if selected == nil { Text("Choose a backend").tag(backend) }
-                    ForEach(backends) { item in Text(store.backendLabel(item.id)).tag(item.id) }
+                Picker(selection: Binding(get: { choice.backend }, set: { choice.selectBackend($0, in: backends) })) {
+                    if selected == nil { Text("Choose a backend").tag(choice.backend) }
+                    ForEach(backends) { item in
+                        // A menu picker draws no second line.
+                        Text(item.menuTitle(drivers: store.drivers)).tag(item.id).selectionDisabled(!item.selectable)
+                    }
+                } label: {
+                    Text("Backend")
+                } currentValueLabel: {
+                    Text(selected?.label(in: store.drivers) ?? "Choose a backend")
                 }
             }
-            if selected != nil {
-                Picker("Model", selection: $model) {
-                    Text("Backend default").tag("")
-                    ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in Text(item.displayName ?? item.id).tag(item.id) }
-                }
+            ModelListNotes(card: selected)
+            if selected?.selectable == false, let reason = selected?.readiness?.reason {
+                Text(reason).font(.footnote).foregroundStyle(PanelsTheme.faint)
+            }
+            if selected != nil, selected?.selectable == true || !choice.rows(in: selected).isEmpty {
+                Picker("Model", selection: $choice.model) {
+                    if choice.model.isEmpty { Text("Choose a model").tag("") }
+                    ForEach(choice.rows(in: selected)) { item in Text(item.name).tag(item.id) }
+                }.disabled(selected?.selectable == false)
             }
             if !efforts.isEmpty {
-                Picker("Reasoning", selection: $effort) {
-                    Text("Backend default").tag("")
-                    ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
-                }
+                Group {
+                    if choice.effort.isEmpty {
+                        Menu {
+                            ForEach(efforts, id: \.self) { effort in
+                                Button(effort.capitalized) { choice.effort = effort }
+                            }
+                        } label: {
+                            LabeledContent("Reasoning") {
+                                Image(systemName: "chevron.up.chevron.down").font(.footnote)
+                            }.foregroundStyle(.primary)
+                        }
+                    } else {
+                        Picker("Reasoning", selection: $choice.effort) {
+                            ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
+                        }
+                    }
+                }.disabled(selected?.selectable == false)
             }
-            if let loadError { Text(loadError).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
+            if let shownError = read.error(catalog) { Text(shownError).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
         }
-            .task {
-                do { let catalog = try await store.client.conversationBackends(owner: .ticket(ticket.id)); backends = catalog.pickerChoices(); loaded = true }
-                catch { loadError = error.localizedDescription }
-            }
-            .onChange(of: backend) { _, _ in model = selected?.defaultModelId ?? ""; effort = selected?.defaultReasoningEffort ?? "" }
-            .onChange(of: model) { _, _ in if !efforts.contains(effort) { effort = "" } }
+        .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $choice, saved: ticket.employeeBackend) { _ in saved })
     }
 }

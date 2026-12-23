@@ -1,4 +1,3 @@
-/** Resolve a bounded view row from canonical source and settlement records. */
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { readable_tool_call_detail } from '../../tool_detail.ts';
 import { launches_subagent } from '../../recognized_tool_calls.ts';
@@ -78,22 +77,18 @@ function decision_in_focus(decision: StepDecision): boolean {
     (decision.note !== null || decision.attachment_count > 0)
   );
 }
-/** A Worker step opener as each of its records keeps it: sent, refused or not confirmed. */
 type StepOpenerRecord = Pick<
   PromptEventPayload,
   'content' | 'sender' | 'sender_label' | 'step_decisions'
 >;
-/** A prompt that opens or resumes a Ticket's Worker step. */
 export function is_worker_step_opener(payload: StepOpenerRecord): boolean {
   return payload.sender === null && payload.sender_label === WORKER_STEP_SENDER_LABEL;
 }
-/** The opener's words, as one text. */
 function opener_words(payload: StepOpenerRecord): string {
   return content_pieces(payload.content)
     .flatMap((piece) => (piece.piece === 'text' ? [piece.text] : []))
     .join('');
 }
-/** The words that an opener's decisions take up at the start of its words. */
 function decisions_prefix(payload: StepOpenerRecord): string {
   return payload.step_decisions.map((decision) => decision.worker_text + '\n\n').join('');
 }
@@ -139,15 +134,17 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
       return payload.ending !== 'completed';
     case 'tool_call_started':
       return subagent;
-    // A command reply answers a command the person typed, so it stays with the prompt
-    // that asked for it.
     case 'agent_turn_started':
+      // Claude's task handback opens a real reply turn. The reason is the
+      // same outcome already drawn on the task, including in older history.
+      return !/^Background task ".*" (completed|failed|stopped|killed)$/s.test(payload.reason);
     case 'background_task_started':
     case 'background_task_ended':
     case 'command_reply':
     case 'system_notice':
     case 'safety_check_refused':
     case 'ticket_created':
+    case 'package_drafted':
     case 'credential_request':
     case 'permission_asked':
     case 'permission_answered':
@@ -159,7 +156,6 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
       return false;
   }
 }
-/** A message from another agent: a Ticket, a Manager or the Chief. Panels' own prompts have no sender. */
 function from_agent(payload: { sender: Principal | null }) {
   return payload.sender !== null && payload.sender.kind !== 'owner';
 }
@@ -195,7 +191,7 @@ export function opens_focus_turn(payload: ConversationEventPayload | undefined):
     return (
       payload.sender !== null || (payload.recipient === null && payload.sender_label === 'owner')
     );
-  return payload?.kind === 'agent_turn_started';
+  return payload?.kind === 'agent_turn_started' && in_focus(payload);
 }
 /**
  * An opener's decisions and the brief after them. Its pictures and files belong to the
@@ -218,7 +214,6 @@ function worker_step_opener(source: StepOpenerRecord): ViewWorkerStepOpener {
   return {
     decisions,
     brief: shown.length ? words.slice(decisions_prefix(source).length) : words,
-    // The files of words that stayed in the brief stay with it.
     brief_attachments: files,
   };
 }
@@ -248,7 +243,6 @@ export function row_body(
     case 'agent_turn_started':
       return { kind: source.kind, reason: source.reason };
     case 'background_task_started':
-      // One row for the task: it runs until its ending settles it.
       return {
         kind: source.kind,
         task_id: source.task_id,
@@ -280,7 +274,10 @@ export function row_body(
         sender_label: source.sender_label,
         sender: source.sender,
         reason: source.refusal_reason,
+        ...(source.requested_mode === null ? {} : { requested_mode: source.requested_mode }),
         refusal_detail: source.refusal_detail,
+        ...(source.refusal_code === undefined ? {} : { refusal_code: source.refusal_code }),
+        ...(source.saved_session_missing ? { saved_session_missing: true as const } : {}),
         ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
       };
     case 'prompt_delivery_uncertain':
@@ -368,7 +365,11 @@ export function row_body(
     }
     case 'user_input_requested':
     case 'user_input_failed': {
-      const answer = settlement?.kind === 'user_input_answered' ? settlement : null;
+      // A decline settles with the same answered event, tagged `decline`. The tag, not an
+      // empty answer list, tells the two apart.
+      const settled = settlement?.kind === 'user_input_answered' ? settlement : null;
+      const answer = settled !== null && settled.user_input_action !== 'decline' ? settled : null;
+      const declined = settled !== null && settled.user_input_action === 'decline' ? settled : null;
       const failure =
         settlement?.kind === 'user_input_failed'
           ? settlement
@@ -378,6 +379,9 @@ export function row_body(
       const body = {
         kind: 'user_input',
         request_id: source.request_id,
+        ...(source.kind === 'user_input_requested' && source.can_decline
+          ? { can_decline: true }
+          : {}),
         questions:
           source.kind === 'user_input_requested'
             ? source.questions.map((question) => ({
@@ -388,12 +392,14 @@ export function row_body(
         state:
           answer !== null
             ? 'answered'
-            : failure !== null
-              ? 'failed'
-              : dead_reason !== null
-                ? 'dead'
-                : 'live',
-        dead_reason: answer !== null || failure !== null ? null : dead_reason,
+            : declined !== null
+              ? 'declined'
+              : failure !== null
+                ? 'failed'
+                : dead_reason !== null
+                  ? 'dead'
+                  : 'live',
+        dead_reason: answer !== null || declined !== null || failure !== null ? null : dead_reason,
         answers:
           answer === null
             ? null
@@ -410,9 +416,10 @@ export function row_body(
               })),
         failure_detail: failure?.detail ?? null,
       } as UserInputRowBody;
-      if (answer?.answer_id) {
+      // A decline keeps a distinct applied/saved/unconfirmed fate, like an ordinary answer.
+      if (settled?.answer_id) {
         body.answer_fate =
-          answer.fate === 'saved' ? (dead_reason !== null ? 'unconfirmed' : 'saved') : 'applied';
+          settled.fate === 'saved' ? (dead_reason !== null ? 'unconfirmed' : 'saved') : 'applied';
       }
       return body;
     }
@@ -445,6 +452,8 @@ export function row_body(
       return { kind: 'system_notice', notice_text: source.notice_text };
     case 'ticket_created':
       return { kind: source.kind, ticket_id: source.ticket_id, title: source.title };
+    case 'package_drafted':
+      return { kind: source.kind, manager_id: source.manager_id, title: source.title };
     case 'proposal_filed':
       return {
         kind: source.kind,
@@ -466,6 +475,7 @@ export function row_body(
         ending: source.ending,
         error_summary: source.error_summary,
         automatic_compaction_result: source.automatic_compaction_result,
+        ...(source.saved_session_missing ? { saved_session_missing: true as const } : {}),
       };
     default:
       return null;

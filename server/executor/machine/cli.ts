@@ -1,4 +1,3 @@
-/** Socket commands reuse the canonical CLI parser and transport result renderer. */
 import { MachineServerLink } from '../../server_link/machine.ts';
 import { HttpSessions, read_server_location_probe } from './transport/sessions.ts';
 import { CONNECTORS } from './transport/http.ts';
@@ -21,7 +20,13 @@ export async function run_executor_command(inv: Invocation): Promise<CommandResu
       const url = inv.values.url as string;
       let link: MachineServerLink;
       try {
-        link = new MachineServerLink(executor_paths(inv.environment).root, url);
+        const { root } = executor_paths(inv.environment);
+        link = new MachineServerLink(root, url);
+        // Without a saved identity, any server at the address would be accepted.
+        if (link.current().server_id === null)
+          throw new ExecutorValidationError(
+            `No joined machine is in ${root}, so nothing was saved. Run this command in the account that runs Regular Staff on this machine. If its data is in another folder, set PLAN_EXECUTOR_ROOT to that folder first.`,
+          );
         await link.prepare(async (origin) => {
           const probe = new HttpSessions(origin, CONNECTORS);
           try {
@@ -41,7 +46,12 @@ export async function run_executor_command(inv: Invocation): Promise<CommandResu
         }, url);
       } catch (error) {
         throw new CliFailure(
-          human_error(inv.command, error instanceof Error ? error.message : String(error)),
+          human_error(
+            inv.command,
+            // An answer of another program can have no text of its own.
+            (error instanceof Error ? error.message : String(error)) ||
+              `No Regular Staff server answered at ${url}, so nothing was saved.`,
+          ),
         );
       }
       return { exit_code: 0, stdout: `Server address saved: ${link.current_url}\n`, stderr: '' };

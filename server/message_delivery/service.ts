@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../shared/identity.ts';
 import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { admitMessage } from '../core/authority/intake.ts';
@@ -5,7 +6,6 @@ import { isAbove } from '../core/authority/service.ts';
 import { workTarget, sameAuthor } from '../core/authority/logic.ts';
 import { require_recipient_available } from './data/lifecycles.ts';
 import { own_recipient_delivery } from './lifetime.ts';
-/** Resolve a Panels recipient through its canonical conversation send door. */
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { Principal, RequestContext } from '../core/contracts.ts';
@@ -38,24 +38,20 @@ import {
 import { read_manager, update_manager_launch_configuration } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
 import { validate_launch_configuration } from '../managers/launch_settings.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { CHIEF_AGENT_KEY, CHIEF_ID } from '../managers/supervisors.ts';
 import { MessageRecordedToOwner } from './contracts.ts';
 import type { MessageAdmission, MessageDeliveryResult } from './contracts.ts';
-/**
- * The label that opens a message. With `detail`, a Ticket or Manager sender also names its title
- * and Manager, so the recipient knows who wrote and which ID to reply to.
- */
 export function sender_label(ctx: RequestContext, detail?: ReadSql): string {
   const sender = ctx.principal;
   if (sender.kind === 'owner') return 'owner';
-  if (sender.kind === 'chief') return 'Chief';
+  if (sender.kind === 'chief') return CHIEF_LABEL;
   if (sender.kind === 'unidentified') return 'External sender';
   if (sender.kind === 'ticket') {
-    if (!detail) return `Ticket ${sender.id}`;
+    if (!detail) return `Worker ${sender.id}`;
     const ticket = read_ticket(detail, sender.id);
     const under =
-      ticket.manager_kind === 'chief'
-        ? 'Chief'
+      ticket.manager_id === CHIEF_ID
+        ? CHIEF_LABEL
         : `Manager "${ticket.manager_title}" (manager ${ticket.manager_id})`;
     return `Worker on "${ticket.title}" (ticket ${sender.id}), under ${under}`;
   }
@@ -66,7 +62,7 @@ function sender_conversation_id(database: Database, sender: Principal): string |
   if (sender.kind === 'ticket')
     return database.read((sql) => read_ticket(sql, sender.id).conversation_id);
   if (sender.kind === 'chief')
-    return conversation_start.read_agent_conversation(database, CHIEF_SETTINGS_KEY);
+    return conversation_start.read_agent_conversation(database, CHIEF_AGENT_KEY);
   if (sender.kind === 'manager') {
     const item = database.read((sql) => read_manager(sql, sender.id).item);
     return conversation_start.read_agent_conversation(database, item.manager_agent_key);
@@ -74,10 +70,7 @@ function sender_conversation_id(database: Database, sender: Principal): string |
   return null;
 }
 /**
- * An agent's message to another agent is also kept in the sender's own conversation, so its
- * thread shows what it sent ("Message sent to Chief") and, when Panels could not deliver
- * it, why. A sender with no conversation, Panels' own messages and the owner keep none. The
- * message was already delivered or refused, so a record that fails does not fail the send.
+ * The message was already delivered or refused, so a record that fails does not fail the send.
  */
 async function record_in_sender_conversation(
   conversations: ConversationSystem,
@@ -94,7 +87,6 @@ async function record_in_sender_conversation(
   try {
     const conversation_id = sender_conversation_id(database, caller);
     if (conversation_id === null) return;
-    // Content that names files is made for the conversation that holds it.
     const resolved = typeof content === 'function' ? await content(conversation_id) : content;
     await conversations.record_message_to_agent(conversation_id, resolved, {
       sender_label: label,
@@ -110,7 +102,7 @@ async function record_in_sender_conversation(
 }
 export function sender_conversation_link_key(database: Database, sender: Principal): string {
   if (sender.kind === 'ticket') return `ticket:${sender.id}`;
-  if (sender.kind === 'chief') return `agent:${CHIEF_SETTINGS_KEY}`;
+  if (sender.kind === 'chief') return `agent:${CHIEF_AGENT_KEY}`;
   if (sender.kind === 'manager') {
     return `agent:${database.read((sql) => read_manager(sql, sender.id).item.manager_agent_key)}`;
   }
@@ -119,7 +111,6 @@ export function sender_conversation_link_key(database: Database, sender: Princip
 export interface SendMessageOptions {
   conversation_id?: string | null;
   created_conversation_id?: string | null;
-  /** What the owner picked, as the body named it. It is made whole against what runs now. */
   named_choice?: NamedChoice;
   owner_read_through_sequence?: number | null;
   sender_message_id?: string | null;
@@ -129,7 +120,6 @@ export interface SendMessageOptions {
   system_message?: boolean;
   admission?: MessageAdmission | null;
   recording_receipt?: NativeMessageOperation | null;
-  /** Executor cancellation before a send to Chief reaches custody. */
   chief_admission_signal?: AbortSignal;
 }
 export function send_message(
@@ -139,7 +129,7 @@ export function send_message(
   ctx: RequestContext,
   recipient: Principal,
   message: string | ConversationMessageContent,
-  mode: PromptDeliveryMode = 'queue',
+  mode: PromptDeliveryMode | undefined = undefined,
   options: SendMessageOptions = {},
 ): Promise<MessageDeliveryResult> {
   return own_recipient_delivery(conversations, () =>
@@ -153,7 +143,7 @@ async function send_message_owned(
   ctx: RequestContext,
   recipient: Principal,
   message: string | ConversationMessageContent,
-  mode: PromptDeliveryMode = 'queue',
+  mode: PromptDeliveryMode | undefined = undefined,
   options: SendMessageOptions = {},
 ): Promise<MessageDeliveryResult> {
   const caller = ctx.principal;
@@ -167,15 +157,13 @@ async function send_message_owned(
   }
   if (recipient.kind !== 'owner')
     database.read((sql) => require_recipient_available(sql, recipient));
-  // The owner reads short labels in notifications. Agents get the full label.
   const label = system_message
-    ? 'Panels'
+    ? 'Regular Staff'
     : recipient.kind === 'owner'
       ? sender_label(ctx)
       : database.read((sql) => sender_label(ctx, sql));
   const content = typeof message === 'string' ? text_message_content(message) : message;
   const named = options.named_choice ?? {};
-  /** The one edge where a named choice becomes whole: against the target conversation, if any. */
   const pick_against = async (
     target: string | null,
     saved: () => RunChoice,
@@ -276,16 +264,16 @@ async function send_message_owned(
         });
     } else if (recipient.kind === 'chief') {
       delivered = await conversation_start
-        .conversation_link_lock(`agent:${CHIEF_SETTINGS_KEY}`)
+        .conversation_link_lock(`agent:${CHIEF_AGENT_KEY}`)
         .run(async () => {
           options.chief_admission_signal?.throwIfAborted();
           if (admission !== null) {
             const prior = await admission.preflight(
-              conversation_start.read_agent_conversation(database, CHIEF_SETTINGS_KEY),
+              conversation_start.read_agent_conversation(database, CHIEF_AGENT_KEY),
             );
             if (prior !== null) return prior;
           }
-          const current = conversation_start.read_agent_conversation(database, CHIEF_SETTINGS_KEY);
+          const current = conversation_start.read_agent_conversation(database, CHIEF_AGENT_KEY);
           const target = options.conversation_id ?? current;
           const pick = await pick_against(
             target,
@@ -299,13 +287,14 @@ async function send_message_owned(
           return conversation_start.send_to_agent_conversation(
             conversations,
             database,
-            CHIEF_SETTINGS_KEY,
+            CHIEF_AGENT_KEY,
             content,
             values,
             {
               ...metadata,
               signal: options.chief_admission_signal,
               pick,
+              retain_created_conversation: options.retain_created_conversation ?? false,
               conversation_id: target,
               created_conversation_id:
                 options.created_conversation_id ?? conversation_start.new_conversation_id(),
@@ -392,7 +381,6 @@ async function send_message_owned(
     );
     throw error;
   }
-  // A repeated send returns the first answer, which already has its record.
   if ('recipient' in delivered) return delivered;
   admission?.finish(delivered.fate);
   await record_in_sender_conversation(

@@ -1,4 +1,4 @@
-/** One hosted Darwin installation, real remote transport, scripted provider executables. */
+import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
 import assert from 'node:assert/strict';
 import { lstat, mkdir, readFile, writeFile, cp } from 'node:fs/promises';
 import { createServer } from 'node:https';
@@ -7,6 +7,7 @@ import { join, dirname, resolve } from 'node:path';
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createWriteStream } from 'node:fs';
 import { extract } from 'tar';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
@@ -51,12 +52,10 @@ const run = async (args: string[], environment = process.env) => {
   return result;
 };
 await mkdir(evidence, { recursive: true });
-// Providers get a private HOME. The signed launcher finds its runtime below the account's
-// real home, which the disposable runner owns. Darwin Unix sockets have a short path limit,
-// so the state uses the supported explicit root.
+// Darwin Unix socket paths have a short length limit, so the state uses the supported explicit
+// root.
 const home = join(root, 'executor-home');
 const paths = { ...mac_installation_paths(userInfo().homedir), state: join(root, 'state') };
-// Only a disposable hosted runner may receive these fixed paths. A live machine keeps its own.
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Run this rehearsal only on a hosted runner');
 for (const path of [paths.install, paths.app])
   await assert.rejects(lstat(path), { code: 'ENOENT' });
@@ -136,7 +135,6 @@ try {
   const address = proxy.address();
   assert.ok(address && typeof address !== 'string');
   const origin = `https://127.0.0.1:${address.port}`;
-  process.env.PLAN_EXECUTOR_ID = 'test-executor';
   process.env.PLAN_TRUSTED_INGRESS_PROVIDER = 'tailscale';
   process.env.PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN = 'rehearsal@example.invalid';
   process.env.PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN = origin;
@@ -187,7 +185,7 @@ try {
   const { console: console_script } = mac_installation_assets({
     home: paths.home,
     revision,
-    executor_id: 'test-executor',
+    executor_id: ORIGINAL_MAC_MACHINE_ID,
     server_url: origin,
     backend_path: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
   });
@@ -241,7 +239,6 @@ try {
   for (const path of [environment.CODEX_HOME!, environment.CLAUDE_CONFIG_DIR!])
     await mkdir(join(path, 'skills'), { recursive: true });
   await mkdir(paths.state, { recursive: true, mode: 0o700 });
-  // Only this isolated server grants this credential. Nothing reads account credentials.
   await write_credential(credential_path(paths.state), server.credential);
   app = owner.spawn(
     paths.app_executable,
@@ -251,7 +248,7 @@ try {
       '--application-revision',
       revision,
       '--executor-id',
-      'test-executor',
+      ORIGINAL_MAC_MACHINE_ID,
       '--panels-server-url',
       origin,
     ],
@@ -264,12 +261,42 @@ try {
   const command = async (args: string[]) => run([paths.console, ...args], environment);
   await server.wait_for_presence();
   steps.current_protocol_presence = 'passed';
+  await server.endpoint.mailbox.put_preview_request({
+    ticket_id: 't_absent',
+    generation: 'a'.repeat(32),
+    port: 5173,
+  });
+  const signal = AbortSignal.timeout(30_000);
+  for (;;) {
+    const response: Response = await fetch(
+      new URL('/api/connection-records?failures=1', server.address),
+      {
+        headers: { 'tailscale-user-login': 'rehearsal@example.invalid' },
+        signal,
+      },
+    );
+    assert.equal(response.status, 200);
+    const records = (await response.json()) as {
+      client_events: { kind: string; reason: string; at: number }[];
+    };
+    const failed = records.client_events.find(
+      (row) =>
+        row.kind === 'command_failed' && row.reason === 'Open preview: Ticket worktree not found',
+    );
+    if (failed) {
+      const log = await readFile(join(evidence, 'executor.stderr.log'), 'utf8');
+      const line = log.split('\n').find((line) => line.includes('command_failed ' + failed.reason));
+      assert.ok(line && Math.abs(Date.parse(line.split(' ')[0]!) - failed.at) < 5000);
+      steps.failure_record = { failed, line };
+      break;
+    }
+    await delay(150, undefined, { signal });
+  }
   const claude = await server.create_turn('claude');
   await server.turn_result(claude.conversation_id);
   const codex = await server.create_turn('codex');
   await server.turn_result(codex.conversation_id);
 
-  // The source-tree transport test never executes the CLI from a relocated archive.
   const attachment_started = performance.now();
   const claude_trace = join(evidence, 'claude.jsonl');
   const launch = (await readFile(claude_trace, 'utf8'))

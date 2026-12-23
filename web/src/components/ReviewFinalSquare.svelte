@@ -7,7 +7,6 @@
     { size: 210, dye: "colour-5" },
   ];
 
-  /** A tile of monochrome noise, the square's print grain. */
   const grains = new Map<string, string>();
   function grain(rgb: [number, number, number], alpha: number, power: number, size: number, seed: number, fibres = 0): string {
     const key = JSON.stringify([rgb, alpha, power, size, seed, fibres]);
@@ -43,20 +42,14 @@
 </script>
 
 <script lang="ts">
-  /** Review's final page: an upright cut-out square of coloured card, in one of five designed
-   *  spots. It drops a short way as the page lands. */
   import { onMount } from "svelte";
-  import { move } from "../lib/motion/engine";
-  import { leave } from "../lib/motion/presence";
-  import { ARRIVAL_DELAY_MS } from "../lib/review/deckMotion";
 
   import type { AvatarsResponse } from "../../../server/managers/contracts";
   import { canvasPixels, feltLook, loadFelt } from "../lib/avatars/felt";
   import { followPointer, registerAvatar, releaseAvatar } from "../lib/avatars/motion";
   import { fitPortrait, placeSquare, squarePortrait } from "../lib/review/finalSquare";
 
-  let { animate, avatars, finalPage }: {
-    animate: boolean;
+  let { avatars, finalPage }: {
     avatars: AvatarsResponse | undefined;
     finalPage: HTMLElement | null;
   } = $props();
@@ -86,7 +79,7 @@
       fitPortrait(canvas);
       const stop = followPointer(hero, panel);
       cleanup = () => { stop(); releaseAvatar(hero); };
-    }, () => { /* Keep the colored square if the artwork is unavailable. */ });
+    }, () => {});
     return () => { active = false; cleanup?.(); };
   });
 
@@ -94,12 +87,10 @@
     if (!square) return;
     square.style.setProperty("--final-square-grain-dark", grain([30, 0, 10], .24, 2.8, 150, 3, .14));
     square.style.setProperty("--final-square-grain-light", grain([255, 240, 230], .16, 4, 210, 9));
-    // A short drop: 36px, landing without a bounce.
-    if (animate) move(square, { y: 0, opacity: 1 }, "move", { from: { y: -36, opacity: 0 }, delay: ARRIVAL_DELAY_MS });
   });
 </script>
 
-<i class="final-square" aria-hidden="true" data-final-square={spot + 1} bind:this={square} out:leave={{ to: { opacity: 0 } }}
+<i class="final-square" aria-hidden="true" data-final-square={spot + 1} bind:this={square}
   style:--final-square-colour={`var(--final-square-${spot + 1})`}>
   <canvas bind:this={canvas} width={pixels} height={pixels}></canvas>
 </i>

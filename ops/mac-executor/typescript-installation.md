@@ -8,14 +8,10 @@ The machine needs no Node, no Xcode tools and no signing identity.
 
 ## What the join does
 
-The command downloads the official public `scripts/panels_install.py` at the server's released revision.
-The script checks the machine, then selects the permanent release from `main` that matches that revision.
-It downloads the `panels-mac-runtime` artifact and checks its SHA-256 against the publication receipt.
-It starts the join step `server/environments/mac_executor/join_main.ts` on the Node inside that release.
-The credential passes on private standard input. It never appears in a process argument.
-
-The join step refuses an existing installation, state folder, LaunchAgent file or loaded job.
-It then writes these fixed paths:
+The command downloads `scripts/panels_install.py`, which fetches the release's `panels-mac-runtime` artifact and starts the join step
+(`server/environments/mac_executor/join_main.ts` and `join.ts`).
+The join refuses an existing installation. If a step fails, it removes what it made, and its error includes the last launch error.
+It writes these fixed paths:
 
 | Item | Path or identity |
 | --- | --- |
@@ -34,39 +30,15 @@ It then writes these fixed paths:
 | Launch logs | `<state>/logs/launch-agent.{stdout,stderr}.log` |
 | Updated runtime | `<state>/updates/releases/<revision>-<archive-sha256>` |
 
-It loads the job in the `gui/<uid>` domain and polls `executor health` through the console.
-The join ends when the server accepts a fresh lease from this revision.
-If a step fails, the join stops its job and removes only what it made. Its error includes the last launch error.
+It loads the job in the `gui/<uid>` domain.
 
-Provider commands get a fixed PATH: `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, then the system folders.
-The supervisor puts the runtime's own `bin` first.
-
-## The launcher and its signature
-
-The launcher app is the same for every account. It reads the account's home from the user database, not from `HOME`.
-For executor and console commands, it spawns the fixed Node and bootstrap below that home with the original arguments.
-Worker jobs use its `--panels-worker-spawn-v2` mode, which spawns the selected release's Node and entrypoint with the original environment.
-The signed launcher remains alive for both modes. It forwards TERM, INT, HUP, and QUIT to the exact Node child, then reaps and mirrors its exit status.
-Both processes keep the launchd process group and priority.
-The earlier `--panels-worker-exec-v1` mode replaces the app process with Node and does not satisfy the attribution requirement.
-New runtimes inspect that mode marker without executing old launchers.
-If the app is missing, lacks the mode, or fails before provider admission, the Worker uses bare Node and logs one warning.
-A failed app job must be absent before fallback. No provider starts before the proxy grants admission.
-The supervisor keeps its own Node across runtime updates and launches the selected versioned runtime as a child.
-
-The release workflow builds the launcher on its Apple Silicon runner with `server/executor/machine/packaging/launcher_main.ts`.
-It signs the app with the project's Developer ID Application identity, the identity of the desktop app.
-The app travels inside the runtime archive at `launcher/Panels TypeScript.app`, so the archive digest covers it.
-The publication proof checks the signature of the unpacked copy. The join copies it with `ditto` and checks it again.
-
-macOS keys folder permissions on the designated requirement of the app.
-For a team signature, that requirement names the bundle identity and the team. For an ad-hoc signature, it names the exact code hash.
-Folder permission decisions can remain valid when later releases keep that designated requirement stable.
-On the release from main, Apple must accept the Developer ID launcher for notarization before publication. The release records the notarization submission ID.
-
-The hosted rehearsal `typescript-mac-executor.yml` signs its launcher ad hoc, because a pull request build has no release identity.
-Its join case runs the server's own join command on a clean runner with a local release.
-Folder consent and permission retention under the Developer ID need a real second Apple Silicon machine. That check remains the owner's.
+The job runs a launcher app (`server/executor/machine/packaging/launcher_main.ts`) that the release signs with the project's Developer ID.
+macOS keys folder permissions on the designated requirement of that app, which for a team signature names the bundle identity and the team.
+An installation from the earlier manual procedure keeps a launcher that the owner's Apple Development identity signed.
+If the app is missing or fails before a Worker's provider starts, the Worker uses bare Node and logs one warning.
+The next complete machine update installs the release launcher. This one-time signing change can require new macOS consent for each protected resource.
+Do not add entitlements or clear macOS consent records.
+Apple explains the stored requirement check in [TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/).
 
 ## Operate an installed machine
 
@@ -74,25 +46,7 @@ Use the manual console for executor commands, for example `~/Deployments/PanelsE
 Use `executor quiesce --exit-when-ready` before a planned stop.
 Require committed exit, zero work counts, and exit of the recorded runtime before you unload the job with `launchctl bootout`.
 If startup fails, retain the state and logs. Use the recovery procedure below when SQLite reports version zero.
-
-An installation from the earlier manual procedure keeps its own launcher, which the owner's Apple Development identity signed.
-The next complete machine update installs the release launcher. This one-time signing change can require new macOS consent.
-
-To enable the app route on an existing installation, the owner prepares a signed candidate from
-`server/executor/machine/packaging/launcher_main.ts`. The build holds no account path.
-Keep the installed bundle identifier, signing identity, and designated requirement.
-Compare `codesign -dv --verbose=4` and `codesign -d -r-` between the installed app and candidate, then verify the candidate with `codesign --verify --strict`.
-An earlier Apple Development installation and a Developer ID release can have different designated requirements, even with the same bundle and team.
-Earlier privacy grants do not automatically transfer across that identity change. The user can need fresh consent for each protected resource.
-This is a one-time identity transition. Later updates can retain decisions if the bundle, team, and Developer ID requirement remain stable.
-Apple explains the stored requirement check in [TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/).
-Preserve the existing identity for this launcher repair. Any Developer ID migration belongs to the separate machine release.
-Do not add entitlements or clear macOS consent records.
-The owner supplies signing and installation when Keychain access can produce a prompt.
-Before replacement, run a harmless candidate Worker job and record its responsible process, exact release Node, environment, and job absence after stop.
-Use only private Ticket and temporary folders. Do not request consent or inspect protected folders.
-An ad hoc candidate proves the launch route and cleanup only. It does not prove the installed identity or consent retention.
-The owner replaces the app after those checks. Existing Workers keep their jobs. New Workers select the updated app.
+Never snapshot or restore provider credentials or databases.
 
 ## Preserve a failed first initialization
 
@@ -209,137 +163,10 @@ for suffix in '' '-wal' '-shm'; do
 done
 ```
 
-Use the reviewed TypeScript start procedure above only after this recovery review.
+Start the job again only after this recovery review:
+
+```sh
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.panels.executor.typescript.plist"
+```
+
 Preserve the evidence and moved files until the owner closes recovery.
-
-## Native checks that Linux cannot prove
-
-The hosted rehearsal checks the packaged runtime with a private peer and synthetic data.
-Use the later owner session for the remaining checks below, especially consent, sleep/wake, and permission retention.
-The operator must record the reviewed revision, Node version, arm64 architecture, package digest, exact paths, job, and app identity.
-The Koffi bridge can load only the operating system's `libSystem.B.dylib` on macOS.
-Missing symbols or failed calls must refuse the operation. A path-based fallback is forbidden.
-
-| Call or boundary                                                   | Required real Mac check                                                                                                                                                  |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `openat(int,const char*,int,...)`                                  | Variadic mode passed as explicit promoted `int`, created-file mode 0600, directory/no-follow and Darwin close-on-exec flags, FIFO refusal, and ancestor-swap containment |
-| `mkdirat(int,const char*,uint16_t)`                                | Darwin 16-bit `mode_t`, 0700 creation, existing-directory behavior, and parent-relative placement                                                                        |
-| `unlinkat(int,const char*,int)`                                    | Correct zero flags for files and Darwin `AT_REMOVEDIR=0x80` for empty directories, retained-parent cleanup, nonempty-directory refusal, and missing-entry/error behavior |
-| `renameat(int,const char*,int,const char*)`                        | Retained source/target parents, atomic publication, and failure cleanup                                                                                                  |
-| `fsync(int)`                                                       | Directory flushes, error propagation, and successful commits on the selected native filesystem                                                                           |
-| `fcntl(int,int,...)` with `F_FULLFSYNC=51` and explicit `int` zero | Variadic Darwin ABI and defined third slot, strict full-flush success, and refusal without a weaker fallback                                                             |
-| `flock(int,int)`                                                   | Exclusive/nonblocking/unlock flags, contention refusal, crash release, and interrupted-call behavior                                                                     |
-| `getpwnam` and Darwin `passwd` layout                              | Field offsets, pointer decoding, named-user expansion, and missing-account refusal                                                                                       |
-| Packaged Koffi addon                                               | arm64 Mach-O architecture, pinned addon load from the relocated package, and no extra native library                                                                     |
-| Packaged better-sqlite3 addon and journal worker                   | arm64 addon load inside the journal worker, full-flush commits, interrupted transaction recovery, and native connection cleanup before joined worker exit                |
-| Native app and LaunchAgent                                         | Signed requester attribution, startup/restart, exact Unix socket path/mode, consent, and permission retention                                                            |
-| Root aliases                                                       | Refusal of the earlier `executor` root and descendants through symlinks and native case-insensitive aliases                                                                |
-| Process ownership                                                  | Darwin PID/start-time observations, priority, descendants, direct-child exit, and no leftover owned child                                                                |
-| Provider homes and shared skills                                   | Fresh sessions on each built-in backend, selected model/effort, canonical bytes, and owner-approved link restoration                                                     |
-| Sleep, files, and updates                                          | Sleep/wake order and receipts, both file directions, failed-readiness rollback, and zero-work quiescence                                                                 |
-
-Physical power-loss durability and permission persistence remain native evidence limits.
-Synthetic Linux checks prove neither Darwin ABI nor native disk behavior.
-
-## Canonical skills in the native session
-
-Run these steps with synthetic snapshots, a private TypeScript state root, and a private provider home before any real provider starts.
-The packaged entrypoint creates `MachineSkillsPublisher` from `server/executor/machine/skills/index.ts` through the trusted host.
-
-1. Publish a snapshot with non-ASCII text and CRLF bytes. Check its generation digest, `SKILL.md` bytes, and account links.
-2. Publish the same snapshot again, then replace one source. Check generation reuse, owned retired links, stale generation links, and preserved unrelated entries.
-3. Corrupt one existing generation. Check that the Mac preserves it under `.invalid-*` and rebuilds the authoritative bytes. Check the other snapshot validation diagnostics.
-4. Hold the private `.install.lock` from another owner. Stop the publisher with one absolute deadline. Check its actual worker exit and lock cleanup separately.
-5. Exercise empty-directory cleanup through `unlinkat` with Darwin `AT_REMOVEDIR=0x80`. Check refusal for a nonempty directory and for a substituted symlink.
-
-Linux covers the synthetic publication flow and a failed descriptor close with successful retry. It does not prove Darwin flags or native filesystem behavior.
-The shared server publisher retains its API. Its workspace `openat` now uses a variadic declaration and an explicit promoted `int` argument.
-The Mac publisher imports the neutral account module and uses native operations only through the Mac platform module.
-The executor requires an absolute, existing provider home before it writes any state. It makes a missing `skills` directory, because it is the only program that links skills.
-The trusted adapter host supplies that configured home separately from the command snapshot. A different resolved path refuses.
-The Mac never converts a legacy `skills` symlink. Refuse linked homes, linked `skills` entries, and linked state-root ancestors before the session.
-Native `/tmp` and `/var` are aliases. Use their reviewed canonical paths or a private path under the real account home.
-Add negative checks for real files/directories at managed names, foreign links, case-only collisions, and link loops.
-Compare every provider entry before and after each refusal. Include bytes and raw targets of dangling user links.
-Generation files and directories flush before rename. This host does not collect unreferenced generations or abandoned stages.
-Only recognizable owned temporary account links receive a sweep here. No provider directory receives recursive deletion.
-The held directory and immediate leaf rechecks prevent a swapped folder from redirecting deletion into its replacement.
-They do not coordinate same-user programs that change entries concurrently. There is no atomic ownership comparison in rename.
-The root-local lock does not serialize a second installation's writes into the same account home.
-The owner must choose that policy before concurrent real use. Never snapshot or restore provider credentials or databases.
-
-## Adapter and catalog handover
-
-The Mac host reuses each built-in driver's child factory with the invocation's shared `child_processes` and `one_shot_children` owners.
-Canonical skills publish before factory creation. The trusted host supplies the real account paths under the restrictions above.
-
-Each Codex native-start factory receives an explicit fresh `RememberedCodexLoginRejection`.
-Rejection memory belongs to that factory and disappears with it.
-The VPS uses durable database memory across factories. The independent machine catalog reads saved login standing without that local rejection memory.
-
-The existing snapshot API materializes the SDK snapshot on the main thread.
-Canonical serialization, retained result bodies, and bounded readers belong to the catalog worker.
-This slice does not put all catalog bulk work off the main thread.
-
-Failed catalog cleanup faults the invocation and retains the native close capability for retry.
-Shutdown retries that close before it joins a dependent process-close barrier.
-The actual join remains incomplete until resource closure. After closure, it still reports the retained failure.
-
-Real Darwin and provider checks remain part of the later separate native Ticket:
-
-1. Check the real account homes, canonical skills, selected model and effort, and fresh provider sessions.
-2. Stop a provider during startup. Check direct-child exit, pipe cleanup, and the shared owners' actual joins.
-3. Exercise a failed catalog close and its retry. Check that neither an optional catalog answer nor a shutdown deadline certifies resource closure.
-
-## Directory operations for the native skills check
-
-The platform module opens `.` relative to the retained directory with close-on-exec, then copies each `readdir` name before the next call.
-It clears `errno` before `readdir`, distinguishes EOF from failure, and retains failed-close capabilities for retry.
-Check the descriptor-relative stream open, `fdopendir`, `readdir`, `closedir`, `readlinkat`, and `symlinkat` on the actual arm64 package.
-Check repeated enumeration, dangling links, loop refusal, retained-folder replacement, atomic link replacement, and cleanup after a failed close.
-Linux uses the 64-bit `dirent` name offset 19. Darwin inode64 uses offset 21, with `d_namlen` at offset 18.
-Record lengths above 1048 bytes on Darwin or 280 bytes on Linux refuse before name decoding. Unusual filesystems with larger Linux records are unsupported here.
-The native code follows Apple's [inode64 layout](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/sys/dirent.h),
-[Libc declarations](https://raw.githubusercontent.com/apple-oss-distributions/Libc/main/include/dirent.h), and
-[ABI aliases](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/sys/cdefs.h).
-Darwin arm64 uses the unsuffixed symbols. Darwin x86_64 selects the inode64 aliases.
-These are source-based ABI choices. No Darwin call or native durability check ran on this Linux VPS.
-
-## Command maintenance before storage closure
-
-The command service retains known outcomes across journal and output failures. A retry resumes settlement without another provider call.
-Planned replay seals admission. A canceled waiter does not cancel the shared gate, and replay completion does not resume admission.
-The host calls `resume_after_cancelled_update()` separately when it cancels an update.
-Update preparation stops native processes before it joins commands that can hold a child lock.
-Its synthetic stop proof uses the same outcome settlement path without a command journal record.
-The host supplies the update request ID and a cancellation signal. Retries reuse each exact child's stop proof identity.
-Quiesce also accepts cancellation. A canceled observer leaves admitted work in the runner's actual cleanup custody.
-This module does not download, install, or activate a release.
-
-The host must stop the runner before it closes the journal and outbox.
-Pass one absolute shutdown deadline, then capture that attempt's `settled()` promise.
-Only a successful actual attempt certifies completion. A rejected attempt retains work for a later stop retry.
-A deadline error on `stop()` does not mean that the work stopped.
-A successful retry clears the failures that it resolves. Earlier diagnostics remain in the log.
-Unresolved source and settlement failures still reject actual completion. Keep storage open while required settlement remains unfinished.
-
-Exact command stop joins every selected actual command before native cleanup.
-The Manager accepted continued native cleanup after a failed command join. The outcome remains uncertain and has no successful stop certificate.
-The exact child's command and cleanup errors remain retained across retries. A later stop retries cleanup without erasing that history.
-Final retirement discards that child's in-memory join history. Its durable command outcomes remain unchanged.
-
-Mailbox command calls require an `AbortSignal`. Queue shutdown supplies its original absolute deadline in `MailboxRunCancelled`.
-Cancellation withdraws preparation and starts permanent cleanup with that same deadline. A failed drain rejects its actual attempt and returns the canceled call.
-An already-aborted signal refuses before command effects. Each call removes its abort listener when it finishes.
-Other aborts reject only the observer and supply no shutdown deadline. The command service retains the admitted work.
-The host supplies its real deadline for later cleanup. An observer timeout never certifies that resources closed.
-
-## Local event composition
-
-`MachineRunner` in `server/executor/machine/runner/index.ts` connects command, native, source, event, maintenance, and lifetime owners before admission opens.
-Its live port carries text deltas, thinking, and tool progress through the host's lossy HTTP sender.
-Live payloads validate before send. Retired children do not send; a failed sender drops the notification and logs once.
-Other native events enter durable source custody. Completed messages, finished tools, and ended turns capture Ticket artifacts through the outbox.
-Exact stop joins admitted sources and final native events before it publishes the stop certificate.
-Permanent stop refuses new command, replay, and ordinary source work, and drops late live events.
-The host still owns transport, the Unix socket, update installation, and storage closure after the runner's actual join.

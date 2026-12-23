@@ -1,6 +1,18 @@
 {
-  "oldest_supported_build": 21,
-  "decision": "compatible",
-  "contract_sha256": "9986f31cbcc833371fca17e138a726e153288fdc3d963aff643fbc1d540ec02d",
-  "evidence": "Compared 7f7ffcd08198234be095bc7fe7052f7b9185dea0 with cc881abd3b3c6daae94ddc5000f6a583e7f4415c on fresh fictional homes. Simulated builds 21, 34 and 35 passed Review and Ticket reads, decisions, sends, output and reconnect. First sends succeeded with no saved model or list. Build 20 received HTTP 426 and socket close 4001 without decision or send writes. New review fields are additive. Default effort can be null. Keep floor 21 and home level 1. Update the home first. The old home refuses plain Approve without next_holder. Build 34 can replace the next Reviewer on the new home. Avoid phone approvals until the new Team build is installed. Its request kept the saved Reviewer on the candidate and replay returned the same receipt. This check excludes devices and Apple delivery."
+  "oldest_supported_build": 36,
+  "decision": "minimum_raised",
+  "contract_sha256": "d1096982a8da530875372ab14fd38ccab12c2c3f8db7140df7077c731a9e3aa1",
+  "evidence": "Compared 7f7ffcd08198234be095bc7fe7052f7b9185dea0 with 1ac4ef52225cc33dc8eeefeb6349873f1b80119e on private homes with fictional data. The release commit 2c32aac70fc7ef143ff3f135b2ea8f61a4436b03 has the same ios and server trees and the same outside inputs of the app. Build 36 is signed from 1ac4ef522. Its 569 offline host tests and the system models group passed on that commit, and PanelsTests compiled. In the simulator, the new home refused build 35, which showed the way to TestFlight and sent nothing. After the update to 36, the waiting texts arrived one time and the draft stayed. Build 36 sent a text and a photo message, approved a proposal and opened a full tool output on the new home. On the old home it asked for the home update and sent nothing. The new home deletes the old file form and the old conversation read, so the floor rises to 36 and the home level to 2. Update the home first. Known limit: a photo message that build 35 packed before the update stays unsent on the phone. This check excludes devices and notifications through Apple.",
+  "internal_testflight": {
+    "read_at": "2026-12-23T04:29:15Z",
+    "external_groups": [
+      {
+        "name": "External Testers",
+        "testers": 0
+      }
+    ],
+    "group": "Team",
+    "build": 36,
+    "expires_at": "2027-03-23T04:27:11Z"
+  }
 }

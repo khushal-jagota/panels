@@ -1,8 +1,7 @@
 import Foundation
 import Observation
 
-/// The app session owns unfinished edits and reads shared accepted holder-page data.
-/// Page writes stay outside the message outbox: no automatic replay.
+/// Page writes stay outside the message outbox, so they are never replayed automatically.
 @MainActor @Observable final class PageSession {
     static func holder(_ holder: PageHolder, api: APIClient, resources: ResourceOwner? = nil) -> PageSession {
         PageSession(holder: holder, api: api, resources: resources)
@@ -14,7 +13,6 @@ import Observation
     var revision: Int { holderPage?.pageRevision ?? 0 }
     var statusDate: String? { readings?.statusDate }
     var hasContent: Bool { holderPage != nil }
-    /// A holder page's parts, as one answer. Views read it often, so it is kept until a part changes.
     var readings: PageReadings? {
         let handles = [readingsHandle] + partHandles
         let key = handles.map { $0.entry.publication } + [page?["blocks"].array.count ?? -1, revision]
@@ -23,7 +21,6 @@ import Observation
         merged = (key, value)
         return value
     }
-    /// Moves whenever the page or its readings do, so a chart can keep what it works out from them.
     var chartKey: [Int] {
         [holderHandle.entry.publication] + ([readingsHandle] + partHandles).map { $0.entry.publication } + [revision]
     }
@@ -40,6 +37,7 @@ import Observation
     var saveError: String?
     private var pendingPatch: PageJSON?
     private var preparePatch: (() async throws -> PageJSON)?
+    @ObservationIgnored private var saveAction = ConfirmedAction()
     var hasPendingEdit: Bool { pendingPatch != nil || preparePatch != nil }
     var hasUnfinishedEdits: Bool {
         busy || hasPendingEdit || manualEditors.values.contains { $0.pending != nil || $0.busy }
@@ -48,7 +46,6 @@ import Observation
     let resources: ResourceOwner
     private let holderHandle: ResourceHandle<HolderPage>
     private let readingsHandle: ResourceHandle<PageReadings>
-    /// The other parts of a holder page's charts read. They follow part 0, so a switch draws at once.
     private var partHandles: [ResourceHandle<PageReadings>] = []
     @ObservationIgnored private var merged: (key: [Int], value: PageReadings?)?
     private var mounted = 0
@@ -74,6 +71,11 @@ import Observation
         do { try await Task.sleep(for: .seconds(365 * 24 * 60 * 60)) } catch { }
     }
     var baseURL: URL { api.baseURL }
+    func rebind(_ client: APIClient) {
+        guard api.baseURL != client.baseURL else { return }
+        api = client
+        for editor in manualEditors.values { editor.rebind(client) }
+    }
     var nextRefreshAt: Double? { readings?.nextRefreshAt }
     func preference(_ id: String) -> PageChartPreference { preferences[id] ?? .init() }
     func remember(_ id: String, _ preference: PageChartPreference) { preferences[id] = preference }
@@ -81,20 +83,20 @@ import Observation
         let key = block["measure_id"].text
         if let editor = manualEditors[key] { return editor }
         let editor = PageManualEditor(measureID: key, cumulative: block["manual"]["model"].text == "cumulative_target", api: api, onWrite: { [resources] in
-            resources.invalidate { $0.contains("/page/readings") || $0.hasPrefix("/api/measures/") || $0 == PageResources.headlines.key }
+            resources.invalidate { $0.contains("/page/readings") || $0.hasPrefix("/api/measures/") }
         })
         manualEditors[key] = editor; return editor
     }
-    func refresh() async {
-        async let detail: () = holderHandle.refresh()
-        async let observations: () = readingsHandle.refresh()
+    func refresh(afterServerChange: Bool = false) async {
+        async let detail: () = read(holderHandle, afterServerChange)
+        async let observations: () = read(readingsHandle, afterServerChange)
         _ = await (detail, observations)
-        // Let the first view draw, then read the rest of the page.
         await Task.yield()
-        await refreshParts()
+        await refreshParts(afterServerChange: afterServerChange)
     }
-    /// For content whose page already holds the first reads: waits for any that have no answer
-    /// yet, a read still running included, and then reads the other chart parts.
+    private func read<Value>(_ handle: ResourceHandle<Value>, _ afterServerChange: Bool) async {
+        if afterServerChange { await handle.refreshAfterServerChange() } else { await handle.refresh() }
+    }
     func readAfterFirst() async {
         let holder = holderHandle, readings = readingsHandle
         await withTaskGroup(of: Void.self) { group in
@@ -104,9 +106,11 @@ import Observation
         await Task.yield()
         await refreshParts()
     }
-    func refreshParts() async {
+    func refreshParts(afterServerChange: Bool = false) async {
+        // A part added now starts its first read after the change.
+        let held = partHandles.count
         addParts()
-        for handle in partHandles { await handle.refresh() }
+        for (index, handle) in partHandles.enumerated() { await read(handle, afterServerChange && index < held) }
     }
     private func addParts() {
         guard let count = readingsHandle.value?.parts, partHandles.count < count - 1 else { return }
@@ -129,24 +133,35 @@ import Observation
         await retry()
     }
     private func submitPending() async throws {
-        if pendingPatch == nil, let preparePatch { pendingPatch = try await preparePatch(); self.preparePatch = nil }
         guard let patch = pendingPatch else { return }
-        let next = try await api.saveHolderPage(holder, patch: patch)
+        await showSaved(try await api.saveHolderPage(holder, patch: patch))
+    }
+    private func recorded() async throws -> Bool {
+        guard let patch = pendingPatch else { return false }
+        let accepted = try await api.holderPage(holder)
+        guard patch["expected_revision"].number != Double(accepted.pageRevision), accepted.page == patch["page"] else { return false }
+        await showSaved(accepted)
+        return true
+    }
+    private func showSaved(_ next: HolderPage) async {
         if next.pageRevision >= revision { holderHandle.accept(next) }
         pendingPatch = nil; saveError = nil
-        resources.invalidate([PageResources.headlines.key, holderHandle.key, readingsHandle.key] + partHandles.map(\.key))
-        // Read failure after acceptance must never become Retry save.
+        resources.invalidate([holderHandle.key, readingsHandle.key] + partHandles.map(\.key))
+        // A read failure after the server accepted a save must never become a Retry save.
         await refresh()
     }
     func retry() async {
         guard !busy else { return }; busy = true; defer { busy = false }
-        do { try await submitPending() } catch { saveError = error.localizedDescription }
+        if pendingPatch == nil, let preparePatch {
+            // This only reads the page, so a lost answer here saved nothing.
+            do { pendingPatch = try await preparePatch() } catch { saveError = ServerActionFailure.readMessage(error); return }
+            self.preparePatch = nil
+        }
+        do { _ = try await saveAction.run(recorded: recorded, send: submitPending) } catch { saveError = ServerActionFailure.message(error) }
     }
-    func discard() async { guard !busy else { return }; pendingPatch = nil; preparePatch = nil; saveError = nil; await refresh() }
+    func discard() async { guard !busy else { return }; pendingPatch = nil; preparePatch = nil; saveError = nil; saveAction = ConfirmedAction(); await refresh() }
 }
 
-/// AppStore owns this object across route and document recreation. Clean previous
-/// selections disappear immediately; unfinished edits stay until Save or discard.
 @MainActor @Observable final class PageSessionRoute {
     private var sessions: [String: PageSession] = [:]
     private var selected: String?
@@ -157,6 +172,7 @@ import Observation
         let key = LocalStore.server(api.baseURL) + ":" + id
         selected = key
         let session = sessions[key] ?? create()
+        session.rebind(api)
         sessions[key] = session
         prune()
         return session
@@ -171,7 +187,11 @@ struct PageChartPreference: Equatable { var range = "month"; var expanded = fals
 @MainActor @Observable final class PageManualEditor {
     let measureID: String
     let cumulative: Bool
-    private let api: APIClient
+    private var api: APIClient
+    func rebind(_ client: APIClient) {
+        readGeneration += 1
+        api = client
+    }
     private let onWrite: @MainActor () -> Void
     private(set) var state: PageManualState?
     private(set) var busy = false
@@ -226,7 +246,7 @@ struct PageChartPreference: Equatable { var range = "month"; var expanded = fals
     }
     private func failed(_ failure: Error) async {
         conflicted = (failure as? APIError)?.status == 409
-        error = conflicted ? "This reading changed. Discard edit to use the accepted value, or edit again." : failure.localizedDescription
+        error = conflicted ? "This reading changed. Discard edit to use the accepted value, or edit again." : ServerActionFailure.message(failure)
         if conflicted, let next = try? await api.manualState(measureID, date: cumulative ? nil : pending?.date) { accept(next) }
     }
     func retry() async {

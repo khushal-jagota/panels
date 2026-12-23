@@ -1,0 +1,32 @@
+[Unit]
+Description=Panels live environment
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Deployments/Panels/current
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PLAN_CONFIG_PATH=%h/Deployments/Panels/current/data/config.yaml
+Environment=PLAN_DB_PATH=%h/Deployments/Panels/current/data/planner.db
+Environment=PLAN_DISPATCHER_LOCK_PATH=%h/Deployments/Panels/current/data/dispatcher.lock
+Environment=PLAN_LOGS_DIR=%h/Deployments/Panels/current/logs
+Environment=PLAN_PORT=8767
+Environment=PLAN_SERVER_CONTROL_SOCKET=%h/Deployments/Panels/current/data/server-control.sock
+Environment=PLAN_BACKUP_DIR=%h/Deployments/Panels/current/data/backups
+ExecStart=%h/Deployments/Panels/current/app/bin/panels-launcher serve
+# The update installer waits 120 seconds for a stop, and systemd kills what remains before that.
+TimeoutStopSec=90
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+OOMPolicy=continue
+OOMScoreAdjust=-500
+MemoryAccounting=yes
+MemoryLow=1G
+CPUWeight=100
+Delegate=yes
+
+[Install]
+WantedBy=default.target

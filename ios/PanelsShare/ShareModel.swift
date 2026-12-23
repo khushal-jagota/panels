@@ -1,64 +1,70 @@
 import Foundation
 import Observation
 
-/// One share: what came in, where it goes, and the send.
 @MainActor @Observable final class ShareModel {
     enum Destination: Hashable { case choose, chief, manager(ShareManager) }
-    /// `waiting` is a pressed Send that waits for a photo or video to finish preparing.
-    enum Phase: Equatable { case ready, waiting, sending, failed(String) }
+    enum Phase: Equatable { case ready, waiting, sending, failed(Undelivered) }
 
     let client: ShareClient?
     var items: [ShareItem] = []
-    var message = "" { didSet { if message != oldValue { resetDelivery() } } }
-    /// The last list the sheet saw for this home, until the fresh one arrives.
+    var message = "" { didSet { if message != oldValue { startNewMessage() } } }
     private(set) var managers: [ShareManager] = []
-    /// Why the list is missing or stale, when the sheet must say so.
     private(set) var managersNote: String?
     private var pendingSuggestion: String?
     var destination: Destination = .chief {
         didSet {
             pendingSuggestion = nil
             if oldValue == .choose, destination != .choose { managersNote = nil }
-            if destination != oldValue { resetDelivery() }
+            if destination != oldValue { startNewMessage() }
         }
     }
     private(set) var phase: Phase = .ready
     /// One identity for this message at this destination, so Try Again cannot send it twice.
     private var senderMessageID = UUID().uuidString
     private var sentAt = Date()
-    /// Finished video uploads, kept when a later upload fails.
+    /// Uploads are kept through a failed transfer.
     private var uploads: [String: String] = [:]
     /// Try Again reuses the first POST body, because the server can already hold the message.
     private var frozenBody: ConversationSendBody?
+    /// A send of this message got no answer, so the server can already hold it.
+    private var mayHaveArrived = false
     @ObservationIgnored private var preparation: Task<Void, Never>?
-    @ObservationIgnored private let saved: UserDefaults
+    @ObservationIgnored private let saved: SavedShareManagers
     @ObservationIgnored private let finish: () -> Void
+    /// Where a share that did not go is kept for the app. Nil when this build has no such folder.
+    @ObservationIgnored private let failedShares: URL?
+    /// The share that the folder holds now.
+    private var keptID: String?
+    /// What this send holds, for the app.
+    private var outgoing: (owner: ConversationOwner, message: ConversationSend, content: [ConversationSend.Piece]?)?
 
-    /// No client means the app has not published a home address yet.
-    init(client: ShareClient?, suggestion: String? = nil, saved: UserDefaults = .standard, finish: @escaping () -> Void) {
+    init(client: ShareClient?, suggestion: String? = nil, saved: SavedShareManagers = .shared, failedShares: URL? = FailedShares.directory, finish: @escaping () -> Void) {
         self.client = client
         self.saved = saved
+        self.failedShares = failedShares
         self.finish = finish
+        // Earlier builds kept a list for each home here, where the app cannot erase it.
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("panels.share.managers.") {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         guard let client else { return }
         if let suggestion, suggestion != ShareSuggestion.identifier(home: client.baseURL, owner: .chief) {
             // A cached row cannot establish that a suggested Manager is still active.
             destination = .choose
             pendingSuggestion = suggestion
         } else {
-            managers = Self.savedManagers(client.baseURL, in: saved)
+            managers = saved.managers(for: client.baseURL)
         }
     }
 
     var destinationName: String {
         switch destination {
         case .choose: ""
-        case .chief: "The Boss"
+        case .chief: RoleName.boss
         case .manager(let manager): InlineMarkdown.label(manager.title)
         }
     }
-    /// Sending, or waiting to send: the note and the destinations hold still.
     var isBusy: Bool { phase == .waiting || phase == .sending }
-    /// The kind of the first item still preparing, which a waiting Send names.
     var preparingKind: ShareItem.Kind? { items.first { $0.preparing }?.kind }
 
     var canSend: Bool {
@@ -66,8 +72,6 @@ import Observation
         return !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || items.contains { $0.error == nil }
     }
 
-    /// Shows every shared item at once, then prepares them while the Manager list refreshes.
-    /// Neither holds Send.
     func load(_ providers: [NSItemProvider], titles: [String?] = []) async {
         guard let client else { return }
         let placeholders = ShareItems.placeholders(providers)
@@ -83,10 +87,16 @@ import Observation
 
     private func refreshManagers(_ client: ShareClient) async {
         do {
+            let client = try await client.current()
             let fresh = try await client.activeManagers()
             managers = fresh
             managersNote = nil
-            Self.save(fresh, for: client.baseURL, in: saved)
+#if os(iOS)
+            // The app can erase or change the home while the sheet is open.
+            if SharedServerAddress.read() == client.baseURL { saved.save(fresh, for: client.baseURL) }
+#else
+            saved.save(fresh, for: client.baseURL)
+#endif
             if let pendingSuggestion {
                 let match = fresh.first { ShareSuggestion.identifier(home: client.baseURL, owner: .manager($0.id)) == pendingSuggestion }
                 destination = match.map(Destination.manager) ?? .choose
@@ -103,7 +113,7 @@ import Observation
 #if os(iOS)
             if SharedServerAddress.read() == client.baseURL {
                 let ids = fresh.map { ShareSuggestion.identifier(home: client.baseURL, owner: .manager($0.id)) }
-                await ShareSuggestion.refresh(active: Set(ids + [ShareSuggestion.identifier(home: client.baseURL, owner: .chief)]), updates: [:])
+                await ShareSuggestion.refresh(home: client.baseURL, active: Set(ids + [ShareSuggestion.identifier(home: client.baseURL, owner: .chief)]), updates: [:])
             }
 #endif
         } catch let error as APIError where error.isUpdateRequired {
@@ -130,65 +140,101 @@ import Observation
         case .chief: owner = .chief; destinationID = "chief"
         case .manager(let manager): owner = .manager(manager.id); destinationID = manager.id
         }
+        let included = items.filter { $0.error == nil }
+        let text = ([message.trimmingCharacters(in: .whitespacesAndNewlines)] + included.compactMap(\.text))
+            .filter { !$0.isEmpty }.joined(separator: "\n\n")
+        func send(_ files: [ConversationSend.Piece]) -> ConversationSend {
+            ConversationSend(conversationId: nil, content: (text.isEmpty ? [] : [ConversationSend.Piece(text: text)]) + files,
+                senderMessageId: senderMessageID, sentAtUnixMilliseconds: Int64(sentAt.timeIntervalSince1970 * 1000))
+        }
+        // Each fault below keeps this message, also when the home cannot be found.
+        if frozenBody == nil { outgoing = (owner, send(included.compactMap(\.piece)), nil) }
         do {
+            let client = try await client.current()
             let body: ConversationSendBody
             if let frozenBody { body = frozenBody }
             else {
-                let included = items.filter { $0.error == nil }
-                let text = ([message.trimmingCharacters(in: .whitespacesAndNewlines)] + included.compactMap(\.text))
-                    .filter { !$0.isEmpty }.joined(separator: "\n\n")
                 var finished = uploads
                 let pieces: [ConversationSend.Piece]
                 do {
-                    pieces = try await client.resolveVideos(included.compactMap(\.piece),
-                        destination: VideoUploadDestination(kind: owner == .chief ? "chief" : "manager", id: destinationID, expectedConversationId: nil),
+                    pieces = try await client.uploadFiles(included.compactMap(\.piece), in: ShareFiles.directory,
+                        destination: UploadDestination(kind: owner == .chief ? "chief" : "manager", id: destinationID, expectedConversationId: nil),
                         uploads: &finished)
                     uploads = finished
                 } catch { uploads = finished; throw error }
-                let outgoing = ConversationSend(conversationId: nil,
-                    content: (text.isEmpty ? [] : [ConversationSend.Piece(text: text)]) + pieces,
-                    senderMessageId: senderMessageID, sentAtUnixMilliseconds: Int64(sentAt.timeIntervalSince1970 * 1000))
-                body = try ConversationSendBody(outgoing)
+                let resolved = send(pieces)
+                outgoing?.content = resolved.content
+                body = try ConversationSendBody(resolved)
                 frozenBody = body
             }
-            let delivery = try await client.sendConversation(owner, body: body)
+            let checked = try await client.checkedForSend()
+            let delivery: ConversationDelivery
+            do { delivery = try await checked.sendConversation(owner, body: body) }
+            catch {
+                if ServerConnectionFailure(error) == .uncertain || (error as? APIError)?.homeDidNotAnswer == true { mayHaveArrived = true }
+                throw error
+            }
             switch delivery.fate {
             case "refused":
-                phase = .failed("Not delivered: " + ConversationDelivery.refusalText(delivery.refusalReason) + ".")
+                fail(.refused, ConversationDelivery.refusalNote(delivery.refusalReason), .refused)
                 resetDelivery()
             case "suppressed":
-                phase = .failed("Not delivered: " + (delivery.reason ?? "no longer applicable") + ".")
+                fail(.refused, ConversationDelivery.suppressedNote(delivery.reason), .refused)
+                resetDelivery()
+            case _ where !delivery.accepted:
+                // The home keeps this ID as uncertain, so only a new one can go again.
+                fail(.unconfirmed(sameID: false), "", .uncertain)
                 resetDelivery()
             default:
+                forgetKept()
 #if os(iOS)
                 // Finish the donation before iOS can dismiss the extension.
-                if delivery.accepted {
-                    await ShareSuggestion.donate(home: client.baseURL, owner: owner)
-                }
+                await ShareSuggestion.donate(home: client.baseURL, owner: owner)
 #endif
                 ShareFiles.clear()
                 finish()
             }
-        } catch is URLError {
-            phase = .failed("Not sent. Your home could not be reached.")
         } catch {
-            phase = .failed("Not sent. " + error.localizedDescription)
+            if mayHaveArrived { fail(.unconfirmed(sameID: true), "", .mayHaveArrived) }
+            else { fail(.refused, "Not delivered · " + (ServerConnectionFailure(error) == nil ? error.localizedDescription : "Your home could not be reached"), .neverLeft) }
         }
     }
 
-    /// A refused message, or one with new text or another destination, is a new message.
+    private func fail(_ cause: Undelivered.Cause, _ note: String, _ result: FailedShare.Result) {
+        var undelivered = Undelivered(cause: cause, note: note, place: .share)
+        if keep(result, note: note) { undelivered.staysIn = destinationName }
+        phase = .failed(undelivered)
+    }
+    /// Saved at once, because iOS can end the sheet at any time. Returns whether the chat gets it.
+    private func keep(_ result: FailedShare.Result, note: String) -> Bool {
+        guard let client, let failedShares, let outgoing else { return false }
+#if os(iOS)
+        // The app can erase or change the home while the sheet is open.
+        guard SharedServerAddress.read() == client.baseURL else { return false }
+#endif
+        let earlier = keptID, id = outgoing.message.senderMessageId
+        let share = FailedShare(home: client.baseURL, owner: outgoing.owner, message: outgoing.message, result: result, note: note,
+                                uploads: uploads, sentContent: outgoing.content)
+        do { try FailedShares.save(share, files: ShareFiles.directory, in: failedShares) } catch { return false }
+        keptID = id
+        if let earlier, earlier != id { try? FailedShares.remove(earlier, in: failedShares) }
+        return true
+    }
+    private func forgetKept() {
+        if let keptID, let failedShares { try? FailedShares.remove(keptID, in: failedShares) }
+        keptID = nil
+    }
+
+    private func startNewMessage() {
+        if case .failed = phase { phase = .ready }
+        resetDelivery()
+    }
+
     private func resetDelivery() {
         senderMessageID = UUID().uuidString
         sentAt = Date()
         uploads = [:]
         frozenBody = nil
-    }
-
-    private static func managersKey(_ home: URL) -> String { "panels.share.managers." + home.absoluteString }
-    private static func savedManagers(_ home: URL, in saved: UserDefaults) -> [ShareManager] {
-        saved.data(forKey: managersKey(home)).flatMap { try? JSONDecoder().decode([ShareManager].self, from: $0) } ?? []
-    }
-    private static func save(_ managers: [ShareManager], for home: URL, in saved: UserDefaults) {
-        if let data = try? JSONEncoder().encode(managers) { saved.set(data, forKey: managersKey(home)) }
+        mayHaveArrived = false
     }
 }

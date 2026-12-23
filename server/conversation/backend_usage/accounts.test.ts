@@ -1,9 +1,3 @@
-/**
- * Distinct gap: the per-machine route tests prove that each machine keeps its own figures. They do
- * not prove that one account on two machines is one entry with its freshest figures, that an
- * account fails only when every machine failed, or that the one refresh reports each account
- * while it waits. This reuses the SQL fixture and machine lease; machines answer through stubs.
- */
 import { expect, test } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
 import { seed_machine_lease } from '../../machines/fixture.ts';
@@ -68,7 +62,6 @@ test('machines share usage by account and keep failures with the account they ch
   state.keep_usage_result(first_figures, HOME_MACHINE_ID, account);
   state.keep_usage_result(failed, HOME_MACHINE_ID, account);
 
-  // The only machine with figures switches accounts before it checks the new account's usage.
   const other = { ...account, account_label: 'other@example.com' };
   state.keep_vps_model_list(card(other.account_label));
   const by_label = (label: string) =>
@@ -83,7 +76,6 @@ test('machines share usage by account and keep failures with the account they ch
     failure: null,
   });
 
-  // The new account's first check fails after the machine has switched back.
   state.keep_vps_model_list(card(account.account_label));
   state.keep_usage_result(failed, HOME_MACHINE_ID, other);
   expect(state.read_account_usage(claude, HOME_MACHINE_ID)).toMatchObject({ failure: null });
@@ -109,10 +101,8 @@ test('machines share usage by account and keep failures with the account they ch
     used_percent: 55.5,
     remaining_percent: 45,
   });
-  // The popover's card on either machine shows the same entry.
   expect(state.read_account_usage(claude, HOME_MACHINE_ID)).toEqual(merged);
 
-  // One machine failing keeps the account good. Both failing marks it with the newest failure.
   state.keep_failed_usage(failed, ORIGINAL_MAC_MACHINE_ID, new Date('2026-12-01T12:00:00Z'));
   expect(read().accounts[0]!.failure).toBeNull();
   state.keep_failed_usage(failed, HOME_MACHINE_ID, new Date('2026-12-01T12:05:00Z'));
@@ -122,7 +112,6 @@ test('machines share usage by account and keep failures with the account they ch
   });
   expect(read().accounts[0]!.windows[0]!.used_percent).toBe(55.5);
 
-  // The run reports the account as checking until its last machine answers. A second caller joins.
   const answers = new Map(
     [HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID].map((id) => [id, new Deferred<void>()]),
   );
@@ -148,6 +137,52 @@ test('machines share usage by account and keep failures with the account they ch
   expect(read().refresh).toEqual({ running: false, accounts_checking: 0, accounts_in_run: 0 });
   expect(read().accounts[0]).toMatchObject({ checking: false, failure: null });
   expect(read().accounts[0]!.windows[0]!.used_percent).toBe(60);
-  // Start, each answer, and the end each tell open screens to read again.
   expect(announced).toBe(4);
+});
+
+// Risk: Usage lists a backend that the owner never used, or blames a machine that answered. The
+// test above has figures for every account, so it proves neither.
+test('a backend without figures shows only when it reports usage and is signed in', () => {
+  const database = fixture();
+  const state = new BackendStateStore(database);
+  const keep = (detail: string, outcome: 'unavailable' | 'unauthenticated' = 'unavailable') =>
+    state.keep_usage_result({ ...failed, outcome, detail }, HOME_MACHINE_ID);
+  const reports = (reports_allowance_usage: boolean) =>
+    state.keep_machine_capabilities(HOME_MACHINE_ID, claude, {
+      can_sign_in: false,
+      reports_allowance_usage,
+    });
+  const accounts = () =>
+    usage_accounts_json(
+      database.read((sql) => read_usage_accounts(sql, null)),
+      ['claude'],
+    ).accounts;
+  const signed_in = card(account.account_label);
+
+  state.keep_vps_model_list(signed_in);
+  keep('This backend does not report allowance.');
+  expect(accounts()).toEqual([]);
+  reports(false);
+  expect(accounts()).toEqual([]);
+
+  reports(true);
+  keep('The machine is unavailable.');
+  expect(accounts()[0]?.failure?.reason).toBe('the machine is unavailable');
+  keep('Claude is not installed.');
+  expect(accounts()[0]?.failure?.reason).toBe('Claude is not installed');
+
+  keep('Sign in.', 'unauthenticated');
+  const signed_out = { ...signed_in.identity!, status: 'unauthenticated' as const };
+  state.keep_vps_model_list({ ...signed_in, identity: { ...signed_out, account_label: null } });
+  expect(accounts()).toEqual([]);
+  state.keep_vps_model_list({ ...signed_in, installed: false, identity: null });
+  expect(accounts()).toEqual([]);
+
+  // Once it had figures, a later sign-out keeps them and says so.
+  state.keep_usage_result(figures(40, '2026-12-01T10:00:00Z'), HOME_MACHINE_ID, account);
+  keep('Sign in.', 'unauthenticated');
+  expect(accounts()[0]).toMatchObject({
+    windows: [{ used_percent: 40 }],
+    failure: { reason: 'not signed in' },
+  });
 });

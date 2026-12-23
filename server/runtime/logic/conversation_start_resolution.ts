@@ -1,15 +1,16 @@
-/** What Worker, Chief and Manager conversations start with, around the choice `run_choice.ts` owns. */
+import { CHIEF_LABEL, NO_FURTHER_REVIEW } from '../../shared/identity.ts';
 import type { RunChoice } from '../../conversation/logic/run_choice.ts';
 import { ConversationRoleMaterials, FLOOR_DEFAULT_ACCESS } from '../../conversation/contracts.ts';
 import type { ConversationAccess, WorkspacePathPolicy } from '../../conversation/contracts.ts';
 import { RECAP_MAX_CHARS } from '../../tickets/logic/recap.ts';
 const DISPLAY_TERMS =
-  ' In messages, recaps and proposals, use the roles User, The Boss, Manager and Worker. ' +
-  'Use User instead of Owner or You. Use staff for groups and counts, such as 12 staff working. Say Staff owned or Paired for stages. ' +
-  'Use Reviewer, Needs User review, Needs Manager review, Review at [stage], No further review, Approve and Send back. ' +
+  ` In messages, recaps and proposals, use the roles User, ${CHIEF_LABEL}, Manager and Worker. ` +
+  `Skills and commands call the User the owner, and ${CHIEF_LABEL} the Chief. ` +
+  'Use User instead of Owner or You. Call a Ticket a Worker, such as 12 Workers running. Commands, skills and stored data say Ticket for the same thing. Say Worker owned or Paired for stages. ' +
+  `Use Reviewer, Needs User review, Needs Manager review, Review at [stage], ${NO_FURTHER_REVIEW}, Approve and Send back. ` +
   'Distinguish User permission for tools from review of a proposal. Keep commands, identifiers and quotations exact.';
-const ROLE_DIRECTIVE_PREFIX =
-  'Start with the `panels` skill. It explains the system and is necessary, then drill through to your identity through the skills layers.';
+const role_directive = (role_skill: string): string =>
+  `Read the \`panels\` skill first, then \`${role_skill}\`. They explain the system and your job.`;
 export const WORKER_ROLE_TEXT =
   'You are the Ticket Worker. The full skills, workflow and Brief supplied here count as their kickoff reads. ' +
   'Follow all instructions. The saved guide wins conflicts. Read any missing skills and Ticket fields in full. ' +
@@ -24,25 +25,24 @@ function repositories_text(shared_workspace_folder: string): string {
 }
 function home_folder_text(shared_workspace_folder: string): string {
   return (
-    " Your start folder is your own. Use it to keep things for yourself: notes, scratch files, and rules you want to remember. Don't copy what is already recorded in Tickets or elsewhere in Panels." +
+    " Your start folder is your own. Use it to keep things for yourself: notes, scratch files, and rules you want to remember. Don't copy what is already recorded in Tickets or elsewhere in Regular Staff." +
     repositories_text(shared_workspace_folder)
   );
 }
 export function chief_role_text(shared_workspace_folder: string): string {
   return (
-    `${ROLE_DIRECTIVE_PREFIX} You are The Boss.${DISPLAY_TERMS}` +
+    `${role_directive('panels-chief-of-staff')} You are The Boss.${DISPLAY_TERMS}` +
     home_folder_text(shared_workspace_folder)
   );
 }
 export function manager_role_text(shared_workspace_folder: string): string {
-  return `${ROLE_DIRECTIVE_PREFIX} You are a Manager.${DISPLAY_TERMS}${repositories_text(shared_workspace_folder)}`;
+  return `${role_directive('panels-manager')} You are a Manager.${DISPLAY_TERMS}${repositories_text(shared_workspace_folder)}`;
 }
 export interface ConversationStartValues extends RunChoice {
   role_materials: ConversationRoleMaterials;
   workspace_folder: string;
   access: ConversationAccess;
   workspace_path_policy: WorkspacePathPolicy;
-  /** The machine whose code runs the new conversation. */
   machine_id: string;
 }
 export function worker_conversation_role_materials(ticket_id: string): ConversationRoleMaterials {
@@ -74,7 +74,6 @@ export function manager_role_materials(
     ],
   });
 }
-/** The resolved choice is `run_choice.ts`'s answer; these add what each role starts with. */
 export function resolve_manager_conversation_start(o: {
   manager_id: string;
   choice: RunChoice;

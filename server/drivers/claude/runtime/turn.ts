@@ -25,11 +25,11 @@ export class TurnInFlight {
   readonly token: TurnToken;
   readonly automatic_compaction: boolean;
   cancel_requested = false;
+  /** Claude answered the prompt itself with its error for a model that it cannot use. */
+  model_not_found = false;
   command_replies: string[] = [];
   readonly owned_steer_uuids = new Set<string>();
-  // The id the prompt was sent with. Null for a native command or automatic compaction.
   prompt_uuid: string | null = null;
-  // Every user message id this turn sent: its prompt and its steers.
   readonly sent_user_message_uuids = new Set<string>();
   held_result: ClaudeSdkMessage | null = null;
   steer_settlement_watch: { cancelled: Deferred<void>; task: Promise<void> } | null = null;

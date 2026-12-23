@@ -1,25 +1,23 @@
-/** The driver list the apps draw from: each driver's label, icon, colour and update flag. */
+import { has_update_recipe } from '../../conversation/snapshot/logic/install.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type {
   DriverIconMediaType,
   DriverPresentation,
   DriversResponse,
-} from '../../../web/src/lib/drivers/contracts.ts';
+} from '../../shared/drivers.ts';
 import type { CardDriver } from '../../conversation/snapshot/contracts.ts';
 import { DEFAULT_BACKEND_INSTANCE_ID } from '../built_in.ts';
 
 export interface DriverIconFile {
   readonly bytes: Buffer;
   readonly media_type: DriverIconMediaType;
-  /** The first 12 hex digits of the bytes' SHA-256: the URL version and the ETag. */
   readonly version: string;
 }
 const MEDIA_TYPES: Readonly<Record<string, DriverIconMediaType>> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
 };
-/** Read once per process, on first use. Keyed by the icon file's URL. */
 const icon_files = new Map<string, DriverIconFile>();
 
 export function driver_icon_file(driver: CardDriver): DriverIconFile {
@@ -43,15 +41,18 @@ function driver_presentation(driver: CardDriver): DriverPresentation {
     driver_kind: driver.driver_kind,
     label: driver.client.label,
     ...(driver.client.machine_named ? { machine_named: true } : {}),
+    ...(driver.client.account_name ? { account_name: driver.client.account_name } : {}),
+    ...(driver.client.installed_by_person
+      ? { installed_by_person: driver.client.installed_by_person }
+      : {}),
     icon: {
       url: `/api/drivers/${encodeURIComponent(driver.driver_kind)}/icon?v=${icon.version}`,
       media_type: icon.media_type,
       monochrome: driver.client.icon.monochrome,
     },
     accent_color: driver.client.accent_color,
-    // The update advisory's own precondition.
-    checks_for_updates:
-      recipe.registry_package_name !== null || recipe.native_update_command !== null,
+    checks_for_updates: driver.client.machine_named === true || has_update_recipe(recipe),
+    ...(driver.manifest.sign_out ? { signs_out: true } : {}),
   };
 }
 export function drivers_json(drivers: readonly CardDriver[]): DriversResponse {

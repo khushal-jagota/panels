@@ -1,11 +1,14 @@
-/** Existing isolated browser fixture controls, backed by the real conversation core. */
 import type { Area } from '../../core/authority/register.ts';
 import type { TestCompositionContext } from '../../core/start.ts';
 import { OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import { link_ticket_conversation } from '../../tickets/testing/conversation_link.ts';
-import { ConversationRoleMaterials, ConversationStartRequest } from '../contracts.ts';
+import {
+  ConversationRoleMaterials,
+  ConversationStartRequest,
+  PromptDeliveryMode,
+} from '../contracts.ts';
 import { text_message_content } from '../message_content.ts';
 import type { ScriptedBackendRegistry } from './scripted_registry.ts';
 import { ticketModelCatalogControl } from '../snapshot/testing/ticket_models.ts';
@@ -69,6 +72,7 @@ export function browserConversationControls(
             await core.send(identity(request), text_message_content(`queued message ${number}`), {
               sender_label: 'owner',
               sender_message_id: `sender-${number}`,
+              mode: PromptDeliveryMode.queue,
             });
           }
           return { ok: true };
@@ -110,7 +114,6 @@ export function browserConversationControls(
                 [id, conversation_id],
               );
             } else {
-              // No intent jumps a stage, so this test host marks the rail itself.
               tx.run("UPDATE tickets SET stage='needs_feedback',pending_proposal=NULL WHERE id=?", [
                 id,
               ]);

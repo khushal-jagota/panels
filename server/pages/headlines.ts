@@ -1,7 +1,4 @@
-/**
- * Each holder's headline: one chart or checklist block on a Manager or Chief page, and the
- * status its own rule gives today. The sidebar reads all of them at once.
- */
+import { CHIEF_ID, ORDINARY_MANAGERS } from '../managers/supervisors.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { read_page } from '../managers/pages.ts';
 import { calendar_parts } from './calendar.ts';
@@ -17,14 +14,13 @@ interface Holder {
   page_revision: number;
 }
 
-/** Every Manager, settled or not, and the Chief, whose page names a headline block. */
 function holders(sql: ReadSql): Holder[] {
   const found: Holder[] = [];
   const ids = sql
-    .all<{ id: string }>('SELECT id FROM managers WHERE page IS NOT NULL ORDER BY id')
+    .all<{ id: string }>(`SELECT id FROM ${ORDINARY_MANAGERS} WHERE page IS NOT NULL ORDER BY id`)
     .map((row) => row.id);
   for (const id of [null, ...ids]) {
-    const saved = read_page(sql, id);
+    const saved = read_page(sql, id ?? CHIEF_ID);
     if (saved.page?.headline && headline_block(saved.page))
       found.push({
         holder_kind: id === null ? 'chief' : 'manager',
@@ -36,7 +32,6 @@ function holders(sql: ReadSql): Holder[] {
   return found;
 }
 
-/** The page reduced to its headline block, so a status read reads nothing else. */
 function headline_subject(holder: Holder) {
   return {
     id: holder.holder_id ?? 'chief',
@@ -69,7 +64,6 @@ export function headlines_json(sql: ReadSql, now: Date): HeadlinesResponse {
   return { headlines, status_date: today, next_refresh_at };
 }
 
-/** Moves with any page, the measure data, and the day in each zone a chart headline reads. */
 export function headlines_revision(sql: ReadSql, now: Date): string {
   const parts: string[] = [calendar_parts(now)[0]];
   parts.push(

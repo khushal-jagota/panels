@@ -7,18 +7,15 @@ export type TicketsCardGroup<T extends WorkItemTicketFacts = WorkItemTicketFacts
   key: TicketsCardGroupKey;
   label: string;
   tickets: T[];
-  /** How many Tickets the group holds, which can be more than its loaded rows. */
   total: number;
   window?: W;
 };
 
-/** The active groups, in the sidebar's order. Backlogged and Done follow them. */
 export const TICKETS_CARD_ACTIVE_GROUPS = WORK_ITEM_TICKET_GROUPS.filter((group) => group.key !== "backlog" && group.key !== "done");
-/** "Needs User review" and "Paired" start open. A reader's choice lasts for the visit. */
+/** "Needs User review", "Needs User answer" and "Paired" start open. A reader's choice lasts for the visit. */
 export const ticketsCardGroupOpen = (key: string, chosen: Readonly<Record<string, boolean>>): boolean =>
-  chosen[key] ?? (key === "awaiting_approval" || key === "assigned");
+  chosen[key] ?? (key === "awaiting_approval" || key === "awaiting_answer" || key === "assigned");
 
-/** Closed groups need only their total. */
 export function ticketsCardWindow(
   owner: ViewOwner, key: WorkItemTicketGroupKey, total: number, open: boolean,
   page?: Pick<ViewWindowRequest, "anchor" | "direction">,

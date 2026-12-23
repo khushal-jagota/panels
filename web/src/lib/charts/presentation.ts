@@ -1,4 +1,5 @@
 import { linkLabels } from '../markdownLinks';
+import { calendarDayText } from '../calendarDay';
 import type { ChartBlock, ChartSeries, MeasureValue, HeadlineStatus, ChartProjection, ScalarChartPoint, CategoryChartRange, CategoryChartSummary, CategoryChartValue } from '../pageKit/contracts';
 import type { LineChartDatum } from './components/line-chart-integrated';
 
@@ -7,12 +8,6 @@ export type ChartRangeSelection = CategoryChartRange['id'] | string;
 const DAY_RANGES: CategoryChartRange['id'][] = ['week', 'month', 'all'];
 export const RANGE_LABELS: Record<CategoryChartRange['id'], string> = { week: 'Week', month: 'Month', all: 'All time', daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
 
-/**
- * The ranges a chart offers, in order. A bound chart offers the server's choices: Daily,
- * Weekly and Monthly on a date axis, else Week, Month and All time. An authored chart offers
- * its own ranges. A chart that follows one measure day by day keeps Week, Month and All time.
- * Hand-written points with no ranges offer nothing: there is nothing to switch.
- */
 export function rangeChoices(block: ChartBlock, projection?: ChartProjection): [string, string][] {
   if (block.binding) return (projection?.kind === 'category' ? projection.range_choices ?? DAY_RANGES : []).map(id => [id, RANGE_LABELS[id]]);
   if (block.ranges?.length) return block.ranges.map(range => [range.id, range.label]);
@@ -20,17 +15,14 @@ export function rangeChoices(block: ChartBlock, projection?: ChartProjection): [
   return [];
 }
 
-/** A chart opens on Month where it has one, else on its smallest unit. */
 export function openingRange(choices: readonly string[]): string | undefined {
   return choices.includes('month') ? 'month' : choices[0];
 }
 
-/** The viewer's saved range where the chart still offers it, else the opening range. */
 export function chosenRange(saved: string, choices: readonly string[]): string {
   return choices.includes(saved) ? saved : openingRange(choices) ?? saved;
 }
 
-/** Explicit suffixes are literal; word units supply their own separator. */
 export function readingSuffix(block: ChartBlock): string {
   if (block.format?.suffix !== undefined) return block.format.suffix;
   const unit = block.unit ?? '';
@@ -45,7 +37,19 @@ export function formatReading(block: ChartBlock, value: number): string {
   })}${readingSuffix(block)}`;
 }
 
-/** Compact readings keep fractional precision without padding whole numbers. */
+/** A reading as its author wrote it, unless the chart names a number of decimals. */
+export function formatWrittenReading(block: ChartBlock, value: number): string {
+  if (block.format?.decimals !== undefined || !Number.isFinite(value)) return formatReading(block, value);
+  return `${block.format?.prefix ?? ''}${writtenFormat.format(writtenNumber(value))}${readingSuffix(block)}`;
+}
+
+export const writtenFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 });
+
+export function writtenNumber(value: number): number {
+  // Fifteen digits drop the binary remainder of a stacked total, such as 0.1 + 0.2.
+  return Number.isInteger(value) ? value : Number(value.toPrecision(15));
+}
+
 export function formatTrimmedReading(block: ChartBlock, value: number): string {
   if (!Number.isFinite(value)) return 'No reading';
   return `${block.format?.prefix ?? ''}${value.toLocaleString('en-US', {
@@ -53,7 +57,6 @@ export function formatTrimmedReading(block: ChartBlock, value: number): string {
   })}${readingSuffix(block)}`;
 }
 
-/** Axis labels shorten from 1,000 up (600k, 1.5M); readings keep full precision. */
 export function formatAxisTick(block: ChartBlock, value: number): string {
   const prefix = block.format?.prefix ?? '';
   const suffix = readingSuffix(block);
@@ -62,7 +65,6 @@ export function formatAxisTick(block: ChartBlock, value: number): string {
   return prefix ? `${prefix}${number}${suffix}` : suffix === '%' ? `${number}%` : number;
 }
 
-/** Only retained field declarations establish count semantics; ratios remain fractional. */
 export function hasCountAxis(block: ChartBlock, projection?: ChartProjection, range = 'all'): boolean {
   const binding = block.binding;
   if (binding?.kind !== 'dataset' || !('field' in binding.metric) || projection?.kind !== 'category') return false;
@@ -71,35 +73,25 @@ export function hasCountAxis(block: ChartBlock, projection?: ChartProjection, ra
   return results.length > 0 && results.every(item => item.output.fields.find(item => item.name === field)?.kind === 'count');
 }
 
-/** The readings a chart draws, without its target. */
 export function chartReadings(data: LineChartDatum[]): number[] {
   return data.flatMap(datum => Object.entries(datum.values).flatMap(([key, reading]) => key !== 'target' && reading !== undefined ? [reading] : []));
 }
 
-/** Whole-number ticks: for a count field, or when every reading on show is a whole number. */
 export function hasWholeAxis(block: ChartBlock, data: LineChartDatum[], projection?: ChartProjection, range = 'all'): boolean {
   const readings = chartReadings(data);
   return hasCountAxis(block, projection, range) || (readings.length > 0 && readings.every(Number.isInteger));
 }
 
-/** What a measure chart's headline number is: the latest day ("Today so far" or its date), or the total of a summed chart. */
-export function measureHeadlineLabel(block: ChartBlock, headline: Pick<ChartHeadline, 'value' | 'label'>, today?: string): string | undefined {
+export function measureHeadlineLabel(block: ChartBlock, headline: Pick<ChartHeadline, 'value' | 'label' | 'day'>, today?: string): string | undefined {
   if (!block.measure_id || headline.value === undefined) return undefined;
   if (block.aggregate === 'sum' && headline.label === undefined) return 'Total';
   if (!headline.label) return undefined;
-  if (headline.label === today) return 'Today so far';
-  const day = new Date(headline.label + 'T12:00:00Z');
-  return Number.isNaN(day.getTime()) ? headline.label : day.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return headline.day !== undefined && headline.day === today ? 'Today so far' : headline.label;
 }
 
-/**
- * The two ends of an empty chart's frame: where its range starts, at the left, and where it ends,
- * at the right. A measure's Week and Month end today; its All time has no start until it has a
- * reading, so it shows only today. A dataset chart's range names both ends.
- */
 export function frameDays(block: ChartBlock, data: LineChartDatum[], projection: ChartProjection | undefined, range: string, today?: string): LineChartDatum[] {
   const day = (date: string, position: number): LineChartDatum => ({ key: date, label: date, position, values: {},
-    axisLabel: /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : date });
+    axisLabel: /^\d{4}-\d{2}-\d{2}$/.test(date) ? calendarDayText(date) : date });
   const selected = categoryRange(projection, range);
   let first = selected?.first_date ?? data[0]?.axisLabel ?? data[0]?.key, last = selected?.last_date ?? data.at(-1)?.axisLabel ?? data.at(-1)?.key;
   if (block.measure_id && !selected) {
@@ -112,7 +104,6 @@ export function frameDays(block: ChartBlock, data: LineChartDatum[], projection:
   return first && first !== last ? [day(first, 0), day(last, 1)] : [day(last, 1)];
 }
 
-/** A saved range a charts read can name. Anything else is no choice. */
 export function shownRange(range: unknown): CategoryChartRange['id'] | undefined {
   return typeof range === 'string' && Object.hasOwn(RANGE_LABELS, range) ? range as CategoryChartRange['id'] : undefined;
 }
@@ -123,26 +114,25 @@ export function categoryRange(projection: ChartProjection | undefined, range = '
   return projection.ranges.find(item => item.id === range) ?? projection.ranges.find(item => item.id === opening) ?? projection.ranges.find(item => item.id === 'all') ?? projection.ranges[0];
 }
 
-/** A bar's words: its day, its week or its month. */
 function periodLabels(range: CategoryChartRange['id'], date: string): { label: string; axisLabel: string } {
-  const day = new Date(date + 'T12:00:00Z'), format = (options: Intl.DateTimeFormatOptions) => day.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
+  const format = (options: Intl.DateTimeFormatOptions) => calendarDayText(date, options);
   if (range === 'monthly') return { label: format({ month: 'long', year: 'numeric' }), axisLabel: format({ month: 'short' }) };
   const short = format({ month: 'short', day: 'numeric' });
   return range === 'weekly' ? { label: `Week of ${short}`, axisLabel: short } : { label: short, axisLabel: short };
 }
 
-/** True when the x axis holds dates rather than named categories. Hand-written points count as dates only when every key is an ISO date. */
+const isFullDate = (label: string) => /^\d{4}-\d{2}-\d{2}$/.test(label) && !Number.isNaN(Date.parse(label));
+
 export function hasDateAxis(block: ChartBlock, data: LineChartDatum[], projection?: ChartProjection, range = 'all'): boolean {
   if (block.binding) return categoryRange(projection, range)?.axis === 'date';
   if (block.expectation || block.measure_id) return true;
-  return data.length > 0 && data.every(datum => /^\d{4}-\d{2}-\d{2}$/.test(datum.key));
+  return data.length > 0 && data.every(datum => isFullDate(datum.key));
 }
 
 export function categoryNumber(value: CategoryChartValue | null | undefined): number | undefined {
   return value?.status === 'value' && value.value !== null && Number.isFinite(value.value) ? value.value : undefined;
 }
 
-/** Coverage records source facts independently from numerical comparisons. */
 export function combinedCoverage(statuses: Array<MeasureValue['coverage_status'] | undefined>): MeasureValue['coverage_status'] {
   return statuses.includes('partial') ? 'partial' : statuses.includes('unknown') ? 'unknown' : statuses.includes('complete') ? 'complete' : 'not_applicable';
 }
@@ -174,6 +164,18 @@ export function selectedDomain(block: ChartBlock, range: string): ChartBlock['do
   return selected?.domain ?? block.domain;
 }
 
+/** Every label once, in the order of the first series. A label that only a later series has goes
+ *  before the next label that both have, or at the end. */
+function mergedLabels(series: ChartSeries[]): string[] {
+  const order: string[] = [];
+  for (const { points } of series) points.forEach(({ label }, index) => {
+    if (order.includes(label)) return;
+    const next = points.slice(index + 1).find(later => order.includes(later.label));
+    order.splice(next ? order.indexOf(next.label) : order.length, 0, label);
+  });
+  return order;
+}
+
 export function chartData(block: ChartBlock, values: MeasureValue[], range: ChartRangeSelection, projection?: ChartProjection): LineChartDatum[] {
   if (block.binding) {
     const selected = categoryRange(projection, range);
@@ -191,7 +193,6 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
       datum.values[series.key] = categoryNumber(point.actual);
       const summary = summaries.get(point.key);
       if (summary) datum.values.target = categoryNumber(summary.comparison);
-      // Dated summaries compare the whole population, never each category line.
       if (selected.axis === 'category' && series.key === 'actual') datum.comparisons = { actual: summary?.meets_expectation ?? null };
       if (selected.axis === 'date' && point.date) dates.set(point.key, point.date);
       points.set(point.key, datum);
@@ -206,8 +207,8 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
     const points = projection.points.filter(point => range !== 'week' && range !== 'month' || point.date <= projection.today && Date.parse(point.date) >= cutoff);
     const first = Date.parse(points[0]?.date ?? ''), last = Date.parse(points.at(-1)?.date ?? '');
     return points.map(point => ({
-      key: point.date, label: point.date,
-      axisLabel: new Date(point.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+      key: point.date, label: calendarDayText(point.date),
+      axisLabel: calendarDayText(point.date),
       ...(last > first ? { position: (Date.parse(point.date) - first) / (last - first) } : {}),
       values: { actual: point.actual.status === 'value' ? point.actual.value ?? undefined : undefined, target: point.expected.status === 'value' ? point.expected.value ?? undefined : undefined },
       breakBefore: { target: point.break_before },
@@ -225,8 +226,8 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
     const latest = actual.at(-1)?.date;
     const cutoff = latest ? Date.parse(latest) - (range === 'week' ? 6 : range === 'month' ? 29 : Infinity) * 86400000 : -Infinity;
     data = actual.filter(v => Date.parse(v.date) >= cutoff).map(v => ({
-      key: v.date, label: v.date,
-      axisLabel: new Date(v.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+      key: v.date, label: calendarDayText(v.date),
+      axisLabel: calendarDayText(v.date),
       values: { actual: v.value ?? undefined }, observation: v, coverage_status: v.coverage_status, coverage_reasons: v.coverage_reasons,
     }));
   } else {
@@ -236,8 +237,10 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
       d.values[seriesKey(series, index)] = p.value ?? undefined;
       points.set(p.label, d);
     }));
-    data = [...points.values()];
+    data = mergedLabels(selected).map(label => points.get(label)!);
   }
+  const dated = data.every(d => isFullDate(d.key));
+  if (dated) data.sort((a, b) => a.key.localeCompare(b.key));
   const first = Date.parse(data[0]?.key ?? ''), last = Date.parse(data.at(-1)?.key ?? '');
   return data.map(d => {
     const comparison = block.reference?.length ? referenceAt(block, d.key) : target;
@@ -245,7 +248,7 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
     const direction = block.direction ?? (block.kind === 'time-budget' ? 'atmost' : 'atleast');
     return {
       ...d,
-      ...(Number.isFinite(first) && last > first ? { position: (Date.parse(d.key) - first) / (last - first) } : {}),
+      ...(dated && last > first ? { position: (Date.parse(d.key) - first) / (last - first) } : {}),
       values: { ...missingCategories, ...d.values, ...(comparison === undefined ? {} : { target: comparison }) },
       ...(block.measure_id ? { comparisons: { actual: actual === undefined || comparison === undefined
         ? null : direction === 'atmost' ? actual <= comparison : actual >= comparison } } : {}),
@@ -262,7 +265,6 @@ export function referenceAt(block: ChartBlock, date: string): number | undefined
   return before.value + (after.value - before.value) * (Date.parse(date) - Date.parse(before.date)) / (Date.parse(after.date) - Date.parse(before.date));
 }
 
-/** A chart's own choices in this tab: its range, a folded chart's disclosure, and the lines its legend hides. */
 export function readChartPreference(key: string): { range: string; expanded: boolean; hidden: string[] } {
   try {
     const v = JSON.parse(sessionStorage.getItem(key) ?? 'null');
@@ -271,19 +273,16 @@ export function readChartPreference(key: string): { range: string; expanded: boo
   } catch { return { range: 'month', expanded: false, hidden: [] }; }
 }
 
-/** Inspection follows identity, so same-date corrections replace the displayed value. */
 export function inspectedReading(data: LineChartDatum[], activeKey: string | null): LineChartDatum | undefined {
   return data.find(d => d.key === activeKey) ?? data.at(-1);
 }
 
-/** A composition uses one shared observation, never each category's last known value. */
 export function compositionTotal(data: LineChartDatum[], reading: LineChartDatum | undefined): number | undefined {
   const keys = [...new Set(data.flatMap(d => Object.keys(d.values)))].filter(key => key !== 'target');
   if (!reading || !keys.length || keys.some(key => reading.values[key] === undefined)) return undefined;
   return keys.reduce((sum, key) => sum + reading.values[key]!, 0);
 }
 
-/** Whole-percent summaries preserve the total and put the largest category first. */
 export function allocationSummary(series: ChartSeries[], reading: LineChartDatum | undefined, summary?: CategoryChartSummary): string {
   const values = series.map((item, index) => ({ name: linkLabels(item.name), index, value: reading?.values[seriesKey(item, index)] }));
   if (values.some(item => item.value === undefined)) return summary ? 'Some category readings are unavailable' : 'Current reading unavailable';
@@ -297,7 +296,7 @@ export function allocationSummary(series: ChartSeries[], reading: LineChartDatum
   return shares.sort((a, b) => b.exact - a.exact || a.index - b.index).map(item => `${item.percent}% ${item.name.toLowerCase()}`).join(' · ');
 }
 
-export interface ChartHeadline { figureLabel?: string; value: number | undefined; target: number | undefined; label: string | undefined; missingCount: number; point?: ScalarChartPoint; categorySummary?: CategoryChartSummary; coverage_status?: MeasureValue['coverage_status']; coverage_reasons?: MeasureValue['coverage_reasons']; observations?: MeasureValue[] }
+export interface ChartHeadline { figureLabel?: string; value: number | undefined; target: number | undefined; label: string | undefined; day?: string; missingCount: number; point?: ScalarChartPoint; categorySummary?: CategoryChartSummary; coverage_status?: MeasureValue['coverage_status'] }
 
 export function chartHeadline(block: ChartBlock, data: LineChartDatum[], activeKey: string | null = null, projection?: ChartProjection, range = 'all'): ChartHeadline {
   if (block.binding) {
@@ -314,26 +313,26 @@ export function chartHeadline(block: ChartBlock, data: LineChartDatum[], activeK
   if (block.expectation) {
     const scalar = projection?.kind === 'scalar' ? projection : undefined;
     const reading = data.find(item => item.key === (activeKey ?? scalar?.summary_date));
-    return { value: reading?.values.actual, target: reading?.values.target, label: reading?.label, missingCount: data.filter(item => item.values.actual === undefined).length, point: scalar?.points.find(point => point.date === reading?.key), coverage_status: reading?.coverage_status, coverage_reasons: reading?.coverage_reasons, observations: reading?.observation ? [reading.observation] : [] };
+    return { value: reading?.values.actual, target: reading?.values.target, label: reading?.label, missingCount: data.filter(item => item.values.actual === undefined).length, point: scalar?.points.find(point => point.date === reading?.key), coverage_status: reading?.coverage_status };
   }
   const reading = inspectedReading(data, activeKey);
   const primary = block.measure_id ? 'actual' : selectedSeries(block, range)[0] ? seriesKey(selectedSeries(block, range)[0], 0) : 'actual';
   const missingCount = data.filter(d => d.values[primary] === undefined).length;
   if (block.stacked || block.kind === 'allocation') {
-    return { value: compositionTotal(data, reading), target: reading?.values.target, label: reading?.label, missingCount, coverage_status: reading?.coverage_status, coverage_reasons: reading?.coverage_reasons, observations: reading?.observation ? [reading.observation] : [] };
+    return { value: compositionTotal(data, reading), target: reading?.values.target, label: reading?.label, missingCount, coverage_status: reading?.coverage_status };
   }
   if (block.aggregate === 'sum' && !activeKey) {
     const sum = (key: string) => {
       const known = data.flatMap(d => d.values[key] === undefined ? [] : [d.values[key]!]);
       return known.length ? known.reduce((a, b) => a + b, 0) : undefined;
     };
-    return { value: sum(primary), target: sum('target'), label: undefined, missingCount, coverage_status: combinedCoverage([...data.map(item => item.coverage_status), ...(block.measure_id && missingCount ? ['unknown' as const] : [])]), coverage_reasons: [...new Set(data.flatMap(item => item.coverage_reasons ?? []))], observations: data.flatMap(item => item.observation ? [item.observation] : []) };
+    return { value: sum(primary), target: sum('target'), label: undefined, missingCount, coverage_status: combinedCoverage([...data.map(item => item.coverage_status), ...(block.measure_id && missingCount ? ['unknown' as const] : [])]) };
   }
   const value = reading?.values[primary];
-  return { value: (block.kind === 'progress' || block.kind === 'time-budget') && value !== undefined && value < 0 ? undefined : value, target: reading?.values.target, label: reading?.label, missingCount, coverage_status: reading?.coverage_status, coverage_reasons: reading?.coverage_reasons, observations: reading?.observation ? [reading.observation] : [] };
+  return { value: (block.kind === 'progress' || block.kind === 'time-budget') && value !== undefined && value < 0 ? undefined : value, target: reading?.values.target, label: reading?.label, day: reading?.key, missingCount, coverage_status: reading?.coverage_status };
 }
 
-export function chartTone(block: ChartBlock, value: number | undefined, target: number | undefined, point?: ScalarChartPoint, categorySummary?: CategoryChartSummary, _coverage_status?: MeasureValue['coverage_status']): HeadlineStatus {
+export function chartTone(block: ChartBlock, value: number | undefined, target: number | undefined, point?: ScalarChartPoint, categorySummary?: CategoryChartSummary): HeadlineStatus {
   if (block.binding) return categorySummary?.meets_expectation == null ? 'neutral' : categorySummary.meets_expectation ? 'good' : block.below_target_tone ?? 'bad';
   if (block.expectation) return point?.meets_expectation == null ? 'neutral' : point.meets_expectation ? 'good' : block.below_target_tone ?? 'bad';
   if (value === undefined || target === undefined) return 'neutral';
@@ -341,7 +340,7 @@ export function chartTone(block: ChartBlock, value: number | undefined, target: 
   return good ? 'good' : block.below_target_tone ?? 'bad';
 }
 
-export function comparisonText(block: ChartBlock, value: number | undefined, target: number | undefined, point?: ScalarChartPoint, categorySummary?: CategoryChartSummary, _coverage_status?: MeasureValue['coverage_status']): string {
+export function comparisonText(block: ChartBlock, value: number | undefined, target: number | undefined, point?: ScalarChartPoint, categorySummary?: CategoryChartSummary): string {
   if (block.binding && categorySummary?.difference == null) return '';
   if (block.expectation && point?.difference == null) return '';
   if (value === undefined || target === undefined) return '';
@@ -362,7 +361,6 @@ export function comparisonText(block: ChartBlock, value: number | undefined, tar
   return `${amount} ${block.direction === 'atmost' ? (signedDifference <= 0 ? 'under' : 'over') : (signedDifference >= 0 ? 'above' : 'below')} ${label}`;
 }
 
-/** Ring quantities come from the selected backend summary, not plotted sums. */
 export function allocationData(data: LineChartDatum[], series: ChartSeries[], selected?: CategoryChartRange, activeKey: string | null = null): { reading: LineChartDatum | undefined; series: ChartSeries[]; total: number | undefined; summary?: CategoryChartSummary } {
   if (!selected) {
     const reading = inspectedReading(data, activeKey);

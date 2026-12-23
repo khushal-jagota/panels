@@ -1,7 +1,6 @@
 /**
- * The attempt-resumes step on live recovery shapes. The risk is the cutover: an attempt that
- * deploy recovery meant to resume must resume once, without repeating notes that arrived, and an
- * alert that recovery withheld for another reason must not go out now that the flag is gone.
+ * Cutover risk: a deploy-recovery attempt must resume once without repeating arrived notes, and
+ * an alert withheld for another reason must not go out.
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -34,6 +33,9 @@ it('resumes the attempts deploy recovery held once, and records other withheld a
     baseline: BASELINE_SEED,
   });
   const db = new BetterSqlite3(path);
+  db.prepare(
+    "INSERT INTO chief_settings(employee_id,label,employee_backend,employee_launch_model) VALUES('chief_of_staff','The Boss','codex','m')",
+  ).run();
   db.prepare(
     "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('m','Home','server','cyan',1)",
   ).run();
@@ -106,8 +108,6 @@ it('resumes the attempts deploy recovery held once, and records other withheld a
   const resumed = after
     .prepare("SELECT attempt_id FROM ticket_step_attempts WHERE state='queued'")
     .get() as { attempt_id: number };
-  // The resume gets its opener. The withheld alert counts as sent, and the visible one is left
-  // for the rule set to derive.
   assert.deepEqual(
     after.prepare('SELECT need_key,state,recipient_kind FROM needs ORDER BY need_key').all(),
     [

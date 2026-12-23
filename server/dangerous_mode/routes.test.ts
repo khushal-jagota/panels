@@ -14,9 +14,8 @@ import type { ConversationSystem } from '../conversation/contracts.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import { routes } from './routes.ts';
 
-// Distinct risk: only the owner may change Dangerous mode, which is stricter than the rule for
-// Panels itself, where the Chief stands as high as the owner. Inject crosses the real identity,
-// middleware and admission hooks with each caller's real credential, without a server host.
+// Risk: Only the owner may change Dangerous mode, which is stricter than the Chief's rule for
+// Panels itself.
 const OWNER_LOGIN = { 'tailscale-user-login': 'owner@example.test' };
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -27,7 +26,7 @@ async function host() {
     path = join(dir, 'db.sqlite');
   const setup = new BetterSqlite3(path);
   setup.exec(
-    `CREATE TABLE recipient_lifecycles(recipient_kind TEXT,recipient_id TEXT,generation INTEGER,retiring INTEGER); CREATE TABLE managers(id TEXT PRIMARY KEY); CREATE TABLE tickets(id TEXT PRIMARY KEY,manager_kind TEXT,manager_id TEXT,conversation_id TEXT); CREATE TABLE ticket_conversations(conversation_id TEXT PRIMARY KEY,ticket_id TEXT); CREATE TABLE agents(agent_key TEXT PRIMARY KEY,conversation_id TEXT); CREATE TABLE agent_launch_tokens(token_hash TEXT PRIMARY KEY,conversation_id TEXT UNIQUE); INSERT INTO managers VALUES ('m'); INSERT INTO tickets VALUES ('t','manager','m','c_worker'); INSERT INTO agents VALUES ('chief_of_staff','c_chief'),('manager_m','c_manager');
+    `CREATE TABLE recipient_lifecycles(recipient_kind TEXT,recipient_id TEXT,generation INTEGER,retiring INTEGER); CREATE TABLE managers(id TEXT PRIMARY KEY); CREATE TABLE tickets(id TEXT PRIMARY KEY,manager_id TEXT,conversation_id TEXT); CREATE TABLE ticket_conversations(conversation_id TEXT PRIMARY KEY,ticket_id TEXT); CREATE TABLE agents(agent_key TEXT PRIMARY KEY,conversation_id TEXT); CREATE TABLE agent_launch_tokens(token_hash TEXT PRIMARY KEY,conversation_id TEXT UNIQUE); INSERT INTO managers VALUES ('m'),('chief'); INSERT INTO tickets VALUES ('t','m','c_worker'); INSERT INTO agents VALUES ('manager_chief','c_chief'),('manager_m','c_manager');
      CREATE TABLE dangerous_mode (id INTEGER PRIMARY KEY CHECK (id=1), enabled INTEGER NOT NULL CHECK (enabled IN (0,1)), changed_at INTEGER NOT NULL);`,
   );
   setup.close();
@@ -70,13 +69,11 @@ test('the owner turns Dangerous mode on and off, and each change settles the wai
   expect((await turn(OWNER_LOGIN, true)).statusCode).toBe(200);
   expect(await enabled()).toBe(true);
   expect(settle).toHaveBeenCalledTimes(1);
-  // A failed settle is logged. The switch is already saved, so the owner still gets it back.
   settle.mockRejectedValueOnce(new Error('a release failed'));
   const off = await turn(OWNER_LOGIN, false);
   expect(off.statusCode).toBe(200);
   expect(off.json().enabled).toBe(false);
   expect(await enabled()).toBe(false);
-  // Off also settles: it gives back the asks that Dangerous mode claimed and did not answer.
   expect(settle).toHaveBeenCalledTimes(2);
 });
 
@@ -87,7 +84,6 @@ const callers: [
   ['the Chief', (database) => launch_headers(database, 'c_chief')],
   ['a Manager', (database) => launch_headers(database, 'c_manager')],
   ['a Worker', (database) => launch_headers(database, 'c_worker')],
-  // The CLI on his own device, with his login and no agent credential, is not the owner.
   [
     'the CLI',
     () => ({
@@ -96,7 +92,6 @@ const callers: [
     }),
   ],
 ];
-// One case walks every agent credential and the CLI through both directions.
 test('the Chief, a Manager, a Worker and the CLI cannot turn Dangerous mode on or off', async () => {
   const { database, turn, enabled, settle } = await host();
   const refuse_all = async (wanted: boolean) => {
@@ -110,6 +105,5 @@ test('the Chief, a Manager, a Worker and the CLI cannot turn Dangerous mode on o
   await refuse_all(true);
   expect((await turn(OWNER_LOGIN, true)).statusCode).toBe(200);
   await refuse_all(false);
-  // Only the owner's own change settled the waiting asks.
   expect(settle).toHaveBeenCalledTimes(1);
 });

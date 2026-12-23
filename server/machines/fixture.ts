@@ -1,4 +1,3 @@
-/** Synthetic machine reports for fictional workspaces and tests. */
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import type { WireValue } from '../executor/contracts.ts';
@@ -12,6 +11,7 @@ export function machine_lease_request(): WireValue<'LeaseRequest'> {
       application_revision: 'fixture',
       executor_incarnation: '11111111-1111-4111-8111-111111111111',
       supports_work_moves: true,
+      supports_user_input_decline: true,
     },
     process_id: 42,
     mac_wall_clock_ms: 100,
@@ -22,13 +22,15 @@ export function machine_lease_request(): WireValue<'LeaseRequest'> {
     working_turns: [],
     admission_stopped: false,
     going_to_sleep: false,
+    command_runs: true,
     driver_kinds: BUILT_IN_MANIFESTS.map((driver) => driver.driver_kind),
     cleanup_uncertainties: [],
     legacy_cleanup_notice: null,
+    brings_ticket_files: true,
+    brings_homes: true,
   };
 }
 
-/** A time beyond any test clock keeps the machine present. Use zero for an away machine. */
 export function seed_machine_lease(
   tx: TransactionSql,
   machine_id: string,

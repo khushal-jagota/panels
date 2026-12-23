@@ -1,14 +1,16 @@
-/** ACP owns framing, validation, correlation, and cancellation. This layer owns ordering. */
 import { Readable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { ndJsonStream, RequestError } from '@agentclientprotocol/sdk/unstable';
 import type {
   AnyMessage,
+  InitializeResponse,
   JsonRpcId,
   Stream,
   SessionNotification,
   RequestPermissionRequest,
   RequestPermissionResponse,
+  CreateElicitationRequest,
+  CreateElicitationResponse,
 } from '@agentclientprotocol/sdk/unstable';
 import type * as Rpc from '../../node_modules/@agentclientprotocol/sdk/dist/core/jsonrpc.js';
 import type * as Validators from '../../node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/zod.gen.js';
@@ -35,13 +37,8 @@ import {
 } from './configuration.ts';
 import { Deferred } from '../../core/deferred.ts';
 
-// 2.6.0's public ClientApp starts handlers without awaiting them, and replies bypass
-// its handlers. Use the official lower-level middleware and schemas from this exact
-// pin, with an admission gate before the SDK can read the next frame. No JSON-RPC
-// correlation or protocol parser is implemented here. Tests pin these internal APIs.
-// The package exports neither Connection nor its generated validators. Relative
-// node_modules imports above preserve their exact official types without a second
-// handwritten protocol interface. An SDK upgrade requires a new review of this file.
+// The SDK's public ClientApp in 2.6.0 starts handlers without awaiting them, and replies bypass
+// its handlers.
 const sdk_root = import.meta.resolve('@agentclientprotocol/sdk/unstable');
 const rpc = (await import(new URL('../../core/jsonrpc.js', sdk_root).href)) as typeof Rpc;
 const validators = (await import(
@@ -50,13 +47,21 @@ const validators = (await import(
 
 export interface AcpHandlers {
   session_update?(params: SessionNotification): Promise<void>;
-  /** Admission completes after the ask reaches the core. The answer stays parked. */
   request_permission?(
     params: RequestPermissionRequest,
     id: JsonRpcId,
   ): Promise<{ answer: Promise<RequestPermissionResponse> }>;
+  /** An interactive question. Admission completes after it reaches the core; the answer stays parked. */
+  request_input?(
+    params: CreateElicitationRequest,
+    id: JsonRpcId,
+  ): Promise<{ answer: Promise<CreateElicitationResponse> }>;
   log?(error: unknown): void;
 }
+/** The agent's reply, and whether the agent itself sent `promptCapabilities.image: false`. */
+export type AcpInitializeResponse = InitializeResponse & {
+  readonly declares_images_unsupported: boolean;
+};
 export interface AcpRequest<T> {
   readonly written: Promise<void>;
   /**
@@ -70,10 +75,23 @@ export interface AcpRequest<T> {
 export interface AcpRequestOptions {
   timeout_ms?: number;
   signal?: AbortSignal;
-  /** Receipt of a correlated frame precedes SDK validation and response settlement. */
   on_reply?: () => void;
-  /** Complete caller-owned reply effects before the next inbound frame. Raw response stays independent. */
+  /**
+   * Complete caller-owned reply effects before the next inbound frame; the raw response stays
+   * independent.
+   */
   after_response?: () => Promise<void>;
+}
+/** The SDK reports a missing or malformed image claim as false, so read the claim before its defaults. */
+function parse_initialize_response(value: unknown): AcpInitializeResponse {
+  const response = validators.zInitializeResponse.parse(value);
+  const sent = value as {
+    agentCapabilities?: { promptCapabilities?: { image?: unknown } | null } | null;
+  };
+  return {
+    ...response,
+    declares_images_unsupported: sent.agentCapabilities?.promptCapabilities?.image === false,
+  };
 }
 interface WriteReceipt {
   method: string;
@@ -97,6 +115,8 @@ export class AcpClient {
   private readonly response_effects = new Map<JsonRpcId, ResponseEffect>();
   private readonly response_receipts = new Map<JsonRpcId, Deferred<void>>();
   private readonly active_answers = new Set<Deferred<never>>();
+  /** Inbound request ids that still wait for their one reply. */
+  private readonly open_request_ids = new Set<JsonRpcId>();
   private failure: unknown = null;
   private gate: Deferred<void> | null = null;
   private stopped = false;
@@ -155,13 +175,13 @@ export class AcpClient {
                   candidate.request === 'id' in message,
               );
               if (receipt && 'id' in message && !receipt.effect.completed) {
-                // Observe only the official SDK-generated id. The SDK still owns
-                // correlation and response parsing. The write receipt remains later.
                 receipt.effect.id = message.id;
                 this.response_effects.set(message.id, receipt.effect);
               }
             }
             if (receipt) receipt.write_started = true;
+            // The agent may use the id again as soon as it can read this reply.
+            if (!('method' in message)) this.open_request_ids.delete(message.id);
             await writer.write(message);
             if (receipt) {
               this.receipts.delete(receipt);
@@ -186,6 +206,17 @@ export class AcpClient {
         // Capture this frame's gate before an answer or callback yields control.
         const admitted = this.gate;
         try {
+          if (message.kind === 'request') {
+            // Two open requests with one id cannot be told apart by their replies, so an answer to
+            // one could grant the other. Neither gets a reply: the wire ends, and the turn with it.
+            if (this.open_request_ids.has(message.responder.id)) {
+              const reused = new Error('the agent reused the id of a request that is still open');
+              this.log(reused);
+              this.fail(reused);
+              return rpc.Handled.yes();
+            }
+            this.open_request_ids.add(message.responder.id);
+          }
           if (message.kind === 'notification') {
             if (message.method === 'session/update') {
               require_strict_session_notification(message.params);
@@ -206,13 +237,25 @@ export class AcpClient {
                 if (!this.stopped) this.log(error);
               })
               .finally(() => this.active_answers.delete(interrupted));
+          } else if (message.method === 'elicitation/create' && this.handlers.request_input) {
+            validators.zCreateElicitationRequest.parse(message.params);
+            // The parsed copy drops the schema keys that the SDK does not know. A driver must see
+            // every constraint to refuse a form it cannot honor, so it gets the form as sent.
+            const params = message.params as CreateElicitationRequest;
+            const parked = await this.handlers.request_input(params, message.responder.id);
+            const interrupted = new Deferred<never>();
+            this.active_answers.add(interrupted);
+            void Promise.race([parked.answer, interrupted.promise])
+              .then((answer) => message.responder.respond(answer))
+              .catch((error) => {
+                if (!this.stopped) this.log(error);
+              })
+              .finally(() => this.active_answers.delete(interrupted));
           } else if (message.kind === 'request') {
             await message.responder.respondWithError(RequestError.methodNotFound(message.method));
           }
           return rpc.Handled.yes();
         } catch (error) {
-          // Schema failures still release admission. The SDK owns the error response
-          // for requests; malformed notifications are logged and dropped.
           this.log(error);
           if (message.kind === 'notification') return rpc.Handled.yes();
           throw error;
@@ -238,9 +281,7 @@ export class AcpClient {
   private log(error: unknown): void {
     try {
       this.handlers.log?.(error);
-    } catch {
-      /* Diagnostic failure must not block cleanup. */
-    }
+    } catch {}
   }
   private require_wire(): void {
     if (this.failure !== null) throw this.failure;
@@ -297,7 +338,7 @@ export class AcpClient {
         );
       const response_schema = (
         {
-          initialize: validators.zInitializeResponse,
+          initialize: { parse: parse_initialize_response },
           'session/new': validators.zNewSessionResponse.passthrough(),
           'session/load': validators.zLoadSessionResponse.passthrough(),
           'session/set_mode': validators.zSetSessionModeResponse,
@@ -316,10 +357,8 @@ export class AcpClient {
           clearTimeout(timer);
           options.signal?.removeEventListener('abort', aborted);
         });
-      // A cancellation can precede the actual request write. Keep its write
-      // receipt independent: the SDK still sends that request and its cancellation.
-      // Do not put effects behind response itself: turn ending awaits that raw
-      // promise, while this separate barrier awaits the completed ending.
+      // Do not put effects behind the response promise itself, because turn ending awaits that
+      // raw promise.
       const finish_effect = () => options.after_response?.();
       void response
         .then(finish_effect, finish_effect)
@@ -368,13 +407,11 @@ export class AcpClient {
   }
 }
 
-/** What the launcher runs. The environment is complete apart from supervision and scratch. */
 export interface AcpSpawn {
   readonly argv: readonly string[];
   readonly environment: Readonly<Record<string, string>>;
 }
 export interface AcpLauncherOptions {
-  /** The agent's display name, used in this launcher's own error text. */
   readonly label: string;
   readonly custody_sink?: BackendEventSink;
 }
@@ -382,7 +419,6 @@ export interface AcpLauncherOptions {
 export class AcpLauncher {
   private readonly child_processes: OwnedChildProcesses;
   private readonly worker_supervision: WorkerSupervisionRuntime;
-  // Only this supervision contract requires an empty descendant cgroup for a successful stop.
   get stop_requires_empty_group(): boolean {
     return this.worker_supervision.primitives.requires_containment === true;
   }
@@ -436,7 +472,7 @@ export class AcpLauncher {
   ): Promise<AcpClient> {
     try {
       const environment = { ...launch.environment };
-      // Every launch writes its supervision record before spawn. Only a Worker or a Manager gets scratch.
+      // Every launch writes its supervision record before spawn.
       const ticket_id = worker_ticket_id(resolved_start);
       const supervisor = await WorkerSupervisor.create(
         environment,
@@ -580,9 +616,7 @@ export class AcpLauncher {
         if (this.sealed) return;
         try {
           handlers.log?.(error);
-        } catch {
-          /* Cleanup precedes diagnostics. */
-        }
+        } catch {}
       });
       return client;
     } catch (error) {
@@ -590,9 +624,7 @@ export class AcpLauncher {
         await this.registration.catch(() => {});
         if (this.owned?.child.pid === undefined) await this.supervisor?.cancel_unspawned();
         await this.stop_owned();
-      } catch {
-        // Cleanup reports its own failure. Startup preserves its original failure.
-      }
+      } catch {}
       const detail = error instanceof Error ? error.message : String(error);
       const tail = this.standard_error_tail()?.trim();
       throw new BackendSpawnFailed(tail ? `${detail}: ${tail}` : detail, { cause: error });
@@ -644,9 +676,7 @@ export class AcpLauncher {
     this.client?.close();
     try {
       await this.starting;
-    } catch {
-      /* Startup owns its own reported failure. */
-    }
+    } catch {}
     this.client?.close();
     await this.stop_owned(options);
   }
@@ -666,9 +696,7 @@ export class AcpLauncher {
       this.stderr_failure_reported = true;
       try {
         this.cleanup_log?.(this.stderr_reader_failure);
-      } catch {
-        /* A failed diagnostic cannot block process cleanup. */
-      }
+      } catch {}
     }
     try {
       const supervisor = this.supervisor;
@@ -690,9 +718,7 @@ export class AcpLauncher {
         this.cleanup_failure_reported = true;
         try {
           this.cleanup_log?.(failure);
-        } catch {
-          /* Diagnostics cannot change the cleanup result. */
-        }
+        } catch {}
       }
       throw failure;
     }

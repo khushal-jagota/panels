@@ -1,13 +1,10 @@
-/** JSON intake retains exact integers and numeric kinds for validation and storage. */
 import { is_record } from '../records.ts';
 
-/** Exact-number markers represent JSON numbers, not dictionary values. */
 export function is_json_record(value: unknown): value is Record<string, unknown> {
   return is_record(value) && !(value instanceof JsonNumber);
 }
 
 export type JsonNumberKind = 'integer' | 'float';
-/** The server's document form retains numeric kinds until an explicit validation projection. */
 export type NumericJSON<T> = T extends number
   ? T | JsonNumber
   : T extends readonly (infer Item)[]
@@ -24,7 +21,6 @@ type NativeParse = (
 ) => unknown;
 const rawJSON = (JSON as unknown as { rawJSON(text: string): unknown }).rawJSON;
 
-/** Explicit numeric metadata survives document validation and emits a JSON number on the wire. */
 export class JsonNumber {
   readonly #source: string;
   readonly kind: JsonNumberKind;
@@ -37,7 +33,6 @@ export class JsonNumber {
     this.value = Number(source);
     Object.freeze(this);
   }
-  /** Preserve the original token when a migration edits adjacent JSON fields. */
   original_json(): unknown {
     return rawJSON(this.#source);
   }
@@ -47,7 +42,6 @@ export class JsonNumber {
     return this.value;
   }
 }
-/** Native JSON preserves exact markers without claiming unsafe floats as exact integers. */
 export function stringify_numeric_json(payload: unknown): string {
   return JSON.stringify(payload, (_key, value: unknown) =>
     typeof value === 'bigint'
@@ -85,7 +79,6 @@ export function parse_numeric_json(text: string): unknown {
     return new JsonNumber(context.source);
   });
 }
-/** Validation uses this projection, never replaces the original numeric marker. */
 export function numeric_value(value: unknown): number | undefined {
   return value instanceof JsonNumber ? value.value : typeof value === 'number' ? value : undefined;
 }
@@ -105,7 +98,6 @@ export function clone_numeric_json(value: unknown): unknown {
     Object.entries(value).map(([key, item]) => [key, clone_numeric_json(item)]),
   );
 }
-/** Python json.dumps(value, ensure_ascii=False), with its ordinary spaced separators. */
 type PythonJSONOptions = {
   sort_keys?: boolean;
   compact?: boolean;

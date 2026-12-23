@@ -1,8 +1,6 @@
-/** Shared factual projection of model_resolution/contracts.py. No admission authority. */
 import type { TicketLocale } from "../ticketMachines";
 import type { ConversationBackendKey } from "./wire";
 
-/** Advisory metadata read. Writes and admission independently revalidate. */
 export type TicketBackendScope = {
   ticket_id: string;
   locale?: TicketLocale;
@@ -12,7 +10,6 @@ export type TicketBackendScope = {
   employee_launch_reasoning_effort?: string | null;
 };
 
-/** Existing creation-draft authority; it never creates a Ticket. */
 export type DraftBackendScope = {
   ticket_id?: never;
   worker_type: string;

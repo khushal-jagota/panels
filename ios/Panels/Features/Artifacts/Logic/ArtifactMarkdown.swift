@@ -5,78 +5,126 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
     let id: Int
     let kind: Kind
     let text: String
-    /// A closed `panels-chart` fence whose spec the web would draw. Any other fence stays code.
     var chart: ArtifactChart? = nil
 
     static func parse(_ source: String) -> [Self] {
         var blocks: [Self] = []
         var paragraph: [String] = []
+        var quote: [String] = []
         var code: [String] = []
-        // The opening run (three or more backticks or tildes) and the text after it.
-        var fence: (run: String, info: String)?
+        var fence: Fence?
         func add(_ kind: Kind, _ text: String, chart: ArtifactChart? = nil) {
             blocks.append(Self(id: blocks.count, kind: kind, text: text, chart: chart))
         }
         func flush() {
             if !paragraph.isEmpty { add(.paragraph, paragraph.joined(separator: "\n")); paragraph = [] }
+            if !quote.isEmpty {
+                let text = quote.joined(separator: "\n").trimmingCharacters(in: .newlines)
+                if !text.isEmpty { add(.quote, text) }
+                quote = []
+            }
         }
         for line in source.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if let open = fence {
-                // As in CommonMark, only a run of the same mark, at least as long, closes a fence.
-                if let mark = open.run.first, trimmed.count >= open.run.count, trimmed.allSatisfy({ $0 == mark }) {
+                if open.closes(trimmed) {
                     let text = code.joined(separator: "\n")
-                    // The web's rule: the language follows the run directly, with nothing after it.
                     add(.code, text, chart: open.info == "panels-chart" ? ArtifactChart(source: text) : nil)
                     code = []; fence = nil
                 } else { code.append(line) }
                 continue
             }
-            if let mark = trimmed.first, mark == "`" || mark == "~" {
-                let run = trimmed.prefix { $0 == mark }
-                // As in CommonMark, a backtick run with a backtick after it is inline code, not a fence.
-                if run.count >= 3, mark == "~" || !trimmed.dropFirst(run.count).contains("`") { flush(); fence = (String(run), String(trimmed.dropFirst(run.count))); continue }
-            }
+            if let open = Fence(opening: trimmed) { flush(); fence = open; continue }
             if trimmed.isEmpty { flush(); continue }
             let hashes = trimmed.prefix { $0 == "#" }.count
             if (1...6).contains(hashes), trimmed.dropFirst(hashes).first == " " {
                 flush(); add(.heading(hashes), String(trimmed.dropFirst(hashes + 1))); continue
             }
             if ["---", "***", "___"].contains(trimmed) { flush(); add(.rule, ""); continue }
-            if trimmed.hasPrefix("> ") { flush(); add(.quote, String(trimmed.dropFirst(2))); continue }
+            if trimmed == ">" || trimmed.hasPrefix("> ") {
+                if quote.isEmpty { flush() }
+                quote.append(String(trimmed.dropFirst(2))); continue
+            }
             if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") {
                 flush(); add(.list, "• " + trimmed.dropFirst(2)); continue
             }
             if trimmed.range(of: #"^\d+\.\s"#, options: .regularExpression) != nil {
                 flush(); add(.list, trimmed); continue
             }
+            if !quote.isEmpty { flush() }
             paragraph.append(line)
         }
         flush()
-        // An unclosed fence keeps its text as code, and is never a chart.
         if fence != nil { add(.code, code.joined(separator: "\n")) }
         return blocks
     }
 
-    /// A paragraph whose second line is a delimiter row is a table: the header row, then the body rows.
+    private struct Fence {
+        let run: Substring, info: Substring
+
+        init?(opening line: String) {
+            guard let mark = line.first, mark == "`" || mark == "~" else { return nil }
+            run = line.prefix { $0 == mark }
+            info = line.dropFirst(run.count)
+            guard run.count >= 3, mark == "~" || !info.contains("`") else { return nil }
+        }
+        /// As in CommonMark, only a run of the same mark, at least as long, closes a fence.
+        func closes(_ line: String) -> Bool { line.count >= run.count && line.allSatisfy { $0 == run.first } }
+    }
+
+    var quoteParts: [(text: String, isCode: Bool)] {
+        var parts: [(text: String, isCode: Bool)] = []
+        var lines: [String] = []
+        var fence: Fence?
+        func flush() {
+            var part = lines.joined(separator: "\n")
+            if fence == nil {
+                part = part.trimmingCharacters(in: .newlines)
+                    .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
+            }
+            if !part.isEmpty { parts.append((part, fence != nil)) }
+            lines = []
+        }
+        for line in text.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if let open = fence {
+                if open.closes(trimmed) { flush(); fence = nil } else { lines.append(line) }
+            } else if let open = Fence(opening: trimmed) {
+                flush(); fence = open
+            } else { lines.append(line) }
+        }
+        flush()
+        return parts
+    }
+
+    func inlineText(baseURL: URL?) -> AttributedString {
+        guard kind == .quote else { return InlineMarkdown.render(text, baseURL: baseURL) }
+        var result = AttributedString()
+        for part in quoteParts {
+            if !result.characters.isEmpty { result += AttributedString("\n\n") }
+            guard part.isCode else { result += InlineMarkdown.render(part.text, baseURL: baseURL); continue }
+            // The inline parser puts the lines of a code span on one line.
+            var code = AttributedString(part.text)
+            code.inlinePresentationIntent = .code
+            result += code
+        }
+        return result
+    }
+
     var tableRows: [[String]]? {
         guard kind == .paragraph else { return nil }
         let lines = text.components(separatedBy: .newlines)
         guard lines.count > 1, lines[0].contains("|"),
               lines[1].range(of: #"^\s*\|?\s*:?-{3,}"#, options: .regularExpression) != nil else { return nil }
         return ([lines[0]] + Array(lines.dropFirst(2))).map { line in
-            var cells = line.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+            var cells = line.replacingOccurrences(of: "\\|", with: "\0").components(separatedBy: "|")
+                .map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\0", with: "|") }
             if cells.first == "" { cells.removeFirst() }; if cells.last == "" { cells.removeLast() }
             return cells
         }
     }
 }
 
-/// The width of each column of a Markdown table, sized the way the web sizes one. A column is
-/// never narrower than its longest word (`minimum`) and never wider than its text on one line
-/// (`natural`). When the natural widths fit, each column takes its natural width. When they do
-/// not, each column gets its minimum plus a share of the space left, in proportion to how much
-/// it can still grow. When even the minimums do not fit, the table keeps them and scrolls.
 enum MarkdownTableColumns {
     static func widths(minimum: [Double], natural: [Double], available: Double) -> [Double] {
         let natural = zip(minimum, natural).map { max($0, $1) }
@@ -88,31 +136,24 @@ enum MarkdownTableColumns {
     }
 }
 
-/// One reading of a Markdown source: its blocks, each block's inline text, and the photos and
-/// videos it links. A view keeps one per source, so a redraw parses nothing again.
 struct ArtifactMarkdownDocument {
     let blocks: [ArtifactMarkdownBlock]
-    /// Inline text by block id, for headings, quotes, lists and paragraphs that are not tables.
     let inline: [Int: AttributedString]
-    /// Table cells by block id, header row first.
     let tables: [Int: [[AttributedString]]]
     let media: [ArtifactTarget]
     let files: [ConversationFileLink]
 
     init(source: String, baseURL: URL) {
-        func rich(_ text: String) -> AttributedString {
-            InlineMarkdown.render(text, baseURL: baseURL)
-        }
         blocks = ArtifactMarkdownBlock.parse(source)
         var inline: [Int: AttributedString] = [:]
         var tables: [Int: [[AttributedString]]] = [:]
         var prose: [AttributedString] = []
         for block in blocks where block.kind != .code && block.kind != .rule {
             if let rows = block.tableRows {
-                let cells = rows.map { $0.map(rich) }
+                let cells = rows.map { $0.map { InlineMarkdown.render($0, baseURL: baseURL) } }
                 tables[block.id] = cells; prose += cells.joined()
             } else {
-                let text = rich(block.text)
+                let text = block.inlineText(baseURL: baseURL)
                 inline[block.id] = text; prose.append(text)
             }
         }
@@ -122,25 +163,22 @@ struct ArtifactMarkdownDocument {
     }
 }
 
-/// A `panels-chart` spec that passes the web's checks (web/src/lib/markdown/charts/validation.ts).
-/// It becomes a page chart block, so the page chart's label order and number formats apply unchanged.
+/// The same checks as web/src/lib/markdown/charts/validation.ts.
 struct ArtifactChart: Equatable, Sendable {
     struct Series: Equatable, Sendable {
-        /// The plot key the web assigns: `actual`, then `inline-1`, `inline-2`. Names may repeat.
         let key: String
         let name: String
     }
     let block: PageJSON
     let series: [Series]
-    /// One entry per label, in the order labels first appear across the series.
     let data: [PageChartDatum]
 
     var isLine: Bool { block.kind == "line" }
     var stacked: Bool { block["stacked"].bool == true }
     var title: String { block["title"].string ?? "Reading" }
-    /// A reading, with the spec's prefix, suffix or unit and its fixed decimals.
-    func reading(_ value: Double?) -> String { value == nil ? "No reading" : PageChartPresentation.format(block, value) }
-    /// An axis label: abbreviated, and showing the unit only with a prefix or a percent sign.
+    func reading(_ value: Double?) -> String {
+        value == nil ? "No reading" : PageChartPresentation.format(block, value)
+    }
     func tick(_ value: Double) -> String { PageChartPresentation.axisTick(block, value) }
 
     init?(source: String) {
@@ -158,8 +196,6 @@ struct ArtifactChart: Equatable, Sendable {
     /// Readings stay within ±(2^53 − 1), so spans and stacked totals cannot overflow.
     private static let readingBound = 9_007_199_254_740_991.0
 
-    /// The web's strict schema: no unknown keys at any level, optional is not nullable, and
-    /// `stacked` belongs to bar charts only.
     private static func isValid(_ json: PageJSON) -> Bool {
         func only(_ object: [String: PageJSON], _ keys: Set<String>) -> Bool { Set(object.keys).isSubset(of: keys) }
         func optionalText(_ value: PageJSON?) -> Bool { value == nil || value?.string != nil }
@@ -178,7 +214,8 @@ struct ArtifactChart: Equatable, Sendable {
         return series.allSatisfy { item in
             guard case .object(let line) = item, only(line, ["name", "points"]), line["name"]?.string != nil,
                   case .array(let points)? = line["points"], !points.isEmpty else { return false }
-            // Compared by scalars, as the web's Set compares strings, not by canonical equivalence.
+            // Labels are compared by scalars, as the web's Set compares strings, not by canonical
+            // equivalence.
             var labels = Set<[Unicode.Scalar]>()
             return points.allSatisfy { item in
                 guard case .object(let point) = item, only(point, ["label", "value"]),
@@ -190,15 +227,13 @@ struct ArtifactChart: Equatable, Sendable {
     }
 }
 
-/// Only photos and videos earn an automatic read while prose is on screen.
-/// All other managed links remain ordinary text until the reader follows them.
 enum ArtifactInlineMedia {
     static func isPhoto(_ target: ArtifactTarget) -> Bool {
-        target.kind == .image || ["gif", "tif", "tiff"].contains((target.path as NSString).pathExtension.lowercased())
+        target.kind.isPicture
     }
 
     static func isVideo(_ target: ArtifactTarget) -> Bool {
-        ["mp4", "mov", "m4v"].contains((target.path as NSString).pathExtension.lowercased())
+        target.kind == .video
     }
 
     static func targets(in source: String, baseURL: URL) -> [ArtifactTarget] {

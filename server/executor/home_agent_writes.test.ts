@@ -1,3 +1,5 @@
+import { run_schedule_command } from '../schedules/cli.ts';
+import { save, list_schedules } from '../schedules/data.ts';
 import { setup as core_setup } from '../tests/conversation_core_fixture.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,24 +11,22 @@ import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { AgentGateway } from './machine/ipc/gateway.ts';
 import { GatewayOutbox } from './machine/ipc/outbox.ts';
 import { OutboxStore } from './machine/storage/outbox.ts';
+import { stored_payload } from './machine/storage/delivery.ts';
 import { decode_json, encode_bounded } from './protocol.ts';
 import type { MachineRunningChild } from './machine/runner/contracts.ts';
 import type { GatewayOptions } from './machine/ipc/contracts.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
-/** Gap: a generic agent write runs outside the receipt transaction. Prove one route run per
- * inbox position, the child's in-process identity, the local CLI's error payloads, and that a
- * lost or late answer leaves an uncertain receipt that nothing repeats. Reuse the Ticket database and
- * the real inbox store; a bare app route stands in for the ordinary routes.
- */
 import Fastify, { type FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
 import { create, fixture } from '../tests/ticket_fixture.ts';
 import { read_ticket } from '../tickets/data/index.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { ChangeSignal } from '../core/changes/index.ts';
 import { buildClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import { install_request_lifetime } from '../core/http/lifetime.ts';
 import { requestContext } from '../core/authority/identity.ts';
-import type { Principal } from '../core/contracts.ts';
+import { OWNER, type Principal } from '../core/contracts.ts';
 import {
   HOME_MACHINE_ID,
   ORIGINAL_MAC_MACHINE_ID,
@@ -34,9 +34,16 @@ import {
 } from '../execution_identity.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { InboxStore } from './data/inbox.ts';
+import { revoke_agents } from './data/agent_revocation.ts';
+import { MAX_PENDING_AGENT_MESSAGES } from '../message_delivery/configuration.ts';
+import { repeated_agent_receipt } from '../message_delivery/data/agent_receipts.ts';
+import { require_room_for_agent_message } from '../message_delivery/data/messages.ts';
 import { MachineInbox } from './home_inbox.ts';
+import { SqliteCommandMailbox } from './home_mailbox.ts';
+import { MachinePresenceService } from './home_presence.ts';
+import { MachineRuns } from './home_runs.ts';
 import { AgentWrites, agent_request_context, agent_response_json } from './home_agent_writes.ts';
 import type { FileStaging } from './home_files.ts';
 import type { JsonObject, QueuedEnvelope } from './wire.generated.ts';
@@ -48,7 +55,6 @@ const identity: ExecutorIdentity = {
   spool_format_version: 5,
   connection_generation: 0,
 };
-/** One child of machine code, assigned to the given owner, and the real inbox store. */
 function world(owner: { kind: string; id: string }, machine_id = ORIGINAL_MAC_MACHINE_ID) {
   const database = fixture();
   if (owner.kind === 'ticket') owner = { kind: 'ticket', id: create(database).id };
@@ -70,7 +76,6 @@ function world(owner: { kind: string; id: string }, machine_id = ORIGINAL_MAC_MA
       'INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,?,?,?,?,0)',
       [child.executor_incarnation, child.child_id, child.conversation_id, owner.kind, owner.id],
     );
-    // A Manager child's conversation is that Manager's current one, as a real start links it.
     if (owner.kind === 'manager') {
       tx.run(
         "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,'Manager','project_vylo','codex','sample-primary',0,0)",
@@ -101,7 +106,7 @@ function world(owner: { kind: string; id: string }, machine_id = ORIGINAL_MAC_MA
     submission_id: `submission-${sequence}`,
     file_dependencies: [],
   });
-  const send = (item: QueuedEnvelope) => writes.accept(item, identity, async () => null);
+  const send = (item: QueuedEnvelope) => writes.accept(item, identity);
   return { database, child, owner, writes, envelope, send };
 }
 
@@ -146,7 +151,6 @@ test('an agent request runs its route once as the child and keeps that one recei
     expect(await send(first)).toEqual(accepted);
     expect(seen).toHaveLength(1);
 
-    // A route refusal is the CLI's payload, and so is a failure without an error object.
     const refusal = { error: { code: 'agent_forbidden', message: 'Not yours', detail: {} } };
     answer = { status: 403, body: refusal };
     expect(await send(envelope(2, probe))).toMatchObject({
@@ -161,8 +165,15 @@ test('an agent request runs its route once as the child and keeps that one recei
       },
     });
 
+    // Risk: the home judges a newer command as a Ticket change, and its refusal says nothing
+    // that the agent can use.
+    expect(await send(made.envelope(4, 'newer.command', { method: 'POST' }))).toMatchObject({
+      disposition: 'refused',
+      result: { error: { code: 'validation', message: expect.stringContaining('Update Home') } },
+    });
+
     // The home loses the answer after it reserved the position: nothing runs the route again.
-    const lost = envelope(4, probe);
+    const lost = envelope(5, probe);
     writes.app = {
       inject: () => Promise.reject(new Error('home stopped')),
     } as unknown as FastifyInstance;
@@ -189,7 +200,7 @@ test('an agent request runs its route once as the child and keeps that one recei
       route_started = resolve;
     });
     answer = { status: 200, body: { continued: true } };
-    const continuation = send(envelope(5, probe));
+    const continuation = send(envelope(6, probe));
     await started;
     let settled = false;
     const settlement = scope.settled().then(() => {
@@ -211,16 +222,15 @@ test('an agent request runs its route once as the child and keeps that one recei
         child.child_id,
       ]),
     );
-    await expect(send(envelope(6, probe))).rejects.toMatchObject({ code: 'agent_forbidden' });
+    await expect(send(envelope(7, probe))).rejects.toMatchObject({ code: 'agent_forbidden' });
     expect(seen).toHaveLength(4);
   } finally {
     await app.close();
   }
-  // A local generic agent has no launch identity, so a relayed one has none either.
   expect(agent_request_context({ kind: 'conversation', id: 'c_one' }, 'c_one')).toEqual({
     principal: { kind: 'unidentified', id: 'unidentified' },
     conversationId: null,
-  }); // A file is text whatever it holds, as `send_text` reads it. An API answer is data.
+  });
   const file = { 'content-type': 'application/json', 'content-disposition': 'inline' };
   expect(agent_response_json(200, '{"a":1}', file)).toEqual({ text: '{"a":1}' });
   expect(agent_response_json(200, '42', { 'content-type': 'text/markdown' })).toEqual({
@@ -232,8 +242,8 @@ test('an agent request runs its route once as the child and keeps that one recei
   ).toEqual(move);
 });
 
-// Risk: a generic conversation's child, which has no Panels identity, makes the canonical writes
-// that the HTTP door refuses a local generic agent. Gap: only its relayed routes were mapped.
+// Risk: A generic conversation's child, which has no Panels identity, makes the canonical writes
+// that the HTTP door refuses a local generic agent.
 test('a generic conversation child makes only the writes of an agent without an identity', async () => {
   const { envelope, send } = world({ kind: 'conversation', id: 'conversation-conversation' });
   await expect(
@@ -248,9 +258,8 @@ test('a generic conversation child makes only the writes of an agent without an 
   ).rejects.toMatchObject({ code: 'agent_forbidden' });
 });
 
-// Risk: a route exceeds the old 15-second observation limit and HTTP retries expose its
-// unfinished receipt as terminal. Existing coverage proves only immediate replay. Reuse the
-// real inbox, including its retry and shutdown owners, with a controlled injected route.
+// A route that exceeds the old 15-second observation limit must not have HTTP retries expose its
+// unfinished receipt as terminal.
 test('a slow relayed write retains its receipt through retries and shutdown', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
@@ -291,7 +300,6 @@ test('a slow relayed write retains its receipt through retries and shutdown', as
     });
     await inbox.settled();
     expect(settled).toBe(true);
-    // After the old owner drains, the next server receives the final receipt unchanged.
     expect(await send(item)).toMatchObject({ disposition: 'accepted', result: { applied: true } });
     expect(inject).toHaveBeenCalledTimes(1);
   } finally {
@@ -301,7 +309,8 @@ test('a slow relayed write retains its receipt through retries and shutdown', as
 
 // Risk: a Manager is reset while its machine is away. When the machine returns, the writes that
 // the old child held reach every route as that Manager. A local agent's token is revoked at the
-// reset; the relayed child must lose its authority the same way.
+// reset; the relayed child must lose its authority the same way. A Worker whose Ticket was deleted
+// before its process ended loses it too, and its late items must not hold the queue of its machine.
 test("a reset Manager's old child can no longer act for it", async () => {
   const { database, writes, envelope, send } = world({ kind: 'manager', id: 'm_one' });
   const seen: unknown[] = [];
@@ -325,16 +334,92 @@ test("a reset Manager's old child can no longer act for it", async () => {
       send(envelope(2, 'ticket.create', { body: { title: 'From the old child' } })),
     ).rejects.toMatchObject({ code: 'agent_forbidden' });
     expect(seen).toEqual([]);
+
+    const deleted = world({ kind: 'ticket', id: '' });
+    deleted.writes.app = app;
+    deleted.database.write((tx) =>
+      tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [
+        deleted.child.conversation_id,
+        deleted.owner.id,
+      ]),
+    );
+    const request = { method: 'POST', path: '/api/probe', body: {} };
+    const early = await deleted.send(deleted.envelope(1, 'cli.request', request));
+    expect(early.disposition).toBe('accepted');
+    expect(seen.splice(0)).toHaveLength(1);
+    deleted.database.write((tx) =>
+      revoke_agents(
+        tx,
+        { kind: 'ticket', id: deleted.owner.id, conversation_id: deleted.child.conversation_id },
+        1,
+      ),
+    );
+    // The real rights check, because the fixture lets every child act.
+    const mailbox = new SqliteCommandMailbox(deleted.database, {
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+    });
+    const presence = new MachinePresenceService(deleted.database, mailbox, {
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+      changes: new ChangeSignal(),
+    });
+    const runs = new MachineRuns(deleted.database, presence, mailbox);
+    const inbox = new MachineInbox(deleted.writes.store, deleted.writes.clock, runs);
+    const event = (sequence: number, method: string, args: JsonObject): QueuedEnvelope => ({
+      ...deleted.envelope(sequence, '', {}),
+      kind: 'backend_event',
+      payload: { child: deleted.child, turn: null, method, arguments: args },
+    });
+    const late = [
+      event(2, 'agent_turn_started', { reason: 'Task done' }),
+      event(3, 'backend_stream_ended', {}),
+      deleted.envelope(4, 'cli.request', request),
+      deleted.envelope(5, 'ticket.propose', { body: { value: 'Late.' } }),
+      deleted.envelope(6, 'message.send', {
+        body: { target: { kind: 'owner', id: 'owner' }, message: 'Late.' },
+      }),
+    ];
+    // The machine sends plain events together and each request alone.
+    for (const envelopes of [late.slice(0, 2), ...late.slice(2).map((item) => [item])]) {
+      const reply = await inbox.accept_batch(
+        deleted.child.conversation_id,
+        {
+          sender_id: 'sender',
+          items: envelopes.map((envelope) => ({ envelope, sender_refusal: null })),
+        },
+        identity,
+      );
+      expect(reply.stop).toBeNull();
+      expect(reply.receipts).toMatchObject(
+        envelopes.map(() => ({
+          disposition: 'refused',
+          result: { error: { message: 'child has no VPS assignment' } },
+        })),
+      );
+    }
+    const deadline = { deadline: performance.now() / 1000 + 10 };
+    for (const part of [inbox, runs, presence, mailbox]) await part.stop(deadline);
+    expect(seen).toEqual([]);
   } finally {
     await app.close();
   }
 });
 
-// Gap: existing Home tests inject native envelopes and miss CLI JsonNumber markers.
-// One connected case crosses the real IPC socket, gateway, spool, and Home route.
-test('CLI numeric JSON reaches the Home route unchanged through the relay', async () => {
+// The Home tests inject native envelopes, so they miss CLI JsonNumber markers.
+test('CLI relay preserves numeric JSON writes and schedule lists in both output formats', async () => {
   const root = await mkdtemp(join(tmpdir(), 'relay-json-'));
   const made = world({ kind: 'manager', id: 'm_numeric' });
+  const actor = { kind: 'manager' as const, id: 'm_numeric' };
+  made.database.write((tx) =>
+    save(
+      tx,
+      actor,
+      'Water',
+      { daily: true, times: ['12:00'], zone: 'UTC', note: 'Water the beds.' },
+      0,
+      false,
+    ),
+  );
+  const rows = made.database.read((sql) => list_schedules(sql, actor));
   const app = Fastify();
   const scope = install_request_lifetime(app);
   const seen: unknown[] = [];
@@ -352,10 +437,11 @@ test('CLI numeric JSON reaches the Home route unchanged through the relay', asyn
       throw error;
     },
   );
+  const relayed_at: (number | undefined)[] = [];
   class ConnectedOutbox extends GatewayOutbox {
     override async add(...args: Parameters<GatewayOutbox['add']>) {
       const envelope = await super.add(...args);
-      // The sender's HTTP byte boundary uses the same executor codec.
+      relayed_at.push(stored_payload(store.lookup(envelope.submission_id)!).relayed_at_ms);
       const receipt = await made.send(
         decode_json(encode_bounded(envelope, 'QueuedEnvelope'), 'QueuedEnvelope'),
       );
@@ -386,8 +472,11 @@ test('CLI numeric JSON reaches the Home route unchanged through the relay', asyn
     outbox: new ConnectedOutbox(store),
     presence: {} as GatewayOptions['presence'],
     client: {
-      async read() {
-        return { cli_request: true };
+      async read(request) {
+        expect(request.path).toBe('/api/schedules');
+        return agent_response_json(200, JSON.stringify(rows), {
+          'content-type': 'application/json',
+        });
       },
     },
     request_exit() {},
@@ -416,7 +505,15 @@ test('CLI numeric JSON reaches the Home route unchanged through the relay', asyn
       }),
     ).toEqual({ ok: true });
     expect(seen).toEqual([JSON.parse(source)]);
-    // Reject exact integers that the executor number contract cannot retain.
+    // The age limit of a relayed command counts from this saved time.
+    expect(relayed_at).toEqual([expect.any(Number)]);
+    const list = (...flags: string[]) =>
+      run_schedule_command({
+        ...invocation,
+        ...parse(['schedule', 'list', ...flags], create_commands, environment),
+      });
+    expect((await list()).stdout).toContain('Water · Manager wake');
+    expect(JSON.parse((await list('--json')).stdout)).toEqual(rows);
     for (const number of ['9007199254740993', '-9007199254740993'])
       await expect(
         cli_send(invocation, 'PATCH', '/api/probe', {
@@ -455,10 +552,7 @@ async function chief_inbox(behavior?: NonNullable<Parameters<typeof core_setup>[
       w.child.conversation_id,
       w.owner.id,
     ]);
-    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
-      CHIEF_SETTINGS_KEY,
-      'core',
-    ]);
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [CHIEF_AGENT_KEY, 'core']);
   });
   const inbox = new MachineInbox(w.writes.store, w.writes.clock, w.writes.runs);
   inbox.agent_writes.conversations = f.core;
@@ -471,8 +565,6 @@ async function chief_inbox(behavior?: NonNullable<Parameters<typeof core_setup>[
   return { w, f, inbox, accept };
 }
 
-// Gap: prior relay tests await the route result. This proves an agent can continue
-// after home custody while a real scripted backend withholds its native receipt.
 // Fire the deadline after the transaction commits and before it announces custody.
 test('recipient custody releases the sender before a native receipt and survives later inbox writes', async () => {
   const { w, f, inbox, accept } = await chief_inbox({ barrier: 'native-receipt' });
@@ -523,14 +615,25 @@ test('recipient custody releases the sender before a native receipt and survives
     await vi.waitFor(() =>
       expect(
         w.database.read((sql) =>
-          sql.get<{ state: string }>(
-            'SELECT state FROM recipient_deliveries WHERE submission_id=?',
-            ['core:' + first.submission_id],
-          ),
+          sql.get<{ state: string }>('SELECT state FROM messages WHERE message_id=?', [
+            first.submission_id,
+          ]),
         )?.state,
       ).toBe('delivered'),
     );
     expect((await child.inspect()).delivered_text).toEqual(['Role\n\ncorrection']);
+
+    // The machine did not get that receipt, and a delete took the rights of the agent. The same
+    // message again is refused, so the items behind it go on.
+    w.database.write((tx) =>
+      tx.run('UPDATE executor_child_assignments SET revoked_at_ms=1 WHERE child_id=?', [
+        w.child.child_id,
+      ]),
+    );
+    expect(await accept(first)).toMatchObject({
+      stop: null,
+      receipts: [{ submission_id: first.submission_id, disposition: 'refused' }],
+    });
   } finally {
     timeout.mockRestore();
     sender.mockRestore();
@@ -539,15 +642,13 @@ test('recipient custody releases the sender before a native receipt and survives
   }
 });
 
-// Gap: the existing native receipt test starts after custody. Prove an expired Chief link
-// wait saves a replayable refusal and releases the ordered inbox while the link stays held.
 test('an expired Chief link wait refuses the send and records the next owner reply', async () => {
   const { w, f, inbox, accept } = await chief_inbox();
   const expiry = new AbortController();
   const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(expiry.signal);
   const held = Promise.withResolvers<void>();
   const entered = Promise.withResolvers<void>();
-  const lock = conversation_link_lock(`agent:${CHIEF_SETTINGS_KEY}`);
+  const lock = conversation_link_lock(`agent:${CHIEF_AGENT_KEY}`);
   const holder = lock.run_lifecycle(() => {
     entered.resolve();
     return held.promise;
@@ -586,7 +687,6 @@ test('an expired Chief link wait refuses the send and records the next owner rep
     });
     expect(await accept(first)).toEqual(refusal);
     expect(await accept(reply)).toEqual(recorded);
-    // The refused send stays in the Chief's own thread as a failed Message sent row.
     const events = f.store.read_events_after(w.child.conversation_id, 0);
     expect(events.map((row) => row.kind)).toEqual(['message_to_agent', 'message_to_owner']);
     expect(events[0]).toMatchObject({ payload: { delivery_failure: expect.any(String) } });
@@ -594,7 +694,11 @@ test('an expired Chief link wait refuses the send and records the next owner rep
     await holder;
     await lock.run(async () => {});
     expect(
-      w.database.read((sql) => sql.all('SELECT submission_id FROM recipient_deliveries')),
+      w.database.read((sql) =>
+        sql.all(
+          "SELECT message_id FROM messages WHERE recipient_kind='chief' AND state!='refused'",
+        ),
+      ),
     ).toEqual([]);
     const fresh = await accept({ ...first, sequence: 3, submission_id: 'fresh-send' });
     expect(fresh).toMatchObject({ stop: null, receipts: [{ disposition: 'accepted' }] });
@@ -602,9 +706,49 @@ test('an expired Chief link wait refuses the send and records the next owner rep
     expect(await accept({ ...first, sequence: 3, submission_id: 'fresh-send' })).toEqual(fresh);
     await vi.waitFor(() =>
       expect(
-        w.database.read((sql) => sql.all('SELECT submission_id, state FROM recipient_deliveries')),
-      ).toEqual([{ submission_id: 'core:fresh-send', state: 'delivered' }]),
+        w.database.read((sql) =>
+          sql.all(
+            "SELECT message_id, state FROM messages WHERE recipient_kind='chief' AND state!='refused'",
+          ),
+        ),
+      ).toEqual([{ message_id: 'fresh-send', state: 'delivered' }]),
     );
+    // An ID never lets a changed message, another machine or another agent read a receipt.
+    const repeat = { ...first, sequence: 4, submission_id: 'fresh-send' };
+    const changed = structuredClone(repeat) as typeof repeat & {
+      payload: { arguments: { body: { message: string } } };
+    };
+    changed.payload.arguments.body.message = 'other words';
+    expect(() => w.writes.store.preflight(changed, { identity })).toThrow('conflicts');
+    for (const [machine, source] of [
+      ['other-machine', w.owner as Principal],
+      [HOME_MACHINE_ID, { kind: 'chief', id: 'chief' }],
+    ] as const)
+      expect(() =>
+        w.database.read((sql) => repeated_agent_receipt(sql, repeat, machine, source)),
+      ).toThrow('conflicts');
+    // A recipient that takes nothing fills up alone, and the sender hears it at once.
+    w.database.write((tx) =>
+      tx.run(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<${MAX_PENDING_AGENT_MESSAGES})
+          INSERT INTO messages(message_id,recipient_kind,recipient_id,target,payload,state,attempt_id,receipt)
+          SELECT 'full-'||i,'chief','chief','','{}','waiting','a','{}' FROM n`,
+      ),
+    );
+    const one_more = { ...first, sequence: 4, submission_id: 'one-more' };
+    expect(await accept(one_more)).toMatchObject({
+      stop: null,
+      receipts: [
+        {
+          disposition: 'refused',
+          result: { error: { message: expect.stringContaining('cannot retain') } },
+        },
+      ],
+    });
+    expect(
+      w.database.read((sql) => sql.get("SELECT 1 FROM messages WHERE message_id='one-more'")),
+    ).toBeUndefined();
+    w.database.read((sql) => require_room_for_agent_message(sql, w.owner as Principal));
   } finally {
     held.resolve();
     await holder;
@@ -614,8 +758,7 @@ test('an expired Chief link wait refuses the send and records the next owner rep
   }
 });
 
-// Gap: the link can open before the deadline while the raw core send is still pending.
-// Delay that exchange and let it reach the real custody transaction after the refusal.
+// The link can open before the deadline while the raw core send is still pending.
 test('an expired pre-custody send cannot enter the recipient journal later', async () => {
   const { w, f, inbox, accept } = await chief_inbox();
   const expiry = new AbortController();
@@ -645,7 +788,11 @@ test('an expired pre-custody send cannot enter the recipient journal later', asy
     release.resolve();
     await fenced;
     expect(
-      w.database.read((sql) => sql.all('SELECT submission_id FROM recipient_deliveries')),
+      w.database.read((sql) =>
+        sql.all(
+          "SELECT message_id FROM messages WHERE recipient_kind='chief' AND state!='refused'",
+        ),
+      ),
     ).toEqual([]);
   } finally {
     release.resolve();
@@ -656,8 +803,8 @@ test('an expired pre-custody send cannot enter the recipient journal later', asy
   }
 });
 
-// A crash can leave cleanup fenced. That destination must refuse durably rather than stop
-// the sender's inbox before its later owner reply. Reuse the real inbox and core host.
+// A crash can leave cleanup fenced, and that destination must refuse durably rather than stop the
+// sender's inbox before its later owner reply.
 test('an interrupted recipient lifecycle refuses one inbox item and admits the next owner reply', async () => {
   const w = world({ kind: 'manager', id: 'm_fenced' });
   w.database.write((tx) => {
@@ -706,9 +853,8 @@ test('an interrupted recipient lifecycle refuses one inbox item and admits the n
   }
 });
 
-// Risk: an agent on a joined machine creates a Ticket or files its proposal through the
-// transactional inbox, not the route. Its chat must record each once, also when the machine
-// sends the item again. Team shows the proposal only from this row.
+// Risk: an agent on a joined machine creates a Ticket through the transactional inbox, and its
+// chat records it twice or not at all.
 test('a queued Ticket creation and proposal each record once in the chat that asked', async () => {
   const w = world({ kind: 'ticket', id: '' });
   w.database.write((tx) =>
@@ -760,14 +906,40 @@ test('a queued Ticket creation and proposal each record once in the chat that as
         },
       ],
     );
+
+    // A machine with an older CLI sends no `read_note`. The refusal brings it the whole note.
+    const message = `Start.\n${'A long line of guidance. '.repeat(80)}\nEnd of the note.`;
+    const { proposal_id } = w.database.read((sql) => read_ticket(sql, ticket_id));
+    w.database.write((tx) =>
+      apply(
+        tx,
+        'decide',
+        ticket_id,
+        'long-note',
+        { decision: 'send_back', field, proposal_id, message },
+        OWNER,
+        1,
+      ),
+    );
+    const file = (sequence: number, extra: JsonObject = {}) =>
+      w.send(
+        w.envelope(sequence, 'ticket.propose', { ticket_id, body: { body: 'Again', ...extra } }),
+      );
+    const refused = await file(3);
+    expect(refused.disposition).toBe('refused');
+    const reason = (refused.result as { error: { message: string } }).error.message;
+    expect(reason).toContain(message.replaceAll('\n', '\n  '));
+    expect(reason).toMatch(
+      /\nEnd your turn\. The message with this note then starts the next one\.$/,
+    );
+    expect((await file(4, { read_note: Number(proposal_id) })).disposition).toBe('accepted');
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });
 
-// Risk: a dispatch reservation written before recipient journals holds no message, so it reads
-// as uncertain forever although its recipient recorded the prompt or refused it. Gap: nothing
-// read these rows. Reuse the real inbox store and a real conversation for the event.
+// Risk: A dispatch reservation written before recipient journals holds no message, so it reads as
+// uncertain forever although its recipient recorded or refused the prompt.
 test('an old message dispatch reservation reconciles from its recorded event', async () => {
   const w = world({ kind: 'manager', id: 'm_old' });
   w.database.write((tx) =>

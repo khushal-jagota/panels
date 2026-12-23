@@ -15,7 +15,7 @@ import type {
 import type { TrackedWaitKind } from './contracts.ts';
 
 export const CHIEF_MESSAGE_TIMEOUT_SECONDS = 10;
-export const CHIEF_MESSAGE_PREFIX = '[Panels watchdog]';
+export const CHIEF_MESSAGE_PREFIX = '[Regular Staff watchdog]';
 export const STALL_ALARM_PUSH_TAG = 'panels-stall-alarm';
 export const KIND_SENTENCES: Readonly<Record<TrackedWaitKind, string>> = {
   machine_items_not_moving: "the machine's events are not reaching the home",
@@ -42,7 +42,6 @@ export interface PushTargets {
   subscriptions: readonly PushSubscription[];
   apns_devices: readonly APNsDevice[];
 }
-/** Every device the owner enabled, for a Panels alarm that has no attention edge. */
 export function read_push_targets(sql: ReadSql): PushTargets {
   const web_push_identity =
     sql.get<WebPushIdentity>(
@@ -70,7 +69,7 @@ export function stall_text(value: {
 }): string {
   const subject =
     value.ticket_title !== null
-      ? `Ticket "${value.ticket_title}" (conversation ${value.conversation_id})`
+      ? `Worker "${value.ticket_title}" (conversation ${value.conversation_id})`
       : value.conversation_id !== null
         ? `Conversation ${value.conversation_id}`
         : 'Regular Staff';
@@ -100,7 +99,6 @@ export async function send_push(
     apns: APNsAdapter | null;
     origin: string | null;
     now_s: number;
-    /** Names another Panels push in its log lines and its native delivery. */
     source?: { label: string; subject_id: string; notification_type: string };
   },
 ): Promise<number> {
@@ -195,7 +193,7 @@ export async function message_chief(text: string, server_url: string): Promise<b
       return false;
     return true;
   } catch (error) {
-    console.warn('stall alarm could not reach the Chief', error);
+    console.warn('stall alarm could not reach The Boss', error);
     return false;
   } finally {
     controller.abort();

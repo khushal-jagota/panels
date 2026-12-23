@@ -1,4 +1,4 @@
-/** Exercise inherited active conversations on the disposable installed home and browser. */
+import { supervisor_agent_key, supervisor_with_id } from '../../../managers/supervisors.ts';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
@@ -24,6 +24,21 @@ function historyMarker(principal: Principal) {
   return 'Latest synthetic ' + principal.kind + ' history before the upgrade.';
 }
 
+/** A home from before the packages step has the shipped types. A later one has none by itself. */
+async function a_worker_type(url: string): Promise<string> {
+  const limit = { signal: AbortSignal.timeout(25_000) };
+  const shipped = await (await fetch(url + '/api/workers', limit)).json();
+  if (shipped.workers.some((type: { worker_type: string }) => type.worker_type === 'coding'))
+    return 'coding';
+  const added = await fetch(url + '/api/packages/coding/add', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+    ...limit,
+  });
+  assert.ok(added.ok, 'The Coding package was not added: ' + (await added.text()));
+  return 'coder';
+}
 export async function seed_active_histories(
   base: string,
   url: string,
@@ -54,7 +69,7 @@ export async function seed_active_histories(
   const ticket = await post('/api/tickets', {
     title: 'Unfinished qualification Ticket',
     brief: '',
-    worker_type: 'coding',
+    worker_type: await a_worker_type(url),
     employee_launch_model: 'TEST',
     machine_id,
     project_id: project.id,
@@ -94,7 +109,6 @@ export async function seed_active_histories(
   ];
   const db = createDatabase(join(base, 'installed/data/planner.db'));
   try {
-    // Archived conversations have durable events but no current employee pointer.
     db.write((tx) => {
       for (let index = 0; index < archive_histories; index++) {
         const conversation = archivePrefix + index;
@@ -203,7 +217,6 @@ function seed_history(
 }
 function bind_history(tx: TransactionSql, { conversation, principal }: ActiveHistory) {
   if (principal.kind === 'ticket') {
-    // The predecessor still owns this schema. Keep its earlier conversation in Ticket history.
     const linked = tx.run('UPDATE tickets SET conversation_id=?,updated_at=? WHERE id=?', [
       conversation,
       Math.floor(Date.now() / 1000),
@@ -215,16 +228,29 @@ function bind_history(tx: TransactionSql, { conversation, principal }: ActiveHis
       principal.id,
     ]);
   } else {
+    const legacyChief =
+      principal.kind === 'chief' &&
+      tx.get("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='chief_settings'");
+    const key = legacyChief
+      ? 'chief_of_staff'
+      : supervisor_agent_key(supervisor_with_id(principal.id));
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id) VALUES (?,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
-      [principal.kind === 'chief' ? 'chief_of_staff' : 'manager_' + principal.id, conversation],
+      [key, conversation],
     );
+    if (legacyChief) {
+      assert.ok(
+        tx.get("SELECT 1 FROM agents WHERE agent_key='chief_of_staff' AND conversation_id=?", [
+          conversation,
+        ]),
+      );
+      return;
+    }
   }
   assert.deepEqual(canonical_principal(tx, conversation), principal);
 }
 
-/** One parallel read per active view immediately after the install journal commits.
- * A 409 or 503 must fail this attempt even if a retry would succeed a moment later. */
+/** A 409 or 503 must fail this attempt even if a retry would succeed a moment later. */
 export async function check_committed_views(url: string, histories: InheritedHistory[]) {
   return Promise.all(
     histories.map(async ({ conversation, through, principal }) => {
@@ -263,7 +289,6 @@ export async function check_large_conversation(
   let streamed: number | undefined;
   try {
     await session.send('Network.enable');
-    // The browser follows the conversation over /api/live. Each socket frame is one LiveEnvelope.
     session.on('Network.webSocketFrameReceived', (event) => {
       const frame = JSON.parse(event.response.payloadData);
       if (frame.kind !== 'snapshot' && frame.kind !== 'changes') return;

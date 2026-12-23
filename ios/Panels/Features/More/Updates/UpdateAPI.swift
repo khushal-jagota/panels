@@ -53,12 +53,12 @@ extension APIClient {
         guard let targetURL = target.url else { throw URLError(.badURL) }
         var request = try self.request(targetURL)
         request.httpMethod = "POST"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.setValue(status.appSha, forHTTPHeaderField: "X-Panels-App-SHA")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         let (data, response) = try await self.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode),
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode), http.statusCode != 503,
            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let detail = object["detail"] as? String {
             throw APIError(status: http.statusCode, message: detail)
         }
@@ -75,9 +75,9 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
     private(set) var error: String?
     private var generation = UUID()
     private var startingKey: String?
-    private var startingUntil = Date.distantPast
+    private(set) var startingUntil: Date?
     private var accepted: PanelsUpdateStatus.Attempt?
-    private var observedAttempt: String?
+    private(set) var observedAttempt: String?
     private var continuedAttempt: String?
 
     func reset() {
@@ -85,21 +85,36 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
         inFlight = false
         error = nil
         startingKey = nil
-        startingUntil = .distantPast
+        startingUntil = nil
         accepted = nil
         observedAttempt = nil
         continuedAttempt = nil
     }
-    func starting(_ status: PanelsUpdateStatus?, now: Date = .now) -> Bool {
+    private func starting(_ status: PanelsUpdateStatus?) -> Bool {
         guard let status else { return false }
-        return startingKey == status.answerKey && (accepted != nil || now < startingUntil)
+        return startingKey == status.answerKey
     }
-    func busy(_ status: PanelsUpdateStatus?, now: Date = .now) -> Bool { inFlight || starting(status, now: now) }
+    func busy(_ status: PanelsUpdateStatus?) -> Bool { inFlight || starting(status) }
 
-    func observe(_ status: PanelsUpdateStatus?) {
+    func observe(_ status: PanelsUpdateStatus?, readStartedAt: Date = .distantPast) {
         guard let status else { return }
         if status.state == "updating" { observedAttempt = status.attempt?.attemptId }
-        if startingKey != status.answerKey { startingKey = nil; accepted = nil }
+        guard let startingKey else { return }
+        let unchangedAfterWait = startingUntil.map { readStartedAt >= $0 } ?? false
+        if startingKey != status.answerKey || unchangedAfterWait {
+            self.startingKey = nil
+            startingUntil = nil
+            accepted = nil
+        }
+    }
+
+    func refreshAtDeadline(wait: (Date) async throws -> Void = { deadline in
+        try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+    }, refresh: () async -> Void) async {
+        guard let deadline = startingUntil else { return }
+        do { try await wait(deadline) } catch { return }
+        guard !Task.isCancelled, startingUntil == deadline else { return }
+        await refresh()
     }
 
     func proceed(_ status: PanelsUpdateStatus?) {
@@ -110,7 +125,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
     func cover(_ status: PanelsUpdateStatus?, connected: Bool, now: Date = .now) -> PanelsUpdateCover? {
         guard let status, status.writePauseReason != "move" else { return nil }
         let copy = status.copy
-        let starting = starting(status, now: now) || (!connected && startingKey == status.answerKey)
+        let starting = starting(status)
         if let attempt = status.attempt, attempt.state == "failed", !starting,
            (status.state == "failed" || observedAttempt == attempt.attemptId),
            continuedAttempt != attempt.attemptId {
@@ -132,7 +147,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
         return .init(phase: .updating, title: copy.updating.title, lead: copy.updating.lead)
     }
 
-    func perform(_ action: PanelsUpdateAction, status: PanelsUpdateStatus, api: APIClient, refresh: @MainActor () async -> Void) async {
+    func perform(_ action: PanelsUpdateAction, status: PanelsUpdateStatus, api: APIClient, pressedAt: Date = .now, refresh: @MainActor () async -> Void) async {
         guard !busy(status) else { return }
         let operation = generation
         inFlight = true
@@ -140,7 +155,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
         switch action {
         case .install, .retryServer:
             startingKey = status.answerKey
-            startingUntil = .now.addingTimeInterval(30)
+            startingUntil = nil
             accepted = nil
         case .retryMachine, .retryMachines: break
         }
@@ -153,11 +168,16 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
             }
         } catch {
             guard generation == operation else { return }
-            self.error = error.localizedDescription
-            // A lost reply can still mean the server accepted the press. Refresh without a replay.
+            self.error = ServerActionFailure.message(error)
+            // A lost reply can still mean the server accepted the press, so refresh instead of
+            // replaying it.
             if !(error is URLError) { startingKey = nil }
         }
         guard generation == operation else { return }
+        // A fresh read can settle a lost reply as soon as the press finishes.
+        if action.startsServer, startingKey != nil, accepted == nil {
+            startingUntil = pressedAt.addingTimeInterval(15)
+        }
         await refresh()
         guard generation == operation else { return }
         inFlight = false

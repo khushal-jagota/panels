@@ -1,17 +1,7 @@
 <script lang="ts">
+  import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
-  /** The Chief of Staff's conversation, wherever the Chief is shown.
-   *
-   * There is nothing here a Ticket does not also have: the same pane, the same two doors,
-   * and a conversation the server records against the Chief the way it records a Ticket's
-   * against its row. What it starts as comes from the Chief's own managed settings, and
-   * this asks the server what that is rather than guessing, so the backend and the models
-   * shown before anybody types are the ones a first message would actually run on.
-   *
-   * It stays separate from the Agents layout because this component owns the canonical
-   * Chief conversation while the route owns roster selection and responsive navigation.
-   */
   import { onDestroy, untrack } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
 
@@ -21,7 +11,10 @@
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import PageTickets from "./pageKit/PageTickets.svelte";
+  import BossFirstWords from "./homeSetup/BossFirstWords.svelte";
+  import { setupJustFinished } from "../lib/homeSetup/justFinished.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import { mutateJson } from "../lib/mutate";
   import { queries } from "../lib/queryCatalogue";
@@ -45,7 +38,7 @@
   let chief = $derived(displayed ? navigation.presentationFor(displayed).chief : null);
   $effect(()=>navigation.owner.setDemand('chief',{selected:{kind:'chief',id:'chief'},selected_conversation_id:selectedPastConversationId,windows:[]}));
   onDestroy(()=>navigation.owner.setDemand('chief',undefined));
-  let conversationState = $state<ConversationState>("rest");
+  let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
   let conversationId = $state<string | null>(null);
   let selectedPastConversationId = $state<string | null>(null);
   let shownConversationId = $derived(selectedPastConversationId ?? conversationId);
@@ -58,14 +51,19 @@
   });
   let observedPointer: string | undefined = $state();
   const backendCards = createQuery(() => queries.backends());
-  // Starts from the cache, so a composer whose backends are known names its model in its first frame.
   let backends = $state<readonly BackendSnapshot[]>(untrack(() => backendCards.data ?? []));
-  // What a conversation for the Chief would start on. It is a query rather than a read on
-  // arrival because the owner changes it on the Config screen, and this must not go on
-  // showing what the Chief was configured on before they did.
   const startValues = createQuery(() => queries.chiefConversationStartValues());
   const chiefPage=createQuery(()=>holderPageQuery({kind:'chief',id:'chief'}));
   const chiefSettings = createQuery(() => queries.chiefSettings());
+  const firstTask = createQuery(() => queries.firstTask());
+  const first = $derived(firstTask.data?.first_task ?? null);
+  // After the setup, the page opens on what The Boss says.
+  const hasFirst = $derived(first !== null);
+  $effect(() => {
+    if (!hasFirst && !setupJustFinished.here) return;
+    setupJustFinished.here = false;
+    conversationState = "opened";
+  });
 
   $effect(() => {
     if (!chief) return;
@@ -77,29 +75,29 @@
   });
 
   async function sendToTheChief(body: OwnerSendBody): Promise<DeliveredMessage> {
-    return postOwnerSend("/api/chief/conversation/send", body);
+    return postOwnerSend("/api/managers/chief/conversation/send", body);
   }
   async function newConversation():Promise<void> {
-    await mutateJson("/api/chief/conversation/reset",{method:"POST"});
+    await mutateJson("/api/managers/chief/conversation/reset",{method:"POST"});
     conversationId=null;
   }
 
-  // The cards follow the change signal, so a usage refresh in progress ends on screen too.
   $effect(() => { if (backendCards.data) backends = backendCards.data; });
 </script>
 
 <div class="chief-workspace-host" bind:this={root}>
 <ManagerFrame class="chief-workspace" bind:conversationState {openedFile} {onOpenFile}>
-  <HolderPageHeader owner={{kind:"chief"}} name="The Boss"
+  <HolderPageHeader owner={{kind:"chief"}} name={CHIEF_LABEL}
     machineId={chiefSettings.data?.machine_id}
     recap={chiefSettings.data && {text: chiefSettings.data.recap, updatedAt: chiefSettings.data.recap_updated_at, requestedAt: chiefSettings.data.recap_requested_at}}>
-    {#snippet title()}The Boss{/snippet}
+    {#snippet title()}{CHIEF_LABEL}{/snippet}
   </HolderPageHeader>
   <section class="manager-workers" aria-label="Workers">
     <PageTickets principal={{ kind: "chief", id: "chief" }} />
   </section>
   {#if chiefPage.data?.page}<div class="manager-content"><HolderDocument holder={{kind:"chief",id:"chief"}}/></div>{/if}
   {#snippet conversation()}
+  {#snippet firstWords()}{#if first}<BossFirstWords task={first} />{/if}{/snippet}
   <LiveConversation
     ownerLoading={!chief}
     bind:conversationState
@@ -108,12 +106,13 @@
     readOnly={selectedPastConversationId !== null}
     persistenceKey={messageDraftKey({ kind: "chief", id: "chief" })}
     uploadOwner={{kind:"chief",id:"chief"}}
-    label="The Boss"
+    label={CHIEF_LABEL}
     bind:backends
     startValues={startValues.data ?? null}
     senderLabel="owner"
     sendMessage={sendToTheChief}
     onNewConversation={newConversation}
+    emptyState={first ? firstWords : undefined}
   />
 
   {/snippet}

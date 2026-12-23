@@ -1,6 +1,5 @@
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
-/** Real file operations with one virtual transfer timer and narrow OS-failure seams. */
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { existsSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
@@ -8,12 +7,14 @@ import { mkdir, writeFile, unlink, rename } from 'node:fs/promises';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Readable } from 'node:stream';
 import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
+import type { UploadSource } from './contracts.ts';
+import type { HomeFiles } from './home_files.ts';
 import { file_fixture, held_upload } from './testing/files.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { FILE_TRANSFER_STALL_SECONDS } from './configuration.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { FileCleanupError, copy_verified, directory_descriptor, unlink_at } from './files.ts';
+import { FileCleanupError, directory_descriptor } from './files.ts';
 
 const faults = vi.hoisted(() => ({
   missing_proc: false,
@@ -69,7 +70,7 @@ vi.mock('node:fs/promises', async (original) => {
           faults.handoff_fd = null;
           throw failure;
         }
-        if (faults.close_error && path.includes('/.tmp-')) {
+        if (faults.close_error && path.includes('/.incoming-')) {
           const failure = faults.close_error;
           faults.close_error = null;
           throw failure;
@@ -95,10 +96,12 @@ const content = Buffer.from('result bytes');
 const manifest = {
   scope: 'ticket' as const,
   owner_id: 'ticket-1',
-  relative_path: 'out/worktree',
+  relative_path: 'artifacts/worktree',
   sha256: createHash('sha256').update(content).digest('hex'),
   byte_count: content.byteLength,
 };
+const upload = (service: HomeFiles, chunks: UploadSource) =>
+  service.save_ticket_file(manifest.sha256, manifest, content.byteLength, chunks, () => {});
 const worlds: ReturnType<typeof file_fixture>[] = [];
 function world() {
   const database = fixture(),
@@ -120,7 +123,7 @@ function world() {
       ['c', identity.executor_incarnation, 'child'],
     );
     tx.run(
-      "INSERT INTO executor_child_assignments VALUES (?,?,?,'ticket','ticket-1',1760000000000,NULL)",
+      "INSERT INTO executor_child_assignments VALUES (?,?,?,'ticket','ticket-1',1760000000000,NULL,NULL)",
       [identity.executor_incarnation, 'child', 'c'],
     );
   });
@@ -160,18 +163,16 @@ test('the exported stall destroys the silent Readable before return and complete
   const destroyed = vi.spyOn(held.chunks, 'destroy');
   const returned = vi.spyOn(held.chunks[Symbol.asyncIterator](), 'return');
   let replied = false;
-  const receipt = service
-    .upload(identity, manifest.sha256, { manifest, child }, manifest.byte_count, held.chunks)
-    .then(
-      () => {
-        replied = true;
-        return null;
-      },
-      (error) => {
-        replied = true;
-        return error;
-      },
-    );
+  const receipt = upload(service, held.chunks).then(
+    () => {
+      replied = true;
+      return null;
+    },
+    (error) => {
+      replied = true;
+      return error;
+    },
+  );
   try {
     await Promise.race([
       held.entered,
@@ -199,9 +200,9 @@ test('the exported stall destroys the silent Readable before return and complete
     );
     expect(held.chunks.destroyed).toBe(true);
     expect(faults.handles.every((handle) => handle.fd === -1)).toBe(true);
-    await expect(
-      service.upload(identity, manifest.sha256, { manifest, child }, 12, held.chunks),
-    ).rejects.toMatchObject({ name: 'ServerLifecycleError' });
+    await expect(upload(service, held.chunks)).rejects.toMatchObject({
+      name: 'ServerLifecycleError',
+    });
     expect(held.returns).toBe(1);
     expect(readdirSync(service.staging).filter((name) => name.startsWith('.incoming-'))).toEqual(
       [],
@@ -223,12 +224,10 @@ test('private roots and missing procfs refuse before content intake', async () =
   const before = existsSync(service.staging) ? readdirSync(service.staging).sort() : [];
   faults.missing_proc = true;
   try {
-    const error = await service
-      .upload(identity, manifest.sha256, { manifest, child }, 12, {
-        [Symbol.asyncIterator]: () => ({ next }),
-        destroy() {},
-      })
-      .catch((error) => error);
+    const error = await upload(service, {
+      [Symbol.asyncIterator]: () => ({ next }),
+      destroy() {},
+    }).catch((error) => error);
     expect(error).toBeInstanceOf(ExecutorValidationError);
     expect(error.cause).toMatchObject({ code: 'ENOENT' });
     expect(next).not.toHaveBeenCalled();
@@ -252,9 +251,7 @@ test('a late Readable destroy failure stays owned after local incoming cleanup',
     complete = undefined;
     callback?.(late);
   };
-  const receipt = service
-    .upload(identity, manifest.sha256, { manifest, child }, 12, held.chunks)
-    .catch((error) => error);
+  const receipt = upload(service, held.chunks).catch((error) => error);
   const actual = service.settled().catch((error) => error);
   try {
     await held.entered;
@@ -279,14 +276,11 @@ test('a late Readable destroy failure stays owned after local incoming cleanup',
 test.runIf(process.platform === 'linux')(
   'a staging close failure removes its created temporary and remains observable after work completes',
   async () => {
-    const { service, staging, path } = world(),
+    const { service, path } = world(),
       failure = new Error('fixture close failure');
     faults.close_error = failure;
-    const error = await service
-      .upload(identity, manifest.sha256, { manifest, child }, 12, Readable.from([content]))
-      .catch((error) => error);
-    expect(error).toBeInstanceOf(FileCleanupError);
-    expect(error.cleanup_errors).toContain(failure);
+    const error = await upload(service, Readable.from([content])).catch((error) => error);
+    expect(error).toBe(failure);
     expect(readdirSync(service.staging)).toEqual([]);
     await Promise.resolve();
     expect(
@@ -305,25 +299,6 @@ test.runIf(process.platform === 'linux')(
     expect(parent_error).toBeInstanceOf(FileCleanupError);
     expect(parent_error.cleanup_errors).toContain(handoff);
     expect(faults.handles.every((handle) => handle.fd === -1)).toBe(true);
-    const source_path = join(dirname(path), 'source-close-fixture');
-    await writeFile(source_path, content);
-    const parent = await directory_descriptor(staging.staging),
-      source_parent = await directory_descriptor(dirname(path));
-    try {
-      await writeFile(join(staging.staging, 'unowned'), 'untouched');
-      await expect(
-        copy_verified(
-          { parent: source_parent, leaf: 'source-close-fixture', path: source_path },
-          { parent, leaf: 'unowned', path: join(staging.staging, 'unowned') },
-          manifest,
-        ),
-      ).rejects.toMatchObject({ code: 'EEXIST' });
-      expect(readFileSync(join(staging.staging, 'unowned')).toString()).toBe('untouched');
-      await unlink_at(parent, 'unowned');
-    } finally {
-      await parent.close();
-      await source_parent.close();
-    }
   },
 );
 
@@ -438,19 +413,31 @@ test('a synced Ticket file is served once its bytes match, and leaves on removal
   const served = join(dirname(path), 'files/tickets/ticket-1', file.relative_path);
   await send(file, content);
   expect(readFileSync(served)).toEqual(Buffer.from(content));
-  // The hashing thread refuses changed bytes of the right length. The served copy stays.
   await expect(send(file, Buffer.alloc(content.byteLength, 'x'))).rejects.toMatchObject({
     code: 'validation',
     message: 'upload is short or corrupt',
   });
   expect(readFileSync(served)).toEqual(Buffer.from(content));
+  // A person whose move waits for this file reads the reason.
+  await expect(
+    service.save_ticket_file(
+      file.sha256,
+      file,
+      content.byteLength,
+      new Readable({
+        read() {
+          this.destroy(Object.assign(new Error('no space left'), { code: 'ENOSPC' }));
+        },
+      }),
+      authorize,
+    ),
+  ).rejects.toMatchObject({ message: 'The home has no free disk space for this file' });
   await expect(
     send({ ...manifest, relative_path: 'build/app.bin' }, content),
   ).rejects.toMatchObject({
     code: 'validation',
     message: 'Only files in the artifacts and logs folders transfer',
   });
-  // A Ticket's logs transfer beside its artifacts.
   const logs = { ...manifest, relative_path: 'logs/tools.md' };
   await send(logs, content);
   expect(readFileSync(join(dirname(path), 'files/tickets/ticket-1/logs/tools.md'))).toEqual(

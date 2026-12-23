@@ -13,13 +13,22 @@ describe('page charts',()=>{
   expect(formatReading(chart,-8.5)).toBe('€-8.50');
   expect(formatReading(chart,NaN)).toBe('No reading');
  });
- it('treats authored category labels as categories and measure or ISO-dated points as dates',()=>{
+ it('treats authored labels as categories in one shared order, and spaces only full dates by date',()=>{
   const authored=(labels:string[]):ChartBlock=>({type:'chart',id:'bars',kind:'bar',placement:'supporting',series:[{name:'Average',points:labels.map(label=>({label,value:1}))}]});
   const categories=authored(['Type','Colour','Round 10']);
   expect(hasDateAxis(categories,chartData(categories,[],'all'))).toBe(false);
   const dated=authored(['2026-10-01','2026-10-02']);
   expect(hasDateAxis(dated,chartData(dated,[],'all'))).toBe(true);
   expect(hasDateAxis(chart,chartData(chart,[value('2026-10-01',1)],'all'))).toBe(true);
+  const places=(...series:string[][])=>{
+   const block:ChartBlock={type:'chart',id:'authored',kind:'line',placement:'primary',series:series.map((labels,at)=>({name:`S${at}`,points:labels.map(label=>({label,value:1}))}))};
+   return chartData(block,[],'all').map(item=>[item.key,item.position]);
+  };
+  expect(places(['8','16','32'])).toEqual([['8',undefined],['16',undefined],['32',undefined]]);
+  expect(places(['Week 1','Week 2'])).toEqual([['Week 1',undefined],['Week 2',undefined]]);
+  expect(places(['2026-10-01','2026-10-05'],['2026-10-02'])).toEqual([['2026-10-01',0],['2026-10-02',.25],['2026-10-05',1]]);
+  expect(places(['A','C'],['A','B','C','D']).map(([key])=>key)).toEqual(['A','B','C','D']);
+  expect(places(['A','B'],['B','A','X']).map(([key])=>key)).toEqual(['A','B','X']);
  });
  it('selects the week by dates rather than number of observations and respects static ranges',()=>{
   const values=[value('2026-09-30',20),value('2026-10-01',1),value('2026-10-07',null)];
@@ -100,12 +109,12 @@ it('uses measure-local today for formula windows and keeps future targets out of
  expect(all.at(-1)?.key).toBe('2026-11-01');
  expect(all.find(item=>item.key==='2026-10-28')?.breakBefore).toEqual({target:true});
  const current=chartHeadline(formula,all,null,projection);
- expect(current).toMatchObject({value:undefined,target:5,label:'2026-10-29'});
+ expect(current).toMatchObject({value:undefined,target:5,label:'Oct 29'});
  expect(chartTone(formula,current.value,current.target,current.point)).toBe('neutral');
  const inspected=chartHeadline(formula,all,'2026-10-28',projection);
- expect(inspected).toMatchObject({value:4,target:5,label:'2026-10-28',point:{difference:-1,meets_expectation:false}});
+ expect(inspected).toMatchObject({value:4,target:5,label:'Oct 28',point:{difference:-1,meets_expectation:false}});
  expect(comparisonText(formula,inspected.value,inspected.target,inspected.point)).toBe('€1.00 below target');
- expect(chartTone(formula,100,0,inspected.point)).toBe('bad'); // The server comparison owns the dated tone.
+ expect(chartTone(formula,100,0,inspected.point)).toBe('bad');
  const precise=point('2026-10-28',4.99999,5);
  expect(comparisonText(formula,precise.actual.value!,precise.expected.value!,precise)).toBe('€0.00 below target');
  expect(chartTone(formula,precise.actual.value!,precise.expected.value!,precise)).toBe('bad');
@@ -125,7 +134,7 @@ it('never substitutes legacy targets for pending, invalid, or future-only formul
  expect(chartTone(formula,10,0,failed.points[0])).toBe('neutral');
  const future=projected([point('2026-10-30',null,20)],null);
  expect(chartHeadline(formula,chartData(formula,[],'all',future),null,future)).toMatchObject({value:undefined,target:undefined,label:undefined});
- expect(chartHeadline(formula,chartData(formula,[],'all',future),'2026-10-30',future)).toMatchObject({value:undefined,target:20,label:'2026-10-30'});
+ expect(chartHeadline(formula,chartData(formula,[],'all',future),'2026-10-30',future)).toMatchObject({value:undefined,target:20,label:'Oct 30'});
 });
 
 import {createElement} from 'react';
@@ -182,17 +191,17 @@ it('compares retained scalar values through reference paths, sums and corrected 
  const selected=chartHeadline(target,data,'2026-10-28');
  expect(selected).toMatchObject({value:0,target:5,coverage_status:'partial'});
  for(const direction of ['atleast','atmost'] as const){
-  expect(chartTone({...target,direction},selected.value,selected.target,undefined,undefined,selected.coverage_status)).toBe(direction==='atmost'?'good':'bad');
+  expect(chartTone({...target,direction},selected.value,selected.target)).toBe(direction==='atmost'?'good':'bad');
  }
- expect(comparisonText(target,0,5,undefined,undefined,selected.coverage_status)).toBe('€5.00 below target');
+ expect(comparisonText(target,0,5)).toBe('€5.00 below target');
  const total=chartHeadline({...target,aggregate:'sum'},data);
  expect(total).toMatchObject({value:14,target:15,coverage_status:'partial'});
  const missing=chartHeadline({...target,aggregate:'sum'},chartData(target,[complete,{...value('2026-10-28',null),coverage_status:'complete'}],'all'));
  expect(missing).toMatchObject({value:6,target:10,coverage_status:'unknown'});
  const corrected=chartData(target,[complete,{...partial,coverage_status:'complete'},unknown],'all');
  expect(chartHeadline(target,corrected,'2026-10-28').coverage_status).toBe('complete');
- expect(comparisonText(target,8,5,undefined,undefined,'unknown')).toBe('€3.00 above target');
- expect(chartTone(target,8,5,undefined,undefined,'not_applicable')).toBe('good');
+ expect(comparisonText(target,8,5)).toBe('€3.00 above target');
+ expect(chartTone(target,8,5)).toBe('good');
 });
 
 it('preserves formula verdicts with unknown actual or expected source coverage',()=>{
@@ -256,7 +265,6 @@ it('uses the supplied server date for deadline-only tones and gives saved comple
  expect(deadlineTone(undefined,true,today)).toBe('neutral');
  expect(deadlineTone('2026-10-29',true,today)).toBe('good');
  expect(deadlineTone('2026-10-31',true,today)).toBe('good');
- // A browser calendar or its current date never replaces an absent server calendar.
  expect(deadlineTone('2026-10-29',true,undefined)).toBe('neutral');
  expect(deadlineTone('2026-10-30',false,'2026-10-31')).toBe('bad');
  expect(['bad','attention','good','neutral'].map(tone=>deadlineColor(tone as HeadlineStatus))).toEqual([
@@ -266,8 +274,8 @@ it('uses the supplied server date for deadline-only tones and gives saved comple
 
 import {headlineFor,headlineTag} from '../src/lib/pageKit/headlines';
 import type {HeadlineStatus,HolderHeadline} from '../src/lib/pageKit/contracts';
-// Risk: the sidebar tag, tint and hover each read a holder's headline. A neutral status
-// must show no tag and no tint, and the Chief's headline has no holder id.
+// Risk: the sidebar tag, tint and hover each read a holder's headline. A neutral status must show
+// no tag and no tint.
 it('gives the sidebar tag and tint from a holder headline, and none for a neutral one',()=>{
  const headline=(holder_kind:'chief'|'manager',holder_id:string|null,status:HeadlineStatus):HolderHeadline=>({holder_kind,holder_id,status,
   block:{type:'checklist',id:'steps',items:[]},deadline:null,completed:false,page_revision:1});
@@ -288,7 +296,6 @@ it('keeps the whole card for a chart with no readings or only zeros, and names t
  const linked=draw({...chart,title:'[Distance](/files/title)',caption:'[Route](/files/route.html)'});
  expect(linked).toContain('<h2>Distance</h2>');
  expect(linked).toContain('href="/files/route.html"');
- // Each card keeps its headline row and its plot. No readings says so inside the plot; zeros are a reading.
  const cases:[ChartBlock,RegExp,boolean][]=[[authored([[0,0],[0,0]]),/<canvas/,false],[{...authored([[0,null]]),kind:'line',stacked:false},/<svg/,false],[{...authored([[null,null]]),kind:'line',stacked:false},/<svg/,true],[{...chart,measure_id:undefined,series:[]},/<svg/,true],[authored([[null,null]]),/<svg/,true]];
  for(const [block,plot,empty] of cases){
   const markup=draw(block);
@@ -297,33 +304,55 @@ it('keeps the whole card for a chart with no readings or only zeros, and names t
   expect(markup.includes('No data yet')).toBe(empty);
   expect(markup).not.toContain('0 in this range');
  }
- // An empty frame is dated from its range's start, at the left, to today, at the right.
  const ends=(range:string)=>frameDays(chart,[],undefined,range,'2026-12-11').map(day=>[day.axisLabel,day.position]);
  expect(ends('month')).toEqual([['Nov 12',0],['Dec 11',1]]);
  expect(ends('week')).toEqual([['Dec 5',0],['Dec 11',1]]);
  expect(ends('all')).toEqual([['Dec 11',1]]);
- // Readings still on their way draw the same frame, with no number and no message.
  const waiting=draw({...chart,title:'First opens'},{loading:true});
  expect(waiting).toMatch(/First opens[\s\S]*class="headline"[\s\S]*<svg/);
  expect(waiting).toContain('data-current="loading"');
  expect(waiting).not.toMatch(/No data yet|missing-value/);
+ const small=(loading:boolean)=>renderToStaticMarkup(createElement(ChartView,{block:{...chart,placement:'supporting'},values:[],narrow:true,preferenceKey:'small',loading}));
+ expect(small(false)).toContain('Current reading unavailable');
+ expect(small(true)).not.toMatch(/Current reading unavailable|missing-value/);
  const filled=draw(authored([[3,0],[1,2]]));
  expect(filled).not.toMatch(/No data yet/);
  expect(filled).toMatch(/aria-label="Chart legend"[\s\S]*Project 0[\s\S]*Project 1/);
 });
 
-it('gives whole-number axes to whole readings and says what a measure headline is',()=>{
+it('gives whole-number axes to whole readings, fits small ones, and says what a measure headline is',()=>{
  const days=(...readings:(number|undefined)[])=>readings.map((reading,at)=>({key:`2026-12-0${at+1}`,label:`2026-12-0${at+1}`,values:{actual:reading,target:.5}}));
  expect(hasWholeAxis(chart,days(0,1,2,undefined))).toBe(true);
  expect(hasWholeAxis(chart,days(0,1.5))).toBe(false);
  expect(hasWholeAxis(chart,days(undefined))).toBe(false);
- expect(measureHeadlineLabel(chart,{value:0,label:'2026-12-11'},'2026-12-11')).toBe('Today so far');
- expect(measureHeadlineLabel(chart,{value:3,label:'2026-12-10'},'2026-12-11')).toBe('Dec 10');
+ expect(measureHeadlineLabel(chart,{value:0,label:'Dec 11',day:'2026-12-11'},'2026-12-11')).toBe('Today so far');
+ expect(measureHeadlineLabel(chart,{value:3,label:'Dec 10',day:'2026-12-10'},'2026-12-11')).toBe('Dec 10');
  expect(measureHeadlineLabel({...chart,aggregate:'sum'},{value:9,label:undefined},'2026-12-11')).toBe('Total');
- expect(measureHeadlineLabel(chart,{value:undefined,label:'2026-12-10'},'2026-12-11')).toBeUndefined();
- expect(measureHeadlineLabel({...chart,measure_id:undefined},{value:3,label:'R2'},'2026-12-11')).toBeUndefined();
+ expect(measureHeadlineLabel(chart,{value:undefined,label:'Dec 10',day:'2026-12-10'},'2026-12-11')).toBeUndefined();
+ expect(measureHeadlineLabel({...chart,measure_id:undefined},{value:3,label:'R2',day:'R2'},'2026-12-11')).toBeUndefined();
  const markup=renderToStaticMarkup(createElement(ChartView,{block:{...chart,target:undefined,format:undefined},values:[value('2026-12-10',2),value('2026-12-11',0)],narrow:false,preferenceKey:'today',today:'2026-12-11'}));
  expect(markup).toMatch(/class="comparison"[^>]*><span>Today so far<\/span>/);
+ const rates=(readings:number[],extra:Partial<ChartBlock>={})=>{
+  const block:ChartBlock={type:'chart',id:'rates',kind:'line',placement:'primary',series:[{name:'Rate',points:readings.map((reading,at)=>({label:`R${at}`,value:reading}))}],...extra};
+  return renderToStaticMarkup(createElement(ChartView,{block,values:[],narrow:false,preferenceKey:'rates'}));
+ };
+ for(const [format,first,last] of [[undefined,'0.2','0.4'],[{decimals:2},'0.20','0.40'],[{decimals:0},'0','0']] as const){
+  const html=rates([.2,.4],{format});
+  expect(html.match(/data-current="0.4"><span[^>]*><span[^>]*>([^<]+)/)?.[1]).toBe(last);
+  expect([...html.matchAll(/<td>(.*?)<\/td>/g)].map(cell=>cell[1])).toEqual([first,last]);
+ }
+ const reference=[{date:'2026-12-01',value:40},{date:'2026-12-04',value:45}];
+ for(const [reading,expected] of [[41,'42'],[41.2,'41.7']] as const){
+  const html=renderToStaticMarkup(createElement(ChartView,{block:{...chart,format:undefined,reference},values:[value('2026-12-02',reading)],narrow:false,preferenceKey:'reference'}));
+  expect([...html.matchAll(/<td>(.*?)<\/td>/g)].map(cell=>cell[1])).toEqual([String(reading),expected]);
+ }
+ const top=(readings:number[],extra:Partial<ChartBlock>={})=>{
+  const markup=rates(readings,extra);
+  return [...markup.matchAll(/<b>(.*?)<\/b>/g)].at(-1)?.[1];
+ };
+ expect(top([.02,.04])).toBe('0.04');
+ expect(top([0,0])).toBe('1');
+ expect(top([0,0],{target:.5})).toBe('1');
 });
 
 it('gives a legend line chart one hue per line and restores the lines this tab turned off',()=>{

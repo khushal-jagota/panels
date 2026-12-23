@@ -6,13 +6,17 @@ on:
       use_release_packages: {type: boolean, default: false}
   workflow_dispatch:
     inputs:
-      replay_from: {description: "Earlier native release build run ID (optional)", type: string}
+      replay_from: {description: "Earlier native release build run ID, or a published server- release tag (optional)", type: string}
       replay_to: {description: "Candidate native release build run ID (optional)", type: string}
       replay_system:
         description: "Native system for a manual replay"
         type: choice
         options: [both, linux, darwin]
         default: both
+      prove_server_setup:
+        description: Run only the setup of a server over SSH
+        type: boolean
+        default: false
 
 concurrency:
   group: first-install-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
@@ -23,6 +27,42 @@ permissions:
   actions: read
 
 jobs:
+  # The real scripts/panels_server_setup.sh and the public release, over a real SSH server.
+  # Tailscale's sign-in is a private Headscale server with fictional accounts.
+  server-setup:
+    if: github.event_name == 'workflow_dispatch' && inputs.prove_server_setup
+    name: Set up a server over SSH (ubuntu-24.04)
+    permissions: {contents: read}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - run: npm ci --prefix desktop --ignore-scripts
+      - run: node desktop/scripts/prove_server_setup.mjs "$RUNNER_TEMP/server-setup"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: server-setup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/server-setup/evidence/
+          retention-days: 14
+
+  server-setup-debian:
+    if: github.event_name == 'workflow_dispatch' && inputs.prove_server_setup
+    name: Install the home and git (debian-13)
+    permissions: {contents: read}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash desktop/scripts/prove_server_setup_debian.sh
+
   replay:
     if: github.event_name == 'workflow_dispatch' && (inputs.replay_from != '' || inputs.replay_to != '')
     permissions: {contents: read, actions: read}
@@ -37,7 +77,7 @@ jobs:
       replay_to: ${{ inputs.replay_to }}
 
   install:
-    if: github.event_name != 'workflow_dispatch' || (inputs.replay_from == '' && inputs.replay_to == '')
+    if: github.event_name != 'workflow_dispatch' || (!inputs.prove_server_setup && inputs.replay_from == '' && inputs.replay_to == '')
     name: Full bootstrap and second machine (${{ matrix.runner }})
     strategy:
       fail-fast: false
@@ -114,8 +154,11 @@ jobs:
           set -euo pipefail
           umask 077
           build_started=$SECONDS
-          # Builds use private data and provider folders; installation later uses the real account.
-          env -i PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+          # The Linux build starts and stops real agents. That needs a delegated cgroup, because the
+          # runner service cgroup is not writable.
+          scope=()
+          if [ "$RUNNER_OS" = Linux ]; then scope=(systemd-run --user --scope --quiet -p Delegate=yes --); fi
+          ${scope[@]+"${scope[@]}"} env -i PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 \
             HOME="$FIRST_INSTALL_ROOT/build-home" TMPDIR="$TMPDIR" \
             GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
             GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_SHA="$GITHUB_SHA" \
@@ -145,14 +188,12 @@ jobs:
             mkdir "$FIRST_INSTALL_ROOT/inputs-repeat"
             git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$FIRST_INSTALL_ROOT/inputs-repeat"
             NODE_ENV=production "$FIRST_INSTALL_ROOT/inputs-repeat/scripts/dev" npm --prefix server ci
-            NODE_ENV=production "$FIRST_INSTALL_ROOT/inputs/scripts/dev" npm --prefix agent_backends install
             "$FIRST_INSTALL_ROOT/inputs/scripts/dev" npm --prefix web ci
             "$FIRST_INSTALL_ROOT/inputs/scripts/dev" npm --prefix web run build
             node server/environments/release/mac_home_main.ts \
               --source "$GITHUB_WORKSPACE" --revision "$GITHUB_SHA" \
               --output "$FIRST_INSTALL_ROOT/build/server" \
               --node-modules "$FIRST_INSTALL_ROOT/inputs/server/node_modules" \
-              --agent-backends "$FIRST_INSTALL_ROOT/inputs/agent_backends" \
               --web-dist "$FIRST_INSTALL_ROOT/inputs/web/dist" \
               --public-cli-entrypoint server/cli/main.ts
             node server/executor/machine/packaging/launcher_main.ts \
@@ -169,8 +210,6 @@ jobs:
           fi
           BUILD
           printf 'seconds=%s\n' "$((SECONDS-build_started))" > "$FIRST_INSTALL_ROOT/evidence/build-time.txt"
-      # A run by hand keeps the built packages for a few days, so an operator can install a
-      # branch revision with --archive and --receipt. Only the packages and receipts.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name == 'workflow_dispatch' && !inputs.use_release_packages
         with:
@@ -184,7 +223,6 @@ jobs:
           retention-days: 3
       - name: Run the full install command and join a second machine instance
         run: node server/installation/testing/first_install_proof.ts
-      # The release gate exercises the installed public predecessor on both systems.
       - name: Probe two synthetic versions on a standalone Mac rehearsal
         if: runner.os == 'macOS' && !inputs.use_release_packages
         env:
@@ -194,9 +232,6 @@ jobs:
           MAC_HOME_PRODUCTION_INPUTS: ${{ runner.temp }}/first-install-proof/inputs
         run: |
           mkdir -p "$NATIVE_EVIDENCE"
-          # Reuse this runner and its prepared production inputs for the existing
-          # sealed A-to-B update and failed-candidate rollback proof. Each phase
-          # records elapsed time. No extra browser, machine or native host is added.
           scripts/dev npm --prefix server run test -- installation/home.native.test.ts executor/command_input_reader.test.ts \
             --reporter=junit --outputFile "$NATIVE_EVIDENCE/update.xml"
       - name: Preserve only proof evidence and build receipts

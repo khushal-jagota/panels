@@ -1,3 +1,6 @@
+import { CHIEF_LABEL } from '../../shared/identity.ts';
+import { CHIEF_AGENT_KEY, ORDINARY_MANAGERS } from '../../managers/supervisors.ts';
+import { senderName } from '../logic/sender_name.ts';
 import { searchScope } from '../../core/authority/logic.ts';
 import BetterSqlite3 from 'better-sqlite3';
 import { assert_test_database_path } from '../../core/test_paths.ts';
@@ -24,21 +27,21 @@ interface IndexedHit extends Hit {
 }
 
 const CHIEF_CONVERSATIONS = `
-  SELECT conversation_id, 'chief', 'chief', 'Chief' FROM agents
-    WHERE agent_key='chief_of_staff' AND conversation_id IS NOT NULL
+  SELECT conversation_id, 'chief', 'chief', '${CHIEF_LABEL}' FROM agents
+    WHERE agent_key='${CHIEF_AGENT_KEY}' AND conversation_id IS NOT NULL
   UNION
-  SELECT conversation_id, 'chief', 'chief', 'Chief' FROM conversations
+  SELECT conversation_id, 'chief', 'chief', '${CHIEF_LABEL}' FROM conversations
     WHERE EXISTS (
       SELECT 1 FROM json_each(CASE WHEN json_valid(identity_environment_variables)
                                   THEN identity_environment_variables ELSE '[]' END)
       WHERE json_extract(value,'$[0]')='PLAN_ACTOR' AND json_extract(value,'$[1]')='chief'
     )`;
 const MANAGER_CONVERSATIONS = `
-  SELECT a.conversation_id, 'manager', m.id, m.title FROM managers m
+  SELECT a.conversation_id, 'manager', m.id, m.title FROM ${ORDINARY_MANAGERS} m
     JOIN agents a ON a.agent_key='manager_' || m.id
     WHERE (@caller_id IS NULL OR m.id=@caller_id) AND a.conversation_id IS NOT NULL
   UNION
-  SELECT h.conversation_id, 'manager', m.id, m.title FROM managers m
+  SELECT h.conversation_id, 'manager', m.id, m.title FROM ${ORDINARY_MANAGERS} m
     JOIN conversation_history_catalog h ON h.owner_kind='manager' AND h.owner_id=m.id
     WHERE (@caller_id IS NULL OR m.id=@caller_id)`;
 
@@ -50,7 +53,7 @@ function scope_sql(scope: ReturnType<typeof searchScope>): string {
       : '';
   const ownership =
     scope.manager !== null
-      ? "AND t.manager_kind='manager' AND t.manager_id=@caller_id"
+      ? 'AND t.manager_id=@caller_id'
       : scope.ticket !== null
         ? 'AND t.id=@caller_id'
         : '';
@@ -136,7 +139,6 @@ function search_hits(
   const visible = searchScope(caller);
   const scope = scope_sql(visible);
   let match = query.match.expression;
-  // Workers have a narrow scope. Intersect its postings before visiting the matches.
   if (visible.ticket !== null) {
     const keys = database
       .prepare<unknown[], { key: string }>(
@@ -175,8 +177,8 @@ function search_hits(
     : ([EXACT_MESSAGE_INDEX] as const);
   let after: { score: number; index: SearchIndex } | undefined;
   if (query.cursor !== null) {
-    // Recompute the anchor in this read snapshot to use the current BM25 statistics.
-    // The cursor carries an event reference, so it never supplies a score or scope.
+    // Recompute the anchor in this read snapshot to use current BM25 statistics; the cursor never
+    // supplies a score or scope.
     for (const index of indexes) {
       const row = database
         .prepare<unknown[], RankedHit>(ranked_sql(scope, filters, index, 'anchor'))
@@ -247,8 +249,14 @@ function search_page(
         ? hit.source_kind === 'ticket'
           ? 'Worker'
           : hit.title
-        : (sender_label.get(hit.conversation_id, hit.sequence)?.label ?? 'Unknown sender');
-    return { ...hit, sender_label: label, excerpt: short_excerpt(snippet.excerpt) };
+        : senderName(
+            sender_label.get(hit.conversation_id, hit.sequence)?.label ?? 'Unknown sender',
+          );
+    return {
+      ...hit,
+      sender_label: label,
+      excerpt: short_excerpt(snippet.excerpt),
+    };
   });
   return {
     messages,
@@ -258,7 +266,7 @@ function search_page(
 }
 
 function snippet_sql(index: SearchIndex): string {
-  // The driver binds JS numbers as REAL. FTS5 only applies integer rowid constraints.
+  // The driver binds JS numbers as REAL, and FTS5 only applies integer rowid constraints.
   return `SELECT rowid,snippet(${index},0,'${excerpt_before}','${excerpt_after}','…',26) AS excerpt
     FROM ${index} WHERE ${index} MATCH ? AND rowid=CAST(? AS INTEGER)`;
 }

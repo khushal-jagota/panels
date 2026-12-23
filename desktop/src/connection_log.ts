@@ -1,14 +1,14 @@
-// A small log of why this app lost its connection, sent to the server in the background.
-//
-// The page records what it saw. This side records what only the native side can see: the
-// Mac's sleep, wake and screen lock. Events wait in a file in the app's data folder, so a quit or a crash
-// does not lose them. The server takes the batch at `POST /api/client-events`.
+// Events wait in a file in the app's data folder, so a quit or crash does not lose them before
+// they are sent.
 import { app, netLog, powerMonitor } from 'electron';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { readJson, writeJson } from './stored_json';
-import { serverAddress } from './server_address';
-import { desktopIdentityHeaders } from './client_identity';
+import { readJson, removeJson, writeJson } from './stored_json';
+import { serverAddress, serverScope } from './server_address';
+import { desktopIdentity, desktopIdentityHeaders } from './client_identity';
+import { createHash } from 'node:crypto';
+import { FailureQueue } from './failures/queue';
+import { setReporter, startWorkspace, workspace } from './failures/report';
 
 const EVENTS_FILE = 'connection-events.json';
 const MAX_EVENTS = 200;
@@ -19,20 +19,76 @@ const RETRY_MS = 30_000;
 const TOO_MANY_BATCHES_MS = 60_000;
 const SEND_LIMIT_MS = 10_000;
 
-// The event shape is version 1 of `POST /api/client-events`, owned by the server's design for
-// the stream-close record. The server names the client by the identity header.
+// The event shape must match version 1 of `POST /api/client-events`.
 type NativeEvent = {
-  /** Epoch milliseconds. */
   at: number;
   kind: 'power';
   power?: 'suspend' | 'resume' | 'lock' | 'unlock';
 };
+
+let failures: FailureQueue | undefined;
+let nextBatchAt = 0;
+
+/** Each log belongs to one server and one installation. Delete every one but the selected one. */
+function forgetOtherFailureLogs(selected: string | null): void {
+  const folder = app.getPath('userData');
+  for (const name of readdirSync(folder))
+    if (name.startsWith('failures-') && !(selected && name.startsWith(selected))) rmSync(join(folder, name), { force: true });
+}
+
+// A server that cannot read a failure must still receive every power event, so the two payloads
+// are never mixed.
+/** `followed`: the open screens stay and now report to this log. No new page load starts that. */
+export function selectFailureLog(followed = false): void {
+  const open = followed && workspace !== undefined;
+  failures?.stop();
+  setReporter(() => {});
+  startWorkspace(false);
+  const address = serverAddress();
+  try {
+    if (!address) return forgetOtherFailureLogs(null);
+    const id = desktopIdentity().device_id;
+    const key = createHash('sha256').update(JSON.stringify([serverScope(), id])).digest('hex');
+    const name = 'failures-' + key + '.json';
+    forgetOtherFailureLogs(name);
+    const path = join(app.getPath('userData'), name);
+    const headers = desktopIdentityHeaders();
+    const selected = new FailureQueue(path, async body => {
+      if (address !== serverAddress() || sendTimer || Date.now() < nextBatchAt) return 0;
+      nextBatchAt = Date.now() + SEND_DELAY_MS;
+      const response = await fetch(address + '/api/client-events', {
+        method: 'POST', body, redirect: 'error', headers: { ...headers, 'content-type': 'application/json' },
+        signal: AbortSignal.timeout(SEND_LIMIT_MS),
+      });
+      return response.status;
+    }, async () => {
+      const query = new URLSearchParams({ failures: '1', device_id: id, limit: '1' });
+      const response = await fetch(address + '/api/connection-records?' + query, {
+        headers, redirect: 'error', signal: AbortSignal.timeout(SEND_LIMIT_MS),
+      });
+      return response.ok && Array.isArray((await response.json()).sources);
+    });
+    failures = selected;
+    setReporter(cause => {
+      if (cause === 'interrupted') selected.noteQuit();
+      else selected.report(cause);
+    });
+    void selected.start();
+    if (open) startWorkspace(true);
+  } catch { }
+}
 
 let queue: NativeEvent[] | null = null;
 let sendTimer: NodeJS.Timeout | null = null;
 
 function events(): NativeEvent[] {
   return queue ??= readJson<NativeEvent[]>(EVENTS_FILE) ?? [];
+}
+
+/** The events belong to one server. After a change of server or Remove, none of them goes on. */
+export function forgetConnectionLog(): void {
+  removeJson(EVENTS_FILE);
+  queue = [];
 }
 
 function record(event: Omit<NativeEvent, 'at'>): void {
@@ -52,8 +108,11 @@ function scheduleSend(delay: number): void {
 /** Node's own fetch, as the notification stream uses, so a failed send is never a relay failure. */
 async function send(): Promise<void> {
   const address = serverAddress();
-  const batch = events().slice(0, MAX_BATCH);
+  const list = events();
+  const batch = list.slice(0, MAX_BATCH);
   if (!address || batch.length === 0) return;
+  if (Date.now() < nextBatchAt) { scheduleSend(nextBatchAt - Date.now()); return; }
+  nextBatchAt = Date.now() + SEND_DELAY_MS;
   let status: number;
   try {
     const response = await fetch(`${address}/api/client-events`, {
@@ -67,25 +126,27 @@ async function send(): Promise<void> {
     scheduleSend(RETRY_MS);
     return;
   }
+  // The log was forgotten during the send, so this answer is not about the events that wait now.
+  if (queue !== list) return;
   // Any 2xx means stored. A refused shape (400, 413, 422) can never succeed, so that batch is
   // dropped like a stored one. A 429 or 503 keeps the batch.
   const stored = status >= 200 && status < 300;
   if (!stored && ![400, 413, 422].includes(status)) { scheduleSend(status === 429 ? TOO_MANY_BATCHES_MS : RETRY_MS); return; }
   // Newer events may have joined the queue during the send. The sent ones are the oldest.
-  queue = events().slice(batch.length);
+  queue = list.slice(batch.length);
   writeJson(EVENTS_FILE, queue);
   if (queue.length > 0) scheduleSend(SEND_DELAY_MS);
 }
 
 export function startPowerLog(): void {
-  powerMonitor.on('suspend', () => record({ kind: 'power', power: 'suspend' }));
+  powerMonitor.on('suspend', () => {
+    workspace?.suspend();
+    record({ kind: 'power', power: 'suspend' });
+  });
   powerMonitor.on('resume', () => record({ kind: 'power', power: 'resume' }));
   powerMonitor.on('lock-screen', () => record({ kind: 'power', power: 'lock' }));
   powerMonitor.on('unlock-screen', () => record({ kind: 'power', power: 'unlock' }));
 }
-
-// --- Chromium net-log -----------------------------------------------------------------
-// A switch for a day of detailed network recording, written to the app's logs folder.
 
 const NET_LOG_STATE_FILE = 'net-log.json';
 const NET_LOG_DURATION_MS = 24 * 60 * 60 * 1000;
@@ -100,7 +161,6 @@ export function netLogIsOn(): boolean {
   return netLog.currentlyLogging;
 }
 
-/** Start logging until the stored end time. A restart inside that time carries on. */
 export async function resumeNetLog(onEnd: () => void): Promise<void> {
   const until = readJson<{ until?: number }>(NET_LOG_STATE_FILE)?.until;
   if (typeof until === 'number' && until > Date.now()) await beginNetLog(until, onEnd);

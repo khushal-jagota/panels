@@ -27,8 +27,8 @@ import { device_id, inventory } from './simctl.ts';
 
 const ticket_pattern = new RegExp(`^${TICKET_ID_PATTERN}$`);
 
-// No secret on the Worker's filesystem. The home pins this executor's public
-// key before the first Ticket assignment. Later executors can verify receipts without access to the signing key.
+// No signing secret may sit on the Worker filesystem; the home pins this executor's public key
+// and verifies receipts.
 export class SimulatorClones {
   private readonly root: string;
   private readonly tickets: string;
@@ -88,10 +88,22 @@ export class SimulatorClones {
       });
     } catch (cause) {
       throw new Error(
-        `Created simulator ${udid} but could not confirm its ownership record. Report this UDID to the Chief.`,
+        `Created simulator ${udid} but could not confirm its ownership record. Report this UDID to The Boss.`,
         { cause },
       );
     }
+    return udid;
+  }
+
+  // The receiving Worker owns disposal. Retire the receipt so a later pass, even after a restart,
+  // cannot act on the clone.
+  async handoff(ticket_id: string, value: unknown): Promise<string> {
+    const udid = device_id(value);
+    const name = udid + '.json';
+    const receipt = this.read_record(name);
+    if (!receipt || receipt.record.ticket_id !== ticket_id || !(await this.verified(receipt)))
+      throw new Error('This Ticket has no verified clone with that UDID.');
+    await unlink(join(this.root, name));
     return udid;
   }
 
@@ -140,15 +152,18 @@ export class SimulatorClones {
       try {
         const receipt = this.read_record(entry.name);
         if (receipt) records.push(receipt);
-      } catch {
-        // An unreadable or incomplete record grants no ownership.
-      }
+      } catch {}
     }
     return records;
   }
 
   async ticket_ids(): Promise<string[]> {
     return (await this.records()).map(({ record }) => record.ticket_id);
+  }
+
+  private async verified(receipt: SignedClone): Promise<boolean> {
+    const home = await this.lookup(receipt.record.ticket_id, receipt.record.issuer);
+    return home.simulator_public_key === receipt.public_key && this.current(receipt);
   }
 
   private current(receipt: SignedClone): boolean {
@@ -170,12 +185,10 @@ export class SimulatorClones {
   ): Promise<{ ticket_id: string; udid: string }[]> {
     const expired: { ticket_id: string; udid: string }[] = [];
     for (const receipt of await this.records()) {
-      const { ticket_id, udid, machine_id, workspace_id, issuer } = receipt.record;
+      const { ticket_id, udid, machine_id, workspace_id } = receipt.record;
       const state = states.get(ticket_id);
       if (!state || (!state.deleted && state.done_at === null)) continue;
       try {
-        // Expiry only archives a local record. It needs neither the old issuer
-        // nor the root marker, and never authorizes a device operation.
         const path = join(this.root, udid + '.json');
         const since = Math.max(state.done_at ?? 0, receipt.record.created_at);
         if (now - since >= SIMULATOR_RETRY_SECONDS) {
@@ -187,11 +200,11 @@ export class SimulatorClones {
           );
           continue;
         }
-        const home = await this.lookup(ticket_id, issuer);
-        if (home.simulator_public_key !== receipt.public_key || !this.current(receipt)) continue;
+        if (!(await this.verified(receipt))) continue;
         await guard(state, { machine_id, workspace_id }, async (idle) => {
           if (!idle() || !this.current(receipt)) return;
-          // A device can boot during home approval. Inspect it only after that decision.
+          // A simulator can boot during home approval, so it must be inspected only after that
+          // decision.
           const action = simulator_action(await inventory(this.simctl), udid);
           if (action === 'wait' || !idle() || !this.current(receipt)) return;
           if (action !== 'absent') await this.simctl(action, udid);

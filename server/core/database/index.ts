@@ -31,7 +31,6 @@ import {
 import type { SchemaStep, SchemaStepOutcome, SchemaTransaction } from './schema_steps/contracts.ts';
 export type * from './contracts.ts';
 
-/** Keep native SQLite error identity behind the database boundary. */
 export function is_sqlite_error(error: unknown): boolean {
   return error instanceof BetterSqlite3.SqliteError;
 }
@@ -49,7 +48,6 @@ const rollbackProofs = new WeakMap<ReadSql, () => () => boolean>();
 export function capture_savepoint_rollback(sql: ReadSql): () => boolean {
   return rollbackProofs.get(sql)?.() ?? (() => false);
 }
-/** Register a pure SQLite function for this read scope only, without a raw connection. */
 export function registerReadFunction(
   sql: ReadSql,
   name: string,
@@ -60,17 +58,13 @@ export function registerReadFunction(
   register(name, callback);
 }
 
-/** The connection of each active write scope, so a scope can leave a notice for its commit. */
 const writeScopeConnections = new WeakMap<ReadSql, BetterSqlite3.Database>();
-/** The connections whose write door is open, innermost last. */
 const openWrites: BetterSqlite3.Database[] = [];
 /** Notices that the current write left for its commit. A rollback drops them. */
 const commitNotices = new WeakMap<BetterSqlite3.Database, Set<string>>();
 /**
- * Ask the write door to announce `notice` after this transaction commits. A rolled-back write
- * announces nothing. A savepoint that rolls back keeps its notice, so a notice can be spare.
- * A wrapper around a scope is not a scope itself, so it leaves the notice with the innermost
- * open write.
+ * A rolled-back write announces nothing, but a rolled-back savepoint keeps its notice, so a
+ * notice can be spare.
  */
 export function notice_after_commit(tx: TransactionSql, notice: string): void {
   const connection = writeScopeConnections.get(tx) ?? openWrites.at(-1);
@@ -134,8 +128,8 @@ function firstWord(sql: string): string {
 }
 
 function assertScopedStatement(sql: string): void {
-  // SQLite has no authorizer in this driver. Never expose a prepared statement or
-  // a driver connection, and keep transaction ownership and connection setup here.
+  // SQLite has no authorizer in this driver, so never expose a prepared statement or driver
+  // connection.
   if (
     ![
       'SELECT',
@@ -177,6 +171,7 @@ function invoke<Row>(
 /** Compiled statements per connection. Most SQL text is fixed, so compiling once saves
  * the work on every later call. The bound keeps generated SQL (IN lists) from growing it. */
 const STATEMENT_CACHE_LIMIT = 1000;
+const statementLimits = new WeakMap<BetterSqlite3.Database, number>();
 const statementCaches = new WeakMap<BetterSqlite3.Database, Map<string, BetterSqlite3.Statement>>();
 function compiled(connection: BetterSqlite3.Database, sql: string): BetterSqlite3.Statement {
   let cache = statementCaches.get(connection);
@@ -187,7 +182,8 @@ function compiled(connection: BetterSqlite3.Database, sql: string): BetterSqlite
   } else {
     assertScopedStatement(sql);
     statement = connection.prepare(sql);
-    if (cache.size >= STATEMENT_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+    if (cache.size >= (statementLimits.get(connection) ?? STATEMENT_CACHE_LIMIT))
+      cache.delete(cache.keys().next().value!);
   }
   cache.set(sql, statement);
   return statement;
@@ -308,11 +304,12 @@ function scope<T, Sql extends ReadSql = TransactionSql>(
   }
 }
 
-/** A worker thread can open this capability without a writable connection. */
-export function createReadAccess(
-  path: string,
-  options: { busyTimeoutMs?: number } = {},
-): ReadAccess {
+interface ReadAccessOptions {
+  busyTimeoutMs?: number;
+  /** How many compiled statements the connection keeps. */
+  statementLimit?: number;
+}
+export function createReadAccess(path: string, options: ReadAccessOptions = {}): ReadAccess {
   return createConfiguredReadAccess(path, options);
 }
 
@@ -333,7 +330,7 @@ function closeCapability(close: () => void): DatabaseCloseHandle & { readonly cl
 
 function createConfiguredReadAccess(
   path: string,
-  options: { busyTimeoutMs?: number },
+  options: ReadAccessOptions,
   durable?: { foreignKeys: boolean; safeIntegers?: boolean },
   adopt?: (cleanup: DatabaseCloseHandle) => void,
 ): ReadAccess {
@@ -343,6 +340,7 @@ function createConfiguredReadAccess(
     fileMustExist: true,
     timeout: busyTimeout(options.busyTimeoutMs ?? BUSY_TIMEOUT_MS),
   });
+  if (options.statementLimit !== undefined) statementLimits.set(connection, options.statementLimit);
   let reading = false;
   const cleanup = closeCapability(() => {
     if (reading) throw new TypeError('cannot close an active database scope');
@@ -405,7 +403,6 @@ export function createDatabase(
   options: {
     commitSteps?: readonly CommitStep[];
     onChange?: () => void;
-    /** Each notice that a committed write left with `notice_after_commit`. */
     onNotice?: (notice: string) => void;
   } = {},
 ): Database {
@@ -588,7 +585,6 @@ class SchemaStepFootprint {
     }
   }
 
-  /** Touched tables that still exist, and touched names that no longer name a table. */
   touched(): { tables: string[]; removed: string[] } {
     const key = (entry: SchemaEntry) => `${entry.type}\0${entry.name.toLowerCase()}`;
     const shape = (entry: SchemaEntry) => `${entry.tbl_name}\0${entry.rootpage}\0${entry.sql}`;
@@ -623,7 +619,6 @@ class SchemaStepFootprint {
   }
 }
 
-/** Foreign keys of the touched tables, and of every table that points at one of them. */
 function scopedForeignKeyViolations(
   connection: BetterSqlite3.Database,
   touched: { tables: string[]; removed: string[] },
@@ -647,7 +642,6 @@ function scopedForeignKeyViolations(
   return violations;
 }
 
-/** The schema table and each touched table with its indexes. Untouched pages are not re-read. */
 function scopedIntegrityProblems(connection: BetterSqlite3.Database, tables: string[]): string[] {
   const check = connection.prepare("SELECT * FROM pragma_integrity_check(?, 'main')").pluck();
   return ['sqlite_schema', ...tables].flatMap((table) =>
@@ -664,7 +658,6 @@ export function applySchemaSteps(
   steps: readonly SchemaStep[],
   options: {
     head_revision: string;
-    /** The release seed's statements, checked before the last commit. Null only in the generator. */
     expected_statements: readonly string[] | null;
     /** Refuse before any write when steps are pending. Used when no backup was taken. */
     refuse_pending: boolean;
@@ -794,7 +787,6 @@ export function checkpointDatabase(
   return checkpoint(mode);
 }
 
-/** Installs trusted build-time DDL and fresh domain state through the canonical writer. */
 export function createDatabaseFromSeed(
   path: string,
   seed: ApplicationSchemaSeed,
@@ -835,7 +827,6 @@ export async function withWriteAdmission<T>(
   }
 }
 
-/** Both application and auxiliary stores enter the same transaction engine. */
 function createOwnedDatabase<Tx extends TransactionSql>(
   writer: BetterSqlite3.Database,
   reader: ReadAccess,
@@ -1054,7 +1045,6 @@ export function createDurableSidecarDatabase(
   }
 }
 
-/** Domain-owned sidecar schema; application schema creation remains Python-owned. */
 export function createAuxiliaryDatabase(
   path: string,
   options: AuxiliaryDatabaseOptions,

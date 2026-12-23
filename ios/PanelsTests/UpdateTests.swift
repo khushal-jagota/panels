@@ -3,8 +3,6 @@ import os
 import XCTest
 @testable import Panels
 
-/// These cases cover native projection and owner-write boundaries. Existing resource
-/// and outbox suites do not exercise update routes or retained machine targets.
 @MainActor final class UpdateTests: XCTestCase {
     private func status(_ changes: [String: Any] = [:]) throws -> PanelsUpdateStatus {
         var value: [String: Any] = [
@@ -33,8 +31,6 @@ import XCTest
         XCTFail("The controlled update request did not reach its transport boundary")
     }
 
-    /// The server owns the card's words (`server/environments/updates/logic/card.test.ts`).
-    /// The iPhone must decode them, and still read a server older than the card.
     func testCardFromTheServerDrivesTheWordsAndAnOlderServerKeepsTheButtons() throws {
         let card: [String: Any] = [
             "title": "Machine update needs attention", "tone": "wrong", "detail": "Couldn’t confirm the latest version.",
@@ -55,6 +51,59 @@ import XCTest
         XCTAssertFalse(older.needsAttention)
         XCTAssertEqual(older.allowedActions, ["update", "retry"], "An older server still offers its presses")
     }
+    func testSidebarInterruptionDismissalAndCompletionAcrossOpenings() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let queue = SidebarCards(defaults: defaults)
+        let cleanup = SidebarCard(id: "old", kind: .cleanup, size: .slim, title: "Remove Old iPhone")
+        var other = SidebarCard(id: "mac", kind: .otherDevice, size: .medium, title: "Add computer")
+        let local = SidebarCard(id: "notify", kind: .setup, size: .slim, title: "Turn on notifications")
+        let waiting = [cleanup, other, local]
+        queue.show(waiting)
+        XCTAssertEqual(queue.visible, local)
+        let offer = try XCTUnwrap(status(["machines": []]).sidebarCard(busy: false))
+        let problem = try XCTUnwrap(status().sidebarCard(busy: false))
+        queue.show(waiting + [offer, problem])
+        XCTAssertEqual(queue.visible?.action, .retryMachines)
+        queue.dismiss()
+        XCTAssertEqual(queue.visible, problem)
+        queue.show(waiting + [offer])
+        XCTAssertEqual(queue.visible?.action, .install)
+        queue.show(waiting)
+        XCTAssertEqual(queue.visible, local)
+        queue.dismiss()
+        XCTAssertNil(queue.visible)
+
+        let next = SidebarCards(defaults: defaults)
+        next.show(waiting)
+        XCTAssertEqual(next.visible, other)
+        other.phase = .done
+        next.show([cleanup, other])
+        XCTAssertEqual(next.confirmation, other.id)
+        next.expire(other.id)
+        next.show([])
+        next.show([cleanup, other])
+        XCTAssertNil(next.visible)
+    }
+
+    #if !SWIFT_PACKAGE
+    /// A name with no file in the app draws a card without its scene, and nothing reports it.
+    func testEveryCardPictureIsInTheApp() throws {
+        let offer = try XCTUnwrap(status(["machines": []]).sidebarCard(busy: false))
+        let problem = try XCTUnwrap(status().sidebarCard(busy: false))
+        let receipt = try XCTUnwrap(status(["state": "up_to_date", "writes_admitted": true, "machines": [], "attempt": [
+            "attempt_id": "new-attempt", "state": "done", "to_sha": "running-sha",
+            "interruption": ["stops_agents": false, "agents": [], "machine_ids": []]
+        ]]).sidebarReceipt(observed: "new-attempt"))
+        let named = ["update", "cant-reach", "back-again", "add-iphone", "iphone-added", "another-computer",
+                     "notifications", "old-iphone"].map {
+            SidebarCard(id: $0, kind: .setup, size: .medium, picture: $0, title: $0)
+        }
+        for card in [offer, problem, receipt] + named { XCTAssertNotNil(card.pictureFile, card.id) }
+    }
+    #endif
+
     func testForegroundStatusReadsContinueAfterUnchangedAnswers() async throws {
         let idle: [String: Any] = ["state": "up_to_date", "allowed_actions": [], "app_sha": "running",
                                   "machines": [], "available_machines": [], "client_versions": [],
@@ -67,11 +116,15 @@ import XCTest
         let resources = ResourceOwner(api: api)
         let handle = resources.handle(UpdateResources.status)
         await handle.refresh()
+        let firstRead = handle.entry.lastSuccessfulReadStartedAt
         var intervals: [TimeInterval] = []
         await UpdateStatusRefresh.follow(current: { handle.value }, refresh: { await handle.refresh() }, wait: { interval in
             intervals.append(interval)
             if intervals.count == 4 { throw CancellationError() }
-            if intervals.count == 3 { UpdateProtocol.state.withLock { $0.readData = activeData } }
+            if intervals.count == 3 {
+                XCTAssertGreaterThan(handle.entry.lastSuccessfulReadStartedAt, firstRead, "Identical replies must reach the Update cover")
+                UpdateProtocol.state.withLock { $0.readData = activeData }
+            }
         })
         XCTAssertEqual(intervals, [30, 30, 30, 3])
         XCTAssertEqual(handle.value?.state, "updating")
@@ -92,9 +145,23 @@ import XCTest
         XCTAssertEqual(actions.cover(failed, connected: true)?.lead, "", "An older server without a settled outcome cannot assert restoration")
         actions.proceed(failed)
         XCTAssertNil(actions.cover(failed, connected: true))
+        let finished: [String: Any] = ["state": "up_to_date", "writes_admitted": true,
+            "attempt": ["attempt_id": "new-attempt", "state": "done", "to_sha": "running-sha",
+                        "completed_at": "1970-01-01T00:01:52Z"]]
+        let done = try status(finished)
+        XCTAssertNil(done.sidebarReceipt(observed: nil, now: after))
+        XCTAssertEqual(done.sidebarReceipt(observed: nil, now: before)?.expiresAt, after)
+        actions.observe(try status(["state": "updating", "attempt": ["attempt_id": "new-attempt", "state": "installing"]]))
+        XCTAssertEqual(done.sidebarReceipt(observed: actions.observedAttempt, now: after)?.phase, .done)
+        var pending = finished
+        pending["machines"] = [["machine_id": "mac", "name": "Studio", "state": "updating",
+                                "attempt_id": "new-attempt", "can_retry": false]]
+        XCTAssertNil(try status(pending).sidebarReceipt(observed: actions.observedAttempt))
     }
     func testUpdateRoutesUseCapturedOfferAndMachineOwnedAttemptWithIdentityHeaders() async throws {
         let snapshot = try status()
+        var api = api
+        api.homeCompatibility = HomeCompatibility(minimum: 1)
         try await api.performUpdate(.install, status: snapshot)
         try await api.performUpdate(.retryServer, status: snapshot)
         try await api.performUpdate(.retryMachine(try XCTUnwrap(snapshot.machines.first)), status: snapshot)
@@ -171,14 +238,69 @@ import XCTest
                        ["/api/meta", "/api/tickets"])
     }
 
+    /// Risk: each read and send waits for one more round trip to the home.
+    func testAKnownLevelAsksNothingAndAnUnknownLevelHoldsOnlyAWrite() async throws {
+        UpdateProtocol.state.withLock { $0.metadata = Data(#"{"ios_home_compatibility_level":2}"#.utf8) }
+        var app = api
+        app.homeCompatibility = HomeCompatibility(recheck: .zero)
+        func send(_ id: String) async {
+            let message = ConversationSend(conversationId: nil, content: [.init(text: "Hello")], senderMessageId: id, sentAtUnixMilliseconds: 0)
+            _ = try? await app.sendConversation(.chief, message: message)
+        }
+        func paths() -> [String] { UpdateProtocol.state.withLock { $0.requests.compactMap { $0.url?.path } } }
+        await send("first")
+        XCTAssertEqual(paths().first, "/api/meta", "A send waits for an unknown level")
+        await send("second")
+        _ = try await app.responseData("/api/tickets")
+        await send("third")
+        XCTAssertEqual(paths().count { $0 == "/api/meta" }, 1)
+        XCTAssertEqual(paths().count, 5, "One question, three sends and one read")
+
+        let unknown = HomeCompatibility(recheck: .zero)
+        let asked = AsyncStream<Void>.makeStream()
+        try await unknown.require { for await _ in asked.stream {}; return Data("{}".utf8) }
+        XCTAssertNil(unknown.level, "The read went out before the answer")
+        asked.continuation.finish()
+        for _ in 0..<400 where !unknown.requiresUpdate { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(unknown.requiresUpdate, "The late answer still covers the screens")
+    }
+
+    /// Risk: an action that needs a newer home closes the whole app, as the cover does.
+    func testAHomeBelowOneActionsLevelTurnsOnlyThatActionOff() async throws {
+        var app = api
+        let home = HomeCompatibility(minimum: 1)
+        app.homeCompatibility = home
+        XCTAssertNil(HomeNeed.level(2).reason(homeLevel: home.level), "Not known yet")
+        let started = AsyncStream<Void>.makeStream(), lost = AsyncStream<Void>.makeStream()
+        let left = Task { try await home.readLevel(fresh: true) { started.continuation.finish(); for await _ in lost.stream {}; throw URLError(.timedOut) } }
+        for await _ in started.stream {}
+        let next = Task { try await app.readHomeLevel(home, session: app.session) }
+        await Task.yield()
+        lost.continuation.finish()
+        _ = await left.result
+        try await next.value
+        XCTAssertEqual(home.level, 1, "A home that sends no level has the first one")
+        XCTAssertEqual(HomeNeed.level(2).reason(homeLevel: home.level), "Update Regular Staff on your home first")
+        XCTAssertFalse(home.requiresUpdate)
+        let message = ConversationSend(conversationId: nil, content: [.init(text: "Hello")], senderMessageId: "older-home", sentAtUnixMilliseconds: 0)
+        _ = try? await app.sendConversation(.chief, message: message)
+        XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.last?.httpMethod }, "POST", "Chat still goes out")
+        try await home.readLevel(fresh: true) { Data(#"{"ios_home_compatibility_level":2}"#.utf8) }
+        XCTAssertNil(HomeNeed.level(2).reason(homeLevel: home.level))
+    }
+
     func testDuplicatePressAndUncertainResultNeverReplayWriteAndOldServerCannotChangeNewState() async throws {
         let snapshot = try status()
         let actions = UpdateActionsState()
         UpdateProtocol.state.withLock { $0.hold = true; $0.failure = true; $0.networkFailure = true }
         var refreshes = 0
-        let first = Task { await actions.perform(.install, status: snapshot, api: api) { refreshes += 1 } }
+        let pressedAt = Date(timeIntervalSince1970: 100)
+        let deadline = pressedAt.addingTimeInterval(15)
+        let first = Task { await actions.perform(.install, status: snapshot, api: api, pressedAt: pressedAt) { refreshes += 1 } }
         try await awaitRequests(1)
         XCTAssertTrue(actions.inFlight)
+        actions.observe(snapshot, readStartedAt: deadline)
+        XCTAssertNotNil(actions.cover(snapshot, connected: true, now: deadline), "The press still has no answer")
         await actions.perform(.install, status: snapshot, api: api) { refreshes += 1 }
         XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.count }, 1)
         UpdateProtocol.release()
@@ -188,12 +310,27 @@ import XCTest
         XCTAssertEqual(refreshes, 1)
         XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.count }, 1, "Refresh and return to the route cannot replay an update")
 
-        XCTAssertTrue(actions.starting(snapshot), "An uncertain response keeps the update visible until status answers")
+        actions.observe(snapshot, readStartedAt: pressedAt.addingTimeInterval(-1))
+        XCTAssertTrue(actions.busy(snapshot), "A read started before the press cannot settle it")
+        actions.observe(snapshot, readStartedAt: deadline.addingTimeInterval(-1))
+        XCTAssertNotNil(actions.cover(snapshot, connected: false, now: deadline))
+        XCTAssertNotNil(actions.cover(snapshot, connected: true, now: deadline), "Reconnecting alone cannot settle a lost reply")
+        XCTAssertTrue(actions.busy(snapshot))
+        var reads = 0
+        await actions.refreshAtDeadline(wait: { requested in
+            XCTAssertEqual(requested, deadline)
+        }) {
+            reads += 1
+            actions.observe(snapshot, readStartedAt: deadline)
+        }
+        XCTAssertEqual(reads, 1)
+        XCTAssertNil(actions.cover(snapshot, connected: true, now: deadline))
+        XCTAssertFalse(actions.busy(snapshot))
         actions.reset()
         UpdateProtocol.state.withLock { $0.hold = true; $0.networkFailure = false }
         let oldServer = Task { await actions.perform(.retryServer, status: snapshot, api: api) { refreshes += 1 } }
         try await awaitRequests(2)
-        actions.reset() // AppStore calls this before it configures another server.
+        actions.reset()
         UpdateProtocol.release()
         await oldServer.value
         XCTAssertNil(actions.error)

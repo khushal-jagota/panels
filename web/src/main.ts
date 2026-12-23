@@ -1,13 +1,13 @@
 import { mount } from "svelte";
 import { keepSpinnersInStep } from "./lib/spinnerClock";
 import { startAppearance } from "./lib/appearance.svelte";
+import { followKeyPresses } from "./lib/keyPress";
 
-// Every spinner, in every entry below, turns in step (lib/spinnerClock.ts).
 keepSpinnersInStep(document);
-// Light or dark, on every entry (lib/appearance.svelte.ts).
 startAppearance();
+// A short tap shows its whole press, on every entry (lib/keyPress.ts).
+followKeyPresses(document);
 
-// Setup shares the screens build but never starts server queries or restores app data.
 if (location.protocol === "panels:" && location.host === "setup") {
   void import("./desktop/DesktopSetup.svelte").then(({ default: Setup }) => {
     mount(Setup, { target: document.getElementById("app")! });
@@ -20,6 +20,12 @@ if (location.protocol === "panels:" && location.host === "setup") {
   window.addEventListener("message", event => {
     if (event.source !== parent || event.origin !== "panels://app") return;
     void import("./lib/desktopPreview").then(({ hostDesktopPreview }) => hostDesktopPreview(event));
+  });
+} else if (window.panelsCardPicture) {
+  const props = window.panelsCardPicture;
+  // Only the command that draws a card sets this, before the page loads (server/tickets/card_cli/draw.ts).
+  void import("./components/proposalCard/CardPicture.svelte").then(({ default: CardPicture }) => {
+    mount(CardPicture, { target: document.getElementById("app")!, props });
   });
 } else {
   void import("./startApp");

@@ -1,11 +1,3 @@
-/**
- * Pure Web Review queue projection from the server-owned `ReviewQueueResponse`.
- *
- * The server decides membership, order, per-part `skipped`, canonical identities, skip marks, and
- * exact counts. This module adapts server entries into Web card items, applies only local in-flight
- * masks (decided proposals, read messages, answered asks, unsent skips), and keeps summary counts
- * consistent before the server refresh arrives.
- */
 import { orderedReviewCards } from '../../../../server/navigation/logic/review_cards.ts';
 import type {
   ReviewQueueAsk,
@@ -14,6 +6,7 @@ import type {
   ReviewQueueProposal,
   ReviewQueueResponse,
 } from '../../../../server/navigation/views/review_queue_contracts.ts';
+import { decisionIdentity } from './decision';
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../../../../server/review_skips/contracts.ts';
 import type {
   NavigationReviewItem,
@@ -25,27 +18,20 @@ import type {
 } from '../navigation/contracts';
 
 export interface WebReviewCard {
-  /** Stable card key inside Review (`ticket:<id>`, `message:<conv>`, `ask:<request>`). */
   key: string;
-  /** The item shape consumed by Review card components. */
   item: NavigationReviewItem;
-  /** Null for the Chief and its Tickets. */
   manager_id: string | null;
-  /** True when saved or local skips cover every visible part of this card. */
   skipped: boolean;
-  /** Server-stamped skip entry sent back to `POST /api/review-skips` when skipped. */
   skipTarget: { kind: 'ticket' | 'conversation'; id: string; marks: ReviewSkipMarks };
 }
 
-export interface LocalReviewMasks {
-  decidedProposals: Readonly<Record<string, boolean>>;
-  readMessages: Readonly<Record<string, number>>;
-  answeredAsks: Readonly<Record<string, boolean>>;
-  pendingSkips: Readonly<Record<string, ReviewSkipEntry>>;
+export interface ReviewOutbox {
+  decisions: ReadonlySet<string>;
+  reads: Readonly<Record<string, { through: number }>>;
+  skips: Readonly<Record<string, ReviewSkipEntry>>;
 }
 
-// Two asks in one conversation can share a timestamp. The server stamps each
-// question with its own skip mark, so an answer only hides that request.
+// Two asks in one conversation can share a timestamp, so an answer hides only its own request.
 export function askKey(ask: ReviewQueueAsk | ReviewAskItem): string {
   const identity = 'skip_mark' in ask ? Object.keys(ask.skip_mark.asks)[0] : ask.request_identity;
   return JSON.stringify([ask.conversation_id, ask.waiting_since, identity]);
@@ -106,7 +92,6 @@ function toMessageItem(message: ReviewQueueMessage): ReviewMessageItem {
     latest_sequence: message.latest_sequence,
     owner_read_through_sequence: message.owner_read_through_sequence,
     recap: message.recap,
-    recap_reference: message.recap_reference,
   };
 }
 
@@ -120,21 +105,20 @@ function toAskItem(ask: ReviewQueueAsk): ReviewAskItem {
     title: ask.title,
     waiting_since: ask.waiting_since,
     recap: ask.recap,
-    recap_reference: ask.recap_reference,
     pending_ask: ask.pending_ask,
     request_identity: Object.keys(ask.skip_mark.asks)[0],
   };
 }
 
 /**
- * True only when a local read/reply bound covers a known message sequence. A null sequence never
- * hides a message, because an unknown newest sequence can be newer than the local bound.
+ * A null sequence never hides a message, because an unknown newest sequence can be newer than the
+ * local bound.
  */
 export function messageAnsweredLocally(
   message: Pick<ReviewMessageItem, 'conversation_id' | 'latest_sequence'>,
-  readMessages: Readonly<Record<string, number>>,
+  reads: ReviewOutbox['reads'],
 ): boolean {
-  const through = readMessages[message.conversation_id];
+  const through = reads[message.conversation_id]?.through;
   return (
     through !== undefined &&
     message.latest_sequence !== null &&
@@ -145,7 +129,6 @@ export function messageAnsweredLocally(
 
 function pendingCovers(pending: ReviewSkipEntry | undefined, marks: ReviewSkipMarks): boolean {
   if (!pending) return false;
-  // An unsent skip hides the exact server-stamped mark it skipped until the server accepts it.
   if (marks.proposal) {
     if (!pending.marks.proposal || pending.marks.proposal.identity !== marks.proposal.identity)
       return false;
@@ -161,10 +144,17 @@ function pendingCovers(pending: ReviewSkipEntry | undefined, marks: ReviewSkipMa
   return true;
 }
 
-/**
- * True once the queue no longer needs a local mask for an accepted skip: its entry left Review, the
- * server marks each part it covers skipped, or a part moved past what the skip held.
- */
+/** What the server's queue still holds, so that the outbox can forget the rest. */
+export function heldByQueue({ entries }: Extract<ReviewQueueResponse, { available: true }>) {
+  const proposals = new Set<string>(), conversations = new Set<string>();
+  for (const entry of entries) {
+    const messages = entry.kind === 'ticket' ? entry.messages : entry.message ? [entry.message] : [];
+    if (entry.kind === 'ticket' && entry.proposal) proposals.add(decisionIdentity(entry.id, entry.proposal.proposal_id));
+    for (const { conversation_id } of messages) conversations.add(conversation_id);
+  }
+  return { proposals, conversations };
+}
+
 export function skipShownByQueue(
   response: Extract<ReviewQueueResponse, { available: true }>,
   skip: ReviewSkipEntry,
@@ -177,16 +167,16 @@ export function skipShownByQueue(
   return parts.every((part) => !part || part.skipped || !pendingCovers(skip, part.skip_mark));
 }
 
-function visibleCards(entries: readonly ReviewQueueEntry[], masks: LocalReviewMasks): WebReviewCard[] {
+function visibleCards(entries: readonly ReviewQueueEntry[], outbox: ReviewOutbox): WebReviewCard[] {
   const cards: WebReviewCard[] = [];
   for (const { kind, part: entry } of orderedReviewCards(entries)) {
     if (kind === 'ticket') {
-      const pending = masks.pendingSkips[skipTargetKey('ticket', entry.id)];
-      // A decision can remove the only new part before the next queue read. Keep the server's
-      // per-part skip flags until we know which parts still appear on the card.
-      const proposal = entry.proposal && !masks.decidedProposals[entry.proposal.identity] ? entry.proposal : null;
-      const messages = entry.messages.filter((message) => !messageAnsweredLocally(message, masks.readMessages));
-      const ask = entry.ask && !masks.answeredAsks[askKey(entry.ask)] ? entry.ask : null;
+      const pending = outbox.skips[skipTargetKey('ticket', entry.id)];
+      // A decision can remove the only new part before the next queue read, so keep the server's
+      // per-part skip flags.
+      const proposal = entry.proposal && !outbox.decisions.has(decisionIdentity(entry.id, entry.proposal.proposal_id)) ? entry.proposal : null;
+      const messages = entry.messages.filter((message) => !messageAnsweredLocally(message, outbox.reads));
+      const { ask } = entry;
       if (!proposal && !messages.length && !ask) continue;
       const item: NavigationReviewTicketItem = {
         review_item_type: 'ticket',
@@ -207,11 +197,10 @@ function visibleCards(entries: readonly ReviewQueueEntry[], masks: LocalReviewMa
         skipTarget: { kind: 'ticket', id: entry.id, marks: entry.skip_mark },
       });
     } else {
-      if (kind === 'message' && messageAnsweredLocally(entry, masks.readMessages)) continue;
-      if (kind === 'ask' && masks.answeredAsks[askKey(entry)]) continue;
+      if (kind === 'message' && messageAnsweredLocally(entry, outbox.reads)) continue;
       const item = kind === 'message' ? toMessageItem(entry) : toAskItem(entry);
       const id = entry.conversation_id;
-      const pending = masks.pendingSkips[skipTargetKey('conversation', id)];
+      const pending = outbox.skips[skipTargetKey('conversation', id)];
       cards.push({
         key: itemKey(item),
         item,
@@ -231,10 +220,9 @@ export interface WebReviewProjection {
   installationId: string | null;
 }
 
-/** Projects the server's Review queue into Web cards and exact counts with local in-flight masks. */
 export function projectWebReviewQueue(
   response: ReviewQueueResponse | undefined,
-  masks: LocalReviewMasks,
+  outbox: ReviewOutbox,
 ): WebReviewProjection {
   if (!response || !response.available) {
     return {
@@ -244,7 +232,7 @@ export function projectWebReviewQueue(
       installationId: null,
     };
   }
-  const cards = visibleCards(response.entries, masks);
+  const cards = visibleCards(response.entries, outbox);
   const skippedCount = cards.filter((card) => card.skipped).length;
   return {
     available: true,

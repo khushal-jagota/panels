@@ -13,7 +13,6 @@ const reads = new Set([
   '/api/health',
   '/api/server-link',
   '/api/navigation/view/snapshot',
-  '/api/navigation/view/content',
   '/api/resource-versions',
   '/api/resource-body',
   '/api/review',
@@ -30,10 +29,11 @@ const reads = new Set([
   '/api/managers/:item_id/workspace-content',
   '/api/managers/:item_id/page',
   '/api/managers/:item_id/page/readings',
+  '/api/managers/chief/page/readings',
   '/api/headlines',
-  '/api/chief/conversation',
-  '/api/chief/page',
-  '/api/workers/chief-of-staff/settings',
+  '/api/managers/chief/conversation',
+  '/api/managers/chief/page',
+  '/api/managers/chief/settings',
   '/api/conversation-history/:kind/:owner_id',
   '/api/machines',
   '/api/executor/health',
@@ -43,6 +43,8 @@ const reads = new Set([
   '/api/notifications/settings',
   '/api/notifications/preferences',
   conversation,
+  conversation + '/unread-messages',
+  conversation + '/events/:sequence/detail',
   conversation + '/view',
   conversation + '/view/pages',
   conversation + '/view/body',
@@ -54,9 +56,9 @@ const writes = new Set([decision, '/api/review-skips', conversation + '/owner-re
 const bodyReads = new Set(['/api/navigation/view/snapshot']);
 const resources = new Set([
   '/api/headlines',
-  '/api/chief/page',
-  '/api/chief/conversation/start-values',
-  '/api/workers/chief-of-staff/settings',
+  '/api/managers/chief/page',
+  '/api/managers/chief/conversation/start-values',
+  '/api/managers/chief/settings',
   '/api/projects?detail=full',
   '/api/avatars',
   '/api/review/queue',
@@ -66,11 +68,11 @@ const resources = new Set([
 ]);
 const workspaceResource =
   /^\/api\/(?:tickets\/[^/?]+\/workspace(?:\/fields\/[^/?]+)?|managers\/[^/?]+\/workspace-content)$/;
-// A Manager page's Ticket lists, as summaries. `/api/tickets` is readable here, so its pages are too.
+// The names that a chat's rows show.
+const titleResource = /^\/api\/(?:tickets|managers)\/[^/?]+\/title$/;
 const ticketListResource = /^\/api\/tickets\?detail=summary(?:&|$)/;
 
 export const DEMO_REQUEST_BURST = 240;
-// Phones show this after "Not sent", so a reviewer who types a message reads a plain reason.
 export const DEMO_REFUSAL_MESSAGE =
   'This sample home shows sample work only. It does not send messages or run agents.';
 const REQUESTS_PER_SECOND = 20;
@@ -79,7 +81,6 @@ export function createDemoExposure(now = () => performance.now()): HttpExposure 
   let tokens = DEMO_REQUEST_BURST;
   let last = now();
   return {
-    // The router supplies its matched pattern. Unlisted routes always fail closed.
     allows(method, route) {
       if (method === 'GET' || method === 'HEAD') return reads.has(route);
       return method === 'POST' && (writes.has(route) || bodyReads.has(route));
@@ -90,9 +91,13 @@ export function createDemoExposure(now = () => performance.now()): HttpExposure 
       return attachments === undefined || (Array.isArray(attachments) && attachments.length === 0);
     },
     allowsResourceKey(key) {
-      return resources.has(key) || workspaceResource.test(key) || ticketListResource.test(key);
+      return (
+        resources.has(key) ||
+        workspaceResource.test(key) ||
+        titleResource.test(key) ||
+        ticketListResource.test(key)
+      );
     },
-    // One small budget covers the whole home, independent of proxy or client headers.
     admitTraffic() {
       const current = now();
       tokens = Math.min(

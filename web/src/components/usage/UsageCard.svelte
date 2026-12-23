@@ -2,24 +2,28 @@
   /** Usage in the sidebar's bottom card: each account, its limits as bars grouped by model, and
    *  the time until each limit resets, with the one refresh in its header. The bar shows what is
    *  left, and the meter says the percent to a screen reader. It reads the same server reading as
-   *  the Usage section in Settings and starts the same refresh; the plan stays there. */
+   *  the Usage section in Settings and starts the same refresh; the plan stays there.
+   *  Its title is the link to that section. */
   import KeyCaps from "../keyboard/KeyCaps.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import RefreshIcon from "../RefreshIcon.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { onMount } from "svelte";
-  import { failureNote, refreshUsageAccounts, resetsIn } from "../../lib/usage/usageAccounts";
+  import { failureNote, limitHasReset, refreshUsageAccounts, RESET_LIMIT, resetsIn } from "../../lib/usage/usageAccounts";
   import { usageSourceColor, usageSourceLabel } from "../../lib/usage/usageProviders";
   import { usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
   import { usageWindowGroups } from "../../lib/usage/usageWindowGroups";
   import { driverFor } from "../../lib/drivers/presentation";
+  import { settingsHref } from "../../lib/settings/address";
+
+  /** The title was pressed: the full Usage page opens from its link. */
+  let { onOpenFull }: { onOpenFull?: (event: MouseEvent) => void } = $props();
 
   const limits = createQuery(() => queries.usageAccounts());
   const drivers = createQuery(() => queries.drivers());
   let starting = $state(false);
   let refreshError = $state<string | null>(null);
   const busy = $derived(starting || limits.data?.refresh.running === true);
-  // Keep the reset countdowns and the age of saved figures current while the card is open.
   let now = $state(Date.now());
   onMount(() => { const timer = setInterval(() => now = Date.now(), 30_000); return () => clearInterval(timer); });
 
@@ -27,7 +31,6 @@
     if (busy) return;
     starting = true;
     refreshError = null;
-    // The refresh answers at once, as its run starts; each account follows as it answers.
     try { await refreshUsageAccounts(); await limits.refetch(); }
     catch (problem) { refreshError = problem instanceof Error ? problem.message : "Usage could not refresh."; }
     finally { starting = false; }
@@ -36,11 +39,11 @@
 
 <div class="usage-card" data-usage-card>
   <div class="stage-drawer-head">
-    <span>Usage</span>
-    <!-- Its key, faint, as the Review place carries ⌘I. -->
+    <a class="usage-card-title" href={settingsHref("usage")} onclick={onOpenFull} data-usage-card-open>Usage</a>
     <span class="usage-card-key"><KeyCaps id="usage" faint /></span>
     <button type="button" class="usage-card-refresh" aria-label="Refresh usage" title="Refresh" aria-busy={busy} disabled={busy} onclick={() => void refresh()} data-usage-card-refresh><RefreshIcon spinning={busy} /></button>
   </div>
+  <div class="stage-drawer-scroll">
   {#if refreshError}<p class="usage-card-note" role="alert">{refreshError}</p>{/if}
   {#if limits.data}
     {#each limits.data.accounts as account (account.account_key)}
@@ -61,11 +64,12 @@
           {#each usageWindowGroups(account.windows) as group (group.model_scope)}
             {#if group.model_scope !== null}<div class="usage-card-scope">{group.model_scope}</div>{/if}
             {#each group.rows as { window, label } (window.id)}
-              {@const left = window.remaining_percent}
-              {@const reset = resetsIn(window.resets_at, now)}
-              <div class="usage-card-window" class:is-spent={!account.checking && usageIsNearlySpent(window.used_percent)}>
+              {@const hasReset = limitHasReset(window.resets_at, now)}
+              {@const left = hasReset ? 0 : window.remaining_percent}
+              {@const reset = hasReset ? RESET_LIMIT.time : resetsIn(window.resets_at, now)}
+              <div class="usage-card-window" class:is-spent={!account.checking && !hasReset && usageIsNearlySpent(window.used_percent)}>
                 <span class="usage-card-label">{label}</span>
-                <span class="usage-card-meter" role="meter" aria-label={`${window.label} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left} aria-valuetext={reset ? `${left}% left, resets in ${reset}` : `${left}% left`}><span class="usage-card-fill" style:width={`${left}%`}></span></span>
+                <span class="usage-card-meter" role="meter" aria-label={`${window.label} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left} aria-valuetext={hasReset ? RESET_LIMIT.spoken : reset ? `${left}% left, resets in ${reset}` : `${left}% left`}><span class="usage-card-fill" style:width={`${left}%`}></span></span>
                 <b class:is-none={!reset} aria-hidden="true" data-usage-card-reset>{reset || "—"}</b>
               </div>
             {/each}
@@ -80,13 +84,17 @@
   {:else}
     <p class="usage-card-note">Reading limits…</p>
   {/if}
+  </div>
 </div>
 
 <style>
+  .usage-card-title { border-radius:var(--radius-sm); color:inherit; text-decoration:none; transition:color var(--motion-fast) var(--motion-ease); }
+  .usage-card-title:hover { color:var(--tone-strong); }
+  .usage-card-title:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--space-1); }
   .usage-card-key { display:flex; margin-left:auto; margin-right:var(--space-2); }
-  .usage-card { padding-bottom:var(--space-1); }
+  .usage-card { display:flex; flex-direction:column; min-height:0; padding-bottom:var(--space-1); }
   .usage-card-refresh { display:grid; place-items:center; width:24px; height:24px; margin-right:-4px; padding:0; border:0; border-radius:6px; background:none; color:var(--tone-secondary); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease); }
-  .usage-card-refresh:hover:not(:disabled) { background:var(--surface-hover); color:var(--tone-strong); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .usage-card-refresh:hover:not(:disabled) { background:var(--surface-hover); color:var(--tone-strong); } }
   .usage-card-refresh:disabled { cursor:default; color:var(--tone-strong); }
   .usage-card-refresh:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
   .usage-card-account { padding:2px var(--rail-pad) var(--space-2); }
@@ -97,13 +105,10 @@
   .usage-card-mark { flex:none; display:block; width:16px; height:16px; margin-right:2px; }
   .usage-card-provider { flex:none; font-size:var(--type-row); font-weight:var(--weight-title); color:var(--tone-strong); }
   .usage-card-who { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:var(--type-small); color:var(--tone-tertiary); }
-  /* The model: the rail's group heading (as Settings' groups in this same drawer), over its rows.
-     A window with no model sits directly under the name. */
   .usage-card-scope { margin:var(--space-2) 0 2px; font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); line-height:var(--rail-heading-line); text-transform:uppercase; color:var(--rail-tone-heading); overflow-wrap:anywhere; }
   .usage-card-window { display:grid; grid-template-columns:58px minmax(0,1fr) minmax(62px,auto); align-items:center; gap:10px; height:24px; font-size:var(--type-small); color:var(--tone-secondary); }
   .usage-card-label { white-space:nowrap; }
   .usage-card-window b { text-align:right; font-weight:500; color:var(--tone-strong); font-variant-numeric:tabular-nums; white-space:nowrap; transition:color var(--motion-fast) var(--motion-ease); }
-  /* No reset in the reading: a faint dash, still red when the limit is nearly spent. */
   b.is-none { font-weight:var(--weight-small); color:var(--tone-tertiary); }
   .usage-card-meter { position:relative; height:4px; border-radius:var(--radius-pill); background:var(--surface-recessed); overflow:hidden; }
   .usage-card-fill { position:absolute; inset:0 auto 0 0; border-radius:inherit; background:var(--account-color); transition:opacity var(--motion-base) var(--motion-ease); }

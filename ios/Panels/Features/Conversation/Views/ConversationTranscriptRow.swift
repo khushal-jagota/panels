@@ -1,54 +1,128 @@
 import SwiftUI
 import UIKit
 
-/// The server chooses each row's kind, mode and position. This view gives each one its
-/// native form in the conversation items' design: a message, a turn's line, or one item
-/// (icon · label · preview) that opens into a card.
+/// A row that leaves the screen loses its cell, so the thread keeps what the reader opened.
+@MainActor @Observable final class ConversationOpenedRows {
+    private var changed: Set<String> = []
+    func isOpen(_ row: ConversationRow) -> Binding<Bool> {
+        let id = row.id, arrivesOpen = row.presentation == .credential
+        return Binding(get: { self.changed.contains(id) != arrivesOpen },
+                       set: { if $0 != arrivesOpen { self.changed.insert(id) } else { self.changed.remove(id) } })
+    }
+
+    private(set) var fullOutputs: [Int: String] = [:]
+    @ObservationIgnored private var outputRows: [(sequence: Int, row: String?)] = []
+    func keepOutput(_ text: String, sequence: Int, row: String?) {
+        outputRows.removeAll { $0.sequence == sequence }
+        outputRows.append((sequence, row))
+        fullOutputs[sequence] = text
+    }
+    /// A row on screen keeps its output, so nothing changes size under the reader.
+    func trimOutputs(visible: Set<String>) {
+        // A page that covers the thread reports no rows, and the reader comes back to these.
+        guard !visible.isEmpty else { return }
+        var bytes = fullOutputs.values.reduce(0) { $0 + $1.utf8.count }
+        for (sequence, row) in outputRows where bytes > ConversationRetention.inlineByteLimit {
+            if let row, visible.contains(row) { continue }
+            bytes -= fullOutputs.removeValue(forKey: sequence)?.utf8.count ?? 0
+            outputRows.removeAll { $0.sequence == sequence }
+        }
+    }
+    func clear() { changed = []; fullOutputs = [:]; outputRows = [] }
+}
+
+extension EnvironmentValues {
+    @Entry var conversationOpenedRows: ConversationOpenedRows? = nil
+    @Entry var conversationListRow: String? = nil
+}
+
 struct ConversationTranscriptRow: View {
     let row: ConversationRow
     @Bindable var model: ConversationModel
     let activityUnknown: Bool
     var answerNote: String? = nil
     var readOnly = false
-    /// A run's steps, drawn inside its card while it is open.
     var steps: [ConversationRow] = []
-    /// A step inside a run's card.
     var nested = false
-    /// Opens the composer's model choice ("Choose another model").
     var chooseModel: (() -> Void)? = nil
     @Environment(AppStore.self) private var store
-    @State private var open = false
+    @Environment(\.conversationOpenedRows) private var openedRows
+    @Environment(\.conversationListRow) private var listRow
+    @Binding var open: Bool
     @State private var progress: String?
-    @State private var wholeDetail: String?
+    @State private var undeliveredOpen = false
     @State private var fullDetailError: String?
     @State private var loadingFullDetail = false
     @State private var toolLine = ConversationToolLineMemo()
     @State private var runLine = ConversationRunLineMemo()
 
     private var body_: ConversationBody? { row.body }
+    private var wholeDetail: String? { row.body?.cappedDetailSequence.flatMap { openedRows?.fullOutputs[$0] } }
     private var machineName: String? { store.machines.first { $0.machineId == model.presentedMachineId }?.name }
 
     var body: some View {
         VStack(alignment: .leading, spacing: ConversationThreadLayout.contentSpacing) {
-            if row.breakBefore {
-                Rectangle().fill(PanelsTheme.muted).frame(width: 28, height: 2)
-                    .padding(.top, 4)
-                    .frame(height: ConversationThreadLayout.dividerHeight, alignment: .top)
-                    .accessibilityHidden(true)
-            }
             switch row.presentation {
             case .turn: turn
             case .workGroup: workGroup
             case .tool: tool
             case .system: system
             case .credential:
-                if let body = row.body { ConversationCredentialCard(request: body, drafts: model.credentialDrafts, readOnly: readOnly, inThread: true) }
+                if let body = row.body { ConversationCredentialCard(request: body, drafts: model.credentialDrafts, readOnly: readOnly, threadOpen: $open) }
             case .ticket:
                 if let id = row.body?.ticketId { ConversationTicketRow(ticketID: id, createdTitle: row.text, model: model) }
-            case .message, .narration: message
+            case .message, .narration:
+                if !row.text.isEmpty, row.item?.body?.reference == nil || row.body != nil {
+                    message
+                        .environment(\.wholeMessageCopy, copyMessage)
+                        .contentShape(Rectangle())
+                        .gesture(CardHold(excludingLinks: true, present: held))
+                } else { message }
             }
         }
         .font(ConversationTypography.body)
+    }
+
+    private func isOpen(_ step: ConversationRow) -> Binding<Bool> { openedRows?.isOpen(step) ?? .constant(false) }
+    private func copyMessage() {
+        UIPasteboard.general.string = row.text
+        Haptics.play(.success)
+    }
+    private func held() {
+        guard undelivered != nil else { copyMessage(); return }
+        Haptics.play(.press)
+        undeliveredOpen = true
+    }
+
+    // MARK: A message that did not go, or that may have arrived
+
+    private var undelivered: Undelivered? {
+        guard var value = row.undelivered else { return nil }
+        if readOnly { value.place = .history } else { value.offersNewConversation = true }
+        return value
+    }
+    private var refused: Bool { undelivered?.unconfirmed == false }
+    /// The outline and the sign of one part. The last part has the sign.
+    private func mark(signed: Bool) -> UndeliveredMark {
+        UndeliveredMark(undelivered: undelivered, message: row.text, signed: signed, open: $undeliveredOpen, run: act)
+    }
+    private func act(_ action: Undelivered.Action) {
+        switch action {
+        case .copyMessage: copyMessage()
+        case .copyError:
+            UIPasteboard.general.string = row.body?.refusalDetail ?? undelivered?.error
+            Haptics.play(.success)
+        default:
+            guard let id = row.messageID, !model.composer.sending, !model.preparingPhoto else { return }
+            switch action {
+            case .tryAgain, .sendAgain: Task { await model.retry(id) }
+            case .edit: model.editFailed(id)
+            case .chooseModel: chooseModel?()
+            case .newConversation: model.newConversationFor = id
+            case .dismiss: model.removeFailed(id)
+            case .copyMessage, .copyError: break
+            }
+        }
     }
 
     // MARK: The turn's line
@@ -61,7 +135,6 @@ struct ConversationTranscriptRow: View {
             let folded = model.lens == .team && item.settled == true && (item.foldedMessageCount ?? 0) > 0
             Group {
                 if folded {
-                    // The one place to open what this turn said before its answer.
                     Button { Task { await model.toggleScope(item, using: store.client) } } label: {
                         ConversationStatusLineView(line: .init(mark: head.mark, words: head.words + " · " + ConversationItemPresentation.earlierMessages(item.foldedMessageCount ?? 0)))
                             .contentShape(Rectangle())
@@ -98,7 +171,8 @@ struct ConversationTranscriptRow: View {
                         ConversationItemRing(turning: !activityUnknown).padding(.leading, 24).padding(.vertical, 8)
                     }
                     ForEach(steps) { step in
-                        ConversationTranscriptRow(row: step, model: model, activityUnknown: activityUnknown,                                                   readOnly: readOnly, nested: true)
+                        ConversationTranscriptRow(row: step, model: model, activityUnknown: activityUnknown,
+                                                  readOnly: readOnly, nested: true, open: isOpen(step))
                     }
                 }
                 .padding(.leading, 24).padding(.vertical, 4).padding(.trailing, 4)
@@ -108,22 +182,27 @@ struct ConversationTranscriptRow: View {
         }
     }
 
+    /// While the connection is down the banner gives the reason, and the part reads again on return.
+    private func offersRetry(_ failure: ConversationModel.PartFailure) -> Bool { !failure.lost || store.followsChanges }
+
     @ViewBuilder private func scopeFooter(_ item: ConversationItem) -> some View {
         if row.scopeExpanded, model.scopeHasOlder(item) {
             Button("Earlier work") { Task { await model.loadEarlierScope(item, using: store.client) } }
-                .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action)
+                .conversationMetadata().foregroundStyle(PanelsTheme.Item.action)
                 .frame(minHeight: 44).disabled(row.scopeLoading)
         }
-        if let error = model.bodyErrors[item.key] {
+        if let failure = model.bodyErrors[item.key] {
             HStack {
-                Text(error).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.system)
-                Button("Try again") {
-                    Task {
-                        if model.scopeHasOlder(item), row.scopeExpanded { await model.loadEarlierScope(item, using: store.client) }
-                        else { await model.loadScope(item, using: store.client) }
-                    }
-                }.foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44)
-            }.font(ConversationTypography.metadata)
+                Text(failure.text).conversationMetadata().foregroundStyle(PanelsTheme.Item.system)
+                if offersRetry(failure) {
+                    Button("Try again") {
+                        Task {
+                            if model.scopeHasOlder(item), row.scopeExpanded { await model.loadEarlierScope(item, using: store.client) }
+                            else { await model.loadScope(item, using: store.client) }
+                        }
+                    }.foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44)
+                }
+            }.conversationMetadata()
         }
     }
 
@@ -131,8 +210,8 @@ struct ConversationTranscriptRow: View {
 
     @ViewBuilder private var tool: some View {
         if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil, row.body == nil || row.body?.kind != "tool_call" {
-            // A deferred step: its words load when it is read.
-            ConversationItemRow(line: .init(mark: .icon(.info), label: "Step", preview: model.bodyErrors[item.key] ?? "Loading"))
+            let failure = model.bodyErrors[item.key]
+            ConversationItemRow(line: .init(mark: .icon(.info), label: "Step", preview: failure?.lost == false ? failure?.text ?? "Loading" : "Loading"))
                 .task { await model.loadBody(item, using: store.client) }
         } else {
             let call = row.body.map(ConversationToolCall.init) ?? ConversationToolCall(ConversationBody(kind: "tool_call", content: nil, title: row.text, detail: nil, state: nil, ending: nil, errorSummary: nil, refusalDetail: nil, reason: nil, questions: nil))
@@ -140,16 +219,17 @@ struct ConversationTranscriptRow: View {
             let line = ConversationItemLine(mark: presented.mark, status: presented.running ? .running : .done, label: presented.label,
                 preview: presented.preview, previewLiteral: presented.previewIsLiteral, ended: presented.ended)
             let shown = toolOutput(presented)
-            // A running subagent with nothing to show yet stays closed.
             let opens = !(presented.subagent && presented.running && (shown ?? "").isEmpty) && (shown?.isEmpty == false || presented.previewInFull != nil || row.body?.cappedDetailSequence != nil || row.item?.body?.reference != nil)
             ConversationItemRow(line: line, focusBubble: model.lens == .focus && presented.subagent, turning: !activityUnknown, nested: nested, opens: opens, open: $open,
                                 copyText: shown.map { text in { wholeDetail ?? text } }) {
                 VStack(alignment: .leading, spacing: 0) {
                     if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil {
-                        if let error = model.bodyErrors[item.key] {
-                            ConversationItemWords(error)
-                            Button("Try again") { Task { await model.loadBody(item, using: store.client) } }
-                                .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
+                        if let failure = model.bodyErrors[item.key] {
+                            ConversationItemWords(failure.text)
+                            if offersRetry(failure) {
+                                Button("Try again") { Task { await model.loadBody(item, using: store.client) } }
+                                    .conversationMetadata().foregroundStyle(PanelsTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
+                            }
                         } else { ConversationItemRing().padding(.leading, 24).padding(.vertical, 8) }
                     } else {
                         if let whole = presented.previewInFull {
@@ -159,7 +239,7 @@ struct ConversationTranscriptRow: View {
                         if let text = wholeDetail ?? shown, !text.isEmpty { ConversationItemOutput(text: text) }
                         if row.body?.cappedDetailSequence != nil, wholeDetail == nil {
                             Button(loadingFullDetail ? "Reading full output…" : "See full output") { Task { await loadFullDetail() } }
-                                .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action)
+                                .conversationMetadata().foregroundStyle(PanelsTheme.Item.action)
                                 .disabled(loadingFullDetail).frame(minHeight: 44).padding(.leading, 24)
                                 .accessibilityIdentifier("conversation-full-tool-output")
                         }
@@ -168,14 +248,14 @@ struct ConversationTranscriptRow: View {
                 }
             }
             .accessibilityIdentifier("conversation-tool-disclosure")
-            .task(id: "\(open)|\(row.item?.body?.reference?.version ?? "")|\(row.body?.toolCallId ?? "")|\(model.status?.liveToolProgress?.version ?? "")") {
+            .task(id: "\(open)|\(row.item?.body?.reference?.version ?? "")|\(row.body?.toolCallId ?? "")|\(model.lastKnownStatus?.liveToolProgress?.version ?? "")|\(store.connectionSession)") {
                 guard open else { progress = nil; return }
                 if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil {
                     await model.loadBody(item, using: store.client)
                     return
                 }
                 guard let id = model.conversationID, let toolID = row.body?.toolCallId,
-                      model.status?.liveToolKey == toolID, let reference = model.status?.liveToolProgress else { progress = nil; return }
+                      model.lastKnownStatus?.liveToolKey == toolID, let reference = model.lastKnownStatus?.liveToolProgress else { progress = nil; return }
                 do {
                     let value = try await store.client.conversationLiveText(id, reference: reference)
                     try Task.checkCancellation()
@@ -184,12 +264,10 @@ struct ConversationTranscriptRow: View {
                     if !Task.isCancelled { fullDetailError = ServerReadFailure.note(error) ?? "This output did not load." }
                 }
             }
-            .onChange(of: row.body?.cappedDetailSequence) { _, _ in wholeDetail = nil; fullDetailError = nil }
+            .onChange(of: row.body?.cappedDetailSequence) { _, _ in fullDetailError = nil }
         }
     }
 
-    /// What a step opens onto: its own list (to-dos), live progress, or its output. A search
-    /// that found nothing opens onto nothing.
     private func toolOutput(_ presented: ConversationToolLine) -> String? {
         if case .some(let own) = presented.ownDetail { return own }
         if presented.ended == "No matches" { return nil }
@@ -205,7 +283,7 @@ struct ConversationTranscriptRow: View {
             let text = try await store.client.conversationToolDetail(id, sequence: sequence)
             try Task.checkCancellation()
             guard model.conversationID == id, row.body?.cappedDetailSequence == sequence else { return }
-            if let text { wholeDetail = text }
+            if let text { openedRows?.keepOutput(text, sequence: sequence, row: listRow) }
             else { fullDetailError = "This output is no longer available." }
         } catch {
             if !Task.isCancelled, model.conversationID == id { fullDetailError = ServerReadFailure.note(error) ?? "This output did not load." }
@@ -218,10 +296,21 @@ struct ConversationTranscriptRow: View {
         if let body = row.body {
             switch body.kind {
             case "background_task_started", "background_task_ended":
-                let gone = body.kind == "background_task_started" && body.taskStatus == nil && model.status != nil
-                    && !(model.status?.backgroundTasks ?? []).contains { $0.taskId == body.taskId }
-                ConversationItemRow(line: ConversationItemPresentation.backgroundTask(body, gone: gone), focusBubble: model.lens == .focus, turning: !activityUnknown)
-                    .accessibilityIdentifier("conversation-background-task")
+                let status = model.lastKnownStatus ?? model.status
+                let gone = body.kind == "background_task_started" && body.taskStatus == nil && status != nil
+                    && !(status?.backgroundTasks ?? []).contains { $0.taskId == body.taskId }
+                ConversationItemRow(line: ConversationItemPresentation.backgroundTask(body, gone: gone),
+                                    focusBubble: model.lens == .focus && !nested, turning: !activityUnknown,
+                                    nested: nested, opens: !steps.isEmpty, open: $open) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(steps) { task in
+                            ConversationTranscriptRow(row: task, model: model, activityUnknown: activityUnknown,
+                                                      readOnly: readOnly, steps: model.threadLayout.steps[task.id] ?? [], nested: true, open: isOpen(task))
+                        }
+                    }
+                    .padding(.leading, 24).padding(.vertical, 4).padding(.trailing, 4)
+                }
+                .accessibilityIdentifier("conversation-background-task")
             case "safety_check_refused":
                 itemWithWords(ConversationItemPresentation.safetyCheck(body), words: body.reason)
             case "system_notice":
@@ -246,7 +335,7 @@ struct ConversationTranscriptRow: View {
                         ConversationItemRow(line: line, turning: !activityUnknown)
                     }
                     if let words = ConversationItemPresentation.askRecord(body, machine: machineName) {
-                        InlineProse(words).conversationNote()
+                        InlineProse(words).font(ConversationTypography.body).conversationNote()
                     }
                 }
                 .accessibilityIdentifier("conversation-ask")
@@ -255,6 +344,11 @@ struct ConversationTranscriptRow: View {
             case "proposal_filed", "proposal_decided":
                 ConversationItemRow(line: ConversationItemPresentation.proposal(body), link: body.ticketId.map { AppRoute.ticket($0) })
                     .accessibilityIdentifier("conversation-proposal")
+            case "model_changed":
+                let catalog = store.modelCatalog(model.composer.persistenceOwner ?? .chief, machineID: model.presentedMachineId)
+                if let line = ConversationItemPresentation.statusLine(body, turnDuration: nil, backend: catalog.value?.backends.first { $0.id == model.backendKey }) {
+                    ConversationStatusLineView(line: line, turning: !activityUnknown).resourceDemand(catalog)
+                }
             default:
                 let duration = row.item?.turnKey.flatMap(model.turnDuration)
                 if let line = ConversationItemPresentation.statusLine(body, turnDuration: duration) {
@@ -277,11 +371,9 @@ struct ConversationTranscriptRow: View {
         }
     }
 
-    /// "This turn failed · <reason>" in the failure's red. The line opens onto the backend's
-    /// own words, and Choose another model stands under it when that is the next step.
     @ViewBuilder private func turnFailed(_ body: ConversationBody) -> some View {
         let focus = model.lens == .focus
-        let failure = ConversationItemPresentation.turnFailure(body.errorSummary, focus: focus)
+        let failure = ConversationItemPresentation.turnFailure(body.errorSummary, focus: focus, savedSessionMissing: body.savedSessionMissing == true)
         VStack(alignment: focus ? .center : .leading, spacing: 4) {
             let words = HStack(alignment: .firstTextBaseline, spacing: focus ? 6 : 8) {
                 Circle().fill(PanelsTheme.Item.failure).frame(width: 6, height: 6).frame(width: focus ? 6 : PanelsTheme.Item.slot)
@@ -294,7 +386,7 @@ struct ConversationTranscriptRow: View {
                 }
             }
             .foregroundStyle(focus ? PanelsTheme.Item.failure : PanelsTheme.Item.danger)
-            .panelsScaledFont(size: focus ? 12 : PanelsTheme.Item.metaSize, relativeTo: .footnote)
+            .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
             if let detail = failure.detail {
                 ConversationFailedCard(open: $open, detail: detail, focus: focus) { words }
             } else {
@@ -322,13 +414,13 @@ struct ConversationTranscriptRow: View {
                          failure: ConversationItemPresentation.sentFailureSentence(body.deliveryFailure), principal: body.recipient)
         } else if let body = row.body, body.isPrompt, !row.own, body.isFromPanels {
             VStack(alignment: .leading, spacing: 0) {
-                ConversationItemRow(line: ConversationItemPresentation.panelsMessage(), copyText: { body.text })
+                ConversationItemRow(line: ConversationItemPresentation.panelsMessage())
                 pieces.conversationNote()
             }
             .accessibilityIdentifier("conversation-panels-message")
         } else if let body = row.body, body.isPrompt, !row.own {
             let line = ConversationItemPresentation.messageReceived(body, name: agentName(body.sender, label: body.senderLabel))
-            agentMessage(line, body: body, failure: line.ended == nil ? nil : row.note, principal: body.sender)
+            agentMessage(line, body: body, failure: line.ended == nil ? nil : row.drawnNote, principal: body.sender)
         } else if model.lens == .focus {
             focusMessage
         } else {
@@ -336,10 +428,8 @@ struct ConversationTranscriptRow: View {
         }
     }
 
-    /// A Worker step opener: each decision as its own line with its note under it, then the
-    /// Worker brief folded behind one line. A failed step keeps all decisions in Focus.
     @ViewBuilder private func workerStep(_ opener: ConversationBody.WorkerStep) -> some View {
-        let shown = ConversationItemPresentation.workerStep(opener, lens: model.lens, failed: row.note != nil)
+        let shown = ConversationItemPresentation.workerStep(opener, lens: model.lens, failed: row.drawnNote != nil)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.decisions.enumerated()), id: \.offset) { _, decision in
                 ConversationItemRow(line: ConversationItemPresentation.stepDecision(decision))
@@ -350,7 +440,7 @@ struct ConversationTranscriptRow: View {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(said.enumerated()), id: \.offset) { _, piece in
                             if piece.piece == "text" { markdown(piece.text ?? "") }
-                            else { ConversationMediaTile(piece: piece, conversationID: model.conversationID, localFallback: nil) }
+                            else { ConversationMediaTile(.attached(piece, conversationID: model.conversationID)) }
                         }
                     }
                     .conversationNote()
@@ -363,7 +453,7 @@ struct ConversationTranscriptRow: View {
                         VStack(alignment: .leading, spacing: 8) {
                             if !brief.isEmpty { PanelsMarkdown(source: brief, baseURL: store.baseURL, textSize: .compact, chatMedia: true) }
                             ForEach(Array(opener.briefAttachments.enumerated()), id: \.offset) { _, piece in
-                                ConversationMediaTile(piece: piece, conversationID: model.conversationID, localFallback: nil)
+                                ConversationMediaTile(.attached(piece, conversationID: model.conversationID))
                             }
                         }
                     }
@@ -373,7 +463,6 @@ struct ConversationTranscriptRow: View {
         }
     }
 
-    /// A Ticket's title: the navigation's copy, else the one this conversation read.
     private func ticketTitle(_ id: String) -> String? {
         if let ticket = store.presentation?.ticketsById[id] { return ticket.title }
         if case .title(let title) = model.ticketTitles[id] { return title }
@@ -396,24 +485,22 @@ struct ConversationTranscriptRow: View {
         }
         return VStack(alignment: .leading, spacing: 0) {
             if model.lens == .full {
-                ConversationItemRow(line: line, open: $open, copyText: { body.text }) {
+                ConversationItemRow(line: line, open: $open) {
                     ConversationItemWords { content }
                 }
             } else {
-                ConversationItemRow(line: line, copyText: { body.text })
+                ConversationItemRow(line: line)
                 content.conversationNote()
             }
         }
         .accessibilityIdentifier("conversation-agent-message")
         .task(id: principal?.kind == "ticket" ? principal?.id : nil) {
-            // Only when neither the navigation nor the sender label names the Ticket.
             guard principal?.kind == "ticket", let id = principal?.id, ticketTitle(id) == nil,
                   ConversationItemPresentation.nameFromSenderLabel(body.senderLabel ?? "").isEmpty else { return }
-            await model.readTicketTitle(id, using: store.client)
+            await model.readTicketTitle(id, using: store.resources)
         }
     }
 
-    /// The message's own words and pictures.
     @ViewBuilder private var pieces: some View {
         if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil {
             Button("Read message") { Task { await model.loadBody(item, using: store.client) } }
@@ -423,11 +510,9 @@ struct ConversationTranscriptRow: View {
                 ForEach(Array(row.pieces.enumerated()), id: \.offset) { index, piece in
                     if piece.piece == "text" {
                         markdown(piece.text ?? "")
-                    } else if model.lens == .focus && (piece.isImage || piece.isVideo) && !row.own {
-                        FocusMediaSlice(piece: piece) {
-                            media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count)
-                        }
-                    } else { media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count) }
+                    } else {
+                        media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count)
+                    }
                 }
                 if row.pieces.isEmpty, !row.text.isEmpty { markdown(row.text) }
             }
@@ -435,35 +520,41 @@ struct ConversationTranscriptRow: View {
     }
 
     @ViewBuilder private var focusMessage: some View {
-        let failed = row.note.map { ConversationItemPresentation.undeliveredLine($0).failed } ?? false
         let deferred = row.item.map { $0.body?.reference != nil && model.expandedBodies[$0.key] == nil } ?? false
+        let words = !row.own || !row.text.isEmpty || deferred
+        let sentMedia = row.own ? row.pieces.filter { $0.piece != "text" } : []
         VStack(alignment: row.own ? .trailing : .leading, spacing: 3) {
             if row.own {
-                ForEach(Array(row.pieces.filter { $0.piece != "text" }.enumerated()), id: \.offset) { index, piece in
+                ForEach(Array(sentMedia.enumerated()), id: \.offset) { index, piece in
                     FocusWidth {
                         media(piece, index: index)
                             .frame(maxWidth: piece.isImage ? PanelsTheme.Focus.pictureWidth : .infinity)
                             .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular))
+                            .modifier(RefusedMedia(refused: refused, picture: piece.isImage, radius: PanelsTheme.Focus.radius))
                     }
+                    .modifier(mark(signed: !words && index == sentMedia.count - 1))
                 }
                 if row.pieces.isEmpty {
-                    ForEach(Array(row.attachments.enumerated()), id: \.offset) { _, piece in
-                        ConversationAttachmentTile(piece: piece, preparing: row.retryID != nil && row.retryID == model.preparingOutgoingID,
+                    ForEach(Array(row.attachments.enumerated()), id: \.offset) { index, piece in
+                        ConversationAttachmentTile(piece: piece, preparing: row.messageID != nil && row.messageID == model.preparingOutgoingID,
                                                    focusPicture: true)
+                            .modifier(RefusedMedia(refused: refused, picture: piece.piece == "image", radius: piece.piece == "image" ? PanelsTheme.Focus.radius : 10))
+                            .modifier(mark(signed: !words && index == row.attachments.count - 1))
                     }
                 }
             }
-            if !row.own || !row.text.isEmpty || deferred {
-                FocusBubble(own: row.own, failed: failed) {
+            if words {
+                FocusBubble(own: row.own, refused: refused) {
                     if row.own && !deferred { markdown(row.text) }
                     else { pieces }
                 }
+                .modifier(mark(signed: true))
             }
-            if let key = row.item?.key, let error = model.bodyErrors[key] {
-                Text(error).font(.caption).foregroundStyle(PanelsTheme.Item.failure)
+            if let key = row.item?.key, let failure = model.bodyErrors[key] {
+                Text(failure.text).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.failure)
             }
-            if !row.own, let note = answerNote ?? row.note {
-                Text(note).font(.footnote).foregroundStyle(PanelsTheme.Item.system)
+            if !row.own, let note = answerNote ?? row.drawnNote {
+                Text(note).conversationMetadata().foregroundStyle(PanelsTheme.Item.system)
             }
         }
         .frame(maxWidth: .infinity, alignment: row.own ? .trailing : .leading)
@@ -473,7 +564,7 @@ struct ConversationTranscriptRow: View {
         VStack(alignment: .leading, spacing: 8) {
             if row.item?.body?.reference != nil, let item = row.item, model.expandedBodies[item.key] == nil {
                 Button("Read message") { Task { await model.loadBody(item, using: store.client) } }
-                if let error = model.bodyErrors[item.key] { Text(error).foregroundStyle(PanelsTheme.error).font(ConversationTypography.metadata) }
+                if let failure = model.bodyErrors[item.key] { Text(failure.text).foregroundStyle(PanelsTheme.error).conversationMetadata() }
             } else if !row.pieces.isEmpty {
                 if row.own {
                     ForEach(Array(row.pieces.enumerated()).filter { $0.element.piece != "text" }, id: \.offset) { index, piece in
@@ -490,32 +581,50 @@ struct ConversationTranscriptRow: View {
                 }
             } else {
                 if !row.attachments.isEmpty {
-                    ConversationAttachmentTray(pieces: row.attachments, preparing: row.retryID == model.preparingOutgoingID && model.preparingOutgoingID != nil)
+                    ConversationAttachmentTray(pieces: row.attachments, preparing: row.messageID != nil && row.messageID == model.preparingOutgoingID)
                 }
                 if !row.text.isEmpty { markdown(row.text) }
             }
-            if !row.own, let note = answerNote ?? row.note {
-                PanelsSelectableText(note, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.faint)).frame(minHeight: 28)
+            if !row.own, let note = answerNote ?? row.drawnNote {
+                PanelsSelectableText(note, font: ConversationTypography.metadataFont, color: UIColor(PanelsTheme.faint)).frame(minHeight: 28)
             }
         }
         .opacity(row.presentation == .narration ? 0.75 : 1)
         .padding(row.own ? 12 : 0)
-        .background(row.own ? PanelsTheme.bubble : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .background(row.own && !refused ? PanelsTheme.bubble : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            if refused { RoundedRectangle(cornerRadius: 12).strokeBorder(PanelsTheme.Focus.bubbleOwn, lineWidth: 1.5) }
+        }
+        .modifier(mark(signed: true))
     }
 
     private func markdown(_ source: String) -> some View {
-        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, linkedMedia: row.item?.linkedMedia)
+        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? (refused ? .refused : .own) : .agent) : nil, chatMedia: true, linkedMedia: row.item?.linkedMedia)
     }
     private func media(_ piece: ConversationBody.Piece, index: Int) -> some View {
-        ConversationMediaTile(piece: piece, conversationID: model.conversationID,
-                              localFallback: row.attachments.indices.contains(index) ? row.attachments[index] : nil)
+        ConversationMediaTile(.attached(piece, conversationID: model.conversationID,
+                                        sent: row.attachments.indices.contains(index) ? row.attachments[index] : nil),
+                              nearbyOnly: model.lens == .focus && !row.own)
     }
 }
 
-/// A failed turn opens a detail card below the line.
+/// A refused picture is at half strength. It and a refused file have the outline of the bubble.
+private struct RefusedMedia: ViewModifier {
+    let refused: Bool
+    let picture: Bool
+    let radius: CGFloat
+    func body(content: Content) -> some View {
+        content.opacity(refused && picture ? 0.5 : 1)
+            .overlay {
+                if refused { RoundedRectangle(cornerRadius: radius, style: .circular).strokeBorder(PanelsTheme.Focus.bubbleOwn, lineWidth: 1.5) }
+            }
+    }
+}
+
 private struct ConversationFailedCard<Words: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var open: Bool
+    @ScaledMetric(relativeTo: .footnote) private var outputSize = PanelsTheme.Item.outputSize
     let detail: String
     var focus: Bool
     @ViewBuilder var words: () -> Words
@@ -529,20 +638,19 @@ private struct ConversationFailedCard<Words: View>: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open && focus {
-                PanelsSelectableText(detail, font: .monospacedSystemFont(ofSize: 12, weight: .regular), color: UIColor(PanelsTheme.Item.system), lineSpacing: 4)
+                PanelsSelectableText(detail, font: .monospacedSystemFont(ofSize: outputSize, weight: .regular), color: UIColor(PanelsTheme.Item.system), lineSpacing: 4)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12).padding(.vertical, 10)
-                    .background(PanelsTheme.Focus.codeSurface, in: RoundedRectangle(cornerRadius: 12))
                     .transition(.opacity)
             } else if open {
                 ConversationItemOutput(text: detail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .conversationDetailCard()
                     .transition(.opacity)
             }
         }
         .padding(.horizontal, 8)
+        .background(open ? PanelsTheme.Item.well : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.radius))
         .overlay(alignment: .topTrailing) {
             if open && !focus { ConversationCopyButton(text: detail) }
         }
@@ -551,7 +659,6 @@ private struct ConversationFailedCard<Words: View>: View {
     }
 }
 
-/// The copy button of an open card: 32 points on touch, a check after a copy.
 struct ConversationCopyButton: View {
     let text: String
     @State private var copied = false
@@ -569,7 +676,6 @@ struct ConversationCopyButton: View {
     }
 }
 
-/// "Working for 2m 14s" with the ring, counting from the moment the prompt landed.
 struct ConversationElapsedLine: View {
     let startedAt: Int64?
     var body: some View {
@@ -583,9 +689,6 @@ struct ConversationElapsedLine: View {
     }
 }
 
-/// A turn's clock: "Working for 2m 14s" with the ring while the turn runs, or while its
-/// background work runs after the turn ended (the server's backgroundWork); then "Worked
-/// for 7m", from the work's own duration when the server gives one.
 struct ConversationTurnClock: View {
     let model: ConversationModel
     let key: String
@@ -595,10 +698,10 @@ struct ConversationTurnClock: View {
     let activityUnknown: Bool
 
     private var work: ConversationStatus.BackgroundWork? { model.status?.rest.backgroundWork.flatMap { $0.key == key ? $0 : nil } }
-    private var live: Bool { !settled || (model.status?.activity == .background && work != nil) }
+    private var live: Bool { !settled || (model.lastKnownStatus?.activity == .background && work != nil) }
     private var waitingFor: String? {
-        guard live, model.status?.activity == .waitingForYou else { return nil }
-        return model.status?.waitingWords
+        guard live, model.lastKnownStatus?.activity == .waitingForYou else { return nil }
+        return model.lastKnownStatus?.waitingWords
     }
     var head: ConversationStatusLine {
         ConversationItemPresentation.turnHead(settled: !live, durationSeconds: work?.durationSeconds ?? duration,
@@ -610,14 +713,13 @@ struct ConversationTurnClock: View {
                 HStack(spacing: 8) {
                     RingSpinner(size: .focus, color: PanelsTheme.Item.action).accessibilityHidden(true)
                     ConversationElapsedLabel(prefix: "Working for", startedAt: work?.startedAtUnixMilliseconds ?? startedAt)
-                        .font(.subheadline).foregroundStyle(PanelsTheme.Item.system)
+                        .font(ConversationTypography.body).foregroundStyle(PanelsTheme.Item.system)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         } else if model.lens == .focus && !live {
-            Text(head.words).font(.caption).foregroundStyle(PanelsTheme.Item.system)
+            Text(head.words).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.system)
                 .frame(maxWidth: .infinity, alignment: .center)
         } else if live, !activityUnknown, waitingFor == nil {
-            // Counts from the moment the prompt landed.
             ConversationElapsedLine(startedAt: startedAt)
         } else {
             ConversationStatusLineView(line: head, accent: false)
@@ -625,7 +727,6 @@ struct ConversationTurnClock: View {
     }
 }
 
-/// A timed native label stays truthful when the server supplies no start time.
 struct ConversationElapsedLabel: View {
     let prefix: String
     let startedAt: Int64?
@@ -639,9 +740,6 @@ struct ConversationElapsedLabel: View {
     }
 }
 
-/// A Ticket the agent created in this chat: "Ticket created" and its title, one item that
-/// opens the Ticket. The row records the title from the creation, and the read of the Ticket
-/// gives its title now. A deleted Ticket keeps the recorded title and does not open.
 private struct ConversationTicketRow: View {
     let ticketID: String
     let createdTitle: String
@@ -649,7 +747,6 @@ private struct ConversationTicketRow: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        // The navigation's Ticket answers at once; else the conversation reads it once.
         let listed = store.presentation?.ticketsById[ticketID]?.title
         let read = model.ticketTitles[ticketID]
         let deleted = listed == nil && read == .deleted
@@ -658,9 +755,8 @@ private struct ConversationTicketRow: View {
                             focusBubble: model.lens == .focus, link: deleted ? nil : AppRoute.ticket(ticketID))
             .accessibilityIdentifier("conversation-ticket-created")
             .task(id: ticketID) {
-                // The recorded title names the Ticket until the read answers.
                 guard listed == nil else { return }
-                await model.readTicketTitle(ticketID, using: store.client)
+                await model.readTicketTitle(ticketID, using: store.resources)
             }
     }
 }

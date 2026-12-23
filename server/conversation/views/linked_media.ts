@@ -1,3 +1,4 @@
+import { OUTCOME_KINDS_SQL } from '../record/data/sender.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import { MessageText, media_size_entries, type MediaSize } from '../message_content.ts';
 import { conversation_event_payload_from_canonical_json as decode } from '../record/codec.ts';
@@ -7,7 +8,6 @@ import { markdown_hrefs } from '../../files/catalog/links.ts';
 import type { ConversationViewItem, ViewRowBody, LinkedMedia } from './contracts.ts';
 import type { ConversationViewRuntime } from './routes.ts';
 
-/** Keep the type beside the row. Its recorded text and deferred body bytes stay identical. */
 export function linked_files(body: ViewRowBody): LinkedMedia | undefined {
   if (!('content' in body)) return;
   let links: LinkedMedia | undefined;
@@ -27,8 +27,6 @@ function media(type: string, size?: MediaSize | null): LinkedMedia[string] {
   return kind === 'image' || kind === 'video' ? { kind, ...media_size_entries(size) } : null;
 }
 
-// A link can point to an attachment from a different conversation or an older page.
-// The event log is append-only. Retain only file hints, never messages or file bytes.
 type Index = { through: number; files: Map<string, LinkedMedia[string]> };
 const MAX_CACHED_CONVERSATIONS = 16;
 const MAX_CACHED_FILES = 65536;
@@ -52,8 +50,7 @@ function attachments(database: Database, ids: Set<string>) {
       CROSS JOIN conversations c ON c.conversation_id=json_extract(request.value,'$[0]')
       LEFT JOIN conversation_events e INDEXED BY conversation_event_kind
         ON e.conversation_id=c.conversation_id AND e.sequence>json_extract(request.value,'$[1]')
-        AND e.kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain',
-          'prompt_discarded','message_to_owner','message_to_agent','agent_message','user_input_answered')
+        AND e.kind IN (${OUTCOME_KINDS_SQL},'message_to_owner','message_to_agent','agent_message','user_input_answered')
         AND instr(e.payload,'"stored_file_id"')>0`,
       [JSON.stringify(requested)],
     ),
@@ -91,7 +88,6 @@ function attachments(database: Database, ids: Set<string>) {
   return result;
 }
 
-/** Streamed text has no row yet. Its existing HEAD request needs the same frame. */
 export function attachment_size(database: Database, conversation: string, file: string) {
   const hint = attachments(database, new Set([conversation]))
     .get(conversation)
@@ -99,7 +95,6 @@ export function attachment_size(database: Database, conversation: string, file: 
   return hint?.width && hint.height ? { width: hint.width, height: hint.height } : null;
 }
 
-/** One batch per page or change. Only files without an attachment need the type sidecar. */
 export async function resolve_linked_media(
   runtime: ConversationViewRuntime,
   items: ConversationViewItem[],

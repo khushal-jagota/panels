@@ -1,7 +1,6 @@
+import { reviewerLabel } from "../../../server/shared/identity.ts";
 import type { Principal } from "./types";
 
-// Role words are shared across holder controls. Assigned manager identity stays
-// available as detail; a foreign principal always retains its identifying value.
 export type HolderOption = { value: string; label: string; detail?: string };
 
 export const OWNER_HOLDER: Principal = { kind: "owner", id: "owner" };
@@ -17,16 +16,14 @@ export function holderOptionsFor(
   holder: Principal | null = null
 ): HolderOption[] {
   const options: HolderOption[] = [
-    { value: "owner", label: "User" }
+    { value: "owner", label: reviewerLabel(OWNER_HOLDER) }
   ];
   if (manager) options.push({ value: manager.id, label: "Manager", detail: manager.title });
-  // The server accepts the Chief only on a Ticket with no Manager.
-  if (!manager) options.push({ value: "chief", label: "The Boss" });
+  if (!manager) options.push({ value: "chief", label: reviewerLabel(CHIEF_HOLDER) });
   const current = holderValue(holder);
   if (!options.some((option) => option.value === current)) {
     if (holder?.kind === "manager") options.push({ value: current, label: "Manager", detail: holder.id });
-    // A stale Chief holder stays visible; the server hands such a Ticket back to the user.
-    if (holder?.kind === "chief") options.push({ value: "chief", label: "The Boss" });
+    if (holder?.kind === "chief") options.push({ value: "chief", label: reviewerLabel(CHIEF_HOLDER) });
   }
   return options;
 }
@@ -37,8 +34,6 @@ export function holderLabelFor(
 ): string {
   const option = holderOptionsFor(manager, holder).find((candidate) => candidate.value === holderValue(holder));
   if (!option) return holder?.id || "User";
-  // The assigned parent has an identifying navigation link. Foreign holders have no
-  // such context, so the face must retain their identity as well as their role.
   return option.detail && option.value !== manager?.id ? `${option.label} · ${option.detail}` : option.label;
 }
 
@@ -50,6 +45,4 @@ export function holderFromValue(
   return { kind: "manager", id: value };
 }
 
-export function reviewerLabel(value: Principal): string {
-  return value.kind === "owner" ? "User" : value.kind === "chief" ? "The Boss" : value.kind === "ticket" ? "Worker" : "Manager";
-}
+export { reviewerLabel };

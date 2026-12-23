@@ -4,7 +4,7 @@
   import ReviewSentLine from './ReviewSentLine.svelte';
   import ErrorLine from './ErrorLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
-  import { chiefDraftKey, chiefAttachmentDraftId, chiefAttemptKey, chiefAttemptMetadataKey, readChiefPointer } from '../lib/review/chiefMessage';
+  import { chiefDraftKey, chiefAttachmentDraftId, readChiefPointer } from '../lib/review/chiefMessage';
 
   let { onBusy }: { onBusy?: (busy: boolean) => void } = $props();
   const composer = reviewReplyComposer({
@@ -12,8 +12,6 @@
     attachmentDraftId: chiefAttachmentDraftId,
     owner: { kind: 'chief', id: 'chief' },
     destination: readChiefPointer,
-    attemptKey: chiefAttemptKey,
-    attemptMetadataKey: chiefAttemptMetadataKey
   });
   let voiceActive = $state(false);
   let reply = $state<ReviewReplyInput>();
@@ -29,8 +27,8 @@
 
 <div data-review-chief-composer>
   <ReviewSentLine {composer} />
-  <ReviewReplyInput bind:this={reply} draftKey={composer.draftKey} uploadDestination={composer.uploadDestination}
-          bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
+  <ReviewReplyInput bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
+          bind:text={composer.text}
     bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.canAttach}
     sendDisabled={!composer.ready} preserveHeight sending={composer.sending} note={composer.returnedNote ?? composer.heldNote}
     placeholder="Message the Boss…" label="Message the Boss" sendLabel="Send message to the Boss"

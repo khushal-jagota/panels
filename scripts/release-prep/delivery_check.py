@@ -23,7 +23,7 @@ def call(method, path, body=None):
 
 def send_path(t):
     if t["kind"] == "chief":
-        return "/chief/conversation/send"
+        return "/managers/chief/conversation/send"
     return f"/{'managers' if t['kind'] == 'manager' else 'tickets'}/{t['id']}/conversation/send"
 
 def outcome(r):

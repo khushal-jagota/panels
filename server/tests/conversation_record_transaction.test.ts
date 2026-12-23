@@ -24,7 +24,6 @@ import { FileStaging } from '../executor/home_files.ts';
 import { as_object } from '../executor/protocol.ts';
 import type { WireValue } from '../executor/contracts.ts';
 
-// First-prompt behavior alone cannot prove that SQLite avoids other conversations' prompts.
 test('delivered prompt existence searches only the requested conversation across store instances', () => {
   const database = fixture();
   const store = new ConversationStore(database);
@@ -81,8 +80,8 @@ test('delivered prompt existence searches only the requested conversation across
   }
 });
 
-// The output fixture cannot prove that a failed participant rolls back source rows,
-// sequence allocation, lifecycle and receipts before a safe retry.
+// A failed participant must roll back source rows, sequence allocation, lifecycle and receipts
+// before a safe retry.
 test('a rejected participant rolls the whole append back and retry commits once', () => {
   const database = fixture();
   let reject = true;
@@ -97,7 +96,7 @@ test('a rejected participant rolls the whole append back and retry commits once'
         tx.get<{ latest_sequence: number }>('SELECT latest_sequence FROM conversations')
           ?.latest_sequence,
       ).toBe(1);
-      expect(candidate.facts).toHaveLength(1);
+      expect(tx.all('SELECT 1 FROM conversation_lifecycle_facts')).toHaveLength(1);
       tx.run('INSERT INTO conversation_background_tasks VALUES (?,?,?)', [
         'atomic',
         'participant',
@@ -178,7 +177,6 @@ test('a rejected participant rolls the whole append back and retry commits once'
 });
 
 // Receipts must survive refusal and deduplicate replay without a global wake.
-// Committed shared events and explicit shared effects must retain their wakes.
 test('executor receipts announce committed shared effects, not receipt-only acceptance or refusal', () => {
   const observed: number[] = [];
   const database = fixture({
@@ -216,7 +214,10 @@ test('executor receipts announce committed shared effects, not receipt-only acce
       identity.executor_incarnation,
     ]),
   );
-  const inbox = new InboxStore(database, new FileStaging(fixture_path(database)));
+  const inbox = new InboxStore(
+    database,
+    new FileStaging(fixture_path(database), ORIGINAL_MAC_MACHINE_ID),
+  );
   const envelope: WireValue<'QueuedEnvelope'> = {
     conversation_id: id,
     sender_id: 'sender',
@@ -289,7 +290,6 @@ test('executor receipts announce committed shared effects, not receipt-only acce
       ),
     )?.disposition,
   ).toBe('refused');
-  // A participant without actual savepoint rollback retains the original refusal guard.
   expect(() =>
     store.commit_backend_event(
       (tx) => ({ result: {}, written: store.append_in_transaction(tx, id, [prompt]) }),
@@ -333,7 +333,7 @@ test('executor receipts announce committed shared effects, not receipt-only acce
   const replay = accept(2);
   expect(replay.taken).toBe(false);
   expect(replay.result).toEqual(accepted.result);
-  expect(takes).toBe(2); // One refused take and one accepted take, with neither replay repeated.
+  expect(takes).toBe(2);
   expect(observed).toEqual([]);
   expect(
     database.read((sql) =>
@@ -351,7 +351,6 @@ test('executor receipts announce committed shared effects, not receipt-only acce
   expect(observed).toEqual([1, 1]);
 });
 
-// Dispatch can follow a user-owned opener's claim release. Its durable intent still owns the wake.
 test('dispatch memory reads keep a current wake after its claim is released', () => {
   const database = fixture();
   const ticket = create(database);
@@ -394,9 +393,8 @@ test('dispatch memory reads keep a current wake after its claim is released', ()
   expect(note?.sender_message_id).toMatch(/^worker_step_memory_notice_[0-9a-f]{32}$/);
 });
 
-// An automatic prompt can remain queued while the Ticket reaches Done. The
-// final admission must discard it, while an ordinary message stays eligible.
-// The store asks the needs hook, as the server wires it.
+// An automatic prompt can remain queued while the Ticket reaches Done, so the final admission
+// must discard it.
 test('terminal Ticket discards queued step and decision prompts at admission', () => {
   const database = fixture();
   const ticket = create(database);

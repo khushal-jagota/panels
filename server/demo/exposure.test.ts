@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import BetterSqlite3 from 'better-sqlite3';
 import WebSocket from 'ws';
 import type { StartedServer } from '../core/start.ts';
+import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { DEMO_REFUSAL_MESSAGE, DEMO_REQUEST_BURST } from './exposure.ts';
 import { demoConfig, startDemoHome } from './home.ts';
@@ -48,7 +49,6 @@ const refused: Record<string, readonly RouteCase[]> = {
     ['POST', '/api/machines/join-command', { name: 'New Mac' }],
     ['POST', `/api/machines/${HOME_MACHINE_ID}/credential`, { name: 'New Mac' }],
     ['PATCH', `/api/machines/${HOME_MACHINE_ID}`, { name: 'New Mac' }],
-    ['POST', '/api/executor/credential', {}],
     ['POST', '/api/executor/lease', {}],
     ['GET', '/api/executor/commands'],
   ],
@@ -89,7 +89,6 @@ const refused: Record<string, readonly RouteCase[]> = {
     ['GET', '/api/updates'],
     ['POST', '/api/updates/install', { app_sha: 'a'.repeat(40) }],
     ['POST', '/api/updates/attempts/sample/retry', {}],
-    ['POST', '/api/updates/attempts/sample/retry-mac', {}],
     ['POST', '/api/updates/attempts/sample/machines/sample/retry', {}],
     ['POST', '/api/executor/update/authorize', {}],
   ],
@@ -107,8 +106,8 @@ const refused: Record<string, readonly RouteCase[]> = {
   ],
   'attachment transfers, download routes, file edits, and catalog access': [
     ['PUT', '/api/message-attachments', {}],
-    ['POST', '/api/conversation/video-uploads', {}],
-    ['PUT', '/api/conversation/video-uploads/sample/bytes', {}],
+    ['POST', '/api/conversation/attachment-uploads', {}],
+    ['PUT', '/api/conversation/attachment-uploads/sample/bytes', {}],
     ['GET', conversation + '/files/sample'],
     ['GET', '/files/tickets/ticket/artifacts/example.md'],
     ['PUT', '/files/managers/manager/example.md', {}],
@@ -127,7 +126,7 @@ const refused: Record<string, readonly RouteCase[]> = {
     ['POST', '/api/tickets/{ticket}/restart-worker', {}],
     ['POST', '/api/tickets/{ticket}/conversation/send', { message: 'Hello' }],
     ['POST', '/api/managers/sample/conversation/send', { message: 'Hello' }],
-    ['POST', '/api/chief/conversation/send', { message: 'Hello' }],
+    ['POST', '/api/managers/chief/conversation/send', { message: 'Hello' }],
     ['POST', conversation + '/send', { message: 'Hello' }],
     ['POST', '/api/messages/send', { target: { kind: 'chief', id: 'chief' }, message: 'Hello' }],
     ['POST', '/api/recap-requests', {}],
@@ -135,7 +134,7 @@ const refused: Record<string, readonly RouteCase[]> = {
   'outbound requests through server move, provider operations, or transcription': [
     ['POST', `/api/machines/${HOME_MACHINE_ID}/move`, { server_url: 'https://example.invalid' }],
     ['POST', '/api/executor/server-move/held/probe', {}],
-    ['POST', '/api/work-moves/everything', {}],
+    ['POST', '/api/work-moves/operations', {}],
     [
       'POST',
       '/api/projects',
@@ -144,6 +143,7 @@ const refused: Record<string, readonly RouteCase[]> = {
     ['GET', '/api/conversation/backends?refresh=true'],
     ['POST', '/api/conversation/backends/refresh', {}],
     ['POST', '/api/conversation/backends/codex/update', {}],
+    ['DELETE', '/api/conversation/backends/codex/update/sample'],
     ['POST', '/api/conversation/backends/codex/sign-in', {}],
     [
       'POST',
@@ -165,6 +165,7 @@ test.each(Object.entries(refused))('anonymous owner cannot use %s', async (_labe
   for (const [method, path, body] of routes) {
     const response = await request(method, path.replace('{ticket}', ticketID), body);
     expect(response.status, `${method} ${path}`).toBe(404);
+    expect(response.headers.get(SERVER_LOCATION_HEADER)).toBeTruthy();
     expect(await response.json(), `${method} ${path}`).toEqual({
       error: { code: 'unavailable_in_this_home', message: DEMO_REFUSAL_MESSAGE },
     });
@@ -193,15 +194,65 @@ test('the demo has no Apple keys or machine credentials and serves offline machi
   }
 });
 
-test('the iPhone Manager screen can read its page and workspace', async () => {
+test('the iPhone Manager screen can read its page and workspace, and a chat can read names', async () => {
   const managers = await request('GET', '/api/managers?detail=summary');
   const managerID = (await managers.json()).managers[0].id;
+  // Give the demo conversation the identity a real Manager launch records.
+  const current = 'demo-opening-planning';
+  const chat = '/api/conversation/conversations/' + current;
+  const detail = 'The reading room seats 30 families.';
+  const database = new BetterSqlite3(config.db_path);
+  try {
+    const identity = JSON.stringify([
+      ['PLAN_ACTOR', 'manager'],
+      ['PLAN_MANAGER_ID', managerID],
+    ]);
+    database
+      .prepare(
+        'UPDATE conversations SET identity_environment_variables=?,owner_read_through_sequence=0,latest_sequence=4 WHERE conversation_id=?',
+      )
+      .run(identity, current);
+    database
+      .prepare("INSERT INTO conversation_events VALUES(?,4,'tool_call_finished',?,unixepoch())")
+      .run(
+        current,
+        JSON.stringify({ tool_call_id: 'seats', tool_call_status: 'completed', detail }),
+      );
+  } finally {
+    database.close();
+  }
+  const reads = [
+    [
+      '/unread-messages',
+      {
+        owner_read_through_sequence: 0,
+        messages: [
+          {
+            sequence: 2,
+            text: 'The schedule is ready for review. The welcome signs need a first draft. Volunteers will meet by the entrance at 9:30.',
+          },
+        ],
+      },
+    ],
+    ['/events/4/detail', { detail }],
+  ] as const;
+  for (const [path, expected] of reads) {
+    const read = await request('GET', chat + path);
+    expect(read.status, path).toBe(200);
+    expect(await read.json()).toEqual(expected);
+    expect((await request('POST', chat + path, {})).status, path).toBe(404);
+  }
+  const workspace = await request('GET', `/api/managers/${managerID}/workspace`);
+  expect(workspace.status).toBe(200);
+  expect((await workspace.json()).conversation_history).toEqual([
+    { conversation_id: current, created_at: expect.any(Number) },
+  ]);
   for (const path of [
     `/api/managers/${managerID}/page`,
     `/api/managers/${managerID}/page/readings?part=0&chart_ranges=%7B%7D`,
-    `/api/managers/${managerID}/workspace`,
     `/api/managers/${managerID}/workspace-content`,
-    // The Manager page's Ticket lists, read as resources.
+    `/api/resource-body?key=${encodeURIComponent(`/api/managers/${managerID}/title`)}`,
+    `/api/resource-body?key=${encodeURIComponent(`/api/tickets/${ticketID}/title`)}`,
     ...['is_backlogged=false', 'include_terminal=true&stage=done'].map(
       (filter) =>
         '/api/resource-body?key=' +
@@ -223,7 +274,6 @@ test('resource reads cannot reopen credential or Measure Source routes', async (
     '/api/credentials',
     measureSource,
     '/api/conversation/backends?refresh=true',
-    // Only the Manager page's summary lists are resources here.
     '/api/tickets?detail=full&limit=30&offset=0&is_backlogged=false',
   ]) {
     const response = await request('GET', '/api/resource-body?key=' + encodeURIComponent(key));
@@ -248,6 +298,9 @@ test('Review accepts a text approval but refuses attachments and oversized bodie
     ],
   });
   expect(attached.status).toBe(403);
+  const location = await (await request('GET', '/api/server-link')).json();
+  const header = attached.headers.get(SERVER_LOCATION_HEADER);
+  expect(JSON.parse(Buffer.from(header ?? '', 'base64url').toString())).toEqual(location);
   const oversized = await request('POST', decision(), {
     ...approval,
     message: 'x'.repeat(64 * 1024),
@@ -262,7 +315,8 @@ test('live connections and subscriptions stop at sixteen', async () => {
   const address = server.address.replace('http:', 'ws:') + '/api/live';
   try {
     for (let count = 0; count <= 16; count++) {
-      const socket = new WebSocket(address);
+      // The demo is public, so it answers to a name that it does not know.
+      const socket = new WebSocket(address, { headers: { Host: 'demo.example.test' } });
       sockets.push(socket);
       const status = await new Promise<number | undefined>((resolve, reject) => {
         socket.once('error', reject);
@@ -321,6 +375,7 @@ test('the request budget rejects HTTP and WebSocket traffic and refills', async 
   const rejected = await request('GET', '/api/health?expected_sha=' + 'a'.repeat(40));
   expect(rejected.status).toBe(429);
   expect(rejected.headers.get('retry-after')).toBe('1');
+  expect(rejected.headers.get(SERVER_LOCATION_HEADER)).toBeTruthy();
   await rejected.body?.cancel();
   const upgrade = await new Promise<number | undefined>((resolve, reject) => {
     const socket = new WebSocket(server.address.replace('http:', 'ws:') + '/api/live');

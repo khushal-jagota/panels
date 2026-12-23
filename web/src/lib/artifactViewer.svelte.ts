@@ -1,21 +1,13 @@
-/** The artifact viewer as a small browser.
- *
- * A page inside the viewer can move: a screenshot link loads the bare image, another
- * artifact replaces the first. The viewer gives the ways back that a browser gives: Back
- * and Forward over the frame's own history, the page it is on, a way to open that page
- * outside, and keys that reach Panels after a click inside the page.
- *
- * Artifacts are served from the Panels address, so the viewer can read and listen inside
- * the frame. A page of another site is closed to it, and there it keeps out of the way.
- *
- * The rules are plain functions, so every case is testable without a browser. The one
- * piece that touches a frame is `watchArtifactFrame`.
- */
+import { COMPACT_LAYOUT_MEDIA_QUERY } from "./compactLayout";
+import { pageSwipeWheel } from "./pageSwipe/pageSwipe";
 import { isChord, isMacPlatform } from "./keyboard/shortcuts";
 import { flushSync } from "svelte";
 import { TIMINGS, cssTiming } from "./motion/timings";
 import { isPlainLinkClick, type LinkClick } from "./linkClick";
+import { appPageHash, panelsOrigin } from "./appPreview";
+import { watchFrameDocuments } from "./framePage";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
+import { watchPagesAhead } from "./pagesAhead";
 
 /* --- The fade ---------------------------------------------------------------------------
  * The file comes and goes as a layer over the document, and it fades. Nothing under it
@@ -25,9 +17,9 @@ import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelt
  *
  * A phone and reduced motion have no fade: the viewer appears and goes at once. */
 
-/** How long an opening waits for its file before the viewer comes without it. */
+/** How long an opening waits for its file before the viewer comes without it. Of an HTML
+ *  page it waits only for the frame, so that the page is asked for before the fade starts. */
 export const VIEWER_OPEN_WAIT_MS = 240;
-/** How long Back, Forward, Refresh or a link keep the old file while the next one loads. */
 export const VIEWER_SWITCH_WAIT_MS = 1000;
 
 /** While this mark is on the root, layout changes jump to their end: the sidebar's slide,
@@ -57,18 +49,15 @@ function holdLayoutJumpBriefly(): void {
   requestAnimationFrame(() => requestAnimationFrame(release));
 }
 
-/** Whether layout changes are to jump rather than move just now. */
 export function layoutChangesJump(): boolean {
   return typeof document !== "undefined" && document.documentElement.hasAttribute(LAYOUT_JUMP);
 }
 
 function wide(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function"
-    && window.matchMedia("(min-width: 721px)").matches;
+    && !window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches;
 }
 
-/** Whether the viewer fades here: wider than a phone, without reduced motion, in a browser
- *  that can fade the whole screen. Elsewhere the viewer moves as it did before the fade. */
 export function viewerFades(): boolean {
   return wide() && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
     && typeof (document as DocumentWithTransitions).startViewTransition === "function";
@@ -81,47 +70,34 @@ export function fadeOpacity(from: number, to: number, progress: number | null | 
   return from + (to - from) * done;
 }
 
-/** Call `ready` once the file drawn in `content` can be seen: an HTML page once its frame
- *  has loaded, Markdown once it is drawn, and a file that cannot be read once it says so.
+/** Call `ready` once the file drawn in `content` can be seen: an HTML page once it is
+ *  ready or failed (ManagedHtmlDocument), or for an opening once its frame asks for it: the fade
+ *  runs while the page loads. Markdown once it is drawn, and a file that cannot be read once it says so.
  *  The browser draws anything else as it comes, so it is ready at once. Returns the way to
  *  stop. */
-export function watchFileReady(content: HTMLElement, kind: string, ready: () => void): () => void {
+export function watchFileReady(content: HTMLElement, kind: string, opening: boolean, ready: () => void): () => void {
   let done = false;
-  let frame: HTMLIFrameElement | null = null;
-  function finish(): void {
-    if (done) return;
-    done = true;
-    stop();
-  }
   function loaded(): void {
-    finish();
+    done = true;
+    watcher.disconnect();
     ready();
   }
   function look(): void {
     if (done) return;
     if (content.querySelector("[data-file-unavailable], [data-visible-content-failed]")) return loaded();
-    if (kind === "markdown") {
-      if (content.querySelector("[data-file-preview-markdown]")) loaded();
+    if (kind === "markdown" || kind === "text" || kind === "table") {
+      if (content.querySelector("[data-file-preview-markdown], [data-file-text]")) loaded();
       return;
     }
-    if (kind !== "html") return loaded();
-    const next = content.querySelector("iframe");
-    if (next === frame) return;
-    frame?.removeEventListener("load", loaded);
-    frame = next;
-    frame?.addEventListener("load", loaded);
+    if (kind !== "html" || content.querySelector(opening ? "[data-file-preview-html]" : "[data-file-ready]")) loaded();
   }
   const watcher = new MutationObserver(look);
-  function stop(): void {
-    watcher.disconnect();
-    frame?.removeEventListener("load", loaded);
-  }
-  watcher.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-visible-content-failed"] });
+  watcher.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-file-ready", "data-visible-content-failed"] });
   // Ready before anything watched it: told once the caller has finished starting.
   queueMicrotask(look);
   return () => {
     done = true;
-    stop();
+    watcher.disconnect();
   };
 }
 
@@ -133,7 +109,6 @@ type ViewerFade = {
 };
 let runningFade: ViewerFade | null = null;
 
-/** How visible the file is now, part way through a fade. */
 function fileOpacityNow(fade: ViewerFade): number {
   if (!fade.animation) return fade.from;
   const timing = fade.animation.effect?.getComputedTiming();
@@ -166,7 +141,6 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   const transition = page.startViewTransition(() => flushSync(update));
   void transition.ready.then(() => {
     if (runningFade !== fade) return;
-    // The file comes in on the move timing and goes on the state timing.
     const { milliseconds: duration, easing } = cssTiming(direction === "in" ? "move" : "state");
     fade.animation = root.animate([{ opacity: fade.from }, { opacity: fade.to }], {
       duration, easing, fill: "both",
@@ -175,13 +149,15 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   }, () => undefined);
   return transition.finished.then(() => undefined, () => undefined).finally(() => {
     release();
+    // It holds its end on a picture that every fade names alike: after a close, the page under
+    // the next opening would start invisible.
+    fade.animation?.cancel();
     if (runningFade !== fade) return;
     runningFade = null;
     root.removeAttribute("data-artifact-viewer-fade");
   });
 }
 
-/** The pieces of a link pressed inside the artifact that the decision needs. */
 export type FrameLink = { url: URL; target: string; isDownload: boolean };
 
 /** What the viewer does with a press on a link inside the artifact, or null to leave it to
@@ -192,6 +168,8 @@ export type FrameLink = { url: URL; target: string; isDownload: boolean };
  *   (`slack:`, `vscode:`) goes the same way, so the app opens it.
  * - `inside`: a Panels file asked to leave the frame, for the whole window or (on desktop)
  *   for a new window. It loads in the frame instead, where Back returns from it.
+ * - `app`: a link to a page of the app. The app opens it, as for a link in a conversation,
+ *   so it never loads in the frame. A press for a new tab or window stays the browser's.
  *
  * A plain press on a Panels file is the browser's: it loads in the frame, as in a browser.
  */
@@ -199,13 +177,15 @@ export function frameLinkAction(
   link: FrameLink,
   press: LinkClick,
   page: { protocol: string; host: string },
-  desktop: boolean
-): "outside" | "inside" | null {
+  desktop: boolean,
+  server = ""
+): "outside" | "inside" | "app" | null {
   if (link.isDownload || (press.button !== undefined && press.button !== 0)) return null;
   const modified = Boolean(press.metaKey || press.ctrlKey || press.shiftKey || press.altKey);
   const target = link.target.toLowerCase();
   const leavesFrame = target === "_top" || target === "_parent";
   const replacesFrame = !modified && (target === "" || target === "_self" || leavesFrame);
+  if (replacesFrame && appPageHash(link.url, page, server) !== null) return "app";
   if (link.url.protocol === page.protocol && link.url.host === page.host) {
     if (leavesFrame && !modified) return "inside";
     if (!/^\/files\//.test(link.url.pathname)) return null;
@@ -241,15 +221,12 @@ export function viewerKeyAction(
   return null;
 }
 
-/** Whether a key pressed here belongs to a text field. */
 export function isEditableTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null;
   if (!element || typeof element.closest !== "function") return false;
   return element.isContentEditable || element.closest("input, textarea, select") !== null;
 }
 
-/** The page the frame is on, for the bar, or null while it is the artifact that was opened.
- *  A Panels file shows its name. A page the viewer cannot read shows nothing. */
 export function framePageLabel(opened: URL, current: URL | null): string | null {
   if (!current || current.pathname === opened.pathname && current.host === opened.host) return null;
   if (current.protocol !== opened.protocol || current.host !== opened.host) return current.host || current.href;
@@ -272,8 +249,6 @@ export type FrameState = {
 
 export const EMPTY_FRAME_STATE: FrameState = { url: null, canGoBack: false, canGoForward: false, outside: false, lastKnownUrl: null };
 
-/** What the frame reports after a move: its page and history, or nothing for a page of
- *  another site, which the browser closes to the viewer. */
 export type FrameReading =
   | { readable: true; url: URL | null; canGoBack: boolean; canGoForward: boolean }
   | { readable: false };
@@ -317,8 +292,10 @@ function readFrame(frame: HTMLIFrameElement): FrameReading {
   };
 }
 
-/** One step back in the frame. A page of another site keeps its history to itself, so the
- *  step goes through the window's history, where the frame's last move is the newest entry. */
+/**
+ * A page of another site keeps its history to itself, so the step goes through the window's
+ * history.
+ */
 export function frameBack(frame: HTMLIFrameElement, state: FrameState): void {
   if (state.outside) window.history.back();
   else void navigationOf(frame)?.back();
@@ -328,14 +305,12 @@ export function frameForward(frame: HTMLIFrameElement): void {
   void navigationOf(frame)?.forward();
 }
 
-/** Follow one artifact frame: report its history after every move, and take the presses and
- *  keys inside it that are the viewer's. Returns the way to stop. */
 export function watchArtifactFrame(
   frame: HTMLIFrameElement,
   handlers: {
     changed: (state: FrameState) => void;
     openPreview?: (url: URL) => boolean;
-    link: (action: "outside" | "inside", url: URL) => void;
+    link: (action: "outside" | "inside" | "app", url: URL) => void;
     key: (action: "page" | "back" | "forward", event: KeyboardEvent) => void;
     desktop: boolean;
   }
@@ -351,7 +326,8 @@ export function watchArtifactFrame(
     const anchor = (event.target as Element | null)?.closest?.("a[href], area[href]") as HTMLAnchorElement | null;
     if (!anchor) return;
     let url: URL;
-    try { url = new URL(anchor.href); } catch { return; }
+    // The attribute, because an SVG link's `href` property is not a string.
+    try { url = new URL(anchor.getAttribute("href")!, anchor.baseURI); } catch { return; }
     const isDownload = anchor.hasAttribute("download");
     if (!isDownload && isPlainLinkClick({ href: url.href }, event) && handlers.openPreview?.(url)) {
       event.preventDefault();
@@ -361,7 +337,8 @@ export function watchArtifactFrame(
       { url, target: anchor.getAttribute("target") ?? anchor.ownerDocument.querySelector("base[target]")?.getAttribute("target") ?? "", isDownload },
       event,
       window.location,
-      handlers.desktop
+      handlers.desktop,
+      panelsOrigin()
     );
     if (!action) return;
     event.preventDefault();
@@ -380,23 +357,24 @@ export function watchArtifactFrame(
     let inside: Window | null = null;
     try {
       inside = frame.contentWindow;
-      // A page of another site throws here, and the viewer leaves it alone.
+      // A page of another site throws here.
       void inside?.document;
     } catch {
       return;
     }
     if (!inside) return;
     const navigation = navigationOf(frame);
-    // Registered after the page's own listeners, so a page that answers the press or the
+    // At the page's load it is registered again, after the page's own listeners, so a page that answers the press or the
     // key itself (a lightbox closing on Escape) keeps it.
     inside.addEventListener("click", click);
     inside.addEventListener("keydown", keydown);
+    if (handlers.desktop) inside.addEventListener("wheel", pageSwipeWheel, { passive: true });
     navigation?.addEventListener("currententrychange", report);
-    // The link pop-up for links inside the artifact, placed over the frame's content.
     const stopHover = linkHoverAvailable() ? watchLinkHover(inside, "every", () => {
       const box = frame.getBoundingClientRect();
       return { left: box.left + frame.clientLeft, top: box.top + frame.clientTop };
     }) : null;
+    const stopPagesAhead = watchPagesAhead(inside);
     const page = inside;
     detach = () => {
       leaveLink();
@@ -405,15 +383,16 @@ export function watchArtifactFrame(
       try {
         page.removeEventListener("click", click);
         page.removeEventListener("keydown", keydown);
+        page.removeEventListener("wheel", pageSwipeWheel);
         navigation?.removeEventListener("currententrychange", report);
         stopHover?.();
+        stopPagesAhead();
       } catch { /* nothing left to remove */ }
     };
   }
-  frame.addEventListener("load", attach);
-  attach();
+  const stopWatching = watchFrameDocuments(frame, attach);
   return () => {
-    frame.removeEventListener("load", attach);
+    stopWatching();
     detach?.();
     detach = null;
   };

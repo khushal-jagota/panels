@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { child_lifetime } from '../../lifecycle/owned_processes.ts';
 import { VERSION_PROBE_TIMEOUT_SECONDS } from '../../conversation/snapshot/configuration.ts';
-import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import {
   backend_io_is_test,
   executable_override,
@@ -31,14 +30,16 @@ function sign_in_error(error: unknown) {
 }
 
 // A version number alone cannot identify the coding agent. Check the command list away from the project and user settings.
-async function check_agent(host: Host) {
+async function check_agent(host: Host, signal?: AbortSignal) {
+  const check = driver.manifest.program_check!;
   const cwd = await mkdtemp(join(tmpdir(), 'panels-fx-'));
   try {
-    const child = host.one_shot_children.spawn(host.executable, ['--help'], {
+    const child = host.one_shot_children.spawn(host.executable, [...check.arguments], {
       cwd,
       env: { HOME: cwd, PATH: host.environment.PATH },
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: VERSION_PROBE_TIMEOUT_SECONDS * 1000,
+      signal,
       killSignal: 'SIGKILL',
     });
     let help = '';
@@ -46,7 +47,7 @@ async function check_agent(host: Host) {
       help += text;
     });
     await child_lifetime(child).closed;
-    if (child.exitCode !== 0 || !/^\s*acp\s+.*ACP/m.test(help))
+    if (child.exitCode !== 0 || !check.pattern.test(help))
       throw new Error(
         'Set PLAN_FX_EXECUTABLE to the fx.sh coding agent with ACP support. The fx JSON tool cannot run conversations.',
       );
@@ -57,29 +58,14 @@ async function check_agent(host: Host) {
 
 function source(host: Host): AcpCatalog {
   return {
-    async environment(env) {
-      await check_agent(host);
+    async environment(env, _cwd, signal) {
+      await check_agent(host, signal);
       return env.FX_HOME ? [['FX_HOME', env.FX_HOME]] : [];
     },
     driver,
     launch_args: ['acp'],
     sign_in_error,
-    async read_models(session) {
-      const option = session.configOptions?.find((o) => o.category === 'model');
-      const choices =
-        option?.type === 'select'
-          ? option.options.flatMap((o) => ('value' in o ? [o] : o.options))
-          : [];
-      if (!choices.length || option?.type !== 'select')
-        return answer({
-          diagnoses: ['fx offered no models. Check `fx models` on this machine.'],
-        });
-      return answer({
-        models: choices.map(({ value, name }) => model({ model_id: value, display_name: name })),
-        default_model_id: option.currentValue,
-        complete: true,
-      });
-    },
+    no_models: 'fx offered no models. Check `fx models` on this machine.',
   };
 }
 
@@ -93,6 +79,9 @@ function child_factory(host: Host, root?: string) {
     {
       label: driver.client.label,
       requires_sign_in: sign_in_error,
+      // The fx ACP guide states that fx skips `resource_link` blocks, so a file attachment would
+      // reach the model as nothing. Declare that here so the base refuses it instead.
+      ignores_file_links: true,
       async launch(start) {
         const overrides = [
           ...(await command.environment(host.environment, start.workspace_folder)),

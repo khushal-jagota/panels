@@ -1,17 +1,21 @@
+import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
+import { MachineFailures } from '../transport/failures.ts';
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
 import { SimulatorClones } from '../simulators/clones.ts';
 import { mac_simctl } from '../simulators/simctl.ts';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { server_install_root } from '../server_move/logic.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { create_worker_supervision_runtime } from '../../../worker_supervision/composition.ts';
-import { reconcile } from '../../../worker_supervision/inspection.ts';
+import { delete_finished_records, reconcile } from '../../../worker_supervision/inspection.ts';
 import { join } from 'node:path';
 import { MIRROR_WARMUP_SECONDS, NETWORK_MIRROR_WARMUP_SECONDS } from '../configuration.ts';
 import { warm_mirror } from '../../../ticket_workspaces/filesystem/mirror.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
 import { migrate_once } from '../legacy_worker_cleanup.ts';
-import { read_cleanup_commands } from '../cleanup_reconciliation.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../../lifecycle/configuration.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
@@ -40,21 +44,26 @@ import { OutboxStore } from '../storage/outbox.ts';
 import { open_command_journal } from '../storage/journal.ts';
 import type { AsyncCommandJournal } from '../storage/journal_contracts.ts';
 import { MachineRunner } from '../runner/index.ts';
+import { MachineCleanupLoop } from '../runner/cleanup_loop.ts';
 import { MachineMailbox } from '../mailbox/index.ts';
 import { MachineServerLink } from '../../../server_link/machine.ts';
 import { MachineHttpClient } from '../transport/http.ts';
 import { MachineFileTransport } from '../transport/files.ts';
 import { MachinePresence, MachineLeaseLoop } from '../transport/presence.ts';
-import { MachineLiveSender } from '../transport/live.ts';
 import { MachineOutboxSender } from '../transport/outbox.ts';
-import { MachineArtifactSync } from '../transport/artifact_sync.ts';
+import { MachineArtifactSync, artifact_sync_folders } from '../transport/artifact_sync.ts';
+import { KeptWorkSearch } from '../removal/kept_work.ts';
+import { order_removal } from '../removal/order.ts';
+import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
 import { GatewayOutbox } from '../ipc/outbox.ts';
 import { MachinePreviews } from '../../../previews/machine.ts';
+import { DeletedManagerFolders } from '../runner/deleted_manager_folders.ts';
 import { work_folders_are_served } from '../server_folders.ts';
 import { production_server_move } from '../server_move/production.ts';
 import type { MachineServerMove } from '../server_move/runner.ts';
+import { GitHubMachine } from '../../../github/machine.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
 import { failure_detail } from '../failure_detail.ts';
 import type {
@@ -71,13 +80,18 @@ function startup_cleanup_failed(error: unknown): void {
 }
 export class MachineHostService {
   readonly configuration: MachineHostOptions;
+  private startup_failed = false;
+  private readonly reports: MachineFailures;
   readonly bindings: MachineHostBindings;
   readonly outbox: OutboxStore;
   readonly journal: AsyncCommandJournal;
+  readonly backend_launch_guard = new BackendLaunchGuard();
   readonly child_processes = new ChildProcesses();
   readonly one_shot_children = new OneShotChildren(this.child_processes);
+  // Mac supervision still needs launchctl after both ordinary process owners seal.
+  private readonly supervision_commands = new OneShotChildren();
   readonly worker_supervision = create_worker_supervision_runtime({
-    one_shot_children: this.one_shot_children,
+    one_shot_children: this.supervision_commands,
   });
   readonly files: FilesService;
   readonly update_files: FilesService;
@@ -88,18 +102,21 @@ export class MachineHostService {
   readonly transfer: MachineFileTransport;
   readonly presence: MachinePresence;
   readonly runner: MachineRunner;
+  readonly cleanup_loop: MachineCleanupLoop;
   readonly mailbox: MachineMailbox;
   readonly gateway: AgentGateway;
   readonly gateway_outbox: GatewayOutbox;
+  readonly github: GitHubMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
-  readonly live: MachineLiveSender;
   readonly lease: MachineLeaseLoop;
   readonly sender: MachineOutboxSender;
   readonly ticket_file_sync: MachineArtifactSync;
   readonly manager_file_sync: MachineArtifactSync;
+  readonly home_departures: HomeDepartures;
   readonly updates: MachineHostUpdates;
   readonly server_move: MachineServerMove;
+  private readonly server_link: MachineServerLink;
   private readonly controller = new AbortController();
   private starting: Promise<void> | undefined;
   private cleanup: Promise<void> | undefined;
@@ -138,10 +155,11 @@ export class MachineHostService {
     this.presence = new MachinePresence(identity, Date.now, process.pid, () => ({
       ...outbox.delivery_status(),
     }));
-    const http_options = {
-      ...configuration.http,
-      server_link: new MachineServerLink(configuration.paths.root, configuration.panels_server_url),
-    };
+    const server_link = (this.server_link = new MachineServerLink(
+      configuration.paths.root,
+      configuration.panels_server_url,
+    ));
+    const http_options = { ...configuration.http, server_link };
     this.client =
       bindings.client?.(
         configuration.panels_server_url,
@@ -155,15 +173,32 @@ export class MachineHostService {
         identity,
         http_options,
       );
+    this.reports = new MachineFailures(configuration.paths.root, (body) =>
+      this.client.report_failures(body, this.controller.signal),
+    );
     this.previews = new MachinePreviews(this.client, configuration.paths.ticket_folders);
     this.transfer = new MachineFileTransport(this.client, this.files);
-    this.live = new MachineLiveSender(this.client);
+    this.home_departures = new HomeDepartures({
+      files: this.files,
+      transfer: this.transfer,
+      list_folder: configuration.paths.run,
+      departed_folder: configuration.paths.departed_homes,
+      warn: console.warn,
+    });
     const adapters = bindings.adapters(this);
+    this.github = new GitHubMachine({
+      environment: adapters.environment,
+      executable_path: (name) => adapters.executable_path(name),
+      child_processes: this.child_processes,
+      one_shot_children: this.one_shot_children,
+    });
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
     let warming: { url: string; done: Promise<void> } | undefined;
     const workspace_git = {
       children: this.one_shot_children,
       environment: adapters.environment,
+      explain_refused_clone: (url: string, stderr: string) =>
+        this.github.explain_refused_clone(url, stderr),
       pending_mirror: (url: string) => (warming?.url === url ? warming.done : undefined),
     };
     const simulators =
@@ -191,12 +226,27 @@ export class MachineHostService {
         }
         return null;
       },
-      live: this.live,
       inputs: new MachineInputs(this.transfer, this.files, configuration.paths, on_failure),
       now_ms: Date.now,
       workspace_git,
       register_workspace: (child, workspace) => this.client.register_workspace(child, workspace),
       report_worker_setup: (child, step) => this.client.report_worker_setup(child, step),
+      // Served folders are the home's own copy, so nothing travels.
+      ticket_files_unsent: async (ticket_id) =>
+        this.work_folders_are_served()
+          ? { problem: null }
+          : this.ticket_file_sync.send_before_move(ticket_id),
+      home_departures: this.home_departures,
+      kept_work: () =>
+        new KeptWorkSearch({
+          paths: configuration.paths,
+          home: expand_executor_path('~', adapters.environment),
+          tickets: this.ticket_file_sync,
+          managers: this.manager_file_sync,
+          departures: this.home_departures,
+          git: workspace_git,
+          server: () => this.server_link.current(),
+        }).find(this.controller.signal),
       check_workspace: async (state) => {
         const { states } = await this.client.workspace_states(
           [state.ticket_id],
@@ -210,25 +260,39 @@ export class MachineHostService {
         );
       },
       retire_workspace: (state, workspace) => this.client.retire_workspace(state, workspace),
+      child_processes: this.child_processes,
       cleanup: {
         runtime: this.worker_supervision,
-        read_commands: read_cleanup_commands(journal),
+        read_commands: (query) => journal.cleanup_evidence(query),
         files: this.files,
         inspect_legacy: legacy_process_inspector(this.one_shot_children),
       },
       native: {
+        backend_launch_guard: this.backend_launch_guard,
+        on_backend_launch: (backend: string) => this.catalog.launched(backend),
+        report_failure: this.reports.report,
         paths: configuration.paths,
         workspace_home: expand_executor_path('~', adapters.environment),
-        factory: (start) => adapters.factory(start),
+        factory: (start, launch) => adapters.factory(start, launch),
         native_skill_home: (backend) => adapters.native_skill_home(backend),
+        bring_ticket_files: (ticket_id, move, signal) =>
+          this.ticket_file_sync.bring_before_start(ticket_id, move, signal, {
+            served: this.work_folders_are_served(),
+          }),
+        bring_home: (owner_id, folder, list, move, signal) =>
+          this.manager_file_sync.bring_home_before_start(owner_id, folder, list, move, signal, {
+            served: this.work_folders_are_served(),
+          }),
         files: this.files,
         skills: this.skills,
         message_files: new ConversationMessageFiles(configuration.paths.message_files_anchor),
         on_failure,
       },
     });
+    this.cleanup_loop = new MachineCleanupLoop(this.runner);
     if (replay_pending) this.runner.begin_planned_replay();
     this.mailbox = new MachineMailbox({
+      report_failure: this.reports.report,
       on_disconnect: () => this.lease.reconnect(),
       warm_repository: async (url, signal) => {
         if (warming || local_server_address(this.client.server_url) === null) return;
@@ -274,6 +338,7 @@ export class MachineHostService {
       child_processes: this.child_processes,
       one_shot_children: this.one_shot_children,
       worker_supervision: this.worker_supervision,
+      backend_launch_guard: this.backend_launch_guard,
       client: this.client,
       files: this.files,
       update_files: this.update_files,
@@ -290,32 +355,22 @@ export class MachineHostService {
     this.sender = new MachineOutboxSender({
       store: outbox,
       client: this.client,
+      contact_ms: () => this.presence.contact_ms,
       notify_confirmed: (receipt) => this.gateway_outbox.notify_confirmed(receipt),
       warn: console.warn,
       on_failure: (error) => on_failure(error instanceof Error ? error : new Error(String(error))),
     });
-    const artifact_sync = (scope: 'ticket' | 'manager', owners_root: string) =>
+    const artifact_sync = (scope: 'ticket' | 'manager') =>
       new MachineArtifactSync({
-        scope,
+        ...artifact_sync_folders(configuration.paths, scope),
         store: outbox,
         files: this.files,
         transfer: this.transfer,
-        owners_root,
-        ...(scope === 'manager'
-          ? {
-              owner_for_folder: (folder: string) =>
-                configuration.paths.manager_workspaces.owner_for_folder(folder),
-              home_for_owner: (owner: string) => configuration.paths.manager_home(owner),
-              inventory_owner: (owner: string) =>
-                configuration.paths.manager_workspaces.existing_folder(owner) ?? owner,
-              former_owners_root: configuration.paths.former_manager_root,
-            }
-          : {}),
         now_ns: () => BigInt(Date.now()) * 1_000_000n,
         warn: console.warn,
       });
-    this.ticket_file_sync = artifact_sync('ticket', configuration.paths.ticket_folders);
-    this.manager_file_sync = artifact_sync('manager', configuration.paths.managers);
+    this.ticket_file_sync = artifact_sync('ticket');
+    this.manager_file_sync = artifact_sync('manager');
     this.updates = bindings.updates(context);
     this.server_move = production_server_move({
       root: configuration.paths.root,
@@ -324,6 +379,7 @@ export class MachineHostService {
       http: configuration.http,
       client: this.client,
       files: this.files,
+      saved_folders: configuration.paths.server_folders,
       child_processes: this.child_processes,
     });
     this.lease = new MachineLeaseLoop({
@@ -334,11 +390,29 @@ export class MachineHostService {
       outbox,
       journal,
       runner: this.runner,
+      deleted_manager_folders: new DeletedManagerFolders({
+        paths: configuration.paths,
+        folders_are_served: () => this.work_folders_are_served(),
+        client: this.client,
+        children: () => this.runner.native_children.retained_children(),
+        warn: console.warn,
+      }),
       updates: this.updates,
       server_move: this.server_move,
       after_lease: () => this.follow_file_sync(),
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
+      holds_old_server:
+        configuration.paths.server_folders !== null ||
+        existsSync(
+          server_install_root(process.platform === 'darwin' ? 'darwin' : 'linux', homedir()),
+        ),
+      known_server: () => this.server_link.current().server_id,
+      removed: async (server_id) => {
+        // The same process goes on with the removal after everything here stopped. A restart does too.
+        await order_removal(configuration.paths, { server_id });
+        this.request_exit(1);
+      },
       on_failure: (error) => on_failure(error instanceof Error ? error : new Error(String(error))),
       warn: console.warn,
     });
@@ -357,6 +431,7 @@ export class MachineHostService {
       configuration.identity ?? {
         protocol_version: PROTOCOL_VERSION,
         supports_work_moves: true,
+        supports_user_input_decline: true,
         application_revision: configuration.revision,
         ...(configuration.build_id === undefined ? {} : { build_id: configuration.build_id }),
         spool_format_version: SPOOL_FORMAT_VERSION,
@@ -454,7 +529,8 @@ export class MachineHostService {
   start(): Promise<void> {
     if (this.options) return Promise.reject(new ServerLifecycleError('Mac host is shutting down.'));
     this.starting ??= (async () => {
-      await this.client.ensure_credential(credential_path(this.configuration.paths.root));
+      void this.reports.start();
+      await this.client.use_saved_credential(credential_path(this.configuration.paths.root));
       this.controller.signal.throwIfAborted();
       try {
         await migrate_once(
@@ -492,7 +568,12 @@ export class MachineHostService {
           console.warn(
             `Worker cleanup remains unproven ticket=${owned.ticket_id} conversation=${owned.conversation_id} record=${owned.record_path}: ${owned.result.reason}`,
           );
-      await this.runner.refresh_worker_cleanup({ revoke_pending: true });
+      const { stopped } = await this.runner.refresh_worker_cleanup({ revoke_pending: true });
+      await delete_finished_records(join(this.configuration.paths.run, 'worker-processes'), {
+        runtime: this.worker_supervision,
+        ended: stopped,
+        now_ms: Date.now(),
+      });
       this.controller.signal.throwIfAborted();
       await this.gateway.start(this.configuration.paths.ipc_socket);
       this.controller.signal.throwIfAborted();
@@ -502,19 +583,23 @@ export class MachineHostService {
         this.sender.start();
         this.follow_file_sync();
         this.server_move.start();
+        this.cleanup_loop.start();
         // Load the skill publisher before the first launch. Each start still installs its snapshot.
         this.skills.start();
         this.lease.start();
       });
     })();
     void this.starting.catch((error) => {
-      if (!this.controller.signal.aborted)
+      if (!this.controller.signal.aborted) {
+        this.startup_failed = true;
         this.failed(error instanceof Error ? error : new Error(String(error)));
+      }
     });
     return this.starting;
   }
   request_exit(code: number): void {
     if (code !== 0 && this.exit_code === 0) this.exit_code = code;
+    this.bindings.exiting?.(this.exit_code);
     void this.stop(
       this.options ?? { deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS },
     ).catch((error: unknown) => console.error('Mac host stop failed:', failure_detail(error)));
@@ -550,6 +635,7 @@ export class MachineHostService {
     if (!this.cleanup) {
       this.cleanup = Promise.resolve().then(() => this.drain());
       void this.cleanup.then(this.resolve_actual, this.reject_actual);
+      this.reports.stop(this.exit_code, this.startup_failed);
       this.runner.seal();
       this.child_processes.seal();
       this.one_shot_children.seal();
@@ -564,8 +650,9 @@ export class MachineHostService {
         this.sender,
         this.ticket_file_sync,
         this.manager_file_sync,
-        this.live,
+        this.home_departures,
         this.catalog,
+        this.cleanup_loop,
         this.runner,
         this.client,
       ])
@@ -599,6 +686,8 @@ export class MachineHostService {
         await this.worker_supervision.shutdown_settled;
       })(),
     ]);
+    this.supervision_commands.seal();
+    await this.join([this.supervision_commands.settled()]);
     for (const owner of [this.update_files, this.files, this.journal, this.outbox]) {
       this.begin_stop(owner);
       await this.join([owner.settled()]);

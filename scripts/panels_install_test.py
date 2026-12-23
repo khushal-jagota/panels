@@ -1,13 +1,23 @@
 """Installer interruption must wait until the sealed installer completes rollback."""
 from __future__ import annotations
 
-import os
+import contextlib
 import copy
+import hashlib
+import io
+import json
+import os
+import re
+import urllib.error
+import urllib.request
 import zipfile
+from email.message import Message
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -73,7 +83,10 @@ class ServerWithoutHostNode(unittest.TestCase):
         import argparse
         with tempfile.TemporaryDirectory(prefix="panels-no-host-node-") as temporary:
             home = Path(temporary)
-            args = argparse.Namespace(command="home", root=home / "new", service="proof", port=18767)
+            args = argparse.Namespace(
+                command="home", root=home / "new", service="proof", port=18767,
+                isolated_providers=False,
+            )
             def run(*arguments, **kwargs):
                 self.assertNotIn("node", " ".join(arguments))
                 output = "yes" if arguments[0] == "loginctl" else "not-found"
@@ -81,29 +94,58 @@ class ServerWithoutHostNode(unittest.TestCase):
             def which(name, **kwargs):
                 self.assertNotEqual(name, "node")
                 return "/usr/bin/" + name
+            # The sealed installer resolves aliases. Keep this fixture independent of TMPDIR length.
+            suffix = "/data/executor-link/server.sock"
+            prefix = "/fictional/é"
+            limit = prefix + "x" * (103 - len((prefix + suffix).encode()))
             with patch.object(Path, "home", return_value=home), \
                  patch.object(panels_install, "_run", run), \
                  patch.object(panels_install.shutil, "which", which), \
                  patch.object(panels_install.platform, "mac_ver", return_value=("15.0", (), "")), \
+                 patch.object(Path, "resolve", return_value=Path(limit)) as resolved, \
                  patch.object(panels_install.socket, "socket"):
                 for target in ("linux", "darwin"):
                     with self.subTest(target=target):
                         panels_install.preflight(args, target)
-                # The home opt-out must pass this outer preflight too. The sealed
-                # installer test covers its writes and rollback.
-                command = home / ".local/bin/panels"
-                command.parent.mkdir(parents=True)
-                command.write_text("existing live command")
-                with self.assertRaisesRegex(ValueError, "panels command already exists"):
-                    panels_install.preflight(args, "linux")
-                args.skip_command_link = True
+                # A server that moved away and back can be the only one left, in a numbered folder.
+                # A folder that only has such a name is no server.
+                (home / "new-old").mkdir()
+                (home / "new-11").mkdir()
+                for target in ("linux", "darwin"):
+                    panels_install.preflight(args, target)
+                for number in (2, 10):
+                    (home / f"new-{number}/data").mkdir(parents=True)
+                    (home / f"new-{number}/data/planner.db").touch()
+                for target in ("linux", "darwin"):
+                    with self.assertRaisesRegex(ValueError, "already has a Regular Staff server: .*/new-10[.].*another name"):
+                        panels_install.preflight(args, target)
+                for number in (2, 10):
+                    shutil.rmtree(home / f"new-{number}")
+                # A Mac that works for another home refuses. Only a test home may pass.
+                joined = home / "Library/Application Support/Panels/executor-typescript"
+                joined.mkdir(parents=True)
+                with self.assertRaisesRegex(ValueError, "already does work for another"):
+                    panels_install.preflight(args, "darwin")
                 panels_install.preflight(args, "linux")
-                self.assertEqual(command.read_text(), "existing live command")
+                args.isolated_providers = True
+                panels_install.preflight(args, "darwin")
+                for target, leftover in (
+                    ("linux", home / ".config/systemd/user/proof.machine.service"),
+                    ("darwin", home / "Library/LaunchAgents/proof.machine.plist"),
+                ):
+                    leftover.parent.mkdir(parents=True)
+                    leftover.touch()
+                    with self.assertRaisesRegex(ValueError, "file already exists.*proof.machine"):
+                        panels_install.preflight(args, target)
+                    leftover.unlink()
+                resolved.return_value = Path(limit + "x")
+                with self.assertRaisesRegex(ValueError, "executor socket path.*103.*shorter --root"):
+                    panels_install.preflight(args, "darwin")
 
 
 class BootstrapEntryPath(unittest.TestCase):
     def test_sealed_node_receives_the_resolved_entry_from_both_temp_paths(self) -> None:
-        def unpack(_archive: Path, payload: Path, _digest: str) -> None:
+        def unpack(_archive: Path, payload: Path, _digest: str, _command: str) -> None:
             node = payload / "node/bin/node"
             node.parent.mkdir(parents=True)
             node.touch(mode=0o755)
@@ -133,6 +175,55 @@ class BootstrapEntryPath(unittest.TestCase):
                     self.assertTrue(node.is_relative_to(actual))
                     self.assertTrue(entry.is_relative_to(actual))
                     self.assertEqual(entry.name, "home_main.ts")
+
+
+class HomeInstallRequest(unittest.TestCase):
+    # The sealed installer's own test covers its writes and its rollback. This one covers what the
+    # script asks of it.
+    def test_an_existing_command_stays_and_outside_settings_do_not_reach_the_installer(self) -> None:
+        def unpack(_archive: Path, payload: Path, _digest: str, _command: str) -> None:
+            node = payload / "node/bin/node"
+            node.parent.mkdir(parents=True)
+            node.touch(mode=0o755)
+
+        refusal = subprocess.CalledProcessError(1, ["node"])
+        outside = {
+            "NODE_OPTIONS": "--inspect", "NODE_PATH": "/x", "LD_PRELOAD": "/x", "LD_LIBRARY_PATH": "/x",
+            "DYLD_INSERT_LIBRARIES": "/x", "PLAN_DB_PATH": "/x",
+        }
+        for existing, failure in ((True, None), (True, refusal), (False, None)):
+            with (
+                self.subTest(existing=existing, failure=failure),
+                tempfile.TemporaryDirectory() as temporary,
+                patch.object(Path, "home", return_value=Path(temporary)),
+                patch.dict(os.environ, {**outside, "KEPT": "yes"}),
+                patch.object(sys, "argv", ["panels-install", "home"]),
+                patch.object(panels_install, "host_target", return_value="darwin"),
+                patch.object(panels_install, "preflight"),
+                patch.object(panels_install, "select_publication", return_value=(
+                    Path(temporary) / "archive", {"revision": "a" * 40, "archive_sha256": "b" * 64}
+                )),
+                patch.object(panels_install, "extract_bootstrap", side_effect=unpack),
+                patch.object(panels_install, "run_installer", side_effect=failure) as launch,
+                patch("sys.stdout", new_callable=io.StringIO) as output,
+            ):
+                command = Path(temporary) / ".local/bin/panels"
+                if existing:
+                    command.parent.mkdir(parents=True)
+                    command.write_text("the person's own command")
+                if failure:
+                    with self.assertRaises(SystemExit):
+                        panels_install.main()
+                else:
+                    panels_install.main()
+                _, request, environment = launch.call_args.args
+                self.assertIs(json.loads(request)["skip_command_link"], existing)
+                self.assertEqual("it stays" in output.getvalue(), existing)
+                if existing:
+                    self.assertEqual(command.read_text(), "the person's own command")
+                    self.assertIn("PanelsHome/app/bin/panels", output.getvalue())
+                self.assertEqual(environment["KEPT"], "yes")
+                self.assertFalse(outside.keys() & environment.keys())
 
 
 class PermanentReleaseSource(unittest.TestCase):
@@ -178,6 +269,7 @@ class PermanentReleaseSource(unittest.TestCase):
             }
         self.release = {
             "tag_name": f"server-{self.sha}-123-2",
+            "published_at": "2026-12-21T07:55:48Z",
             "target_commitish": self.sha,
             "draft": False,
             "prerelease": False,
@@ -191,7 +283,7 @@ class PermanentReleaseSource(unittest.TestCase):
         }
         self.requests: list[str] = []
 
-    def api(self, path, destination=None, accept="application/vnd.github+json"):
+    def api(self, path, destination=None, accept="application/vnd.github+json", limit=0):
         self.requests.append(path)
         if path == "releases?per_page=100&page=1":
             return [{"tag_name": "desktop-v1"}, {**self.release, "draft": True}, self.release]
@@ -203,18 +295,23 @@ class PermanentReleaseSource(unittest.TestCase):
         with zipfile.ZipFile(destination, "w") as zipped:
             zipped.writestr("panels-app.tar.gz", b"archive")
 
+    def get(self, address, destination=None, accept="application/octet-stream", limit=0):
+        return self.api(
+            address.removeprefix(panels_install.REPOSITORY_API + "/"), destination, accept, limit
+        )
+
     def test_downloads_all_roles_without_actions_metadata(self) -> None:
-        with patch.object(panels_install, "_api", self.api):
+        with patch.object(panels_install, "_get", self.get):
             for target, command, identifier in [
-                ("linux", "install", 11), ("darwin", "install", 12),
+                ("linux", "home", 11), ("darwin", "home", 12),
                 ("darwin", "join", 13), ("linux", "join", 14),
             ]:
                 with self.subTest(target=target, command=command):
                     with tempfile.TemporaryDirectory(prefix="panels-release-source-") as temporary:
                         work = Path(temporary)
-                        receipt = panels_install.find_release(target, command, None, work)
+                        receipt = panels_install.find_release(target, command, None)
                         self.assertEqual(receipt["artifact_id"], identifier)
-                        archive = panels_install.download_release(receipt, work)
+                        archive = panels_install.download_release(receipt, command, work)
                         self.assertEqual(archive.read_bytes(), b"archive")
         self.assertFalse(any(path.startswith("actions/") for path in self.requests))
 
@@ -230,35 +327,197 @@ class PermanentReleaseSource(unittest.TestCase):
                 else:
                     self.receipt["artifact_id"] = 13
                 with patch.object(panels_install, "_api", self.api):
-                    with self.assertRaisesRegex(ValueError, "identity differs"):
-                        panels_install.find_release("linux", "install", None, Path("unused"))
+                    with self.assertRaisesRegex(ValueError, "failed its trust check"):
+                        panels_install.find_release("linux", "home", None)
                 self.receipt = original
                 self.release["target_commitish"] = target
 
-    def test_accepts_a_retained_publication_only_with_its_original_workflow_ref(self) -> None:
-        source = self.receipt["source_run"]
-        source["repository"] = panels_install.PREVIOUS_REPOSITORY
-        with patch.object(panels_install, "_api", self.api):
-            with self.assertRaisesRegex(ValueError, "identity differs"):
-                panels_install.find_release("linux", "install", None, Path("unused"))
-            source["workflow_ref"] = (
-                f"{panels_install.PREVIOUS_REPOSITORY}/"
-                ".github/workflows/publish-typescript-release.yml@refs/heads/main"
-            )
-            receipt = panels_install.find_release("linux", "install", None, Path("unused"))
-            self.assertEqual(receipt["artifact_id"], 11)
+    def test_a_first_install_needs_the_list_only_when_github_gives_nothing(self) -> None:
+        """A busy network gets no list. A refused file must not lead to the list."""
+        fixed = panels_install.RELEASE_FILES
+        app = f"{fixed}/server-{self.sha}-123-2/app.zip"
+        given: dict[str, bytes] = {}
 
-    def test_requested_revision_scans_past_a_full_page(self) -> None:
-        # A machine can return after more than one page of later desktop releases.
-        def paged(path, destination=None, accept="application/vnd.github+json"):
+        def respond(_opener, request, timeout):
+            address = request.full_url
+            self.requests.append(address)
+            if address in given:
+                return io.BytesIO(given[address])
+            raise urllib.error.HTTPError(address, 429, "Too Many Requests", {}, None)
+
+        package = io.BytesIO()
+        with zipfile.ZipFile(package, "w") as zipped:
+            zipped.writestr("panels-app.tar.gz", b"archive")
+        proof = json.dumps(self.receipt).encode()
+        with patch.object(urllib.request.OpenerDirector, "open", respond):
+            for name, revision in [("newest", None), (self.sha, self.sha)]:
+                given = {f"{fixed}/installation-files/{name}.json": proof, app: package.getvalue()}
+                with tempfile.TemporaryDirectory() as temporary:
+                    archive, receipt = panels_install.fetch_newest_release(
+                        "linux", "home", revision, Path(temporary)
+                    )
+                    self.assertEqual(archive.read_bytes(), b"archive")
+                    self.assertEqual(receipt["revision"], self.sha)
+            self.assertFalse([item for item in self.requests if "api.github.com" in item])
+            newest = f"{fixed}/installation-files/newest.json"
+            for given, message, uses_list in [
+                ({}, "Try again in an hour", True),
+                ({newest: proof}, "Try again in an hour", True),
+                ({newest: b"{"}, "failed its trust check", False),
+            ]:
+                self.requests.clear()
+                with tempfile.TemporaryDirectory() as temporary:
+                    with self.assertRaisesRegex(ValueError, message):
+                        panels_install.fetch_newest_release("linux", "home", None, Path(temporary))
+                self.assertEqual(any("api.github.com" in item for item in self.requests), uses_list)
+
+    def test_a_redirect_to_http_is_refused(self) -> None:
+        request = urllib.request.Request("https://api.github.com/release")
+        with self.assertRaisesRegex(ValueError, "must use HTTPS"):
+            panels_install.DownloadRedirect().redirect_request(
+                request, io.BytesIO(), 302, "Found", {}, "http://store.example/package.zip"
+            )
+
+    def test_a_release_over_the_size_limits_is_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, "larger than"):
+            panels_install._copy_limited(io.BytesIO(b"x" * 17), io.BytesIO(), 16)
+        with tempfile.TemporaryDirectory() as temporary:
+            archive = Path(temporary) / "release.tar.gz"
+            with tarfile.open(archive, "w:gz") as packed:
+                member = tarfile.TarInfo("file")
+                member.size = 5000
+                packed.addfile(member, io.BytesIO(b"x" * 5000))
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            for limits, message in (((10, 9000), "archive is larger"), ((9000, 4999), "unpacked release is larger")):
+                with patch.dict(panels_install.ARCHIVE_LIMITS, {"home": limits}):
+                    with self.assertRaisesRegex(ValueError, message):
+                        panels_install.extract_bootstrap(archive, Path(temporary) / "out", digest, "home")
+            self.assertFalse((Path(temporary) / "out").exists())
+
+    def test_newest_publication_can_be_on_a_later_page(self) -> None:
+        older = copy.deepcopy(self.release)
+        older["published_at"] = "2026-12-21T02:41:09Z"
+        older["created_at"] = "2026-12-22T00:00:00Z"
+        older["assets"][0]["id"] = 6
+        newest = copy.deepcopy(self.release)
+        newest["created_at"] = "2026-12-20T00:00:00Z"
+
+        def paged(path, **kwargs):
             if path == "releases?per_page=100&page=1":
-                return [{"tag_name": "desktop-v1"}] * 100
+                return [older] + [{"tag_name": "desktop-v1"}] * 99
             if path == "releases?per_page=100&page=2":
-                return [self.release]
-            return self.api(path, destination, accept)
+                return [newest, older]
+            return self.api(path, **kwargs)
+
         with patch.object(panels_install, "_api", paged):
-            selected = panels_install.find_release("linux", "install", self.sha, Path("unused"))
-            self.assertEqual(selected["revision"], self.sha)
+            panels_install.find_release("darwin", "home", None)
+        self.assertEqual(self.requests, ["releases/assets/10"])
+
+
+def changed(base, change):
+    if not isinstance(base, dict) or not isinstance(change, dict):
+        return change
+    return {**base, **{key: changed(base.get(key), value) for key, value in change.items()}}
+
+
+def fictional_release(shared, entry):
+    number = str(entry["number"])
+    filled = json.dumps([shared["release"], shared["publication"]])
+    filled = filled.replace("@sha", number * 40).replace("@run", number + "9")
+    filled = re.sub(r'"@n(\d)"', number + r"\1", filled)
+    release, publication = json.loads(re.sub(r"@n(\d)", number + r"\1", filled))
+    release["published_at"] = entry.get("published_at")
+    return (
+        changed(release, entry.get("release", {})),
+        changed(publication, entry.get("publication", {})),
+    )
+
+
+class SharedReleaseCases(unittest.TestCase):
+    """The server and the Mac app answer the same cases in their own tests."""
+
+    def test_answers_each_shared_case(self) -> None:
+        shared = json.loads((
+            Path(__file__).parents[1]
+            / "server/environments/release/testing/published_releases.json"
+        ).read_text())
+        for case in shared["cases"]:
+            listed = [{"tag_name": "desktop-v1.0.0"}] * case.get("padding", 0)
+            proofs = {}
+            for entry in case["releases"]:
+                release, publication = fictional_release(shared, entry)
+                listed.append(release)
+                proofs[f"releases/assets/{entry['number']}0"] = publication
+
+            def api(path, **_kwargs):
+                page = re.fullmatch(r"releases\?per_page=100&page=(\d+)", path)
+                if page is None:
+                    return proofs[path]
+                return listed[(int(page[1]) - 1) * 100 : int(page[1]) * 100]
+
+            for name, expected in case["answers"].items():
+                target, role = name.split("_")
+                with self.subTest(case=case["name"], package=name), \
+                     patch.object(panels_install, "_api", api):
+                    try:
+                        answer = panels_install.find_release(
+                            target, "home" if role == "home" else "join", case.get("revision")
+                        )["artifact_id"]
+                    except ValueError as error:
+                        answer = "refused" if "failed its trust check" in str(error) else "none"
+                    self.assertEqual(answer, expected)
+
+        for case in shared["fixed_address_cases"]:
+            file = case["file"]
+            text = json.dumps(fictional_release(shared, file)[1]) if isinstance(file, dict) else file
+
+            def get(_address):
+                if text is None:
+                    raise panels_install.NotGiven("GitHub gave nothing.")
+                return json.loads(text)
+
+            for name, expected in case["answers"].items():
+                target, role = name.split("_")
+                with self.subTest(case=case["name"], package=name), \
+                     patch.object(panels_install, "_get", get):
+                    try:
+                        receipt = panels_install.find_fixed_release(
+                            target, "home" if role == "home" else "join", case.get("revision")
+                        )
+                        answer = "list" if receipt is None else receipt["artifact_id"]
+                    except ValueError as error:
+                        self.assertIn("failed its trust check", str(error))
+                        answer = "refused"
+                    self.assertEqual(answer, expected)
+
+
+class GitHubHourlyLimit(unittest.TestCase):
+    def test_only_the_limit_has_its_own_sentence_and_exit_status(self) -> None:
+        def ends(code: int, remaining: str) -> tuple[object, str]:
+            headers = Message()
+            headers["x-ratelimit-remaining"] = remaining
+            refused = urllib.error.HTTPError("https://api.github.com", code, "", headers, None)
+            errors = io.StringIO()
+            with (
+                patch.object(sys, "argv", ["panels_install.py", "home"]),
+                patch.object(panels_install, "host_target", return_value="linux"),
+                patch.object(panels_install, "preflight"),
+                patch("urllib.request.OpenerDirector.open", side_effect=refused),
+                contextlib.redirect_stderr(errors),
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaises(SystemExit) as end,
+            ):
+                panels_install.main()
+            return end.exception.code, errors.getvalue()
+
+        for code in (403, 429):
+            status, said = ends(code, "0")
+            self.assertEqual(status, panels_install.DOWNLOAD_LIMIT_STATUS)
+            self.assertIn("Try again in an hour.", said)
+        self.assertIn("(403)", str(ends(403, "41")[0]))
+        # The setup script on a server knows the limit only by this number.
+        script = Path(__file__).with_name("panels_server_setup.sh").read_text()
+        self.assertIn(f'[ "$status" != {panels_install.DOWNLOAD_LIMIT_STATUS} ]', script)
 
 
 if __name__ == "__main__":

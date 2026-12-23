@@ -16,14 +16,14 @@ const digest = (token: string) => createHash('sha256').update(token).digest();
 
 function allowed(request: FastifyRequest, services: AreaServices): boolean {
   const { kind } = services.identity(request).principal;
-  // A local server also calls an anonymous request "owner" when ingress is disabled.
+  // A local server also reports an anonymous request as owner when ingress is disabled.
   if (kind === 'chief' || (kind === 'owner' && services.config.trusted_ingress_provider))
     return true;
   const headers = raw_header_map(request.raw).get('authorization');
   if (headers?.length !== 1) return false;
   const token = /^Bearer\s+(\S+)$/i.exec(headers[0]!)?.[1];
   if (!token) return false;
-  // This credential authorizes only this read. It never becomes a Panels identity.
+  // This credential authorizes only this read and never becomes a Panels identity.
   try {
     return services.database.read((sql) => {
       const cipher = new FileCredentialCipher(services.config.credential_key_path, true);

@@ -1,10 +1,8 @@
-/** What a conversation runs with, as its row records it. */
 import type { ReadSql } from '../../../core/database/contracts.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { selection_change_from_wire } from '../../logic/run_choice.ts';
 import type { RunChoice, SelectionChange } from '../../logic/run_choice.ts';
 
-/** Null for a missing conversation, or an old one that never recorded its model. */
 export function read_conversation_run_choice(
   sql: ReadSql,
   conversation_id: string,
@@ -26,9 +24,8 @@ export function read_conversation_run_choice(
 }
 
 /**
- * A message as stored, with its change in this build's shape. A message stored by an earlier
- * build names its change in the three older fields, which are read against what the
- * conversation runs.
+ * Messages stored by earlier builds name their change in three older fields, which must still be
+ * read.
  */
 export function with_stored_selection_change<T extends Record<string, unknown>>(
   sql: ReadSql,
@@ -55,15 +52,14 @@ export function with_stored_selection_change<T extends Record<string, unknown>>(
 }
 
 /**
- * What a conversation will run with once its held messages are delivered: its row, with the
- * last held change applied. A partial choice that arrives now is completed against this, so it
- * does not undo a change that is still waiting.
+ * Complete a partial run choice against the row with the last held change applied, so it does not
+ * undo a waiting change.
  */
 export function read_next_run_choice(sql: ReadSql, conversation_id: string): RunChoice | null {
   const running = read_conversation_run_choice(sql, conversation_id);
   if (running === null) return null;
   const held = sql.all<{ payload: string }>(
-    'SELECT payload FROM conversation_held_prompts WHERE conversation_id=? ORDER BY position DESC',
+    "SELECT payload FROM messages WHERE conversation_id=? AND state='waiting' AND queue_order IS NOT NULL ORDER BY queue_order DESC",
     [conversation_id],
   );
   for (const row of held) {

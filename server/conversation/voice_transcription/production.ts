@@ -1,4 +1,3 @@
-/** Only these production adapters can start ffmpeg or contact the provider. */
 import { ChildProcesses, signal_child } from '../../lifecycle/owned_processes.ts';
 import type { VoiceTranscriptionAdapters } from './contracts.ts';
 import { FFMPEG_PATH, SILENCE_TRIM_FILTER, SILENCE_TRIM_TIMEOUT_SECONDS } from './configuration.ts';
@@ -52,7 +51,6 @@ export async function trim_surrounding_silence(
   };
   const exited = new Promise<number | null>((resolve) => {
     child.once('error', (error) => {
-      // The untrimmed audio is used. The log keeps why trimming failed.
       console.warn('voice transcription: ffmpeg silence trim failed', error);
       failed = true;
       if (child.pid === undefined) {
@@ -90,8 +88,8 @@ export async function trim_surrounding_silence(
     child.stderr.resume();
     child.stdin.end(audio);
     const code = await exited;
-    // Preserve buffered audio. A reaped leader's numeric group is no longer ours
-    // to signal, even when a descendant retains an inherited pipe.
+    // A reaped leader's numeric process group is no longer ours to signal, even when a descendant
+    // keeps an inherited pipe.
     if (code !== 0) stop();
     await output_ended;
     options.signal?.throwIfAborted();

@@ -1,9 +1,12 @@
-/** Reserve one live ask before native I/O, then save its exact application fate. */
+/**
+ * Reserve one live ask before native I/O, then save its exact application fate. A reserved ask
+ * takes no second answer, and it stays open for every screen and alert until its answer is accepted.
+ */
 import { randomUUID } from 'node:crypto';
 import { PermissionAnswerWriteFailed, UserInputAnswerWriteFailed } from '../backends/contracts.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
-import { AnswerFate } from '../contracts.ts';
+import { AnswerFate, UserInputAction } from '../contracts.ts';
 import {
   DangerousModeReleasedEventPayload,
   PermissionAskedEventPayload,
@@ -11,6 +14,7 @@ import {
   UserInputAnsweredEventPayload,
 } from '../events.ts';
 import type { UserInputAnswer } from '../events.ts';
+import { without } from '../logic/backend_events.ts';
 import { ordered_user_input_answers } from '../logic/user_input.ts';
 import { dangerous_mode_option_id } from '../logic/dangerous_mode.ts';
 import type { RunningTurn } from '../record/contracts.ts';
@@ -41,7 +45,6 @@ interface PendingAnswer {
   ): PermissionAnsweredEventPayload | UserInputAnsweredEventPayload;
 }
 type AnswerRow = PermissionAnsweredEventPayload | UserInputAnsweredEventPayload;
-/** What an answer says, so a repeat with the same operation ID can be told from a different answer. */
 const permission_content = (ask_id: string, option_id: string): string =>
   JSON.stringify(['permission', ask_id, option_id]);
 const user_input_content = (request_id: string, answers: readonly UserInputAnswer[]): string =>
@@ -56,15 +59,14 @@ const user_input_content = (request_id: string, answers: readonly UserInputAnswe
       ])
       .sort((a, b) => (a[0]! < b[0]! ? -1 : 1)),
   ]);
+const user_input_decline_content = (request_id: string): string =>
+  JSON.stringify(['user_input_decline', request_id]);
 const row_content = (row: AnswerRow): string =>
   row.kind === 'permission_answered'
     ? permission_content(row.ask_id, row.option_id)
-    : user_input_content(row.request_id, row.answers);
-/**
- * With an operation ID, an answer happens once. A repeat returns the saved row's fate, and a repeat
- * that arrives while the first is still being written waits for it. A refusal saves no row, so a
- * repeat of a refused answer is judged again.
- */
+    : row.user_input_action === UserInputAction.decline
+      ? user_input_decline_content(row.request_id)
+      : user_input_content(row.request_id, row.answers);
 async function answer_once(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -96,7 +98,6 @@ async function answer_once(
     state.answers_in_flight.delete(operation_id);
   }
 }
-/** The saved fate of an answer by its operation ID, or null when none was saved. */
 export function answer_receipt(
   host: SqliteProcessConversationSystem,
   conversation_id: string,
@@ -104,6 +105,11 @@ export function answer_receipt(
 ): AnswerFate | null {
   const saved = host.options.store.answer_operation_outcome(conversation_id, operation_id);
   return saved ? (saved.payload as AnswerRow).fate : null;
+}
+/** Mark whether an answer to this request is on its way. */
+function answer_on_its_way(running: RunningTurn, request_id: string, on: boolean): RuntimeMutation {
+  const rest = without(running.answering_request_ids, request_id);
+  return field_mutation(running, 'answering_request_ids', on ? rest.add(request_id) : rest);
 }
 async function answer_request(
   host: SqliteProcessConversationSystem,
@@ -130,7 +136,7 @@ async function answer_request(
       pending.answer_operation,
       pending.provider_id,
       [request_fact],
-      [pending.take],
+      [pending.take, answer_on_its_way(running, pending.request_id, true)],
     );
     return { pending, attempt, request_fact, token: running.token };
   });
@@ -141,13 +147,17 @@ async function answer_request(
     fate = await host.native_operation(() => pending.write(attempt.identity, token));
   } catch (error) {
     if (!pending.write_failed(error)) throw error;
-    // The request returns to pending, and its answer row has no text, so the log keeps it.
     log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
     fate = AnswerFate.refused;
   }
   return state.lock.run(async () => {
     const running = state.running_turn;
-    if (!running || !same_turn(running.token, token)) {
+    // The turn ended, or the question failed, while its answer was on the way.
+    if (
+      !running ||
+      !same_turn(running.token, token) ||
+      !running.answering_request_ids.has(pending.request_id)
+    ) {
       if (fate === AnswerFate.refused) {
         await host.persist(state, () =>
           host.options.store.transition_lifecycle(state.record.conversation_id, [
@@ -156,8 +166,8 @@ async function answer_request(
         );
         return fate;
       }
-      // The backend took the answer before its turn ended, so the answer keeps its row and receipt.
-      // Ending the turn already settled the request, so only the attempt is recorded here.
+      // The backend took the answer first, so the answer keeps its row and receipt.
+      // That already settled the request, so only the attempt is recorded here.
       host.note_written(
         state,
         await host.persist(state, () =>
@@ -178,23 +188,26 @@ async function answer_request(
             { ...attempt, status: S.refused },
             { ...request_fact, status: S.pending },
           ]),
-        [pending.restore(running)],
+        [pending.restore(running), answer_on_its_way(running, pending.request_id, false)],
       );
       return fate;
     }
     host.note_written(
       state,
-      await host.persist(state, () =>
-        host.options.store.append_events(
-          state.record.conversation_id,
-          [pending.row(fate, fate === AnswerFate.saved ? attempt.identity : null)],
-          {
-            lifecycle: [
-              { ...attempt, status: S.accepted },
-              { ...request_fact, status: fate === AnswerFate.saved ? S.answering : S.answered },
-            ],
-          },
-        ),
+      await host.persist(
+        state,
+        () =>
+          host.options.store.append_events(
+            state.record.conversation_id,
+            [pending.row(fate, fate === AnswerFate.saved ? attempt.identity : null)],
+            {
+              lifecycle: [
+                { ...attempt, status: S.accepted },
+                { ...request_fact, status: fate === AnswerFate.saved ? S.answering : S.answered },
+              ],
+            },
+          ),
+        [answer_on_its_way(running, pending.request_id, false)],
       ),
     );
     return fate;
@@ -208,7 +221,6 @@ export function answer_permission_ask(
   operation_id: string | null = null,
   answered_by_dangerous_mode = false,
 ): Promise<AnswerFate> {
-  // A withheld allow choice stays out of reach of every answer that Dangerous mode did not give.
   if (!answered_by_dangerous_mode && is_withheld_option(host, state, ask_id, option_id))
     return Promise.resolve(AnswerFate.refused);
   const select = permission_selector(ask_id, option_id, operation_id, answered_by_dangerous_mode);
@@ -222,10 +234,6 @@ export function answer_permission_ask(
     ),
   );
 }
-/**
- * Answer one ask for Dangerous mode. If the answer does not happen, because the switch went off
- * or the answer failed, give the ask back to people.
- */
 export async function answer_by_dangerous_mode(
   host: SqliteProcessConversationSystem,
   conversation_id: string,
@@ -253,10 +261,6 @@ export async function answer_by_dangerous_mode(
     host.dangerous_mode_answers.delete(answering);
   }
 }
-/**
- * An ask that Dangerous mode claimed and did not answer becomes an ordinary ask. Only an ask that
- * still waits, was claimed, and was not given back already gets the event.
- */
 export async function release_dangerous_mode_ask(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -278,9 +282,7 @@ export async function release_dangerous_mode_ask(
     );
   });
 }
-/** How long a switch change waits for each answer or release. One that misses it goes on. */
 export const DANGEROUS_MODE_SETTLE_SECONDS = 5;
-/** Wait for every piece of work, but never longer than the bound. A failure is logged. */
 async function settle_within(work: readonly Promise<void>[], seconds: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const bound = new Promise<void>((resolve) => {
@@ -297,10 +299,8 @@ async function settle_within(work: readonly Promise<void>[], seconds: number): P
   }
 }
 /**
- * The switch changed. Answers already on their way finish first: each read the switch before it
- * went out. Then, with the switch on, answer every ask that waits; off, give back every ask that
- * Dangerous mode claimed. Each wait is bounded and runs beside the others, so one hung agent
- * delays no other. An answer that misses the bound counts as sent: it is never given back here.
+ * Let answers already on their way finish first; an answer that misses the time bound counts as
+ * sent and is never given back.
  */
 export async function settle_permission_asks_for_dangerous_mode(
   host: SqliteProcessConversationSystem,
@@ -421,6 +421,55 @@ function user_input_selector(
           fate,
           answer_id,
           operation_id,
+        }),
+    };
+  };
+}
+export function decline_user_input(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  request_id: string,
+  operation_id: string | null = null,
+): Promise<AnswerFate> {
+  return answer_once(host, state, operation_id, user_input_decline_content(request_id), () =>
+    answer_request(host, state, user_input_decline_selector(request_id, operation_id)),
+  );
+}
+function user_input_decline_selector(request_id: string, operation_id: string | null) {
+  return (running: RunningTurn, child: BackendChild): PendingAnswer | null => {
+    const questions = running.pending_user_input_questions.get(request_id);
+    if (!questions) return null;
+    // Only a live question that opted in may be declined. A forged decline on a request that
+    // did not opt in is refused here, which leaves the question answerable.
+    if (!running.pending_user_input_can_decline.has(request_id)) return null;
+    const provider_id = running.user_input_provider_ids.get(request_id)!;
+    const remaining = new Map(running.pending_user_input_questions);
+    remaining.delete(request_id);
+    return {
+      request_id,
+      provider_id,
+      request_operation: O.user_input,
+      answer_operation: O.user_input_answer,
+      take: field_mutation(running, 'pending_user_input_questions', remaining),
+      restore: (current) =>
+        field_mutation(
+          current,
+          'pending_user_input_questions',
+          new Map([...current.pending_user_input_questions, [request_id, questions]]),
+        ),
+      write: (answer_id, turn_token) =>
+        child.decline_user_input(provider_id, { answer_id, turn_token }),
+      write_failed: (error) => error instanceof UserInputAnswerWriteFailed,
+      // A decline settles the question with the same answered event, tagged `decline` and
+      // carrying no selections. The tag, not the empty list, is what marks the refusal.
+      row: (fate, answer_id) =>
+        new UserInputAnsweredEventPayload({
+          request_id,
+          answers: [],
+          fate,
+          answer_id,
+          operation_id,
+          user_input_action: UserInputAction.decline,
         }),
     };
   };

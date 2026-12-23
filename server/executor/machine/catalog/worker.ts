@@ -1,4 +1,3 @@
-/** Retain canonical bodies off main; each persistence retry opens a fresh bounded reader. */
 import { parentPort } from 'node:worker_threads';
 import { as_object, encode_value } from '../../protocol.ts';
 import { FILE_CHUNK_BYTES } from '../configuration.ts';

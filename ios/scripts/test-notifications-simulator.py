@@ -21,9 +21,24 @@ INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
 
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = os.environ.get("PANELS_PUSH_BUNDLE", "app.panels.ios.pios-notify")
-# The owned lane, by name. Another task names its own booted lane here.
 LANE = os.environ.get("PANELS_PUSH_LANE", "PanelsLaneB")
 PORT = 18763
+
+
+def wait_for_notifications(device):
+    """Wait until the Simulator answers a push. On a busy Mac, iOS can start its notification
+    service minutes after it boots. Until then a push and a permission request get no answer."""
+    payload = json.dumps(dict(aps=dict(alert="Is the notification service ready?")))
+    # iOS drops this push, because nobody gave Reminders permission in a test Simulator.
+    command = ["xcrun", "simctl", "push", device, "com.apple.reminders", "-"]
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        try:
+            subprocess.run(command, input=payload, text=True, capture_output=True, timeout=15)
+            return
+        except subprocess.TimeoutExpired:
+            print("Waiting for the Simulator's notification service", flush=True)
+    raise SystemExit("The Simulator's notification service did not start in ten minutes.")
 
 
 def main():
@@ -50,6 +65,7 @@ def main():
     if len(lane) != 1 or lane[0]["state"] != "Booted":
         raise SystemExit(f"Exactly one {LANE} must already be booted by its owner.")
     device = lane[0]["udid"]
+    wait_for_notifications(device)
     output = Path(os.environ["PANELS_PUSH_TEST_OUTPUT"]).resolve()
     output.mkdir(parents=True, exist_ok=True)
     base = f"http://127.0.0.1:{PORT}"
@@ -63,6 +79,11 @@ def main():
         fail_preference=False,
         dropped_reply_id=None,
         hide_receipts=False,
+        devices=[
+            dict(kind="desktop", device_id="fern-mac", name="Fern's Mac", added_at=1779706800,
+                 last_used_at=1783162800, this_device=False),
+        ],
+        removed_devices=[],
     )
     chief = dict(
         employee_id="chief",
@@ -94,7 +115,6 @@ def main():
         )
 
     def view_snapshot(request):
-        # Reuses the minimal navigation contract from the existing offline fixture host.
         content = dict(
             records=[],
             windows=[
@@ -169,6 +189,7 @@ def main():
                     "reply-background",
                     "reply-terminated",
                     "reply-recovery",
+                    "reply-refused",
                 }:
                     self.respond({}, 404)
                     return
@@ -191,6 +212,8 @@ def main():
                         recipient_id="chief",
                     ),
                 )
+                if name == "reply-refused":
+                    payload["reply"]["conversation_id"] = "c_replacement"
                 if name == "approval":
                     payload["aps"]["alert"] = dict(
                         title="Notification improvements",
@@ -224,13 +247,15 @@ def main():
                     self.respond(state)
                 return
             if path == "/api/live":
-                live_socket_stub.serve(
-                    self,
-                    lambda subscription: [
-                        ("snapshot", json.dumps(view_snapshot(json.loads(subscription["params"]["view"]))))
-                    ],
-                    changes=False,
-                )
+                def frames(subscription):
+                    if subscription["kind"] == "navigation":
+                        snapshot = view_snapshot(json.loads(subscription["params"]["view"]))
+                    else:
+                        snapshot = dict(page=dict(items=[], older=None), coverage=dict(through_sequence=0),
+                                        status=dict(authority="current", turn_running=False, rest=dict(plan_progress={})))
+                    return [("snapshot", json.dumps(snapshot))]
+
+                live_socket_stub.serve(self, frames, changes=False)
                 return
             with lock:
                 if path == "/api/notifications/settings":
@@ -243,10 +268,9 @@ def main():
                     value = dict(skills=[])
                 elif path == "/api/dangerous-mode":
                     value = dict(enabled=False)
-                elif path == "/api/workers/chief-of-staff/settings":
+                elif path == "/api/managers/chief/settings":
                     value = chief
-                elif path == "/api/chief/conversation":
-                    # Deliberately newer than the reply destination.
+                elif path == "/api/managers/chief/conversation":
                     value = dict(conversation_id="c_replacement")
                 elif path == "/api/updates":
                     value = dict(state="up_to_date", app_sha="running", allowed_actions=[], machines=[], available_machines=[],
@@ -265,6 +289,8 @@ def main():
                             dict(key=key, revision=None) for key in json.loads(query["keys"][0])
                         ],
                     )
+                elif path.startswith("/api/conversation/owner-sends/"):
+                    value = dict(outcome=dict(outcome="delivered"))
                 elif path.endswith("/view/receipts"):
                     state["receipts"].append(
                         dict(
@@ -298,6 +324,16 @@ def main():
                     )
                 elif path == "/api/native-push/device-registration":
                     value = {}
+                elif path == "/api/devices":
+                    phone = json.loads(self.headers.get("X-Panels-Client") or "{}")
+                    value = dict(
+                        home=dict(name="Studio Mac mini", icon="desktop"),
+                        devices=[
+                            dict(kind="ios", device_id=phone.get("device_id", "phone"), name=phone.get("name"),
+                                 added_at=1783162800, last_used_at=1783162800, this_device=True),
+                            *state["devices"],
+                        ],
+                    )
                 else:
                     self.respond(
                         dict(error=dict(message="Unexpected local fixture route " + path)), 404
@@ -305,10 +341,20 @@ def main():
                     return
                 self.respond(value)
 
+        def do_DELETE(self):
+            parts = urlparse(self.path).path.split("/")
+            if len(parts) != 5 or parts[1:3] != ["api", "devices"]:
+                self.respond({}, 404)
+                return
+            with lock:
+                state["devices"] = [d for d in state["devices"] if [d["kind"], d["device_id"]] != parts[3:]]
+                state["removed_devices"].append("/".join(parts[3:]))
+                record()
+            self.respond(dict(removed=True))
+
         def do_PUT(self):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or "{}")
             if self.path == "/api/dangerous-mode":
-                # Every change is refused, so the review sees its failure in the row.
                 self.respond(dict(error=dict(message="Local Dangerous mode save refused")), 503)
                 return
             if self.path != "/api/notifications/preferences/tickets/awaiting_reply":
@@ -330,12 +376,17 @@ def main():
             if self.path == "/api/native-push/device-registration":
                 self.respond({})
                 return
-            if self.path != "/api/chief/conversation/send":
+            if self.path != "/api/managers/chief/conversation/send":
                 self.respond({}, 404)
                 return
             with lock:
                 entry = dict(path=self.path, body=body)
                 state["attempts"].append(entry)
+                if body["content"] == [dict(piece="text", text="Keep this failed reply")]:
+                    record()
+                    self.respond(dict(conversation_id=body["conversation_id"], fate="refused",
+                                      refusal_reason="model_resolution_failed"))
+                    return
                 if not any(
                     old["body"]["sender_message_id"] == body["sender_message_id"]
                     for old in state["accepted"]
@@ -383,6 +434,8 @@ def main():
                 "NO",
                 "-maximum-concurrent-test-simulator-destinations",
                 "1",
+                "-collect-test-diagnostics",
+                "never",
                 "PANELS_APP_BUNDLE_IDENTIFIER=" + BUNDLE,
                 "CODE_SIGNING_ALLOWED=NO",
                 "-only-testing:PanelsReviewUITests/NotificationDeliveryTests/testDeliveryRepliesAndPreferences",

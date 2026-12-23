@@ -1,18 +1,15 @@
 <script lang="ts">
-  /** The composer (Composer.svelte) for a draft that is not a conversation message: a Review
-   *  reply, the Chief box on Review, a proposal note, an ask's own answer.
-   *
-   * It draws nothing of its own. It keeps the draft's files in the shared upload drafts under
-   * `draftKey`, so a reply keeps its uploads when its card is drawn again, and starts each
-   * upload as a file arrives. The caller owns the words and what a send does. */
+  /**
+   * It keeps the draft's files under `draftKey`, so a reply keeps its uploads when its card is
+   * drawn again.
+   */
   import { untrack } from "svelte";
   import Composer from "./Composer.svelte";
-  import { attachmentByteLabel, type ComposerAttachment } from "./composer/attachments";
-  import { videoUploadAdapter } from "../../lib/conversation/videoUploads/adapter";
-  import { attachmentTransfersFor, openAttachmentDraft, liveAttachmentDrafts, publishAttachmentDraft } from "../../lib/conversation/videoUploads/uploads";
-  import type { PendingAttachment, UploadDestination } from "../../lib/conversation/videoUploads/contracts";
-  import type { PendingConversationFile } from "../../lib/conversation/pendingFiles";
-  import { releasePendingImages, type PendingConversationImage } from "../../lib/conversation/pendingImages";
+  import type { ComposerAttachment } from "./composer/attachments";
+  import { byteSizeText } from "../../lib/byteSize";
+  import { attachmentUploadAdapter } from "../../lib/conversation/attachmentUploads/adapter";
+  import { attachmentTransfersFor, openAttachmentDraft, liveAttachmentDrafts, publishAttachmentDraft, removeDraftUploads } from "../../lib/conversation/attachmentUploads/uploads";
+  import type { PendingAttachment, UploadDestination } from "../../lib/conversation/attachmentUploads/contracts";
   import type { VoiceCaptureState } from "../../lib/conversation/voiceCapture";
 
   type Attributes = Record<string, string | boolean | undefined>;
@@ -32,12 +29,11 @@
     draftKey,
     uploadDestination,
     uploads = $bindable([]),
-    images = $bindable([]),
-    files = $bindable([]),
     intakeBusy = $bindable(false),
     onError,
     attachmentUnavailable,
     attachmentDisabled = false,
+    attachmentsHidden = false,
     voice,
     send
   }: {
@@ -46,26 +42,20 @@
     placeholder: string;
     label?: string;
     disabled?: boolean;
-    /** The words on their way, greyed until the send answers. */
     sentText?: string | null;
     sentAttachmentNames?: readonly string[];
     held?: { box: number; input: number } | null;
     inputAttributes?: Attributes;
     onkeydown?: (event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => void;
-    /** Enter. Without it Enter adds nothing and sends nothing; Shift+Enter adds a line. */
     onsubmit?: () => void;
     draftKey?: string;
     uploadDestination: UploadDestination;
     uploads?: PendingAttachment[];
-    images?: PendingConversationImage[];
-    files?: PendingConversationFile[];
-    /** A send or decision waits until the files are read. */
     intakeBusy?: boolean;
     onError?: (error: unknown) => void;
-    /** Only an exact backend restriction removes the +, with this reason under the box. */
     attachmentUnavailable?: string;
-    /** A caller can suspend file intake while keeping the words usable. */
     attachmentDisabled?: boolean;
+    attachmentsHidden?: boolean;
     voice?: {
       state: VoiceCaptureState;
       available: boolean;
@@ -80,7 +70,6 @@
       ready: boolean;
       sending?: boolean;
       disabled?: boolean;
-      /** The send goes even while files are still being read; it waits for them itself. */
       allowWhileIntake?: boolean;
       attributes?: Attributes;
       onclick: () => void;
@@ -91,28 +80,23 @@
   const localKey = $props.id();
   let registryKey = $derived(draftKey ?? localKey);
   $effect(() => {
+    if (attachmentsHidden) { uploads = []; return; }
     const key = registryKey;
     const shared = liveAttachmentDrafts.get(key);
     untrack(() => {
       uploads = shared ?? openAttachmentDraft(key, uploads);
-      const transfers = attachmentTransfersFor(key, videoUploadAdapter);
+      const transfers = attachmentTransfersFor(key, attachmentUploadAdapter);
       for (const attachment of uploads) if (attachment.phase === "validating" && attachment.uploadId) void transfers.validate(attachment);
     });
   });
   $effect(() => { intakeBusy = uploads.some((attachment) => attachment.phase !== "ready"); });
 
-  let attachments = $derived<ComposerAttachment[]>([
-    ...images.map((value) => ({ kind: "image" as const, value })),
-    ...files.map((value) => ({ kind: "file" as const, value })),
-    ...uploads.map((value) => ({ kind: "video" as const, value }))
-  ]);
-
   function intake(chosen: readonly File[]): void {
-    if (chosen.length === 0 || disabled || attachmentDisabled || attachmentUnavailable) return;
+    if (chosen.length === 0 || disabled || attachmentDisabled || attachmentsHidden || attachmentUnavailable) return;
     intakeError = "";
     onError?.(null);
     const key = registryKey;
-    const transfers = attachmentTransfersFor(key, videoUploadAdapter);
+    const transfers = attachmentTransfersFor(key, attachmentUploadAdapter);
     for (const file of chosen) {
       try {
         const current = liveAttachmentDrafts.get(key) ?? uploads;
@@ -131,17 +115,9 @@
   }
 
   function remove(attachment: ComposerAttachment): void {
-    if (attachment.kind === "image") {
-      images = images.filter((image) => image.id !== attachment.value.id);
-      releasePendingImages([attachment.value]);
-    } else if (attachment.kind === "file") {
-      files = files.filter((file) => file.id !== attachment.value.id);
-    } else {
-      attachmentTransfersFor(registryKey, videoUploadAdapter).remove(attachment.value);
-      publishAttachmentDraft(registryKey, uploads.filter((entry) => entry !== attachment.value));
-    }
+    attachmentTransfersFor(registryKey, attachmentUploadAdapter).remove(attachment);
+    removeDraftUploads([attachment]);
   }
-  /** The send round, unavailable while files are read unless it waits for them itself. */
   let sendRound = $derived.by(() => {
     if (!send) return undefined;
     const { allowWhileIntake, ...round } = send;
@@ -149,7 +125,7 @@
   });
   function uploadProgress(attachment: PendingAttachment): string {
     return attachment.phase === "uploading" ? `Uploading ${Math.floor(attachment.receivedBytes / Math.max(1, attachment.byteCount) * 100)}%`
-      : attachment.phase === "validating" ? "Checking file…" : attachment.phase === "ready" ? attachmentByteLabel(attachment.byteCount)
+      : attachment.phase === "validating" ? "Checking file…" : attachment.phase === "ready" ? byteSizeText(attachment.byteCount)
       : attachment.error || "Select the file again.";
   }
 </script>
@@ -165,13 +141,13 @@
   {sentText}
   {sentAttachmentNames}
   {held}
-  {attachments}
+  attachments={uploads}
   attachmentProgress={uploadProgress}
-  attachmentsDisabled={attachmentDisabled}
-  addHidden={Boolean(attachmentUnavailable)}
+  attachmentsDisabled={attachmentDisabled || attachmentsHidden}
+  addHidden={Boolean(attachmentUnavailable) || attachmentsHidden}
   onFiles={intake}
   onRemoveAttachment={remove}
-  onRetryAttachment={(attachment) => void attachmentTransfersFor(registryKey, videoUploadAdapter).start(attachment)}
+  onRetryAttachment={(attachment) => void attachmentTransfersFor(registryKey, attachmentUploadAdapter).start(attachment)}
   {voice}
   send={sendRound}
   {onsubmit}

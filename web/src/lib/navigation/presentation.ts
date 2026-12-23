@@ -1,6 +1,7 @@
+import { CHIEF_LABEL } from "../../../../server/shared/identity.ts";
 import { supervisor_agent_state, type TicketPresentation } from '../../../../server/tickets/logic/status_presentation';
 import { EXTERNAL_LOCALE } from "../ticketMachines";
-import type { TicketValue, WorkerSetup, TicketRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewContentReference, ViewSettledManagerRecord } from './contracts';
+import type { TicketValue, WorkerSetup, TicketRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewWorkingTicket, ViewSettledManagerRecord } from './contracts';
 import type { EffectiveNavigationView, KnownFact, ConversationKnowledge } from './knowledge';
 import type { AgentState } from '../types';
 import type { WorkspaceTicket, WorkspaceManager, WorkspaceSettledManager, WorkspaceChief } from '../workspaceRail';
@@ -21,9 +22,11 @@ function signal(knowledge: ConversationKnowledge | undefined): Partial<Conversat
   const working=value(knowledge?.working), message=value(knowledge?.message_for_owner);
   return {...(working === null ? {} : {working}),...(message === null ? {} : {message_for_owner:message})};
 }
-/** A Ticket's conversation facts, with the server's word that its Worker is being set up. */
+/** A Ticket's conversation facts, with the server's word that its Worker is being set up or that
+ *  its stage's command runs. */
 function ticketSignal(knowledge: ConversationKnowledge | undefined, presentation: TicketPresentation): Partial<ConversationSignal> {
-  return presentation.agent_state === 'setting_up' ? {...signal(knowledge),setting_up:true} : signal(knowledge);
+  const state=presentation.agent_state;
+  return state === 'setting_up' || state === 'running_command' ? {...signal(knowledge),[state]:true} : signal(knowledge);
 }
 /** A Manager's state, from its conversation's activity as the server decides it. Unknown
  *  runtime never becomes an idle fact. */
@@ -31,13 +34,11 @@ function conversationAgentState(knowledge: ConversationKnowledge | undefined): A
   const activity=knowledge?.activity;
   return activity && activity.state !== 'unknown' ? supervisor_agent_state(activity.value) : null;
 }
-/** What the server decided about a Ticket, copied as sent. Every Ticket the view sends carries it. */
 function decided(row: object): TicketPresentation {
   const value=row as TicketPresentation;
   return {group:value.group,awaiting_approval:value.awaiting_approval,awaiting_agent_approval:value.awaiting_agent_approval,assigned:value.assigned,agent_state:value.agent_state};
 }
 
-/** One coherent source view, including the canonical bounded preview strings. */
 export function navigationWorkspacePresentation(view: EffectiveNavigationView): NavigationPresentation {
   const records=view.publication.records;
   const conversationSignals=new Map([...view.conversations].map(([id,knowledge])=>[id,signal(knowledge)]));
@@ -58,7 +59,6 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     else if(record.kind==='address') {const addresses=addressesByConversation.get(record.value.conversation_id) ?? [];addresses.push(record);addressesByConversation.set(record.value.conversation_id,addresses);}
   }
   const projects=new Map([...rawProjectsById].map(([id,record])=>[id,record.value]));
-  // Rail members carry the shared order. Other loaded Managers remain available to detail consumers.
   const railMembers=view.publication.view?.windows.find(window=>window.request.section==='rail_parents')?.members ?? [];
   const railIds=new Set(railMembers.map(key=>key.id));
   const managerRecords=[...railMembers.flatMap(key=>{
@@ -87,8 +87,8 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
       ticket_status:row.ticket_status,is_backlogged:row.is_backlogged,blocked:row.blocked,
       activity_at:row.updated_at,conversation_id:row.conversation_id,conversation_signal:ticketSignal(knowledge,decided(row)),worker_setup:workerSetup,
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
-      ...decided(row),
-      gating_field:row.gating_field,recap:row.recap,recap_updated_at:row.recap_updated_at,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,
+      ...decided(row),stage_display:row.stage_display,
+      gating_field:row.gating_field,recap:row.recap,recap_updated_at:row.recap_updated_at,recap_preview:row.recap_preview,
       manager:parent === null ? {kind:'chief',id:'chief'} : {kind:'manager',id:parent},
       manager_id:parent,manager_title:parent === null ? null : managersById.get(parent)?.title ?? null}];
   });
@@ -101,10 +101,9 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const raw=rawTicketsById.get(ticket.id)!.value;
     const parent=raw.manager_id===null ? undefined : rawManagersById.get(raw.manager_id);
     if(raw.manager_id!==null && !parent) continue;
-    const projectId=raw.manager_id===null ? raw.project_id : parent!.value.project_id;
-    if(projectId!==null && !rawProjectsById.has(projectId)) continue;
+    if(raw.project_id!==null && !rawProjectsById.has(raw.project_id)) continue;
     ticketMastheadsById.set(ticket.id,{id:ticket.id,machine_id:ticket.machine_id,locale:ticket.locale ?? "vps",title:raw.title,worker_type:raw.worker_type,workflow_label:'workflow_label' in raw ? raw.workflow_label : undefined,
-      manager:parent ? parent.value.title : chiefRecord?.value.label ?? 'The Boss',
+      manager:parent ? parent.value.title : chiefRecord?.value.label ?? CHIEF_LABEL,
       managerOwner:parent ? {kind:'manager',id:parent.id} : {kind:'chief'},
       conversation_id:raw.conversation_id,conversation_signal:signal(raw.conversation_id===null ? undefined : view.conversations.get(raw.conversation_id)),
       worker_setup:ticket.worker_setup ?? null});
@@ -113,8 +112,8 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const row=record.value;
     const knowledge=row.conversation_id === null ? undefined : view.conversations.get(row.conversation_id);
     return {id:record.id,title:row.title,created_at:row.created_at,updated_at:row.updated_at,
-      settled:row.settled,project_id:row.project_id,project:projects.get(row.project_id)?.name,
-      recap:row.recap,recap_updated_at:row.recap_updated_at,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,conversation_id:row.conversation_id,
+      settled:row.settled,archived_at:row.archived_at ?? null,project_id:row.project_id,project:row.project_id===null ? null : projects.get(row.project_id)?.name,
+      recap:row.recap,recap_updated_at:row.recap_updated_at,recap_preview:row.recap_preview,conversation_id:row.conversation_id,
       conversation_signal:signal(knowledge),tickets:ticketsByParent.get(`manager:${record.id}`) ?? [],
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
       awaiting_approval:false,awaiting_agent_approval:false,assigned:false,agent_state:conversationAgentState(knowledge)};
@@ -168,12 +167,12 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     ticketsById:byTicket,managersById:new Map(managers.map(item=>[item.id,item])),
     ticketsByParent,ticketMastheadsById,addressesByConversation,
     unreadConversationIdsByWindow,
-    viewWindows:view.publication.view?.windows ?? [],globalCounts:view.publication.view?.counts ?? null};
+    viewWindows:view.publication.view?.windows ?? [],globalCounts:view.publication.view?.counts ?? null,
+    workingTickets:view.runtimeCurrent ? view.publication.view?.workingTickets ?? null : null};
 }
 
 function compareIdentity(a:string,b:string):number { return a<b ? -1 : a>b ? 1 : 0; }
 
-/** Workspace-wide count. A scoped view supplies its exact total without a resident-row scan. */
 export function navigationWorkingAgentCount(view:EffectiveNavigationView | null | undefined):number | null {
   if(!view?.runtimeCurrent)return null;
   const counts=view.publication.view?.counts;
@@ -219,16 +218,12 @@ export type NavigationTicketMasthead = {
   readonly workflow_label?:string;
   /** The name of the Ticket's Manager, or the Chief's name for a Chief Ticket. */
   readonly manager:string;
-  /** Whose avatar leads that name. */
   readonly managerOwner:{readonly kind:'chief'} | {readonly kind:'manager';readonly id:string};
   readonly conversation_id:string | null;
   readonly conversation_signal:Partial<ConversationSignal>;
   /** Ticket-level: the Worker can be setting up before any conversation exists. */
   readonly worker_setup:WorkerSetup | null;
 };
-export function navigationTicketMasthead(view:EffectiveNavigationView,id:string):NavigationTicketMasthead | undefined {
-  return navigationWorkspacePresentation(view).ticketMastheadsById.get(id);
-}
 
 export type NavigationPresentationIndexes = {
   readonly unreadConversationIdsByWindow:ReadonlyMap<string,ReadonlySet<string>>;
@@ -244,6 +239,8 @@ export type NavigationPresentationIndexes = {
 export type NavigationPresentation = NavigationWorkspacePresentation & NavigationPresentationIndexes & {
   readonly viewWindows:readonly ViewWindow[];
   readonly globalCounts:ViewCounts | null;
+  /** Null while the page has no current word from the server. Unknown is not idle. */
+  readonly workingTickets:readonly ViewWorkingTicket[] | null;
 };
 
 /** Provider lifetime owns this cache; a knowledge-only change has a different key. */
@@ -255,9 +252,6 @@ export function createNavigationPresentationCache() {
     return result;
   };
 }
-
-// Held section metadata reuses the same per-fact presentation rules.
-export { value as navigationKnownBoolean };
 
 /** Membership comes from the server window, not dependency rows resident for another surface. */
 export function navigationWindow(view:NavigationPresentation|null|undefined,section:ViewWindow['request']['section'],owner:ViewWindow['request']['owner']=null,childFilter:ViewWindow['request']['child_filter']='all',group:ViewWindow['request']['group']='all'):ViewWindow|undefined {

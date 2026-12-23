@@ -2,12 +2,6 @@ import type { MachineServerRecord, ServerLocation } from './contracts.ts';
 import { posix } from 'node:path';
 import { ExecutorValidationError } from '../executor/protocol_errors.ts';
 
-/**
- * The local executor link address: an absolute path to the server's socket file on this
- * machine (`executor_link_socket_path` names it). Null when the value is not this form; a
- * refusal when it is this form but not a plain path. A Windows named pipe would be a second
- * form here.
- */
 export function local_server_address(value: string): string | null {
   if (!value.startsWith('/')) return null;
   if (
@@ -18,7 +12,6 @@ export function local_server_address(value: string): string | null {
     throw new ExecutorValidationError('The local server link must be a plain absolute path.');
   return value;
 }
-/** An HTTPS origin, or the local link's socket path on the server's own machine. */
 export function validate_server_address(value: string): string {
   const local = local_server_address(value);
   if (local !== null) return local;
@@ -26,9 +19,7 @@ export function validate_server_address(value: string): string {
   try {
     url = new URL(value);
   } catch {
-    throw new ExecutorValidationError(
-      'The server address must be an HTTPS origin or a socket path.',
-    );
+    throw new ExecutorValidationError('Use an address such as https://home.example.ts.net.');
   }
   if (
     url.protocol !== 'https:' ||
@@ -39,9 +30,7 @@ export function validate_server_address(value: string): string {
     url.hash ||
     /\s/u.test(value)
   )
-    throw new ExecutorValidationError(
-      'The server address must be an HTTPS origin or a socket path.',
-    );
+    throw new ExecutorValidationError('Use an address such as https://home.example.ts.net.');
   return url.origin;
 }
 export function parse_server_location(value: unknown): ServerLocation {
@@ -83,11 +72,6 @@ export function accept_server_location(
     server_url: location.server_url ?? validate_server_address(address),
   };
 }
-/**
- * A machine follows an announced address when the server moved. Machine code on the server's
- * own machine keeps its local link while the server is active, because the announced address
- * is for the other machines.
- */
 export function follows_announced_address(location: ServerLocation, origin: string): boolean {
   if (location.server_url === null || location.server_url === origin) return false;
   return location.state === 'moved' || local_server_address(origin) === null;

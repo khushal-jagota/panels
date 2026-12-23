@@ -1,3 +1,4 @@
+import { readWarning } from "./backendCardLine";
 import { effortOptionsFor, modelDisplayName, reasoningDescriptor } from "./composer";
 import type { DriverPresentation } from "../drivers/contracts";
 import { backendLabel, backendMark, driverFor, type BackendMarkPresentation } from "../drivers/presentation";
@@ -16,21 +17,17 @@ export type ModelPickerBackend = Readonly<{
   key: ConversationBackendKey;
   name: string;
   mark: BackendMarkPresentation;
+  reason?: string | null;
 }>;
 
 export type ModelPickerView = Readonly<{
   backendKey: ConversationBackendKey | null;
   backendName: string;
-  /** Null when no backend is chosen. */
   backendMark: BackendMarkPresentation | null;
-  /** False when the backend's catalogue offers no reasoning effort at all: then there are
-   *  no effort rows and no effort word after the model name. */
   offersReasoning: boolean;
   modelValue: string;
   modelName: string;
   reasoningEffort: string;
-  /** The closed control's words, as staging: the model, then the effort (also given apart,
-   *  so the effort can be drawn as a quieter word). */
   face: string;
   modelFace: string;
   effortFace: string;
@@ -38,14 +35,17 @@ export type ModelPickerView = Readonly<{
   models: readonly ModelPickerChoice[];
   backendLocked: boolean;
   emptyReason: string | null;
+  /** A finished model read that lacks a part. */
+  incompleteReason: string | null;
   efforts: readonly ModelPickerChoice[];
+  /** A model without levels in this list can still have some. */
+  levelsUnread: boolean;
   defaultModel: string | null;
   defaultReasoningEffort: string | null;
 }>;
 
 export type ModelPickerInput = Readonly<{
   backendKey: ConversationBackendKey | null;
-  /** The server's driver list; undefined while it loads. */
   drivers: readonly DriverPresentation[] | undefined;
   model: string | null;
   reasoningEffort: string | null;
@@ -57,13 +57,16 @@ export type ModelPickerInput = Readonly<{
   defaultReasoningEffort?: string | null;
 }>;
 
-/** Older cached/test snapshots predate model enablement. Absence preserves the
- * server-side default-on rule; only an explicit false removes a choice. */
+/**
+ * Cached snapshots from before model enablement lack the flag, so only an explicit false disables
+ * a model.
+ */
 export function modelIsEnabled(model: BackendModel): boolean {
   return model.enabled !== false;
 }
 
 function unavailableReason(snapshot: BackendSnapshot, name: string): string | null {
+  if (snapshot.readiness) return snapshot.readiness.selectable ? null : snapshot.readiness.reason;
   if (!snapshot.installed) return snapshot.diagnoses[0] ?? `${name} is not installed.`;
   if (snapshot.identity?.status === "unauthenticated") {
     return snapshot.identity.detail ?? `${name} is not signed in.`;
@@ -74,16 +77,16 @@ function unavailableReason(snapshot: BackendSnapshot, name: string): string | nu
   return null;
 }
 
-/** The machine supplies the choices. The driver list supplies their order and marks. */
 function pickerBackends(input: ModelPickerInput): ModelPickerBackend[] {
   const available = new Set(input.backends
-    .filter(card => unavailableReason(card, card.backend_key) === null)
     .map(card => card.backend_key));
   const order = new Set(input.drivers?.map(driver => driver.driver_kind));
   for (const key of available) order.add(key);
-  return [...order].filter(key => available.has(key)).map(key => ({
-    key, name: pickerLabel(key, input), mark: backendMark(key, input.drivers)
-  }));
+  return [...order].filter(key => available.has(key)).map(key => {
+    const name = pickerLabel(key, input);
+    const card = input.backends.find(candidate => candidate.backend_key === key)!;
+    return { key, name, mark: backendMark(key, input.drivers), reason: unavailableReason(card, name) };
+  });
 }
 
 function pickerLabel(key: string, input: ModelPickerInput): string {
@@ -105,10 +108,10 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
   const models = unavailable != null ? [] : catalogModels.filter(modelIsEnabled);
   const backendEffortOptions =
     input.backendEffortOptions ?? snapshot?.reasoning_effort_options ?? [];
-  // A catalogue with nothing in it (not read yet, not installed, or awaiting a fresh read)
-  // says nothing against reasoning, so the stored effort stays. Only models offered with
-  // no effort anywhere mean the backend has none.
-  const catalogSaysNothing = catalogModels.length === 0 && backendEffortOptions.length === 0;
+  // An empty catalogue (unread, uninstalled or awaiting a fresh read), or one that lacks levels, says nothing against
+  // reasoning, so the stored effort stays.
+  const levelsUnread = snapshot?.model_read !== undefined;
+  const catalogSaysNothing = levelsUnread || (catalogModels.length === 0 && backendEffortOptions.length === 0);
   const offersReasoning = catalogSaysNothing
     || backendEffortOptions.length > 0
     || catalogModels.some((model) => (reasoningDescriptor(model)?.options.length ?? 0) > 0);
@@ -127,7 +130,7 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
   ) : [];
   const defaultReasoningEffort =
     input.defaultReasoningEffort ?? snapshot?.default_reasoning_effort ?? null;
-  const reasoningEffort = offersReasoning ? input.reasoningEffort ?? "" : "";
+  const reasoningEffort = unavailable || offersReasoning ? input.reasoningEffort ?? "" : "";
 
   const backends = pickerBackends(input);
   const choice = (candidate: BackendModel): ModelPickerChoice => ({
@@ -146,20 +149,25 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     modelFace,
     effortFace: reasoningEffort,
     backends,
-    models: models.map(choice),
+    models: (unavailable ? catalogModels : models).map(choice),
     backendLocked: input.backendLocked ?? false,
     emptyReason: models.length ? null : input.backendKey === null
       ? (backends.length ? "Choose a backend." : "No backends available on this machine.")
       : unavailable ?? `${name} model list is unavailable.`,
+    incompleteReason: readWarning(snapshot?.readiness?.models) ?? (models.length > 0 ? incompleteModelsReason(snapshot, name) : null),
     efforts,
+    levelsUnread,
     defaultModel,
     defaultReasoningEffort,
 
   };
 }
 
-/** Opens the composer's model picker of the pane that holds `from`, where another model is
- *  chosen. A status that names another model as its next step offers this. */
+/** A finished model read that lacks a part. A read that still runs, and an older machine, say nothing. */
+export function incompleteModelsReason(card: Pick<BackendSnapshot, "model_read"> | null | undefined, name: string): string | null {
+  return card?.model_read === "levels_missing" || card?.model_read === "model_refused" ? `${name} could not read every model.` : null;
+}
+
 export function openComposerModelPicker(from: Element | null): void {
   const trigger = from?.closest("[data-conversation-pane]")?.querySelector<HTMLButtonElement>("[data-conversation-model-picker] button[data-conversation-picker-trigger]");
   if (!trigger) return;

@@ -1,4 +1,3 @@
-/** The small Codex wire contracts consumed by Panels, not an upstream schema. */
 import { is_json_record, JsonNumber } from '../../../core/http/numeric_json.ts';
 export class CodexProtocolError extends Error {}
 
@@ -94,10 +93,12 @@ export interface ThreadStartParams {
 }
 export interface ThreadResumeParams extends ThreadStartParams {
   threadId: string;
+  excludeTurns?: boolean;
 }
 export interface TurnStartParams {
   threadId: string;
   input: UserInput[];
+  clientUserMessageId?: string;
   model?: string | null;
   effort?: string | null;
   approvalPolicy: 'never' | 'untrusted';
@@ -108,6 +109,7 @@ export interface TurnSteerParams {
   threadId: string;
   expectedTurnId: string;
   input: UserInput[];
+  clientUserMessageId?: string;
 }
 export interface TurnInterruptParams {
   threadId: string;
@@ -403,6 +405,14 @@ export const UnconsumedThreadItem = {
   },
 };
 export type UnconsumedThreadItem = ReturnType<typeof UnconsumedThreadItem.read>;
+/** Codex emits this item when it reads a message, with the id that the client gave it. */
+export const UserMessageThreadItem = {
+  read(value: unknown) {
+    const item = object(value);
+    return { type: literal(item.type, ['userMessage']), clientId: optional(item.clientId, string) };
+  },
+};
+export type UserMessageThreadItem = ReturnType<typeof UserMessageThreadItem.read>;
 export type ThreadItem =
   | AgentMessageThreadItem
   | ReasoningThreadItem
@@ -412,6 +422,7 @@ export type ThreadItem =
   | SubAgentActivityThreadItem
   | FileChangeThreadItem
   | McpToolCallThreadItem
+  | UserMessageThreadItem
   | UnconsumedThreadItem;
 export function decode_item(value: unknown): ThreadItem {
   const item = object(value);
@@ -432,6 +443,8 @@ export function decode_item(value: unknown): ThreadItem {
       return FileChangeThreadItem.read(item);
     case 'mcpToolCall':
       return McpToolCallThreadItem.read(item);
+    case 'userMessage':
+      return UserMessageThreadItem.read(item);
     default:
       return UnconsumedThreadItem.read(item);
   }

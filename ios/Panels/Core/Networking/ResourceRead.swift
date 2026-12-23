@@ -1,7 +1,6 @@
 import Foundation
 
 extension ResourceOwner {
-    /// Short-lived presentation lookups share admission and transport with mounted reads.
     @MainActor func read<Value: Decodable & Sendable>(_ registration: ResourceRegistration<Value>) async throws -> Value {
         let handle = handle(registration)
         handle.acquire(); defer { handle.release() }
@@ -13,5 +12,11 @@ extension ResourceOwner {
             throw handle.failure ?? APIError(status: 0, message: handle.error ?? "This response is unavailable.")
         }
         return value
+    }
+
+    @MainActor func held<Value: Decodable & Sendable>(_ registration: ResourceRegistration<Value>) async -> Value? {
+        let handle = handle(registration)
+        await handle.entry.restoring?.value
+        return handle.value
     }
 }

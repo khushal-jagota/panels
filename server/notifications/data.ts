@@ -1,3 +1,4 @@
+import { supervisor_with_id } from '../managers/supervisors.ts';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { NOTIFICATION_FRESHNESS_SECONDS } from './config.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -18,15 +19,13 @@ import {
 } from './contracts.ts';
 import {
   agent_attention_flags,
-  conversation_attention,
-  keep_attention_checkpoint,
-  NOTHING_WAITING,
   reconcile_attention as reconcile_source_attention,
   TASK_ALERT_IS_CURRENT,
   TICKET_ATTENTION_ROWS,
   ticket_attention_flags,
 } from './attention.ts';
 import type { TicketAttentionRow } from './attention.ts';
+import { current_attention } from '../conversation/publication/attention.ts';
 import { decide_notification } from './logic/policy.ts';
 import { queue_intent } from './apns_data.ts';
 export function preference_key(subject: string, type: string): string {
@@ -103,16 +102,24 @@ export function read_web_push_identity(sql: ReadSql): WebPushIdentity {
 }
 export function register_subscription(
   sql: TransactionSql,
-  options: { endpoint: string; p256dh: string; auth: string; now: number },
+  options: {
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    /** The browser that subscribed, so Remove can delete its subscription. */
+    client_device_id?: string | null;
+    now: number;
+  },
 ): PushSubscription {
-  const { endpoint, p256dh, auth, now } = options;
+  const { endpoint, p256dh, auth, client_device_id, now } = options;
   const id = createHash('sha256').update(endpoint).digest('hex').slice(0, 24);
   sql.run(
     `INSERT INTO notification_push_subscriptions
-    (subscription_id,endpoint,p256dh,auth,created_at,updated_at,disabled_at)
-    VALUES (?,?,?,?,?,?,NULL) ON CONFLICT(endpoint) DO UPDATE SET
-    p256dh=excluded.p256dh,auth=excluded.auth,updated_at=excluded.updated_at,disabled_at=NULL`,
-    [id, endpoint, p256dh, auth, now, now],
+    (subscription_id,endpoint,p256dh,auth,created_at,updated_at,disabled_at,client_device_id)
+    VALUES (?,?,?,?,?,?,NULL,?) ON CONFLICT(endpoint) DO UPDATE SET
+    p256dh=excluded.p256dh,auth=excluded.auth,updated_at=excluded.updated_at,disabled_at=NULL,
+    client_device_id=COALESCE(excluded.client_device_id,client_device_id)`,
+    [id, endpoint, p256dh, auth, now, now, client_device_id ?? null],
   );
   return sql.get<PushSubscription>(
     'SELECT subscription_id,endpoint,p256dh,auth FROM notification_push_subscriptions WHERE endpoint=?',
@@ -145,19 +152,26 @@ export function prune_missing_subjects(sql: TransactionSql): void {
     sql.run(
       `DELETE FROM ${table} WHERE
       (subject_kind='ticket' AND NOT EXISTS (SELECT 1 FROM tickets WHERE tickets.id=${table}.subject_id))
-      OR (subject_kind='manager' AND NOT EXISTS (SELECT 1 FROM managers WHERE managers.id=${table}.subject_id))
-      OR (subject_kind='agent' AND NOT EXISTS (SELECT 1 FROM agents WHERE agents.agent_key=${table}.subject_id))`,
+      OR (subject_kind='manager' AND NOT EXISTS (SELECT 1 FROM managers WHERE managers.id=${table}.subject_id))`,
     );
 }
 export function reconcile_attention(sql: TransactionSql): void {
   prune_missing_subjects(sql);
-  const conversations = conversation_attention(sql);
-  // The next start resumes each conversation from here.
-  for (const conversation_id of conversations.keys())
-    keep_attention_checkpoint(sql, conversation_id);
+  // A flag that rises here belongs to the newest event, so an old event makes no late alert.
+  const newest_event_at = new Map(
+    sql
+      .all<{ conversation_id: string; occurred_at: number }>(
+        `SELECT c.conversation_id,COALESCE(e.created_at,c.created_at) AS occurred_at
+         FROM conversations c LEFT JOIN conversation_events e
+           ON e.conversation_id=c.conversation_id AND e.sequence=c.latest_sequence`,
+      )
+      .map((row) => [row.conversation_id, row.occurred_at]),
+  );
+  const conversations = current_attention(sql, newest_event_at.keys());
   const desired: Parameters<typeof reconcile_source_attention>[1][number][] = [];
   for (const row of sql.all<TicketAttentionRow>(`${TICKET_ATTENTION_ROWS} ORDER BY tickets.id`)) {
-    const conversation = conversations.get(row.conversation_id ?? '') ?? NOTHING_WAITING;
+    const conversation = conversations.get(row.conversation_id ?? '');
+    const conversation_at = newest_event_at.get(row.conversation_id ?? '');
     const parked = row.pending_proposal
       ? (JSON.parse(row.pending_proposal) as { created_at: number })
       : null;
@@ -167,11 +181,12 @@ export function reconcile_attention(sql: TransactionSql): void {
         subject_kind: 'ticket',
         subject_id: row.id,
         notification_type,
+        conversation,
         active,
         occurred_at:
           ['awaiting_reply', 'awaiting_answer', 'errored'].includes(notification_type) &&
-          conversation.occurred_at
-            ? conversation.occurred_at
+          conversation_at
+            ? conversation_at
             : notification_type === 'awaiting_approval' && parked
               ? Math.max(parked.created_at, row.updated_at)
               : row.updated_at,
@@ -180,13 +195,12 @@ export function reconcile_attention(sql: TransactionSql): void {
   for (const row of sql.all<{
     agent_key: string;
     conversation_id: string | null;
-    item_id: string | null;
+    manager_id: string;
   }>(
-    `SELECT a.agent_key,a.conversation_id,i.id item_id FROM agents a
-     LEFT JOIN managers i ON a.agent_key='manager_' || i.id
-     WHERE a.agent_key='chief_of_staff' OR i.id IS NOT NULL ORDER BY a.agent_key`,
+    `SELECT a.agent_key,a.conversation_id,i.id manager_id FROM agents a
+     JOIN managers i ON a.agent_key='manager_' || i.id ORDER BY a.agent_key`,
   )) {
-    const conversation = conversations.get(row.conversation_id ?? '') ?? NOTHING_WAITING;
+    const conversation = conversations.get(row.conversation_id ?? '');
     for (const [notification_type, active] of agent_attention_flags(
       sql,
       row.agent_key,
@@ -194,11 +208,12 @@ export function reconcile_attention(sql: TransactionSql): void {
       conversation,
     ))
       desired.push({
-        subject_kind: row.item_id ? 'manager' : 'agent',
-        subject_id: row.item_id ?? row.agent_key,
+        subject_kind: 'manager',
+        subject_id: row.manager_id,
         notification_type,
+        conversation,
         active,
-        occurred_at: conversation.occurred_at,
+        occurred_at: newest_event_at.get(row.conversation_id ?? '') ?? 0,
       });
   }
   reconcile_source_attention(sql, desired);
@@ -219,40 +234,28 @@ export function queue_deliveries(
     }
   >(
     `SELECT subject_kind,subject_id,notification_type,generation,occurred_at,context_json,${TASK_ALERT_IS_CURRENT} AS task_alert_is_current
-     FROM notification_attention_edges d WHERE decided=0 AND subject_kind IN ('ticket','manager','agent')
+     FROM notification_attention_edges d WHERE decided=0 AND subject_kind IN ('ticket','manager')
      ORDER BY occurred_at,subject_kind,subject_id,notification_type,generation`,
   );
   let decided = 0;
   for (const edge of rows) {
     const subject =
-      edge.subject_kind === 'agent' && edge.subject_id === 'chief_of_staff'
-        ? { kind: 'chief' as const, id: 'chief' }
-        : edge.subject_kind === 'ticket'
-          ? { kind: 'ticket' as const, id: edge.subject_id }
-          : edge.subject_kind === 'manager'
-            ? { kind: 'manager' as const, id: edge.subject_id }
-            : null;
-    if (!subject)
-      throw new Error(`unknown notification subject: ${edge.subject_kind}/${edge.subject_id}`);
-    const label =
-      subject.kind === 'chief'
-        ? 'The Boss'
-        : sql.get<{ title: string }>(
-            `SELECT title FROM ${subject.kind === 'ticket' ? 'tickets' : 'managers'} WHERE id=?`,
-            [subject.id],
-          )?.title;
+      edge.subject_kind === 'ticket'
+        ? { kind: 'ticket' as const, id: edge.subject_id }
+        : supervisor_with_id(edge.subject_id);
+    const label = sql.get<{ title: string }>(
+      `SELECT title FROM ${subject.kind === 'ticket' ? 'tickets' : 'managers'} WHERE id=?`,
+      [subject.id],
+    )?.title;
     if (label === undefined) continue;
     const key =
-      subject.kind === 'ticket'
-        ? 'tickets'
-        : subject.kind === 'manager'
-          ? 'managers'
-          : 'chief_of_staff';
+      subject.kind === 'ticket' ? 'tickets' : subject.kind === 'manager' ? 'managers' : 'chief';
     const context =
       edge.context_json === null
         ? {}
         : (JSON.parse(edge.context_json) as {
             subject_label?: string;
+            permission?: boolean;
             stage_label?: string;
             message?: NotificationMessage;
           });
@@ -260,6 +263,7 @@ export function queue_deliveries(
       key: edge,
       subject,
       subject_label: context.subject_label ?? label,
+      permission: context.permission,
       stage_label: context.stage_label ?? null,
       message: context.message ?? null,
       occurred_at: edge.occurred_at,
@@ -302,8 +306,7 @@ export function queue_deliveries(
   return decided;
 }
 export const SUBJECT_STILL_EXISTS = `((d.subject_kind='ticket' AND EXISTS (SELECT 1 FROM tickets WHERE id=d.subject_id))
-  OR (d.subject_kind='manager' AND EXISTS (SELECT 1 FROM managers WHERE id=d.subject_id))
-  OR (d.subject_kind='agent' AND EXISTS (SELECT 1 FROM agents WHERE agent_key=d.subject_id)))`;
+  OR (d.subject_kind='manager' AND EXISTS (SELECT 1 FROM managers WHERE id=d.subject_id)))`;
 const CURRENT_ATTENTION = `EXISTS (SELECT 1 FROM notification_attention_state a
   JOIN notification_attention_edges e USING(subject_kind,subject_id,notification_type,generation)
   WHERE a.subject_kind=d.subject_kind AND a.subject_id=d.subject_id

@@ -8,8 +8,11 @@ workspace_root: null              # optional absolute workspace on the execution
 ticket_scratch_root: null         # legacy value; machine code owns Ticket folders (PLAN_TICKET_SCRATCH_ROOT)
 ticket_scratch_database: null     # legacy value; the server performs no Ticket folder cleanup (PLAN_TICKET_SCRATCH_DATABASE)
 port: 8767                         # server port; bind host is fixed at 127.0.0.1 (§2)
+home_name: null                    # without Tailscale, your own name for the home, for example panels.example.com through a proxy
 tick_seconds: 60                   # background schedule/readiness poll interval
 dispatch_enabled: true             # single-owner schedule and readiness loop startup switch
+read_threads_lists: true           # GET /api/tickets reads on its own threads; false sends it to the main line after a restart (PLAN_READ_THREADS_LISTS)
+read_threads_versions: true        # Set false to read Ticket list versions and Manager workspaces on the main loop after a restart (PLAN_READ_THREADS_VERSIONS)
 dispatcher_lock_path: dispatcher.lock   # advisory lock: one readiness poller per machine (§7.1)
 logs_dir: logs                # existing log inventory and cleanup; startup does not create it
 backup_dir: backups           # verified database snapshots

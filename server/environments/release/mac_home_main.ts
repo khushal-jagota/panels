@@ -1,4 +1,3 @@
-/** Hosted build entry. GitHub artifact identities belong to the publishing workflow. */
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { with_publication_entry } from './publication_entry.ts';
@@ -12,7 +11,6 @@ export function mac_home_main(args: string[]): Promise<0 | 1> {
       'revision',
       'output',
       'node-modules',
-      'agent-backends',
       'web-dist',
       'public-cli-entrypoint',
     ] as const;
@@ -32,7 +30,6 @@ export function mac_home_main(args: string[]): Promise<0 | 1> {
         requested_sha: text('revision'),
         output_directory: text('output'),
         production_node_modules: text('node-modules'),
-        agent_backends_root: text('agent-backends'),
         web_dist: text('web-dist'),
       },
       { public_cli_entrypoint: text('public-cli-entrypoint') },

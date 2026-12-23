@@ -1,8 +1,7 @@
+import { CHIEF_LABEL } from '../shared/identity.ts';
+import { USER_ANSWER } from '../tickets/logic/status_presentation.ts';
 import type { Principal } from '../core/contracts.ts';
-export const TICKET_NOTIFICATION_SUBJECT_KEY = 'tickets';
-export const MANAGER_NOTIFICATION_SUBJECT_KEY = 'managers';
 export const PANELS_NOTIFICATION_SUBJECT_KEY = 'panels';
-export const STALL_ALARM_NOTIFICATION_TYPE = 'stall_alarm';
 export const BACKUP_FAILED_NOTIFICATION_TYPE = 'backup_failed';
 export interface NotificationType {
   id: string;
@@ -25,14 +24,14 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   },
   {
     id: 'awaiting_answer',
-    label: 'Needs User answer',
+    label: USER_ANSWER,
     description: 'A question needs a User answer.',
     default_enabled: true,
   },
   {
     id: 'awaiting_approval',
     label: 'Needs User review',
-    description: 'A Ticket proposal needs User review.',
+    description: 'A Worker’s proposal needs User review.',
     default_enabled: true,
   },
   {
@@ -44,7 +43,7 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   {
     id: 'errored',
     label: 'Error',
-    description: 'A worker turn or Ticket failed and needs attention.',
+    description: 'A Worker failed and needs attention.',
     default_enabled: true,
   },
   {
@@ -64,7 +63,7 @@ export const NOTIFICATION_TYPE_BY_ID = new Map(NOTIFICATION_TYPES.map((item) => 
 export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
   {
     key: 'tickets',
-    label: 'Tickets',
+    label: 'Workers',
     principal_kind: 'ticket',
     notification_type_ids: [
       'awaiting_reply',
@@ -75,8 +74,8 @@ export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
     ],
   },
   {
-    key: 'chief_of_staff',
-    label: 'The Boss',
+    key: 'chief',
+    label: CHIEF_LABEL,
     principal_kind: 'chief',
     notification_type_ids: ['awaiting_reply', 'awaiting_answer', 'errored'],
   },
@@ -113,6 +112,7 @@ export interface AttentionEdge {
   subject_label: string;
   occurred_at: number;
   message?: NotificationMessage | null;
+  permission?: boolean;
   stage_label?: string | null;
 }
 export interface NotificationReply {
@@ -192,7 +192,6 @@ export interface WebPushAdapter {
     options: { subject: string },
   ): Promise<WebPushResult>;
 }
-/** One push to the Review Live Activity. The token is a start token or an update token. */
 export interface LiveActivityPush {
   token: string;
   bundle_id: string;
@@ -208,7 +207,10 @@ export interface APNsAdapter {
   close(): void | Promise<void>;
 }
 
-/** Review ActivityKit wire contract. Revisions belong to a device registration. */
+/**
+ * The iPhone app decodes this ActivityKit wire contract, and revisions belong to a device
+ * registration.
+ */
 export interface PhoneReviewActivity {
   id: string;
   generation: number | null;
@@ -226,13 +228,9 @@ export interface LiveActivityReport {
 export interface ReviewCardSummary {
   key: string;
   title: string;
-  /** The owner's shared skip holds this card, and it shows nothing newer. */
   skipped: boolean;
 }
-/**
- * The activity's `content-state`. `count` is every card, so a phone build that reads only
- * `count` still shows a true total. `skipped` is the part of it that is skipped.
- */
+/** count holds every card so an iPhone build that reads only count still shows the true total. */
 export interface ReviewActivityContent {
   count: number;
   skipped: number;

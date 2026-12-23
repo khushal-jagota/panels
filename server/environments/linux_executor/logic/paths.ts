@@ -1,5 +1,5 @@
-/** Shared Linux state and launch paths, without filesystem effects. */
 import { dirname, isAbsolute, join } from 'node:path';
+import { RELEASE_AGENTS } from '../../release/agents.ts';
 import { LINUX_EXECUTOR_DIRECTORY } from '../configuration.ts';
 
 export function absolute_executor_path(value: string): string {
@@ -8,7 +8,6 @@ export function absolute_executor_path(value: string): string {
   if (!isAbsolute(value)) throw new Error('executor installation paths must be absolute');
   return value;
 }
-/** The join root contains separate installation/ and data/ directories. */
 export function default_linux_installation_root(home: string, xdg_data_home?: string): string {
   absolute_executor_path(home);
   return join(
@@ -32,6 +31,7 @@ export function linux_executor_path(
     dirname(node_executable),
     '/usr/bin',
     '/bin',
-    join(runtime, 'agent_backends/node_modules/.bin'),
+    // A return to an older release starts it with this path, and its agents are here.
+    join(runtime, RELEASE_AGENTS, '.bin'),
   ].join(':');
 }

@@ -9,8 +9,9 @@
  */
 import { messageContentOf, type HeldPrompt, type OwnerSendBody, type OwnerSendOutcome,
   type PendingMessage, type PromptDeliveryFate, type PromptDeliveryMode, type PromptQueueReason } from "../wire";
-import type { PendingAttachment } from "../videoUploads/contracts";
+import type { PendingAttachment } from "../attachmentUploads/contracts";
 import type { ConversationLens } from "../lens";
+import type { RefusalCode } from "../view/contracts";
 import type { ComposerSendAttempt } from "../../../components/conversation/composer/draftTransaction";
 import { fateSentence, type RunSelection } from "../composer";
 import { completeMessage, mergeStoredFiles, type MessagePart } from "./parts";
@@ -22,15 +23,14 @@ export type SentMessageFate =
   | { kind: "waiting"; paused?: string }
   | { kind: "sending" }
   | { kind: "checking" }
-  /** No answer came. `neverArrived`: home was asked since, and has no record of it. */
   | { kind: "no_answer"; neverArrived?: true }
   | { kind: "accepted" }
-  /** Home holds it for a busy agent. A held prompt id comes from the server's queue. */
   | { kind: "held"; heldPromptId: string | null; position: number; count: number; queueReason: PromptQueueReason | null }
   | { kind: "delivered" }
-  /** Not sent. `local` is a refusal this browser made, such as a failed upload. */
-  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean }
-  | { kind: "uncertain"; heldPromptId?: string };
+  /** Not sent. `local` is a refusal this browser made, such as a failed upload. `rowOnly`: a row
+   *  says it, and home did not yet say whether the row's conversation stays. */
+  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean; savedSessionMissing?: boolean; attachmentNotSupported?: boolean; code?: RefusalCode; rowOnly?: true }
+  | { kind: "uncertain" };
 
 export type SentMessage = {
   messageId: string;
@@ -39,30 +39,22 @@ export type SentMessage = {
   /** Not sent from this page's composer: brought back after a reload, sent from Review, or
    *  another sender's message the server holds. Such a message does not ask for send placement. */
   restored: boolean;
-  /** Another sender's message, known only from the server's held or pending lists. */
   fromServer?: boolean;
-  /** The lenses that show another sender's message. Own messages always show. */
   shownInLenses?: readonly ConversationLens[];
-  /** The Review composer that sent it, by its draft key. */
   sentFrom?: string;
-  /** The conversation it was sent to, or settled in. Null before one exists. */
   conversationId: string | null;
-  /** The request as it goes out, without its content. Absent for another sender's message. */
   request?: Omit<OwnerSendBody, "content">;
   content: readonly MessagePart[];
   senderLabel: string;
   mode: PromptDeliveryMode;
   sentAtUnixMilliseconds: number;
-  /** A Queue send made while a turn ran. It waits in the tray until the server places it. */
   queueWhilePending?: boolean;
   /** What the person picked, whole, so that a send again from the thread runs on it. */
   runSelection?: RunSelection;
-  /** Input only. Admission moves these handles into their ordered content slots. */
   uploads?: PendingAttachment[];
-  /** The composer state the send came from, so Edit can put it back. */
   composerAttempt?: ComposerSendAttempt;
-  /** When its request last went out. The wait for an answer counts from here. */
   postedAtUnixMilliseconds?: number;
+  failedChecks?: number;
   fate: SentMessageFate;
 };
 
@@ -71,7 +63,12 @@ export { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, MESSAGE_OUTCOME_ROW_KIN
 
 export const NOT_DELIVERED = "The message did not reach the backend.";
 
-/** The note under a message for each fate. Null says nothing: arriving is the normal case. */
+export function confirmationMissing(message: SentMessage): boolean {
+  return message.fate.kind === "uncertain" ||
+    ((message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived))
+      && (message.failedChecks ?? 0) >= 5 && Date.now() >= message.sentAtUnixMilliseconds + 60_000);
+}
+
 export function sentMessageNote(message: SentMessage): string | null {
   switch (message.fate.kind) {
     case "waiting": return message.fate.paused ?? null;
@@ -81,12 +78,11 @@ export function sentMessageNote(message: SentMessage): string | null {
     case "held":
     case "uncertain":
     case "delivered": return null;
-    case "no_answer": return "No response from Regular Staff";
+    case "no_answer": return message.fate.neverArrived ? NOT_DELIVERED : null;
     case "refused": return message.fate.reason;
   }
 }
 
-/** A send the server has not answered yet, and that nothing has yet shown to have failed. */
 export function isSending(message: SentMessage): boolean {
   return message.fate.kind === "sending" && message.request !== undefined;
 }
@@ -110,18 +106,30 @@ export function queuePosition(message: SentMessage): number {
   return message.fate.kind === "held" && message.fate.position > 0 ? message.fate.position : Number.MAX_SAFE_INTEGER;
 }
 
-/** A send still in the destination's one line, from any screen: not gone yet, or gone without an
- *  answer and not yet known to home. A later send waits behind it, so none overtakes another.
- *  A message that failed for good, or that waits for the person, has stepped out of the line. */
+/**
+ * A send not gone, or unanswered and unknown to home, holds the line so no later send overtakes
+ * it.
+ */
 export function holdsTheLine(message: SentMessage): boolean {
   if (message.fromServer || !message.request) return false;
   const fate = message.fate;
   return (fate.kind === "waiting" && !fate.paused) || fate.kind === "sending" || fate.kind === "checking" || (fate.kind === "no_answer" && !fate.neverArrived);
 }
 
-/** A message the record will answer for, so a conversation holding one reads the record again. */
 export function isWaitingOnTheRecord(message: SentMessage): boolean {
   return ["checking", "no_answer", "accepted", "held"].includes(message.fate.kind);
+}
+
+export function isKnownFromItsRowOnly(message: SentMessage): boolean {
+  return message.fate.kind === "refused" && message.fate.rowOnly === true;
+}
+
+/** The person's own message that no conversation holds: it failed, or it goes out again. It
+ *  belongs to the recipient, so each of the recipient's chats shows it until a conversation takes
+ *  it or the person removes it. */
+export function hasNoConversation(message: SentMessage): boolean {
+  return !message.fromServer && message.conversationId === null
+    && ["sending", "checking", "no_answer", "refused"].includes(message.fate.kind);
 }
 
 const STEP: Record<SentMessageFate["kind"], number> = {
@@ -129,7 +137,17 @@ const STEP: Record<SentMessageFate["kind"], number> = {
 };
 function settled(fate: SentMessageFate): boolean { return STEP[fate.kind] === 4; }
 
-/** What one answer from the server says, as a fate. Null: the message left on purpose. */
+/** Refused by the server, not by this browser. */
+export function refusedByHome(message: SentMessage): boolean {
+  return message.fate.kind === "refused" && !message.fate.local;
+}
+
+/** Refused because the conversation lost its saved session, or because the agent cannot read an
+ *  attachment. Neither offers Try again. */
+export function cannotGoAgain(message: SentMessage): boolean {
+  return message.fate.kind === "refused" && (message.fate.savedSessionMissing === true || message.fate.attachmentNotSupported === true);
+}
+
 export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): SentMessageFate | null {
   switch (answer.fate) {
     case "accepted": return { kind: "accepted" };
@@ -141,7 +159,8 @@ export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): Sen
     // accepted and then dropped on purpose, and its row says so.
     case "suppressed": if (laterRead) return null;
     // falls through
-    case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED };
+    case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED, ...(answer.fate === "refused" && answer.saved_session_missing ? { savedSessionMissing: true } : {}),
+      ...(answer.fate === "refused" && answer.refusal_reason === "attachment_not_supported" ? { attachmentNotSupported: true } : {}) };
   }
 }
 
@@ -152,14 +171,17 @@ export function fateOfOwnerSend(outcome: OwnerSendOutcome): SentMessageFate | nu
     case "delivered": return { kind: "delivered" };
     case "uncertain": return { kind: "uncertain" };
     case "discarded": return null;
-    case "refused": return fateOfAnswer({ fate: "refused", refusal_reason: outcome.refusal_reason as never, reason: outcome.reason });
+    case "refused": {
+      const fate = fateOfAnswer({ fate: "refused", refusal_reason: outcome.refusal_reason as never, reason: outcome.reason, saved_session_missing: outcome.saved_session_missing });
+      return fate?.kind === "refused" && outcome.refusal_code ? { ...fate, code: outcome.refusal_code } : fate;
+    }
   }
 }
 
 function fateOfReceipt(kind: MessageOutcomeRowKind): SentMessageFate | null {
   if (kind === "prompt") return { kind: "delivered" };
   if (kind === "prompt_uncertain") return { kind: "uncertain" };
-  if (kind === "prompt_refused") return { kind: "refused", reason: NOT_DELIVERED };
+  if (kind === "prompt_refused") return { kind: "refused", reason: NOT_DELIVERED, rowOnly: true };
   return null;
 }
 
@@ -174,14 +196,14 @@ export type SentMessageInput =
   | { kind: "owner_send"; messageId: string; outcome: OwnerSendOutcome | null }
   | { kind: "receipts"; receipts: readonly { sender_message_id: string; fate: MessageOutcomeRowKind }[] }
   /** The rows drawn for one conversation. A message whose row is drawn leaves; without a
-   *  transcript, a delivered message has nothing left to show. */
-  | { kind: "rows"; conversationId: string; drawn: ReadonlySet<string>; transcript: boolean }
-  | { kind: "view"; conversationId: string; held: readonly HeldPrompt[]; pending: readonly PendingMessage[]; shownInLenses: (prompt: HeldPrompt | PendingMessage) => readonly ConversationLens[] }
-  /** The record of this conversation was read: what is still being checked never arrived. */
+   *  transcript, a delivered message has nothing left to show. A row can go with its conversation,
+   *  so a message in `refused` stays until home says that the conversation stays. */
+  | { kind: "rows"; conversationId: string; drawn: ReadonlySet<string>; refused?: ReadonlySet<string>; transcript: boolean }
+  | { kind: "view"; conversationId: string; drawn: ReadonlySet<string>; held: readonly HeldPrompt[]; pending: readonly PendingMessage[]; shownInLenses: (prompt: HeldPrompt | PendingMessage) => readonly ConversationLens[] }
   | { kind: "record_read"; conversationId: string | null }
   | { kind: "deadline"; now: number }
   | { kind: "retry"; messageId: string }
-  | { kind: "update"; messageId: string; changes: Pick<SentMessage, "uploads">; fate?: SentMessageFate }
+  | { kind: "update"; messageId: string; changes: Pick<SentMessage, "uploads" | "failedChecks">; fate?: SentMessageFate }
   | { kind: "remove"; messageId: string };
 
 export type SentMessageState = {
@@ -211,8 +233,11 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
   const moveTo = (message: SentMessage, fate: SentMessageFate | null, conversationId?: string | null): SentMessage | null => {
     if (fate === null) return null;
     const place = conversationId && conversationId !== message.conversationId ? { conversationId } : {};
-    // An answer never moves a message back a step, and a settled message stays settled.
-    const holds = settled(message.fate) ? fate.kind !== message.fate.kind : STEP[fate.kind] < STEP[message.fate.kind];
+    // An answer never moves a message back a step, and a settled message stays settled. A refusal
+    // that rules out Try again keeps its cause: a later refusal can only say less.
+    const holds = settled(message.fate) && message.fate.kind !== "uncertain"
+      ? fate.kind !== message.fate.kind || cannotGoAgain(message)
+      : STEP[fate.kind] < STEP[message.fate.kind];
     if (holds) return "conversationId" in place ? { ...message, ...place } : message;
     if (fate.kind === "held" && message.fate.kind === "held" && fate.heldPromptId === null) {
       fate = { ...message.fate, position: fate.position || message.fate.position };
@@ -257,9 +282,21 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       return replace(input.messageId, message => {
         // Home has no record: a message being checked never arrived. A request still on its
         // way may yet arrive, so it is left to its own answer.
+        if (input.outcome === null && isKnownFromItsRowOnly(message))
+          return state.settledIds.includes(message.messageId) ? null : { ...message, fate: { kind: "refused", reason: NOT_DELIVERED } };
         if (input.outcome === null) return message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)
           ? { ...message, fate: { kind: "no_answer", neverArrived: true } } : message;
-        return moveTo(message, fateOfOwnerSend(input.outcome), input.outcome.conversation_id);
+        const fate = fateOfOwnerSend(input.outcome);
+        if (input.outcome.conversation_removed && fate?.kind === "refused") return { ...message, conversationId: null, fate };
+        // Home can still remove the conversation, so it is asked again.
+        if (input.outcome.conversation_removed === null && fate?.kind === "refused")
+          return isKnownFromItsRowOnly(message) ? message : moveTo(message, { ...fate, rowOnly: true }, input.outcome.conversation_id);
+        // The first answer can say more, such as that the machine is offline. Only a cause that rules
+        // out Try again replaces it.
+        if (message.fate.kind === "refused" && !message.fate.rowOnly && fate?.kind === "refused" && !cannotGoAgain({ ...message, fate })) return message;
+        if (!isKnownFromItsRowOnly(message)) return moveTo(message, fate, input.outcome.conversation_id);
+        // The conversation stays, so its row answers for the message once it is drawn.
+        return state.settledIds.includes(message.messageId) ? null : fate && { ...message, fate };
       });
     case "receipts": {
       let next = state;
@@ -267,6 +304,8 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         const index = next.messages.findIndex(message => message.messageId === receipt.sender_message_id);
         if (index < 0) continue;
         const message = next.messages[index]!;
+        // A receipt gives no reason, so it adds nothing to a refusal home already explained.
+        if (receipt.fate === "prompt_refused" && refusedByHome(message)) continue;
         const moved = moveTo(message, fateOfReceipt(receipt.fate));
         if (moved === message) continue;
         const list = [...next.messages];
@@ -279,45 +318,51 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       const drawn = input.drawn;
       const leaving = (message: SentMessage) => message.conversationId === input.conversationId
         && (drawn.has(message.messageId) || (!input.transcript && message.fate.kind === "delivered"));
-      let list = messages.filter(message => !leaving(message));
+      // A refusal that home answered, or that this browser made, has nothing left to ask.
+      const asksHome = (message: SentMessage) => !!message.request && !!input.refused?.has(message.messageId)
+        && (isKnownFromItsRowOnly(message) || !settled(message.fate));
+      let list = messages.flatMap(message => !leaving(message) ? [message]
+        : !asksHome(message) ? [] : isKnownFromItsRowOnly(message) ? [message]
+          : [{ ...message, fate: { kind: "refused", reason: NOT_DELIVERED, rowOnly: true } as const }]);
       const delivered = list.filter(message => message.fate.kind === "delivered");
       if (delivered.length > DELIVERED_LIMIT) {
         const dropped = new Set(delivered.slice(0, delivered.length - DELIVERED_LIMIT).map(message => message.messageId));
         list = list.filter(message => !dropped.has(message.messageId));
       }
       const newlySettled = [...drawn].filter(id => !state.settledIds.includes(id));
-      if (list.length === messages.length && newlySettled.length === 0) return state;
-      return { messages: list.length === messages.length ? messages : list,
+      const same = list.length === messages.length && list.every((message, index) => message === messages[index]);
+      if (same && newlySettled.length === 0) return state;
+      return { messages: same ? messages : list,
         settledIds: newlySettled.length ? [...state.settledIds, ...newlySettled].slice(-SETTLED_LIMIT) : state.settledIds };
     }
     case "view": {
       const settledIds = new Set(state.settledIds);
-      const queued = input.held.filter(held => !held.delivery_uncertain);
       const listed = new Set<string>();
       let list = messages.filter(message => !(message.fromServer && message.conversationId === input.conversationId));
       const own = (id: string) => list.findIndex(message => message.messageId === id && !message.fromServer
         && (message.conversationId === null || message.conversationId === input.conversationId));
       const place = (id: string, fate: SentMessageFate, server: () => SentMessage) => {
         listed.add(id);
-        if (settledIds.has(id)) return;
+        if (input.drawn.has(id)) return;
+        // An interrupt returned it, and its old row must not hide it when the agent takes it again.
+        if (fate.kind === "held") settledIds.delete(id);
+        else if (settledIds.has(id)) return;
         const index = own(id);
         if (index < 0) { list.push(server()); return; }
         const message = list[index]!;
         if (settled(message.fate) || (STEP[fate.kind] < STEP[message.fate.kind] && message.fate.kind !== "held")) return;
         list[index] = { ...mergeStoredFiles(message, server().content), fate, conversationId: input.conversationId };
       };
-      for (const held of input.held) {
+      for (const [index, held] of input.held.entries()) {
         const id = held.sender_message_id ?? `held:${held.held_prompt_id}`;
-        const fate: SentMessageFate = held.delivery_uncertain
-          ? { kind: "uncertain", heldPromptId: held.held_prompt_id }
-          : { kind: "held", heldPromptId: held.held_prompt_id, position: queued.indexOf(held) + 1, count: queued.length, queueReason: held.queue_reason };
+        const fate: SentMessageFate = { kind: "held", heldPromptId: held.held_prompt_id, position: index + 1,
+          count: input.held.length, queueReason: held.queue_reason };
         place(id, fate, () => ({
           messageId: id, restored: true, fromServer: true, shownInLenses: input.shownInLenses(held),
           conversationId: input.conversationId, content: messageContentOf(held), senderLabel: held.sender_label,
           mode: held.requested_mode ?? "queue", sentAtUnixMilliseconds: held.sent_at_unix_milliseconds, fate
         }));
       }
-      // A message without its own instant keeps the server's order, after everything before it.
       let latest = Math.max(0, ...list.map(message => message.sentAtUnixMilliseconds));
       for (const pending of input.pending) {
         latest = Math.max(latest, pending.sent_at_unix_milliseconds ?? latest);
@@ -337,13 +382,13 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       list = list.map(message => !message.fromServer && message.conversationId === input.conversationId
         && message.fate.kind === "held" && !listed.has(message.messageId) && message.fate.heldPromptId !== null
         ? { ...message, fate: { kind: "accepted" } } : message);
-      // A read that says nothing new leaves the ledger as it was, so nothing redraws.
       const before = new Map(messages.map(message => [message.messageId, message]));
       const same = (one: SentMessage, other: SentMessage | undefined) => other !== undefined && (one === other
         || JSON.stringify({ ...one, uploads: undefined, composerAttempt: undefined })
           === JSON.stringify({ ...other, uploads: undefined, composerAttempt: undefined }));
-      if (list.length === messages.length && list.every(message => same(message, before.get(message.messageId)))) return state;
-      return { ...state, messages: list };
+      const unsettled = settledIds.size < state.settledIds.length;
+      if (!unsettled && list.length === messages.length && list.every(message => same(message, before.get(message.messageId)))) return state;
+      return { messages: list, settledIds: unsettled ? [...settledIds] : state.settledIds };
     }
     case "record_read": {
       if (!messages.some(message => message.fate.kind === "checking" && message.conversationId === input.conversationId)) return state;
@@ -366,7 +411,6 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
   }
 }
 
-/** When the earliest send still waiting for its answer runs out of time, or null. */
 export function nextSendDeadline(messages: readonly SentMessage[]): number | null {
   const deadlines = messages.filter(message => message.fate.kind === "sending")
     .map(message => (message.postedAtUnixMilliseconds ?? message.sentAtUnixMilliseconds) + SEND_DEADLINE_MILLISECONDS);

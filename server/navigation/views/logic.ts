@@ -1,18 +1,13 @@
-import { createHash } from 'node:crypto';
-import type {
-  NavigationRecord,
-  ViewContentReference,
-  ViewRecord,
-} from '../../../web/src/lib/navigation/contracts.ts';
+import type { NavigationRecord, ViewRecord } from '../../shared/navigation.ts';
 import type { Fact, Key } from './contracts.ts';
 import type { TicketNeed } from '../../tickets/contracts.ts';
 import { compact } from '../logic/json.ts';
 import {
   TICKET_GROUPS,
+  NEED_BY_GROUP,
   decide_ticket_presentation,
   ticket_actions,
   ticketIsTerminal,
-  type TicketGroup,
   type TicketPresentation as SharedTicketPresentation,
 } from '../../tickets/logic/status_presentation.ts';
 import { VIEW_CONFIG } from './configuration.ts';
@@ -26,9 +21,8 @@ export function sectionKey(
   return compact([section, owner, group, childFilter]);
 }
 /**
- * A record as the view sends it. Pending asks travel only on `GET /api/review/queue`, so
- * navigation views never spend their record budget on them. The change digest keeps them so a
- * changed ask still updates the navigation projection.
+ * Pending asks travel only on `GET /api/review/queue` to spare view record budgets, but the
+ * change digest keeps them so changes still update.
  */
 export function project(
   record: NavigationRecord,
@@ -60,64 +54,28 @@ export function project(
           'latest_ask_at',
           'latest_owner_message_sequence',
           ...(withPendingAsk ? ['pending_ask', 'pending_ask_identity'] : []),
-          'error_acknowledged_through_sequence',
           'attention',
         ].map((name) => [name, value[name]]),
       ),
     } as ViewRecord;
   }
   if (kind === 'ticket' || kind === 'manager') {
-    Object.assign(value, projectRecap(kind, id, value));
+    value.recap = projectRecap(value);
   }
   return { kind, id, value } as ViewRecord;
 }
-/** Inline recap or preview + content reference when a recap exceeds the inline budget. */
-export function projectRecap(
-  kind: 'ticket' | 'manager',
-  id: string,
-  value: Fact,
-): { recap: string; recap_reference: ViewContentReference | null } {
+export function projectRecap(value: Fact): string {
   const recap = String(value.recap ?? '');
-  const size = Buffer.byteLength(recap);
-  if (size > VIEW_CONFIG.inline_recap_bytes) {
-    return {
-      recap: String(value.recap_preview ?? ''),
-      recap_reference: {
-        owner: { kind, id },
-        version: createHash('sha256').update(recap).digest('hex'),
-        utf8_bytes: size,
-      },
-    };
-  }
-  return { recap, recap_reference: null };
+  return Buffer.byteLength(recap) > VIEW_CONFIG.inline_recap_bytes
+    ? String(value.recap_preview ?? '')
+    : recap;
 }
-/** The server's decision about a Ticket, with the one word for what it needs next. */
 export type TicketPresentation = SharedTicketPresentation & {
   needs: TicketNeed;
   awaiting_reply: boolean;
   awaiting_answer: boolean;
 };
 export { ticketIsTerminal };
-const NEED_BY_GROUP: Record<TicketGroup, TicketNeed> = {
-  awaiting_approval: 'owner_approval',
-  awaiting_answer: 'owner_answer',
-  assigned: 'owner_stage',
-  awaiting_reply: 'owner_reply',
-  status_awaiting_approval: 'agent_approval',
-  agent: 'working',
-  empty: 'ready',
-  blocked: 'blocked',
-  errored: 'errored',
-  backlog: 'backlog',
-  done: 'done',
-};
-/**
- * The one word for what a Ticket needs next. Unlike a list group, it names an unread message.
- * Backlog and done win over every waiting word, so a caller may pass null for those Tickets.
- */
-export function ticket_need(value: Fact, attention: Fact | null): TicketNeed {
-  return ticket_presentation(value, attention).needs;
-}
 export function ticket_presentation(
   value: Fact,
   attention: Fact | null,

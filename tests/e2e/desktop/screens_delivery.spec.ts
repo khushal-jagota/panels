@@ -1,8 +1,6 @@
 /**
- * Distinct risk: Chromium reuses a fixed-name file across a native screen swap,
- * or a loaded but unready document prevents recovery. A scripted peer isolates
- * this Electron scheme/renderer boundary; Fastify inject covers the real endpoint.
- * Reuse the existing desktop launcher, with no new host or product timing knobs.
+ * Risk: Chromium reuses a fixed-name file across a native screen swap, or a loaded but unready
+ * document prevents recovery.
  */
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -10,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ScreenPayload } from '../../../server/screens/contracts.ts';
 import { captureSuccess, expect, test } from '../support/fixtures.ts';
-import { launchDesktopApp } from '../support/desktop.ts';
+import { connectThisMac, launchDesktopApp } from '../support/desktop.ts';
 
 function snapshot(label: string, ready = true): { digest: string; payload: ScreenPayload } {
   const source: Record<string, string> = {
@@ -45,7 +43,6 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
     if (request.url === '/api/meta') {
       response.end(JSON.stringify({
         app_sha: current.toLowerCase().repeat(40),
-        // The newer shell also accepts an older server's bridge floor.
         compatibility: { desktop_shell: { minimum_bridge_version: 1 } },
         screens: { sha256: copies[current].digest },
         waiting_screens: waiting === null ? null : { sha256: copies[waiting].digest },
@@ -61,7 +58,6 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
       response.end(JSON.stringify(copy.payload));
       return;
     }
-    // Notifications and browser metadata are irrelevant to the scheme boundary.
     response.writeHead(404);
     response.end('{}');
   });
@@ -71,18 +67,14 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
   try {
     desktop = await launchDesktopApp({ localServerAddress: `http://127.0.0.1:${port}` });
     const page = desktop.window;
-    await page.getByRole('radio', { name: 'On this Mac', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.getByRole('radio', { name: 'Yes, connect to it', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.fill('#address', `http://127.0.0.1:${port}`);
-    await page.click('#connect');
+    await connectThisMac(page);
+    await page.waitForURL('panels://app/**');
     await expect(page.locator('h1')).toHaveText('Screen A', { timeout: 30_000 });
     await expect(page.locator('#script')).toHaveText('Script A');
     await expect.poll(() => downloads.some((entry) => entry.digest === copies.B.digest), { timeout: 30_000 }).toBe(true);
     await expect(page.locator('h1')).toHaveText('Screen A');
     for (const entry of downloads) {
-      expect(JSON.parse(entry.identity ?? '{}')).toMatchObject({ kind: 'desktop', bridge_version: 3 });
+      expect(JSON.parse(entry.identity ?? '{}')).toMatchObject({ kind: 'desktop', bridge_version: 8 });
       expect(entry.origin).toBeUndefined();
     }
 
@@ -112,11 +104,9 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
     const statePath = join(desktop.userData, 'screens/state.json');
     await expect.poll(async () => JSON.parse(await readFile(statePath, 'utf8')).rejected).toBe(copies.C.digest);
     await captureSuccess(page, 'screens-rollback.png');
-    // Reload cannot expose old editable screens while the server still names C.
     await page.reload();
     await expect(page.locator('h1')).toHaveText('Regular Staff could not open the update');
     await expect(page).toHaveURL('panels://recovery/');
-    // The real recovery bridge opens a usable, verified replacement.
     current = 'D';
     await page.getByRole('button', { name: 'Try again', exact: true }).click();
     await expect(page.locator('h1')).toHaveText('Screen D', { timeout: 35_000 });

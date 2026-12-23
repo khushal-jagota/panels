@@ -1,4 +1,14 @@
-/** Read-only derivation of every navigation root from canonical source rows. */
+import { USER_MESSAGE } from '../../shared/conversation.ts';
+import { CHIEF_LABEL } from '../../shared/identity.ts';
+import {
+  CHIEF_AGENT_KEY,
+  CHIEF_ID,
+  manager_agent_key,
+  supervisor_of_agent_key,
+  supervisor_with_id,
+  ticket_manager_fields,
+  type Supervisor,
+} from '../../managers/supervisors.ts';
 import { read_worker_setup } from '../../ticket_workspaces/worker_setup.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { NavigationKey, NavigationRecord } from '../contracts.ts';
@@ -22,8 +32,9 @@ export interface DerivedRoot {
   records: NavigationRecord[];
   dependencies: NavigationKey[];
 }
+const supervisor_key = ({ kind, id }: Supervisor): NavigationKey => [kind, id];
 export const parent = (row: Row): NavigationKey =>
-  row.manager_id ? ['manager', String(row.manager_id)] : ['chief', 'chief'];
+  supervisor_key(supervisor_with_id(String(row.manager_id)));
 const record = (kind: string, id: string, value: Row): NavigationRecord =>
   ({ kind, id, value }) as NavigationRecord;
 export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKey[] {
@@ -43,7 +54,10 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
       [id],
     ))
       add('ticket', row.blocked_ticket_id);
-  } else if (table === 'managers') {
+  } else if (table === 'managers' && id === CHIEF_ID)
+    // Its Tickets show nothing of this row, so a recap of The Boss leaves them alone.
+    add('chief', CHIEF_ID);
+  else if (table === 'managers') {
     add('manager', id);
     add('totals', 'manager:' + id);
     for (const ticket of sql.all<{ id: string }>(
@@ -53,7 +67,7 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
       for (const root of newRoots(sql, ['tickets', ticket.id])) add(...root);
     const agent = sql.get<{ conversation_id: string | null }>(
       'SELECT conversation_id FROM agents WHERE agent_key=? AND conversation_id IS NOT NULL',
-      ['manager_' + id],
+      [manager_agent_key(id)],
     );
     if (agent?.conversation_id) add('conversation', agent.conversation_id);
   } else if (table === 'projects') add('project', id);
@@ -63,10 +77,9 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
       [id],
     ))
       add('ticket', ticket.id);
-  else if (table === 'chief_settings') add('chief', 'chief');
   else if (table === 'agents') {
-    if (id === 'chief_of_staff') add('chief', 'chief');
-    else if (id.startsWith('manager_')) add('manager', id.slice('manager_'.length));
+    const supervisor = supervisor_of_agent_key(id);
+    if (supervisor) add(supervisor.kind, supervisor.id);
     const agent = sql.get<{ conversation_id: string | null }>(
       'SELECT conversation_id FROM agents WHERE agent_key=? AND conversation_id IS NOT NULL',
       [id],
@@ -122,15 +135,11 @@ export function derive(
       (integrity ? 't.integrity_error_reason,' : '') +
       (version < 7 ? 't.priority,' : '') +
       (hasColumn(sql, 'tickets', 'machine_id') ? 't.machine_id,' : '') +
-      "t.title,t.worker_type,t.stage,t.deadline,t.manager_kind,t.manager_id,t.conversation_id,t.ceiling,t.locale,(SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=t.id AND a.state!='closed') AS step_attempt_state,t.pending_proposal,t.is_backlogged,t.ceiling_holder,t.proposal_id,t.updated_at,t.created_at,t.recap" +
+      "t.title,t.worker_type,t.stage,t.deadline,t.manager_id,t.conversation_id,t.ceiling,t.locale,(SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=t.id AND a.state!='closed') AS step_attempt_state,t.pending_proposal,t.is_backlogged,t.ceiling_holder,t.proposal_id,t.updated_at,t.created_at,t.recap" +
       (version >= 11 ? ',t.recap_updated_at,t.recap_stage_changed' : '');
-    const t = sql.get<Row>(
-      'SELECT ' +
-        columns +
-        ',COALESCE(m.project_id,t.project_id) AS effective_project,CASE WHEN t.manager_id IS NOT NULL THEN m.project_id ELSE t.project_id END AS diagnostic_project FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id WHERE t.id=?',
-      [id],
-    );
+    const t = sql.get<Row>('SELECT ' + columns + ',t.project_id FROM tickets t WHERE t.id=?', [id]);
     if (!t) return result();
+    Object.assign(t, ticket_manager_fields(t.manager_id));
     if (!snapshots) dep('worker_types', t.worker_type);
     if (t.manager_id) dep('managers', t.manager_id);
     const blockers = sql.all<Row>(
@@ -166,7 +175,7 @@ export function derive(
         ticket_status: 'errored',
         blocked: live,
         integrity_error: { reason: safeReason(t.integrity_error_reason) },
-        project_id: t.diagnostic_project,
+        project_id: t.project_id,
         is_backlogged: Boolean(t.is_backlogged),
         recap_preview: recapPreview(String(t.recap)),
         ...(version >= 11
@@ -217,7 +226,7 @@ export function derive(
     if (version < 7) value.priority = t.priority;
     Object.assign(value, {
       ticket_status: status,
-      project_id: t.effective_project,
+      project_id: t.project_id,
       is_backlogged: Boolean(t.is_backlogged),
       ceiling_holder: JSON.parse(t.ceiling_holder),
       proposal_field: rawProposal?.field ?? null,
@@ -260,11 +269,13 @@ export function derive(
       dep('managers', id);
       const t = sql.get<Row>('SELECT * FROM managers WHERE id=?', [id]);
       if (!t) return result();
-      key = 'manager_' + id;
+      key = manager_agent_key(id);
       value = {
         title: t.title,
         project_id: t.project_id,
         settled: Boolean(t.settled),
+        // Only an archived Manager carries the field, so every other stored record keeps its hash.
+        ...(t.archived_at == null ? {} : { archived_at: t.archived_at }),
         sidebar_position: t.sidebar_position,
       };
       if (version >= 3)
@@ -279,12 +290,12 @@ export function derive(
       }
       if (version >= 11) value.recap_updated_at = t.recap_updated_at;
     } else {
-      key = 'chief_of_staff';
-      dep('chief_settings', key);
+      key = CHIEF_AGENT_KEY;
+      dep('managers', id);
       value = {
         label:
-          sql.get<{ label: string }>('SELECT label FROM chief_settings WHERE employee_id=?', [key])
-            ?.label ?? 'The Boss',
+          sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [id])?.title ??
+          CHIEF_LABEL,
       };
     }
     dep('agents', key);
@@ -309,7 +320,6 @@ export function derive(
       'conversations',
       'conversation_events',
       'conversation_lifecycle_facts',
-      'conversation_error_acknowledgements',
       'ticket_conversations',
     ])
       dep(table, id);
@@ -328,20 +338,14 @@ export function derive(
       value[key] = c[key];
     value.first_unread_owner_message_at =
       sql.get<{ created_at: number }>(
-        "SELECT created_at FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner' AND sequence>? ORDER BY sequence LIMIT 1",
+        `SELECT created_at FROM conversation_events WHERE conversation_id=? AND kind='${USER_MESSAGE}' AND sequence>? ORDER BY sequence LIMIT 1`,
         [id, c.owner_read_through_sequence],
       )?.created_at ?? null;
-    // The newest message to the owner bounds a Mark read from a card that never read its run.
     value.latest_owner_message_sequence =
       sql.get<{ sequence: number }>(
-        "SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner' ORDER BY sequence DESC LIMIT 1",
+        `SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='${USER_MESSAGE}' ORDER BY sequence DESC LIMIT 1`,
         [id],
       )?.sequence ?? null;
-    value.error_acknowledged_through_sequence =
-      sql.get<{ through_sequence: number }>(
-        'SELECT through_sequence FROM conversation_error_acknowledgements WHERE conversation_id=?',
-        [id],
-      )?.through_sequence ?? 0;
     value.lifecycle_summary = lifecycleSummary(sql, id);
     if (version === 4 || version === SCHEMA_VERSION) {
       dep('navigation_signal_publications', id);
@@ -387,15 +391,13 @@ export function derive(
     )) {
       const agentKey = a.agent_key;
       dep('agents', agentKey);
-      let owner: string | undefined;
-      if (agentKey === 'chief_of_staff') owner = 'chief';
-      else if (agentKey.startsWith('manager_')) {
-        owner = agentKey.slice('manager_'.length);
-        dep('managers', owner);
-        if (!sql.get('SELECT 1 FROM managers WHERE id=?', [owner])) continue;
+      const owner = supervisor_of_agent_key(agentKey);
+      if (owner?.kind === 'manager') {
+        dep('managers', owner.id);
+        if (!sql.get('SELECT 1 FROM managers WHERE id=?', [owner.id])) continue;
       }
-      if (owner !== undefined) {
-        const key: NavigationKey = [agentKey === 'chief_of_staff' ? 'chief' : 'manager', owner];
+      if (owner) {
+        const key: NavigationKey = [owner.kind, owner.id];
         addresses.set(compact(key), {
           key,
           value: {
@@ -418,9 +420,7 @@ export function derive(
             .filter((pair) => Array.isArray(pair) && pair.length === 2)
             .map((pair) => [String(pair[0]), String(pair[1])]),
         );
-    } catch {
-      /* Invalid historical identities supply no supervisor alias. */
-    }
+    } catch {}
     if (environment.PLAN_ACTOR === 'manager') {
       const owner = environment.PLAN_MANAGER_ID ?? '';
       dep('managers', owner);
@@ -454,14 +454,11 @@ export function derive(
       if (parentKind === 'manager') {
         dep('managers', parentId);
         if (!sql.get('SELECT 1 FROM managers WHERE id=?', [parentId])) return result();
-        children = sql.get<{ value: number }>(
-          'SELECT COUNT(*) AS value FROM tickets WHERE manager_id=?',
-          [parentId],
-        )!.value;
-      } else
-        children = sql.get<{ value: number }>(
-          "SELECT COUNT(*) AS value FROM tickets WHERE manager_kind='chief'",
-        )!.value;
+      }
+      children = sql.get<{ value: number }>(
+        'SELECT COUNT(*) AS value FROM tickets WHERE manager_id=?',
+        [parentId],
+      )!.value;
       conversations = sql.get<{ value: number }>(
         "SELECT COUNT(DISTINCT conversation_id) AS value FROM (SELECT json_extract(value,'$.conversation_id') AS conversation_id FROM navigation_records WHERE kind='address' AND json_extract(value,'$.parent_kind')=? AND json_extract(value,'$.parent_id')=? UNION ALL SELECT json_extract(value,'$.conversation_id') AS conversation_id FROM navigation_records WHERE kind='address' AND json_extract(value,'$.owner_kind')=? AND json_extract(value,'$.owner_id')=?)",
         [parentKind, parentId, parentKind, parentId],

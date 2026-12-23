@@ -1,6 +1,6 @@
-/** The Mac app restart that finishes an update. Session storage does not survive it, and a failed
- *  bridge call must not send the press to the web install, which leaves the Mac app behind. */
-import { describe, expect, it } from "vitest";
+/** Session storage does not survive the Mac app restart that finishes an update. */
+import { tabStorage } from "./support/tabStorage";
+import { describe, expect, it, vi } from "vitest";
 import { discardRestartCopy, keepForRestart, restoreAfterRestart, type RestartCopy, type RestartCopyStore } from "../src/lib/updates/restartHandoff";
 import { updateRoute } from "../src/lib/updates/route";
 
@@ -17,15 +17,70 @@ function memoryCopies(): RestartCopyStore & { copies: Map<string, RestartCopy> }
   const copies = new Map<string, RestartCopy>();
   return {
     copies,
+    async read(scope) { return copies.get(scope) ?? null; },
     async put(copy) { copies.set(copy.scope, structuredClone(copy)); },
     async take(scope) { const copy = copies.get(scope) ?? null; copies.delete(scope); return copy; },
   };
 }
 
 describe("Mac app restart handoff", () => {
+  // The composer can open before navigation identifies the home, on both launches.
+  it("saves without navigation and restores the draft and file once the home arrives", async () => {
+    vi.resetModules();
+    tabStorage();
+    vi.stubGlobal("document", { querySelector: () => ({content: "https://home"}) });
+    vi.stubGlobal("localStorage", new MemorySession());
+    const copies = memoryCopies();
+    const launch = async () => {
+      const { indexedRestartCopies } = await import("../src/lib/updates/restartHandoff");
+      Object.assign(indexedRestartCopies, copies);
+      const handoff = await import("../src/lib/updates/handoff");
+      handoff.restoreUpdateHandoff();
+      return handoff;
+    };
+    const first = await launch();
+    const earlier = JSON.stringify({ id: "before", words: "Before reload", files: [] });
+    sessionStorage.setItem("panels.pending-draft:owner:manager:team", earlier);
+    sessionStorage.setItem("panels.pending-draft:owner:chief", earlier);
+    await first.prepareUpdateScreenReplacement(false);
+    const key = "owner:chief";
+    const { saveDraft } = await import("../src/lib/outbox/drafts");
+    const { rememberAttachmentFile } = await import("../src/lib/outbox/files");
+    const attachment = { fileKey: "one", fileName: "note.txt", file: new File(["proof"], "note.txt"),
+      phase: "interrupted" } as Parameters<typeof rememberAttachmentFile>[0];
+    rememberAttachmentFile(attachment);
+    void saveDraft(key, { words: "Check the note", files: [attachment] });
+    await first.prepareUpdateScreenReplacement(true);
+
+    vi.resetModules();
+    vi.stubGlobal("sessionStorage", new MemorySession());
+    await launch();
+    const drafts = await import("../src/lib/outbox/drafts");
+    const opened = drafts.openDraft(key);
+    const { selectMessageHome } = await import("../src/lib/outbox/storage");
+    selectMessageHome("proof");
+    await opened;
+    await drafts.openDraft("owner:manager:team");
+    expect(drafts.draftWords.get("owner:manager:team")).toBe("Before reload");
+    expect(drafts.draftWords.get(key)).toBe("Check the note");
+    expect(await drafts.draftFiles.get(key)?.[0]?.file?.text()).toBe("proof");
+    expect(copies.copies.size).toBe(0);
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
   // Risk: a draft, an unsent message or the id that finds saved writes is lost in the restart.
   it("carries edits and handoff ids to the new session once, and nothing else", async () => {
+    tabStorage();
     const before = new MemorySession();
+    before.setItem("panels.restart-fields", JSON.stringify(["panels.update-session:https://home", "panels.update-fields:https://home"]));
+    const { moveEntries } = await import("../src/lib/outbox/move");
+    const edit = { words: "Check the invoice", files: [{fileKey:"one",fileName:"invoice.pdf", uploadId:"ready", phase:"ready"}],
+      operationId:"withdraw-once", messageId:"message", conversationId:"chat", heldPromptId:"held" };
+    const source: [string,string][] = [['panels.held-edit:["owner:chief","chat"]', JSON.stringify(edit)]];
+    await moveEntries(source);
+    before.setItem("password", "private");
+
     before.setItem("panels:composer-draft:owner:chief", "half a thought");
     before.setItem("panels.sent-messages.owner:chief", "[]");
     before.setItem("panels.update-session:https://home", "write-session");
@@ -37,10 +92,35 @@ describe("Mac app restart handoff", () => {
 
     const after = new MemorySession();
     after.setItem("panels:composer-draft:owner:chief", "typed after the restart");
-    expect(await restoreAfterRestart(after, copies, "https://home", 2_000)).toBe(4);
+    expect(await restoreAfterRestart(after, copies, "https://home", 2_000)).toBe(2);
+    vi.resetModules();
+    vi.stubGlobal("sessionStorage", after);
+    const {savedEdit,saveDraft} = await import("../src/lib/outbox/drafts");
+    const resumed = (await savedEdit("owner:chief"))!;
+    expect(resumed).toEqual(edit);
+    const { withdrawEdit } = await import("../src/lib/conversation/sentMessages/heldEdit");
+    const withdraw = vi.fn(async () => true);
+    await Promise.all([withdrawEdit(resumed, withdraw), withdrawEdit(resumed, withdraw)]);
+    expect(withdraw).toHaveBeenCalledExactlyOnceWith("held", "withdraw-once");
+    await saveDraft("owner:chief", {edit:undefined, words:resumed.words, files:resumed.files});
+    window.dispatchEvent(new Event("pagehide"));
+    await moveEntries(source);
+    vi.resetModules();
+    const restarted = await import("../src/lib/outbox/drafts");
+    expect(await restarted.savedEdit("owner:chief")).toBeUndefined();
+    expect(restarted.draftWords.get("owner:chief")).toBe(edit.words);
+    expect(restarted.draftFiles.get("owner:chief")).toMatchObject([{fileName:"invoice.pdf", uploadId:"ready"}]);
+    const { list } = await import("../src/lib/outbox/storage");
+    expect(await list(restarted.draftPrefix("owner:chief"))).toHaveLength(1);
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    const oldDraft: [string, string][] = [["panels:composer-draft:owner:manager:team", "Check the schedule"]];
+    await moveEntries(oldDraft);
+    await moveEntries(oldDraft);
+    expect(await list(restarted.draftPrefix("owner:manager:team"))).toHaveLength(1);
+    expect(after.getItem("password")).toBeNull();
     expect(after.getItem("panels:composer-draft:owner:chief")).toBe("typed after the restart");
     expect(after.getItem("panels.update-session:https://home")).toBe("write-session");
-    expect(after.getItem("panels.attachment-update-session:https://home")).toBe("file-session");
+    expect(after.getItem("panels.attachment-update-session:https://home")).toBeNull();
     expect(after.getItem("panels.update-fields:https://home")).toBe("[{\"value\":\"edited\"}]");
     expect(after.getItem("panels:review-decision:t1")).toBeNull();
     expect(copies.copies.size).toBe(0);
@@ -58,7 +138,6 @@ describe("Mac app restart handoff", () => {
     expect(session.getItem("panels:composer-draft:owner:chief")).toBeNull();
     expect(copies.copies.size).toBe(0);
 
-    // The update stopped without a restart. A later launch must not bring back the old draft.
     await keepForRestart(session, copies, "https://home", 1_000);
     await discardRestartCopy(session, copies, "https://home");
     expect(await restoreAfterRestart(new MemorySession(), copies, "https://home", 2_000)).toBe(0);
@@ -69,7 +148,7 @@ describe("Mac app restart handoff", () => {
 
   it("refuses to report a copy that was not written", async () => {
     const session = new MemorySession();
-    const failing: RestartCopyStore = { put: async () => { throw new Error("disk full"); }, take: async () => null };
+    const failing: RestartCopyStore = { read: async () => null, put: async () => { throw new Error("disk full"); }, take: async () => null };
     await expect(keepForRestart(session, failing, "https://home")).rejects.toThrow("disk full");
   });
 });

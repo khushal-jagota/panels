@@ -78,7 +78,6 @@ type Turn = { token: TurnToken; accepted: Deferred<void> };
 export const bridge = fileURLToPath(new URL('./session.ts', import.meta.url));
 export class MastraChild implements BackendChild {
   default_model_ids?: string[];
-  readonly stop_outside_lock = false;
   private readonly host: Host;
   private readonly options: Options;
   private readonly environment: Record<string, string>;
@@ -398,6 +397,9 @@ export class MastraChild implements BackendChild {
     throw new PermissionAnswerWriteFailed(id);
   }
   async answer_user_input(id: string): Promise<never> {
+    throw new UserInputAnswerWriteFailed(id);
+  }
+  async decline_user_input(id: string): Promise<never> {
     throw new UserInputAnswerWriteFailed(id);
   }
   async withdraw_delivery() {

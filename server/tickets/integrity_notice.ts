@@ -1,4 +1,3 @@
-/** Startup faults use the ordinary owner-to-Chief system-message door. */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
@@ -27,7 +26,7 @@ export async function notify_chief(
         { principal: OWNER, conversationId: null },
         CHIEF,
         `The Ticket '${row.title}' is unusable because its saved record is invalid. ` +
-          `Reason: ${String(issue.detail.reason)}. Panels remains available. ` +
+          `Reason: ${String(issue.detail.reason)}. Regular Staff remains available. ` +
           'Inspect this Ticket before any repair.',
         'queue',
         { system_message: true },

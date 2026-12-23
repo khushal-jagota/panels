@@ -1,4 +1,4 @@
-/** A replaced run and its recovery evidence commit together through one invocation writer. */
+import { turn_was_cancelled } from '../conversation/cancellations.ts';
 import type { ChildReference } from '../conversation/backends/contracts.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { import_captured_turns } from '../conversation/deploy_interruptions/data.ts';
@@ -77,6 +77,16 @@ function answers_the_agent_may_not_have(
           ],
         ),
       );
+      if (args.user_input_action === 'decline') {
+        const texts = [...questions.values()].map((text) => `"${text}"`).join(', ');
+        lines.push(
+          `Before the restart you asked: ${texts || `"${args.request_id}"`}. The user declined to answer. ` +
+            (never_reached
+              ? 'That decline never reached you.'
+              : 'That decline may already have reached you before the restart.'),
+        );
+        continue;
+      }
       asked = args.answers.map((answer) => [
         questions.get(answer.question_id) ?? answer.question_id,
         answer.answers.join(', '),
@@ -97,22 +107,19 @@ export function close_run_and_record_machine_process_interruption(
   reference: ChildReference,
   replaced_by: string,
   now_ms: number,
-  options: { undelivered_message?: string | null } = {},
 ): void {
   database.write((tx) => {
     const conversation_id = reference.conversation_id,
       now = Math.floor(now_ms / 1000);
     close_child_in_transaction(tx, reference, now_ms);
-    const turns = read_unresolved_turns(tx, { conversation_ids: [conversation_id] });
+    // Stop means stop: a turn that someone cancelled is not work to continue.
+    const turns = read_unresolved_turns(tx, { conversation_ids: [conversation_id] }).filter(
+      (turn) => !turn_was_cancelled(tx, turn),
+    );
     const notes = new Map<string, string>();
     for (const turn of turns) {
       const key = JSON.stringify([turn.conversation_id, turn.turn_number]);
-      let note = answers_the_agent_may_not_have(tx, reference, turn.turn_number);
-      if (options.undelivered_message != null)
-        note =
-          'The message that opened this turn never reached you: your machine ' +
-          `restarted before fetching it. The message was: ${options.undelivered_message}` +
-          (note === null ? '' : ' ' + note);
+      const note = answers_the_agent_may_not_have(tx, reference, turn.turn_number);
       if (note !== null) notes.set(key, note);
     }
     if (turns.length)
