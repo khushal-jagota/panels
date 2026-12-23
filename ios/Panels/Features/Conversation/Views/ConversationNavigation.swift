@@ -59,6 +59,24 @@ enum ConversationLayout {
     func keepsKeyboard(for owner: ConversationOwner) -> Bool { up && holder?.owner == owner }
 }
 
+extension EnvironmentValues {
+    /// The home bar's inset, never the keyboard's.
+    @Entry var homeBarInset: CGFloat = 0
+}
+
+/// Measures the home bar once for the whole app, so a new dock takes its place in its first frame.
+/// A view must not ask the window for this inset: during a layout, that question never ends.
+struct MeasuresHomeBar: ViewModifier {
+    @State private var inset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content.environment(\.homeBarInset, inset).background {
+            Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset = $0 }
+                .ignoresSafeArea(.keyboard)
+        }
+    }
+}
+
 /// Each page's docked conversation model and voice recorder, by owner. The full conversation
 /// opened from that page uses the same model, so the draft, the outbox state, the transcript
 /// and the read point stay one, and the same recorder, so a recording keeps going into it.
@@ -337,11 +355,7 @@ private struct ConversationSurface: View {
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboardUp = ConversationKeyboard.shared.up
-    /// The window's bottom inset: the home bar's, never the keyboard's. Read with the layout,
-    /// so the dock takes its place in its first frame.
-    private var homeBarInset: CGFloat {
-        UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.bottom ?? 0
-    }
+    @Environment(\.homeBarInset) private var homeBarInset
     /// How far the thread is scrolled from its top, up to the fade's depth under a machine label.
     @State private var threadScrolledFromTop: CGFloat = 0
     @State private var machineLinesHeight: CGFloat = 0

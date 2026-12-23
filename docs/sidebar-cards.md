@@ -22,6 +22,8 @@ Use the first applicable entry. Break ties in request order.
 5. Setup for this device, then setup for other devices.
 6. Cleanup.
 
+A Mac app that is too old for its home shows “Update Regular Staff” in place of a refresh, because it cannot open the newer screens. Update opens the bundled update page.
+
 A problem or version interrupts at once. After the interruption, the same step can return. Defer the next step until the app opens again. A width change or a new screen keeps the same choice.
 
 Keep the × visible on setup and cleanup steps, even on touch screens. Dismissal permanently hides that request on the device. Keep the action in Settings. Give each device its own stable request ID. Problems and versions have no ×.
