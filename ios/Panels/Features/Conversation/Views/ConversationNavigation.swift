@@ -1223,7 +1223,9 @@ struct ConversationModelSheet: View {
 
     private func start(_ backends: [TicketBackend]) -> ModelChoice {
         let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
-        let card = locked ? nil : backends.first { $0.id == current } ?? backends.first
+        // A chosen agent stays. Without one, the sheet starts on an agent that can be picked.
+        let card = locked ? nil : backends.first { $0.id == current && (model.backendKey != nil || $0.selectable) }
+            ?? backends.first(where: \.selectable)
         let backend = locked ? model.backendKey ?? "" : card?.id ?? ""
         let sameBackend = backend == model.backendKey
         return ModelChoice(backend: backend, model: (sameBackend ? model.selectedModel : nil) ?? "",

@@ -120,6 +120,40 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(ModelName.format("test-model", label: "test-model"), "Test Model")
     }
 
+    // Risk: an agent that cannot be picked disappears, loses its saved model, or can still be written.
+    func testTheHomesReadinessDecidesWhatCanBePicked() throws {
+        func card(_ key: String, reason: String? = nil, models: String, stale: Bool = false, warning: String? = nil, read: String? = nil) -> String {
+            let quoted = { (text: String?) in text.map { "\"\($0)\"" } ?? "null" }
+            return #"{"backend_key":"\#(key)","installed":true,"identity":{"status":"unauthenticated"},"reasoning_effort_options":[],"model_read":\#(quoted(read)),"available_models":[\#(models)],"readiness":{"selectable":\#(reason == nil),"reason":\#(quoted(reason)),"login":{"state":"unknown","last_good_at":null,"stale":false,"reason":null},"models":{"last_good_at":"2026-12-20T09:05:00.000Z","stale":\#(stale),"reason":\#(quoted(warning))}}}"#
+        }
+        func list(_ cards: [String]) throws -> [TicketBackend] {
+            try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(#"{"backends":[\#(cards.joined(separator: ","))]}"#.utf8)).pickerChoices()
+        }
+        let opus = #"{"model_id":"opus","display_name":"Opus","enabled":true}"#
+        let cards = try list([card("claude", models: opus, stale: true, warning: "Slow."), card("codex", reason: "Codex is not signed in.", models: ""),
+                              card("gemini", models: opus, read: "levels_missing"), card("open", models: opus, read: "something_new")])
+        XCTAssertEqual(cards.map(\.id), ["claude", "codex", "gemini", "open"])
+
+        let saved = ModelChoice(backend: "codex", model: "gpt-9", effort: "high")
+        var picks = ModelChoice()
+        picks.fill(from: saved, in: cards)
+        XCTAssertEqual([picks.backend, picks.model, picks.effort], ["codex", "gpt-9", "high"])
+        XCTAssertEqual(picks.rows(in: cards[1]).map(\.name), ["Gpt 9"])
+        XCTAssertFalse(picks.usable(in: cards[1]))
+        picks.selectBackend("claude", in: cards)
+        picks.model = "opus"
+        XCTAssertTrue(picks.usable(in: cards[0]))
+        picks.selectBackend("codex", in: cards)
+        XCTAssertEqual(picks.backend, "claude", "A tap on an agent that cannot be picked does nothing")
+
+        let read = try XCTUnwrap(PanelsUpdateStatus.timestamp("2026-12-20T09:05:00.000Z"))
+        XCTAssertEqual(cards.pickerNotes(selected: "claude", drivers: nil, now: read),
+                       ["Codex is not signed in.", "Slow. Showing the reading from \(AgeText.moment(read, now: read))."])
+        XCTAssertEqual(cards.pickerNotes(selected: "gemini", drivers: nil), ["Codex is not signed in.", "Gemini could not read every model."])
+        XCTAssertEqual(cards.pickerNotes(selected: "open", drivers: nil), ["Codex is not signed in."])
+        XCTAssertEqual(try list([card("claude", models: opus, warning: "No answer.")]).pickerNotes(selected: "claude", drivers: nil), ["No answer."])
+    }
+
     private func cards(_ models: String, efforts: String = #"["low","high"]"#) throws -> [TicketBackend] {
         let json = #"{"backends":[{"backend_key":"claude","installed":true,"default_model_id":"opus","reasoning_effort_options":EFFORTS,"available_models":[MODELS]}]}"#
             .replacingOccurrences(of: "EFFORTS", with: efforts).replacingOccurrences(of: "MODELS", with: models)

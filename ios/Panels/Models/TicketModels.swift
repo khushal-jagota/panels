@@ -208,14 +208,21 @@ enum ModelName {
 
 struct TicketBackendCatalog: Decodable, Sendable {
     let backends: [TicketBackend]
+}
 
-    func pickerChoices() -> [TicketBackend] {
-        backends.filter { card in
-            card.installed
-                && card.identity?.status != "unauthenticated"
-                && card.availableModels.contains(where: \.enabled)
-        }
+/// The home's own answer about an agent. Older homes omit it.
+struct BackendReadiness: Decodable, Sendable {
+    struct Read: Decodable, Sendable {
+        /// Login only: `signed_in`, `signed_out`, `unconfirmed` or `unknown`.
+        var state: String? = nil
+        let lastGoodAt: String?
+        let stale: Bool
+        let reason: String?
     }
+    let selectable: Bool
+    let reason: String?
+    let login: Read
+    let models: Read
 }
 enum ModelListNote: Equatable {
     case loading, unavailable
@@ -279,10 +286,13 @@ struct ModelChoice: Equatable, Sendable {
         effort = ""
     }
 
+    /// Whether the sheet's button can write these picks.
+    func usable(in card: TicketBackend?) -> Bool { card?.selectable == true && picked(in: card) != nil }
+
     mutating func selectBackend(_ key: String, in cards: [TicketBackend]) {
-        guard key != backend else { return }
-        filled = true
         let card = cards.first { $0.id == key }
+        guard key != backend, card?.selectable != false else { return }
+        filled = true
         backend = key
         model = card?.choice(card?.defaultModelId)?.id ?? ""
         effort = card?.defaultReasoningEffort ?? ""
@@ -311,7 +321,12 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
     let defaultReasoningEffort: String?
     /// The backend reports allowance usage. Older servers omit it.
     var reportsAllowanceUsage: Bool? = nil
+    var readiness: BackendReadiness? = nil
+    /// Says what a finished model read lacks.
+    var modelRead: String? = nil
     var id: String { backendKey }
+    /// A home without `readiness` lists only agents that can be picked.
+    var selectable: Bool { readiness?.selectable ?? true }
     var offersReasoning: Bool {
         !reasoningEffortOptions.isEmpty || availableModels.contains { !($0.reasoningEffortOptions ?? []).isEmpty }
     }

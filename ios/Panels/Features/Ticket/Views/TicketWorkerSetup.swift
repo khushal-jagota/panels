@@ -12,7 +12,7 @@ struct TicketWorkerSetup: View {
     @State private var read = ModelListRead()
     private var selected: TicketBackend? { backends.first { $0.id == choice.backend } }
     private var efforts: [String] { choice.efforts(in: selected) }
-    private var canSave: Bool { choice.picked(in: selected) != nil }
+    private var canSave: Bool { choice.usable(in: selected) }
 
     // An effort-only edit must preserve the original ID or inherited default.
     private var savedModel: String? {
@@ -40,16 +40,22 @@ struct TicketWorkerSetup: View {
             if !backends.isEmpty {
                 Picker("Backend", selection: Binding(get: { choice.backend }, set: { choice.selectBackend($0, in: backends) })) {
                     if selected == nil { Text("Choose a backend").tag(choice.backend) }
-                    ForEach(backends) { item in Text(item.label(in: store.drivers)).tag(item.id) }
+                    ForEach(backends) { item in Text(item.label(in: store.drivers)).tag(item.id).selectionDisabled(!item.selectable) }
                 }
             }
+            ModelListNotes(cards: backends, selected: choice.backend)
             if selected != nil {
                 Picker("Model", selection: $choice.model) {
                     if choice.model.isEmpty { Text("Choose a model").tag("") }
                     ForEach(choice.rows(in: selected)) { item in Text(item.name).tag(item.id) }
-                }
+                }.disabled(selected?.selectable == false)
             }
             if !efforts.isEmpty {
+                Group {
+                }.disabled(selected?.selectable == false)
+            }
+            if !efforts.isEmpty {
+                Group {
                 if choice.effort.isEmpty {
                     Menu {
                         ForEach(efforts, id: \.self) { effort in
@@ -65,6 +71,7 @@ struct TicketWorkerSetup: View {
                         ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
                     }
                 }
+                }.disabled(selected?.selectable == false)
             }
             if let shownError = read.error(catalog) { Text(shownError).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
         }

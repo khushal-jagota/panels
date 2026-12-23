@@ -30,6 +30,7 @@ struct BackendCard: Decodable, Sendable {
     /// Only a refreshed read asks the machine.
     var installFailure: String? = nil
     var pendingUpdate: BackendUpdate? = nil
+    var readiness: BackendReadiness? = nil
 }
 struct BackendCards: Decodable, Sendable { let backends: [BackendCard] }
 
@@ -65,7 +66,7 @@ enum BackendWords {
         "\(label) on \(machine) could not be read just now. " + (readAt.map { "Showing the reading from \(readTime($0, now: now))." } ?? "No reading yet.")
     }
 
-    private static func readTime(_ value: String, now: Date) -> String {
+    static func readTime(_ value: String, now: Date) -> String {
         PanelsUpdateStatus.timestamp(value).map { AgeText.moment($0, now: now) } ?? value
     }
 
@@ -98,9 +99,36 @@ enum BackendWords {
 extension BackendCard {
     enum Login: Equatable { case `in`(String?), out, unconfirmed, unknown }
 
-    /// An agent whose card names no account counts as signed in while its model list is clean.
     /// A login that Regular Staff cannot confirm has a reason, and a new sign-in fixes it.
     var login: Login {
+        guard let readiness else { return loginWithoutReadiness }
+        return switch readiness.login.state {
+        case "signed_in": .in(identity?.accountLabel)
+        case "signed_out": .out
+        case "unconfirmed": .unconfirmed
+        default: .unknown
+        }
+    }
+    var canBeSignedIn: Bool { canSignIn == true && installed }
+    var canBeInstalled: Bool { canSignIn == true && canInstall == true && !installed }
+}
+
+// MARK: - A home without `readiness`. Delete this part when no such home remains.
+
+extension TicketBackendCatalog {
+    /// The home decides what can be picked. Without its answer, only usable agents are listed.
+    func pickerChoices() -> [TicketBackend] {
+        backends.filter { card in
+            card.readiness != nil || card.installed
+                && card.identity?.status != "unauthenticated"
+                && card.availableModels.contains(where: \.enabled)
+        }
+    }
+}
+
+extension BackendCard {
+    /// An agent whose card names no account counts as signed in while its model list is clean.
+    var loginWithoutReadiness: Login {
         switch identity?.status {
         case "authenticated": .in(identity?.accountLabel)
         case "unauthenticated": .out
@@ -108,8 +136,24 @@ extension BackendCard {
         default: !availableModels.isEmpty && diagnoses.isEmpty ? .in(nil) : .unknown
         }
     }
-    var canBeSignedIn: Bool { canSignIn == true && installed }
-    var canBeInstalled: Bool { canSignIn == true && canInstall == true && !installed }
+}
+
+// MARK: - The notes of a model picker, from web/src/lib/conversation/modelPicker.ts
+
+extension [TicketBackend] {
+    /// Why an agent cannot be picked, word for word, then what the picked agent's list lacks.
+    func pickerNotes(selected: String, drivers: DriverCatalog?, now: Date = .now) -> [String] {
+        var notes = compactMap { $0.selectable ? nil : $0.readiness?.reason }
+        guard let card = first(where: { $0.id == selected }), card.selectable else { return notes }
+        if let models = card.readiness?.models, let reason = models.reason {
+            if models.stale, let read = models.lastGoodAt {
+                notes.append("\(reason) Showing the reading from \(BackendWords.readTime(read, now: now)).")
+            } else { notes.append(reason) }
+        } else if ["levels_missing", "model_refused"].contains(card.modelRead), !card.choices.isEmpty {
+            notes.append("\(card.label(in: drivers)) could not read every model.")
+        }
+        return notes
+    }
 }
 
 struct BackendMachine: Identifiable, Sendable {
