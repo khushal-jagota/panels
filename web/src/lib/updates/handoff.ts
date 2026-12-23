@@ -5,7 +5,10 @@ import { signalWithLimit } from '../requestLimit/limit';
 import { REQUEST_LIMIT_MS } from '../requestLimit/config';
 import { noteUpdateRefusal, updateRefusal } from './writePause';
 import { refreshScreen } from '../resourceVersions/refresh';
-import { discardRestartCopy, indexedRestartCopies, keepForRestart, restoreAfterRestart } from './restartHandoff';
+import { stageMessages, moveStagedMessages } from '../outbox/move';
+import { messagesReady, startMessageStorage } from '../outbox/storage';
+import { flushDrafts } from '../outbox/drafts';
+import { keepField, discardRestartCopy, indexedRestartCopies, keepForRestart, restoreAfterRestart } from './restartHandoff';
 
 export interface RecoveredDraft { id: string; label: string; value: string }
 export const recoveredDrafts = writable<RecoveredDraft[]>([]);
@@ -36,7 +39,7 @@ export function cancelUpdateScreenReplacement(): void {
 function sessionId(): string {
   if (session) return session;
   session = sessionStorage.getItem(SESSION_KEY + ':' + serverScope()) || randomClientId();
-  sessionStorage.setItem(SESSION_KEY + ':' + serverScope(), session);
+  keepField(SESSION_KEY + ':' + serverScope(), session);
   return session;
 }
 async function database(): Promise<IDBDatabase> {
@@ -81,16 +84,16 @@ export async function settleRefusedWrite(id: string): Promise<void> {
 function addRecovery(value: RecoveredDraft): void {
   recoveredDrafts.update(values => {
     const next = [...values.filter(item => item.id !== value.id), value];
-    sessionStorage.setItem(recoveryKey(), JSON.stringify(next));
+    keepField(recoveryKey(), JSON.stringify(next));
     return next;
   });
 }
 export function dismissRecoveredDraft(id: string): void {
   const fields = readFields().filter(field => field.id !== id);
-  sessionStorage.setItem(fieldsKey(), JSON.stringify(fields));
+  keepField(fieldsKey(), JSON.stringify(fields));
   recoveredDrafts.update(values => {
     const next = values.filter(value => value.id !== id);
-    sessionStorage.setItem(recoveryKey(), JSON.stringify(next));
+    keepField(recoveryKey(), JSON.stringify(next));
     return next;
   });
 }
@@ -98,17 +101,21 @@ export function recoverUpdateWrites(appSha: string): Promise<void> {
   if (isUpdateScreenReplacement()) return Promise.resolve();
   if (recovering) return recovering;
   recovering = (async () => {
+    await messagesReady();
     const entries = await stored('readonly', store => store.getAll()) as SavedWrite[];
     const own = entries.filter(entry => entry.id.startsWith(sessionId() + ':') && !live.has(entry.id));
     // Screens from before this rule could keep one. It goes, and is never sent.
     for (const entry of own) if (isSignInWrite(entry.method, entry.input)) await settleRefusedWrite(entry.id);
     const pending = own.filter(entry => !isSignInWrite(entry.method, entry.input));
-    const { restoreAttachmentUpdateHandoff, UPLOAD_ROOTS } = await import('../conversation/attachmentUploads/updateHandoff');
+    const { restoreFiles, UPLOAD_ROOTS } = await import('../outbox/files');
+    // Already saved by the message outbox. The update replay must never become a second sender.
+    const owned = (entry: SavedWrite) => /\/conversation\/send$|\/held-prompts\/[^?]+\?for=edit/.test(entry.input);
+    for (const entry of pending.filter(owned)) await settleRefusedWrite(entry.id);
     const uploads = pending.filter(entry => UPLOAD_ROOTS.some(root => entry.input.startsWith(root)));
     // The upload owner needs response IDs and the original File. It owns continuation.
     for (const entry of uploads) await settleRefusedWrite(entry.id);
-    await restoreAttachmentUpdateHandoff(uploads);
-    for (const entry of pending.filter(entry => !uploads.includes(entry)).sort((a, b) => a.order - b.order)) {
+    await restoreFiles(uploads);
+    for (const entry of pending.filter(entry => !uploads.includes(entry) && !owned(entry)).sort((a, b) => a.order - b.order)) {
       if (!entry.id.startsWith(sessionId() + ':') || live.has(entry.id)) continue;
       await settleRefusedWrite(entry.id);
       const headers = new Headers(entry.headers);
@@ -174,7 +181,7 @@ export function startUpdateHandoff(): () => void {
         ? element.checked : undefined;
       fields.set(identity.id, { ...identity, value: checked === undefined ? value : `${checked ? 'Selected' : 'Not selected'}: ${value}` });
     }
-    sessionStorage.setItem(fieldsKey(), JSON.stringify([...fields.values()]));
+    keepField(fieldsKey(), JSON.stringify([...fields.values()]));
   };
   const save = (event: Event): void => {
     const element = event.target;
@@ -202,19 +209,28 @@ export async function prepareUpdateScreenReplacement(restart = false): Promise<v
     capture?.();
     const { keepVoiceNotesForReload } = await import('../conversation/voiceNotes.svelte');
     await keepVoiceNotesForReload();
-    const { prepareAttachmentUpdateHandoff } = await import('../conversation/attachmentUploads/updateHandoff');
-    await prepareAttachmentUpdateHandoff();
+    const { flushFiles } = await import('../outbox/files');
+    await messagesReady();
+    await flushFiles();
+    await flushDrafts();
     await writes;
     if (restart) await keepForRestart(sessionStorage, indexedRestartCopies, serverScope());
   } catch (error) { cancelUpdateScreenReplacement(); throw error; }
 }
 
-/** Restore files before their composer mounts; admission reconciliation runs later. */
-export async function restoreUpdateHandoff(): Promise<void> {
-  if (typeof indexedDB !== 'undefined')
-    await restoreAfterRestart(sessionStorage, indexedRestartCopies, serverScope()).catch(error =>
-      console.warn('Panels could not restore edits after the restart', error));
-  const { restoreAttachmentUpdateHandoff } = await import('../conversation/attachmentUploads/updateHandoff');
-  await restoreAttachmentUpdateHandoff([]);
+/** The screen mounts immediately. Sending waits for this home's saved work. */
+export function restoreUpdateHandoff(): void {
+  const scope = serverScope();
+  const stage = () => stageMessages(scope, sessionStorage, localStorage);
+  try { stage(); } catch { /* Retry before the first send. */ }
+  startMessageStorage(async () => {
+    stage();
+    await restoreAfterRestart(sessionStorage, indexedRestartCopies, scope, Date.now(), stage);
+    await moveStagedMessages(scope, localStorage);
+    const { restoreFiles } = await import('../outbox/files');
+    await restoreFiles([]);
+    for (const field of readFields()) addRecovery(field);
+    for (const value of JSON.parse(sessionStorage.getItem(recoveryKey()) ?? '[]') as RecoveredDraft[]) addRecovery(value);
+  });
 }
 declare global { interface Window { __panelsCancelScreenReplacement?: () => void; __panelsPrepareScreenReplacement?: (options?: { restart?: boolean }) => Promise<boolean> } }

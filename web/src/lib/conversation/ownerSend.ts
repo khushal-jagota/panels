@@ -12,7 +12,7 @@ export function ownerSendPath(owner: SendOwner): string {
 
 export function postOwnerSend(path: string, body: OwnerSendBody): Promise<DeliveredMessage> {
   return mutateJson<DeliveredMessage>(path, {
-    method: "POST",
+    method: "POST", keptInOutbox: true,
     body,
     transport: body.conversation_id !== null && body.sender_message_id && body.content.every(piece => piece.piece === "text")
       ? "identified-send" : "http",

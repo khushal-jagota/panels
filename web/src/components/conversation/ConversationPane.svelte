@@ -220,7 +220,7 @@
     onDeclineUserInput?: () => Promise<boolean> | boolean | void;
     onCancelTurn?: () => void;
     /** ``forEdit``: Edit took the message back to the composer (no "Discarded" row). */
-    onDiscardHeldPrompt?: (messageId: string, operationId?: string) => Promise<boolean | void> | void;
+    onDiscardHeldPrompt?: (messageId: string, operationId?: string, origin?: string) => Promise<boolean | void> | void;
     onStopDrawingHeldPrompt?: (senderMessageId: string) => Promise<void> | void;
     onSendHeldPromptAgain?: (senderMessageId: string) => Promise<void> | void;
     onPromoteHeldPrompt?: (

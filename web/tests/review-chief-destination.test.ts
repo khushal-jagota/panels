@@ -14,7 +14,7 @@ it('sends a Chief message to the conversation Chief is in at send time', async (
   let chiefConversation = 'conversation-1';
   const composer = new ReviewReplyComposer({
     draftKey: 'review-chief-destination-test', attachmentDraftId: 'review-chief-destination-test', owner: { kind: 'chief', id: 'chief' },
-    destination: () => chiefConversation, attemptKey: 'review-chief-destination-attempts', attemptMetadataKey: 'review-chief-destination-meta'
+    destination: () => chiefConversation
   });
   composer.uploadDestination = { kind: 'chief', id: 'chief', expected_conversation_id: 'conversation-1' };
   composer.ready = true;

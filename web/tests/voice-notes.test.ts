@@ -72,8 +72,8 @@ it("keeps a failed note through a reload until Retry or Cancel, and never past t
   await answered();
   answers[0].resolve("Spoken.");
   await vi.waitFor(() => expect(after.draft.text).toBe("Spoken."));
-  await vi.waitFor(() => expect(window.sessionStorage.length, "only the draft stays").toBe(1));
-  const { recallVoiceRecording } = await import("../src/lib/conversation/sentMessages/store");
+  await vi.waitFor(() => expect(window.sessionStorage.length - Number(!!sessionStorage.getItem("panels.restart-fields")), "only the draft stays").toBe(1));
+  const { recallVoiceRecording } = await import("../src/lib/outbox/draftPieces");
   expect(await recallVoiceRecording(KEY)).toBeNull();
 });
 

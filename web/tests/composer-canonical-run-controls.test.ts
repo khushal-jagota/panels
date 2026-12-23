@@ -1,16 +1,13 @@
+import { tabStorage } from "./support/tabStorage";
+import { moveEntries } from "../src/lib/outbox/move";
 import { messageUploads, requestContent } from "../src/lib/conversation/sentMessages/parts";
 import { expect, it, vi } from "vitest";
 import { sendBodyFor } from "../src/lib/conversation/composer";
-import { recallSentMessages, saveSentMessages } from "../src/lib/conversation/sentMessages/store";
+import { recallSentMessages, saveSentMessages } from "./support/outbox";
 import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 
 it("reopens an uncertain outgoing send with the same exact run intent and old absent fields", async () => {
-  const stored = new Map<string, string>();
-  vi.stubGlobal("window", {sessionStorage: {
-    get length() {return stored.size;}, key: (index: number) => [...stored.keys()][index] ?? null,
-    getItem: (key: string) => stored.get(key) ?? null,
-    setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)
-  }});
+  tabStorage();
   try {
     const sent = (messageId: string, text: string, request: Partial<SentMessage["request"]>, extra: Partial<SentMessage> = {}): SentMessage => ({
       messageId, restored: false, conversationId: null, content: [{piece:"text",text}], senderLabel: "owner", mode: "queue",
@@ -31,7 +28,7 @@ it("reopens an uncertain outgoing send with the same exact run intent and old ab
     const looseWhole = sent("loose-whole", "loose whole", {}, {picks: {model:"sample-large",reasoningEffort:null,effortIsSet:true,backendKey:"claude"}} as Partial<SentMessage>);
     const looseModelOnly = sent("loose-model", "loose model", {}, {picks: {model:"sample-large",reasoningEffort:"high"}} as Partial<SentMessage>);
     const resend = sent("resend", "resent words", {reconciles_sequence: 41});
-    await saveSentMessages("owner:chief", [message, old, fourth, resend, looseWhole, looseModelOnly]);
+    await moveEntries([["panels.sent-messages.owner:chief",JSON.stringify([message, old, fourth, resend, looseWhole, looseModelOnly])]]);
     const recalled = await recallSentMessages("owner:chief");
     const [reopened, historical, heldForFourth, reopenedResend] =
       [message, old, fourth, resend].map(item => recalled.find(entry => entry.messageId === item.messageId)!);

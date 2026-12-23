@@ -14,7 +14,7 @@
   import ReviewReplyInput from './ReviewReplyInput.svelte';
   import ReviewSentLine from './ReviewSentLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
-  import { reviewMessageHref, draftStorageKey, attemptStorageKey } from '../lib/review/messages';
+  import { reviewMessageHref, draftStorageKey } from '../lib/review/messages';
   import MessagePieces from './conversation/MessagePieces.svelte';
   import MarkdownBlock from './MarkdownBlock.svelte';
   import ClampedText from './ClampedText.svelte';
@@ -43,8 +43,6 @@
     attachmentDraftId: conversationId,
     owner: untrack(() => ({ kind: item.owner_kind, id: item.owner_kind === 'chief' ? 'chief' : item.owner_id })),
     destination: () => conversationId,
-    attemptKey: attemptStorageKey(conversationId),
-    attemptMetadataKey: `panels:review-reply-attempts:${conversationId}`,
     legacyConversationId: conversationId
   });
   let cardLoaded = $state(false);

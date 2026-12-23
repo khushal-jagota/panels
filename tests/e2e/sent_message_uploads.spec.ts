@@ -175,10 +175,19 @@ test('a Review reply whose file is gone can be tried and edited from the thread'
   await chief.locator('input[type=file]').setInputFiles({ name: 'gone.png', mimeType: 'image/png', buffer: Buffer.alloc(40_000, 3) });
   await chief.locator('[data-review-reply]').fill('V1 from Review with a file');
   await chief.locator('[data-review-send]').click();
-  await page.waitForFunction(() => (sessionStorage.getItem('panels.sent-messages.owner:chief') ?? '').includes('V1 from Review'));
-  await page.evaluate(() => new Promise<void>(done => {
-    const request = indexedDB.deleteDatabase('panels-attachment-update-handoff');
-    request.onsuccess = request.onerror = request.onblocked = () => done();
+  await expect(chief.locator('[data-review-sent-line]', { hasText: 'V1 from Review' })).toBeVisible();
+  // Remove just the saved bytes, leaving the waiting reply and its name intact.
+  await page.evaluate(() => new Promise<void>((done, fail) => {
+    const request = indexedDB.open('panels-web-outbox');
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('items', 'readwrite');
+      const store = tx.objectStore('items');
+      const keys = store.getAllKeys();
+      keys.onsuccess = () => { for (const key of keys.result) if (String(key).includes(':file:')) store.delete(key); };
+      tx.oncomplete = () => { db.close(); done(); };
+      tx.onabort = () => fail(tx.error);
+    };
   }));
   await page.goto(`${signalServer.base}/#/workspace/chief-of-staff`);
   await page.reload();
@@ -238,7 +247,7 @@ test('Review and the conversation share one line', async ({ signalServer, newCon
   await page.screenshot({ path: test.info().outputPath('review-shows-line.png') });
   await chief.locator('[data-review-reply]').fill('S2 from Review');
   await chief.locator('[data-review-send]').click();
-  await page.waitForFunction(() => (sessionStorage.getItem('panels.sent-messages.owner:chief') ?? '').includes('S2 from Review'));
+  await expect(chief.locator('[data-review-sent-line]', { hasText: 'S2 from Review' })).toBeVisible();
   replied.open();
   await expectTaken(sends, ['S1 from the conversation with a file [attachment_upload]', 'S2 from Review']);
 });

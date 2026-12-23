@@ -50,7 +50,7 @@ On iPhone, Review and its badge share a snapshot of saved outgoing work. If the 
 
 ## The outbox
 
-The browser and the desktop app keep work in one outbox until the server has it. It has two kinds of entry.
+The browser and the desktop app keep work in one outbox until the server has it. Replies use the [conversation queue](conversations.md) and its check with home before a repeat. The other entries follow these rules.
 
 | | Safe to repeat | Must count once |
 |---|---|---|
@@ -105,7 +105,7 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 
 - `server/navigation/`: the index, Review membership (`views/review.ts`) and card order (`logic/review_cards.ts`). `views/review_cards.ts` builds the one Review queue read, with skips, marks and counts.
 - `web/src/routes/ReviewRoute.svelte` and `web/src/components/Review*.svelte`: the pass and its cards. `web/src/lib/review/shown.ts` owns what is shown, a card or the final page. `ReviewAskCard.svelte` draws and answers an ask.
-- `web/src/lib/outbox/`: `outbox.svelte.ts` holds work that is safe to repeat, `countedOutbox.ts` holds work that must count once, and `sender.ts` says when both go. `web/src/lib/review/` tells them about skips (`skipStore.svelte.ts`), read marks (`readMarks.svelte.ts`) and decisions (`decision.ts`).
+- `web/src/lib/outbox/`: `outbox.svelte.ts` holds work that is safe to repeat, `countedOutbox.ts` holds work that must count once, `messages.ts` keeps the shared message queue, and `sender.ts` schedules sends. `web/src/lib/review/` tells them about skips (`skipStore.svelte.ts`), read marks (`readMarks.svelte.ts`) and decisions (`decision.ts`).
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
 - `ios/Panels/Features/Review/`: the native pass and its saved-work snapshot.
 
