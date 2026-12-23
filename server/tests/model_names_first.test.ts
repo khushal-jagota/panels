@@ -405,6 +405,8 @@ async function a_cancelled_check_stops_its_agent_first() {
   expect(home.log().slice(0, 4)).toEqual(['start', 'ask slow', 'stopped', 'start']);
 
   // The version lookup is cut off while the agent still reads the levels.
+  // The previous agent can still log "ask slow" after the log is cleared.
+  home.plan({ models: ['old', 'lookup'], held: ['slow', 'lookup'], stop_ms: 200 });
   home.clear_log();
   const lookup = new AbortController();
   home.probes.writable_prefixes.add('/synthetic/.local');
@@ -413,7 +415,7 @@ async function a_cancelled_check_stops_its_agent_first() {
     '/synthetic/.local/lib/node_modules/opencode-ai/bin/opencode',
   );
   home.probes.latest_released_version = async () => {
-    await vi.waitFor(() => expect(home.log()).toContain('ask slow'));
+    await vi.waitFor(() => expect(home.log()).toContain('ask lookup'));
     lookup.abort(new DOMException('over', 'TimeoutError'));
     return Promise.reject(lookup.signal.reason);
   };
@@ -423,6 +425,7 @@ async function a_cancelled_check_stops_its_agent_first() {
   // The read fails only after its agent stopped.
   expect(home.log().filter((line) => line === 'start')).toHaveLength(1);
   expect(home.log().at(-1)).toBe('stopped');
+  home.plan({ models, held: ['slow'], stop_ms: 200 });
   await snapshots().snapshot(home.key, { refresh: true });
 
   // This read stops the level read and then fails. The one behind it still asks the agent.
