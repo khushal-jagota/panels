@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import live_socket_stub
+import navigation_stub
 
 # One installation per run: the phone keeps its Review skips per installation, so a run
 # never sees an earlier run's skips.
@@ -458,34 +459,12 @@ def main() -> int:
     ]
 
     def navigation_snapshot(request: dict[str, Any]) -> dict[str, Any]:
-        content = {
-            "records": [{"kind": "chief", "id": "chief", "value": {
+        return navigation_stub.snapshot(
+            request, INSTALLATION_ID,
+            records=[{"kind": "chief", "id": "chief", "value": {
                 "label": "Chief of Staff", "conversation_id": "stub",
             }}],
-            "windows": [{
-                "window_id": json.dumps([window["section"], window["owner"]]),
-                "request": window, "members": [], "total": 0,
-                "previous": None, "next": None,
-            } for window in request["windows"]],
-            "counts": {
-                "running_conversations": 0, "out_claims": 0,
-                "review": 0, "unread": 0, "settled": 0,
-            },
-        }
-        return {
-            "event": "snapshot", "wire_version": 3, "projection_version": 8,
-            "view_id": "fixture", "scope_generation": request["scope_generation"],
-            "ordering_generation": "fixture", "content_version": "detail-fixture",
-            "coverage": {"scope": "fixture", "schema_version": 11,
-                "semantics": "attention-knowledge-v11-recap-freshness",
-                "epoch": "fixture", "revision": "1"},
-            "mode": "current", "authority": {
-                "delivery_session_id": "fixture",
-                "availability": {"state": "current", "generation": "1", "reason": None},
-                "permit": {"scope": "fixture", "runtime_epoch": "fixture",
-                    "installation_id": INSTALLATION_ID, "generation": "1"},
-            }, "content": content,
-        }
+        )
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: object) -> None:

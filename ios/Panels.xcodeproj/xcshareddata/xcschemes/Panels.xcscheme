@@ -53,7 +53,7 @@
       </Testables>
       <CommandLineArguments>
          <CommandLineArgument
-            argument = "--conversation-stub"
+            argument = "-panels.baseURL"
             isEnabled = "YES">
          </CommandLineArgument>
          <CommandLineArgument

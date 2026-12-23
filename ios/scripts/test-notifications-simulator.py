@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """One-off loopback notification, reply and preference review on the owned lane."""
 
-import hashlib
 import http.server
 import json
 import os
@@ -14,6 +13,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import live_socket_stub
+import navigation_stub
 
 # One installation per run: the phone keeps its Review skips per installation, so a run
 # never sees an earlier run's skips.
@@ -115,53 +115,7 @@ def main():
         )
 
     def view_snapshot(request):
-        content = dict(
-            records=[],
-            windows=[
-                dict(
-                    window_id=json.dumps([window["section"], window["owner"]]),
-                    request=window,
-                    members=[],
-                    total=0,
-                    previous=None,
-                    next=None,
-                    forward_overlap=None,
-                    backward_overlap=None,
-                )
-                for window in request["windows"]
-            ],
-            counts=dict(running_conversations=0, out_claims=0, review=0, unread=0, settled=0),
-        )
-        return dict(
-            event="snapshot",
-            wire_version=3,
-            projection_version=8,
-            view_id="notification-fixture",
-            scope_generation=request["scope_generation"],
-            ordering_generation="fixture",
-            coverage=dict(
-                scope="fixture",
-                schema_version=11,
-                semantics="attention-knowledge-v11-recap-freshness",
-                epoch="fixture",
-                revision="1",
-            ),
-            content_version=hashlib.sha256(
-                json.dumps(content, sort_keys=True).encode()
-            ).hexdigest(),
-            mode="current",
-            authority=dict(
-                delivery_session_id="fixture",
-                availability=dict(state="current", generation="1", reason=None),
-                permit=dict(
-                    scope="fixture",
-                    runtime_epoch="fixture",
-                    installation_id=INSTALLATION_ID,
-                    generation="1",
-                ),
-            ),
-            content=content,
-        )
+        return navigation_stub.snapshot(request, INSTALLATION_ID, view_id="notification-fixture")
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):

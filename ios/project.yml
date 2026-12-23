@@ -162,7 +162,7 @@ schemes:
       targets: [PanelsTests]
       shouldUseLaunchSchemeArgsEnv: false
       commandLineArguments:
-        --conversation-stub: true
+        -panels.baseURL: true
         http://127.0.0.1:1: true
   PanelsNotifications:
     build:
@@ -170,6 +170,10 @@ schemes:
         Panels: all
     test:
       targets: [PanelsTests, PanelsNotificationUITests]
+      shouldUseLaunchSchemeArgsEnv: false
+      commandLineArguments:
+        -panels.baseURL: true
+        http://127.0.0.1:1: true
   PanelsReview:
     build:
       targets:

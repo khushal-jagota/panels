@@ -34,7 +34,8 @@ final class VideoAttachmentTests: XCTestCase {
             if kind == "Photo" { capture("attachment-popover") }
             photos.tap()
 
-            let media = app.descendants(matching: .any)
+            // A Photos grid group can have the same label as its first thumbnail.
+            let media = app.images
                 .matching(NSPredicate(format: "label BEGINSWITH[c] %@", kind + ",")).firstMatch
             XCTAssertTrue(media.waitForExistence(timeout: 15), app.debugDescription)
             if kind == "Video" { capture("system-photos-picker") }

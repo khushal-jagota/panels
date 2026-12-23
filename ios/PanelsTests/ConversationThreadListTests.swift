@@ -302,7 +302,8 @@ import XCTest
     // over the thread while it moves up.
     func testRowsAboveStayOnScreenWhileTheKeyboardOpens() async throws {
         let thread = try await thread(rows("r", 20), bottomAligned: true)
-        let top = thread.view.contentOffset.y + thread.view.adjustedContentInset.top
+        // Compare the same bounds before and after the resize, including rows under the safe area.
+        let top = thread.view.contentOffset.y
         // The rows that leave are pictures. Nothing else in the list has the size of a row.
         func pictures() -> [UIView] { thread.view.subviews.filter { !($0 is UICollectionViewCell) && $0.frame.height == 80 } }
         XCTAssertEqual(pictures().count, 0)
@@ -310,7 +311,7 @@ import XCTest
             thread.view.frame.size.height -= 260
             thread.view.layoutIfNeeded()
         }
-        XCTAssertGreaterThan(thread.view.contentOffset.y, top + 200, "The thread moves up with the keyboard")
+        XCTAssertEqual(thread.view.contentOffset.y - top, 260, accuracy: 0.5, "The thread moves up with the keyboard")
         let left = thread.rows.rows.compactMap { thread.layout.frame(of: $0.id) }.filter { $0.maxY > top && $0.maxY <= thread.view.contentOffset.y }
         XCTAssertGreaterThan(left.count, 1)
         XCTAssertEqual(pictures().map(\.frame.minY).sorted(), left.map(\.minY), "Each row that leaves moves out with the motion")
