@@ -1223,7 +1223,9 @@ struct ConversationModelSheet: View {
 
     private func start(_ backends: [TicketBackend]) -> ModelChoice {
         let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
-        let card = locked ? nil : backends.first { $0.id == current } ?? backends.first
+        // A chosen agent stays. Without one, the sheet starts on an agent that can be picked.
+        let card = locked ? nil : backends.first { $0.id == current && (model.backendKey != nil || $0.selectable) }
+            ?? backends.first(where: \.selectable)
         let backend = locked ? model.backendKey ?? "" : card?.id ?? ""
         let sameBackend = backend == model.backendKey
         return ModelChoice(backend: backend, model: (sameBackend ? model.selectedModel : nil) ?? "",
@@ -1232,14 +1234,14 @@ struct ConversationModelSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                ModelChoiceSections(catalog: catalog, read: read, picks: $picks, locked: locked,
+                ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saved: model.backendKey, locked: locked,
                                     canUse: !locked || picks.backend == model.backendKey) { card in
                     model.choose(picks, on: card)
                     Haptics.play(.success); dismiss()
                 }
             }.panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-                .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, start: start))
+                .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, saved: model.backendKey, start: start))
         }.presentationDragIndicator(.visible)
     }
 }

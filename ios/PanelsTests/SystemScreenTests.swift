@@ -124,6 +124,51 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(ModelName.format("test-model", label: "test-model"), "Test Model")
     }
 
+    // Risk: an agent that cannot be picked disappears, loses its saved model, or can still be written.
+    func testTheHomesReadinessDecidesWhatCanBePicked() throws {
+        func card(_ key: String, installed: Bool = true, reason: String? = nil, models: String, stale: Bool = false, warning: String? = nil, read: String? = nil) -> String {
+            let quoted = { (text: String?) in text.map { "\"\($0)\"" } ?? "null" }
+            return #"{"backend_key":"\#(key)","installed":\#(installed),"identity":{"status":"unauthenticated"},"reasoning_effort_options":[],"model_read":\#(quoted(read)),"available_models":[\#(models)],"readiness":{"selectable":\#(reason == nil),"reason":\#(quoted(reason)),"login":{"state":"unknown","last_good_at":null,"stale":false,"reason":null},"models":{"last_good_at":"2026-12-20T09:05:00.000Z","stale":\#(stale),"reason":\#(quoted(warning))}}}"#
+        }
+        func list(_ cards: [String], saved: String? = nil) throws -> [TicketBackend] {
+            try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(#"{"backends":[\#(cards.joined(separator: ","))]}"#.utf8)).pickerChoices(saved: saved)
+        }
+        let opus = #"{"model_id":"opus","display_name":"Opus","enabled":true}"#
+        let all = [card("claude", models: opus, stale: true, warning: "Slow."), card("codex", reason: "Codex is not signed in.", models: opus),
+                   card("gemini", models: opus, read: "levels_missing"), card("open", models: opus, read: "something_new"),
+                   card("kilo", installed: false, reason: "Kilo is not installed.", models: "")]
+        XCTAssertEqual(try list(all).map(\.id), ["claude", "codex", "gemini", "open"])
+        XCTAssertEqual(try list(all, saved: "kilo").map(\.id), ["claude", "codex", "gemini", "open", "kilo"], "The saved agent always shows")
+        let cards = try list(all, saved: "codex")
+
+        let saved = ModelChoice(backend: "codex", model: "gpt-9", effort: "high")
+        var picks = ModelChoice()
+        picks.fill(from: saved, in: cards)
+        for _ in 0..<2 {
+            XCTAssertEqual([picks.backend, picks.model, picks.effort], ["codex", "gpt-9", "high"])
+            XCTAssertEqual(picks.rows(in: cards[1]).map(\.name), ["Gpt 9"], "Only the saved model, by name")
+            XCTAssertEqual(picks.efforts(in: cards[1]), ["high"])
+            XCTAssertFalse(picks.usable(in: cards[1]))
+            picks.selectBackend("claude", in: cards)
+            picks.model = "opus"
+            XCTAssertTrue(picks.usable(in: cards[0]))
+            picks.selectBackend("codex", in: cards)
+        }
+        var other = ModelChoice()
+        other.fill(from: ModelChoice(backend: "claude", model: "opus"), in: cards)
+        other.selectBackend("codex", in: cards)
+        XCTAssertEqual(other.rows(in: cards[1]).map(\.id), [], "Its page opens with no model")
+        XCTAssertNil(other.picked(in: cards[1]))
+
+        let read = try XCTUnwrap(PanelsUpdateStatus.timestamp("2026-12-20T09:05:00.000Z"))
+        XCTAssertEqual(cards[0].modelNote(drivers: nil, now: read), "Slow. Showing the reading from \(AgeText.moment(read, now: read)).")
+        XCTAssertNil(cards[1].modelNote(drivers: nil))
+        XCTAssertEqual(cards.prefix(2).map { $0.menuTitle(drivers: nil) }, ["Claude", "Codex · not signed in"])
+        XCTAssertEqual(cards[2].modelNote(drivers: nil), "Gemini could not read every model.")
+        XCTAssertNil(cards[3].modelNote(drivers: nil))
+        XCTAssertEqual(try list([card("claude", models: opus, warning: "No answer.")])[0].modelNote(drivers: nil), "No answer.")
+    }
+
     private func cards(_ models: String, efforts: String = #"["low","high"]"#) throws -> [TicketBackend] {
         let json = #"{"backends":[{"backend_key":"claude","installed":true,"default_model_id":"opus","reasoning_effort_options":EFFORTS,"available_models":[MODELS]}]}"#
             .replacingOccurrences(of: "EFFORTS", with: efforts).replacingOccurrences(of: "MODELS", with: models)

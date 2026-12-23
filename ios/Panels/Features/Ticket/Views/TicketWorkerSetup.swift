@@ -6,13 +6,13 @@ struct TicketWorkerSetup: View {
     let refresh: () async -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    private var backends: [TicketBackend] { read.loaded ? catalog.value?.pickerChoices() ?? [] : [] }
+    private var backends: [TicketBackend] { read.loaded ? catalog.value?.pickerChoices(saved: ticket.employeeBackend) ?? [] : [] }
     @State private var choice = ModelChoice()
     @State private var action = SheetAction()
     @State private var read = ModelListRead()
     private var selected: TicketBackend? { backends.first { $0.id == choice.backend } }
     private var efforts: [String] { choice.efforts(in: selected) }
-    private var canSave: Bool { choice.picked(in: selected) != nil }
+    private var canSave: Bool { choice.usable(in: selected) }
 
     // An effort-only edit must preserve the original ID or inherited default.
     private var savedModel: String? {
@@ -38,36 +38,49 @@ struct TicketWorkerSetup: View {
             TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, selectable: true)
             ModelListStatus(catalog: catalog, read: read, backend: choice.backend, selected: selected)
             if !backends.isEmpty {
-                Picker("Backend", selection: Binding(get: { choice.backend }, set: { choice.selectBackend($0, in: backends) })) {
+                Picker(selection: Binding(get: { choice.backend }, set: { choice.selectBackend($0, in: backends) })) {
                     if selected == nil { Text("Choose a backend").tag(choice.backend) }
-                    ForEach(backends) { item in Text(item.label(in: store.drivers)).tag(item.id) }
+                    ForEach(backends) { item in
+                        // A menu picker draws no second line.
+                        Text(item.menuTitle(drivers: store.drivers)).tag(item.id).selectionDisabled(!item.selectable)
+                    }
+                } label: {
+                    Text("Backend")
+                } currentValueLabel: {
+                    Text(selected?.label(in: store.drivers) ?? "Choose a backend")
                 }
             }
-            if selected != nil {
+            ModelListNotes(card: selected)
+            if selected?.selectable == false, let reason = selected?.readiness?.reason {
+                Text(reason).font(.footnote).foregroundStyle(PanelsTheme.faint)
+            }
+            if selected != nil, selected?.selectable == true || !choice.rows(in: selected).isEmpty {
                 Picker("Model", selection: $choice.model) {
                     if choice.model.isEmpty { Text("Choose a model").tag("") }
                     ForEach(choice.rows(in: selected)) { item in Text(item.name).tag(item.id) }
-                }
+                }.disabled(selected?.selectable == false)
             }
             if !efforts.isEmpty {
-                if choice.effort.isEmpty {
-                    Menu {
-                        ForEach(efforts, id: \.self) { effort in
-                            Button(effort.capitalized) { choice.effort = effort }
+                Group {
+                    if choice.effort.isEmpty {
+                        Menu {
+                            ForEach(efforts, id: \.self) { effort in
+                                Button(effort.capitalized) { choice.effort = effort }
+                            }
+                        } label: {
+                            LabeledContent("Reasoning") {
+                                Image(systemName: "chevron.up.chevron.down").font(.footnote)
+                            }.foregroundStyle(.primary)
                         }
-                    } label: {
-                        LabeledContent("Reasoning") {
-                            Image(systemName: "chevron.up.chevron.down").font(.footnote)
-                        }.foregroundStyle(.primary)
+                    } else {
+                        Picker("Reasoning", selection: $choice.effort) {
+                            ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
+                        }
                     }
-                } else {
-                    Picker("Reasoning", selection: $choice.effort) {
-                        ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
-                    }
-                }
+                }.disabled(selected?.selectable == false)
             }
             if let shownError = read.error(catalog) { Text(shownError).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
         }
-        .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $choice) { _ in saved })
+        .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $choice, saved: ticket.employeeBackend) { _ in saved })
     }
 }
