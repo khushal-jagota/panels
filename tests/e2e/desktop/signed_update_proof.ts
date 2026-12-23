@@ -100,7 +100,8 @@ const peer = createServer((request, response) => {
       const identity = JSON.parse(String(request.headers['x-panels-client'] ?? '{}'));
       if (identity.version && !runningVersions.has(identity.version)) {
         runningVersions.add(identity.version);
-        log(`running Mac reported ${identity.version}`);
+        log(`running Mac reported ${identity.version} name=${identity.name}`);
+        assert.equal(identity.name, 'Proof’s MacBook Pro');
       }
       send({ app_sha: stage === 'done' || stage === 'machine' ? to : from,
         screens: combined || iphone ? { sha256: 'f'.repeat(64) } : undefined,

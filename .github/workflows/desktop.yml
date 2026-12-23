@@ -251,6 +251,8 @@ jobs:
         env:
           SCENARIO: ${{ matrix.scenario }}
         run: |
+          sudo scutil --set ComputerName 'Proof’s MacBook Pro'
+          scutil --get ComputerName
           npm ci --prefix tests/e2e
           node --experimental-strip-types tests/e2e/desktop/signed_update_proof.ts "$RUNNER_TEMP/proof-builds" "$RUNNER_TEMP/update-evidence" "$SCENARIO"
       - name: Upload the native install evidence
