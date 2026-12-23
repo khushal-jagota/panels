@@ -191,7 +191,11 @@ export class WorkerSupervisor {
         worker_priority: worker_ticket_id !== null,
         ...(runtime.jobs ? { launchd: runtime.jobs.identity(root, path.slice(-37, -5)) } : {}),
       });
-      runtime.record_tickets.set(path, ticket_id);
+      runtime.record_tickets.set(path, {
+        ticket_id,
+        child_id: environment.PLAN_EXECUTOR_CHILD_ID,
+        incarnation: environment.PLAN_EXECUTOR_SOURCE_INCARNATION,
+      });
       if (runtime.jobs) runtime.active_jobs.add(path);
       // A retried start keeps its child ID. The kill of the last try says nothing about this one.
       runtime.killed_children.delete(environment.PLAN_EXECUTOR_CHILD_ID ?? '');

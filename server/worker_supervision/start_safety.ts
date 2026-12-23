@@ -1,4 +1,4 @@
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { INSPECTION_SECONDS } from './config.ts';
 import type { WorkerSupervisionRuntime } from './runtime.ts';
 
@@ -30,18 +30,37 @@ export async function start_blockers(
     const found = await retry_inspection(async () => {
       const deadline = runtime.clock() + INSPECTION_SECONDS;
       const table = await runtime.primitives.snapshot(deadline);
+      // A supervised child without group custody still has its exact launch identity.
+      const recorded = new Map<string, string>();
+      for (const { ticket_id, child_id, incarnation } of runtime.record_tickets.values())
+        if (child_id && incarnation)
+          recorded.set(JSON.stringify([incarnation, child_id]), ticket_id);
       const groups = new Map<string, { pid: number; tickets: Set<string> }>();
       for (const { pid, zombie } of table.values()) {
         if (zombie || pid === process.pid) continue;
         if (runtime.clock() >= deadline) throw new Error('Worker inspection deadline expired');
-        const identity = runtime.primitives.worker_identity?.(
+        if (!runtime.primitives.worker_identity)
+          throw new Error('Worker identity inspection unavailable');
+        const identity = runtime.primitives.worker_identity(
           pid,
           root,
           tokens,
           legacy.includes(pid),
         );
         if (!identity && !legacy.includes(pid)) continue;
-        const key = identity?.token ?? String(pid);
+        const token = identity?.token;
+        if (!legacy.includes(pid) && !(token && tokens.has(token))) {
+          if (token && runtime.record_tickets.has(join(root, token + '.json'))) continue;
+          if (
+            identity?.child_id &&
+            identity.incarnation &&
+            identity.ticket_id &&
+            recorded.get(JSON.stringify([identity.incarnation, identity.child_id])) ===
+              identity.ticket_id
+          )
+            continue;
+        }
+        const key = token && tokens.has(token) ? token : String(pid);
         const group = groups.get(key) ?? { pid, tickets: new Set<string>() };
         if (identity?.ticket_id) group.tickets.add(identity.ticket_id);
         groups.set(key, group);

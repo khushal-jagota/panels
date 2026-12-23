@@ -22,14 +22,18 @@ export async function read_for_cleanup(
   runtime: WorkerSupervisionRuntime,
   ticket_id?: string,
 ): Promise<WorkerProcessRecord | null> {
-  const known = runtime.record_tickets.get(path);
+  const known = runtime.record_tickets.get(path)?.ticket_id;
   if (ticket_id !== undefined && known !== undefined && known !== ticket_id) return null;
   let owner = known;
   try {
     const record = await read(path, (ticket) => {
       owner ??= ticket;
     });
-    runtime.record_tickets.set(path, record.ticket_id);
+    runtime.record_tickets.set(path, {
+      ticket_id: record.ticket_id,
+      child_id: record.source_child_id,
+      incarnation: record.source_incarnation,
+    });
     return ticket_id === undefined || record.ticket_id === ticket_id ? record : null;
   } catch (error) {
     if (is_missing(error)) return null;

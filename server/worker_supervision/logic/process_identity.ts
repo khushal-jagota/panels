@@ -20,15 +20,18 @@ export function process_identity(
     }
     return undefined;
   }
-  token ??= field('PANELS_WORKER_JOB')?.split('.').at(-1);
+  token ??= field('PANELS_WORKER_JOB')?.match(
+    /^com\.panels\.worker\.[a-f0-9]{20}\.([a-f0-9]{32})$/,
+  )?.[1];
   const matched = token && tokens.has(token);
-  if (
-    !legacy &&
-    !matched &&
-    (token || field(RECORD_ROOT_ENV) !== root || field('PLAN_ACTOR') !== 'worker')
-  )
+  if (!legacy && !matched && (field(RECORD_ROOT_ENV) !== root || field('PLAN_ACTOR') !== 'worker'))
     return null;
   const ticket_id =
     field('PLAN_TICKET_ID') ?? folder?.match(/\/tickets\/(t_[a-z0-9]+)\/worktree(?:\/|$)/)?.[1];
-  return { token, ticket_id };
+  return {
+    token,
+    ticket_id,
+    child_id: field('PLAN_EXECUTOR_CHILD_ID'),
+    incarnation: field('PLAN_EXECUTOR_SOURCE_INCARNATION'),
+  };
 }

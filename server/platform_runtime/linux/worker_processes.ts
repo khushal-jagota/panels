@@ -79,9 +79,8 @@ export class LinuxWorkerProcesses implements WorkerProcessPrimitives {
       const token = readFileSync(join(dir, 'cgroup'), 'utf8').match(
         /\/panels-worker-([a-f0-9]{32})(?:\/|$)/m,
       )?.[1];
-      if (token && !tokens.has(token) && !legacy) return null;
       let folder: string | undefined,
-        environment = Buffer.alloc(0) as Buffer;
+        environment: Buffer = Buffer.alloc(0);
       try {
         folder = readlinkSync(join(dir, 'cwd'));
       } catch {

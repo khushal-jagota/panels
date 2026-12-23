@@ -385,9 +385,26 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
         result: { error_message: expect.stringContaining('PID ' + old.pid) },
       });
       await try_start('other3');
+      supervision.record_tickets.set(join(folder, 'live.json'), {
+        ticket_id: 't_live',
+        child_id: 'current-child',
+        incarnation: 'inc',
+      });
       const inspect = vi
         .spyOn(primitives, 'worker_identity')
-        .mockImplementation((pid) => (pid === old.pid ? {} : null));
+        .mockImplementation((pid) =>
+          pid === old.pid
+            ? { ticket_id: 't_live', child_id: 'current-child', incarnation: 'inc' }
+            : null,
+        );
+      expect((await scoped('t_live')).uncertainties).toEqual([]);
+      inspect.mockImplementation((pid) =>
+        pid === old.pid
+          ? { ticket_id: 't_live', child_id: 'current-child', incarnation: 'old-inc' }
+          : null,
+      );
+      expect((await scoped('t_live')).uncertainties[0]?.reason).toContain('PID ' + old.pid);
+      inspect.mockImplementation((pid) => (pid === old.pid ? {} : null));
       for (const id of ['unknown1', 'unknown2'])
         expect(await run(start(id, 't_' + id))).toMatchObject({
           disposition: 'refused',

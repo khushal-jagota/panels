@@ -75,6 +75,7 @@ class Native implements WorkerProcessPrimitives {
   table = new Map<number, WorkerProcess>([[process.pid, process_record(process.pid, 'owner')]]);
   signals: [number, number][] = [];
   fail = false;
+  worker_identity = vi.fn<NonNullable<WorkerProcessPrimitives['worker_identity']>>(() => null);
   prepared: { lower_priority: boolean }[] = [];
   on_signal: ((pid: number, signal: number) => void) | undefined;
   async host_boot() {
@@ -165,6 +166,16 @@ test('journals reject nonprivate files and invalid process evidence before signa
   const bytes = await readFile(f.path, 'utf8');
   const other = await setup();
   await chmod(f.path, 0o644);
+  other.native.table.set(20, process_record(20));
+  other.native.worker_identity.mockReturnValue({ ticket_id: 'ticket' });
+  await expect(WorkerSupervisor.create(f.environment, f.root, other.worker)).rejects.toThrow(
+    'PID 20',
+  );
+  other.native.worker_identity.mockReturnValue({});
+  await expect(WorkerSupervisor.create(f.environment, f.root, other.worker)).rejects.toThrow(
+    'PID 20',
+  );
+  other.native.worker_identity.mockReturnValue({ ticket_id: 'another' });
   const started = await WorkerSupervisor.create(f.environment, f.root, other.worker);
   await started.cancel_unspawned();
   await chmod(f.path, 0o600);

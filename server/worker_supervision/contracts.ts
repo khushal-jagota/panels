@@ -20,7 +20,7 @@ export interface WorkerProcessPrimitives {
     root: string,
     tokens: ReadonlySet<string>,
     legacy: boolean,
-  ): { ticket_id?: string; token?: string } | null;
+  ): { ticket_id?: string; token?: string; child_id?: string; incarnation?: string } | null;
   snapshot(deadline: number): Promise<ReadonlyMap<number, WorkerProcess>>;
   is_absent(process: WorkerProcess, deadline: number): Promise<boolean>;
   signal(process: WorkerProcess, signum: number, deadline: number): Promise<boolean>;

@@ -23,32 +23,38 @@ export { LEGACY_CLEANUP_RECEIPT } from './legacy_worker_cleanup.ts';
 export function legacy_notice(
   run: string,
   dependencies: Pick<CleanupReconciliationDependencies, 'runtime' | 'files' | 'inspect_legacy'>,
-  unresolved: number[] = [],
 ): Promise<string | null> {
   return dependencies.runtime.operation(async () => {
     const receipt = await read_record(dependencies.files, join(run, LEGACY_CLEANUP_RECEIPT));
-    if (receipt === null) return null;
-    if (receipt.version !== 1 || receipt.attempted !== true)
-      return 'The legacy cleanup receipt is unreadable';
-    const targets = legacy_targets(receipt.targets);
-    const deadline = dependencies.runtime.clock() + INSPECTION_SECONDS;
-
-    for (const target of targets) {
-      try {
-        if (await retry_inspection(() => dependencies.inspect_legacy(target, deadline)))
-          unresolved.push(target.process_id);
-      } catch (error) {
-        console.warn(
-          `Legacy Worker process inspection failed pid=${target.process_id}:`,
-          failure_detail(error),
-        );
-        unresolved.push(target.process_id);
-      }
-    }
-    return unresolved.length
-      ? `Unassigned legacy Worker processes need cleanup: PID ${unresolved.join(', ')}`
-      : null;
+    return inspect_receipt(receipt, dependencies, []);
   });
+}
+async function inspect_receipt(
+  receipt: Record<string, unknown> | null,
+  dependencies: Pick<CleanupReconciliationDependencies, 'runtime' | 'inspect_legacy'>,
+  unresolved: number[],
+): Promise<string | null> {
+  if (receipt === null) return null;
+  if (receipt.version !== 1 || receipt.attempted !== true)
+    return 'The legacy cleanup receipt is unreadable';
+  const targets = legacy_targets(receipt.targets);
+  const deadline = dependencies.runtime.clock() + INSPECTION_SECONDS;
+
+  for (const target of targets) {
+    try {
+      if (await retry_inspection(() => dependencies.inspect_legacy(target, deadline)))
+        unresolved.push(target.process_id);
+    } catch (error) {
+      console.warn(
+        `Legacy Worker process inspection failed pid=${target.process_id}:`,
+        failure_detail(error),
+      );
+      unresolved.push(target.process_id);
+    }
+  }
+  return unresolved.length
+    ? `Unassigned legacy Worker processes need cleanup: PID ${unresolved.join(', ')}`
+    : null;
 }
 
 export function snapshot_cleanup(
@@ -85,8 +91,6 @@ export function snapshot_cleanup(
       problems.push(...evidence.problems);
     } catch (error) {
       journal_failure = `Worker source evidence is unavailable after three attempts: ${failure_message(error)}`;
-      notices.push(journal_failure);
-      console.warn(journal_failure);
     }
     const observed_records = new Set<string>();
     const live = (source: { executor_incarnation: string | null; child_id: string }): boolean =>
@@ -128,15 +132,18 @@ export function snapshot_cleanup(
         join(paths.run, LEGACY_CLEANUP_RECEIPT),
       );
       legacy_attempted = receipt?.version === 1 && receipt.attempted === true;
-      const notice = receipt ? await legacy_notice(paths.run, dependencies, legacy) : null;
+      const notice = await inspect_receipt(receipt, dependencies, legacy);
       if (notice !== null) problems.push({ ticket_id: null, reason: notice });
     } catch {
       const reason = `Cannot read Worker cleanup receipt ${join(paths.run, LEGACY_CLEANUP_RECEIPT)}`;
-      console.warn(reason);
       problems.push({ ticket_id: null, reason });
       legacy_attempted = false;
     }
-    for (const problem of problems) if (problem.ticket_id === null) notices.push(problem.reason);
+    for (const problem of problems)
+      if (problem.ticket_id === null) {
+        notices.push(problem.reason);
+        if (!problem.record_path) console.warn(problem.reason);
+      }
     const blockers = await start_blockers(
       dependencies.runtime,
       join(paths.run, 'worker-processes'),

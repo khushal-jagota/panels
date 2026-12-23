@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { has_worker_job_marker } from './process_arguments.ts';
+import { process_identity } from '../../../../worker_supervision/logic/process_identity.ts';
+import { has_worker_job_marker, worker_environment } from './process_arguments.ts';
 const label = 'com.panels.worker.test';
 function bytes(argv: string[], environment: string[]) {
   const argc = Buffer.alloc(4);
@@ -10,6 +11,15 @@ function bytes(argv: string[], environment: string[]) {
   ]);
 }
 test('only an exact environment entry after argc arguments authorizes a marker', () => {
+  const token = 'a'.repeat(32);
+  const marker = 'PANELS_WORKER_JOB=com.panels.worker.' + 'b'.repeat(20) + '.' + token;
+  const identity = (argv: string[], env: string[]) =>
+    process_identity(worker_environment(bytes(argv, env))!, '/machine', new Set([token]), false);
+  expect(identity(['/program', marker], ['PLAN_TICKET_ID=t_old'])).toBeNull();
+  expect(identity(['/program'], [marker, 'PLAN_TICKET_ID=t_old'])).toMatchObject({
+    token,
+    ticket_id: 't_old',
+  });
   expect(
     has_worker_job_marker(
       bytes(['/program', '--test'], ['OTHER=1', `PANELS_WORKER_JOB=${label}`]),
