@@ -7,7 +7,7 @@ import { update_copy } from "../../../../../server/environments/updates/logic/ca
 
 export type UpdateCardState =
   | "check_unavailable" | "mac_available" | "available" | "refresh_needed"
-  | "failed" | "unreachable" | "offline" | "machine_failed" | "done";
+  | "app_too_old" | "failed" | "unreachable" | "offline" | "machine_failed" | "done";
 export type UpdatePresentation = { state: UpdateCardState | null };
 
 export type UpdatePresentationInput = {
@@ -16,6 +16,7 @@ export type UpdatePresentationInput = {
   pageIsBehind: boolean;
   covered: boolean;
   macAvailable?: boolean;
+  appTooOld?: boolean;
   success: { attemptId: string; currentAt: number | null } | null;
   now: number;
 };
@@ -63,10 +64,12 @@ export function updateConfirmationUntil(success: UpdateSuccess): number | null {
   return success?.currentAt != null ? success.currentAt + UPDATE_CONFIRMATION_MS : null;
 }
 
-export function updatePresentation({ status, connection, pageIsBehind, covered, macAvailable, success, now }: UpdatePresentationInput): UpdatePresentation {
+export function updatePresentation({ status, connection, pageIsBehind, covered, macAvailable, appTooOld, success, now }: UpdatePresentationInput): UpdatePresentation {
   if (covered) return { state: null };
   if (connection === "offline") return { state: "offline" };
   if (connection === "unreachable") return { state: "unreachable" };
+  // An app that its home refuses can never open the newer screens, so a refresh does not help.
+  if (appTooOld) return { state: "app_too_old" };
   if (pageIsBehind) return { state: "refresh_needed" };
   if (status?.state === "failed") return { state: "failed" };
   if (machineFailureCard(status)) return { state: "machine_failed" };
@@ -100,6 +103,9 @@ export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined
     case "available":
       return { ...offer, title: "Update Regular Staff", line: "Ready now. About a minute.",
         action: "Update", statusAction: id === "mac_available" || status?.card?.action ? "install" : undefined };
+    case "app_too_old":
+      return { ...offer, title: "Update Regular Staff", line: "The server needs a newer app.",
+        action: "Update", statusAction: "install" };
     case "refresh_needed":
       return { ...offer, title: "Refresh Regular Staff", line: "A new version is ready.",
         action: "Refresh", statusAction: "refresh", running: "Refreshing…" };

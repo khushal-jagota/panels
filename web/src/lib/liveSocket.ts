@@ -1,5 +1,5 @@
 import { noteServerTime } from "./serverClock";
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
 import { LIVE_CLOSE_CODES, LIVE_HEARTBEAT_MS, LIVE_SOCKET_PATH } from "../../../server/live_updates/contracts";
 import { deviceRemoved, isRemovedHere } from "./deviceRemoval";
 import { answerLiveRequest, closeLiveRequests, openLiveRequests } from "./liveRequests";
@@ -98,14 +98,14 @@ let nextSubscriptionId = 0;
 let heartbeatMs = LIVE_HEARTBEAT_MS;
 let probing = false;
 /** The server said "update needed". No socket opens again until the page asks for one. */
-let updateNeeded = false;
+export const appTooOld = writable(false);
 const connectedListeners = new Set<() => void>();
 
 /** Start the page's connection. Only a started page writes `connectionStatus`. */
 export function startLiveSocket(next: LiveSocketHandlers): void {
   if (handlers !== null) return;
   handlers = next;
-  updateNeeded = false;
+  appTooOld.set(false);
   startConnectionLog();
   window.addEventListener("offline", onNetworkOffline);
   window.addEventListener("online", onNetworkOnline);
@@ -191,7 +191,7 @@ function onNetworkOnline(): void {
   if (!networkWasOffline) return;
   networkWasOffline = false;
   if (handlers === null) return;
-  if (updateNeeded) return setStatus("connected");
+  if (get(appTooOld)) return setStatus("connected");
   // The route can already be usable when resume reaches the page, before this event arrives.
   const reuseAttempt = hasCurrentAttempt() && !attemptNeedsNetworkRetry;
   if (!ready || !reuseAttempt) setStatus("unreachable");
@@ -204,7 +204,7 @@ function hasCurrentAttempt(): boolean {
 }
 
 function onResume(resumedAt: number): void {
-  if (handlers === null || updateNeeded) return;
+  if (handlers === null || get(appTooOld)) return;
   // Keep the post-wake attempt that the online edge already picked.
   const reuseAttempt = hasCurrentAttempt() && !attemptNeedsNetworkRetry &&
     onlineAttemptId === attemptId && attemptStartedAt >= resumedAt;
@@ -217,7 +217,7 @@ function onResume(resumedAt: number): void {
 
 /** The owner's Try now can explicitly retry after an update-required close. */
 export function retryLiveSocket(): void {
-  updateNeeded = false;
+  appTooOld.set(false);
   replaceSocket();
 }
 
@@ -278,7 +278,7 @@ function sendSubscribe(subscription: Subscription): void {
 }
 
 function ensureSocket(): void {
-  if (socket !== null || reopenTimer !== null || opening || updateNeeded || isRemovedHere()) return;
+  if (socket !== null || reopenTimer !== null || opening || get(appTooOld) || isRemovedHere()) return;
   void openSocket();
 }
 
@@ -454,10 +454,10 @@ function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, h
   watch?.ended(reason, { close_code: closeCode, last_seq: lastSeq });
   watch = null;
   if (how === "update_needed") {
-    updateNeeded = true;
+    appTooOld.set(true);
     wakeRetryUntil = 0;
     loseSubscribers("dropped");
-    // The server answered, so Panels is reachable. The existing update prompt reads the status.
+    // The server answered, so Panels is reachable. The sidebar card asks for the app update.
     setStatus("connected");
     return handlers?.updateNeeded();
   }

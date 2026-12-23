@@ -1,4 +1,5 @@
-import { UpdateConnectionError, type DesktopRelease, type DesktopServerStatus, type UpdateLifecycle } from './contracts';
+import type { UpdateAttemptView } from '../../../server/environments/updates/view_contracts';
+import { UpdateConnectionError, type AttemptProgress, type ConfirmedUpdate, type DesktopRelease, type DesktopServerStatus, type UpdateLifecycle } from './contracts';
 
 export function desktopRelease(tag: string, draft: boolean, prerelease: boolean): DesktopRelease | null {
   const match = /^desktop-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag);
@@ -36,6 +37,20 @@ export function serverUpdateNotice(result: PromiseSettledResult<DesktopServerSta
     case 'available': return status.card?.title ?? 'A server update is available.';
     default: return 'The server has no update check result yet.';
   }
+}
+
+/** What the server says about one attempt and the machines of its press, for a press on any device. */
+export function attemptProgress(
+  status: DesktopServerStatus, attempt: UpdateAttemptView, machines: Readonly<NonNullable<ConfirmedUpdate['server']>['machines']>,
+): AttemptProgress {
+  if (status.app_sha !== attempt.from_sha && status.app_sha !== attempt.to_sha) return { at: 'replaced' };
+  if (attempt.state === 'failed') return { at: 'failed' };
+  if (attempt.state !== 'done' || !status.writes_admitted || status.app_sha !== attempt.to_sha) return { at: 'server' };
+  const rows = machines.map(machine => status.machines.find(row =>
+    row.attempt_id === attempt.attempt_id && row.machine_id === machine.machine_id));
+  const finished = rows.every((row, index) => row?.state === 'current' &&
+    (!machines[index]!.target_build_id || row.build_id === machines[index]!.target_build_id));
+  return finished ? { at: 'finished' } : { at: 'machines', rows };
 }
 
 export function installedAtLeast(installed: string, target: string): boolean {

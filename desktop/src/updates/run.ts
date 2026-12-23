@@ -3,12 +3,15 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { UpdateAttemptView } from '../../../server/environments/updates/view_contracts';
 import { UpdateConnectionError, type Adoption, type ConfirmedUpdate, type DesktopServerStatus, type DesktopUpdateRun, type DesktopUpdateResult,
   type DesktopUpdateServer, type DesktopUpdateView, type ShellUpdates, type UpdateStore } from './contracts';
-import { installedAtLeast, serverUpdateNotice } from './logic';
+import { attemptProgress, installedAtLeast, serverUpdateNotice } from './logic';
 import { CONFIRMATION_MAX_AGE_MS, RUN_POLL_MS, UPDATE_WAIT_MS } from './configuration';
 
 const macCheckError = 'The Mac app could not check for updates.';
 type Target = NonNullable<ConfirmedUpdate['server']>;
 type Retry = ConfirmedUpdate['retryStep'];
+
+const selected = (machines: Readonly<Target['machines']>): Target['machines'] =>
+  machines.map(({ machine_id, target_build_id }) => ({ machine_id, target_build_id }));
 
 export function desktopUpdateRun({
   address, store, server, checkMac, installMac, changed,
@@ -49,6 +52,10 @@ export function desktopUpdateRun({
     } else {
       show({ phase: 'running', step: record.step, status, startedAt: record.savedAt, serverAnswers });
     }
+  }
+
+  function confirmed(step: ConfirmedUpdate['step'], server: ConfirmedUpdate['server'], retryStep: Retry = null): ConfirmedUpdate {
+    return { version: 1, savedAt: Date.now(), address: address(), retryStep, step, macTarget: null, failure: null, server };
   }
 
   function clear(record: ConfirmedUpdate, completed = false): void {
@@ -109,9 +116,15 @@ export function desktopUpdateRun({
     } else progress(record);
   }
 
-  async function reachableStatus(api: DesktopUpdateServer, target: Target, signal: AbortSignal): Promise<DesktopServerStatus> {
+  /** The server's own limit, or five minutes for a step without one and for a retry after it. */
+  function contactLimit(step: ConfirmedUpdate['step'], target: Target): number {
+    const limit = step === 'server' && target.receipt ? Date.parse(target.deadline ?? '') : NaN;
+    return limit > Date.now() ? limit : Date.now() + UPDATE_WAIT_MS;
+  }
+
+  async function reachableStatus(api: DesktopUpdateServer, step: ConfirmedUpdate['step'], target: Target, signal: AbortSignal): Promise<DesktopServerStatus> {
     const deadline = Date.parse(target.deadline ?? '');
-    const timeout = Date.now() + UPDATE_WAIT_MS;
+    const timeout = contactLimit(step, target);
     for (;;) {
       signal.throwIfAborted();
       try {
@@ -133,6 +146,12 @@ export function desktopUpdateRun({
     if (!receipt || receipt.from_sha !== target.from || receipt.to_sha !== target.to ||
       (target.receipt ? receipt.attempt_id !== target.receipt : receipt.attempt_id === target.priorAttempt))
       throw new Error('The server reported a different update attempt.');
+    // The server records the actual selection at the press. The offer can be older.
+    const confirmation = receipt.confirmation;
+    if (confirmation?.mac) {
+      target.machines = selected(confirmation.machines);
+      target.minimumBridge = confirmation.minimum_bridge_version ?? target.minimumBridge;
+    }
     if (target.receipt !== receipt.attempt_id || target.deadline !== receipt.deadline_at) {
       if (record.retryStep === 'server') record.retryStep = null;
       target.receipt = receipt.attempt_id;
@@ -160,7 +179,7 @@ export function desktopUpdateRun({
     let stepTimeout = Date.now() + UPDATE_WAIT_MS;
     let triedOverlap = false;
     for (;;) {
-      const current = await reachableStatus(api, target, signal);
+      const current = await reachableStatus(api, record.step, target, signal);
       signal.throwIfAborted();
       status = current;
       if (current.app_sha !== target.from && current.app_sha !== target.to) {
@@ -189,12 +208,13 @@ export function desktopUpdateRun({
         return false;
       }
       if (record.step === 'mac' && !record.awaitMachines && current.app_sha === target.to && receipt.state === 'done') return true;
-      if (receipt.state === 'failed') {
+      const progressed = attemptProgress(current, receipt, target.machines);
+      if (progressed.at === 'failed') {
         const canRetry = current.allowed_actions.includes('retry') && current.writes_admitted;
         fail(record, receipt.detail || 'The server update failed.', canRetry ? 'server' : null);
         return false;
       }
-      const complete = receipt.state === 'done' && current.writes_admitted && current.app_sha === target.to;
+      const complete = progressed.at !== 'server';
       const step = complete ? 'machines' : 'server';
       if (record.step !== step) {
         stepTimeout = Date.now() + UPDATE_WAIT_MS;
@@ -202,15 +222,10 @@ export function desktopUpdateRun({
         save(record);
       }
       progress(record);
-      if (complete) {
+      if (progressed.at === 'finished') return true;
+      if (progressed.at === 'machines') {
         const confirmation = receipt.confirmation;
-        // The confirmation records the actual selection at the press. The offer can be older.
-        if (confirmation?.mac && !target.expiresAt) {
-          target.machines = [...confirmation.machines];
-          target.minimumBridge = confirmation.minimum_bridge_version ?? target.minimumBridge;
-        }
-        const rows = target.machines.map(machine => current.machines.find(row =>
-          row.attempt_id === receipt.attempt_id && row.machine_id === machine.machine_id));
+        const { rows } = progressed;
         const failed = rows.filter(row => row?.state === 'failed' || row?.state === 'unavailable');
         if (failed.length) {
           const canRetry = failed.every(row => row?.can_retry);
@@ -223,8 +238,6 @@ export function desktopUpdateRun({
             canRetry ? 'machines' : null);
           return false;
         }
-        if (rows.every((row, index) => row?.state === 'current' &&
-          (!target.machines[index]!.target_build_id || row.build_id === target.machines[index]!.target_build_id))) return true;
         // Only a local press with a matching, unexpired confirmation can restart early.
         if (!triedOverlap && !target.expiresAt && !record.macTarget && confirmation?.mac &&
           Date.parse(confirmation.expires_at) > Date.now() && rows.every(Boolean)) {
@@ -307,12 +320,9 @@ export function desktopUpdateRun({
     const attempt = current.attempt;
     const confirmation = attempt?.confirmation;
     if (!at || adopting || !attempt || confirmation?.mac !== true) return 'ignored';
-    if (!(Date.parse(confirmation.expires_at) > Date.now()) || attempt.state === 'failed') return 'ignored';
-    if (current.app_sha !== attempt.to_sha || store.handled(at) === attempt.attempt_id) return 'ignored';
-    const finished = attempt.state === 'done' && current.writes_admitted && confirmation.machines.every(target =>
-      current.machines.some(row => row.attempt_id === attempt.attempt_id && row.machine_id === target.machine_id &&
-        row.state === 'current' && (!target.target_build_id || row.build_id === target.target_build_id)));
-    if (!finished) return 'ignored';
+    if (!(Date.parse(confirmation.expires_at) > Date.now())) return 'ignored';
+    if (store.handled(at) === attempt.attempt_id) return 'ignored';
+    if (attemptProgress(current, attempt, confirmation.machines).at !== 'finished') return 'ignored';
     if (run && (!run.failure || run.server?.receipt === attempt.attempt_id)) return 'ignored';
     adopting = true;
     try {
@@ -328,15 +338,12 @@ export function desktopUpdateRun({
       operation = new AbortController();
       status = current;
       serverAnswers = true;
-      run = {
-        version: 1, savedAt: Date.now(), address: at, retryStep: null, step: 'server', macTarget: null, failure: null,
-        server: {
-          from: attempt.from_sha, to: attempt.to_sha, priorAttempt: null,
-          receipt: attempt.attempt_id, deadline: attempt.deadline_at, expiresAt: confirmation.expires_at,
-          machines: confirmation.machines.map(({ machine_id, target_build_id }) => ({ machine_id, target_build_id })),
-          ...(confirmation.minimum_bridge_version === null ? {} : { minimumBridge: confirmation.minimum_bridge_version }),
-        },
-      };
+      run = confirmed('server', {
+        from: attempt.from_sha, to: attempt.to_sha, priorAttempt: null,
+        receipt: attempt.attempt_id, deadline: attempt.deadline_at, expiresAt: confirmation.expires_at,
+        machines: selected(confirmation.machines),
+        ...(confirmation.minimum_bridge_version === null ? {} : { minimumBridge: confirmation.minimum_bridge_version }),
+      });
       markHandled(at, attempt.attempt_id);
       try { save(run); }
       catch (error) { console.warn('Could not save the adopted update', error); }
@@ -384,35 +391,26 @@ export function desktopUpdateRun({
     confirm: () => {
       if (view.phase !== 'offer' || run) return;
       serverAnswers = true;
-      const selected = view.withServer ? view.status : null;
-      const failed = view.serverRetry ? selected?.attempt ?? null : null;
+      const offer = view.withServer ? view.status : null;
+      const failed = view.serverRetry ? offer?.attempt ?? null : null;
       if (failed) {
-        run = {
-          version: 1, savedAt: Date.now(), address: address(), retryStep: 'server', step: 'server', macTarget: null, failure: null,
-          server: {
-            from: failed.from_sha, to: failed.to_sha, priorAttempt: failed.attempt_id, receipt: null, deadline: null,
-            machines: (selected!.machines ?? []).filter(machine => machine.attempt_id === failed.attempt_id && machine.changed &&
-              machine.state !== 'unavailable').map(({ machine_id, target_build_id }) => ({ machine_id, target_build_id })),
-            minimumBridge: selected!.available?.app_sha === failed.to_sha
-              ? selected!.available.compatibility?.desktop_shell.minimum_bridge_version : undefined,
-          },
-        };
-        changed();
-        void begin(run, 'retry');
-        return;
+        run = confirmed('server', {
+          from: failed.from_sha, to: failed.to_sha, priorAttempt: failed.attempt_id, receipt: null, deadline: null,
+          machines: selected((offer!.machines ?? []).filter(machine => machine.attempt_id === failed.attempt_id &&
+            machine.changed && machine.state !== 'unavailable')),
+          minimumBridge: offer!.available?.app_sha === failed.to_sha
+            ? offer!.available.compatibility?.desktop_shell.minimum_bridge_version : undefined,
+        }, 'server');
+      } else {
+        run = confirmed(offer ? 'server' : 'mac', offer && {
+          from: offer.app_sha, to: offer.available!.app_sha,
+          priorAttempt: offer.attempt?.attempt_id ?? null, receipt: null, deadline: null,
+          machines: selected((offer.available_machines ?? []).filter(machine => machine.changed && machine.state !== 'unavailable')),
+          minimumBridge: offer.available?.compatibility?.desktop_shell.minimum_bridge_version,
+        });
       }
-      run = {
-        version: 1, savedAt: Date.now(), address: address(), retryStep: null, step: selected ? 'server' : 'mac', macTarget: null, failure: null,
-        server: selected ? {
-          from: selected.app_sha, to: selected.available!.app_sha,
-          priorAttempt: selected.attempt?.attempt_id ?? null, receipt: null, deadline: null,
-          machines: (selected.available_machines ?? []).filter(machine => machine.changed && machine.state !== 'unavailable')
-            .map(({ machine_id, target_build_id }) => ({ machine_id, target_build_id })),
-          minimumBridge: selected.available?.compatibility?.desktop_shell.minimum_bridge_version,
-        } : null,
-      };
       changed();
-      void begin(run, 'confirm');
+      void begin(run, failed ? 'retry' : 'confirm');
     },
     async retry() {
       if (view.phase === 'check_issue' && view.retry) return this.loadOffer();
