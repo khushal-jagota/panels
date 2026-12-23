@@ -72,29 +72,43 @@ export async function contract_digest(root: string): Promise<string> {
   return digest.digest('hex');
 }
 
-interface ExternalTestFlight {
+interface TestFlightBuild {
   readonly group: string;
   readonly build: number;
   readonly expires_at: string;
 }
 
-interface IosReview {
+interface TestFlightEvidence {
+  readonly external_testflight?: TestFlightBuild;
+  readonly internal_testflight?: TestFlightBuild & {
+    readonly read_at: string;
+    readonly external_groups: readonly { name: string; testers: number }[];
+  };
+}
+
+interface IosReview extends TestFlightEvidence {
   readonly contract_sha256: string;
   readonly oldest_supported_build: number;
   readonly decision: 'compatible' | 'minimum_raised';
   readonly evidence: string;
-  readonly external_testflight?: ExternalTestFlight;
 }
 
 // The floor of 21 predates the external TestFlight group and lets the first public beta qualify.
 const PRE_EXTERNAL_TESTFLIGHT_BUILD = 21;
 
-export function check_external_testflight(
+function utc_time(value: unknown, field: string): number {
+  const time = typeof value === 'string' ? Date.parse(value) : NaN;
+  if (!Number.isFinite(time) || new Date(time).toISOString().replace('.000Z', 'Z') !== value)
+    throw new Error(`Record the ${field} in UTC (YYYY-MM-DDTHH:mm:ssZ).`);
+  return time;
+}
+
+function check_build(
   value: unknown,
   required_build: number,
-  now = Date.now(),
-): ExternalTestFlight | undefined {
-  if (required_build <= PRE_EXTERNAL_TESTFLIGHT_BUILD && value === undefined) return;
+  now: number,
+  audience: 'internal' | 'external',
+): TestFlightBuild {
   if (
     !is_object(value) ||
     typeof value.group !== 'string' ||
@@ -104,18 +118,55 @@ export function check_external_testflight(
     value.build < required_build
   )
     throw new Error(
-      `Record a build of ${required_build} or higher available to outside testers in TestFlight.`,
+      `Record a build of ${required_build} or higher available to ${audience === 'external' ? 'outside' : 'internal'} testers in TestFlight.`,
     );
   const { expires_at } = value;
-  const expires = typeof expires_at === 'string' ? Date.parse(expires_at) : NaN;
-  if (
-    typeof expires_at !== 'string' ||
-    !Number.isFinite(expires) ||
-    new Date(expires).toISOString().replace('.000Z', 'Z') !== expires_at
-  )
-    throw new Error('Record the external TestFlight build expiry in UTC (YYYY-MM-DDTHH:mm:ssZ).');
-  if (expires <= now) throw new Error('The recorded external TestFlight build has expired.');
-  return { group: value.group, build: value.build, expires_at };
+  const expires = utc_time(expires_at, `${audience} TestFlight build expiry`);
+  if (expires <= now)
+    throw new Error(`Replace the expired ${audience} TestFlight build with an available build.`);
+  return { group: value.group, build: value.build, expires_at: String(expires_at) };
+}
+
+export function check_testflight(
+  review: Record<string, unknown>,
+  required_build: number,
+  now = Date.now(),
+): TestFlightEvidence {
+  const { external_testflight: external, internal_testflight: internal } = review;
+  if (internal === undefined) {
+    if (external === undefined) {
+      if (required_build <= PRE_EXTERNAL_TESTFLIGHT_BUILD) return {};
+      throw new Error(
+        'Record a TestFlight build for outside testers or a fresh internal record with no outside testers.',
+      );
+    }
+    return { external_testflight: check_build(external, required_build, now, 'external') };
+  }
+  if (external !== undefined) throw new Error('Keep only one TestFlight record in the review.');
+  if (!is_object(internal)) throw new Error('Record the internal TestFlight details from Mac 1.');
+  const build = check_build(internal, required_build, now, 'internal');
+  const read = utc_time(internal.read_at, 'TestFlight reading time');
+  if (now - read > 12 * 60 * 60 * 1000 || read - now > 5 * 60 * 1000)
+    throw new Error(
+      'Refresh the TestFlight reading on Mac 1 within 12 hours of publication and check the clock.',
+    );
+  if (!Array.isArray(internal.external_groups) || !internal.external_groups.length)
+    throw new Error('List every outside TestFlight group with its tester count.');
+  const external_groups = internal.external_groups.map((group: unknown) => {
+    if (
+      !is_object(group) ||
+      typeof group.name !== 'string' ||
+      !group.name.trim() ||
+      typeof group.testers !== 'number' ||
+      !Number.isSafeInteger(group.testers) ||
+      group.testers < 0
+    )
+      throw new Error('Record each outside group name and its nonnegative whole tester count.');
+    if (group.testers !== 0)
+      throw new Error('Record an external TestFlight build because an outside group has testers.');
+    return { name: group.name, testers: group.testers };
+  });
+  return { internal_testflight: { ...build, read_at: String(internal.read_at), external_groups } };
 }
 
 async function validate_review(root: string, value: unknown): Promise<IosReview> {
@@ -133,13 +184,12 @@ async function validate_review(root: string, value: unknown): Promise<IosReview>
     throw new Error(
       'Record concrete check evidence, or the break that required a minimum increase.',
     );
-  const external = check_external_testflight(value.external_testflight, MINIMUM_SUPPORTED_BUILD);
   return {
     contract_sha256: digest,
     oldest_supported_build: MINIMUM_SUPPORTED_BUILD,
     decision: value.decision,
     evidence: value.evidence,
-    ...(external ? { external_testflight: external } : {}),
+    ...check_testflight(value, MINIMUM_SUPPORTED_BUILD),
   };
 }
 

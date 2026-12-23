@@ -6,7 +6,7 @@ import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { publication_git } from '../environments/release/publication_identity.ts';
 import {
   check,
-  check_external_testflight,
+  check_testflight,
   check_head_review,
   contract_digest,
   REVIEW_PATH,
@@ -94,18 +94,40 @@ test('publication accepts the committed reviewer and refuses a job-edited review
   }
 }, 15_000);
 
-test('a floor above 21 requires a sufficient unexpired external TestFlight build', () => {
+test('a floor above 21 requires an available build for the current testers', () => {
   const now = Date.parse('2027-01-02T00:00:00Z');
   const external = { group: 'Panels beta', build: 23, expires_at: '2027-01-03T00:00:00Z' };
-  expect(check_external_testflight(undefined, 21, now)).toBeUndefined();
-  expect(() => check_external_testflight(undefined, 22, now)).toThrow(
-    /available to outside testers/,
-  );
-  expect(() => check_external_testflight({ ...external, build: 21 }, 22, now)).toThrow(
-    /build of 22/,
-  );
+  const outside = (build: unknown) => check_testflight({ external_testflight: build }, 22, now);
+  expect(check_testflight({}, 21, now)).toEqual({});
+  expect(() => check_testflight({}, 22, now)).toThrow(/outside testers/);
+  expect(() => outside({ ...external, build: 21 })).toThrow(/build of 22/);
+  expect(() => outside({ ...external, expires_at: '2027-01-02T00:00:00Z' })).toThrow(/expired/);
+  expect(outside(external)).toEqual({ external_testflight: external });
+
+  const empty = { name: 'Public link', testers: 0 };
+  const internal = {
+    ...external,
+    group: 'Team',
+    build: 36,
+    read_at: '2027-01-01T12:00:00Z',
+    external_groups: [empty],
+  };
+  const inside = (changes: Record<string, unknown>) =>
+    check_testflight({ internal_testflight: { ...internal, ...changes } }, 36, now);
+  expect(inside({})).toEqual({ internal_testflight: internal });
+  expect(inside({ read_at: '2027-01-02T00:05:00Z' }).internal_testflight?.build).toBe(36);
+  for (const read_at of ['2027-01-01T11:59:59Z', '2027-01-02T00:05:01Z', undefined, 'invalid'])
+    expect(() => inside({ read_at })).toThrow(/reading/);
+  for (const external_groups of [
+    undefined,
+    [],
+    ...[1, undefined, -1, 0.5, '0', null].map((testers) => [empty, { name: 'Other', testers }]),
+  ])
+    expect(() => inside({ external_groups })).toThrow(/outside/);
+  expect(() => inside({ build: 35 })).toThrow(/build of 36/);
+  expect(() => inside({ expires_at: undefined })).toThrow(/expiry/);
+  expect(() => inside({ expires_at: '2027-01-02T00:00:00Z' })).toThrow(/expired/);
   expect(() =>
-    check_external_testflight({ ...external, expires_at: '2027-01-02T00:00:00Z' }, 22, now),
-  ).toThrow(/expired/);
-  expect(check_external_testflight(external, 22, now)).toEqual(external);
+    check_testflight({ external_testflight: external, internal_testflight: internal }, 22, now),
+  ).toThrow(/only one/);
 });
