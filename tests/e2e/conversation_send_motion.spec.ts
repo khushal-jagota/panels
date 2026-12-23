@@ -34,6 +34,10 @@ test('a sent message moves the thread once (390 px, slow answer)', async ({ sign
   const answerAfterMs = 600;
   const context = await newContext({ viewport: { width, height: 800 } });
   await keepHttpRequests(context);
+  await context.route('**/conversation/send', async route => {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await route.continue();
+  }, { times: 1 });
   const id = `send-motion-${width}`;
   await context.addInitScript((id: string) => localStorage.setItem(`panels.conversation.lens.${id}`, 'full'), id);
   const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Send motion' });
@@ -178,6 +182,11 @@ async function sendAndReadFrames(
   { name, pane, steer, lines }: { name: string; pane: 'open' | 'docked'; steer: boolean; lines: number }
 ): Promise<DockedFrame[]> {
   const context = await newContext({ viewport: { width: 1280, height: 800 } });
+  await keepHttpRequests(context);
+  await context.route('**/conversation/send', async route => {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await route.continue();
+  }, { times: 1 });
   const id = `send-motion-${name}`;
   await context.addInitScript((id: string) => localStorage.setItem(`panels.conversation.lens.${id}`, 'full'), id);
   const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Send motion docked' });
@@ -453,6 +462,10 @@ test('Latest goes down to the newest line in one move, draining the answer room'
 test('a message taller than the thread settles once at its top (390 px)', async ({ signalServer, newContext }, testInfo) => {
   const context = await newContext({ viewport: { width: 390, height: 844 } });
   await keepHttpRequests(context);
+  await context.route('**/conversation/send', async route => {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await route.continue();
+  }, { times: 1 });
   const id = 'send-motion-tall';
   const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Tall send' });
   const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
