@@ -1,3 +1,5 @@
+import type { PendingAttachment } from "../conversation/attachmentUploads/contracts";
+
 /** Only the writers of non-secret fields register them for a Mac restart. */
 const FIELDS = "panels.restart-fields";
 
@@ -12,7 +14,7 @@ const PENDING_KEY = "panels.update-restart-pending";
 /** Matches the Mac app's limit on one confirmation; an older copy belongs to no update. */
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-export interface RestartCopy { scope: string; savedAt: number; entries: [string, string][] }
+export interface RestartCopy { scope: string; savedAt: number; entries: [string, string][]; files?: PendingAttachment[] }
 export interface RestartCopyStore {
   put(copy: RestartCopy): Promise<void>;
   read(scope: string): Promise<RestartCopy | null>;
@@ -20,15 +22,16 @@ export interface RestartCopyStore {
 }
 
 /** A failed copy throws, and the caller keeps the workspace open. */
-export async function keepForRestart(session: Storage, store: RestartCopyStore, scope: string, now = Date.now()): Promise<void> {
-  const entries: [string, string][] = [];
+export async function keepForRestart(session: Storage, store: RestartCopyStore, scope: string, now = Date.now(),
+  pending?: Pick<RestartCopy, "entries" | "files">): Promise<void> {
+  const entries = pending?.entries ?? [];
   for (const key of JSON.parse(session.getItem(FIELDS) ?? "[]") as string[]) {
     const value = session.getItem(key);
     if (value !== null) entries.push([key, value]);
   }
   // The mark comes first: a reload in this session must never take a copy as its own.
   session.setItem(PENDING_KEY, String(now));
-  await store.put({ scope, savedAt: now, entries });
+  await store.put({ scope, savedAt: now, entries, files: pending?.files });
 }
 
 /** The update did not restart the app. Its copy would return edits that this session has since sent or cleared. */
@@ -37,7 +40,7 @@ export async function discardRestartCopy(session: Storage, store: RestartCopySto
   await store.take(scope);
 }
 
-export async function restoreAfterRestart(session: Storage, store: RestartCopyStore, scope: string, now = Date.now(), afterRead?: () => void): Promise<number> {
+export async function restoreAfterRestart(session: Storage, store: RestartCopyStore, scope: string, now = Date.now(), afterRead?: (files: PendingAttachment[]) => void | Promise<void>): Promise<number> {
   const copy = await store.read(scope);
   const sameSession = session.getItem(PENDING_KEY) !== null;
   session.removeItem(PENDING_KEY);
@@ -52,7 +55,7 @@ export async function restoreAfterRestart(session: Storage, store: RestartCopySt
     session.setItem(key, value);
     restored++;
   }
-  afterRead?.();
+  await afterRead?.(copy.files ?? []);
   const registered: string[] = JSON.parse(session.getItem(FIELDS) ?? "[]");
   const kept = copy.entries.map(([key]) => key).filter(key => session.getItem(key) !== null);
   session.setItem(FIELDS, JSON.stringify([...new Set([...registered, ...kept])]));

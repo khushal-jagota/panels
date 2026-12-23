@@ -24,6 +24,45 @@ function memoryCopies(): RestartCopyStore & { copies: Map<string, RestartCopy> }
 }
 
 describe("Mac app restart handoff", () => {
+  // The composer can open before navigation identifies the home, on both launches.
+  it("saves without navigation and restores the draft and file once the home arrives", async () => {
+    vi.resetModules();
+    tabStorage();
+    vi.stubGlobal("document", { querySelector: () => ({content: "https://home"}) });
+    vi.stubGlobal("localStorage", new MemorySession());
+    const copies = memoryCopies();
+    const launch = async () => {
+      const { indexedRestartCopies } = await import("../src/lib/updates/restartHandoff");
+      Object.assign(indexedRestartCopies, copies);
+      const handoff = await import("../src/lib/updates/handoff");
+      handoff.restoreUpdateHandoff();
+      return handoff;
+    };
+    const first = await launch();
+    const key = "owner:chief";
+    const { saveDraft } = await import("../src/lib/outbox/drafts");
+    const { rememberAttachmentFile } = await import("../src/lib/outbox/files");
+    const attachment = { fileKey: "one", fileName: "note.txt", file: new File(["proof"], "note.txt"),
+      phase: "interrupted" } as Parameters<typeof rememberAttachmentFile>[0];
+    rememberAttachmentFile(attachment);
+    void saveDraft(key, { words: "Check the note", files: [attachment] });
+    await first.prepareUpdateScreenReplacement(true);
+
+    vi.resetModules();
+    vi.stubGlobal("sessionStorage", new MemorySession());
+    await launch();
+    const drafts = await import("../src/lib/outbox/drafts");
+    const opened = drafts.openDraft(key);
+    const { selectMessageHome } = await import("../src/lib/outbox/storage");
+    selectMessageHome("proof");
+    await opened;
+    expect(drafts.draftWords.get(key)).toBe("Check the note");
+    expect(await drafts.draftFiles.get(key)?.[0]?.file?.text()).toBe("proof");
+    expect(copies.copies.size).toBe(0);
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
   // Risk: a draft, an unsent message or the id that finds saved writes is lost in the restart.
   it("carries edits and handoff ids to the new session once, and nothing else", async () => {
     tabStorage();

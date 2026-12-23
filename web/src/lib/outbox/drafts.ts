@@ -25,6 +25,17 @@ const opened = new Map<string, Owned>();
 
 const pendingKey = (key: string) => "panels.pending-draft:" + key;
 
+/** Capture only uncommitted chat drafts, without releasing the live window. */
+export function pendingDrafts(): [string, string][] {
+  const entries: [string, string][] = [];
+  if (!isRemovedHere()) {
+    for (const [key, owned] of opened) {
+      if (owned.pending && isMessageDraft(key)) entries.push([pendingKey(key), JSON.stringify(owned.pending)]);
+    }
+  }
+  return entries;
+}
+
 function leave(key: string, owned: Owned, event: PageTransitionEvent): void {
   // Save just the last uncommitted snapshot, even if the home is still unknown.
   // A live tab must not hand its words to a duplicate via session storage.
@@ -44,8 +55,8 @@ function leave(key: string, owned: Owned, event: PageTransitionEvent): void {
 
 /** One window holds a draft until it closes. A copied session key is only a preference. */
 async function restore(key: string, owned: Owned): Promise<void> {
-  const pending = sessionStorage.getItem(pendingKey(key));
   await messagesReady();
+  const pending = sessionStorage.getItem(pendingKey(key));
   const prefix = draftPrefix(key);
   if (pending) {
     const draft: Draft = JSON.parse(pending);

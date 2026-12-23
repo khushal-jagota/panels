@@ -378,7 +378,7 @@ async function confirmUpdate(): Promise<DesktopUpdateView> {
       const saved = await prepareScreenReplacement({ mac: offer.mac === 'available' });
       if (modal !== page) return updateRun.view();
       if (!saved) {
-        await cancelScreenReplacement();
+        void cancelScreenReplacement();
         return {
           phase: 'failed', status: null, mac: false, restored: false, retry: false,
           detail: 'Regular Staff could not save edits. Work stays open. Try the update again.',

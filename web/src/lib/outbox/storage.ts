@@ -17,6 +17,7 @@ export function startMessageStorage(restore: () => Promise<void>): void {
 }
 
 export function selectMessageHome(scope: string): void { begin?.(scope); }
+export function waitingForMessageHome(): boolean { return !!restoreHome && !home; }
 export function messagesReady(): Promise<void> {
   if (!restoreHome) return Promise.resolve();
   if (!opening) {
