@@ -116,12 +116,13 @@ extension BackendCard {
 // MARK: - A home without `readiness`. Delete this part when no such home remains.
 
 extension TicketBackendCatalog {
-    /// The home decides what can be picked. Without its answer, only usable agents are listed.
-    func pickerChoices() -> [TicketBackend] {
+    /// The saved agent always shows. Settings is where an agent gets installed.
+    func pickerChoices(saved: String? = nil) -> [TicketBackend] {
         backends.filter { card in
-            card.readiness != nil || card.installed
-                && card.identity?.status != "unauthenticated"
-                && card.availableModels.contains(where: \.enabled)
+            card.readiness != nil ? card.installed || card.id == saved
+                : card.installed
+                    && card.identity?.status != "unauthenticated"
+                    && card.availableModels.contains(where: \.enabled)
         }
     }
 }
@@ -140,19 +141,16 @@ extension BackendCard {
 
 // MARK: - The notes of a model picker, from web/src/lib/conversation/modelPicker.ts
 
-extension [TicketBackend] {
-    /// Why an agent cannot be picked, word for word, then what the picked agent's list lacks.
-    func pickerNotes(selected: String, drivers: DriverCatalog?, now: Date = .now) -> [String] {
-        var notes = compactMap { $0.selectable ? nil : $0.readiness?.reason }
-        guard let card = first(where: { $0.id == selected }), card.selectable else { return notes }
-        if let models = card.readiness?.models, let reason = models.reason {
-            if models.stale, let read = models.lastGoodAt {
-                notes.append("\(reason) Showing the reading from \(BackendWords.readTime(read, now: now)).")
-            } else { notes.append(reason) }
-        } else if ["levels_missing", "model_refused"].contains(card.modelRead), !card.choices.isEmpty {
-            notes.append("\(card.label(in: drivers)) could not read every model.")
+extension TicketBackend {
+    /// What the model list of an agent that can be picked lacks.
+    func modelNote(drivers: DriverCatalog?, now: Date = .now) -> String? {
+        guard selectable else { return nil }
+        if let models = readiness?.models, let reason = models.reason {
+            guard models.stale, let read = models.lastGoodAt else { return reason }
+            return "\(reason) Showing the reading from \(BackendWords.readTime(read, now: now))."
         }
-        return notes
+        guard ["levels_missing", "model_refused"].contains(modelRead), !choices.isEmpty else { return nil }
+        return "\(label(in: drivers)) could not read every model."
     }
 }
 

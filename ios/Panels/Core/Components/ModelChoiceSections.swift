@@ -26,15 +26,14 @@ struct ModelListStatus: View {
     }
 }
 
-/// The quiet lines under a picker's agent control.
+/// The quiet line about the picked agent's model list.
 struct ModelListNotes: View {
-    let cards: [TicketBackend]
-    let selected: String
+    let card: TicketBackend?
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        ForEach(cards.pickerNotes(selected: selected, drivers: store.drivers), id: \.self) {
-            Text($0).font(.footnote).foregroundStyle(PanelsTheme.faint)
+        if let note = card?.modelNote(drivers: store.drivers) {
+            Text(note).font(.footnote).foregroundStyle(PanelsTheme.faint)
         }
     }
 }
@@ -43,14 +42,14 @@ struct ModelChoiceSections: View {
     let catalog: ResourceHandle<TicketBackendCatalog>
     let read: ModelListRead
     @Binding var picks: ModelChoice
+    /// The agent that is saved now, which shows even when it is not installed.
+    let saved: String?
     var locked = false
     var canUse = true
     var saveError: String?
     let use: (TicketBackend) -> Void
     @Environment(AppStore.self) private var store
-    /// A segmented control keeps a refused tap on screen until it is built again.
-    @State private var refused = 0
-    private var backends: [TicketBackend] { catalog.value?.pickerChoices() ?? [] }
+    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved) ?? [] }
 
     var body: some View {
         let selected = backends.first { $0.id == picks.backend }, efforts = picks.efforts(in: selected)
@@ -58,10 +57,7 @@ struct ModelChoiceSections: View {
         Section {
             ModelListStatus(catalog: catalog, read: read, backend: picks.backend, selected: selected)
             if read.loaded && !backends.isEmpty {
-                Picker("Backend", selection: Binding(get: { picks.backend }, set: { key in
-                    guard backends.first(where: { $0.id == key })?.selectable != false else { refused += 1; return }
-                    picks.selectBackend(key, in: backends); Haptics.play(.selection)
-                })) {
+                Picker("Backend", selection: Binding(get: { picks.backend }, set: { picks.selectBackend($0, in: backends); Haptics.play(.selection) })) {
                     if selected == nil { Text("Choose a backend").tag(picks.backend) }
                     ForEach(backends) { entry in
                         let name = entry.label(in: store.drivers)
@@ -72,9 +68,9 @@ struct ModelChoiceSections: View {
                                 .accessibilityLabel(name).tag(entry.id)
                         }
                     }
-                }.pickerStyle(.segmented).disabled(locked).id(refused)
+                }.pickerStyle(.segmented).disabled(locked)
             }
-            if read.loaded { ModelListNotes(cards: backends, selected: picks.backend) }
+            if read.loaded { ModelListNotes(card: selected) }
         } header: {
             if locked, let selected {
                 Label("Backend locked to \(selected.label(in: store.drivers))", systemImage: "lock.fill")
@@ -82,6 +78,9 @@ struct ModelChoiceSections: View {
             } else { Text("Backend") }
         }
         Section(quiet: "Model") {
+            if selected?.selectable == false, let reason = selected?.readiness?.reason {
+                Text(reason).foregroundStyle(PanelsTheme.faint)
+            }
             Picker("Model", selection: Binding(get: { picks.model }, set: { picks.model = $0; Haptics.play(.selection) })) {
                 ForEach(picks.rows(in: selected)) { item in Text(item.name).tag(item.id) }
             }.pickerStyle(.inline).labelsHidden().disabled(selected?.selectable == false)
@@ -103,8 +102,9 @@ struct ModelListLoading: ViewModifier {
     let catalog: ResourceHandle<TicketBackendCatalog>
     @Binding var read: ModelListRead
     @Binding var picks: ModelChoice
+    let saved: String?
     let start: ([TicketBackend]) -> ModelChoice
-    private var backends: [TicketBackend] { catalog.value?.pickerChoices() ?? [] }
+    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved) ?? [] }
 
     private func seed() {
         guard read.loaded, catalog.value != nil else { return }

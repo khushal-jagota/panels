@@ -265,17 +265,23 @@ struct ModelChoice: Equatable, Sendable {
         dropMissingEffort(in: cards)
     }
 
+    /// An agent that cannot be picked lists only its saved model.
     func rows(in card: TicketBackend?) -> [TicketBackend.Model] {
         guard let card else { return [] }
-        guard card.id == savedBackend, !savedModel.isEmpty, card.choice(savedModel) == nil else { return card.choices }
-        return card.choices + [.init(modelId: savedModel, displayName: ModelName.display(savedModel, in: card),
-                                     enabled: true, reasoningEffortOptions: nil)]
+        let listed = card.selectable ? card.choices : []
+        guard card.id == savedBackend, !savedModel.isEmpty else { return listed }
+        if let offered = card.choice(savedModel) { return card.selectable ? listed : [offered] }
+        return listed + [.init(modelId: savedModel, displayName: ModelName.display(savedModel, in: card),
+                               enabled: true, reasoningEffortOptions: nil)]
     }
-    func picked(in card: TicketBackend?) -> TicketBackend.Model? { rows(in: card).first { $0.id == model } ?? card?.choice(model) }
+    func picked(in card: TicketBackend?) -> TicketBackend.Model? {
+        rows(in: card).first { $0.id == model } ?? (card?.selectable == true ? card?.choice(model) : nil)
+    }
 
     /// The list knows no levels of an unlisted model, so its saved level stays.
     func efforts(in card: TicketBackend?) -> [String] {
         guard let card else { return [] }
+        guard card.selectable else { return card.id == savedBackend && !savedEffort.isEmpty ? [savedEffort] : [] }
         let offered = card.efforts(for: model)
         let unlisted = card.id == savedBackend && model == savedModel && card.choice(model) == nil
         return unlisted && !savedEffort.isEmpty && !offered.contains(savedEffort) ? offered + [savedEffort] : offered
@@ -290,12 +296,17 @@ struct ModelChoice: Equatable, Sendable {
     func usable(in card: TicketBackend?) -> Bool { card?.selectable == true && picked(in: card) != nil }
 
     mutating func selectBackend(_ key: String, in cards: [TicketBackend]) {
-        let card = cards.first { $0.id == key }
-        guard key != backend, card?.selectable != false else { return }
+        guard key != backend else { return }
         filled = true
+        let card = cards.first { $0.id == key }
         backend = key
-        model = card?.choice(card?.defaultModelId)?.id ?? ""
-        effort = card?.defaultReasoningEffort ?? ""
+        // Back on an agent that cannot be picked, the saved model is still the choice.
+        if card?.selectable == false, key == savedBackend {
+            model = savedRow; effort = savedEffort
+        } else {
+            model = card?.choice(card?.defaultModelId)?.id ?? ""
+            effort = card?.defaultReasoningEffort ?? ""
+        }
     }
 }
 

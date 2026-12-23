@@ -6,7 +6,7 @@ struct TicketWorkerSetup: View {
     let refresh: () async -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    private var backends: [TicketBackend] { read.loaded ? catalog.value?.pickerChoices() ?? [] : [] }
+    private var backends: [TicketBackend] { read.loaded ? catalog.value?.pickerChoices(saved: ticket.employeeBackend) ?? [] : [] }
     @State private var choice = ModelChoice()
     @State private var action = SheetAction()
     @State private var read = ModelListRead()
@@ -40,11 +40,20 @@ struct TicketWorkerSetup: View {
             if !backends.isEmpty {
                 Picker("Backend", selection: Binding(get: { choice.backend }, set: { choice.selectBackend($0, in: backends) })) {
                     if selected == nil { Text("Choose a backend").tag(choice.backend) }
-                    ForEach(backends) { item in Text(item.label(in: store.drivers)).tag(item.id).selectionDisabled(!item.selectable) }
+                    ForEach(backends) { item in
+                        // A menu shows the second text as the entry's second line.
+                        VStack {
+                            Text(item.label(in: store.drivers))
+                            if !item.selectable, let reason = item.readiness?.reason { Text(reason) }
+                        }.tag(item.id).selectionDisabled(!item.selectable)
+                    }
                 }
             }
-            ModelListNotes(cards: backends, selected: choice.backend)
-            if selected != nil {
+            ModelListNotes(card: selected)
+            if selected?.selectable == false, let reason = selected?.readiness?.reason {
+                Text(reason).font(.footnote).foregroundStyle(PanelsTheme.faint)
+            }
+            if selected != nil, selected?.selectable == true || !choice.rows(in: selected).isEmpty {
                 Picker("Model", selection: $choice.model) {
                     if choice.model.isEmpty { Text("Choose a model").tag("") }
                     ForEach(choice.rows(in: selected)) { item in Text(item.name).tag(item.id) }
@@ -75,6 +84,6 @@ struct TicketWorkerSetup: View {
             }
             if let shownError = read.error(catalog) { Text(shownError).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
         }
-        .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $choice) { _ in saved })
+        .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $choice, saved: ticket.employeeBackend) { _ in saved })
     }
 }
