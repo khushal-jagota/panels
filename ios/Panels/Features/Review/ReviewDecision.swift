@@ -352,7 +352,7 @@ struct ReviewFailedRead: Equatable {
     /// A Ticket has its own workflow. Older ones use the preset of their Worker type.
     private static func lifecycle(of ticket: TicketDetail, resources: ResourceOwner) async throws -> ReviewWorkerManifest {
         if let workflow = ticket.workflow { return ReviewWorkerManifest(workflow: workflow) }
-        guard let type = ticket.workerType else { throw APIError(status: 0, message: "This ticket has no saved workflow.") }
+        guard let type = ticket.workerType else { throw APIError(status: 0, message: "This Worker has no saved workflow.") }
         guard let preset = try await resources.read(TicketResources.manifest(type)).workerTypes.first(where: { $0.workerType == type }) else {
             throw APIError(status: 0, message: "This Worker type is unavailable.")
         }

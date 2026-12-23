@@ -95,7 +95,7 @@ struct TicketStepRow: View {
             switch state {
             case "completed": Circle().fill(PanelsTheme.Web.success).accessibilityLabel("Complete")
             case "errored": Circle().fill(PanelsTheme.Web.error).accessibilityLabel("Errored")
-            case "current-running": RingSpinner(size: .compact, color: PanelsTheme.Web.accent).accessibilityLabel("Staff active")
+            case "current-running": RingSpinner(size: .compact, color: PanelsTheme.Web.accent).accessibilityLabel("Worker active")
             case "current-awaiting-approval": Circle().fill(PanelsTheme.Web.accent).accessibilityLabel("Needs review")
             case "current-decided": Circle().strokeBorder(PanelsTheme.Web.tertiary, lineWidth: 2).accessibilityLabel("Current stage")
             case "upcoming": Circle().strokeBorder(PanelsTheme.Web.tertiary, lineWidth: 2).opacity(0.56).accessibilityLabel("Upcoming")

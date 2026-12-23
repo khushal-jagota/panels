@@ -778,7 +778,7 @@ import os
             }
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             let fate: String
-            var refusalReason = "The staff member did not take the \(answer.isDecline ? "decline" : "answer"). The question still waits."
+            var refusalReason = "The \(answer.isDecline ? "decline" : "answer") was not taken. The question still waits."
             do { fate = try await api.answerAsk(submission, operationID: work.id) }
             catch let error as APIError where Self.isRefusal(error) {
                 fate = "refused"
@@ -889,7 +889,7 @@ import os
                 note: "Not sent · Update the server before you approve or send back.") }
         } catch let error as APIError where [401, 403].contains(error.status) {
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
-                note: "Not sent · sign in or check your access to this ticket, then review again.") }
+                note: "Not sent · sign in or check your access to this Worker, then review again.") }
         } catch let error as APIError where Self.isRefusal(error) {
             let note = error.meansTicketDeleted ? ReturnedDecision.deleted : "Not sent · " + error.message
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed, note: note) }

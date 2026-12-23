@@ -54,7 +54,7 @@ struct TicketView: View {
                         })
                         artifactRow(artifacts)
                     } else if error != nil || detail.workerType == nil {
-                        LoadErrorView(message: error ?? "The Ticket workflow is unavailable.") { await load() }
+                        LoadErrorView(message: error ?? "The Worker’s workflow is unavailable.") { await load() }
                     }
                 } else if let row = store.presentation?.ticketsById[ticketID] {
                     VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
@@ -72,7 +72,7 @@ struct TicketView: View {
         .background(PanelsTheme.Web.surface).foregroundStyle(PanelsTheme.Web.text)
         .conversationNavigation(owner: .ticket(ticketID), conversationID: detail?.conversationId, refreshError: error, retry: { await load() }, textEntry: textEntry)
         .panelsRefreshable { await load(); await artifactResource.refreshNow() }
-        .screenLoadState("ticket", hasContent: detail != nil, error: error) { await load() }
+        .screenLoadState("Worker", hasContent: detail != nil, error: error) { await load() }
         .resourceDemand(resource)
         .modifier(WorkMoveHost(owner: mover, currentMachineID: detail?.machineId, isPresented: $moveOpen))
         .task(id: store.baseURL.absoluteString + "|" + (detail?.workerType ?? "") + "|" + String(detail?.workflow == nil)) {
@@ -100,7 +100,7 @@ struct TicketView: View {
 
     private var ticketMenu: some View {
         Button { actionsOpen = true } label: { Image(systemName: "ellipsis") }
-            .accessibilityLabel("Ticket actions").accessibilityIdentifier("ticket-actions")
+            .accessibilityLabel("Worker actions").accessibilityIdentifier("ticket-actions")
     }
 
     private func masthead(_ detail: TicketDetail) -> some View {

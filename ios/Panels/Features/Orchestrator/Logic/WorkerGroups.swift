@@ -13,6 +13,7 @@ protocol GroupedWorker: Identifiable where ID == String {
     var awaitingAnswer: Bool { get }
     var assigned: Bool { get }
     var agentState: String { get }
+    var stageDisplay: ViewTicketValue.StageDisplay? { get }
     var activityAt: Double? { get }
     var conversationSignal: ConversationSignal? { get }
 }
@@ -30,7 +31,7 @@ enum WorkerGroup: String, CaseIterable, Identifiable {
         case .answer: UserAttentionLabel.answer
         case .yours: "Paired"
         case .errored: "Errored"
-        case .agent: "Staff owned"
+        case .agent: "Worker owned"
         case .agentApproval: "Needs Manager review"
         case .empty: "Empty"
         case .blocked: "Blocked"
@@ -69,6 +70,7 @@ enum TicketRowMark: String {
     case message = "Unread message"
     case review = "Needs your approval"
     case answer = "Needs your answer"
+    case permission = "Needs User permission"
     case paired = "Paired"
     case errored = "Errored"
     case agentReview = "Awaiting an agent's approval"
@@ -82,16 +84,18 @@ enum TicketRowMark: String {
         switch self {
         case .review: WorkerGroup.approval.title
         case .answer: WorkerGroup.answer.title
+        case .permission: UserAttentionLabel.permission
         case .agentReview: WorkerGroup.agentApproval.title
         default: rawValue
         }
     }
 
-    static func visible(for ticket: some GroupedWorker, health: ExecutorHealth?, decided: Bool = false) -> Self? {
+    static func visible(for ticket: some GroupedWorker, health: ExecutorHealth?, decided: Bool = false, stageDisplay: ViewTicketValue.StageDisplay? = nil) -> Self? {
         if ticket.conversationSignal?.messageForOwner == true { return .message }
         if ticket.awaitingApproval && !decided { return .review }
         switch ticket.group {
-        case "awaiting_answer": return .answer
+        case "awaiting_answer":
+            return (stageDisplay ?? ticket.stageDisplay)?.label == UserAttentionLabel.permission ? .permission : .answer
         case "assigned": return .paired
         case "errored": return .errored
         default: break

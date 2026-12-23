@@ -23,7 +23,7 @@ struct TicketActionsSheet: View {
     var body: some View {
         let live = store.presentation?.ticketsById[ticketID]
         let state = TicketActionState(ticket: ticket, manifest: manifest, liveTerminal: live?.terminal)
-        return SheetForm(title: "Ticket", action: action) {
+        return SheetForm(title: "Worker", action: action) {
             Section {
                 if state.showsChanges {
                     row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap)
@@ -146,7 +146,7 @@ extension APIClient {
     /// The question has its own window, so it shows over any page or sheet.
     @MainActor func deleteTicketAfterQuestion(_ id: String, title: String, progress: (String?) -> Void = { _ in }) async -> Bool {
         defer { progress(nil) }
-        progress("Checking Ticket…")
+        progress("Checking Worker…")
         var result = await previewDeletion(id)
         while true {
             progress(nil)
@@ -158,11 +158,11 @@ extension APIClient {
                 return false
             case .confirm(let preview, _):
                 guard await ConnectQuestion.confirm(result.title, message, button: preview.stopRequired ? "Stop and delete" : "Delete", style: .destructive) else { return false }
-                progress(preview.stopRequired ? "Stopping Worker and deleting Ticket…" : "Deleting Ticket…")
+                progress(preview.stopRequired ? "Stopping and deleting Worker…" : "Deleting Worker…")
                 result = await deleteTicket(id, confirmed: preview)
             case .unknown:
                 guard await ConnectQuestion.confirm(result.title, message, button: "Check again") else { return false }
-                progress("Checking Ticket…")
+                progress("Checking Worker…")
                 result = await previewDeletion(id, reason: .check)
             }
         }
@@ -173,18 +173,18 @@ private extension TicketDeletion {
     var title: String {
         switch self {
         case .confirm(let preview, _): "Delete “\(InlineMarkdown.label(preview.title))”?"
-        case .refused: "Ticket not deleted"
+        case .refused: "Worker not deleted"
         case .unknown: "Deletion status unknown"
-        case .deleted: "Ticket deleted"
+        case .deleted: "Worker deleted"
         }
     }
 
     func message(for name: String) -> String {
         switch self {
         case .confirm(let preview, let changed):
-            var text = changed ? "The Ticket changed. Check the details again.\n\n" : ""
+            var text = changed ? "The Worker changed. Check the details again.\n\n" : ""
             if preview.stopRequired { text += "Regular Staff will stop the Worker first. " }
-            text += "This permanently deletes the Ticket, its artifacts and any work you did not push. You cannot undo this."
+            text += "This permanently deletes the Worker, its artifacts and any work you did not push. You cannot undo this."
             if !preview.blocks.isEmpty {
                 let titles = preview.blocks.map { "“\(InlineMarkdown.label($0.title))”" }.formatted()
                 text += "\n\nThis removes a block on \(titles). Work can start if all other checks pass."

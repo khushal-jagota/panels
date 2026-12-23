@@ -9,7 +9,7 @@ extension APIClient {
 
     func setReviewer(_ ticket: TicketDetail, stage: String, reviewer: Principal?, note: String? = nil) async throws {
         guard let plan = ticket.stageReviewers, plan.keys.contains(stage) else {
-            throw APIError(status: 0, message: "Refresh the Ticket to load its review plan.")
+            throw APIError(status: 0, message: "Refresh the Worker to load its review plan.")
         }
         struct Body: Encodable {
             let stage_reviewers: [String: Principal?]
@@ -57,7 +57,7 @@ extension APIClient {
         let data = try await ticketWrite("/api/tickets/\(ticketID)/recheck-worker-cleanup", method: "POST",
                                          body: [String: String](), timeout: RequestLimits.ticketMaintenance)
         let cleanup = try Self.decoder().decode(Cleanup.self, from: data)
-        return "Worker cleanup \(cleanup.complete ? "complete" : "not proven"). \(cleanup.reason)"
+        return "Cleanup \(cleanup.complete ? "complete" : "not proven"). \(cleanup.reason)"
     }
 
     private func ticketWrite<Body: Encodable>(_ path: String, method: String, body: Body, timeout: TimeInterval = RequestLimits.standard) async throws -> Data {
@@ -76,7 +76,8 @@ extension APIClient {
 enum TicketResources {
     static func detail(_ id: String) -> ResourceRegistration<TicketRead> {
         ResourceRegistration(key: "/api/tickets/\(id)/workspace", discardOnFailure: {
-            ($0 as? APIError)?.message.hasPrefix("Broken Ticket:") == true
+            let message = ($0 as? APIError)?.message
+            return message?.hasPrefix("Broken Worker:") == true || message?.hasPrefix("Broken Ticket:") == true
         })
     }
     static func field(_ id: String, _ field: String) -> ResourceRegistration<TicketFieldBody> {
@@ -96,7 +97,7 @@ extension APIClient {
             let data = try await deletionResponse(request)
             let preview = try Self.decoder().decode(TicketDeletionPreview.self, from: data)
             if reason == .check {
-                return .refused("The Ticket still exists. No second delete request was sent.")
+                return .refused("The Worker still exists. No second delete request was sent.")
             }
             return .confirm(preview, changed: reason == .changed)
         } catch {
@@ -105,7 +106,7 @@ extension APIClient {
             if let failure = error as? DeletionFailure { return .refused(failure.message) }
             if let error = error as? APIError, !error.homeDidNotAnswer { return .refused(error.message) }
             if reason == .changed {
-                return .refused("Regular Staff could not check the changed Ticket. No second delete request was sent.")
+                return .refused("Regular Staff could not check the changed Worker. No second delete request was sent.")
             }
             return .refused("Check your connection and try again. No delete request was sent.")
         }

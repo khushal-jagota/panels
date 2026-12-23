@@ -24,13 +24,13 @@ import os
         XCTAssertEqual(model.facts?.total, 3)
         XCTAssertEqual(model.facts?.others.map(\.id), ["orchard"], "Not itself, and no settled Manager")
         model.deletesTickets = true
-        XCTAssertEqual(model.confirmTitle, "Delete Manager and 3 Tickets")
+        XCTAssertEqual(model.confirmTitle, "Delete Manager and 3 Workers")
 
         home.state.withLock { $0.open = 3; $0.code = "code-2" }
         await model.submit()
         XCTAssertEqual(model.phase, .question)
         XCTAssertEqual(model.refusal, ManagerHome.changed)
-        XCTAssertEqual(model.confirmTitle, "Delete Manager and 4 Tickets")
+        XCTAssertEqual(model.confirmTitle, "Delete Manager and 4 Workers")
         XCTAssertEqual(home.writes, ["DELETE /api/managers/garden?delete_tickets=true&confirmation=code-1"])
 
         async let first: Void = model.submit()
@@ -129,8 +129,8 @@ import os
         typealias Words = ManagerRetirementWords
         XCTAssertEqual(Words.question(.delete, facts(0, 0)), "Delete “Garden beds”?")
         XCTAssertEqual(Words.explanation(.archive, facts(1, 0)), "It stops and leaves the sidebar. Its chat, page and files stay. You can restore it from Settings.")
-        XCTAssertEqual(Words.explanation(.archive, facts(1, 1)), "It stops and leaves the sidebar. Its chat, page, files and 1 done Ticket stay. You can restore it from Settings.")
-        XCTAssertEqual([facts(2, 1), facts(1, 0), facts(0, 2)].map(Words.count), ["It has 2 open and 1 done Tickets.", "It has 1 open Ticket.", "It has 2 done Tickets."])
+        XCTAssertEqual(Words.explanation(.archive, facts(1, 1)), "It stops and leaves the sidebar. Its chat, page, files and 1 done Worker stay. You can restore it from Settings.")
+        XCTAssertEqual([facts(2, 1), facts(1, 0), facts(0, 2)].map(Words.count), ["It has 2 unfinished and 1 done Workers.", "It has 1 unfinished Worker.", "It has 2 done Workers."])
         XCTAssertEqual(Words.unblocks(facts(1, 0, blocks: ["A", "B", "C", "D", "E"])),
                        "This removes a block on “A”, “B”, “C” and 2 more. Work can start if all other checks pass.")
         var calendar = Calendar(identifier: .gregorian)
@@ -139,7 +139,7 @@ import os
         func archived(_ now: Date, _ done: Int) -> String {
             Words.archived(day.timeIntervalSince1970, done: done, now: now, calendar: calendar, locale: Locale(identifier: "en_GB"))
         }
-        XCTAssertEqual(archived(day, 1), "Archived 4 July · 1 done Ticket")
+        XCTAssertEqual(archived(day, 1), "Archived 4 July · 1 done Worker")
         XCTAssertEqual(archived(day.addingTimeInterval(300 * 86400), 0), "Archived 4 July 2026")
     }
 

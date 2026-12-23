@@ -30,7 +30,7 @@ enum ManagerRetirementWords {
     private static let namedBlocks = 3
 
     static func tickets(_ count: Int, _ kind: String = "") -> String {
-        "\(count) \(kind.isEmpty ? "" : kind + " ")\(count == 1 ? "Ticket" : "Tickets")"
+        "\(count) \(kind.isEmpty ? "" : kind + " ")\(count == 1 ? "Worker" : "Workers")"
     }
     static func question(_ action: ManagerRetirement, _ facts: ManagerRetirementFacts) -> String {
         "\(action == .archive ? "Archive" : "Delete") “\(InlineMarkdown.label(facts.title))”?"
@@ -43,15 +43,15 @@ enum ManagerRetirementWords {
         return "It stops and leaves the sidebar. \(stays) You can restore it from Settings."
     }
     static func count(_ facts: ManagerRetirementFacts) -> String {
-        if facts.open > 0, facts.done > 0 { return "It has \(facts.open) open and \(facts.done) done Tickets." }
-        return "It has \(facts.open > 0 ? tickets(facts.open, "open") : tickets(facts.done, "done"))."
+        if facts.open > 0, facts.done > 0 { return "It has \(facts.open) unfinished and \(facts.done) done Workers." }
+        return "It has \(facts.open > 0 ? tickets(facts.open, "unfinished") : tickets(facts.done, "done"))."
     }
     static func workersGoOn(_ action: ManagerRetirement, _ facts: ManagerRetirementFacts) -> String {
-        if action == .delete { return "Workers on open Tickets keep going." }
-        return facts.open == 1 ? "Its Worker keeps going." : "Their Workers keep going."
+        if action == .delete { return "Unfinished Workers keep going." }
+        return facts.open == 1 ? "It keeps going." : "They keep going."
     }
     static func ticketsGone(_ facts: ManagerRetirementFacts) -> String {
-        (facts.open > 0 ? "This stops their Workers. " : "") + "The Tickets, their files and any unpushed work are gone for good."
+        (facts.open > 0 ? "This stops and deletes the Workers." : "This deletes the Workers.") + " Their files and any unpushed work are gone for good."
     }
     static func unblocks(_ facts: ManagerRetirementFacts) -> String? {
         guard !facts.blocks.isEmpty else { return nil }
@@ -252,7 +252,7 @@ extension APIClient {
     var progress: String {
         if phase == .checking { return "Checking…" }
         if action == .archive { return "Stopping Manager…" }
-        return removesTickets ? "Stopping Workers and deleting…" : "Deleting Manager…"
+        return removesTickets ? ((facts?.open ?? 0) > 0 ? "Stopping and deleting Workers…" : "Deleting Workers…") : "Deleting Manager…"
     }
     var confirmTitle: String {
         if action == .archive { return "Archive" }

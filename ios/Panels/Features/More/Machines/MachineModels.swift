@@ -66,7 +66,7 @@ extension MachineCatalog.Machine {
     var workLine: String {
         let running = runningWorkers.map { "\($0) \($0 == 1 ? "Worker" : "Workers") running" } ?? "Running unknown"
         guard isAway, let waitingTickets else { return running }
-        return running + " · \(waitingTickets) \(waitingTickets == 1 ? "Ticket waits" : "Tickets waiting")"
+        return running + " · \(waitingTickets) \(waitingTickets == 1 ? "Worker waits" : "Workers waiting")"
     }
 }
 

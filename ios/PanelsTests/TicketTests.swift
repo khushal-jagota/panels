@@ -28,6 +28,9 @@ final class TicketTests: XCTestCase {
         XCTAssertFalse(presentation.isComplete("wireframe"))
         XCTAssertEqual(presentation.currentField, "wireframe")
         XCTAssertEqual(presentation.currentStage?.label, "Draw it")
+        let discard = try XCTUnwrap(TicketResources.detail("broken").discardOnFailure)
+        XCTAssertTrue(discard(APIError(status: 0, message: "Broken Worker: Worker type is missing")))
+        XCTAssertTrue(discard(APIError(status: 0, message: "Broken Ticket: Worker type is missing")))
     }
 
     func testWritesUseExistingEndpointsAndKeepReviewerOnlyChangeNarrow() async throws {
