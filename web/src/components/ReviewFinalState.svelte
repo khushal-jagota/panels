@@ -34,7 +34,7 @@
       {#if count !== null && count > 0}
         <div class="review-final-return">
           {#if reviewNew}
-            <Button variant="secondary" class="review-final-return-button" data-review-return="new"
+            <Button variant="primary" class="review-final-return-button" data-review-return="new"
               {...shortcutAttributes(reviewNew.shortcut, reviewNew.label)} disabled={reviewNew.disabled} onclick={reviewNew.run}>{reviewNew.label}</Button>
           {/if}
           {#if reviewSkipped}

@@ -98,7 +98,6 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
     expect(frame.bar, 'the top bar is shown only where it stays').toBe(settled.bar);
   }
   const place = page.locator(`${FRONT} [data-page-facts]`);
-  await expect(page.locator('[data-review-phone-line] [data-review-pass]')).toHaveText('Skipped 1');
   await expect(place).toHaveText('Harbour Planning');
   expect(await place.evaluate((node) => node.scrollWidth <= node.clientWidth), 'the Manager is not cut short').toBe(true);
 });

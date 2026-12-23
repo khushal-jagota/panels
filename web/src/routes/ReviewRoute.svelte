@@ -187,9 +187,8 @@
     ? { label: SKIPPED_RETURN_LABEL, shortcut: 'reviewSkipped', run: () => void startPass('skipped'), disabled: passActionDisabled }
     : null);
   setContext(REVIEW_PASS_CONTEXT, {
-    action: () => pass === 'skipped' ? reviewNew : reviewSkipped && finalSummary && {
-      ...reviewSkipped, label: `${reviewSkipped.label} (${finalSummary.skipped})`, phoneLabel: `Skipped ${finalSummary.skipped}`,
-    },
+    // Only the way back to the new cards. The skipped cards start from the final page.
+    action: () => pass === 'skipped' ? reviewNew : null,
   });
 
   const waitingCards = $derived(cards.filter((card) => !hidden(card)));

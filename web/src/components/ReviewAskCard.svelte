@@ -16,9 +16,6 @@
   import Button from "./Button.svelte";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
-  import ClampedText from "./ClampedText.svelte";
-  import MarkdownBlock from "./MarkdownBlock.svelte";
-  import RequestRecapAction from "./RequestRecapAction.svelte";
   import SkeletonRegion from "./SkeletonRegion.svelte";
   import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
   import { pendingUploadsAsPieces, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
@@ -96,8 +93,6 @@
   }
   let destroyed = false;
 
-  const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === "chief" && !embedded }));
-  let recap = $derived(item.owner_kind === "chief" ? chief.data?.recap ?? "" : item.recap);
 
   let shown = $derived(shownAsk(item, view));
   let permission = $derived(shown.permission);
@@ -265,11 +260,10 @@
 <div data-review-ask-card data-review-item-type="ask" data-conversation-id={conversationId}>
   {#if !embedded}
     <ReviewTopLine card={{ item, href: reviewAskHref(item), onSkip, skipDisabled: busy }} />
-    <div class="review-page-head">
-      <h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1>
-      {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap} /></ClampedText>{/if}
-      <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id} /></div>
-    </div>
+    <!-- The top line already names a Manager or the Chief. -->
+    {#if item.owner_kind === "ticket"}
+      <div class="review-page-head"><h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1></div>
+    {/if}
   {/if}
   <SkeletonRegion shape="block" loading={!loaded && !error} loadingText="Loading question...">
     {#if permission || userInput}
@@ -376,5 +370,4 @@
   .ask-own-words { margin-top:var(--space-3); }
   .ask-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
   .ask-note { margin:var(--space-3) 0 0; color:var(--tone-secondary); font-size:var(--type-small); }
-  .review-recap-request { display:flex; justify-content:flex-end; margin-top:var(--space-2); font-size:var(--type-sm); }
 </style>

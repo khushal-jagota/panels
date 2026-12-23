@@ -1,21 +1,12 @@
 <script lang="ts">
-  import { getContext, type Snippet } from 'svelte';
-  import { DECK_CONTEXT, deckGapOut, type Deck } from '../lib/review/deckMotion';
+  import type { Snippet } from 'svelte';
   import type { NavigationReviewTicketItem } from '../lib/types';
-  import { navigationApplication } from '../lib/navigation/application.svelte';
 
   import { mutateJson } from '../lib/mutate';
   import { workspaceAddress } from '../lib/workspaceAddress';
-  import RequestRecapAction from './RequestRecapAction.svelte';
   import ReviewTopLine from './ReviewTopLine.svelte';
   import InlineEdit from './InlineEdit.svelte';
-  import ClampedText from './ClampedText.svelte';
-  import MarkdownBlock from './MarkdownBlock.svelte';
   let {item,onSkip,busy=false,children}:{item:NavigationReviewTicketItem;onSkip:()=>void;busy?:boolean;children:Snippet}=$props();
-  const navigation=navigationApplication()!;
-  const deck=getContext<Deck>(DECK_CONTEXT);
-  let record=$derived(navigation.selectors.effective ? navigation.presentationFor(navigation.selectors.effective).rawTicketsById.get(item.ticket_id)?.value : undefined);
-  let recap=$derived(record?.recap ?? '');
   async function saveTitle(title:string):Promise<unknown> {
     return mutateJson(`/api/tickets/${item.ticket_id}`,{method:'PATCH',body:{title}});
   }
@@ -24,12 +15,6 @@
   <ReviewTopLine card={{ item, href: workspaceAddress({kind:'ticket',id:item.ticket_id}), onSkip, skipDisabled: busy }} />
   <div class="review-ticket-heading review-page-head"><div class="review-ticket-heading-main">
     <div class="review-ticket-title" data-page-title><InlineEdit value={item.title} placeholder="Untitled" onSave={saveTitle}/></div>
-    {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap}/></ClampedText>{/if}
-    {#if item.messages.length}<div class="review-recap-request" data-deck-part out:deckGapOut={{deck}}><RequestRecapAction kind="ticket" id={item.ticket_id}/></div>{/if}
   </div></div>
   {@render children()}
 </div>
-
-<style>
-  .review-recap-request{display:flex;justify-content:flex-end;margin-top:var(--space-2);font-size:var(--type-sm)}
-</style>

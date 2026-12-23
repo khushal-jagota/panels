@@ -2,7 +2,7 @@ import type { TransitionConfig } from "svelte/transition";
 import { viewerFades } from "../artifactViewer.svelte";
 import { move, valueNow } from "../motion/engine";
 import { untilMoved } from "../motion/presence";
-import { MAKE_ROOM_MS, TIMINGS, timingProgress } from "../motion/timings";
+import { MAKE_ROOM_MS, TIMINGS } from "../motion/timings";
 import { depth } from "../pageSwipe/logic/depth";
 
 export const DECK_CONTEXT = Symbol("review-deck");
@@ -115,22 +115,6 @@ export function deckPartOut(node: HTMLElement, { deck }: DeckParams): Transition
     for (const follower of followers) move(follower, { y: 0 }, "move", { from: { y: closed + valueNow(follower, "y") }, delay: GAP_DELAY_MS });
   }
   return untilMoved(node, move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }));
-}
-
-export function deckGapOut(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
-  if (deck.covering || reducedMotion()) return { duration: 0 };
-  node.setAttribute(LEAVING, "");
-  const style = getComputedStyle(node);
-  const height = node.offsetHeight;
-  const marginTop = parseFloat(style.marginTop) || 0;
-  const marginBottom = parseFloat(style.marginBottom) || 0;
-  const { duration, easing } = timingProgress("move");
-  return {
-    delay: GAP_DELAY_MS,
-    duration,
-    easing,
-    css: (t) => `overflow:hidden;opacity:${t};height:${height * t}px;margin-top:${marginTop * t}px;margin-bottom:${marginBottom * t}px`
-  };
 }
 
 export function deckLayerIn(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
