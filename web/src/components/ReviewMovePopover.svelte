@@ -63,7 +63,7 @@
 
   function show(): void {
     from = saved;
-    toAgent = true;
+    toAgent = from !== "owner";
     shownReviewers = detail.stage_reviewers;
     failed = false;
     open = true;

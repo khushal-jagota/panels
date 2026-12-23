@@ -72,12 +72,16 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   };
   await showsReviewer('User', '[data-user-avatar]');
   await key.click();
-  await expect(mover.locator(`[data-scope-holder="${item.id}"] input`)).toBeFocused();
+  const user = mover.locator('[data-scope-holder="owner"] input');
+  await expect(user).toBeChecked();
+  await expect(user).toBeFocused();
+  await showsReviewer('User', '[data-user-avatar]');
+  await review.keyboard.press('ArrowRight');
   await showsReviewer('Manager', '[data-felt]');
   await review.keyboard.press('ArrowLeft');
   await showsReviewer('User', '[data-user-avatar]');
   await review.keyboard.press('ArrowRight');
-  await showsReviewer('Manager', '[data-felt]');
+  await expect(mover.locator(`[data-scope-holder="${item.id}"] input`)).toBeFocused();
   let refuse = (): void => {};
   const refused = new Promise<void>((resolve) => { refuse = resolve; });
   const moves: string[] = [];
@@ -117,7 +121,9 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   );
   expect(moves).toHaveLength(2);
   await review.unroute(`**/api/tickets/${ticketId}`);
-  await review.locator('[data-review-card] [data-reviewer-heading]').click();
+  await key.click();
+  await expect(user).toBeChecked();
+  await mover.locator(`[data-scope-holder="${item.id}"]`).click();
   const note = mover.locator('[data-review-move-note]');
   await note.fill('Does the card keep the proposal text?');
   const reroutePromise = review.waitForResponse(
