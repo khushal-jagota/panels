@@ -16,6 +16,7 @@ struct ReviewReturnedCard: View {
     @State private var failedRead: ReviewFailedRead?
     @State private var capturing = false
     @State private var finished = false
+    @State private var whyOpen = false
     @Environment(AppStore.self) private var store
 
     init(item: ReviewItem, isActive: Bool, returned: ReturnedDecision?, motion: ReviewCardMotion,
@@ -37,15 +38,15 @@ struct ReviewReturnedCard: View {
         ReviewCardFrame(title: ticket?.title ?? item.title, recap: ticket?.recap, recapTarget: item.recapTarget, motion: motion,
                         locked: locked, onSkip: onSkip) {
             VStack(alignment: .leading, spacing: 14) {
-                if let returned {
-                    ReviewInlineNote(tone: .info, title: returned.title(ends: ends), text: reason(returned))
-                }
                 if let failureNote {
                     Text(failureNote).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
                     Button("Try again") { Task { await load() } }.panelsScaledFont(size: 13)
                 }
                 if deleted {
-                    Text(composer.draft).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).systemCopyText(composer.draft)
+                    HStack(alignment: .bottom, spacing: UndeliveredSign.gap) {
+                        Text(composer.draft).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).systemCopyText(composer.draft)
+                        if let why { UndeliveredSign(undelivered: why, open: $whyOpen) }
+                    }
                     if !composer.attachments.isEmpty { ConversationAttachmentTray(pieces: composer.attachments, conversationText: false) }
                 }
             }
@@ -53,7 +54,7 @@ struct ReviewReturnedCard: View {
             ReviewDock {
                 if !deleted {
                     ConversationComposer(model: composer, owner: owner, reviewReply: true, placeholder: "Message…", sendReply: send,
-                                         replySendDisabled: ticket == nil, onCaptureChanged: { capturing = $0 })
+                                         replySendDisabled: ticket == nil, undelivered: why, onCaptureChanged: { capturing = $0 })
                         .disabled(finished)
                 }
                 ReviewButtonRow {
@@ -91,6 +92,8 @@ struct ReviewReturnedCard: View {
         let version = ProposalVersion(ticketID: item.ticketId, field: item.field, createdAt: item.waitingSince, proposalID: proposalID)
         return returned.reason(version.settledReason(gate: stage.gatingField, pending: ticket.pendingProposal?.createdAt), on: ticket)
     }
+    /// The sign stays while the note changes: it speaks of the decision, not of these words.
+    private var why: Undelivered? { returned.map { Undelivered(decision: $0.title(ends: ends), reason: reason($0)) } }
     private var ends: Bool {
         guard let manifest,
               let stage = manifest.stages.first(where: { $0.gatingField == item.field }) else { return false }

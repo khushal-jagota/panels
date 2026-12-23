@@ -50,6 +50,7 @@ struct ConversationTranscriptRow: View {
     @Environment(\.conversationListRow) private var listRow
     @Binding var open: Bool
     @State private var progress: String?
+    @State private var undeliveredOpen = false
     @State private var fullDetailError: String?
     @State private var loadingFullDetail = false
     @State private var toolLine = ConversationToolLineMemo()
@@ -75,7 +76,7 @@ struct ConversationTranscriptRow: View {
                     message
                         .environment(\.wholeMessageCopy, copyMessage)
                         .contentShape(Rectangle())
-                        .gesture(CardHold(excludingLinks: true, present: copyMessage))
+                        .gesture(CardHold(excludingLinks: true, present: held))
                 } else { message }
             }
         }
@@ -86,6 +87,42 @@ struct ConversationTranscriptRow: View {
     private func copyMessage() {
         UIPasteboard.general.string = row.text
         Haptics.play(.success)
+    }
+    private func held() {
+        guard undelivered != nil else { copyMessage(); return }
+        Haptics.play(.press)
+        undeliveredOpen = true
+    }
+
+    // MARK: A message that did not go, or that may have arrived
+
+    private var undelivered: Undelivered? {
+        guard var value = row.undelivered else { return nil }
+        if readOnly { value.place = .history } else { value.offersNewConversation = true }
+        return value
+    }
+    private var refused: Bool { undelivered?.unconfirmed == false }
+    /// The outline and the sign of one part. The last part has the sign.
+    private func mark(signed: Bool) -> UndeliveredMark {
+        UndeliveredMark(undelivered: undelivered, message: row.text, signed: signed, open: $undeliveredOpen, run: act)
+    }
+    private func act(_ action: Undelivered.Action) {
+        switch action {
+        case .copyMessage: copyMessage()
+        case .copyError:
+            UIPasteboard.general.string = row.body?.refusalDetail ?? undelivered?.error
+            Haptics.play(.success)
+        default:
+            guard let id = row.messageID, !model.sending, !model.preparingPhoto else { return }
+            switch action {
+            case .tryAgain, .sendAgain: Task { await model.retry(id) }
+            case .edit: model.editFailed(id)
+            case .chooseModel: chooseModel?()
+            case .newConversation: model.newConversationFor = id
+            case .dismiss: model.removeFailed(id)
+            case .copyMessage, .copyError: break
+            }
+        }
     }
 
     // MARK: The turn's line
@@ -483,29 +520,35 @@ struct ConversationTranscriptRow: View {
     }
 
     @ViewBuilder private var focusMessage: some View {
-        let failed = row.drawnNote.map { ConversationItemPresentation.undeliveredLine($0).failed } ?? false
         let deferred = row.item.map { $0.body?.reference != nil && model.expandedBodies[$0.key] == nil } ?? false
+        let words = !row.own || !row.text.isEmpty || deferred
+        let sentMedia = row.own ? row.pieces.filter { $0.piece != "text" } : []
         VStack(alignment: row.own ? .trailing : .leading, spacing: 3) {
             if row.own {
-                ForEach(Array(row.pieces.filter { $0.piece != "text" }.enumerated()), id: \.offset) { index, piece in
+                ForEach(Array(sentMedia.enumerated()), id: \.offset) { index, piece in
                     FocusWidth {
                         media(piece, index: index)
                             .frame(maxWidth: piece.isImage ? PanelsTheme.Focus.pictureWidth : .infinity)
                             .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular))
+                            .modifier(RefusedMedia(refused: refused, picture: piece.isImage, radius: PanelsTheme.Focus.radius))
                     }
+                    .modifier(mark(signed: !words && index == sentMedia.count - 1))
                 }
                 if row.pieces.isEmpty {
-                    ForEach(Array(row.attachments.enumerated()), id: \.offset) { _, piece in
-                        ConversationAttachmentTile(piece: piece, preparing: row.retryID != nil && row.retryID == model.preparingOutgoingID,
+                    ForEach(Array(row.attachments.enumerated()), id: \.offset) { index, piece in
+                        ConversationAttachmentTile(piece: piece, preparing: row.messageID != nil && row.messageID == model.preparingOutgoingID,
                                                    focusPicture: true)
+                            .modifier(RefusedMedia(refused: refused, picture: piece.piece == "image", radius: piece.piece == "image" ? PanelsTheme.Focus.radius : 10))
+                            .modifier(mark(signed: !words && index == row.attachments.count - 1))
                     }
                 }
             }
-            if !row.own || !row.text.isEmpty || deferred {
-                FocusBubble(own: row.own, failed: failed) {
+            if words {
+                FocusBubble(own: row.own, refused: refused) {
                     if row.own && !deferred { markdown(row.text) }
                     else { pieces }
                 }
+                .modifier(mark(signed: true))
             }
             if let key = row.item?.key, let failure = model.bodyErrors[key] {
                 Text(failure.text).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.failure)
@@ -538,7 +581,7 @@ struct ConversationTranscriptRow: View {
                 }
             } else {
                 if !row.attachments.isEmpty {
-                    ConversationAttachmentTray(pieces: row.attachments, preparing: row.retryID == model.preparingOutgoingID && model.preparingOutgoingID != nil)
+                    ConversationAttachmentTray(pieces: row.attachments, preparing: row.messageID != nil && row.messageID == model.preparingOutgoingID)
                 }
                 if !row.text.isEmpty { markdown(row.text) }
             }
@@ -548,16 +591,33 @@ struct ConversationTranscriptRow: View {
         }
         .opacity(row.presentation == .narration ? 0.75 : 1)
         .padding(row.own ? 12 : 0)
-        .background(row.own ? PanelsTheme.bubble : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .background(row.own && !refused ? PanelsTheme.bubble : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            if refused { RoundedRectangle(cornerRadius: 12).strokeBorder(PanelsTheme.Focus.bubbleOwn, lineWidth: 1.5) }
+        }
+        .modifier(mark(signed: true))
     }
 
     private func markdown(_ source: String) -> some View {
-        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, chatMedia: true, linkedMedia: row.item?.linkedMedia)
+        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? (refused ? .refused : .own) : .agent) : nil, chatMedia: true, linkedMedia: row.item?.linkedMedia)
     }
     private func media(_ piece: ConversationBody.Piece, index: Int) -> some View {
         ConversationMediaTile(.attached(piece, conversationID: model.conversationID,
                                         sent: row.attachments.indices.contains(index) ? row.attachments[index] : nil),
                               nearbyOnly: model.lens == .focus && !row.own)
+    }
+}
+
+/// A refused picture is at half strength. It and a refused file have the outline of the bubble.
+private struct RefusedMedia: ViewModifier {
+    let refused: Bool
+    let picture: Bool
+    let radius: CGFloat
+    func body(content: Content) -> some View {
+        content.opacity(refused && picture ? 0.5 : 1)
+            .overlay {
+                if refused { RoundedRectangle(cornerRadius: radius, style: .circular).strokeBorder(PanelsTheme.Focus.bubbleOwn, lineWidth: 1.5) }
+            }
     }
 }
 

@@ -47,8 +47,15 @@ enum PanelsMarkdownTextSize {
 }
 
 enum FocusMarkdown {
-    case own, agent
-    var ink: Color { self == .own ? PanelsTheme.Focus.bubbleOwnInk : PanelsTheme.strong }
+    /// `refused` is the User's own message without its fill.
+    case own, refused, agent
+    var ink: Color {
+        switch self {
+        case .own: PanelsTheme.Focus.bubbleOwnInk
+        case .refused: PanelsTheme.Focus.queuedInk
+        case .agent: PanelsTheme.strong
+        }
+    }
     var well: Color { self == .own ? Color.white.opacity(0.16) : PanelsTheme.Focus.codeSurface }
 }
 

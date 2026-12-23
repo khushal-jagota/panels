@@ -441,35 +441,32 @@ import XCTest
         XCTAssertEqual(posts.map { $0["sender_message_id"] as? String }, [original, original])
         XCTAssertEqual(posts.last?["owner_read_through_sequence"] as? Int, 66)
     }
-    /// Try Again must resend a given-up reply under its own ID, or a reply the server already
-    /// saved lands twice.
-    func testGivenUpReplyTryAgainKeepsItsIdentity() async throws {
+    /// Risk: Send again sends the words of the box under a new ID, so a reply that the home
+    /// already saved lands twice. It must go again as it was, and the newer words must stay.
+    func testUnconfirmedReplyGoesAgainAsItWasAndLeavesTheNewerWords() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
         defer { clean(api) }
+        let server = LocalStore.server(api.baseURL)
+        let work = PendingWork(id: "held", created: .now.addingTimeInterval(-120), kind: .message, owner: .chief,
+            message: ConversationSend(conversationId: "c", content: [.init(text: "Maybe it landed")], senderMessageId: "held",
+                                      sentAtUnixMilliseconds: 1, ownerReadThroughSequence: 66))
+        try LocalStore.shared.outgoing.enqueue(work, server: server)
+        try LocalStore.shared.outgoing.beginAttempt(server: server, id: work.id)
+        _ = try LocalStore.shared.outgoing.countUnsettledAttempt(server: server, id: work.id, bound: 1, note: "No reply")
         let decision = ReviewMessageDecision()
         await decision.load(item: item(), api: api)
         decision.present(through: decision.through)
-        decision.composer.draft = "Maybe it landed"
-        ReviewMessageProtocol.state.garble = true
-        _ = await decision.send()?.value ?? false
-        try await waitForReply(decision, state: .failed, api: api)
-        let original = try XCTUnwrap(decision.attempt)
-        XCTAssertEqual(original.state, .failed)
-        XCTAssertEqual(try LocalStore.shared.outgoing.summary(server: LocalStore.server(api.baseURL), id: original.id)?.gaveUp, true)
-        ReviewMessageProtocol.state.garble = false
-        decision.composer.draft = "Edited after it gave up"
-        let retried = await decision.send()?.value ?? false
-        XCTAssertTrue(retried)
+        XCTAssertEqual(decision.unconfirmed?.text, "Maybe it landed")
+        XCTAssertEqual(decision.composer.draft, "", "The box stays empty")
+        decision.composer.draft = "Newer words"
+        await decision.sendAgain { _ in }
         try await waitForReply(decision, state: .sent, api: api)
-        XCTAssertEqual(decision.attempt?.id, original.id)
         decision.clearAcceptedDraft()
-        XCTAssertEqual(decision.composer.draft, "Edited after it gave up")
-        XCTAssertEqual(decision.attempt?.state, .sent)
+        XCTAssertEqual(decision.composer.draft, "Newer words")
         let posts = ReviewMessageProtocol.state.bodies.filter { $0["sender_message_id"] != nil }
-        XCTAssertEqual(posts.map { $0["sender_message_id"] as? String }, [original.id, original.id])
-        XCTAssertEqual((posts.last?["content"] as? [[String: Any]])?.first?["text"] as? String, "Maybe it landed")
-        XCTAssertEqual(Outbox.shared.entries(LocalStore.server(api.baseURL), conversationID: "c").count, 1)
+        XCTAssertEqual(posts.map { $0["sender_message_id"] as? String }, ["held"])
+        XCTAssertEqual((posts.first?["content"] as? [[String: Any]])?.first?["text"] as? String, "Maybe it landed")
     }
     /// Risk: a reply whose video upload failed for good never left the phone, but Retry sends
     /// its first words in place of the words now in the reply.
@@ -511,16 +508,17 @@ import XCTest
                                                                           options: [once, always]), pendingUserInput: nil)
         let answer = AskAnswer(conversationID: "c", request: .permission(askID: "a", optionID: "once"),
                                questions: [.init(id: "a", prompt: "Write?", answers: ["once"], labels: ["Allow once"])])
-        try storage.enqueue(.init(id: "original", created: .now, kind: .askAnswer, owner: .chief, askAnswer: answer), server: server)
+        try storage.enqueue(.init(id: "original", created: .now.addingTimeInterval(-120), kind: .askAnswer, owner: .chief, askAnswer: answer), server: server)
         try storage.beginAttempt(server: server, id: "original")
         _ = try storage.countUnsettledAttempt(server: server, id: "original", bound: 1, note: "No reply")
         let decision = ReviewAskDecision()
         await decision.load(item: item, api: api, viewFreshAt: .now)
-        XCTAssertTrue(decision.deliveryUncertain)
-        XCTAssertTrue(decision.retryTitle.contains("Allow once"))
+        XCTAssertTrue(decision.unconfirmed)
+        XCTAssertTrue(decision.hasSign(once))
+        XCTAssertFalse(decision.hasSign(always))
         XCTAssertFalse(decision.answerPermission(always, askID: "a", api: api))
         ReviewMessageProtocol.state.offline = false
-        await decision.retry(api: api)
+        await decision.sendAgain(api: api)
         let deadline = ContinuousClock.now + .seconds(5)
         while ReviewMessageProtocol.state.bodies.isEmpty, ContinuousClock.now < deadline {
             await Outbox.shared.drain(api: api)
@@ -705,19 +703,14 @@ import XCTest
         chat.reloadDraft()
         XCTAssertEqual(chat.draft, "Unsent follow-up")
         XCTAssertEqual(chat.attachments.first?.fileName, "route.txt")
-        XCTAssertEqual(chat.resetWarning, "This ends the current one. Your draft stays.")
+        XCTAssertEqual(chat.resetWarning(), "This ends the current one. Your draft stays.")
         chat.selectConversation(nil)
         chat.reloadDraft()
         XCTAssertEqual(chat.draft, "Unsent follow-up")
         XCTAssertEqual(chat.attachments.first?.data, "YWJj")
         let sent = await reopened.sendAnswer(api: api)
         XCTAssertTrue(sent)
-        // The card names the wait only when the server does not take the answer at once.
-        XCTAssertTrue(reopened.saved)
-        XCTAssertNil(reopened.feedback)
-        let quiet = ContinuousClock.now + .seconds(5)
-        while reopened.feedback == nil, ContinuousClock.now < quiet { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertEqual(reopened.feedback, "Answer saved on this iPhone. Waiting for delivery.")
+        XCTAssertEqual(reopened.foldedAnswer(banner: .offline), "Dark, Blue, Ochre, sample.txt, photo.png · Goes when you’re back online")
         let duplicate = await decision.sendAnswer(api: api)
         XCTAssertFalse(duplicate)
         let deadline = ContinuousClock.now + .seconds(5)
@@ -780,9 +773,7 @@ import XCTest
 
         XCTAssertFalse(decision.decline(.init(requestId: "earlier", questions: [colour], canDecline: true), api: api))
         XCTAssertTrue(decision.decline(input, api: api))
-        let quiet = ContinuousClock.now + .seconds(5)
-        while decision.feedback == nil, ContinuousClock.now < quiet { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertEqual(decision.feedback, "Decline saved on this iPhone. Waiting for delivery.")
+        XCTAssertEqual(decision.foldedAnswer(banner: nil), "Declined · Answered")
         XCTAssertFalse(decision.decline(input, api: api))
         let deadline = ContinuousClock.now + .seconds(5)
         while ReviewMessageProtocol.state.bodies.isEmpty, ContinuousClock.now < deadline {

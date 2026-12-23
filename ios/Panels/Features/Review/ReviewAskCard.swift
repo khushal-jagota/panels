@@ -5,7 +5,6 @@ struct ReviewAskCard: View {
     let item: ReviewItem
     let isActive: Bool
     @Bindable var decision: ReviewAskDecision
-    let refusal: String?
     let motion: ReviewCardMotion
     let onSkip: (CGFloat?) -> Void
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
@@ -26,7 +25,7 @@ struct ReviewAskCard: View {
                         .buttonStyle(ReviewButtonStyle())
                 }
             } else {
-                AgentAskForm(decision: decision, refusal: refusal, review: true,
+                AgentAskForm(decision: decision, review: true,
                              current: { !finished && isActive }, reload: load, resolved: finish)
                     .modifier(DecisionForegroundFade())
             }
@@ -35,7 +34,11 @@ struct ReviewAskCard: View {
                 ReviewButtonRow {
                     Button("Skip") { Haptics.play(.tap); onSkip(nil) }
                         .buttonStyle(ReviewButtonStyle()).disabled(finished || decision.preparing).accessibilityIdentifier("review.skip")
-                    if item.keyRequest == nil, decision.permission == nil, decision.userInput != nil {
+                    if item.keyRequest == nil, decision.unconfirmed {
+                        Button("Send again") { Haptics.play(.tap); Task { await decision.sendAgain(api: store.client) } }
+                            .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished)
+                            .accessibilityIdentifier("review.ask.sendAgain")
+                    } else if item.keyRequest == nil, decision.permission == nil, decision.userInput != nil {
                         Button("Send answer") {
                             decision.submitAnswer(api: store.client, current: { isActive && !finished }, resolved: finish)
                         }
@@ -77,14 +80,16 @@ extension ReviewAskDecision {
 
 struct AgentAskForm: View {
     @Bindable var decision: ReviewAskDecision
-    var refusal: String? = nil
     var review = false
     var textLimit: CGFloat = 180
     var recording = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var textHeight: CGFloat = 48
     @State private var recordingQuestions: Set<String> = []
     @State private var declining: ReviewAskState.UserInput?
+    /// The choice whose sign shows its menu.
+    @State private var openSign: String?
     @ScaledMetric(relativeTo: .body) private var codeSize = PanelsTheme.Item.codeSize
     let current: () -> Bool
     let reload: () async -> Void
@@ -111,14 +116,8 @@ struct AgentAskForm: View {
                     }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium)
                 }
 
-                if decision.deliveryUncertain {
-                    Text("Delivery is uncertain. Retry checks the receipt before sending the same \(decision.savedDecline ? "decline" : "answer").")
-                    Button(decision.retryTitle) {
-                        guard current() else { return }
-                        Task { await decision.retry(api: store.client) }
-                    }.buttonStyle(ReviewButtonStyle())
-                } else if !review && decision.saved && !decision.settling {
-                    Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
+                if !review, decision.saved || decision.unconfirmed, let answer = decision.foldedAnswer(banner: store.serverConnection.banner) {
+                    folded(answer)
                 } else if let permission = decision.permission {
                     permissionView(permission)
                 } else if let input = decision.userInput {
@@ -157,27 +156,58 @@ struct AgentAskForm: View {
                     Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
                 } else { ProgressView("Loading request") }
             }
-            if let note = decision.feedback ?? (decision.deliveryUncertain ? nil : refusal) {
+            if let note = decision.error {
                 InlineProse(note).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
-                    .foregroundStyle(decision.saved ? PanelsTheme.Web.secondary : PanelsTheme.Web.error)
+                    .foregroundStyle(PanelsTheme.Web.error)
                     .cardError(note)
                 if !decision.loaded {
                     Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
                 }
             }
         }
-        .disabled(decision.loaded && ((!decision.available && !decision.deliveryUncertain) || !current()))
+        .disabled(decision.loaded && ((!decision.available && !decision.unconfirmed) || !current()))
         .padding(.horizontal, 16)
         .padding(.vertical, review ? 16 : 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        // The question fades while its card folds. Without this it draws over the Working line.
+        .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius, style: .continuous))
         .panelsCard(PanelsTheme.Web.cardFill, radius: PanelsTheme.Web.cardRadius)
         .padding(.horizontal, review ? 0 : ConversationLayout.cardInset)
         .padding(.bottom, review ? 0 : 6)
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
             decision.refreshOperation()
         }
+        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: decision.saved)
+        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: decision.undelivered)
+        // A refusal that is there as the question opens stays silent.
+        .onChange(of: decision.operation?.refused) { old, refused in
+            if current(), old == false, refused == true { Haptics.play(.error) }
+        }
         .onChange(of: decision.userInput) { _, _ in declining = nil }
         .onChange(of: decision.available) { _, available in if !available { declining = nil } }
+    }
+
+    /// The answered question in one line: "Rye · Answered".
+    private func folded(_ answer: String) -> some View {
+        HStack(spacing: 8) {
+            Text(answer).font(ConversationTypography.body).foregroundStyle(PanelsTheme.Web.strong).lineLimit(2)
+                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                .accessibilityIdentifier("ask.answered")
+            if decision.unconfirmed { sign("folded") }
+        }
+    }
+    @ViewBuilder private func sign(_ id: String) -> some View {
+        if let undelivered = decision.undelivered {
+            UndeliveredSign(undelivered: undelivered, open: Binding(get: { openSign == id }, set: { openSign = $0 ? id : nil }), run: act)
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.6)))
+        }
+    }
+    private func act(_ action: Undelivered.Action) {
+        switch action {
+        case .sendAgain: if current() { Task { await decision.sendAgain(api: store.client) } }
+        case .copyError: UIPasteboard.general.string = decision.undelivered?.error; Haptics.play(.success)
+        default: break
+        }
     }
 
     private func declineButton(_ input: ReviewAskState.UserInput) -> some View {
@@ -188,6 +218,7 @@ struct AgentAskForm: View {
         }
         .buttonStyle(ReviewButtonStyle())
         .disabled(!decision.declineReady || recording || !recordingQuestions.isEmpty)
+        .overlay(alignment: .trailing) { if decision.savedAnswer?.isDecline == true { sign("decline").padding(.trailing, 7) } }
         .accessibilityIdentifier(review ? "review.ask.decline" : "chat.ask.decline")
         .alert("Decline this question?", isPresented: Binding(get: { declining == input }, set: { if !$0 { declining = nil } })) {
             Button("Decline", role: .destructive) { decline(input) }
@@ -269,6 +300,8 @@ struct AgentAskForm: View {
                 }
                 .buttonStyle(ReviewButtonStyle(primary: option.optionKind == "allow_once"))
                 .accessibilityIdentifier(option.optionKind == "allow_once" ? "review.ask.approve" : "review.ask.option.\(option.optionId)")
+                .disabled(decision.unconfirmed)
+                .overlay(alignment: .trailing) { if decision.hasSign(option) { sign(option.optionId).padding(.trailing, 7) } }
             }
         }
     }
@@ -287,7 +320,9 @@ struct AgentAskForm: View {
             }
             VStack(spacing: 8) {
                 ForEach(question.options, id: \.label) { option in
-                    let chosen = (decision.selected[question.questionId] ?? []).contains(option.label)
+                    let chosen = decision.isChosen(option.label, in: question)
+                    let signed = decision.hasSign(option.label, in: question)
+                    let refused = chosen && decision.undelivered?.unconfirmed == false
                     Button { Haptics.play(.selection); decision.toggle(option.label, in: question) } label: {
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: question.multiSelect ? (chosen ? "checkmark.square.fill" : "square") : (chosen ? "largecircle.fill.circle" : "circle"))
@@ -302,9 +337,9 @@ struct AgentAskForm: View {
                             Spacer(minLength: 0)
                         }
                         .multilineTextAlignment(.leading)
-                        .padding(.horizontal, 13).padding(.vertical, 11)
+                        .padding(.leading, 13).padding(.trailing, signed ? 46 : 13).padding(.vertical, 11)
                         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                        .background(chosen ? PanelsTheme.chosenAnswer : PanelsTheme.Web.answer, in: RoundedRectangle(cornerRadius: 10))
+                        .background(refused ? .clear : chosen ? PanelsTheme.chosenAnswer : PanelsTheme.Web.answer, in: RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(chosen ? PanelsTheme.chosenAnswerEdge : Color.clear, lineWidth: 1))
                         .contentShape(Rectangle())
                     }
@@ -312,16 +347,22 @@ struct AgentAskForm: View {
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                     .accessibilityIdentifier("review.ask.option.\(option.label)")
                     .systemCopyText([option.label, option.description].compactMap { $0 }.map(InlineMarkdown.label).joined(separator: "\n"))
+                    .overlay(alignment: .trailing) { if signed { sign(question.questionId + option.label).padding(.trailing, 9) } }
                 }
             }
-            if review, let editor = decision.editors[question.questionId], let owner = decision.owner {
+            if review, let words = decision.unconfirmedWords(question) {
+                folded(words)
+            } else if review, let editor = decision.editors[question.questionId], let owner = decision.owner {
+                let back = decision.boxSign(question)
                 ConversationComposer(model: editor, owner: owner, reviewReply: true,
                                      placeholder: question.options.isEmpty ? "Type your answer…" : "Or answer in your own words…",
                                      sendReply: sendAnswer, replySendDisabled: !decision.complete,
+                                     undelivered: back, triesAgain: back?.cause == .refused, actUndelivered: act,
                                      onCaptureChanged: { capturing in
                                          if capturing { recordingQuestions.insert(question.questionId) }
                                          else { recordingQuestions.remove(question.questionId) }
                                      }, answeringQuestion: true)
+                    .disabled(decision.unconfirmed)
                     .onDisappear { recordingQuestions.remove(question.questionId) }
                     .onChange(of: editor.draft) { _, _ in decision.wordsChanged(in: question) }
                     .onChange(of: editor.attachments) { _, _ in decision.wordsChanged(in: question) }

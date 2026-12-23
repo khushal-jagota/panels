@@ -7,12 +7,12 @@ import XCTest
 @MainActor final class ShareRetryTests: XCTestCase {
     override func tearDown() { ShareRequestStub.reset() }
 
-    private func model(finished: @escaping () -> Void) async -> (ShareModel, URLSession) {
+    private func model(keeping failedShares: URL? = nil, finished: @escaping () -> Void) async -> (ShareModel, URLSession) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ShareRequestStub.self]
         let session = URLSession(configuration: configuration)
         let model = ShareModel(client: ShareClient(baseURL: URL(string: "https://share-test.example")!, session: session),
-                               saved: .memory(), finish: finished)
+                               saved: .memory(), failedShares: failedShares, finish: finished)
         await model.load([])
         return (model, session)
     }
@@ -120,6 +120,85 @@ import XCTest
             "The chat keeps the place of the video and the photo before they load")
     }
 
+    /// Risk: a share that failed is lost when the sheet closes, goes by itself later, or goes as a
+    /// second message when the home already has it. After Remove, its words and files stay on the phone.
+    func testAFailedShareStaysInItsChatAndGoesAgainAsTheSameMessage() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root); ShareFiles.clear() }
+        let folder = root.appendingPathComponent("FailedShares")
+        let (model, session) = await model(keeping: folder) { XCTFail("Nothing was delivered") }
+        defer { session.invalidateAndCancel() }
+        let file = try FileAttachments.piece(Data("file".utf8), type: .pdf, fileName: "note.pdf", in: ShareFiles.directory)
+        model.items = [ShareItem(kind: .file, name: "note.pdf", piece: file)]
+        model.message = "Look at this"
+        ShareRequestStub.loseUploads = true
+        await model.send()
+        guard case .failed(let refused) = model.phase else { return XCTFail("A lost upload must show a failure") }
+        XCTAssertEqual(refused.head, "Not delivered. Your home could not be reached. If you close this, it stays in your chat with The Boss.")
+        XCTAssertEqual(FailedShares.read(in: folder).map(\.share.result), [.neverLeft])
+        // The same message then leaves, and its reply is lost.
+        ShareRequestStub.loseUploads = false
+        ShareRequestStub.nextSendFailure = .timedOut
+        await model.send()
+        XCTAssertEqual(FailedShares.read(in: folder).map(\.share.result), [.mayHaveArrived])
+        ShareFiles.clear()
+
+        let store = LocalStore(url: root.appendingPathComponent("phone/test.store"))
+        let outbox = Outbox(store: store), files = root.appendingPathComponent("phone")
+        await outbox.takeFailedShares(from: folder, files: files)
+        XCTAssertTrue(FailedShares.read(in: folder).isEmpty)
+        let server = LocalStore.server(URL(string: "https://share-test.example")!)
+        let saved = try XCTUnwrap(store.outgoing.conversationSummaries(server: server, owner: .chief, conversationID: "current").first)
+        XCTAssertTrue(saved.mayHaveReachedServer)
+        XCTAssertTrue(try store.outgoing.runnable(server: server).isEmpty, "Only a tap sends it")
+        let kept = try XCTUnwrap(outbox.work(server, id: saved.id)?.message?.content.last?.savedFile)
+        XCTAssertEqual(try Data(contentsOf: kept.fileURL(in: files)), Data("file".utf8))
+        // The body that the app sends has the same fields and values as the one of the sheet.
+        try store.outgoing.requeue(server: server, id: saved.id)
+        let work = try XCTUnwrap(outbox.work(server, id: saved.id))
+        var again = try XCTUnwrap(work.message)
+        again.content = try XCTUnwrap(work.videoDelivery?.frozenContent)
+        let body = try JSONSerialization.jsonObject(with: ConversationSendBody(again).data) as? NSDictionary
+        XCTAssertEqual(body, try JSONSerialization.jsonObject(with: XCTUnwrap(ShareRequestStub.sends.last)) as? NSDictionary)
+
+        // Remove.
+        ShareRequestStub.nextSendFailure = .notConnectedToInternet
+        model.items = []; model.message = "Another one"
+        await model.send()
+        XCTAssertEqual(FailedShares.read(in: folder).count, 1)
+        try FailedShares.eraseAll(in: folder)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    /// Risk: the sheet asks for the address of the home first. When nothing answers, the share is
+    /// lost, or the message before it is kept in its place as not delivered.
+    func testAShareStaysWhenItsHomeCannotBeFound() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (plain, session) = await model { }
+        defer { session.invalidateAndCancel() }
+        let address = try XCTUnwrap(plain.client).baseURL
+        let home = SavedHome(address: address, location: HomeLocation(address: address, id: "fern", number: 0))
+        let model = ShareModel(client: ShareClient(home: home, session: session, read: { home }), saved: .memory(),
+                               failedShares: folder) { XCTFail("Nothing was delivered") }
+        await model.load([])
+        func kept() -> [String] { FailedShares.read(in: folder).map { "\($0.share.result) \($0.share.message.content.words)" } }
+        model.message = "First words"
+        ShareRequestStub.homeIsAway = true
+        await model.send()
+        XCTAssertEqual(kept(), ["neverLeft First words"])
+        ShareRequestStub.homeIsAway = false
+        ShareRequestStub.nextSendFailure = .timedOut
+        await model.send()
+        XCTAssertEqual(ShareRequestStub.sends.count, 1)
+        ShareRequestStub.homeIsAway = true
+        await model.send()
+        XCTAssertEqual(kept(), ["mayHaveArrived First words"])
+        model.message = "New words"
+        await model.send()
+        XCTAssertEqual(kept(), ["neverLeft New words"])
+    }
+
     private nonisolated static func writeClip(to url: URL, width: Int, height: Int) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -136,7 +215,7 @@ import XCTest
         XCTAssertEqual(writer.status, .completed)
     }
 
-    /// Risk: "Not sent" after a lost reply makes the person send the message a second time.
+    /// Risk: "Not delivered" after a lost reply makes the person send the message a second time.
     /// A bad certificate must not look like a home that is away.
     func testAFailureSaysIfTheMessageCanBeThere() async throws {
         let (model, session) = await model { XCTFail("Nothing was delivered") }
@@ -144,21 +223,21 @@ import XCTest
         func words(after failure: URLError.Code) async -> String? {
             ShareRequestStub.nextSendFailure = failure
             await model.send()
-            guard case .failed(let text) = model.phase else { return nil }
-            return text
+            guard case .failed(let undelivered) = model.phase else { return nil }
+            return undelivered.head
         }
         model.message = "Look at this"
         let away = await words(after: .notConnectedToInternet)
-        XCTAssertEqual(away, "Not sent. Your home could not be reached.")
+        XCTAssertEqual(away, "Not delivered. Your home could not be reached.")
         let refused = await words(after: .serverCertificateUntrusted)
-        XCTAssertEqual(refused, "Not sent. " + URLError(.serverCertificateUntrusted).localizedDescription)
+        XCTAssertEqual(refused, "Not delivered. " + Undelivered.sentence(URLError(.serverCertificateUntrusted).localizedDescription))
         let lost = await words(after: .timedOut)
-        XCTAssertEqual(lost, "Delivery unconfirmed.")
+        XCTAssertEqual(lost, "May have arrived. If you send it again, it cannot arrive twice.")
         let awayAgain = await words(after: .notConnectedToInternet)
-        XCTAssertEqual(awayAgain, "Delivery unconfirmed.", "No network now does not unsend the first try")
+        XCTAssertEqual(awayAgain, "May have arrived. If you send it again, it cannot arrive twice.", "No network now does not unsend the first try")
         model.message = "Look at this instead"
         let new = await words(after: .notConnectedToInternet)
-        XCTAssertEqual(new, "Not sent. Your home could not be reached.", "New text is a new message")
+        XCTAssertEqual(new, "Not delivered. Your home could not be reached.", "New text is a new message")
 
         let guarded = ShareModel(client: ShareClient(baseURL: URL(string: "https://share-test.example")!, session: session,
                                                      homeCompatibility: HomeCompatibility(minimum: 2)),
@@ -169,7 +248,7 @@ import XCTest
         ShareRequestStub.loseCheck = true
         await guarded.send()
         guard case .failed(let unchecked) = guarded.phase else { return XCTFail("A lost check must show a failure") }
-        XCTAssertEqual(unchecked, "Not sent. Your home could not be reached.")
+        XCTAssertEqual(unchecked.head, "Not delivered. Your home could not be reached.")
         XCTAssertEqual(ShareRequestStub.sends.count, sends)
         ShareRequestStub.loseCheck = false
 
@@ -180,7 +259,7 @@ import XCTest
         model.message = "With a file"
         ShareRequestStub.loseUploads = true
         let upload = await words(after: .badURL)
-        XCTAssertEqual(upload, "Not sent. Your home could not be reached.")
+        XCTAssertEqual(upload, "Not delivered. Your home could not be reached.")
 
         ShareRequestStub.loseUploads = false
         ShareRequestStub.level = 1
@@ -189,7 +268,7 @@ import XCTest
         old.items = [file]
         await old.send()
         guard case .failed(let tooOld) = old.phase else { return XCTFail("An older home cannot take the file") }
-        XCTAssertEqual(tooOld, "Not sent. " + HomeNeed.message)
+        XCTAssertEqual(tooOld.head, "Not delivered. " + Undelivered.sentence(HomeNeed.message))
     }
 
     func testNewTextAfterAFailureIsANewMessage() async throws {
@@ -222,10 +301,11 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var breakTransfer = false
     nonisolated(unsafe) static var loseUploads = false
     nonisolated(unsafe) static var loseCheck = false
+    nonisolated(unsafe) static var homeIsAway = false
     nonisolated(unsafe) static var reservations = 0
     nonisolated(unsafe) static var level = 2
     nonisolated(unsafe) static var active: [ShareManager] = []
-    static func reset() { level = 2; breakTransfer = false; active = []; sends = []; nextSendFailure = nil; loseUploads = false; loseCheck = false; reservations = 0 }
+    static func reset() { level = 2; breakTransfer = false; active = []; sends = []; nextSendFailure = nil; loseUploads = false; loseCheck = false; homeIsAway = false; reservations = 0 }
 
     private static func upload(_ id: String, state: String) -> Data {
         Data("""
@@ -243,7 +323,13 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
             return
         }
-        if path == "/api/meta" {
+        if path == "/api/server-link", Self.homeIsAway {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        if path == "/api/server-link" {
+            body = Data(#"{"server_id":"fern","move_number":0,"state":"active"}"#.utf8)
+        } else if path == "/api/meta" {
             body = Data(#"{"ios_home_compatibility_level":\#(Self.level)}"#.utf8)
         } else if path == "/api/chief/conversation/send" {
             Self.sends.append(Self.body(of: request))

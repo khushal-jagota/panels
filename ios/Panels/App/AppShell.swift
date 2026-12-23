@@ -161,7 +161,9 @@ struct AppShell: View {
             if scenePhase == .active { await store.serverConnection.watchNetwork() }
         }
         .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
-            if scenePhase == .active { await Outbox.shared.run(api: store.client) }
+            guard scenePhase == .active else { return }
+            await Outbox.shared.takeFailedShares()
+            await Outbox.shared.run(api: store.client)
         }
         // The Sidebar's cards join the scope first and stay in it, so opening the Sidebar never
         // changes the stream.

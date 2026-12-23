@@ -71,8 +71,7 @@ struct ReviewArtifactDock: ViewModifier {
         if isMessage {
             let refusal = session.refusalNotes[item.id]
             let decision = session.messageDecisions.decision(for: item, savedWork: savedWork)
-            // A refused reply shows its reason in its composer; a refused Mark read here.
-            if let refusal, decision.attempt?.state != .failed { notes { ReviewInlineNote(tone: .refused, title: "Refused", text: refusal) } }
+            if let refusal { notes { ReviewInlineNote(tone: .refused, title: "Refused", text: refusal) } }
             ReviewMessageDock(item: item, isActive: scenePhase == .active && !store.contentCovered, decision: decision, actions: messageActions,
                               markReadAllowed: decision.presentedThrough != nil,
                               onSkip: { skip(item, session: session) },
@@ -81,11 +80,11 @@ struct ReviewArtifactDock: ViewModifier {
             let decision = session.decisions.decision(for: item)
             let refusal = session.returnedDecision(item.id), returned = refusal?.shown(on: decision.ticket)
             let notice = session.notice?.item.id == item.id ? session.notice : nil
-            let olderHome = notice == nil ? decision.olderHome : nil
-            if notice != nil || returned != nil || olderHome != nil || decision.changed {
+            let olderHome = notice == nil && returned?.homeTooOld != true ? decision.olderHome : nil
+            if notice != nil || olderHome != nil || (returned == nil && decision.changed && decision.error != nil) {
                 notes {
                     if let notice { ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.") }
-                    DecisionReason(returned: returned, ends: decision.finalApproval, olderHome: olderHome)
+                    if let olderHome { ReviewInlineNote(tone: .info, title: olderHome) }
                     if notice == nil, returned == nil, decision.changed, let error = decision.error {
                         Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
                     }

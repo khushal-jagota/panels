@@ -59,7 +59,7 @@ struct ReviewSummaryView: View {
                             .accessibilityIdentifier("review.summary.working")
                     }
                 }
-                .panelsScaledFont(size: 13.5).monospacedDigit().foregroundStyle(PanelsTheme.Web.tertiary)
+                .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).monospacedDigit().foregroundStyle(PanelsTheme.Web.tertiary)
                 .padding(.horizontal, 20).padding(.bottom, 12)
             }
             .panelsRefreshable { await store.pull() }

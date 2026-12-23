@@ -31,6 +31,10 @@ struct WaitingDecisions: Equatable, Sendable {
     var approvals = 0
     var notes = 0
     var messagesWait = false
+    var replies = 0
+    /// Messages to The Boss from the bottom of Review.
+    var messages = 0
+    var answers = 0
 
     init() {}
     init(kinds: [String]) {
@@ -52,7 +56,13 @@ struct WaitingDecisions: Equatable, Sendable {
         }
     }
     func goes(_ wait: ConnectionWait) -> String? {
-        subject.map { "\($0) \(count == 1 ? "goes" : "go") \(wait.ending)." }
+        let sent = replies + messages + answers
+        if sent + count == 1 {
+            let one = replies == 1 ? "Your reply" : messages == 1 ? "Your message" : answers == 1 ? "Your answer" : subject ?? ""
+            return "\(one) goes \(wait.ending)."
+        }
+        let parts = [sent == 0 ? nil : "\(sent) message\(sent == 1 ? "" : "s")", count == 0 ? nil : "\(count) decision\(count == 1 ? "" : "s")"].compactMap { $0 }
+        return parts.isEmpty ? nil : "\(parts.joined(separator: " and ")) go \(wait.ending)."
     }
     func saved(_ wait: ConnectionWait) -> String? {
         subject.map { "\($0) \(count == 1 ? "is saved. It goes" : "are saved. They go") \(wait.ending)." }

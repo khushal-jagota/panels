@@ -110,15 +110,9 @@ struct ReviewInlineNote: View {
     }
 }
 
-/// Why a decision came back, or that the home is too old for one. One line when both are the same.
-struct DecisionReason: View {
-    let returned: ReturnedDecision?
-    let ends: Bool
-    let olderHome: String?
-    var body: some View {
-        if let returned { ReviewInlineNote(tone: .info, title: returned.title(ends: ends), text: returned.text) }
-        if let olderHome, returned?.homeTooOld != true { ReviewInlineNote(tone: .info, title: olderHome) }
-    }
+extension ReturnedDecision {
+    /// Why it came back, behind the sign in its box.
+    func undelivered(ends: Bool) -> Undelivered { Undelivered(decision: title(ends: ends), reason: text) }
 }
 
 /// A stage at the left and its Reviewer at the right, on the Review card and on the Ticket page.
@@ -295,6 +289,8 @@ struct DecisionNoteActions: View {
     var error: String? = nil
     var noteEnabled = true
     var accessory: AnyView? = nil
+    /// Why the last decision came back.
+    var returned: Undelivered? = nil
     /// The note's pictures and files, where the note takes them (Review and the Ticket page).
     var attachments: ConversationModel? = nil
     /// False while the note on screen belongs to an old proposal: a new file would go to that draft.
@@ -309,6 +305,7 @@ struct DecisionNoteActions: View {
     @Environment(\.screenTextEntry) private var textEntry
     @State private var inputID = UUID()
     @State private var requestedNote = false
+    @State private var returnedOpen = false
     @State private var picking = AttachmentPicking()
     private var empty: Bool {
         note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (attachments?.attachments.isEmpty ?? true)
@@ -349,6 +346,7 @@ struct DecisionNoteActions: View {
                         .accessibilityIdentifier("review.attach")
                     }
                     noteField
+                    if let returned { UndeliveredSign(undelivered: returned, open: $returnedOpen).frame(minWidth: 40, minHeight: 40) }
                     if let accessory { accessory }
                 }
             }.padding(.leading, attachments == nil || isCommandStage ? 12 : 2).padding(.trailing, 4).padding(.vertical, 1)

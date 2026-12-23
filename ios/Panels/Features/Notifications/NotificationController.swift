@@ -431,7 +431,7 @@ import UserNotifications
             replyAlerts[server] = known.filter { !stale.contains($0.key) }
         }
         for row in rows {
-            let failure: ReplyFailure = row.mayHaveReachedServer || row.note == ConversationDelivery.unconfirmedNote ? .unconfirmed : .refused
+            let failure: ReplyFailure = row.possiblyArrived ? .unconfirmed : .refused
             guard failure.enabled, replyAlerts[server]?[row.id] != row.refusalAttempt,
                   let conversation = row.conversationID, let work = replyOutbox.work(server, id: row.id),
                   let owner = work.owner, let name = work.notificationName,

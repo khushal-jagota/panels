@@ -399,7 +399,10 @@ final class FirstConnectionTests: XCTestCase {
         try SharedServerAddress.store(portraits, for: "Share managers")
         let id = try NativeClientIdentity.deviceID()
 
-        let steps = DeviceErase.steps(store: store, directory: storeFolder, copies: copies, defaults: defaults, domain: suite, temporary: temporary)
+        let shares = root.appendingPathComponent("FailedShares")
+        try FailedShares.save(FailedShare(home: old, owner: .chief, message: ConversationSend(conversationId: nil, content: [.init(text: "Fictional share")],
+            senderMessageId: "share", sentAtUnixMilliseconds: 1), result: .neverLeft, note: ""), files: temporary, in: shares)
+        let steps = DeviceErase.steps(store: store, directory: storeFolder, copies: copies, defaults: defaults, domain: suite, temporary: temporary, shares: shares)
         // In the Simulator the keychain items sit in the app's settings, so look after the first step.
         try await steps[0].run()
         XCTAssertNil(try SharedServerAddress.read("Share portraits"), "The share sheet's Manager names")
@@ -411,6 +414,7 @@ final class FirstConnectionTests: XCTestCase {
         let erased = await DeviceErasePlan(marker: marker, steps: steps).run()
         XCTAssertTrue(erased)
         XCTAssertNil(store.draft(server: "a", id: "chief"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: shares.path))
         let copy = await copies.open(server: "a", id: "page")
         XCTAssertNil(copy)
         XCTAssertNil(defaults.string(forKey: "fictional.setting"))
