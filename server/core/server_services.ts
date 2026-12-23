@@ -223,7 +223,7 @@ export class ServerServices {
       },
     });
     this.database = database;
-    if (config.read_threads_lists) {
+    if (config.read_threads_lists || config.read_threads_versions) {
       this.readers = new DatabaseReaders(config.db_path, () =>
         checkpointDatabase(database, 'PASSIVE'),
       );

@@ -13,7 +13,7 @@ import type { NavigationAuthority } from '../../navigation/contracts.ts';
 import type { ChatPreviews } from '../../files/chat_previews.ts';
 import type { LiveSubscriptions } from '../../live_updates/registry.ts';
 export interface AreaServices {
-  /** Absent when `read_threads_lists` is off. Then `read_answer` reads on the main line. */
+  /** Shared by the reads enabled in the server configuration. */
   readers?: DatabaseReaders;
   changes?: { subscribe(callback: () => void): () => void };
   conversationSystem?: ConversationSystem;
