@@ -83,7 +83,7 @@ describe("a turn's status line", () => {
   afterEach(() => vi.useRealTimers());
   it("a running turn with no update for 30 s still turns; a turn that is no longer running draws no spinner", () => {
     vi.useFakeTimers();
-    const props = { onToggle: () => {}, opened: true, status: { kind: "working", clock: "2m 14s" } as const };
+    const props = { onToggle: () => {}, opened: true, lens: "full" as const, status: { kind: "working", clock: "2m 14s" } as const };
     const first = render(ConversationDockRow, { props }).body;
     vi.advanceTimersByTime(30_000);
     const quiet = render(ConversationDockRow, { props }).body;
