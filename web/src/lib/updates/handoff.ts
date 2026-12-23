@@ -213,9 +213,10 @@ export async function prepareUpdateScreenReplacement(restart = false): Promise<v
     const { keepVoiceNotesForReload } = await import('../conversation/voiceNotes.svelte');
     await keepVoiceNotesForReload();
     const { flushFiles, pendingFiles } = await import('../outbox/files');
-    const pending = restart && waitingForMessageHome()
-      ? { entries: pendingDrafts(), files: pendingFiles() } : undefined;
-    if (!pending) {
+    const files = waitingForMessageHome() ? pendingFiles() : undefined;
+    // A reload keeps the tab's drafts, but only a restart copy can carry file bytes.
+    const pending = restart && files ? { entries: pendingDrafts(), files } : undefined;
+    if (!files || (!restart && files.length)) {
       await messagesReady();
       await flushFiles();
       await flushDrafts();

@@ -39,6 +39,10 @@ describe("Mac app restart handoff", () => {
       return handoff;
     };
     const first = await launch();
+    const earlier = JSON.stringify({ id: "before", words: "Before reload", files: [] });
+    sessionStorage.setItem("panels.pending-draft:owner:manager:team", earlier);
+    sessionStorage.setItem("panels.pending-draft:owner:chief", earlier);
+    await first.prepareUpdateScreenReplacement(false);
     const key = "owner:chief";
     const { saveDraft } = await import("../src/lib/outbox/drafts");
     const { rememberAttachmentFile } = await import("../src/lib/outbox/files");
@@ -56,6 +60,8 @@ describe("Mac app restart handoff", () => {
     const { selectMessageHome } = await import("../src/lib/outbox/storage");
     selectMessageHome("proof");
     await opened;
+    await drafts.openDraft("owner:manager:team");
+    expect(drafts.draftWords.get("owner:manager:team")).toBe("Before reload");
     expect(drafts.draftWords.get(key)).toBe("Check the note");
     expect(await drafts.draftFiles.get(key)?.[0]?.file?.text()).toBe("proof");
     expect(copies.copies.size).toBe(0);

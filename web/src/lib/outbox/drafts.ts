@@ -23,17 +23,23 @@ type Owned = {
 };
 const opened = new Map<string, Owned>();
 
-const pendingKey = (key: string) => "panels.pending-draft:" + key;
+const pendingPrefix = "panels.pending-draft:";
+const pendingKey = (key: string) => pendingPrefix + key;
 
 /** Capture only uncommitted chat drafts, without releasing the live window. */
 export function pendingDrafts(): [string, string][] {
-  const entries: [string, string][] = [];
-  if (!isRemovedHere()) {
-    for (const [key, owned] of opened) {
-      if (owned.pending && isMessageDraft(key)) entries.push([pendingKey(key), JSON.stringify(owned.pending)]);
-    }
+  if (isRemovedHere()) return [];
+  const entries = new Map<string, string>();
+  // A reload can leave a draft in this tab before navigation lets the box read it.
+  for (let i = 0; i < sessionStorage.length; i++) {
+    const key = sessionStorage.key(i)!;
+    if (key.startsWith(pendingPrefix) && isMessageDraft(key.slice(pendingPrefix.length)))
+      entries.set(key, sessionStorage.getItem(key)!);
   }
-  return entries;
+  for (const [key, owned] of opened) {
+    if (owned.pending && isMessageDraft(key)) entries.set(pendingKey(key), JSON.stringify(owned.pending));
+  }
+  return [...entries];
 }
 
 function leave(key: string, owned: Owned, event: PageTransitionEvent): void {
