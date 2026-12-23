@@ -1558,11 +1558,29 @@ import UniformTypeIdentifiers
     func testStaleReviewModelCannotOverwriteNewTranscriptionOnNoteAppearance() async throws {
         let (decision, _, _) = try await setupDecision()
         let id = try XCTUnwrap(decision.revisionDraftID)
-        LocalStore.shared.saveDraft("Recovered recording", server: "https://review.invalid", id: id)
-        decision.revisionDraft = "" // SwiftUI may set the existing binding value on appearance.
-        XCTAssertEqual(LocalStore.shared.draft(server: "https://review.invalid", id: id), "Recovered recording")
+        let store = LocalStore.shared, server = "https://review.invalid"
+        func transcribe(_ text: String) {
+            store.saveDraft(text, server: server, id: id)
+            store.notifyDraftChanged(server: server, id: id, text: text)
+        }
+        for old in ["", "For Rosa:"] {
+            decision.revisionDraft = old
+            let spoken = old.isEmpty ? "Recovered recording" : "For Rosa: Recovered recording"
+            transcribe(spoken)
+            decision.revisionDraft = old // The field repeats its old value on appearance.
+            XCTAssertEqual(store.draft(server: server, id: id), spoken)
+            decision.refreshVoiceDraft()
+            XCTAssertEqual(decision.revisionDraft, spoken)
+            decision.revisionDraft = ""
+            XCTAssertEqual(store.draft(server: server, id: id), "", "The User can clear the reloaded note")
+        }
+
+        decision.revisionDraft = "For Rosa:"
+        transcribe("For Rosa: Recovered recording")
+        decision.revisionDraft = "For Rosa: New words"
         decision.refreshVoiceDraft()
-        XCTAssertEqual(decision.revisionDraft, "Recovered recording")
+        XCTAssertEqual(decision.revisionDraft, "For Rosa: New words Recovered recording")
+        XCTAssertEqual(store.draft(server: server, id: id), decision.revisionDraft)
     }
 }
 

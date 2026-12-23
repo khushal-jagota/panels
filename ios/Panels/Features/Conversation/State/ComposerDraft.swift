@@ -21,6 +21,7 @@ import UniformTypeIdentifiers
     var commandQuery: String?
     var draft = "" {
         didSet {
+            pendingNote = nil
             editCount += 1
             if !draft.hasPrefix("/") { commandQuery = nil }
             focusedEditor?.displayDraft(draft)
@@ -34,12 +35,36 @@ import UniformTypeIdentifiers
     var draftKey: String { customDraftID ?? "conversation:" + (persistenceOwner?.savedName ?? "") }
     var voiceDraftID: String? { persistenceAPI == nil ? nil : draftKey }
     var textDraft: LocalStore.FilesDraft { filesDraft }
+    /// A returning decision field can still send edits based on the text before dictation.
+    @ObservationIgnored private var pendingNote: (old: String, spoken: String)?
     func showDraft(_ text: String) {
         guard draft != text else { return }
+        let old = pendingNote?.old ?? draft
         restoring = true
         draft = text
         restoring = false
+        if !text.isEmpty {
+            let added = text.hasPrefix(old) ? String(text.dropFirst(old.count)) : text
+            pendingNote = (old, added.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
     }
+
+    var decisionText: String {
+        get { draft }
+        set {
+            guard newValue != draft else { return }
+            guard let pendingNote else { draft = newValue; return }
+            guard newValue != pendingNote.old else { return }
+            // The field can already show the transcription, or still be editing the old note.
+            let added = newValue.hasPrefix(pendingNote.old) ? String(newValue.dropFirst(pendingNote.old.count)) : newValue
+            if added.contains(pendingNote.spoken) { draft = newValue }
+            else {
+                draft = OutgoingStore.joinVoiceTranscript(pendingNote.spoken, to: newValue)
+                self.pendingNote = pendingNote
+            }
+        }
+    }
+
     private(set) var hasPendingVoice = false
     func refreshPendingVoice() {
         guard let api = persistenceAPI else { hasPendingVoice = false; return }
@@ -79,6 +104,7 @@ import UniformTypeIdentifiers
         return true
     }
     func reloadDraft() {
+        pendingNote = nil
         guard let api = persistenceAPI else { return }
         restoring = true
         defer { restoring = false }

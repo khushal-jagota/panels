@@ -78,12 +78,6 @@ struct DecisionGuidance: Sendable, Equatable {
 }
 
 extension ComposerDraft {
-    /// On appearance the binding can repeat its old value before a transcription reloads.
-    var decisionText: String {
-        get { draft }
-        set { if newValue != draft { draft = newValue } }
-    }
-
     func restoreNote(api: APIClient, ticket: TicketDetail, proposal: TicketProposal, discard: Bool = false, takesRefused: Bool) {
         let id = DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: proposal) + ":guidance"
         let server = LocalStore.server(api.baseURL)
