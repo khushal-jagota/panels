@@ -174,7 +174,11 @@ test('the upgrade needs an allowed origin on every home and the login on a hoste
       client.socket.send(JSON.stringify({ ...request, id: 2 }));
       const answer = (await client.next(2)).data as { status: number; body: string };
       expect(answer.status).toBe(200);
-      expect(JSON.parse(answer.body)).toEqual({ principal: 'owner', name, body: { text: 'hello' } });
+      expect(JSON.parse(answer.body)).toEqual({
+        principal: 'owner',
+        name,
+        body: { text: 'hello' },
+      });
       // Absolute artifact links count only when the catalog sees the same origin as HTTP.
       const path = '/api/artifact-catalog/ticket/example?limit=1';
       client.socket.send(JSON.stringify({ op: 'request', path, id: 3 }));
