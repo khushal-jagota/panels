@@ -114,7 +114,7 @@ Older releases carried Claude Code and Codex. Before a release without them take
 
 ### Update a backend
 
-In Settings → Backends, select a machine. Choose Update beside the tool. The User and The Boss can update one tool at a time on the home or a connected machine.
+In Settings → Backends, select a machine. Choose Update beside the tool. Each installed tool with an update command offers Update, even when the latest version is unknown or the installed version is current. The User and The Boss can update one tool at a time on the home or a connected machine.
 
 The machine uses the updater for its installed copy. Native Claude Code, standalone Codex and native Antigravity can update while Workers use the old files. New Workers use the new version. For tools in an older release or a read-only global npm folder, Regular Staff installs a separate copy under `~/.local/share/panels/backends/`. It checks the version before it switches the link. The original files stay intact. The machine keeps the current copy and each copy that a Worker or command still uses. It removes an old copy after its last process exits.
 
