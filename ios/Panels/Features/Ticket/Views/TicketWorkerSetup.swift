@@ -61,25 +61,21 @@ struct TicketWorkerSetup: View {
             }
             if !efforts.isEmpty {
                 Group {
-                }.disabled(selected?.selectable == false)
-            }
-            if !efforts.isEmpty {
-                Group {
-                if choice.effort.isEmpty {
-                    Menu {
-                        ForEach(efforts, id: \.self) { effort in
-                            Button(effort.capitalized) { choice.effort = effort }
+                    if choice.effort.isEmpty {
+                        Menu {
+                            ForEach(efforts, id: \.self) { effort in
+                                Button(effort.capitalized) { choice.effort = effort }
+                            }
+                        } label: {
+                            LabeledContent("Reasoning") {
+                                Image(systemName: "chevron.up.chevron.down").font(.footnote)
+                            }.foregroundStyle(.primary)
                         }
-                    } label: {
-                        LabeledContent("Reasoning") {
-                            Image(systemName: "chevron.up.chevron.down").font(.footnote)
-                        }.foregroundStyle(.primary)
+                    } else {
+                        Picker("Reasoning", selection: $choice.effort) {
+                            ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
+                        }
                     }
-                } else {
-                    Picker("Reasoning", selection: $choice.effort) {
-                        ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
-                    }
-                }
                 }.disabled(selected?.selectable == false)
             }
             if let shownError = read.error(catalog) { Text(shownError).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
