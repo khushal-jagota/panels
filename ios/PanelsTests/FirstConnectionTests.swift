@@ -595,6 +595,7 @@ extension HomeChangeTests {
             request.url?.path == "/api/meta" ? .json(#"{"ios_home_compatibility_level":1}"#) : .location(200, active, Data(active.utf8).base64EncodedString())
         }
         _ = try? await app.client.data(for: app.client.request(app.client.url("/api/devices")))
+        for _ in 0..<400 where !app.homeCompatibility.requiresUpdate { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertTrue(app.homeCompatibility.requiresUpdate)
         let moved = #"{"state":"moved","server_id":"fern","move_number":0,"server_url":"https://oak-home.example.ts.net:8443"}"#
         HomesStub.answer { request in

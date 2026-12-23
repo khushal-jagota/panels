@@ -257,6 +257,7 @@ enum HomeNeed: Equatable, Sendable {
     private(set) var level: Int?
     var requiresUpdate: Bool { level.map { $0 < minimum } == true }
     private let minimum: Int
+    private let recheck: Duration
     @ObservationIgnored private var checkedUntil: ContinuousClock.Instant?
     @ObservationIgnored private var probe: Task<Void, Error>?
 
@@ -285,12 +286,19 @@ enum HomeNeed: Equatable, Sendable {
         return proof
     }
 
-    nonisolated init(minimum: Int = HomeCompatibility.minimumHomeLevel) {
+    nonisolated init(minimum: Int = HomeCompatibility.minimumHomeLevel, recheck: Duration = .seconds(5)) {
         self.minimum = minimum
+        self.recheck = recheck
     }
 
+    /// A home keeps its level while the app runs, and each new connection reads it again, so a level
+    /// that is high enough asks nothing. While no level is known, only a `fresh` caller waits for it.
     func require(fresh: Bool = false, read: @escaping @Sendable () async throws -> Data) async throws {
-        guard minimum > Self.legacyLevel else { return }
+        guard minimum > Self.legacyLevel, level == nil || requiresUpdate else { return }
+        if level == nil, !fresh {
+            Task { try? await readLevel(read: read) }
+            return
+        }
         do { try await readLevel(fresh: fresh, read: read) }
         // A refusal or a redirect gives no level. Let the request itself go, because its answer
         // tells the app that the home moved or removed this iPhone.
@@ -315,7 +323,7 @@ enum HomeNeed: Equatable, Sendable {
                 decoder.keyDecodingStrategy = .convertFromSnakeCase
                 let metadata = try decoder.decode(Metadata.self, from: data)
                 level = metadata.iosHomeCompatibilityLevel ?? Self.legacyLevel
-                checkedUntil = .now + .seconds(5)
+                checkedUntil = .now + recheck
             }
             self.probe = probe
             try await probe.value
