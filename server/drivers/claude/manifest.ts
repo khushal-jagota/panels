@@ -56,7 +56,7 @@ export const claude_manifest: DriverManifest = {
     kind: 'command',
     arguments: ['auth', 'login'],
     link: /https:\/\/claude\.ai\/oauth\/authorize\?\S+/,
-    paste: { kind: 'code' },
+    paste: { kind: 'code', browser_can_finish: true },
   },
   sign_out: { kind: 'command', arguments: ['auth', 'logout'] },
 };

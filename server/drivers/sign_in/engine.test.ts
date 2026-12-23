@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { antigravity_manifest } from '../antigravity/manifest.ts';
+import { claude_manifest } from '../claude/manifest.ts';
 import type { DriverManifest } from '../core/manifest.ts';
 import {
   SignInReturnUrlRefused,
@@ -124,6 +125,25 @@ beforeEach(() => {
 afterEach(async () => {
   await engine.shutdown();
   rmSync(home, { recursive: true, force: true });
+});
+
+// Risk: the browser finishes while the code field is open, so the engine skips verification.
+test('Claude checks the account after browser completion and ignores a late code', async () => {
+  const script = `#!/usr/bin/env node
+console.log('https://claude.ai/oauth/authorize?client_id=test');
+`;
+  let checks = 0;
+  engine = engine_for(claude_manifest, script, () => {
+    checks++;
+    return 'ana@example.test';
+  });
+  const started = await engine.start();
+  expect(started.paste).toBe('code');
+  await expect.poll(() => engine.read()?.state).toBe('confirmed');
+  const confirmed = engine.read();
+  expect(confirmed?.account_label).toBe('ana@example.test');
+  expect(await engine.submit_return_url(started.session_id, 'late')).toEqual(confirmed);
+  expect(checks).toBe(1);
 });
 
 // Risk: A paste from another sign-in reaches the agent and ends the sign-in in force, or the
