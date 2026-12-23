@@ -127,14 +127,12 @@ function authenticated_machine(
     throw new PlannerError('agent_forbidden', error.message);
   }
   const headers = header_map(raw);
-  return services.database.write((tx) =>
-    authenticate_executor(
-      tx,
-      claimed_id,
-      headers.get(CREDENTIAL)?.[0] ?? null,
-      headers.get(PLATFORM)?.[0] ?? null,
-      also_removed,
-    ),
+  return authenticate_executor(
+    services.database,
+    claimed_id,
+    headers.get(CREDENTIAL)?.[0] ?? null,
+    headers.get(PLATFORM)?.[0] ?? null,
+    also_removed,
   );
 }
 /** The update routes' admission: the machine credential, without a work incarnation. */
