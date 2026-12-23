@@ -25,7 +25,7 @@ import type {
 import type { DriverHost } from '../core/host.ts';
 import type { DriverStatus } from '../core/status.ts';
 import { muse_driver as driver } from './driver.ts';
-import { MuseChild, muse_environment } from './child.ts';
+import { MuseChild, muse_environment, muse_storage } from './child.ts';
 import { connect, control } from './protocol.ts';
 type Host = Omit<ExecutorDriverHost, 'home'>;
 async function discover(
@@ -131,7 +131,11 @@ function child_factory(host: Host, root?: string): BackendChildFactory {
   return (options) => new MuseChild(host, options, root);
 }
 
-export const executor: ExecutorDriver = { child_factory, catalog };
+export const executor: ExecutorDriver = {
+  child_factory,
+  catalog,
+  sign_in_environment: muse_storage,
+};
 
 export function create_instance(input: DriverCreateInput<null>, host: DriverHost): DriverInstance {
   const { manifest, driver_kind, capabilities, plan_selection_transition } = driver;
