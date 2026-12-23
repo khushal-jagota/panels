@@ -208,14 +208,18 @@ final class ConversationOperationTests: XCTestCase {
         app.launchArguments = ["--conversation-smoke", "--conversation-stub", base, "--conversation-fixture-speech"]
         let input = app.descendants(matching: .any).matching(identifier: "conversation-input").firstMatch
         let line = app.buttons["conversation-line"]
-        let record = app.buttons["Record voice input"].firstMatch
+        // With an empty draft, the hidden mic overlaps the text field in the accessibility tree.
+        func record() throws {
+            let buttons = app.buttons.matching(identifier: "Record voice input").allElementsBoundByIndex
+            try XCTUnwrap(buttons.max { $0.frame.midX < $1.frame.midX }).tap()
+        }
         let stop = app.buttons["Stop recording"]
         let heard = "Keep the newest message in view."
         app.launch()
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         XCTAssertEqual(input.value as? String ?? "", "")
 
-        record.tap()
+        try record()
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         line.tap()
         XCTAssertTrue(app.backButton.waitForExistence(timeout: 5))
@@ -236,7 +240,7 @@ final class ConversationOperationTests: XCTestCase {
         await fulfillment(of: [expectation(for: landed, evaluatedWith: nil)], timeout: 5)
 
         // Leaving the screen mid-recording keeps the words heard so far.
-        record.tap()
+        try record()
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         XCUIDevice.shared.press(.home)
         app.activate()
