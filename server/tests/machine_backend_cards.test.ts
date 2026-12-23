@@ -134,10 +134,11 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       output_tail: '',
     };
     const catalog_snapshot = vi.fn(async (_key: unknown, _options: unknown) => snapshot);
+    const backend_ids = [key];
     const runtime: BackendHttpRuntime = {
       database: backend_database,
       backend_state: state,
-      backend_ids: [key],
+      backend_ids,
       drivers: [],
       driver_of: (name) => built_in_driver_of(name) ?? null,
       reports_allowance_usage: () => false,
@@ -326,7 +327,23 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       await app.inject({ method: 'GET', url: signin_path });
       expect(catalog_snapshot.mock.calls.length).toBe(discovered + 1);
       expect(catalog_snapshot.mock.calls.at(-1)?.[1]).toMatchObject({ refresh: true });
-      await app.inject({ method: 'DELETE', url: signin_path });
+      // A stale switch must stop before an older machine gets the command or the card changes.
+      const before = operations.length;
+      for (const agent of ['hermes_agent', 'mastracode', 'grok_build']) {
+        backend_ids.push(parse_backend_instance_id(agent));
+        const result = await app.inject({
+          method: 'DELETE',
+          url: signin_path.replace('codex', agent),
+        });
+        expect(result.statusCode).toBe(404);
+        backend_ids.pop();
+      }
+      expect(operations).toHaveLength(before);
+      expect(catalog_snapshot).toHaveBeenCalledTimes(discovered + 1);
+      expect(write).not.toHaveBeenCalled();
+      expect((await app.inject({ method: 'DELETE', url: signin_path })).statusCode).toBe(200);
+      expect(operations.slice(before)).toEqual(['sign_out']);
+      expect(catalog_snapshot.mock.calls.at(-1)?.[1]).toMatchObject({ signed_out: true });
       expect(catalog_snapshot.mock.calls.length).toBe(discovered + 2);
       expect(home_sign_in).not.toHaveBeenCalled();
       if (machine_id !== HOME_MACHINE_ID)
