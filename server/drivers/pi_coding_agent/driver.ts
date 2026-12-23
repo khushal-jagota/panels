@@ -43,6 +43,7 @@ export const pi_driver: AgentDriver<null> = {
     // pi refuses to sign in without a terminal.
     sign_in: {
       kind: 'command',
+      confirms_on_exit: true,
       arguments: ['auth', 'login', 'openai-codex', '--no-browser'],
       terminal: true,
       link: /https:\/\/auth\.openai\.com\/codex\/device\b/,

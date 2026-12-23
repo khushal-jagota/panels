@@ -1,5 +1,10 @@
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
-import { local_action, model_read_facts } from './contracts.ts';
+import {
+  local_action,
+  model_read_facts,
+  pending_advisory,
+  cancelled_catalog,
+} from './contracts.ts';
 import { updates_beside_active_files } from './advisory.ts';
 import { FifoLock } from '../runtime/state.ts';
 import type {
@@ -18,7 +23,7 @@ import type {
 import { cancellable, cancellable_environment } from './cancellation.ts';
 import { AccountInstallStopped, DISK_FULL, disk_is_full } from './checked_download.ts';
 import { BackendCliIncompatible } from '../backends/cli_compatibility.ts';
-import { with_finished_models, with_known_models, with_previous_catalog } from './logic/catalog.ts';
+import { with_finished_models, with_known_models, merge_card } from './logic/catalog.ts';
 import { catalog_models } from './probe.ts';
 import { parse_version } from './logic/versions.ts';
 import {
@@ -141,7 +146,12 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
       options.signal?.throwIfAborted();
       const freshness_moved_now = this.freshness_has_moved(source);
       const executable_moved_now = this.executable_has_moved(source, environment);
-      if (!options.after_change && !freshness_moved_now && !executable_moved_now) {
+      if (
+        !options.after_change &&
+        !(refresh && options.deadline_ms) &&
+        !freshness_moved_now &&
+        !executable_moved_now
+      ) {
         // Share only a card that was read during the wait. A read that failed leaves the old one.
         const shared = this.kept.get(backend_key);
         if (shared && this.reads.get(backend_key) !== reads_before) return shared;
@@ -172,7 +182,11 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
           deadline_ms: options.deadline_ms,
           now: reading_at,
         });
-        probed = { backend_key, ...draft };
+        probed = {
+          backend_key,
+          ...(source.profile_key ? { profile_key: source.profile_key } : {}),
+          ...draft,
+        };
         later = probed[model_read_facts]?.later;
         // An update or a sign-in needs the whole answer, and no agent may run beside it.
         if (later && options.after_change)
@@ -184,15 +198,21 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
         if (this.kept.has(backend_key)) this.probed_at.set(backend_key, new Date(0));
         throw error;
       }
-      if (
-        probed_against !== null &&
-        (source.status.freshness_key?.(this.now()) ?? null) !== probed_against
-      ) {
+      const replaced = this.executable_stamp(source, environment) !== probed_executable;
+      if ((source.status.freshness_key?.(this.now()) ?? null) !== probed_against || replaced) {
         // What the card read moved during the probe. Never keep that card.
-        const { model_read: _, [model_read_facts]: __, ...moved } = probed;
+        const {
+          model_read: _,
+          [model_read_facts]: __,
+          advisory_pending: ___,
+          [pending_advisory]: ____,
+          ...moved
+        } = probed;
         await stop_later();
         return {
           ...moved,
+          discard_previous: true,
+          update_advisory: replaced ? null : moved.update_advisory,
           identity: null,
           available_models: [],
           reasoning_effort_options: [],
@@ -202,6 +222,11 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
         };
       }
       const previous = this.kept.get(backend_key);
+      if (probed[cancelled_catalog]) {
+        if (!options.after_change && !freshness_moved_now && !executable_moved_now && previous)
+          return previous;
+        return { ...probed, discard_previous: true };
+      }
       if (
         stale_now &&
         !refresh &&
@@ -213,16 +238,30 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
         if (advisory != null) probed = { ...probed, update_advisory: advisory };
       }
       // After a sign-in, the old facts can belong to another account.
-      if (!freshness_moved_now && (!options.after_change || options.same_login))
+      if (
+        !freshness_moved_now &&
+        !executable_moved_now &&
+        (!options.after_change || options.same_login)
+      )
         probed = with_known_models(probed, previous);
       const fresh = probed;
-      if (!freshness_moved_now) probed = with_previous_catalog(probed, previous);
+      if (
+        freshness_moved_now ||
+        executable_moved_now ||
+        (options.after_change && !options.same_login)
+      )
+        probed = { ...probed, discard_previous: true };
+      probed = merge_card(probed, previous, reading_at);
       this.kept.set(backend_key, probed);
       this.reads.set(backend_key, (this.reads.get(backend_key) ?? 0) + 1);
       this.follow_model_read(source, probed);
       this.options.observed?.(source, probed);
       this.probed_at.set(backend_key, reading_at);
-      if (probed.models_complete && this.options.keep_complete_model_list) {
+      if (
+        probed.models_complete &&
+        !probed.models_failed &&
+        this.options.keep_complete_model_list
+      ) {
         try {
           await this.options.keep_complete_model_list(probed);
         } catch (error) {
@@ -239,22 +278,35 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
   private follow_model_read(source: BackendCardSource, card: BackendSnapshot): void {
     const key = source.instance_id;
     const later = card[model_read_facts]?.later;
-    if (!later) return;
-    const finished = later.finished
-      .then((answer) => {
+    const update = card[pending_advisory];
+    if (!later && !update) return;
+    const finished = Promise.all([later?.finished, update])
+      .then(([answer, advisory]) => {
         if (
           this.kept.get(key) !== card ||
           this.freshness_has_moved(source) ||
           this.executable_has_moved(source, this.options.environment)
         )
           return;
-        this.kept.set(key, finished_card(card, answer));
+        const complete = answer ? finished_card(card, answer) : card;
+        if (!advisory) this.kept.set(key, complete);
+        else {
+          const { advisory_pending: _, [pending_advisory]: __, ...rest } = complete;
+          this.kept.set(key, {
+            ...rest,
+            ...advisory,
+            update_advisory:
+              advisory.advisory_failed && rest.update_advisory
+                ? rest.update_advisory
+                : advisory.update_advisory,
+          });
+        }
       })
       .catch(() => console.warn(`the rest of the ${key} model list was not read`))
       .finally(() => {
         if (this.model_reads.get(key) === reading) this.model_reads.delete(key);
       });
-    const reading = { stop: later.stop, finished };
+    const reading = { stop: () => later?.stop(), finished };
     this.model_reads.set(key, reading);
   }
   /** After a kept card had a key, an absent key ('null') still differs from it. */
@@ -268,7 +320,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
     source: BackendCardSource,
     environment: BackendProbeEnvironment,
   ): string | null {
-    if (this.options.machine_catalog || !source.status.version_detects_upgrade) return null;
+    if (!source.status.version_detects_upgrade) return null;
     const executable = environment.executable_path(source.executable_name);
     if (executable === null) return 'missing';
     const resolved = environment.real_path(executable);

@@ -638,12 +638,18 @@ import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { readFileSync } from 'node:fs';
 import { run as run_recorded_probes } from '../conversation/snapshot/testing/probe_comparison.ts';
 import { snapshot_json } from '../conversation/snapshot/presentation.ts';
-const card_json = (card: BackendSnapshot) =>
-  snapshot_json(card, null, {
+const card_json = (card: BackendSnapshot) => {
+  const { readiness, ...legacy } = snapshot_json(card, null, {
     driver: built_in_driver_of(card.backend_key) ?? null,
     can_sign_in: false,
     reports_allowance_usage: false,
   });
+  expect(readiness.selectable).toBe(
+    card.installed && card.identity?.status !== 'unauthenticated' && !!card.available_models.length,
+  );
+  if (!readiness.selectable) expect(readiness.reason).toMatch(/\.$/);
+  return legacy;
+};
 import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
 import type { CommandOutcome } from '../conversation/snapshot/contracts.ts';
 import {

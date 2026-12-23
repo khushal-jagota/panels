@@ -50,7 +50,9 @@ test('only a time limit that comes first explains an empty model list', async ()
       else if (stop === 'app cancel') app.abort(cancel());
       else if (stop === 'custody cancel') custody.abort(cancel());
       else closing.push(shutdown());
-    const { diagnoses, available_models, models_complete } = await card;
+    const result = await card;
+    const { diagnoses, available_models, models_complete } = result;
+    expect(result.models_failed === true).toBe(stops[0]?.endsWith('limit'));
     await Promise.all(closing);
     limit.mockRestore();
     expect({ available_models, models_complete }).toEqual({
