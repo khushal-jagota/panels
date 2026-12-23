@@ -159,6 +159,7 @@ final class SystemScreenTests: XCTestCase {
         let read = try XCTUnwrap(PanelsUpdateStatus.timestamp("2026-12-20T09:05:00.000Z"))
         XCTAssertEqual(cards[0].modelNote(drivers: nil, now: read), "Slow. Showing the reading from \(AgeText.moment(read, now: read)).")
         XCTAssertNil(cards[1].modelNote(drivers: nil))
+        XCTAssertEqual(cards.prefix(2).map { $0.menuTitle(drivers: nil) }, ["Claude", "Codex · not signed in"])
         XCTAssertEqual(cards[2].modelNote(drivers: nil), "Gemini could not read every model.")
         XCTAssertNil(cards[3].modelNote(drivers: nil))
         XCTAssertEqual(try list([card("claude", models: opus, warning: "No answer.")])[0].modelNote(drivers: nil), "No answer.")

@@ -142,6 +142,15 @@ extension BackendCard {
 // MARK: - The notes of a model picker, from web/src/lib/conversation/modelPicker.ts
 
 extension TicketBackend {
+    /// A menu entry: the name, and for an agent that cannot be picked the home's reason without the name again.
+    func menuTitle(drivers: DriverCatalog?) -> String {
+        let name = label(in: drivers)
+        guard !selectable, var reason = readiness?.reason else { return name }
+        if let repeated = ["\(name) is ", "\(name) "].first(where: reason.hasPrefix) { reason.removeFirst(repeated.count) }
+        if reason.hasSuffix(".") { reason.removeLast() }
+        return "\(name) · \(reason)"
+    }
+
     /// What the model list of an agent that can be picked lacks.
     func modelNote(drivers: DriverCatalog?, now: Date = .now) -> String? {
         guard selectable else { return nil }

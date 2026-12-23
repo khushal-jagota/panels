@@ -38,15 +38,16 @@ struct TicketWorkerSetup: View {
             TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, selectable: true)
             ModelListStatus(catalog: catalog, read: read, backend: choice.backend, selected: selected)
             if !backends.isEmpty {
-                Picker("Backend", selection: Binding(get: { choice.backend }, set: { choice.selectBackend($0, in: backends) })) {
+                Picker(selection: Binding(get: { choice.backend }, set: { choice.selectBackend($0, in: backends) })) {
                     if selected == nil { Text("Choose a backend").tag(choice.backend) }
                     ForEach(backends) { item in
-                        // A menu shows the second text as the entry's second line.
-                        VStack {
-                            Text(item.label(in: store.drivers))
-                            if !item.selectable, let reason = item.readiness?.reason { Text(reason) }
-                        }.tag(item.id).selectionDisabled(!item.selectable)
+                        // A menu picker draws no second line.
+                        Text(item.menuTitle(drivers: store.drivers)).tag(item.id).selectionDisabled(!item.selectable)
                     }
+                } label: {
+                    Text("Backend")
+                } currentValueLabel: {
+                    Text(selected?.label(in: store.drivers) ?? "Choose a backend")
                 }
             }
             ModelListNotes(card: selected)
