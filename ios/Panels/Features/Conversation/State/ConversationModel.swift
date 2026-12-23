@@ -1071,9 +1071,12 @@ struct ConversationTailWaits {
             do {
                 let current = try await api.currentConversation(owner)
                 if refusal != nil || current != edit.conversationID {
-                    var waiting: [ConversationConfiguration.HeldPrompt] = []
-                    if let current { waiting = try await api.conversationConfiguration(owner, id: current).heldPrompts }
-                    wordsLeftQueue = !waiting.contains { ($0.senderMessageId ?? $0.heldPromptId) == edit.senderMessageID }
+                    var waiting: [String] = []
+                    if let current {
+                        let read = try await api.conversationConfiguration(owner, id: current)
+                        waiting = read.heldPrompts.map { $0.senderMessageId ?? $0.heldPromptId } + read.pendingMessages.map(\.senderMessageId)
+                    }
+                    wordsLeftQueue = !waiting.contains(edit.senderMessageID)
                 }
             } catch { return false }
         }
