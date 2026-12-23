@@ -4,24 +4,53 @@ import ImageIO
 import UniformTypeIdentifiers
 @testable import Panels
 
+extension ConversationSend.Piece {
+    var savedBytes: Data? { savedFile.flatMap { try? Data(contentsOf: $0.fileURL) } }
+}
+
+struct StubUploads {
+    private(set) var fileNames: [String] = []
+    private var saved: [String: [String: Any]] = [:]
+    mutating func answer(_ request: URLRequest) throws -> Data? {
+        let path = request.url!.path
+        if path == "/api/meta" { return Data(#"{"ios_home_compatibility_level":2}"#.utf8) }
+        guard path.hasPrefix("/api/conversation/attachment-uploads") else { return nil }
+        let id: String
+        if request.httpMethod == "POST" {
+            var data = request.httpBody ?? Data()
+            if let stream = request.httpBodyStream {
+                stream.open(); defer { stream.close() }
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable { let count = stream.read(&buffer, maxLength: buffer.count); if count <= 0 { break }; data.append(buffer, count: count) }
+            }
+            let body = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            fileNames.append(body["filename"] as! String)
+            id = "upload-\(fileNames.count)"
+            saved[id] = body.merging(["upload_id": id, "state": "reserved", "received_bytes": 0, "media_type": NSNull(),
+                                      "expires_at": 4_102_444_800, "error": NSNull()]) { $1 }
+        } else { id = String(path.split(separator: "/")[3]) }
+        if request.httpMethod == "PUT" { saved[id]?["state"] = "ready" }
+        return try JSONSerialization.data(withJSONObject: saved[id]!)
+    }
+}
+
 @MainActor final class ConversationTests: XCTestCase {
     func testOversizedFilesPickShowsItemErrorWithoutReadingBytes() async throws {
         let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bin")
         defer { try? FileManager.default.removeItem(at: source) }
         FileManager.default.createFile(atPath: source.path, contents: nil)
         let handle = try FileHandle(forWritingTo: source)
-        try handle.truncate(atOffset: 20_000_001)
+        try handle.truncate(atOffset: UInt64(FileAttachments.maximumBytes) + 1)
         try handle.close()
-        let model = ConversationModel()
-        let attached = await model.attachFile(source, type: .data, read: { _ in
+        let model = ComposerDraft()
+        let attached = await model.attachFile(source, type: .data, copy: { _, _ in
             XCTFail("An oversized Files pick must be refused before reading its bytes")
-            return Data()
         })
         XCTAssertFalse(attached)
         XCTAssertEqual(model.attachments.count, 1)
         XCTAssertEqual(model.attachments.first?.fileName, source.lastPathComponent)
-        XCTAssertNotNil(model.attachments.first?.preparationError)
-        XCTAssertNil(model.attachments.first?.data)
+        XCTAssertEqual(model.attachments.first?.preparationError, FileAttachments.tooLarge)
+        XCTAssertNil(model.attachments.first?.savedFile)
         do { _ = try await model.preparedContent(); XCTFail("Failed item must block sending") }
         catch { XCTAssertNotNil(model.failedAttachment) }
     }
@@ -33,16 +62,14 @@ import UniformTypeIdentifiers
         let handle = try FileHandle(forWritingTo: source)
         try handle.truncate(atOffset: 20_000_001)
         try handle.close()
-        let model = ConversationModel()
-        let attached = await model.attachFile(source, type: .jpeg, read: { _ in
-            XCTFail("Files images must use ImageIO's URL path, not the whole-file reader")
-            return Data()
+        let model = ComposerDraft()
+        let attached = await model.attachFile(source, type: .jpeg, copy: { _, _ in
+            XCTFail("Files images must use ImageIO's URL path, not a copy of the whole file")
         })
-        XCTAssertTrue(attached, "The 20 MB non-image limit does not refuse a Files photo")
+        XCTAssertTrue(attached, "A large photo is made smaller, not refused")
         let piece = try XCTUnwrap(model.attachments.first)
         XCTAssertEqual(piece.piece, "image")
-        XCTAssertLessThanOrEqual(try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(piece.data))).count,
-                                 ConversationImagePreparation.maximumImageBytes)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(piece.savedBytes).count, ConversationImagePreparation.maximumImageBytes)
         XCTAssertNotNil(try Self.readJPEG(piece))
     }
 
@@ -50,10 +77,10 @@ import UniformTypeIdentifiers
         let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".txt")
         defer { try? FileManager.default.removeItem(at: source) }
         try Data("note".utf8).write(to: source)
-        let model = ConversationModel()
+        let model = ComposerDraft()
         let attached = await model.attachFile(source, type: .plainText, fileSize: { _ in nil })
         XCTAssertTrue(attached)
-        XCTAssertEqual(model.attachments.first?.data, Data("note".utf8).base64EncodedString())
+        XCTAssertEqual(model.attachments.first?.savedBytes, Data("note".utf8))
         XCTAssertNil(model.failedAttachment)
     }
 
@@ -62,7 +89,7 @@ import UniformTypeIdentifiers
         defer { try? FileManager.default.removeItem(at: source) }
         try Data([1, 2, 3]).write(to: source)
         let api = APIClient(baseURL: URL(string: "https://video-draft-\(UUID().uuidString).invalid")!)
-        let model = ConversationModel()
+        let model = ComposerDraft()
         model.restore(owner: .ticket("starting-ticket"), api: api, draftID: "starting-note")
         model.draft = "Keep my note"
         let attached = await model.attachVideo(fileName: "clip.mov", load: {
@@ -73,7 +100,7 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.attachments.isEmpty, "Completion must not join the new draft")
         model.restore(owner: .ticket("starting-ticket"), api: api, draftID: "starting-note")
         XCTAssertEqual(model.draft, "Keep my note")
-        let video = try XCTUnwrap(model.attachments.first?.localVideo)
+        let video = try XCTUnwrap(model.attachments.first?.savedFile)
         XCTAssertEqual(try Data(contentsOf: video.fileURL), Data([1, 2, 3]))
         try? FileManager.default.removeItem(at: video.fileURL)
     }
@@ -83,60 +110,89 @@ import UniformTypeIdentifiers
         defer { try? FileManager.default.removeItem(at: source) }
         try Data([4, 5, 6]).write(to: source)
         let api = APIClient(baseURL: URL(string: "https://shared-video-\(UUID().uuidString).invalid")!)
-        let review = ConversationModel()
+        let review = ComposerDraft()
         review.restore(owner: .ticket("ticket"), api: api, draftID: "shared-note")
         let attached = await review.attachVideo(fileName: "clip.mov", load: { source })
         XCTAssertTrue(attached)
-        let ticket = ConversationModel()
+        let ticket = ComposerDraft()
         ticket.restore(owner: .ticket("ticket"), api: api, draftID: "shared-note")
-        let video = try XCTUnwrap(ticket.attachments.first?.localVideo)
+        let video = try XCTUnwrap(ticket.attachments.first?.savedFile)
         defer { try? FileManager.default.removeItem(at: video.fileURL) }
         review.attachments = []
-        XCTAssertNotNil(ticket.attachments.first?.localVideo)
+        XCTAssertNotNil(ticket.attachments.first?.savedFile)
         XCTAssertEqual(try Data(contentsOf: video.fileURL), Data([4, 5, 6]),
                        "Saving removal in Review must not invalidate the Ticket page's live reference")
         ticket.attachments.append(.init(piece: "file", data: "YQ==", fileName: "another.txt"))
-        let restored = ConversationModel()
+        let restored = ComposerDraft()
         restored.restore(owner: .ticket("ticket"), api: api, draftID: "shared-note")
-        XCTAssertEqual(restored.attachments.first?.localVideo, video)
+        XCTAssertEqual(restored.attachments.first?.savedFile, video)
     }
 
-    /// A failed saved message must not lose its words or files when it leaves the line:
-    /// Edit puts them back in the composer, and a video whose file is gone stays out.
+    /// Risk: Review prepares a file for a note that the Ticket page shows too. The Ticket page does
+    /// not know of it, and its next change saves its own list over the file.
+    func testAFileThatLandsFromReviewStaysWhenTheTicketPageChangesItsList() async throws {
+        let api = APIClient(baseURL: URL(string: "https://shared-file-\(UUID().uuidString).invalid")!)
+        func page() -> ComposerDraft {
+            let page = ComposerDraft()
+            page.restore(owner: .ticket("ticket"), api: api, draftID: "shared-note")
+            return page
+        }
+        let review = page(), ticket = page()
+        let started = expectation(description: "The file is in preparation"), release = DispatchSemaphore(value: 0)
+        let late = Task {
+            await review.attachFile(URL(fileURLWithPath: "/late.txt"), type: .plainText, fileSize: { _ in 4 }, copy: { _, copy in
+                started.fulfill(); release.wait(); try Data("Late".utf8).write(to: copy)
+            })
+        }
+        await fulfillment(of: [started], timeout: 5)
+        XCTAssertTrue(ticket.preparingPhoto, "Each page of the note waits for its file")
+        release.signal()
+        let landed = await late.value
+        XCTAssertTrue(landed)
+        XCTAssertFalse(ticket.preparingPhoto)
+        ticket.attachments.append(.init(piece: "file", data: "YQ==", fileName: "another.txt"))
+        XCTAssertEqual(page().attachments.map(\.fileName), ["late.txt", "another.txt"])
+    }
+
+    /// A failed saved message must not lose its words or files when it leaves the line.
     func testFailedSavedMessageEditsBackIntoComposerAndRemoves() throws {
         let api = APIClient(baseURL: URL(string: "https://failed-edit-\(UUID().uuidString).invalid")!)
         let server = LocalStore.server(api.baseURL)
         let photo = ConversationSend.Piece(piece: "image", data: "YQ==", mediaType: "image/png", fileName: "photo.png")
         let gone = ConversationSend.Piece(piece: "local_video",
-            localVideo: SavedVideo(id: "gone", fileName: "gone.mov", filePath: UUID().uuidString + "-gone.mov", byteCount: 1))
+            savedFile: SavedFile(id: "gone", fileName: "gone.mov", filePath: UUID().uuidString + "-gone.mov", byteCount: 1))
+        let both = try FileAttachments.piece(Data("a".utf8), type: .plainText, fileName: "both.txt", in: LocalStore.directory)
+        defer { try? FileManager.default.removeItem(at: both.savedFile!.fileURL) }
         func failed(_ id: String, _ content: [ConversationSend.Piece]) throws {
             let work = PendingWork(id: id, created: .now, kind: .message, owner: .ticket("ticket"),
                 message: ConversationSend(conversationId: "conversation", content: content, senderMessageId: id, sentAtUnixMilliseconds: 1))
             try LocalStore.shared.outgoing.enqueue(work, server: server)
-            try LocalStore.shared.outgoing.settle(server: server, id: id, state: .failed, note: Outbox.missingVideoNote)
+            try LocalStore.shared.outgoing.settle(server: server, id: id, state: .failed, note: Outbox.missingFileNote)
         }
-        try failed("edit-me", [.init(text: "Words to keep"), photo, gone])
+        try failed("edit-me", [.init(text: "Words to keep"), photo, gone, both])
         try failed("remove-me", [.init(text: "Drop this")])
         // Its send went out and never settled, so the server may hold it: no Edit.
-        let held = PendingWork(id: "maybe-held", created: .now, kind: .message, owner: .ticket("ticket"),
+        let held = PendingWork(id: "maybe-held", created: .now.addingTimeInterval(-120), kind: .message, owner: .ticket("ticket"),
             message: ConversationSend(conversationId: "conversation", content: [.init(text: "Maybe held"), photo], senderMessageId: "maybe-held", sentAtUnixMilliseconds: 1))
         try LocalStore.shared.outgoing.enqueue(held, server: server)
         try LocalStore.shared.outgoing.beginAttempt(server: server, id: "maybe-held")
         _ = try LocalStore.shared.outgoing.countUnsettledAttempt(server: server, id: "maybe-held", bound: 1, note: Outbox.droppedUploadNote)
         let model = ConversationModel()
         model.restore(owner: .ticket("ticket"), api: api)
-        model.draft = "Already typed"
+        model.selectConversation("conversation")
+        model.composer.draft = "Already typed"
+        model.composer.attachments = [both]
         let row = try XCTUnwrap(model.outgoing.first { $0.id == "edit-me" })
-        XCTAssertTrue(row.savedFailure)
-        XCTAssertFalse(row.retryable, "Try Again cannot upload a video whose file is gone")
-        XCTAssertTrue(row.editable)
+        XCTAssertEqual(row.undelivered?.sign.action, .edit)
+        XCTAssertEqual(row.undelivered?.actions.contains(.tryAgain), false, "Try again cannot upload a video whose file is gone")
         let maybeHeld = try XCTUnwrap(model.outgoing.first { $0.id == "maybe-held" })
-        XCTAssertTrue(maybeHeld.retryable && maybeHeld.savedFailure)
-        XCTAssertFalse(maybeHeld.editable, "Edit would send it again under a new identity")
+        XCTAssertEqual(maybeHeld.undelivered?.actions, [.sendAgain, .copyMessage, .dismiss], "Edit would send it again under a new identity")
+        model.editFailed("maybe-held")
+        XCTAssertNotNil(Outbox.shared.work(server, id: "maybe-held"))
 
         model.editFailed("edit-me")
-        XCTAssertEqual(model.draft, "Already typed\nWords to keep")
-        XCTAssertEqual(model.attachments, [photo])
+        XCTAssertEqual(model.composer.draft, "Already typed\n\nWords to keep")
+        XCTAssertEqual(model.composer.attachments, [both, photo], "The home refuses a message that names one file twice")
         XCTAssertNil(Outbox.shared.work(server, id: "edit-me"))
 
         model.removeFailed("remove-me")
@@ -148,7 +204,7 @@ import UniformTypeIdentifiers
     func testFocusWorkTimingNeedsNoFullSnapshot() async throws {
         let model = ConversationModel()
         model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         model.beginTail()
         func apply(_ json: String) async throws {
             let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(json.utf8))
@@ -185,15 +241,12 @@ import UniformTypeIdentifiers
         XCTAssertEqual(status.activity, .background)
         let runningJSON = json.replacingOccurrences(of: #""turn_running":false"#, with: #""turn_running":true"#)
         XCTAssertEqual(try decode(runningJSON).activity, .waitingForYou, "A running turn with an open ask waits for the owner")
-        // The server's activity is drawn as sent, and is unknown without current authority.
         let sent = runningJSON.replacingOccurrences(of: #""authority":"current","#, with: #""authority":"current","activity":"working","#)
         XCTAssertEqual(try decode(sent).activity, .working)
         let unknown = json.replacingOccurrences(of: #""authority":"current","#, with: #""authority":"unknown","activity":null,"#)
         XCTAssertNil(try decode(unknown).activity)
     }
 
-    // Unknown body fields previously made storage warnings disappear from the phone.
-    // The existing model host proves snake-case decoding and system-line admission.
     func testSystemNoticeKeepsItsTextAsASystemLine() throws {
         let json = #"{"kind":"row","key":"notice","body":{"kind":"inline","value":{"kind":"system_notice","notice_text":"Claude could not save conversation history.\nResume can miss part of the conversation."}}}"#
         let model = ConversationModel()
@@ -208,7 +261,7 @@ import UniformTypeIdentifiers
         let api = APIClient(baseURL: URL(string: "https://lens.\(UUID().uuidString).example")!)
         let model = ConversationModel()
         model.selectConversation("first")
-        model.restore(owner: .chief, api: api, recoverConversationID: false)
+        model.restore(owner: .chief, api: api)
         defer { model.selectConversation("first"); model.selectLens(.focus) }
         XCTAssertEqual(model.lens, .focus)
         model.selectLens(.full)
@@ -217,7 +270,7 @@ import UniformTypeIdentifiers
 
         let reopened = ConversationModel()
         reopened.selectConversation("first")
-        reopened.restore(owner: .chief, api: api, recoverConversationID: false)
+        reopened.restore(owner: .chief, api: api)
         XCTAssertEqual(reopened.lens, .full)
 
         // A home that has not said it serves Team (an older home) is never asked for it.
@@ -225,7 +278,7 @@ import UniformTypeIdentifiers
         reopened.selectLens(.team)
         let older = ConversationModel()
         older.selectConversation("first")
-        older.restore(owner: .chief, api: api, recoverConversationID: false)
+        older.restore(owner: .chief, api: api)
         XCTAssertEqual(older.lens, .focus)
 
         // A home that served Team and was then rolled back refuses it: read Focus, forget Team.
@@ -233,7 +286,7 @@ import UniformTypeIdentifiers
         UserDefaults.standard.set(["focus", "team", "full"], forKey: served)
         let rolledBack = ConversationModel()
         rolledBack.selectConversation("first")
-        rolledBack.restore(owner: .chief, api: api, recoverConversationID: false)
+        rolledBack.restore(owner: .chief, api: api)
         XCTAssertEqual(rolledBack.lens, .team)
         rolledBack.reportReadFailure(APIError(status: 422, message: "invalid lens"))
         XCTAssertEqual(rolledBack.lens, .focus)
@@ -262,7 +315,6 @@ import UniformTypeIdentifiers
         ]
         model.items = try items.map { try APIClient.decoder().decode(ConversationItem.self, from: Data($0.utf8)) }
         let json = #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_permission":{"kind":"permission","request_id":"p1","row_key":"p","source_sequence":1},"pending_user_input":{"kind":"user_input","request_id":"q1","row_key":"q","source_sequence":2}}"#
-        // What each ask row says: only a request the status names waits.
         func labels(_ status: String) throws -> [String] {
             model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(status.utf8))
             return model.rows.compactMap { row in
@@ -273,9 +325,21 @@ import UniformTypeIdentifiers
         let waiting = ["Needs User permission", "Needs User answer"]
         XCTAssertEqual(try labels(json), waiting)
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs User answer"])
-        XCTAssertEqual(try labels(json.replacingOccurrences(of: "current", with: "stale")), neutral)
         XCTAssertEqual(try labels(json), waiting)
+        let stale = json.replacingOccurrences(of: "current", with: "stale")
+        XCTAssertEqual(try labels(stale), waiting)
+        XCTAssertEqual(try labels(stale.replacingOccurrences(of: "p1", with: "p2")), waiting)
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "true", with: "false")), neutral)
+    }
+
+    func testADeclinedQuestionSaysDeclineNotAnswer() throws {
+        for (fate, words) in [("applied", nil), ("saved", "Decline saved at home; delivery to Mac 1 is pending."),
+                              ("unconfirmed", "Decline was saved; application on Mac 1 is unconfirmed.")] as [(String, String?)] {
+            let json = #"{"kind":"user_input","request_id":"q1","state":"declined","answers":null,"answer_fate":"\#(fate)"}"#
+            let body = try APIClient.decoder().decode(ConversationBody.self, from: Data(json.utf8))
+            XCTAssertEqual(ConversationItemPresentation.ask(body, current: false, activityUnknown: false, machine: "Mac 1").label, "Question declined")
+            XCTAssertEqual(ConversationItemPresentation.askRecord(body, machine: "Mac 1"), words)
+        }
     }
 
     func testRemoteAnswerEvidenceDoesNotClaimApplicationWhilePending() throws {
@@ -294,62 +358,6 @@ import UniformTypeIdentifiers
             default: XCTAssertEqual(body.answerSentence(machineName: "Mac 1"), body.answerSentence)
             }
         }
-    }
-
-    func testFocusMotionCountsOnlyChangedRowsEvenWhenHistoryIsMeasuredWithAReply() {
-        func bubble(_ text: String, _ height: CGFloat) -> FocusThreadFrame.Row {
-            .init(ConversationRow(id: text, text: text, own: false, note: nil), height: height)
-        }
-        var frame = FocusThreadFrame(ids: ["history", "question"], measured: ["question": bubble("When?", 40)])
-        XCTAssertEqual(frame.shift(from: .init()), 0)
-        var prior = frame
-        frame.measured["history"] = bubble("Earlier", 318)
-        frame.measured["question"] = bubble("When?", 49)
-        XCTAssertEqual(frame.shift(from: prior), 0)
-
-        prior = frame
-        frame.measured["history"] = bubble("Earlier", 437)
-        frame.ids.append("answer")
-        frame.measured["answer"] = bubble("Today.", 50)
-        XCTAssertEqual(frame.shift(from: prior), 50)
-
-        prior = frame
-        frame.measured.removeValue(forKey: "history")
-        frame.measured["answer"] = bubble("Today at noon.", 74)
-        XCTAssertEqual(frame.shift(from: prior), 24)
-
-        prior = frame
-        frame.tap = .init(id: "answer", sequence: 1)
-        frame.measured["answer"] = bubble("Today at noon.", 60)
-        frame.measured["question"] = bubble("When?", 90)
-        XCTAssertEqual(frame.shift(from: prior), -14)
-        prior = frame
-        frame.measured["answer"] = bubble("Today at noon.", 68)
-        XCTAssertEqual(frame.shift(from: prior), 0)
-    }
-
-    func testFocusSendUsesSpaceFreedByComposerBeforeTheClockArrives() {
-        var frame = FocusThreadFrame(ids: ["prior"], viewport: 400)
-        var prior = frame
-        frame.ids.append("sent")
-        frame.measured["sent"] = .init(ConversationRow(id: "sent", text: "Hello", own: true, note: nil), height: 48)
-        frame.viewport = 447
-        XCTAssertEqual(frame.shift(from: prior), 1)
-        prior = frame
-        frame.ids.append("clock")
-        frame.measured["clock"] = .init(ConversationRow(id: "clock", text: "", own: false, note: nil), height: 48, gap: 12)
-        XCTAssertEqual(frame.shift(from: prior), 48)
-
-        // A reply before the clock narrows its gap. A send restores it.
-        let clock = ConversationRow(id: "clock", text: "", own: false, note: nil)
-        frame.ids.insert("reply", at: 2)
-        frame.measured["clock"] = .init(clock, height: 39, gap: 3)
-        prior = frame
-        frame.ids.insert("more", at: 3)
-        frame.measured["more"] = .init(ConversationRow(id: "more", text: "More", own: true, note: nil), height: 68)
-        frame.measured["clock"] = .init(clock, height: 48, gap: 12)
-        frame.viewport = 505
-        XCTAssertEqual(frame.shift(from: prior), 19)
     }
 
     func testLatestRequiresDistanceAndDoesNotFlickerAtThreshold() {
@@ -391,7 +399,6 @@ import UniformTypeIdentifiers
     }
 
     func testTapAtLatestOpensBelowAndFollowsAgainOnlyWhileLatestIsInSight() {
-        // A tap that opened something past the bottom: output must not pull the reader away.
         var policy = ConversationScrollPolicy()
         policy.measure(distance: 0)
         policy.tap()
@@ -401,42 +408,20 @@ import UniformTypeIdentifiers
         policy.receiveOutput()
         XCTAssertFalse(policy.shouldFollowContent)
         XCTAssertTrue(policy.hasNewOutput)
-        // The row closed again at the bottom: the next output follows.
         policy.measure(distance: 0)
         policy.receiveOutput()
         XCTAssertTrue(policy.shouldFollowContent)
         XCTAssertFalse(policy.heldForTap)
-        // A tap that left the newest line in sight: the next output follows as before.
         policy = ConversationScrollPolicy()
         policy.measure(distance: 0)
         policy.tap()
         policy.receiveOutput()
         XCTAssertTrue(policy.shouldFollowContent)
         XCTAssertFalse(policy.hasNewOutput)
-        // A tap while reading older messages changes nothing about following.
         policy.beginGesture()
         policy.endGesture(distance: 500)
         policy.tap()
         XCTAssertFalse(policy.heldForTap)
-    }
-
-    func testHeldScrollAddsMovesUntilItLandsAndForgetsAClampedTarget() {
-        var held = ConversationHeldScroll()
-        // Two moves before the scroll lands add up from the measured place.
-        XCTAssertEqual(held.hold(moved: 100, measured: 500), 600)
-        XCTAssertEqual(held.hold(moved: 50, measured: 500), 650)
-        held.measure(500) // Content grew, the scroll has not landed yet.
-        XCTAssertEqual(held.target, 650)
-        held.measure(650)
-        XCTAssertNil(held.target)
-        // The list clamped the scroll short of the target: the next move starts from there.
-        _ = held.hold(moved: 300, measured: 650)
-        held.measure(800)
-        XCTAssertNil(held.target)
-        XCTAssertEqual(held.hold(moved: 20, measured: 800), 820)
-        // Rows above shrank near the top: the target stops at the top of the content.
-        held.release()
-        XCTAssertEqual(held.hold(moved: -80, measured: 30), 0)
     }
 
     func testLatestGestureInterruptsReturnAndKeepsReadingPosition() {
@@ -458,32 +443,7 @@ import UniformTypeIdentifiers
         XCTAssertFalse(policy.hasNewOutput)
     }
 
-    func testSpeechOnlyReleasesFinishedCaptureAndRejectsLateCallbacks() {
-        var capture = ConversationSpeechDraft()
-        let cancelled = capture.begin()
-        capture.receive("Discard this", generation: cancelled)
-        capture.cancel()
-        let current = capture.begin()
-        capture.receive(" Keep this\n", generation: current)
-        capture.receive("Late old words", generation: cancelled)
-        XCTAssertNil(capture.finish(generation: cancelled))
-        XCTAssertEqual(capture.finish(generation: current), "Keep this")
-        XCTAssertNil(capture.finish(generation: current))
-    }
-
-    func testSpeechTranscriptDoesNotLeaveAnEmptyLastLine() {
-        let model = ConversationModel()
-        model.updateSpeechTranscript("First line\nSecond line\n", prefix: "")
-        XCTAssertEqual(model.draft, "First line\nSecond line")
-        model.updateSpeechTranscript(" More words\r\n", prefix: "Existing draft\n")
-        XCTAssertEqual(model.draft, "Existing draft More words")
-        model.updateSpeechTranscript("\n", prefix: "Existing draft")
-        XCTAssertEqual(model.draft, "Existing draft")
-    }
-
-    // The gaps follow the server's turn, as on the web: a message from another agent, a refused
-    // one that names no sender, and a line outside every turn stay with the turn's rows. The
-    // agent's text still arriving stands 32 under a message and 16 under a row.
+    // The thread gaps follow the server's turn, as on the web.
     func testThreadGapsFollowTheServersTurn() throws {
         func text(_ words: String) -> String { #"[{"piece":"text","text":"\#(words)"}]"# }
         func row(_ key: String, _ sequence: Int, _ turn: String?, _ value: String) -> String {
@@ -513,6 +473,8 @@ import UniformTypeIdentifiers
         XCTAssertEqual(underMessage.gapAbove[live.id], 32)
         let underRow = ConversationThreadLayout(rows: model.rows.filter { $0.id != "e7" } + [live], lens: .full, openedTurns: [1: "turn:e1"])
         XCTAssertEqual(underRow.gapAbove[live.id], 16)
+        let underHead = ConversationThreadLayout(rows: Array(model.rows.prefix(2)) + [live], lens: .full, openedTurns: [1: "turn:e1"])
+        XCTAssertEqual(underHead.gapAbove[live.id], 8)
     }
 
     func testProjectionUnwrapsInlineBodyAndKeepsDeferredReference() throws {
@@ -522,39 +484,38 @@ import UniformTypeIdentifiers
         XCTAssertEqual(page.items.last?.body?.reference?.bodyId, "long")
         XCTAssertEqual(page.older?.order.sequence, 7)
     }
-    // Sender attribution is public projection data, independent of delivery IDs.
     func testPromptAttributionSurvivesProjectionIntoTranscriptAndRestLine() async throws {
         for sender in ["owner", "Panels deployment recovery", "Chief", "Manager mgr_1"] {
             let body: [String: Any] = ["kind": "prompt", "sender_label": sender,
                                      "content": [["piece": "text", "text": "Continue the authorized step."]]]
             let item: [String: Any] = ["kind": "row", "key": "prompt", "body": ["kind": "inline", "value": body]]
-            let service = ConversationStub(fate: "started")
+            let service = ConversationStub()
             await service.setSnapshot(Self.snapshot([item]))
             let model = ConversationModel(); model.conversationID = "conv_1"
             await model.refresh(using: service, transcript: true)
             XCTAssertEqual(model.rows.first?.own, sender == "owner")
             XCTAssertEqual(model.rows.first?.senderLabel, sender == "owner" ? nil : sender)
             XCTAssertNil(model.rows.first?.note, "A delivered message shows no status")
-            XCTAssertEqual(model.latestLine, "\(sender == "owner" ? "User" : sender): Continue the authorized step.")
+            XCTAssertEqual(model.latestMessage?.text, "Continue the authorized step.")
         }
     }
     func testUnchangedPollRetainsProjectionButBodyAndOutgoingChangesRefreshIt() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.setSnapshot(Self.snapshot([Self.item("reply", kind: "agent_message", text: "Before")]))
         await model.refresh(using: service, transcript: true)
-        XCTAssertEqual(model.latestLine, "Before")
+        XCTAssertEqual(model.latestMessage?.text, "Before")
         let count = model.projectionBuildCount
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(model.rows.first?.text, "Before")
-        XCTAssertEqual(model.latestLine, "Before")
+        XCTAssertEqual(model.latestMessage?.text, "Before")
         XCTAssertEqual(model.projectionBuildCount, count)
         await service.setSnapshot(Self.snapshot([Self.item("reply", kind: "agent_message", text: "After")]))
         await model.refresh(using: service, transcript: true)
-        XCTAssertEqual(model.latestLine, "After")
+        XCTAssertEqual(model.latestMessage?.text, "After")
         XCTAssertEqual(model.projectionBuildCount, count + 1)
         model.outgoing = [.init(id: "pending", text: "New")]
-        XCTAssertEqual(model.latestLine, "User: New")
+        XCTAssertEqual(model.latestMessage?.text, "New")
         XCTAssertEqual(model.projectionBuildCount, count + 2)
         model.expandedBodies["reply"] = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"agent_message","content":[{"piece":"text","text":"Expanded"}]}"#.utf8))
         XCTAssertEqual(model.rows.first?.text, "Expanded")
@@ -565,7 +526,7 @@ import UniformTypeIdentifiers
     }
     func testLiveReferenceReusesOnlyIdenticalBytesAndCoalescesRefreshDuringInFlightRead() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"; model.lens = .full
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let reference: [String: Any] = ["body_id": "live", "version": "v1", "byte_count": 10, "media_type": "text/markdown"]
         await service.setSnapshot(Self.snapshot([], live: ["turn_key": "turn", "reference": reference]))
         await model.refresh(using: service, transcript: true)
@@ -589,10 +550,9 @@ import UniformTypeIdentifiers
         XCTAssertEqual(lenses.suffix(2), [.full, .focus])
         XCTAssertEqual(lenses.count, beforeOverlap + 2)
     }
-    // The bar follows its open tail: frames change the window without another transcript read.
     func testTailFramesUpdateWindowWithoutReadingTranscript() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         func ordered(_ id: String, _ sequence: Int, _ text: String) -> [String: Any] {
             var item = Self.item(id, kind: "agent_message", text: text); item["order"] = ["sequence": sequence, "slot": 0]; return item
         }
@@ -607,7 +567,7 @@ import UniformTypeIdentifiers
         model.beginTail()
         let applied = await model.applyTail(try await frame("snapshot", snapshot), using: service)
         XCTAssertTrue(applied)
-        XCTAssertEqual(model.latestLine, "Second")
+        XCTAssertEqual(model.latestMessage?.text, "Second")
         let status = snapshot["status"]!
         let changes: [String: Any] = ["kind": "changes", "lens": "focus", "from_sequence": 2, "coverage": ["through_sequence": 4],
             "upserts": [ordered("b", 2, "Second,\u{2028}edited"), ordered("c", 4, "Third")],
@@ -621,11 +581,11 @@ import UniformTypeIdentifiers
         let reads = await service.requestedLenses
         XCTAssertTrue(reads.isEmpty, "A tail frame never reads the transcript again")
     }
-    // The phone once drew only its own messages: a failed streaming-text read threw away the
-    // rows of the same frame, and messages it knew first stayed above the server's rows.
+    // Risk: a failed streaming-text read throws away the rows of the same frame, and messages
+    // that the phone knew first stay above the server's rows.
     func testServerRowsStayInServerOrderWhenSideReadsFail() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.failSideReads()
         let held = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"held-1","sender_message_id":"held-1","text":"Waiting"}]}"#
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
@@ -645,11 +605,11 @@ import UniformTypeIdentifiers
         let reads = await service.liveReads
         XCTAssertEqual(reads, 1)
     }
-    // The 4 s fallback read can end after the tail's first snapshot. Its older page must not
-    // replace the tail's rows: later frames build on them and never resend them.
+    // The 4 s fallback read can finish after the tail's first snapshot and must not replace those
+    // rows, since later frames never resend them.
     func testFallbackReadThatEndsAfterTheTailSnapshotKeepsTheTailRows() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         func ordered(_ id: String, _ sequence: Int, _ text: String) -> [String: Any] {
             var item = Self.item(id, kind: "agent_message", text: text); item["order"] = ["sequence": sequence, "slot": 0]; return item
         }
@@ -670,7 +630,7 @@ import UniformTypeIdentifiers
     // waits to admit it. The fallback must still stand down.
     func testFallbackReadAdmittedAfterTheTailSnapshotKeepsTheTailRows() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         func ordered(_ id: String, _ sequence: Int, _ text: String) -> [String: Any] {
             var item = Self.item(id, kind: "agent_message", text: text); item["order"] = ["sequence": sequence, "slot": 0]; return item
         }
@@ -703,7 +663,7 @@ import UniformTypeIdentifiers
     func testFocusKeepsServerRowsAndUpdatesWorkInPlace() async throws {
         let corpus = try conversationCorpus()
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         func open(_ lens: ConversationLens) async throws -> ConversationSnapshot {
             model.lens = lens
             if lens != .full { XCTAssertTrue(model.rows.isEmpty, "A wider stop must not leak through while a narrower one loads") }
@@ -722,7 +682,6 @@ import UniformTypeIdentifiers
         _ = try await open(.full)
         XCTAssertEqual(model.rows.first { $0.body?.kind == "message_to_agent" }?.presentation, .message)
         XCTAssertEqual(model.lenses, [.focus, .team, .full], "The snapshot names the stops the switch offers")
-        // Team keeps every row the server sends: messages between agents and this agent's proposals.
         let team = try await open(.team)
         XCTAssertEqual(model.rows.compactMap(\.item).filter { $0.kind == "row" }.map(\.key),
                        team.page.items.filter { $0.kind == "row" }.map(\.key))
@@ -739,7 +698,6 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.rows.contains { $0.body?.kind == "prompt" && !$0.own && $0.body?.workerStep != nil })
         XCTAssertFalse(model.rows.contains { $0.body?.kind == "message_to_agent" }, "Messages between agents stay in Full")
 
-        // The corpus has no standalone tool call. A subagent uses that shape in both frames.
         for (sequence, state) in [(45, "running"), (46, "completed")] {
             let json = #"{"kind":"row","key":"e45","row_kind":"tool_call","order":{"sequence":45,"slot":1},"body":{"kind":"inline","value":{"kind":"tool_call","title":"Agent","launches_subagent":true,"status":"\#(state)"}}}"#
             let agent = try APIClient.decoder().decode(ConversationItem.self, from: Data(json.utf8))
@@ -749,6 +707,60 @@ import UniformTypeIdentifiers
             let applied = await model.applyTail(.changes(delta), using: service)
             XCTAssertTrue(applied)
             XCTAssertEqual(model.rows.filter { $0.id == agent.key }.map { $0.body?.status }, [state])
+        }
+    }
+
+    /// A monitor can arrive before its parent, and its result must appear only in that parent's
+    /// card.
+    func testBackgroundTaskStaysInsideItsSubagentAcrossTurns() async throws {
+        let model = ConversationModel()
+        model.conversationID = "conv_1"
+        model.lens = .focus
+        let service = ConversationStub()
+        func snapshot(_ rows: String, through: Int) throws -> ConversationSnapshot {
+            let json = """
+            {"page":{"items":[\(rows)]},"status":{"authority":"current","turn_running":false,"rest":{"plan_progress":{}}},
+             "coverage":{"through_sequence":\(through)}}
+            """
+            return try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(json.utf8))
+        }
+        let start = #"""
+        {"kind":"row","key":"child","parent_task_key":"parent","order":{"sequence":1,"slot":0},"body":{"kind":"inline","value":
+         {"kind":"background_task_started","task_id":"monitor","task_description":"Watch results"}}}
+        """#
+        let initial = try snapshot(start, through: 1)
+        model.beginTail()
+        let opened = await model.applyTail(.snapshot(initial), using: service)
+        XCTAssertTrue(opened)
+        XCTAssertEqual(model.threadLayout.map(\.id), ["child"], "Keep work visible until its parent arrives")
+        let settled = try snapshot(#"""
+        {"kind":"row","key":"child","parent_task_key":"parent","order":{"sequence":1,"slot":0},"body":{"kind":"inline","value":
+         {"kind":"background_task_started","task_id":"monitor","task_description":"Watch results","task_status":"stopped"}}},
+        {"kind":"row","key":"parent","row_kind":"background_task_started","order":{"sequence":2,"slot":0},"body":{"kind":"inline","value":
+         {"kind":"background_task_started","task_id":"study","task_description":"File the study","launches_subagent":true,"task_status":"completed"}}},
+        {"kind":"row","key":"failed","parent_task_key":"parent","order":{"sequence":3,"slot":0},"body":{"kind":"inline","value":
+         {"kind":"background_task_started","task_id":"export","task_description":"Export reels","task_status":"failed"}}},
+        {"kind":"row","key":"other","order":{"sequence":4,"slot":0},"body":{"kind":"inline","value":
+         {"kind":"background_task_started","task_id":"other","task_description":"Watch results","task_status":"completed"}}},
+        {"kind":"turn","key":"turn:e5","order":{"sequence":5,"slot":1},"settled":true,"duration_seconds":4},
+        {"kind":"row","key":"reply","turn_key":"turn:e5","order":{"sequence":6,"slot":0},"body":{"kind":"inline","value":
+         {"kind":"agent_message","content":[{"piece":"text","text":"Filed."}]}}}
+        """#, through: 6)
+        let items = settled.page.items
+        let delta = ConversationTailChanges(lens: "focus", fromSequence: 1, coverage: .init(throughSequence: 6),
+            upserts: items, scopeChanges: [.init(scope: .init(kind: "timeline", key: nil), itemKeys: items.map(\.key), removedKeys: [])],
+            removedKeys: [], invalidatedScopes: [], status: settled.status)
+        for frame in [ConversationTailFrame.changes(delta), .snapshot(settled)] {
+            let applied = await model.applyTail(frame, using: service)
+            XCTAssertTrue(applied)
+            let layout = model.threadLayout
+            XCTAssertEqual(layout.map(\.id), ["parent", "other", "reply", "turn:e5"])
+            let tasks = try XCTUnwrap(layout.steps["parent"])
+            XCTAssertEqual(tasks.map(\.id), ["child", "failed"])
+            let outcomes = try tasks.map { task in
+                ConversationItemPresentation.backgroundTask(try XCTUnwrap(task.body), gone: false).ended
+            }
+            XCTAssertEqual(outcomes, ["Stopped", "Failed"])
         }
     }
 
@@ -784,8 +796,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(ConversationItemPresentation.workerBrief(try XCTUnwrap(full.brief)).label, "Worker brief")
     }
 
-    /// Every page, item and status shape that the server writes now, from
-    /// server/conversation/views/testing/phone_wire_corpus.ts, decodes whole.
     func testEveryConversationShapeTheServerWritesDecodes() throws {
         let corpus = try conversationCorpus()
         var pages = 0, statuses = 0
@@ -805,14 +815,13 @@ import UniformTypeIdentifiers
             }
         }
         XCTAssertGreaterThan(pages, 10); XCTAssertEqual(statuses, 3 * ConversationLens.allCases.count)
-        // A shape this build does not know costs its own row only.
         let unknown = #"{"items":[{"kind":"row","key":"e1","order":{"sequence":1,"slot":0},"body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Kept"}]}}},{"kind":"future_kind","key":"e2","order":{"sequence":2,"slot":0},"body":7}],"older":null}"#
         let page = try APIClient.decoder().decode(ConversationPage.self, from: Data(unknown.utf8))
         XCTAssertEqual(page.items.map(\.key), ["e1", "e2"])
         XCTAssertEqual(page.items.last?.body?.value?.text, ConversationItem.unsupportedText)
     }
-    /// The phone says the same words as the web for the same tool calls. The cases are
-    /// web/tests/tool-call-presentation.test.ts; the Swift port has no other check.
+    /// The phone's tool-call wording must match web/tests/tool-call-presentation.test.ts, the
+    /// Swift port's only check.
     func testToolCallsAndRunsSayWhatTheWebSays() throws {
         func call(_ title: String, _ kind: String, _ started: String?, _ detail: String?, _ status: String = "completed") throws -> ConversationToolCall {
             var body: [String: Any] = ["kind": "tool_call", "title": title, "tool_kind": kind, "status": status]
@@ -841,7 +850,6 @@ import UniformTypeIdentifiers
                    try call("Read", "read", #"{"file_path":"/a/b.ts"}"#, "ok")]
         XCTAssertEqual(ConversationToolPresentation.runSentence(calls: run, total: 3, counted: nil).sentence, "Ran 2 commands, read 1 file")
         XCTAssertEqual(ConversationToolPresentation.runSentence(calls: [run[0]], total: 5, counted: nil).sentence, "5 tool calls")
-        // A closed run the phone holds none of reads the server's count (call_summary in the wire corpus).
         let corpus = try conversationCorpus()
         let groups = try corpus.filter { $0.key.hasPrefix("page:") }.flatMap { try APIClient.decoder().decode(ConversationPage.self, from: JSONSerialization.data(withJSONObject: $0.value)).items }
         let counted = try XCTUnwrap(groups.compactMap(\.callSummary).first)
@@ -849,7 +857,7 @@ import UniformTypeIdentifiers
         let closed = ConversationToolPresentation.runSentence(calls: [], total: total, counted: counted)
         XCTAssertEqual([closed.sentence, String(closed.failed)], ["Ran 1 command, read 1 file", "1"])
 
-        // Edges, from the web's run phrases and summary limit (toolCallPresentation/index.ts).
+        // The run phrases and summary limit must match web toolCallPresentation/index.ts.
         func sentence(_ calls: [ConversationToolCall]) -> String { ConversationToolPresentation.runSentence(calls: calls, total: calls.count, counted: nil).sentence }
         XCTAssertEqual(ConversationToolPresentation.runSentence(calls: [], total: 0, counted: nil).sentence, "0 tool calls")
         let edit = try call("Edit", "edit", #"{"file_path":"/a/c.ts"}"#, "ok")
@@ -869,7 +877,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(said(try call("Change 2 files", "edit", two, two))[0...1], ["Edited 2 files", "ExportImporter.swift, ExportTests.swift"])
         XCTAssertEqual(said(try call("Change Wren/Export/ExportV2Writer.swift", "edit", "add Wren/Export/ExportV2Writer.swift", "add Wren/Export/ExportV2Writer.swift"))[0...1],
                        ["Created", "Wren/Export/ExportV2Writer.swift"])
-        // A count that lags a live run keeps its failures, and the row keeps its last counted line.
         let lagging = ConversationItem.CallSummary(kinds: [.init(kind: "execute", count: 4)], failedCount: 2)
         let live = ConversationToolPresentation.runSentence(calls: [run[0]], total: 5, counted: lagging)
         XCTAssertEqual([live.sentence, String(live.failed)], ["5 tool calls", "2"])
@@ -879,8 +886,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(memo.line(live).failed, 2)
     }
 
-    /// Full keeps a live run's newest call and any call still running, so the run's line keeps
-    /// a step to name and its ring while newer rows are on their way.
     func testLiveRunKeepsItsNewestAndRunningCalls() throws {
         func item(_ value: [String: Any]) throws -> ConversationItem {
             try APIClient.decoder().decode(ConversationItem.self, from: JSONSerialization.data(withJSONObject: value))
@@ -895,20 +900,30 @@ import UniformTypeIdentifiers
                       "entry_count": 5, "latest_entry_key": latest, "settled": settled])
         }
         let model = ConversationModel(); model.lens = .full
-        // The named newest call has not arrived: the newest at hand stays, with the one still running.
         model.items = [try group(latest: "e5", settled: false), try call("e2", 2, "running"), try call("e3", 3, "completed"), try call("e4", 4, "completed")]
         XCTAssertEqual(model.rows.map(\.id), ["group", "e2", "e4"])
-        // The named call arrives finished; the earlier call still runs and keeps the ring.
         model.items.append(try call("e5", 5, "completed"))
         XCTAssertEqual(model.rows.map(\.id), ["group", "e2", "e5"])
-        // A settled run keeps its calls in its card.
         model.items[0] = try group(latest: "e5", settled: true)
         XCTAssertEqual(model.rows.map(\.id), ["group"])
     }
 
+    /// Risk: the server ends the stream of a settled Manager at once, and the app asks for it
+    /// again every two seconds for as long as the page is open.
+    func testAChatThatTheServerEndsAtOnceWaitsLongerEachTime() {
+        var waits = ConversationTailWaits()
+        XCTAssertEqual((0..<5).map { _ in waits.next(applied: false, failed: false) }, [2, 4, 8, 30, 30].map { Duration.seconds($0) })
+        XCTAssertTrue(waits.statusUnknown)
+        XCTAssertEqual(waits.next(applied: true, failed: false), .milliseconds(250))
+        XCTAssertFalse(waits.statusUnknown)
+        XCTAssertEqual(waits.next(applied: false, failed: false), .seconds(2), "A frame starts the waits again")
+        XCTAssertFalse(waits.statusUnknown, "One empty stream does not make the status unknown")
+        XCTAssertEqual(waits.next(applied: false, failed: true), .seconds(2))
+    }
+
     func testTailGapResetOrChangedEpochNeedsFreshSnapshot() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let snapshotJSON = try JSONSerialization.jsonObject(with: Data(Self.snapshot([]).utf8)) as! [String: Any]
         var withCoverage = snapshotJSON; withCoverage["coverage"] = ["through_sequence": 5]
         func decode(_ value: [String: Any]) throws -> ConversationTailChanges {
@@ -941,57 +956,36 @@ import UniformTypeIdentifiers
         let continued = await model.applyTail(try changes(from: 5), using: service)
         XCTAssertTrue(continued)
     }
-    /// Uncertain, and a fate this build does not know, show "Delivery unconfirmed" and never retry.
-    func testUncertainOrUnknownSendShowsUnconfirmedAndDoesNotRetry() async {
-        let blankModel = ConversationModel()
-        blankModel.draft = " \n "
-        let blank = await blankModel.send(to: .chief, using: ConversationStub(fate: "uncertain"))
-        XCTAssertFalse(blank)
-        for fate in ["uncertain", "handed_to_a_future_relay"] {
-            let model = ConversationModel()
-            let service = ConversationStub(fate: fate)
-            model.draft = "Keep my words"
-            let result = await model.send(to: .chief, using: service)
-            XCTAssertFalse(result, fate)
-            XCTAssertEqual(model.outgoing.first?.text, "Keep my words")
-            XCTAssertEqual(model.outgoing.first?.note, "Delivery unconfirmed", fate)
-            XCTAssertFalse(model.outgoing.first?.retryable ?? true, fate)
-            XCTAssertEqual(model.draft, "")
-            let calls = await service.calls
-            XCTAssertEqual(calls, 1, fate)
-        }
+
+    /// The User's rule (21 Dec): an update that clears on its own in about a second leaves no line
+    /// and no gap under the message, and does not mark Latest. Failures and longer waits stay.
+    func testOnlyLastingNotesAreDrawnUnderMessagesAndSteps() throws {
+        var body = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt_uncertain"}"#.utf8))
+        let staff = ConversationItemPresentation.messageReceived(body, name: "The Boss")
+        XCTAssertEqual(staff.label, "Message")
+        XCTAssertEqual(staff.preview, "from The Boss")
+        XCTAssertNil(staff.ended)
+        let accepted = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt"}"#.utf8))
+        XCTAssertEqual(staff, ConversationItemPresentation.messageReceived(accepted, name: "The Boss"))
+        body.workerStep = .init(decisions: [], brief: "Start", briefAttachments: [])
+        let step = ConversationRow(id: "step", text: "Start", own: false, note: nil, body: body)
+        XCTAssertNil(step.drawnNote)
+        var refused = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt_refused"}"#.utf8))
+        XCTAssertEqual(ConversationItemPresentation.messageReceived(refused, name: "The Boss").ended, "Not delivered")
+        refused.workerStep = body.workerStep
+        XCTAssertEqual(ConversationRow(id: "step", text: "Start", own: false, note: "Not delivered", body: refused).drawnNote, "Not delivered")
+        XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationItemPresentation.discardedNote).drawnNote,
+                       ConversationItemPresentation.discardedNote, "A discarded message keeps its note")
+        XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: nil).drawnNote)
+        XCTAssertNil(ConversationRow(id: "r", text: "Done", own: false, note: "Not delivered").drawnNote, "Only the User's messages and steps carry notes")
     }
-    func testSuppressedDeliveryIsExplicitAndDoesNotRetry() async {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "suppressed")
-        model.draft = "Stale notice"
-        let sent = await model.send(to: .chief, using: service)
-        XCTAssertFalse(sent)
-        XCTAssertEqual(model.outgoing.first?.note, "Not delivered · no longer current")
-        let calls = await service.calls
-        XCTAssertEqual(calls, 1)
-    }
-    func testAcceptedMessageReconcilesBySenderIDWithoutDuplicate() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "accepted")
-        model.draft = "Hello"
-        let sent = await model.send(to: .ticket("t_1"), using: service)
-        XCTAssertTrue(sent)
-        XCTAssertEqual(model.conversationID, "conv_1")
-        let localID = try XCTUnwrap(model.outgoing.first?.id)
-        await model.refresh(using: service, transcript: true)
-        XCTAssertEqual(model.items.first?.id, localID)
-        XCTAssertTrue(model.outgoing.isEmpty)
-        XCTAssertEqual(model.status?.line, "Reading the code")
-    }
+
     func testSendAdapterEncodesOwnerDoorAndStableIdentityUsingStubOnly() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ConversationRequestStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
-        let content = try await ConversationImagePreparation.prepare([
-            .init(text: "Hello"),
-            .init(piece: "image", data: try Self.heicPhoto().base64EncodedString(), mediaType: "image/heic", fileName: "Picture.heic")
-        ])
+        let content: [ConversationSend.Piece] = [.init(text: "Hello"),
+            .init(piece: "attachment_upload", uploadId: "upload-1", width: 40, height: 20)]
         let message = ConversationSend(conversationId: "conv_1", content: content, senderMessageId: "message-1", sentAtUnixMilliseconds: 123)
         let delivery = try await api.sendConversation(.manager("si_1"), message: message)
         XCTAssertEqual(delivery.fate, "queued")
@@ -1009,17 +1003,11 @@ import UniformTypeIdentifiers
         XCTAssertEqual(json["sent_at_unix_milliseconds"] as? Int, 123)
         let sent = try XCTUnwrap(json["content"] as? [[String: Any]])
         XCTAssertEqual(sent.first as? [String: String], ["piece": "text", "text": "Hello"])
-        XCTAssertEqual(sent.last?["media_type"] as? String, "image/jpeg")
-        XCTAssertEqual(sent.last?["file_name"] as? String, "Picture.jpg")
-        XCTAssertEqual(sent.last?["data"] as? String, content.last?.data)
-        XCTAssertNil(sent.last?["mediaType"])
-        // The size lets the chat draw the photo's box before the stored copy loads.
-        XCTAssertEqual(sent.last?["width"] as? Int, 1)
-        XCTAssertEqual(sent.last?["height"] as? Int, 1)
+        XCTAssertEqual(sent.last as NSDictionary?, ["piece": "attachment_upload", "upload_id": "upload-1", "width": 40, "height": 20])
     }
 
-    // A phone photo is often stored sideways with an orientation mark. Its sent size is the
-    // size it shows at, or its box is the wrong shape and the chat moves when it loads.
+    // A phone photo is often stored sideways with an orientation mark, so its sent size must be
+    // the size it shows at.
     func testPhotoSizeIsTheSizeItShowsAt() async throws {
         let image = try XCTUnwrap(CGContext(data: nil, width: 40, height: 20, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage())
@@ -1029,7 +1017,7 @@ import UniformTypeIdentifiers
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         let prepared = try await ConversationImagePreparation.prepare([
             .init(piece: "image", data: (encoded as Data).base64EncodedString(), mediaType: "image/jpeg", fileName: "Sideways.jpg")
-        ])
+        ], in: LocalStore.directory)
         XCTAssertEqual(prepared.first?.width, 20)
         XCTAssertEqual(prepared.first?.height, 40)
     }
@@ -1048,36 +1036,68 @@ import UniformTypeIdentifiers
     func testHEICPhotoBecomesReadableJPEGBeforeItJoinsTheMessage() async throws {
         let source = try Self.heicPhoto()
         let model = ConversationModel()
-        let attached1 = await model.attach(source, type: .heic, fileName: "Picture.heic")
+        let attached1 = await model.composer.attach(source, type: .heic, fileName: "Picture.heic")
         XCTAssertTrue(attached1)
-        let picture = try XCTUnwrap(model.attachments.first)
+        let picture = try XCTUnwrap(model.composer.attachments.first)
         XCTAssertEqual(picture.mediaType, "image/jpeg")
         XCTAssertEqual(picture.fileName, "Picture.jpg")
-        XCTAssertNotEqual(picture.data, source.base64EncodedString())
+        XCTAssertNotEqual(picture.savedBytes, source)
         _ = try Self.readJPEG(picture)
-        model.draft = "Keep these words with the prepared photo"
-        let prepared = model.attachments
-        let attached2 = await model.attach(Data("not a photo".utf8), type: .heic, fileName: "Corrupt.heic")
+        model.composer.draft = "Keep these words with the prepared photo"
+        let prepared = model.composer.attachments
+        let attached2 = await model.composer.attach(Data("not a photo".utf8), type: .heic, fileName: "Corrupt.heic")
         XCTAssertFalse(attached2)
-        XCTAssertEqual(model.draft, "Keep these words with the prepared photo")
-        XCTAssertEqual(model.attachments, prepared)
-        XCTAssertTrue(model.error?.lowercased().contains("photo") == true)
+        XCTAssertEqual(model.composer.draft, "Keep these words with the prepared photo")
+        XCTAssertEqual(model.composer.attachments, prepared)
+        XCTAssertTrue(model.composer.sendError?.lowercased().contains("photo") == true)
     }
 
-    func testMissingPhotoFromPickerReportsAnErrorAndKeepsTheDraft() async {
-        let model = ConversationModel()
-        model.draft = "Keep this caption"
+    /// Risk: while an agent writes, the next frame removed the reason for a file that did not
+    /// attach, and the status line took that reason for a failed read.
+    func testAFileReasonStaysThroughTheNextFrameAndIsNotAFailedRead() async throws {
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub()
+        func snapshot(_ sequence: Int) throws -> ConversationSnapshot {
+            var value = try JSONSerialization.jsonObject(with: Data(Self.snapshot([]).utf8)) as! [String: Any]
+            value["coverage"] = ["through_sequence": sequence]
+            return try APIClient.decoder().decode(ConversationSnapshot.self, from: JSONSerialization.data(withJSONObject: value))
+        }
+        let attached = await model.composer.attach(Data(count: Int(FileAttachments.maximumBytes) + 1), type: .data, fileName: "large.bin")
+        XCTAssertFalse(attached)
+        XCTAssertNil(model.error, "The status line reads this as a failed read")
+        model.beginTail()
+        let applied = await model.applyTail(.snapshot(try snapshot(1)), using: service)
+        XCTAssertTrue(applied)
+        XCTAssertEqual(model.composer.sendError, FileAttachments.tooLarge)
+        model.reportReadFailure(APIError(status: 500, message: "The server failed."))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertNil(model.error, "A read that works clears the failed read")
+        XCTAssertEqual(model.composer.sendError, FileAttachments.tooLarge, "and leaves the box's reason")
+    }
 
-        let attached = await model.attachPhoto(fileName: "Picture.png", type: .png) {
+    func testMissingPhotoFromPickerReportsAnErrorAndKeepsTheDraft() async throws {
+        let model = ConversationModel()
+        model.composer.draft = "Keep this caption"
+
+        let bytes = try Self.jpegPhoto(size: 16)
+        await model.composer.attachPhoto(fileName: "First.jpg", type: .jpeg) { bytes }
+        let attached = await model.composer.attachPhoto(fileName: "Picture.png", type: .png) {
             XCTAssertTrue(model.preparingPhoto)
             return nil
         }
 
         XCTAssertFalse(attached)
         XCTAssertFalse(model.preparingPhoto)
-        XCTAssertTrue(model.attachments.isEmpty)
-        XCTAssertEqual(model.draft, "Keep this caption")
-        XCTAssertEqual(model.error, ConversationImagePreparation.Failure.unreadable.localizedDescription)
+        await model.composer.attachPhoto(fileName: "Last.jpg", type: .jpeg) { bytes }
+        XCTAssertEqual(model.composer.attachments.compactMap(\.fileName), ["First.jpg", "Picture.png", "Last.jpg"])
+        XCTAssertEqual(model.composer.draft, "Keep this caption")
+        XCTAssertEqual(model.composer.failedAttachment, ConversationImagePreparation.Failure.unreadable.localizedDescription)
+        model.composer.attachments.removeAll { $0.preparationError != nil }
+        let pieces = try await model.composer.preparedContent()
+        XCTAssertEqual(pieces.compactMap(\.fileName), ["First.jpg", "Last.jpg"])
+        await model.composer.attachPhoto(fileName: "Corrupt.jpg", type: .jpeg) { Data("unreadable".utf8) }
+        XCTAssertEqual(model.composer.attachments.last?.fileName, "Corrupt.jpg")
+        XCTAssertNotNil(model.composer.attachments.last?.preparationError)
     }
 
     func testOversizedJPEGAndMultiplePhotosFitTheSharedImageBudget() async throws {
@@ -1085,18 +1105,18 @@ import UniformTypeIdentifiers
         let limit = 3 * 1024 * 1024
         XCTAssertGreaterThan(original.count, limit, "The source must exercise actual JPEG compression, not padding")
         let model = ConversationModel()
-        let attached3 = await model.attach(original, type: .jpeg, fileName: "Large.jpg")
+        let attached3 = await model.composer.attach(original, type: .jpeg, fileName: "Large.jpg")
         XCTAssertTrue(attached3)
-        let first = try XCTUnwrap(model.attachments.first)
-        XCTAssertLessThanOrEqual(try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(first.data))).count, limit)
+        let first = try XCTUnwrap(model.composer.attachments.first)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(first.savedBytes).count, limit)
         _ = try Self.readJPEG(first)
 
-        let attached4 = await model.attach(original, type: .jpeg, fileName: "Another.jpg")
+        let attached4 = await model.composer.attach(original, type: .jpeg, fileName: "Another.jpg")
         XCTAssertTrue(attached4)
-        XCTAssertEqual(model.attachments.count, 2)
-        let bytes = try model.attachments.map { piece in
+        XCTAssertEqual(model.composer.attachments.count, 2)
+        let bytes = try model.composer.attachments.map { piece in
             _ = try Self.readJPEG(piece)
-            return try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(piece.data))).count
+            return try XCTUnwrap(piece.savedBytes).count
         }
         XCTAssertLessThanOrEqual(bytes.reduce(0, +), limit, "The server limits the whole message, not each photo")
     }
@@ -1134,7 +1154,6 @@ import UniformTypeIdentifiers
         for orientation in [3, 6, 8] {
             let jpeg = try Self.encodedImage(image, type: .jpeg, properties: [kCGImagePropertyOrientation: orientation])
             let source = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
-            // Each output pixel spans more than 13 source rows, across eight strip boundaries.
             let expected = try Self.referenceThumbnail(source, side: 154)
             let actual = try XCTUnwrap(ConversationImagePreparation.shareImage(source, side: 154))
             XCTAssertEqual(actual.width, expected.width)
@@ -1151,14 +1170,14 @@ import UniformTypeIdentifiers
         context.setFillColor(red: 1, green: 0, blue: 0, alpha: 0.5)
         context.fill(CGRect(x: 2112, y: 0, width: 2112, height: 528))
         var png = try Self.encodedImage(XCTUnwrap(context.makeImage()), type: .png)
-        // Force the combined budget and the 4096-pixel resize without a large fixture.
         png.count = ConversationImagePreparation.maximumImageBytes / 2 + 1
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         try png.write(to: file)
         let photo = try await ConversationImagePreparation.readSharedPhoto(file)
         try FileManager.default.removeItem(at: file)
-        let shared = try await ConversationImagePreparation.prepareSharedPhotos([photo, photo])
-        let composer = try await ConversationImagePreparation.prepare([photo.piece, photo.piece])
+        let shared = try await ConversationImagePreparation.prepareSharedPhotos([photo, photo], in: LocalStore.directory)
+        let composer = try await ConversationImagePreparation.prepare(
+            [photo.piece(in: LocalStore.directory), photo.piece(in: LocalStore.directory)], in: LocalStore.directory)
         XCTAssertEqual(shared.count, 2)
         let result = try Self.readJPEG(XCTUnwrap(shared.first))
         XCTAssertEqual(result.width, 4096)
@@ -1181,97 +1200,34 @@ import UniformTypeIdentifiers
         for index in 1...10 {
             let file = folder.appendingPathComponent("photo\(index).jpg")
             var data = try Self.jpegPhoto(size: 128 + index)
-            // The ten files total more than 3 MiB, so the shared budget forces every file to be re-encoded.
             data.count = 320_000
             try data.write(to: file)
             let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
             let image = try Self.referenceThumbnail(source, side: 128 + index)
             expected.append(try Self.encodedImage(image, type: .jpeg, properties: [kCGImageDestinationLossyCompressionQuality: 0.85]))
-            let attached = await model.attachFile(file, type: .jpeg)
+            let attached = await model.composer.attachFile(file, type: .jpeg)
             XCTAssertTrue(attached)
         }
-        let sent = try await model.preparedContent()
+        let sent = try await model.composer.preparedContent()
         XCTAssertEqual(sent.count, expected.count)
         for (piece, bytes) in zip(sent, expected) {
-            XCTAssertEqual(Data(base64Encoded: try XCTUnwrap(piece.data)), bytes, piece.fileName ?? "Photo")
+            XCTAssertEqual(piece.savedBytes, bytes, piece.fileName ?? "Photo")
         }
     }
 
     func testNormalJPEGPhotoKeepsItsBytesAndFilename() async throws {
         let original = try Self.jpegPhoto(size: 16)
         let model = ConversationModel()
-        let attached5 = await model.attach(original, type: .jpeg, fileName: "Normal.jpg")
+        let attached5 = await model.composer.attach(original, type: .jpeg, fileName: "Normal.jpg")
         XCTAssertTrue(attached5)
-        let picture = try XCTUnwrap(model.attachments.first)
-        XCTAssertEqual(picture.data, original.base64EncodedString())
+        let picture = try XCTUnwrap(model.composer.attachments.first)
+        XCTAssertEqual(picture.savedBytes, original)
         XCTAssertEqual(picture.mediaType, "image/jpeg")
         XCTAssertEqual(picture.fileName, "Normal.jpg")
         _ = try Self.readJPEG(picture)
     }
 
-    func testPhotoPreparationRunsOffMainActorAndAcceptedPhotosAreNotPreparedAgain() async throws {
-        let probe = PhotoPreparationProbe()
-        let model = ConversationModel(imageWorkStarted: { probe.observe() })
-        let photo = try Self.heicPhoto()
-        let attachment = Task {
-            await model.attachPhoto(fileName: "Picture.heic") {
-                XCTAssertFalse(Thread.isMainThread, "Camera encoding must use the same background intake boundary")
-                return photo
-            }
-        }
-        await fulfillment(of: [probe.started], timeout: 3)
-        defer { probe.release() }
-        XCTAssertTrue(model.preparingPhoto)
-        XCTAssertEqual(Array(model.preparingPhotos.values), ["Picture.heic"])
-        model.draft = "The main actor remains available"
-        let service = ConversationStub(fate: "queued")
-        let sentDuringPreparation = await model.send(to: .chief, using: service)
-        XCTAssertFalse(sentDuringPreparation)
-        let callsDuringPreparation = await service.calls
-        XCTAssertEqual(callsDuringPreparation, 0)
-        probe.release()
-        let attached = await attachment.value
-        XCTAssertTrue(attached)
-        XCTAssertFalse(model.preparingPhoto)
-        XCTAssertFalse(probe.usedMainThread)
-        XCTAssertEqual(probe.count, 1)
-        let second = await model.attach(try Self.jpegPhoto(size: 16), type: .jpeg, fileName: "Normal.jpg")
-        XCTAssertTrue(second)
-        XCTAssertEqual(probe.count, 2, "Adding a photo must not decode the accepted first photo again")
-        _ = try await model.preparedContent()
-        _ = try await model.preparedContent()
-        XCTAssertEqual(probe.count, 2, "Send capture must reuse accepted photo preparation")
-        XCTAssertEqual(model.draft, "The main actor remains available")
-    }
-
-    func testRestoredPhotoPreparationCannotSendAfterDraftOrDestinationChanges() async throws {
-        for change in ["draft", "destination"] {
-            let probe = PhotoPreparationProbe()
-            let model = ConversationModel(imageWorkStarted: { probe.observe() })
-            model.conversationID = "original"
-            model.attachments = [.init(piece: "image", data: try Self.heicPhoto().base64EncodedString(),
-                mediaType: "image/heic", fileName: "Restored.heic")]
-            model.draft = "Original"
-            let original = model.attachments
-            let service = ConversationStub(fate: "queued")
-            let send = Task { await model.send(to: .chief, using: service) }
-            await fulfillment(of: [probe.started], timeout: 3)
-            defer { probe.release() }
-            XCTAssertTrue(model.preparingPhoto)
-            if change == "draft" { model.draft = "New words" }
-            else { model.selectConversation("new-destination") }
-            probe.release()
-            let accepted = await send.value
-            XCTAssertFalse(accepted)
-            XCTAssertEqual(model.draft, change == "draft" ? "New words" : "Original")
-            if change == "draft" { XCTAssertEqual(model.attachments, original) }
-            XCTAssertFalse(model.preparingPhoto)
-            let calls = await service.calls
-            XCTAssertEqual(calls, 0)
-        }
-    }
-
-    private static func heicPhoto() throws -> Data {
+    static func heicPhoto() throws -> Data {
         #if SWIFT_PACKAGE
         let url = Bundle.module.url(forResource: "photo", withExtension: "heic", subdirectory: "Fixtures")
         #else
@@ -1281,7 +1237,7 @@ import UniformTypeIdentifiers
     }
 
     /// Real deterministic pixel noise prevents a flat-color JPEG from missing the size boundary.
-    private static func jpegPhoto(size: Int) throws -> Data {
+    static func jpegPhoto(size: Int) throws -> Data {
         var pixels = [UInt32](repeating: 0, count: size * size)
         var noise: UInt32 = 0x6a09e667
         for index in pixels.indices {
@@ -1302,62 +1258,13 @@ import UniformTypeIdentifiers
     }
 
     private static func readJPEG(_ piece: ConversationSend.Piece) throws -> CGImage {
-        let data = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(piece.data)))
+        let data = try XCTUnwrap(piece.savedBytes)
         let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
         XCTAssertEqual(try XCTUnwrap(CGImageSourceGetType(source)) as String, UTType.jpeg.identifier)
         let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
         XCTAssertGreaterThan(image.width, 0)
         XCTAssertGreaterThan(image.height, 0)
         return image
-    }
-    func testQueueKeepsOneVisualIdentityThroughDeliveryAndLatestLine() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "queued")
-        model.draft = "Hello"
-        model.deliveryMode = "queue"
-        _ = await model.send(to: .chief, using: service)
-        let rowID = try XCTUnwrap(model.rows.first?.id)
-        XCTAssertNil(model.rows.first?.note)
-        XCTAssertEqual(model.latestLine, "User: Hello")
-        await model.refresh(using: service, transcript: true)
-        XCTAssertEqual(model.rows.count, 1)
-        XCTAssertEqual(model.rows.first?.id, rowID)
-        XCTAssertNil(model.rows.first?.note)
-        XCTAssertEqual(model.latestLine, "User: Hello")
-    }
-
-    func testExplicitRefusalRetriesInPlaceWithNewDeliveryIdentity() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "refused")
-        model.draft = "Hello"
-        _ = await model.send(to: .chief, using: service)
-        let original = try XCTUnwrap(model.outgoing.first?.id)
-        XCTAssertEqual(model.rows.first?.retryID, original)
-        await service.setFate("started")
-        await model.retry(original, to: .chief, using: service)
-        XCTAssertNotEqual(model.outgoing.first?.id, original)
-        XCTAssertEqual(model.rows.first?.id, original)
-        await model.refresh(using: service, transcript: true)
-        XCTAssertEqual(model.rows.count, 1)
-        XCTAssertEqual(model.rows.first?.id, original)
-        let calls = await service.calls
-        XCTAssertEqual(calls, 2)
-    }
-
-    func testOfflineIsRetryableButLostResponseIsNot() async throws {
-        for (code, retryable) in [(URLError.notConnectedToInternet, true), (.timedOut, false)] {
-            let model = ConversationModel()
-            let service = ConversationStub(fate: "started", failure: code)
-            model.draft = "Keep this"
-            _ = await model.send(to: .chief, using: service)
-            let id = try XCTUnwrap(model.outgoing.first?.id)
-            XCTAssertEqual(model.outgoing.first?.retryable, retryable)
-            if !retryable {
-                await model.retry(id, to: .chief, using: service)
-                let calls = await service.calls
-                XCTAssertEqual(calls, 1)
-            }
-        }
     }
 
     func testConnectionErrorShowsOnlyWhileTheConversationHasNothingLoaded() throws {
@@ -1370,8 +1277,25 @@ import UniformTypeIdentifiers
         XCTAssertNil(model.error, "With content on screen a failed refresh stays silent")
     }
 
+    // Risk: a drop ends the live stream, and the dock then loses the last words the home sent.
+    func testADropKeepsTheLastStatusForTheDockAndShowsNoError() async throws {
+        let model = ConversationModel()
+        model.selectConversation("conv_1")
+        XCTAssertNil(model.lastKnownStatus)
+        model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"activity":"working","rest":{"plan_progress":{}}}"#.utf8))
+        let generation = model.beginTail()
+        model.reportReadFailure(POSIXError(.ENOTCONN))
+        model.endTail(generation: generation)
+        XCTAssertEqual(model.status?.authority, "stale")
+        XCTAssertEqual(model.lastKnownStatus?.activity, .working)
+        XCTAssertEqual(model.queueSteer, .enabled)
+        XCTAssertNil(model.error)
+        model.selectConversation("conv_2")
+        XCTAssertNil(model.lastKnownStatus, "Another chat starts with nothing known")
+    }
+
     // Risk: a historical conversation inherits the Ticket's current destination.
-    // The existing decoder/model host proves conversation identity takes precedence.
     func testConversationMachineIdentityPrecedesCurrentTicket() throws {
         let model = ConversationModel()
         model.machineId = "current-ticket-machine"
@@ -1386,146 +1310,75 @@ import UniformTypeIdentifiers
 
     func testHeldPromptRecoveredWithoutDuplicatingLocalQueue() async throws {
         let model = ConversationModel()
-        let json = #"{"backend_key":"codex","model":"sol","reasoning_effort":"medium","held_prompts":[{"held_prompt_id":"held-1","sender_message_id":"message-1","text":"Waiting"}]}"#
+        let json = #"{"backend_key":"codex","model":"sol","reasoning_effort":"medium","machine_waiting_reason":"Waiting for Studio Mac","held_prompts":[{"held_prompt_id":"held-1","sender_message_id":"message-1","sender_label":"You","text":"Waiting"}]}"#
         let configuration = try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(json.utf8))
         model.applyConfiguration(configuration)
         model.applyConfiguration(configuration)
-        // A queued message waits in the tray only, as on the web, and once.
+        XCTAssertEqual(model.machineWaitingReason, "Waiting for Studio Mac")
+        XCTAssertEqual(model.resetWarning(), "This ends the current one. Queued messages will be discarded.")
         XCTAssertEqual(model.heldPrompts.map(\.text), ["Waiting"])
         XCTAssertTrue(model.rows.isEmpty, "A queued message is not also drawn in the thread")
         model.selectedModel = "user-selection"
         model.applyConfiguration(configuration)
         XCTAssertEqual(model.selectedModel, "user-selection")
-        let held = json.replacingOccurrences(of: #""held_prompt_id""#, with: #""queue_reason":"attachment","held_prompt_id""#)
+        XCTAssertNil(model.heldPrompts.first?.queueSender)
+        let held = json.replacingOccurrences(of: #""sender_label":"You","text":"Waiting""#, with:
+            #""sender_label":"Release notes","queue_reason":"attachment","content":[{"piece":"text","text":"See"},{"piece":"image","file_name":"Garden.png"},{"piece":"file","file_name":"Notes.txt"}]"#)
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
         XCTAssertEqual(model.heldPrompts.map(\.heldPromptId), ["held-1"])
+        XCTAssertEqual(model.heldPrompts.first?.queueSender, "Release notes")
+        XCTAssertEqual(model.heldPrompts.first?.queueLabel, "See · Garden.png · Notes.txt")
         XCTAssertTrue(model.rows.isEmpty, "A held message is not refused and draws no row")
+        // Risk: the row arrives before the next read of the queue, and the message shows in the
+        // tray and in the thread.
+        model.items = [try APIClient.decoder().decode(ConversationItem.self, from: Data(
+            #"{"kind":"row","key":"row-1","sender_message_id":"message-1","body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"See"}]}}}"#.utf8))]
+        XCTAssertEqual(model.rows.count, 1)
+        XCTAssertEqual(model.heldPrompts.count, 1, "The queue is not read again yet")
+        XCTAssertTrue(model.waitingPrompts.isEmpty, "The delivered message shows once, in the thread")
+        model.items = []
         // Risk: a backend that cannot join a running turn still offers Steer, or an older
         // server's view, which has no supports_steer, loses it.
         XCTAssertTrue(configuration.supportsSteer, "A view without supports_steer keeps Steer")
         XCTAssertTrue(model.supportsSteer)
         XCTAssertEqual(model.deliveryMode, "steer")
+        XCTAssertEqual(model.queueSteer, .disabled)
+        XCTAssertFalse(model.offersQueueChange(.steer, changing: false))
+        XCTAssertTrue(model.offersQueueChange(.sendNow, changing: false), "Send now needs no running turn")
+        XCTAssertFalse(model.offersQueueChange(.sendNow, changing: true), "One queue change runs at a time")
+        let running = #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}}"#
+        model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(running.utf8))
+        XCTAssertEqual(model.queueSteer, .enabled)
         let withoutSteer = json.replacingOccurrences(of: #""model":"sol""#, with: #""supports_steer":false,"model":"sol""#)
         let refused = try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(withoutSteer.utf8))
         XCTAssertFalse(refused.supportsSteer)
         model.applyConfiguration(refused)
         XCTAssertFalse(model.supportsSteer)
+        XCTAssertEqual(model.queueSteer, .hidden)
+        XCTAssertTrue(model.offersQueueChange(.sendNow, changing: false), "Send now needs no Steer support")
         XCTAssertEqual(model.deliveryMode, "queue", "Steer is not offered, so it is not the kept choice")
     }
 
-    // The server holds any message that names a model until a new turn, so an unchanged
-    // selection must not ride along or a steer becomes a wait for the turn to end.
-    func testSendCarriesOnlyARealModelChange() async throws {
-        func configuration(_ model: String) throws -> ConversationConfiguration {
-            try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(#"{"backend_key":"claude","model":"MODEL","reasoning_effort":"medium"}"#.replacingOccurrences(of: "MODEL", with: model).utf8))
+    static func modelCard() throws -> TicketBackend {
+        try APIClient.decoder().decode(TicketBackend.self, from: Data(#"{"backend_key":"claude","installed":true,"default_model_id":"alias","reasoning_effort_options":["low","high"],"available_models":[{"model_id":"alias","resolved_model_id":"family-9-1","display_name":"Alias","resolved_display_name":"Family 9.1","enabled":true},{"model_id":"other","display_name":"Other","enabled":true,"reasoning_effort_options":["low"]}]}"#.utf8))
+    }
+
+    // Risk: the thread's line shows a raw model ID, with or without the machine's list.
+    func testModelChangedLineNamesTheModel() throws {
+        func words(_ json: String, _ card: TicketBackend?) throws -> String? {
+            let body = try APIClient.decoder().decode(ConversationBody.self, from: Data(json.utf8))
+            return ConversationItemPresentation.statusLine(body, turnDuration: nil, backend: card)?.words
         }
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "injected")
-        model.conversationID = "conv_1"
-        model.applyConfiguration(try configuration("opus"))
-        model.applyConfiguration(try configuration("opus-next"))
-        XCTAssertEqual(model.selectedModel, "opus-next")
-        model.draft = "Steer this"
-        _ = await model.send(to: .chief, using: service)
-        let first = await service.lastMessage
-        var message = try XCTUnwrap(first)
-        XCTAssertEqual(message.mode, "steer")
-        XCTAssertNil(message.model)
-        XCTAssertNil(message.reasoningEffort)
-        model.selectedModel = "sonnet"
-        model.draft = "Switch"
-        _ = await model.send(to: .chief, using: service)
-        let second = await service.lastMessage
-        message = try XCTUnwrap(second)
-        XCTAssertEqual(message.model, "sonnet")
-        XCTAssertNil(message.reasoningEffort)
-        XCTAssertNil(message.backendKey)
-        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
-        let unchanged = try JSONSerialization.jsonObject(with: encoder.encode(message)) as! [String: Any]
-        XCTAssertNil(unchanged["reasoning_effort"])
-        XCTAssertNil(unchanged["backend_key"])
-        model.reasoningEffort = nil
-        model.draft = "Reset effort"
-        _ = await model.send(to: .chief, using: service)
-        let resetMessage = await service.lastMessage
-        let reset = try XCTUnwrap(resetMessage)
-        let resetBody = try JSONSerialization.jsonObject(with: encoder.encode(reset)) as! [String: Any]
-        XCTAssertTrue(resetBody["reasoning_effort"] is NSNull)
-        let restored = try JSONDecoder().decode(ConversationSend.self, from: JSONEncoder().encode(reset))
-        XCTAssertTrue(restored.reasoningEffortIsSet)
-        XCTAssertTrue((try JSONSerialization.jsonObject(with: encoder.encode(restored)) as! [String: Any])["reasoning_effort"] is NSNull)
-        let creation = ConversationModel()
-        creation.applyConfiguration(try configuration("opus"))
-        creation.draft = "Start"
-        _ = await creation.send(to: .chief, using: service)
-        let creationMessage = await service.lastMessage
-        let start = try XCTUnwrap(creationMessage)
-        XCTAssertEqual(start.backendKey, "claude")
-        XCTAssertEqual(start.model, "opus")
-        XCTAssertEqual(start.reasoningEffort, "medium")
-    }
-
-    func testRetryKeepsAttachmentBytesWithoutDuplicatingFilenameInText() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "refused")
-        model.draft = "Read this"
-        model.attachments = [.init(piece: "file", data: "YQ==", mediaType: "text/plain", fileName: "note.txt")]
-        _ = await model.send(to: .chief, using: service)
-        let id = try XCTUnwrap(model.outgoing.first?.id)
-        await model.retry(id, to: .chief, using: service)
-        let message = await service.lastMessage
-        XCTAssertEqual(message?.content.count, 2)
-        XCTAssertEqual(message?.content.first?.text, "Read this")
-        XCTAssertEqual(message?.content.last?.data, "YQ==")
-        XCTAssertTrue(model.attachments.isEmpty)
-    }
-
-    func testUnresolvedMessageDoesNotStayAboveNewerReplyAndRetryDoesNotDuplicateOldReceipt() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "refused")
-        model.draft = "Hello"
-        _ = await model.send(to: .chief, using: service)
-        let original = try XCTUnwrap(model.outgoing.first?.id)
-        await service.setFate("started")
-        await model.retry(original, to: .chief, using: service)
-        let retry = try XCTUnwrap(model.outgoing.first?.id)
-        let data = Self.snapshot([
-            Self.item(original, kind: "prompt_refused", text: "Hello", sender: original),
-            Self.item("reply-before-delivery", kind: "agent_message", text: "A new reply"),
-            Self.item("delivered", kind: "prompt", text: "Hello", sender: retry)
-        ])
-        await service.setSnapshot(data)
-        await model.refresh(using: service, transcript: true)
-        // The resend keeps its bubble's identity and draws where the server recorded it, as on the web.
-        XCTAssertEqual(model.rows.map(\.id), ["reply-before-delivery", original])
-        XCTAssertEqual(model.latestLine, "User: Hello")
-    }
-
-    /// A send answers at acceptance; its later outcome arrives as a receipt, even outside the loaded window.
-    func testReceiptSettlesAcceptedMessageEvenOutsideLoadedWindow() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "accepted")
-        model.draft = "Hello"
-        let sent = await model.send(to: .chief, using: service)
-        XCTAssertTrue(sent)
-        XCTAssertNil(model.rows.first?.note, "Acceptance shows no status")
-        let id = try XCTUnwrap(model.outgoing.first?.id)
-        await service.setSnapshot(Self.snapshot([]))
-        for (receipt, note, retry) in [("prompt_uncertain", "Delivery unconfirmed", nil), ("prompt_refused", "Not delivered", id),
-                                       ("prompt_discarded", "Not delivered · no longer applicable", nil)] as [(String, String, String?)] {
-            await service.setReceipt(receipt)
-            await model.refresh(using: service, transcript: true)
-            XCTAssertEqual(model.rows.first?.note, note, receipt)
-            XCTAssertEqual(model.rows.first?.retryID, retry, receipt)
-        }
-        let calls = await service.calls
-        XCTAssertEqual(calls, 1, "A receipt never resends by itself")
+        let card = try Self.modelCard()
+        XCTAssertEqual(try words(#"{"kind":"model_changed","model":"family-9-1","reasoning_effort":"high"}"#, card), "Model changed to Family 9.1 · High")
+        XCTAssertEqual(try words(#"{"kind":"model_changed","model":"claude-opus-5-6"}"#, nil), "Model changed to Claude Opus 5.6")
+        XCTAssertEqual(try words(#"{"kind":"model_changed"}"#, card), "Model changed to the backend's own model", "The line does not name a default that the server did not name")
     }
 
     func testLiveBodyBecomesRecordedReplyWithoutChangingIdentity() async throws {
         let model = ConversationModel()
         model.conversationID = "conv_1"; model.lens = .full
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let output: [String: Any] = ["turn_key": "turn-1", "reference": ["body_id": "live", "version": "epoch:turn-1:0", "byte_count": 10, "media_type": "text/markdown"]]
         await service.setSnapshot(Self.snapshot([], live: output))
         await model.refresh(using: service, transcript: true)
@@ -1537,13 +1390,11 @@ import UniformTypeIdentifiers
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(model.rows.count, 1)
         XCTAssertEqual(model.rows.first?.id, liveID)
-        XCTAssertEqual(model.latestLine, "Live words completed")
+        XCTAssertEqual(model.latestMessage?.text, "Live words completed")
     }
 
-    // As on the desktop, an open chat is read through its newest server row, also one
-    // below the screen. The reader that scrolled up before the note arrived missed it.
     func testOpenChatIsReadThroughItsNewestServerRow() async throws {
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         var shown = Self.item("shown", kind: "agent_message", text: "On screen")
         shown["source_sequence"] = 8
         var below = Self.item("below", kind: "agent_message", text: "Below the screen")
@@ -1571,7 +1422,7 @@ import UniformTypeIdentifiers
     }
 
     func testFailedReadAcknowledgmentKeepsUnreadState() async throws {
-        let service = ConversationStub(fate: "started", failure: .networkConnectionLost)
+        let service = ConversationStub(failure: .networkConnectionLost)
         let model = ConversationModel(); model.conversationID = "conv_1"
         let deferred: [String: Any] = ["kind": "row", "key": "long", "source_sequence": 8,
             "body": ["kind": "deferred", "reference": ["body_id": "long", "version": "v", "byte_count": 10, "media_type": "application/json"]]]
@@ -1586,7 +1437,7 @@ import UniformTypeIdentifiers
 
     func testReadAcknowledgmentAdapterUsesExactConversationAndBoundary() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ConversationRequestStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
         let confirmed = try await api.markConversationRead("historical", through: 8)
         XCTAssertEqual(confirmed, 8)
@@ -1601,31 +1452,43 @@ import UniformTypeIdentifiers
         XCTAssertEqual(body, ["through_sequence": 8])
     }
 
-    // backend_did_not_start's copy is proved through the outbox and the model in OfflineTests.
-    // This is the only check that a steer refusal says what to do instead of its raw code.
     func testRefusalReasonUsesReadableCopy() {
-        XCTAssertEqual(ConversationDelivery.refusalText("backend_cannot_steer"), "try Queue instead")
+        XCTAssertEqual(ConversationDelivery.refusalText("backend_cannot_steer"), "this backend cannot take a message during a turn")
+        for code in ["backend_rejected_prompt", "command_cannot_join_running_turn", "remote_steer_not_delivered", "stopped_before_delivery"] {
+            XCTAssertNotEqual(ConversationDelivery.refusalText(code), ConversationDelivery.refusalText(nil), code)
+        }
+        XCTAssertEqual(ConversationDelivery.refusalText("a_later_reason"), "the backend could not receive the message")
     }
 
-    func testQueuePromotionSuppressionIsShownWithoutUnsafeRetry() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "queued")
-        model.draft = "Hello"
-        _ = await model.send(to: .chief, using: service)
-        let id = try XCTUnwrap(model.outgoing.first?.id)
-        model.applyHeldChange(.init(fate: "suppressed", discarded: nil, refusalReason: nil, reason: "no longer current"), senderID: id)
-        XCTAssertEqual(model.rows.first?.note, "Not delivered · no longer current")
-        XCTAssertNil(model.rows.first?.retryID)
+    func testAFailedMessageOffersAnotherModelInTheNewAndTheOldWords() {
+        for note in ["the backend did not start", "the selected model is unavailable", "The backend could not start", "model is unavailable"] {
+            XCTAssertTrue(Undelivered(cause: .refused, note: "Not delivered · " + note).actions.contains(.chooseModel), note)
+        }
+        XCTAssertFalse(Undelivered(cause: .refused, note: "Not delivered · it was stopped before the agent got it").actions.contains(.chooseModel))
+    }
+
+    /// Risk: the sign sends a message that the agent refuses again because of its file.
+    func testAFileRefusalOffersEditAndNoTryAgain() {
+        let file = Undelivered(cause: .file, note: ConversationDelivery.refusalNote("attachment_not_supported"))
+        XCTAssertEqual(file.sign.action, .edit)
+        XCTAssertEqual(file.actions, [.edit, .copyMessage, .copyError, .dismiss])
+        let words = ReturnedWords(undelivered: file.at(.box), content: [.init(text: "Read this")])
+        XCTAssertFalse(words.triesAgain(draft: "Read this", attachments: []))
     }
 
     func testQueueActionsUseExistingPromotionAndDiscardDoors() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ConversationRequestStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
-        _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", discard: false)
+        _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", change: .sendNow)
         XCTAssertEqual(ConversationRequestStub.request?.url?.path, "/api/conversation/conversations/conv_1/held-prompts/held-1/promote")
         XCTAssertEqual(ConversationRequestStub.request?.httpMethod, "POST")
-        _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", discard: true)
+        let stream = try XCTUnwrap(ConversationRequestStub.request?.httpBodyStream)
+        stream.open(); defer { stream.close() }
+        var bytes = [UInt8](repeating: 0, count: 256)
+        let count = stream.read(&bytes, maxLength: bytes.count)
+        XCTAssertEqual(String(decoding: bytes.prefix(count), as: UTF8.self), #"{"mode":"send_now"}"#)
+        _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", change: .discard)
         XCTAssertEqual(ConversationRequestStub.request?.url?.path, "/api/conversation/conversations/conv_1/held-prompts/held-1")
         XCTAssertEqual(ConversationRequestStub.request?.httpMethod, "DELETE")
     }
@@ -1644,7 +1507,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.rows.first?.text, "Saved words")
         XCTAssertEqual(model.status?.authority, "stale")
         XCTAssertNil(model.openReadBoundary(active: true))
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.setSnapshot(Self.snapshot([row], ownerSequence: 8))
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(model.openReadBoundary(active: true)?.throughSequence, 8)
@@ -1661,7 +1524,7 @@ import UniformTypeIdentifiers
         let sent = Self.item("sent", kind: "message_to_agent", text: "For another agent")
         let retained = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot([cached, sent]).utf8)).page.items
         model.items = retained
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let live: [String: Any] = ["turn_key": "turn", "reference": ["body_id": "live", "version": "v1", "byte_count": 10, "media_type": "text/plain"]]
         let rest: [String: Any] = ["latest_happened": ["kind": "prompt", "sender_label": "Panels deployment recovery", "excerpt": "Inspect interrupted work"]]
         let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot([Self.item("hidden", kind: "agent_message", text: "Hidden")], live: live, rest: rest).utf8))
@@ -1678,8 +1541,8 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.items, retained)
         let reads = await service.liveReads
         XCTAssertEqual(reads, 0, "Status-only demand never downloads transcript live output")
-        // Dock status can advance past unchanged transcript rows. Opening the page
-        // must fetch them in a fresh snapshot rather than resume that dock cursor.
+        // Dock status can advance past unchanged transcript rows, so opening a page must fetch a
+        // fresh snapshot, not resume the dock cursor.
         var dockSnapshot = reply
         dockSnapshot.coverage = .init(throughSequence: 30)
         let dockAdmitted = await model.applyTail(.snapshot(dockSnapshot), transcript: false, generation: generation, using: service)
@@ -1712,13 +1575,13 @@ import UniformTypeIdentifiers
             let message = ConversationSend(conversationId: "old", content: [.init(text: "Already recorded")],
                 senderMessageId: "original", sentAtUnixMilliseconds: 123)
             try store.outgoing.enqueue(PendingWork(id: "original", created: .now, kind: .message, owner: owner, message: message), server: server)
-            let model = ConversationModel(outgoingStore: store)
+            let model = ConversationModel(outbox: Outbox(store: store))
             model.selectConversation("old")
-            model.restore(owner: owner, api: api, recoverConversationID: false)
-            model.draft = "Keep these unsent words"
-            model.attachments = [.init(piece: "file", data: "dGVzdA==", mediaType: "text/plain", fileName: "draft.txt")]
-            let attachments = model.attachments
-            let service = ConversationStub(fate: "started")
+            model.restore(owner: owner, api: api)
+            model.composer.draft = "Keep these unsent words"
+            model.composer.attachments = [.init(piece: "file", data: "dGVzdA==", mediaType: "text/plain", fileName: "draft.txt")]
+            let attachments = model.composer.attachments
+            let service = ConversationStub()
             await service.setSnapshot(Self.snapshot([Self.item("old-reply", kind: "agent_message", text: "Old conversation")]))
             await model.refresh(using: service, transcript: true)
             XCTAssertEqual(model.rows.first?.text, "Old conversation", "The server's rows come before an unsent message")
@@ -1726,8 +1589,9 @@ import UniformTypeIdentifiers
 
             // A cleared server link is a known destination change, not permission to
             // infer the current conversation from an earlier outgoing message.
-            model.selectConversation(nil)
-            model.restore(owner: owner, api: api, recoverConversationID: false)
+            model.didResetConversation("old")
+            model.selectConversation("old") // The page task restarts before the store catches up.
+            model.restore(owner: owner, api: api)
             XCTAssertNil(model.conversationID)
             XCTAssertTrue(model.rows.isEmpty)
             XCTAssertNil(model.status)
@@ -1738,8 +1602,8 @@ import UniformTypeIdentifiers
 
             model.selectConversation("new")
             XCTAssertTrue(model.rows.isEmpty)
-            XCTAssertEqual(model.draft, "Keep these unsent words")
-            XCTAssertEqual(model.attachments, attachments)
+            XCTAssertEqual(model.composer.draft, "Keep these unsent words")
+            XCTAssertEqual(model.composer.attachments, attachments)
             XCTAssertEqual(try store.outgoing.work(server: server, id: "original")?.message?.conversationId, "old")
             XCTAssertEqual(try store.outgoing.work(server: server, id: "original")?.message?.content.first?.text, "Already recorded")
             XCTAssertFalse(model.outgoing.contains { $0.id == "original" })
@@ -1748,7 +1612,7 @@ import UniformTypeIdentifiers
 
     func testReplacementRejectsLateResponseEvenAfterReturnToOriginalID() async throws {
         let model = ConversationModel(); model.selectConversation("old")
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.holdNextSnapshot()
         let oldRead = Task { await model.refresh(using: service, transcript: true) }
         while !(await service.snapshotHeld) { await Task.yield() }
@@ -1763,7 +1627,7 @@ import UniformTypeIdentifiers
 
     func testReaderGenerationRejectsAnOldResponseAfterReturningToSameLens() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.holdNextSnapshot()
         let pending = Task { await model.refresh(using: service, transcript: true) }
         while !(await service.snapshotHeld) { await Task.yield() }
@@ -1773,48 +1637,8 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.items.isEmpty)
     }
 
-    func testPageInsertionSeeksAnEvictedRowAndRestoresAgainstTheInsetViewport() {
-        let row = ConversationReadingRow()
-        row.page = .init(id: "Answer 60", screen: 60)
-        let first = row.page!.token
-        var seeks: [String] = []
-        row.seekPage { seeks.append($0) }
-        row.seekPage { seeks.append($0) }
-        XCTAssertEqual(seeks, ["Answer 60"], "The insert can seek before any row reports")
-        XCTAssertNil(row.restoredOffset())
-        row.expirePage(first)
-        XCTAssertNil(row.page, "An evicted row cannot disable normal compensation forever")
-
-        row.page = .init(id: "Answer 49", screen: 60)
-        row.seekPage { seeks.append($0) }
-        row.expirePage(first)
-        row.places["Answer 49"] = .init(top: 5332, onScreen: 44, bottomOnScreen: 142, gap: 32)
-        row.offset = 5288
-        XCTAssertNil(row.restoredOffset())
-        row.offset = 5288 + 12 // contentOffset + contentInsets.top
-        XCTAssertEqual(row.restoredOffset(), 5272)
-        XCTAssertNil(row.page)
-    }
-
-    func testVisibleRowsAfterLongJumpDiscardStaleFramesButWaitForPendingHold() {
-        let row = ConversationReadingRow()
-        row.places["old"] = .init(top: 20, onScreen: 20, bottomOnScreen: 80, gap: 0)
-        XCTAssertNil(row.visibleIDs())
-        row.height = 600
-        XCTAssertEqual(row.visibleIDs(), ["old"])
-        row.offset = 8000
-        XCTAssertEqual(row.visibleIDs(), [])
-        _ = row.held.hold(moved: 200, measured: row.offset)
-        XCTAssertNil(row.visibleIDs())
-        row.places["current"] = .init(top: 8220, onScreen: 20, bottomOnScreen: 80, gap: 0)
-        XCTAssertEqual(row.visibleIDs(), ["current"])
-        row.held.measure(8200)
-        row.offset = 8200
-        XCTAssertEqual(row.visibleIDs(), ["current"])
-    }
-
     func testTrimWaitsForIdleThenRefreshesOnceWithoutLosingTheReadBoundary() async throws {
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let model = ConversationModel()
         model.conversationID = "conv_1"
         func page(_ numbers: ClosedRange<Int>, words: Int = 1) throws -> ConversationSnapshot {
@@ -1870,7 +1694,6 @@ import UniformTypeIdentifiers
         model.beginTail()
         _ = await model.applyTail(.snapshot(try page(211...310)), using: service)
         XCTAssertEqual(model.items.first?.key, "r11")
-        XCTAssertEqual(model.olderPageRevision, 0, "A trim changed the first key without requesting a page seek")
         XCTAssertEqual(model.items.last?.key, "r310")
         XCTAssertFalse(model.waitingForTrim)
         model.setThreadMoving(true)
@@ -1932,9 +1755,45 @@ import UniformTypeIdentifiers
         XCTAssertNil(model.openReadBoundary(active: true))
     }
 
+    /// Risk: a Latest read that failed, or a drag into history before it landed, leaves the page
+    /// change armed, and a later read then replaces the history the reader is in.
+    func testLatestThatFailsOrIsOvertakenByADragKeepsTheReadersHistory() async throws {
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub()
+        let records: [[String: Any]] = (1...320).map { index in
+            var row = Self.item("row-\(index)", kind: "agent_message", text: "Words \(index)")
+            row["order"] = ["sequence": index, "slot": 0]
+            return row
+        }
+        await service.setSnapshot(Self.snapshot(records))
+        await model.refresh(using: service, transcript: true)
+        model.setVisibleRows(["row-21"])
+        let older = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot(Array(records.prefix(20))).utf8)).page.items
+        await service.setPage(ConversationPage(items: older, older: nil))
+        await model.loadOlder(using: service)
+        XCTAssertEqual(model.items.first?.id, "row-1")
+        XCTAssertTrue(model.hasNewerHistory)
+
+        await service.setSnapshot("not a snapshot")
+        await model.returnToLatest(using: service)
+        await service.setSnapshot(Self.snapshot(records))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertEqual(model.items.first?.id, "row-1", "A read after a failed Latest keeps the reader's history")
+        XCTAssertTrue(model.hasNewerHistory, "and Latest stays offered")
+
+        await service.holdNextSnapshot()
+        let latest = Task { await model.returnToLatest(using: service) }
+        while !(await service.snapshotHeld) { await Task.yield() }
+        model.dragStarted()
+        await service.releaseSnapshot()
+        await latest.value
+        XCTAssertEqual(model.items.first?.id, "row-1", "A drag into history before Latest's read landed keeps the reader's history")
+        XCTAssertTrue(model.hasNewerHistory)
+    }
+
     func testHistoryBoundsKeepVisibleAnchorAndExposeOlderAndLatestRecovery() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let records: [[String: Any]] = (1...320).map { index in
             var row = Self.item("row-\(index)", kind: "agent_message", text: "Words \(index)")
             row["order"] = ["sequence": index, "slot": 0]
@@ -1951,7 +1810,6 @@ import UniformTypeIdentifiers
         let page = ConversationPage(items: try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot(Array(records.prefix(20))).utf8)).page.items, older: nil)
         await service.setPage(page)
         await model.loadOlder(using: service)
-        XCTAssertEqual(model.olderPageRevision, 1)
         XCTAssertEqual(model.items.count, 300)
         XCTAssertTrue(model.items.contains { $0.id == "row-21" })
         XCTAssertEqual(model.items.first?.id, "row-1")
@@ -1983,7 +1841,7 @@ import UniformTypeIdentifiers
     }
 
     func testOneVisibleOversizedDeferredExpansionKeepsHistoryAndReleasesOffscreen() async throws {
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         func deferred(_ key: String) -> [String: Any] {
             ["kind": "row", "key": key, "body": ["kind": "deferred", "reference":
                 ["body_id": key, "version": "v1", "byte_count": 700_000, "media_type": "application/json"]]]
@@ -2019,7 +1877,7 @@ import UniformTypeIdentifiers
     }
 
     func testLateOlderPageCannotBridgeAReplacedSnapshotAfterReconnect() async throws {
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let model = ConversationModel(); model.conversationID = "conv_1"
         await service.setSnapshot("{\"page\":" + Self.page + ",\"status\":{\"authority\":\"current\",\"rest\":{\"plan_progress\":{}}}}")
         await model.refresh(using: service, transcript: true)
@@ -2042,10 +1900,9 @@ import UniformTypeIdentifiers
     }
 
     func testTailReconnectPreservesPendingHistoryAndBodyReads() async throws {
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let model = ConversationModel(); model.conversationID = "conv_1"
         let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(("{\"page\":" + Self.page + ",\"status\":{\"authority\":\"current\",\"rest\":{\"plan_progress\":{}}}}").utf8))
-        // The fixture decoder uses snake case, as the server does.
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
         await service.setSnapshot(String(decoding: try encoder.encode(snapshot), as: UTF8.self))
         await model.refresh(using: service, transcript: true)
@@ -2089,20 +1946,17 @@ import UniformTypeIdentifiers
         XCTAssertEqual(history.count, 20)
     }
 
-    // The old projection discarded every bodyless head and had no scoped reads.
-    // These cases cover the wire-to-display boundary in the existing Foundation host.
     func testFocusKeepsBothRepliesBeforeTimeAndTeamCanOpenEarlierMessages() async throws {
         let fixture = Self.structuredProjection()
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.setSnapshot(Self.snapshot(fixture.timeline))
-        // Include real steps as well as their group so that the fold exercises both filters.
         let turnScopeData = try JSONSerialization.data(withJSONObject: ["items": fixture.turn + fixture.calls, "older": NSNull()])
         try await service.setScope(.init(kind: "turn", key: "turn"), data: turnScopeData)
         let model = ConversationModel(); model.conversationID = "conv_1"
         await model.refresh(using: service, transcript: true)
         let layout = model.threadLayout
         XCTAssertEqual(layout.shown.map(\.id), ["earlier", "latest", "turn"])
-        XCTAssertEqual(layout.textInset(for: try XCTUnwrap(layout.shown.first { $0.id == "latest" })), 3)
+        XCTAssertEqual(layout.gapAbove["latest"], 3)
         XCTAssertEqual(layout.gapAbove["turn"], 16)
 
         var team = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(Self.snapshot(fixture.timeline).utf8)) as? [String: Any])
@@ -2131,7 +1985,7 @@ import UniformTypeIdentifiers
 
     func testFullScopeSurvivesReconnectAndReceivesScopedTailChanges() async throws {
         let fixture = Self.structuredProjection()
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         let turnScopeData = try JSONSerialization.data(withJSONObject: ["items": fixture.turn, "older": NSNull()])
         try await service.setScope(.init(kind: "turn", key: "turn"), data: turnScopeData)
         let workScopeData = try JSONSerialization.data(withJSONObject: ["items": fixture.calls, "older": NSNull()])
@@ -2141,8 +1995,8 @@ import UniformTypeIdentifiers
         await model.refresh(using: service, transcript: true)
         let previousLensHead = try XCTUnwrap(model.items.first { $0.key == "turn" })
         model.lens = .full
-        // SwiftUI can reuse the Focus head and demand its scope before Full's first
-        // snapshot. Admitting it now would cancel that snapshot and then erase it.
+        // SwiftUI can demand a Focus head's scope before Full's first snapshot, and admitting it
+        // would cancel and then erase that snapshot.
         XCTAssertFalse(model.scopeReaderReady)
         await model.loadScope(previousLensHead, using: service)
         XCTAssertFalse(model.retainedRanges.contains { $0.scope.kind == "turn" })
@@ -2162,8 +2016,8 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.rows.filter { $0.presentation == .tool }.count, 2)
         XCTAssertTrue(model.rows.contains { $0.presentation == .narration })
         XCTAssertEqual(Set(model.retainedRanges.map(\.scope.kind)), ["timeline", "turn", "work_group"])
-        // A resumed stream must send its admitted cursor along with retained scopes.
-        // Otherwise the real server replaces them with a timeline-only subscription.
+        // A resumed stream must send its admitted cursor with its retained scopes, or the server
+        // replaces them with a timeline-only subscription.
         let previousGeneration = model.beginTail(resuming: true)
         model.endTail(generation: previousGeneration)
         let after = try XCTUnwrap(model.tailAfterSequence)
@@ -2199,7 +2053,7 @@ import UniformTypeIdentifiers
         let model = ConversationModel(); model.conversationID = "conv_1"
         let local = ConversationSend.Piece(piece: "image", data: "local-image-bytes", mediaType: "image/jpeg", fileName: "photo.jpeg")
         model.outgoing = [.init(id: "local", text: "", attachments: [local])]
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.setSnapshot(Self.snapshot([owner, agent]))
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(model.rows.count, 2, "An image-only message is real content")
@@ -2244,8 +2098,6 @@ import UniformTypeIdentifiers
         if let sender { item["sender_message_id"] = sender }
         return item
     }
-    /// The server's public request shape (CredentialRequestRowBody) becomes a card, and a
-    /// fields save sends each value under the exact field name the request gave it.
     func testCredentialRequestRowBecomesACardAndSavesFieldsUnderTheirNames() async throws {
         let request: [String: Any] = [
             "kind": "credential_request", "request_id": "22222222-2222-4222-8222-222222222222",
@@ -2256,7 +2108,7 @@ import UniformTypeIdentifiers
             "credential": NSNull(), "delivery": NSNull(),
         ]
         let item: [String: Any] = ["kind": "row", "key": "e9", "row_kind": "credential_request", "body": ["kind": "inline", "value": request]]
-        let service = ConversationStub(fate: "started")
+        let service = ConversationStub()
         await service.setSnapshot(Self.snapshot([item]))
         let model = ConversationModel(); model.conversationID = "conv_1"
         await model.refresh(using: service, transcript: true)
@@ -2283,17 +2135,15 @@ import UniformTypeIdentifiers
                        "Field names keep their spelling, and the server applies the one trim rule")
         XCTAssertEqual(draft.fields, [:], "A save leaves no value behind")
         let shown = CredentialRequestEntry.current(body, draft: draft)
-        XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect API key · APP_STORE_CONNECT · Saved")
-        XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued for the staff member.")
+        XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect · APP_STORE_CONNECT · API key saved")
+        XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued.")
         XCTAssertEqual(CredentialRequestEntry.pastedKeyNote(" Bearer abc ", bearer: true)?.text,
                        "3 characters · Removes spaces at the ends and the \"Bearer \" prefix")
 
-        // A request settled elsewhere forgets an entered value, though its card is off screen.
         draft.fields["key_id"] = "typed"
         await service.setSnapshot(Self.snapshot([["kind": "row", "key": "e9", "row_kind": "credential_request", "body": ["kind": "inline", "value": settled]]]))
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(draft.fields, [:])
-        // Leaving the conversation forgets an entered value.
         draft.secret = "typed"
         model.conversationID = "conv_2"
         XCTAssertEqual(draft.secret, "")
@@ -2322,8 +2172,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(CredentialRequestEntry.current(uncertain, draft: draft), uncertain)
     }
 
-    /// A replacement saved against a key that changed asks for Review, keeps no value,
-    /// and Review lets the owner enter the key again.
     func testStaleReplacementAsksForReviewAndKeepsNoValue() async throws {
         var request: [String: Any] = [
             "kind": "credential_request", "request_id": "33333333-3333-4333-8333-333333333333",
@@ -2351,7 +2199,6 @@ import UniformTypeIdentifiers
         XCTAssertFalse(draft.stale)
         XCTAssertTrue(draft.reviewed)
         XCTAssertEqual(CredentialRequestEntry.current(body, draft: draft).replacement?.revision, 5)
-        // A newer row from the server replaces this phone's own copy.
         request["replacement"] = ["credential_id": "cred-1", "name": "GITHUB_TOKEN", "revision": 6]
         XCTAssertEqual(CredentialRequestEntry.current(try Self.credentialBody(request), draft: draft).replacement?.revision, 6)
     }
@@ -2377,11 +2224,7 @@ private actor ConversationStub: ConversationServing {
         if let failure { throw URLError(failure) }
         return through
     }
-    var fate: String
     let failure: URLError.Code?
-    var lastMessage: ConversationSend?
-    var calls = 0
-    var senderID = ""
     var snapshot: String?
     var page: ConversationPage?
     var body: ConversationBody?
@@ -2404,7 +2247,6 @@ private actor ConversationStub: ConversationServing {
         guard let page = scopes[scope] else { throw URLError(.unsupportedURL) }
         return page
     }
-    var receipt: String?
     var liveReads = 0
     var requestedLenses: [ConversationLens] = []
     var holdNext = false
@@ -2420,22 +2262,15 @@ private actor ConversationStub: ConversationServing {
         return "Live words"
     }
     func setSnapshot(_ value: String) { snapshot = value }
-    func setReceipt(_ value: String) { receipt = value }
     func conversationReceipts(_ id: String, messageIDs: [String]) async throws -> [ConversationReceipt] {
         if sideReadsFail { throw URLError(.timedOut) }
-        return receipt.map { [ConversationReceipt(senderMessageId: senderID, fate: $0)] } ?? []
+        return []
     }
-    init(fate: String, failure: URLError.Code? = nil) { self.fate = fate; self.failure = failure }
-    func setFate(_ fate: String) { self.fate = fate }
-    func sendConversation(_ owner: ConversationOwner, message: ConversationSend) async throws -> ConversationDelivery {
-        calls += 1; senderID = message.senderMessageId; lastMessage = message
-        if let failure { throw URLError(failure) }
-        return ConversationDelivery(conversationId: "conv_1", fate: fate, refusalReason: nil, reason: "no longer current")
-    }
+    init(failure: URLError.Code? = nil) { self.failure = failure }
     func conversationSnapshot(_ id: String, lens: ConversationLens, transcript: Bool) async throws -> ConversationSnapshot {
         requestedLenses.append(lens)
         if holdNext { holdNext = false; await withCheckedContinuation { held = $0 } }
-        let json = #"{"page":{"items":[{"kind":"row","key":"row-1","sender_message_id":"SENDER","body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Hello"}]}}}],"older":null},"status":{"authority":"current","turn_running":true,"rest":{"latest_happened":null,"latest_tool":{"kind":"tool_call","title":"Reading the code"},"permission_title_excerpt":null,"plan_progress":{"current_text_excerpt":null}}}}"#.replacingOccurrences(of: "SENDER", with: senderID)
+        let json = #"{"page":{"items":[{"kind":"row","key":"row-1","sender_message_id":"","body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Hello"}]}}}],"older":null},"status":{"authority":"current","turn_running":true,"rest":{"latest_happened":null,"latest_tool":{"kind":"tool_call","title":"Reading the code"},"permission_title_excerpt":null,"plan_progress":{"current_text_excerpt":null}}}}"#
         return try APIClient.decoder().decode(ConversationSnapshot.self, from: Data((snapshot ?? json).utf8))
     }
     func conversationPage(_ id: String, cursor: ConversationCursor) async throws -> ConversationPage {
@@ -2461,7 +2296,6 @@ private final class ConversationRequestStub: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-/// Blocks only the first real image operation; the main actor can keep editing and sending guards can run.
 final class PhotoPreparationProbe: @unchecked Sendable {
     let started = XCTestExpectation(description: "Detached image operation started")
     private let lock = NSLock()
@@ -2484,7 +2318,6 @@ final class PhotoPreparationProbe: @unchecked Sendable {
     func release() { gate.signal() }
 }
 
-/// Records each owner save in outline and answers as the test says.
 private final class CredentialRequestStub: CredentialRequestServing, @unchecked Sendable {
     private(set) var saves: [CredentialSave] = []
     let answer: (CredentialRequestAction, CredentialSave?) throws -> ConversationBody
@@ -2499,9 +2332,215 @@ private final class CredentialRequestStub: CredentialRequestServing, @unchecked 
 import SwiftUI
 import os
 
+@MainActor final class ConversationComposerTests: XCTestCase {
+    func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
+        let api = APIClient(baseURL: URL(string: "https://stop-\(UUID().uuidString.lowercased()).invalid")!)
+        let turn = ConversationModel()
+        turn.composer.draft = "Chat"
+        turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"q","row_key":"ask","source_sequence":1}}"#.utf8))
+        let speech = VoiceRecorder()
+        defer { speech.cancel() }
+        let editor = ComposerDraft()
+        let box = ConversationComposer(model: editor, owner: .chief, reviewReply: true,
+            replySendDisabled: true, answeringQuestion: true, chatTurn: turn, speech: speech)
+        XCTAssertEqual(box.primary, .stopTurn, "Nothing is given, so the one button stops the turn")
+        editor.draft = "First answer"
+        XCTAssertTrue(box.primaryDisabled)
+        XCTAssertTrue(box.answerIncomplete, "Send looks off until each question has an answer")
+        let live = PendingWork(id: "stop-test-\(UUID().uuidString)", created: .now, kind: .voice, state: .recording, audioFile: "stop.m4a", draftID: "stop-draft")
+        speech.simulateRecording(work: live, api: api)
+        XCTAssertFalse(box.answerIncomplete, "Stop recording keeps its look")
+        editor.draft = ""
+        XCTAssertFalse(box.primaryDisabled)
+        editor.draft = "First answer"
+        XCTAssertFalse(box.primaryDisabled, "A second unanswered question blocks Send, not Stop recording")
+        box.primaryAction(box.primary)
+        XCTAssertEqual(speech.phase, .saved)
+        XCTAssertTrue(speech.showingRing)
+    }
+
+    func testTheMainButtonStopsUntilSomethingIsWritten() async throws {
+        func status(_ request: String = "") throws -> ConversationStatus {
+            try APIClient.decoder().decode(ConversationStatus.self, from: Data(#"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}\#(request)}"#.utf8))
+        }
+        func check(_ box: ConversationComposer, _ primary: ConversationComposer.Primary, _ symbol: String, _ label: String,
+                   disabled: Bool = false, quiet: Bool = false, line: UInt = #line) {
+            XCTAssertEqual(box.primary, primary, line: line)
+            XCTAssertEqual(box.primarySymbol, symbol, line: line)
+            XCTAssertEqual(box.primaryLabel, label, line: line)
+            XCTAssertEqual(box.primaryDisabled, disabled, line: line)
+            XCTAssertEqual(box.answerIncomplete, quiet, line: line)
+        }
+        let chat = ConversationModel(), send = ConversationComposer.Primary.send(ObjectIdentifier(chat.composer))
+        var box = ConversationComposer(model: chat.composer, owner: .chief, chatTurn: chat)
+        check(box, .record, "mic", "Record voice input")
+        chat.composer.draft = "W"
+        check(box, send, "arrow.up", "Send message")
+        chat.composer.draft = ""
+
+        chat.status = try status()
+        check(box, .stopTurn, "stop.fill", "Stop the turn")
+        chat.composer.draft = "W"
+        check(box, send, "arrow.up", "Send message")
+        chat.composer.draft = ""
+        chat.composer.attachments = [.init(piece: "file", data: "YQ==", mediaType: "text/plain", fileName: "note.txt")]
+        check(box, send, "arrow.up", "Send message")
+        chat.composer.attachments = []
+        check(box, .stopTurn, "stop.fill", "Stop the turn")
+
+        let speech = VoiceRecorder()
+        speech.phase = .failed
+        box = ConversationComposer(model: chat.composer, owner: .chief, chatTurn: chat, speech: speech)
+        check(box, .stopTurn, "stop.fill", "Stop the turn")
+        chat.composer.draft = "W"
+        check(box, send, "arrow.up", "Send message", disabled: true)
+        chat.composer.draft = ""
+
+        chat.status = try status(#","pending_permission":{"kind":"permission","request_id":"p","row_key":"ask","source_sequence":1}"#)
+        box = ConversationComposer(model: chat.composer, owner: .chief, statusNote: "Send this message now", chatTurn: chat)
+        check(box, .stopTurn, "stop.fill", "Stop the turn")
+        chat.composer.draft = "W"
+        check(box, send, "arrow.up", "Send this message now")
+        chat.composer.draft = ""
+
+        let api = APIClient(baseURL: URL(string: "https://composer-\(UUID().uuidString.lowercased()).invalid")!)
+        let server = LocalStore.server(api.baseURL), saved = try api.url("/api/conversation/conversations/spoken").absoluteString
+        let question = { (id: String) in #"{"question_id":"\#(id)","header":"","question":"Which?","options":[{"label":"Blue","description":"Calm"}],"multi_select":false,"allow_other":true}"# }
+        try await LocalStore.shared.cacheResponse(server: server, id: saved, data: Data(
+            #"{"is_running":true,"pending_permission_ask":null,"pending_user_input":{"request_id":"r","questions":[\#(question("one")),\#(question("two"))]}}"#.utf8))
+        defer { try? LocalStore.shared.remove(server: server, kind: "cache", id: saved) }
+        chat.status = try status(#","pending_user_input":{"kind":"user_input","request_id":"r","row_key":"row","source_sequence":4}"#)
+        let decision = try XCTUnwrap(chat.askDecision)
+        await decision.loadChat(try XCTUnwrap(chat.pendingRequests.first), id: "spoken", owner: .chief, api: api)
+        let one = try XCTUnwrap(decision.editors["one"]), two = try XCTUnwrap(decision.editors["two"])
+        func asked() -> ConversationComposer {
+            ConversationComposer(model: one, owner: .chief, reviewReply: true, sendReply: {}, replySendDisabled: !decision.complete,
+                                 statusNote: "Send this answer", answeringQuestion: true, chatTurn: chat)
+        }
+        let answer = ConversationComposer.Primary.answer(ObjectIdentifier(one))
+        check(asked(), .stopTurn, "stop.fill", "Stop the turn")
+        two.draft = "Green"
+        check(asked(), answer, "arrow.up", "Send this answer", disabled: true, quiet: true)
+        one.draft = "Blue"
+        check(asked(), answer, "arrow.up", "Send this answer")
+        one.draft = ""; two.draft = ""
+        check(asked(), .stopTurn, "stop.fill", "Stop the turn")
+    }
+
+    func testAPressOnAnAnswerWhoseQuestionLeftSendsNothing() async throws {
+        let api = APIClient(baseURL: URL(string: "https://composer-\(UUID().uuidString.lowercased()).invalid")!)
+        let server = LocalStore.server(api.baseURL), saved = try api.url("/api/conversation/conversations/spoken").absoluteString
+        try await LocalStore.shared.cacheResponse(server: server, id: saved, data: Data(
+            #"{"is_running":true,"pending_permission_ask":null,"pending_user_input":{"request_id":"request-1","questions":[{"question_id":"colour","header":"","question":"Which colour?","options":[{"label":"Blue","description":"Calm"}],"multi_select":false,"allow_other":true}]}}"#.utf8))
+        defer { try? LocalStore.shared.remove(server: server, kind: "cache", id: saved) }
+        let turn = ConversationModel()
+        turn.composer.draft = "Chat words"
+        turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"request-1","row_key":"row","source_sequence":4}}"#.utf8))
+        let decision = try XCTUnwrap(turn.askDecision)
+        await decision.loadChat(try XCTUnwrap(turn.pendingRequests.first), id: "spoken", owner: .chief, api: api)
+        let answer = try XCTUnwrap(decision.editors["colour"])
+        answer.draft = "Green"
+        var sent = false
+        let box = ConversationComposer(model: answer, owner: .chief, reviewReply: true,
+            sendReply: { sent = true }, answeringQuestion: true, chatTurn: turn)
+        let press = box.primary
+        turn.status?.pendingUserInput = nil
+        box.primaryAction(press)
+        XCTAssertFalse(sent)
+        let message = ConversationComposer(model: turn.composer, owner: .chief, chatTurn: turn)
+        XCTAssertNotEqual(press, message.primary)
+        turn.composer.draft = ""
+        XCTAssertNotEqual(press, message.primary)
+    }
+}
+
 @MainActor final class ConversationPreviewTests: XCTestCase {
-    // The ordinary picture test measures an eager row. A virtual row can
-    // silently clip the final native line if the two text engines disagree.
+    func testLinkActionSurvivesRemovalOfItsChatRow() throws {
+        let url = try XCTUnwrap(URL(string: "https://panels.example/files/chief/artifacts/shot.png"))
+        var opened: [URL] = []
+        let button = UIButton()
+        do {
+            let coordinator = PanelsSelectableText.Coordinator()
+            coordinator.openURL = { opened.append($0) }
+            let open = UIAction(title: "Open Link") { _ in XCTFail("System link action ran") }
+            open.accessibilityIdentifier = "dd-open-url"
+            let copy = UIAction(title: "Copy Link") { _ in XCTFail("Copy ran") }
+            let group = UIMenu(options: .displayInline, children: [open])
+            let menu = coordinator.linkMenu(for: url, replacing: UIMenu(children: [copy, group]))
+            XCTAssertEqual((menu.children.first as? UIAction)?.identifier, copy.identifier)
+            let nested = try XCTUnwrap(menu.children.last as? UIMenu)
+            let action = try XCTUnwrap(nested.children.first as? UIAction)
+            button.addAction(action, for: .primaryActionTriggered)
+        }
+
+        button.sendActions(for: .primaryActionTriggered)
+        XCTAssertEqual(opened, [url])
+    }
+
+    func testTapKeepsItsDestinationWhenTheSameRowGetsNewText() throws {
+        let home = try XCTUnwrap(URL(string: "https://panels.example"))
+        var opened: [String] = []
+        func row(_ name: String) -> some View {
+            let text = InlineMarkdown.render("[Read](/files/chief/artifacts/\(name).png)", baseURL: home)
+            return PanelsSelectableText(text)
+                .environment(\.openURL, OpenURLAction { url in
+                    opened.append("\(name):\(url.lastPathComponent)")
+                    return .handled
+                })
+        }
+        let host = UIHostingController(rootView: row("first"))
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        defer { window.isHidden = true }
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        func textView(in view: UIView) -> UITextView? {
+            if let text = view as? UITextView { return text }
+            return view.subviews.lazy.compactMap { textView(in: $0) }.first
+        }
+        let text = try XCTUnwrap(textView(in: host.view))
+        let coordinator = try XCTUnwrap(text.delegate as? PanelsSelectableText.Coordinator)
+        let url = try XCTUnwrap(text.attributedText.attribute(.link, at: 0, effectiveRange: nil) as? URL)
+        let button = UIButton()
+        let action = coordinator.linkAction(for: url, replacing: UIAction { _ in XCTFail("Default action ran") })
+        button.addAction(action, for: .primaryActionTriggered)
+
+        host.rootView = row("second")
+        host.view.layoutIfNeeded()
+        XCTAssertTrue(textView(in: host.view) === text)
+        let updated = try XCTUnwrap(text.attributedText.attribute(.link, at: 0, effectiveRange: nil) as? URL)
+        XCTAssertEqual(updated.lastPathComponent, "second.png")
+        button.sendActions(for: .primaryActionTriggered)
+        XCTAssertEqual(opened, ["first:first.png"])
+    }
+
+    func testMessageTextTakesATouchOnAndBesideItsLinkOnly() throws {
+        let home = try XCTUnwrap(URL(string: "https://panels.example"))
+        let row = PanelsSelectableText(InlineMarkdown.render("[Map](/files/chief/artifacts/map.png) and the other words", baseURL: home) + AttributedString("\nThe next line"))
+            .environment(\.wholeMessageCopy, {})
+        let host = UIHostingController(rootView: row)
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        defer { window.isHidden = true }
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        func textView(in view: UIView) -> UITextView? {
+            if let text = view as? UITextView { return text }
+            return view.subviews.lazy.compactMap { textView(in: $0) }.first
+        }
+        let text = try XCTUnwrap(textView(in: host.view))
+        let end = (text.attributedText.string as NSString).substring(to: 3).size(withAttributes: [.font: try XCTUnwrap(text.font)]).width
+        let middle = text.bounds.height / 4
+        XCTAssertTrue(text.point(inside: CGPoint(x: end / 2, y: middle), with: nil))
+        XCTAssertTrue(text.point(inside: .zero, with: nil), "A screen test presses a link at its edge")
+        XCTAssertTrue(text.point(inside: CGPoint(x: end + 5, y: middle), with: nil))
+        XCTAssertFalse(text.point(inside: CGPoint(x: end + 40, y: middle), with: nil), "The message takes the long press on its words")
+        XCTAssertFalse(text.point(inside: CGPoint(x: end / 2, y: text.bounds.height * 0.65), with: nil), "The message takes the long press on the line below a link")
+    }
+
+    // A virtual row can silently clip the final native line if the two text engines disagree.
     func testFocusReplyFitsNativeTextAfterWidthAndTypeChange() async throws {
         let first = "Read the **north** pier report and [map](/map)."
         let last = "The tide returns at six. 🐚"
@@ -2518,6 +2557,8 @@ import os
             let slice = try XCTUnwrap(layouts.documents[source]?.measured[0])
             XCTAssertEqual(slice.text.string, "Read the north pier report and map.\n" + last)
             let link = (slice.text.string as NSString).range(of: "map").location
+            let measured = try XCTUnwrap(slice.text.attribute(.font, at: link, effectiveRange: nil) as? UIFont)
+            XCTAssertEqual(measured.pointSize, PanelsMarkdownTextSize.conversation.paragraph * CGFloat(scale), "The size that a reply is drawn at")
             let target = try XCTUnwrap(slice.text.attribute(.link, at: link, effectiveRange: nil) as? URL)
             XCTAssertEqual(target.absoluteURL, home.appendingPathComponent("map"))
             let native = UITextView()
@@ -2555,7 +2596,7 @@ import os
             let host = UIHostingController(rootView: AnyView(
                 VStack(spacing: 0) {
                     ForEach(0..<copies, id: \.self) { _ in
-                        ConversationTranscriptRow(row: row, model: model, activityUnknown: false)
+                        ConversationTranscriptRow(row: row, model: model, activityUnknown: false, open: .constant(false))
                     }
                 }.environment(store).frame(width: 353)
             ))
@@ -2600,7 +2641,6 @@ import os
                 XCTAssertEqual(height(rebuilt), before)
                 XCTAssertEqual(rings(rebuilt.view), 0)
                 XCTAssertEqual(PreviewProtocol.pending.count, 2)
-                // Eviction forces another read. Two visible copies must share it.
                 window.rootViewController = nil
                 NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
                 let pair = mount(name, copies: 2)

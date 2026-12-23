@@ -1,11 +1,7 @@
-/**
- * What each Ticket decision does to its stage, fields, proposal, ceiling and holder. Pure: the
- * write layer applies a Decision, and these functions only compute it.
- */
 import { run_proposal_checks } from './proposal_checks.ts';
 import { OWNER, legacyActor, PlannerError, type Principal } from '../../../core/contracts.ts';
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
-import type { Ticket, TicketFieldApproval } from '../../contracts.ts';
+import type { ProposalCommandRun, Ticket, TicketFieldApproval } from '../../contracts.ts';
 import * as admission from '../admission.ts';
 import { same_principal } from '../review_transfer.ts';
 import * as stages from './stages.ts';
@@ -32,7 +28,6 @@ export function from_ticket(ticket: Ticket): Decision {
     ceiling_holder: ticket.ceiling_holder,
   };
 }
-/** Agents may propose only the current stage's field, and never on a terminal stage. */
 export function check_agent_proposal(
   stage: string,
   field: string,
@@ -92,6 +87,7 @@ export function decide_file_proposal(
     body: string;
     principal: Principal;
     now: number;
+    command_run?: ProposalCommandRun;
   },
 ): Decision {
   const field = stages.gating_field(o.worker_type_definition, ticket.stage);
@@ -109,8 +105,10 @@ export function decide_file_proposal(
     pending_proposal: {
       field,
       body: o.body,
-      proposed_by: legacyActor(o.principal),
+      // A command's output is filed under the Ticket's identity, but the command proposed it.
+      proposed_by: o.command_run ? 'command' : legacyActor(o.principal),
       created_at: o.now,
+      ...(o.command_run ? { command_run: o.command_run } : {}),
     },
   };
 }
@@ -144,6 +142,8 @@ export function decide_accept(
   const onward = approval_onward({
     stage: ticket.stage,
     holder: ticket.ceiling_holder,
+    stage_reviewers: ticket.stage_reviewers,
+    manager_id: ticket.manager_id,
     next_ceiling: o.next_ceiling,
     next_holder: o.next_holder,
     workflow: o.worker_type_definition,
@@ -167,7 +167,6 @@ export function decide_edit_settled_field(
   o: Definition & {
     field: string;
     new_body: string;
-    /** The settled text the editor read. The edit is refused if the field changed since. */
     replaced_body: string | undefined;
   },
 ): Decision {
@@ -202,7 +201,7 @@ export function decide_reject(
   ticket: Ticket,
   o: Definition & {
     principal: Principal;
-    has_guidance: boolean;
+    has_attachments?: boolean;
   },
 ): Decision {
   if (ticket.step_attempt?.state === 'active')
@@ -210,13 +209,14 @@ export function decide_reject(
       'already_running',
       'the ticket worker is already revising this proposal',
     );
-  if (stages.stage_definition(o.worker_type_definition, ticket.stage).is_terminal)
+  const stage = stages.stage_definition(o.worker_type_definition, ticket.stage);
+  if (stage.is_terminal)
     throw new PlannerError('validation', 'terminal tickets cannot be rejected');
-  if (o.has_guidance && ticket.conversation_id === null)
-    throw new PlannerError('validation', 'ticket has no existing worker session');
-  const field = stages.gating_field(o.worker_type_definition, ticket.stage);
+  const field = stage.gating_field;
   if (field === null) throw new PlannerError('validation', 'ticket has no approval item to reject');
   pending(ticket, field, o.worker_type_definition);
+  if (o.has_attachments && stage.ownership_mode === 'command')
+    throw new PlannerError('validation', 'A command gets only the text, not files.');
   return {
     ...from_ticket(ticket),
     pending_proposal: null,

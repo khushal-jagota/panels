@@ -1,9 +1,3 @@
-/**
- * Agent identity and connected conversation rows for browser tests.
- *
- * No route issues an agent launch token, so these helpers open the test server's own
- * database and use the server's token issuer, as a launched agent's start does.
- */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { createDatabase } from "../../../server/core/database/index.ts";
@@ -31,7 +25,6 @@ export const managerPrincipal = (id: string): Principal => ({
   id,
 });
 
-/** Read or write the test server's database from the test process. */
 export function withDatabase<T>(
   server: ServerHandle,
   work: (database: Database) => T,
@@ -65,10 +58,6 @@ async function post(
   };
 }
 
-/**
- * Headers for a real agent principal: a Ticket's Worker, a Manager, or the Chief.
- * When the agent has no conversation, a fixture conversation is started and bound.
- */
 export async function agentHeaders(
   server: ServerHandle,
   actor: "worker" | "manager" | "chief" | string,
@@ -91,7 +80,7 @@ export async function agentHeaders(
     key = identity;
     current = row.conversation_id;
   } else if (actor === "chief") {
-    key = "chief_of_staff";
+    key = "manager_chief";
     current =
       read("SELECT conversation_id FROM agents WHERE agent_key=?", key)
         ?.conversation_id ?? null;
@@ -119,8 +108,6 @@ export async function agentHeaders(
   const cacheKey = `${server.dbPath}\0${conversation}`;
   const cached = tokens.get(cacheKey);
   if (cached !== undefined) {
-    // A scripted child that respawned holds a newly issued credential. A retired
-    // conversation stays retired.
     if (
       current === conversation &&
       withDatabase(server, (db) =>
@@ -172,7 +159,6 @@ export async function agentHeaders(
   return { Authorization: "Bearer " + token };
 }
 
-/** The environment a launched agent's CLI runs with. */
 export async function agentEnvironment(
   server: ServerHandle,
   actor: string,
@@ -183,7 +169,6 @@ export async function agentEnvironment(
   return { PLAN_LAUNCH_TOKEN: headers.Authorization.replace(/^Bearer /, "") };
 }
 
-/** Start a scripted conversation record over the public API. */
 export async function startConversation(
   server: ServerHandle,
   conversationId: string,
@@ -195,7 +180,6 @@ export async function startConversation(
   });
 }
 
-/** Append a delivered message to a conversation. Test host only. */
 export async function connectedMessage(
   server: ServerHandle,
   conversationId: string,
@@ -209,7 +193,6 @@ export async function connectedMessage(
   });
 }
 
-/** Bind an agent (`ticket`, `manager`, `chief`) to a conversation. Test host only. */
 export async function bindConversation(
   server: ServerHandle,
   kind: string,
@@ -223,7 +206,6 @@ export async function bindConversation(
   });
 }
 
-/** File a Worker proposal through the public route, as the Ticket's own Worker. */
 export async function proposeAsWorker(
   server: ServerHandle,
   ticketId: string,

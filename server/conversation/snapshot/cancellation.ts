@@ -1,11 +1,27 @@
 import type { BackendProbeEnvironment } from './contracts.ts';
-/** The full probe shares its caller's lifetime without changing adapter signatures. */
+/** Waits for work that this caller does not own, so its cancellation ends only the wait. */
+export async function cancellable<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (signal === undefined) return work;
+  signal.throwIfAborted();
+  const stopped = Promise.withResolvers<never>();
+  const stop = () => stopped.reject(signal.reason);
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    return await Promise.race([work, stopped.promise]);
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}
 export function cancellable_environment(
   environment: BackendProbeEnvironment,
   signal?: AbortSignal,
 ): BackendProbeEnvironment {
   if (signal === undefined) return environment;
   return {
+    site_updater: environment.site_updater?.bind(environment),
+    install_bundled: environment.install_bundled?.bind(environment),
+    npm_command: environment.npm_command?.bind(environment),
+    broken_override: environment.broken_override?.bind(environment),
     executable_path: (name) => {
       signal.throwIfAborted();
       return environment.executable_path(name);

@@ -1,4 +1,3 @@
-/** Validate machine allowance observations before the server retains them. */
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { BackendUsageResult, BackendUsageWindow } from './contracts.ts';
 import { HttpError } from '../../core/http/errors.ts';
@@ -12,7 +11,9 @@ export function decode_machine_usage(
   if (
     !is_record(value) ||
     value.backend_key !== backend_key ||
-    !['succeeded', 'unavailable', 'unauthenticated', 'failed'].includes(String(value.outcome)) ||
+    !['succeeded', 'unavailable', 'unauthenticated', 'failed', 'unsupported'].includes(
+      String(value.outcome),
+    ) ||
     (value.detail !== null && typeof value.detail !== 'string')
   )
     throw invalid();
@@ -68,7 +69,6 @@ export function decode_usage_windows(value: unknown): BackendUsageWindow[] | nul
   }
   return windows;
 }
-/** Undefined when the value is not a date string. */
 function iso_date(raw: unknown): Date | undefined {
   if (typeof raw !== 'string' || !Number.isFinite(Date.parse(raw))) return undefined;
   return new Date(raw);

@@ -1,7 +1,8 @@
-/** An ACP session's news, translated to the backend event vocabulary. */
 import type {
   AvailableCommand,
   ContentBlock,
+  CreateElicitationRequest,
+  CreateElicitationResponse,
   JsonRpcId,
   PermissionOption,
   PromptResponse,
@@ -14,6 +15,7 @@ import {
   AgentMessageCompleted,
   AgentMessageDelta,
   BackendPermissionAsk,
+  BackendUserInputRequest,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
   ComposerCatalogReported,
@@ -26,7 +28,10 @@ import {
   ToolCallProgress,
   ToolCallStarted,
   TurnEnded,
+  UserInputFailed,
+  UserInputRequested,
 } from '../../conversation/backends/contracts.ts';
+import type { UserInputAnswer } from '../../conversation/events.ts';
 import type { BackendEventSink, TurnToken } from '../../conversation/backends/contracts.ts';
 import { ComposerCatalogEntry, ComposerCatalogEntryKind } from '../../conversation/contracts.ts';
 import { ConversationTurnEnding, PlanEntry, ToolCallStatus } from '../../conversation/events.ts';
@@ -36,7 +41,12 @@ import { normalized_failure_summary } from '../../conversation/backends/failure_
 import { Deferred } from '../../core/deferred.ts';
 import type { AcpRequest } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
-import type { AcpFlavor, AcpPromptOutcomeWatch } from './flavor.ts';
+import {
+  signed_out_text,
+  type AcpFlavor,
+  type AcpPromptOutcomeWatch,
+  type DecodedElicitationForm,
+} from './flavor.ts';
 import type { AcpMessages } from './messages.ts';
 import { permission_choice, permission_scope } from './permission.ts';
 import { acp_error_text } from './session_configuration.ts';
@@ -47,6 +57,13 @@ export interface ParkedPermissionAsk {
   readonly tool_call_id: string;
   readonly options: readonly PermissionOption[];
 }
+/** One interactive question waiting for a person. Its answer stays parked until answered or settled. */
+export interface ParkedElicitation {
+  readonly answer: Deferred<CreateElicitationResponse>;
+  /** The JSON-RPC id of the `elicitation/create` request this reply returns to. */
+  readonly request_id: JsonRpcId;
+  readonly form: DecodedElicitationForm;
+}
 export interface AcpTurn {
   readonly token: TurnToken;
   readonly request: AcpRequest<PromptResponse>;
@@ -55,25 +72,41 @@ export interface AcpTurn {
   pieces: MessagePiece[];
   message_id: string | null;
   readonly parked_asks: Map<string, ParkedPermissionAsk>;
+  /** Interactive questions waiting for a person. A question cannot outlive its turn. */
+  readonly parked_user_inputs: Map<string, ParkedElicitation>;
   /** Tool calls started in this turn and not yet finished. A tool call cannot outlive its turn. */
   readonly open_tool_calls: Set<string>;
   readonly background_candidates: Map<string, string>;
-  /** Resolves with the failure text once the agent has been silent too long. */
   readonly silence: Deferred<string>;
   silence_timer: ReturnType<typeof setTimeout> | null;
-  /** An agent-started turn's clock that ends it once the agent is quiet. */
   quiet_end_timer: ReturnType<typeof setTimeout> | null;
-  /** Silence limits passed, since the agent was last heard, while only an open tool call held the clock. */
   limits_held_by_tool_calls: number;
   readonly outcome_watch: AcpPromptOutcomeWatch | null;
   /** ACP has no prompt response for an unsolicited turn. Only explicit termination settles it. */
   readonly agent_outcome: Deferred<PromptResponse> | null;
+  /**
+   * Stop has begun for this turn. Its outstanding asks are answered cancelled, and a later ask is
+   * answered cancelled at once, so the agent can confirm the cancellation without a new grant.
+   */
+  stopping: boolean;
 }
-/** How the ending reporter reads and changes the child's state. */
 export interface AcpEndingFacts {
   standard_error_tail(): string | null;
   wire_ended(): boolean;
   break_wire(cause: unknown): void;
+}
+/**
+ * A zero-length text chunk carries no agent content. Qwen Code 0.30.0 sends one to mark the start
+ * and the end of background work. Such a chunk must open no turn and deliver nothing. A chunk with
+ * any text, whitespace included, or with any non-text content, is real agent activity.
+ */
+export function is_empty_text_chunk(update: SessionNotification['update']): boolean {
+  if (
+    update.sessionUpdate !== 'agent_message_chunk' &&
+    update.sessionUpdate !== 'agent_thought_chunk'
+  )
+    return false;
+  return update.content.type === 'text' && update.content.text === '';
 }
 export function tool_call_detail(content?: readonly ToolCallContent[] | null): string | null {
   const texts = (content ?? []).flatMap((item) =>
@@ -133,7 +166,6 @@ export class AcpEvents {
       this.native_timer_calls.add(id);
       this.scheduled_native_timer = true;
       await this.sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
-      // A new schedule call is the current activity's own tool call.
       return false;
     }
     // agy can repeat a finished call's update. Only the turn that opened the call records it.
@@ -180,6 +212,9 @@ export class AcpEvents {
     }
     const turn = this.turn;
     if (!turn) return;
+    // A zero-length text chunk is metadata, not agent content. Ignore it without touching the
+    // turn's clocks, so it streams no empty delta and does not delay the quiet end.
+    if (is_empty_text_chunk(update)) return;
     this.heard_from_agent(turn);
     if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
       const description = this.flavor.background_task_description?.(update);
@@ -251,8 +286,7 @@ export class AcpEvents {
         break;
       }
       case 'usage_update':
-        // agy reports usage after unsolicited output. Persist the available message pieces
-        // as a checkpoint, without treating usage as evidence that the turn ended.
+        // agy reports usage after unsolicited output; usage is not evidence that the turn ended.
         if (turn.agent_outcome !== null) await this.flush(turn);
         await this.sink.report(
           turn.token,
@@ -287,6 +321,9 @@ export class AcpEvents {
   ): Promise<{ answer: Promise<RequestPermissionResponse> }> {
     const turn = this.turn;
     if (!turn) return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' } }) };
+    // Stop is settling this turn. A new ask cannot be parked, or it holds the cancellation open
+    // and a late answer could still grant access. Answer it cancelled at once.
+    if (turn.stopping) return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' } }) };
     this.heard_from_agent(turn);
     const tool = params.toolCall;
     const ask_id = `${tool.toolCallId}:${++this.asks_raised}`;
@@ -313,6 +350,51 @@ export class AcpEvents {
     );
     return { answer: answer.promise };
   }
+  /**
+   * An interactive question. Decode it with the agent's own form vocabulary; an undecodable or
+   * unsupported shape raises no question and is cancelled, so no answer can ever be built for it.
+   * The reply returns only within this turn, and it is never a permission grant.
+   */
+  async request_input(
+    params: CreateElicitationRequest,
+    id: JsonRpcId,
+  ): Promise<{ answer: Promise<CreateElicitationResponse> }> {
+    const cancelled = { answer: Promise.resolve({ action: 'cancel' as const }) };
+    const turn = this.turn;
+    if (!turn || turn.stopping) return cancelled;
+    this.heard_from_agent(turn);
+    const request_id = `elicit:${++this.asks_raised}`;
+    const form = this.flavor.elicitation?.decode(params) ?? null;
+    if (form === null) {
+      await this.sink.report(
+        turn.token,
+        new UserInputFailed({
+          request_id,
+          detail: `${this.flavor.label} sent a question Regular Staff cannot show, so it was cancelled.`,
+        }),
+      );
+      return cancelled;
+    }
+    const answer = new Deferred<CreateElicitationResponse>();
+    turn.parked_user_inputs.set(request_id, { answer, request_id: id, form });
+    await this.sink.report(
+      turn.token,
+      new UserInputRequested({
+        request: new BackendUserInputRequest({
+          request_id,
+          questions: form.questions,
+          can_decline: true,
+        }),
+      }),
+    );
+    return { answer: answer.promise };
+  }
+  /** A question was answered or declined. The turn continues, and it is heard from again. */
+  settled_user_input(turn: AcpTurn, request_id: string): void {
+    turn.parked_user_inputs.delete(request_id);
+    if (this.turn !== turn) return;
+    this.heard_from_agent(turn);
+  }
   /** The flavor's outcome watch, taken before the prompt is written. */
   watch_outcome(session_id: string): AcpPromptOutcomeWatch | null {
     try {
@@ -322,7 +404,6 @@ export class AcpEvents {
       return null;
     }
   }
-  /** Detach an unconfirmed turn before its connection closes. */
   async abandon_current(): Promise<void> {
     const turn = this.turn;
     if (!turn) return;
@@ -334,7 +415,6 @@ export class AcpEvents {
       this.log(error);
     }
   }
-  /** The written prompt's turn. */
   begin(
     token: TurnToken,
     request: AcpRequest<PromptResponse>,
@@ -349,6 +429,7 @@ export class AcpEvents {
       pieces: [],
       message_id: null,
       parked_asks: new Map(),
+      parked_user_inputs: new Map(),
       open_tool_calls: new Set(),
       background_candidates: new Map(),
       silence: new Deferred<string>(),
@@ -357,6 +438,7 @@ export class AcpEvents {
       limits_held_by_tool_calls: 0,
       outcome_watch,
       agent_outcome,
+      stopping: false,
     };
     this.turn = turn;
     this.heard_from_agent(turn);
@@ -398,7 +480,7 @@ export class AcpEvents {
     if (turn.quiet_end_timer !== null) clearTimeout(turn.quiet_end_timer);
     turn.quiet_end_timer = setTimeout(() => {
       turn.quiet_end_timer = null;
-      if (turn.parked_asks.size > 0) return;
+      if (turn.parked_asks.size > 0 || turn.parked_user_inputs.size > 0) return;
       for (const id of turn.open_tool_calls) if (!this.native_timer_calls.has(id)) return;
       outcome.resolve({ stopReason: 'end_turn' });
     }, limit);
@@ -415,7 +497,8 @@ export class AcpEvents {
     if (turn.silence_timer !== null) clearTimeout(turn.silence_timer);
     turn.silence_timer = setTimeout(() => {
       turn.silence_timer = null;
-      if (turn.parked_asks.size > 0) return this.heard_from_agent(turn);
+      if (turn.parked_asks.size > 0 || turn.parked_user_inputs.size > 0)
+        return this.heard_from_agent(turn);
       if (
         turn.open_tool_calls.size > 0 &&
         turn.limits_held_by_tool_calls < OPEN_TOOL_CALL_SILENCE_LIMITS
@@ -429,15 +512,15 @@ export class AcpEvents {
       );
     }, limit);
   }
-  /** The failure text a prompt error carries: the flavor's signed-out text, or the agent's. */
   private failure_text(error: unknown): string {
-    return this.flavor.requires_sign_in?.(error) ?? acp_error_text(error);
+    return signed_out_text(this.flavor, error) ?? acp_error_text(error);
   }
   async report_ending(turn: AcpTurn, facts: AcpEndingFacts): Promise<void> {
     let ending: ConversationTurnEnding = ConversationTurnEnding.completed;
     let error_summary: string | null = null;
     let response: PromptResponse | null = null;
     let silent = false;
+    let refused = false;
     const heard = await Promise.race([
       turn.prompt.then(
         (value) => ({ response: value }),
@@ -459,10 +542,20 @@ export class AcpEvents {
       ending = ConversationTurnEnding.failed;
       error_summary = normalized_failure_summary(this.failure_text(heard.error));
     } else response = heard.response;
-    // An abandoned turn's ending is no longer the core's: it reports nothing more.
     if (this.turn !== turn) return;
     if (response) {
       if (response.stopReason === 'cancelled') ending = ConversationTurnEnding.interrupted;
+      // A refusal is a real prompt reply over a healthy wire: not successful work, and not a lost
+      // session that must be sent again. The turn fails with a neutral summary, and the child stays
+      // reusable. ACP carries no structured cause, so the base never reads the reply text, the raw
+      // provider text or the child's stderr to guess one.
+      if (response.stopReason === 'refusal') {
+        ending = ConversationTurnEnding.failed;
+        error_summary = normalized_failure_summary(
+          `${this.flavor.label} refused to complete this turn.`,
+        );
+        refused = true;
+      }
       const usage = response.usage;
       if (usage)
         await this.sink.report(
@@ -510,7 +603,9 @@ export class AcpEvents {
         ending,
         error_summary,
         standard_error_tail:
-          ending === ConversationTurnEnding.failed && !silent ? facts.standard_error_tail() : null,
+          ending === ConversationTurnEnding.failed && !silent && !refused
+            ? facts.standard_error_tail()
+            : null,
         child_disposition: silent || facts.wire_ended() ? 'broken' : 'reusable',
       }),
     );
@@ -536,14 +631,26 @@ export class AcpEvents {
     for (const parked of turn.parked_asks.values())
       parked.answer.resolve({ outcome: { outcome: 'cancelled' } });
     turn.parked_asks.clear();
+    // Stop, cancellation and turn end send a question `cancel`, never a decline and never an answer.
+    for (const parked of turn.parked_user_inputs.values())
+      parked.answer.resolve({ action: 'cancel' });
+    turn.parked_user_inputs.clear();
   }
-  /** Stop the clocks of a turn that ends without its reporter, as at shutdown. */
+  /**
+   * Begin Stop for the given turn. Mark it stopping and answer every outstanding ask cancelled, so
+   * the agent can confirm the cancellation while the wire is open. The caller runs this before its
+   * first await, so a racing answer finds the ask already settled and grants no access. An answer
+   * that already settled keeps its outcome, because `settle_asks` does not override a settled reply.
+   */
+  start_stop(turn: AcpTurn): void {
+    turn.stopping = true;
+    this.settle_asks(turn);
+  }
   abandon(turn: AcpTurn): void {
     this.stop_clocks(turn);
     this.settle_asks(turn);
   }
 }
-/** "90 seconds", "1 minute", "15 minutes": a limit as a person reads it. */
 function duration_text(ms: number): string {
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;

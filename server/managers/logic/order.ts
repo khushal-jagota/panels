@@ -1,4 +1,3 @@
-/** Move one existing identity relative to another, preserving every other relative position. */
 export function move_manager(
   ids: readonly string[],
   id: string,

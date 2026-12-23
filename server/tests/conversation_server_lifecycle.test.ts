@@ -7,7 +7,7 @@ import { issue_launch_token } from '../agent_identity/data.ts';
 /** Startup and shutdown own one record runtime and retain its lease through cleanup. */
 import { dirname, join, resolve } from 'node:path';
 import type { FastifyListenOptions } from 'fastify';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import * as application from '../app.ts';
 import * as database_module from '../core/database/index.ts';
 import { start_production_server } from '../lifecycle/production.ts';
@@ -28,28 +28,35 @@ import { MetricsRuntime } from '../environments/vps_metrics/runtime.ts';
 import { create_machine_update_composition } from '../environments/updates/machine/composition.ts';
 import type { ApplicationSchemaSeed, ReadSql } from '../core/database/contracts.ts';
 import { afterEach, expect, test, vi } from 'vitest';
-import { create, fixture } from './ticket_fixture.ts';
+import { create, fixture, fixture_path } from './ticket_fixture.ts';
 import { startServer } from '../core/start.ts';
 import { acquireRuntimeOwnership } from '../core/locks/index.ts';
 import type { TestCompositionContext, StartedServer } from '../core/start.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { Mover } from '../needs/mover.ts';
+import type { RetainedBackendChildFactory } from '../conversation/backends/contracts.ts';
 import { ScriptedBackendRegistry } from '../conversation/testing/scripted_registry.ts';
 import {
   BackendPermissionAsk,
   PermissionAskRaised,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
+  AgentTurnStarted,
+  TurnEnded,
+  UserInputFailed,
+  UserInputRequested,
 } from '../conversation/backends/contracts.ts';
+import type { ConversationViewStatus } from '../conversation/views/contracts.ts';
+import { read_review_queue } from '../navigation/views/review_cards.ts';
 import { PermissionAskOption, UserInputAnswer } from '../conversation/events.ts';
-import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
+import type { CurrentViewSnapshot } from '../shared/navigation.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { agent_resolve } from '../runtime/conversation_start.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { resolve_conversation_start_request } from '../conversation/logic/conversation_start_resolution.ts';
 import { ensure_started_conversation_record } from '../conversation/record/data/store.ts';
-import { CLEANUP_INTERVAL_SECONDS } from '../conversation/video_uploads/configuration.ts';
+import { CLEANUP_INTERVAL_SECONDS } from '../conversation/attachment_uploads/configuration.ts';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -72,7 +79,6 @@ function setup() {
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
     PLAN_CREDENTIAL_KEY_PATH: path + '.credential-key',
-    PLAN_EXECUTOR_ID: '',
     PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
     PLAN_APP_ROOT: resolve(import.meta.dirname, '../..'),
     PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
@@ -83,7 +89,6 @@ function setup() {
   vi.stubEnv('PLAN_TICKET_SCRATCH_DATABASE', undefined);
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'old-view',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
     tx.run(`INSERT INTO conversations
       (conversation_id,backend_key,model,workspace_folder,access,created_at)
@@ -151,6 +156,25 @@ test('normal staged server serves the reconciled record through real publication
     tx.run(schema.statements.find((sql) => sql.startsWith('CREATE TABLE alembic_version ('))!);
     tx.run('INSERT INTO alembic_version VALUES(?)', [schema.alembicRevision]);
   });
+  // A crash cut one Manager delete short. The process of another deleted Manager wrote its folder
+  // again and is gone now. Nothing else checks that a start clears both.
+  const files = join(dirname(f.path), 'files');
+  const crashed = join(files, '.manager-quarantine', `m_crashed.${'0'.repeat(32)}`);
+  const written_again = join(files, 'managers', 'm_deleted');
+  const of_nobody_known = join(files, 'managers', 'm_unknown');
+  for (const folder of [crashed, written_again, of_nobody_known])
+    mkdirSync(folder, { recursive: true });
+  f.database.write((tx) => {
+    const machine = '11111111-1111-4111-8111-111111111111';
+    tx.run(
+      'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
+      [machine, HOME_MACHINE_ID],
+    );
+    tx.run(
+      "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms,revoked_at_ms,closed_at_ms) VALUES(?,'child','retained','manager','m_deleted',0,1,2)",
+      [machine],
+    );
+  });
   const previous_handlers = process.listeners('SIGTERM');
   let publish_address!: (address: string) => void;
   let release_listen!: () => void;
@@ -215,6 +239,29 @@ test('normal staged server serves the reconciled record through real publication
     const response = await fetch(address + '/api/conversation/conversations/retained/view');
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ page: { conversation_id: 'retained' } });
+    // Distinct risk: a damaged row answered as a stale page, so nobody could find the fault.
+    f.database.write((tx) => {
+      tx.run("INSERT INTO conversation_events VALUES('retained',1,'agent_message','{}',0)");
+      tx.run("UPDATE conversations SET latest_sequence=1 WHERE conversation_id='retained'");
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const page = (part: string, query: object) =>
+      fetch(
+        `${address}/api/conversation/conversations/retained/view/${part}?` +
+          new URLSearchParams(
+            Object.entries(query).map(([key, value]) => [key, JSON.stringify(value)]),
+          ),
+      );
+    const cursor = { projection_version: 0, lens: 'focus', order: { sequence: 1, slot: 0 } };
+    const stale = { cursor: { ...cursor, scope: { kind: 'timeline', key: null } } };
+    const body = { version: '1:0', byte_count: 2, media_type: 'application/json' };
+    expect((await page('pages', stale)).status).toBe(409);
+    expect((await page('body', { reference: { ...body, body_id: 'none' } })).status).toBe(422);
+    expect((await page('body', { reference: { ...body, body_id: 'row:7' } })).status).toBe(409);
+    expect(logged).not.toHaveBeenCalled();
+    expect((await page('body', { reference: { ...body, body_id: 'row:1' } })).status).toBe(500);
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
     expect(() => acquireRuntimeOwnership(f.path)).toThrow('ConversationRuntimeAlreadyOwned');
     expect(
       process.listeners('SIGTERM').find((handler) => !previous_handlers.includes(handler)),
@@ -232,6 +279,7 @@ test('normal staged server serves the reconciled record through real publication
       await server.close({ deadline: performance.now() / 1000 + 1 });
     }
   }
+  expect([crashed, written_again, of_nobody_known].map(existsSync)).toEqual([false, false, true]);
   const replacement = acquireRuntimeOwnership(f.path);
   replacement.close();
 });
@@ -274,6 +322,14 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
         .require_live(options.resolved_start.backend_key)
         .child_factory(options) as unknown as MachineRemoteChild,
   );
+  const scripted = registry.registry.require_live('claude')
+    .child_factory as RetainedBackendChildFactory;
+  vi.spyOn(HomeExecutorRegistry.prototype, 'retained_runs').mockImplementation(() =>
+    scripted.retained_runs(),
+  );
+  vi.spyOn(HomeExecutorRegistry.prototype, 'recover').mockImplementation(
+    (reference) => scripted.recover(reference) as unknown as MachineRemoteChild | null,
+  );
   const broken = create(f.database, { title: 'Broken saved Ticket' });
   f.database.write((tx) =>
     tx.run("UPDATE tickets SET stage='no-such-stage' WHERE id=?", [broken.id]),
@@ -282,7 +338,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
   const wakeStop = vi.spyOn(Mover.prototype, 'stop');
   const intervals = vi.spyOn(globalThis, 'setInterval');
   const clear_interval = vi.spyOn(globalThis, 'clearInterval');
-  const video_cleanup = vi.spyOn(VideoUploadService.prototype, 'recover_and_cleanup');
+  const attachment_cleanup = vi.spyOn(AttachmentUploadService.prototype, 'recover_and_cleanup');
   const janitor = vi.spyOn(SqliteProcessConversationSystem.prototype, 'start_idle_child_janitor');
   let metrics_ready:
     { milliseconds: number; configured_read_workers: number; owns_collection: boolean } | undefined;
@@ -323,7 +379,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       'INSERT INTO agents(agent_key,conversation_id) VALUES (?,?) ' +
         'ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id ' +
         'WHERE agents.conversation_id IS NULL',
-      ['chief_of_staff', chief_start.conversation_id],
+      ['manager_chief', chief_start.conversation_id],
     );
     tx.run(
       "INSERT INTO conversation_lifecycle_facts VALUES('retained','turn','1',1,'turn','running',NULL)",
@@ -433,6 +489,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       },
       factory: async (value) => {
         context = value;
+        registry.attach_core(value.core!);
         return {
           app_root: dirname(f.path),
           service_unit: null,
@@ -453,7 +510,6 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
               prepare: async () => unavailable(),
             },
           }),
-          collect_status: async () => unavailable(),
         };
       },
     },
@@ -504,7 +560,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
   );
   let stop: StopOptions | undefined;
   const post = (text: string, content: unknown = [{ piece: 'text', text }]) =>
-    fetch(server.address + '/api/chief/conversation/send', {
+    fetch(server.address + '/api/managers/chief/conversation/send', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -567,30 +623,30 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       .filter(({ args }) => args[1] === CLEANUP_INTERVAL_SECONDS * 1000);
     expect(cleanup_timer).toHaveLength(1);
     const tick_cleanup = cleanup_timer[0].args[0] as () => void;
-    const cleanup_calls = video_cleanup.mock.calls.length;
+    const cleanup_calls = attachment_cleanup.mock.calls.length;
     const cleanup_error = new Error('Synthetic transient cleanup failure');
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-    video_cleanup.mockImplementationOnce(() => {
+    attachment_cleanup.mockImplementationOnce(() => {
       throw cleanup_error;
     });
     tick_cleanup();
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(errors).toHaveBeenCalledWith('Video upload cleanup failed', cleanup_error);
+    expect(errors).toHaveBeenCalledWith('Attachment upload cleanup failed', cleanup_error);
     expect(clear_interval).not.toHaveBeenCalledWith(cleanup_timer[0].timer);
     tick_cleanup();
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(video_cleanup).toHaveBeenCalledTimes(cleanup_calls + 2);
+    expect(attachment_cleanup).toHaveBeenCalledTimes(cleanup_calls + 2);
     errors.mockRestore();
     await vi.waitFor(() => expect(wakePoll).toHaveBeenCalled());
     await expect(wakePoll.mock.results[0].value).resolves.toEqual([]);
     const chief_id = context.database.read((sql) =>
       sql.get<{ conversation_id: string }>(
-        "SELECT conversation_id FROM agents WHERE agent_key='chief_of_staff'",
+        "SELECT conversation_id FROM agents WHERE agent_key='manager_chief'",
       ),
     )!.conversation_id;
     const notice =
       "The Ticket 'Broken saved Ticket' is unusable because its saved record is invalid. " +
-      'Reason: PlannerError: stage outside the linear order (stage). Panels remains available. ' +
+      'Reason: PlannerError: stage outside the linear order (stage). Regular Staff remains available. ' +
       'Inspect this Ticket before any repair.';
     await vi.waitFor(async () => {
       const delivered = (await registry.inspect(chief_id)).flatMap((value) => value.delivered_text);
@@ -598,7 +654,9 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     });
     await registry.child(chief_id).finish();
     await vi.waitFor(async () => expect(await context.core!.is_running(chief_id)).toBe(false));
-    const sent = await post('work', [{ piece: 'video_upload', upload_id: 'startup-adoption' }]);
+    const sent = await post('work', [
+      { piece: 'attachment_upload', upload_id: 'startup-adoption' },
+    ]);
     expect(sent.status).toBe(200);
     const delivery = (await sent.json()) as { conversation_id: string; fate: string };
     expect(delivery.fate).toBe('accepted');
@@ -686,29 +744,121 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       return record.value.attention.current;
     };
     expect((await attention()).signal.working).toBe(true);
-    await child.emit(
-      new PermissionAskRaised({
-        ask: new BackendPermissionAsk({
-          ask_id: 'permission',
-          title: 'Permission',
-          detail: null,
-          options: [
-            new PermissionAskOption({
-              option_id: 'allow',
-              label: 'Allow',
-              option_kind: 'allow_once',
-            }),
-          ],
+    const ask_permission = async (ask_id: string) => {
+      await child.emit(
+        new PermissionAskRaised({
+          ask: new BackendPermissionAsk({
+            ask_id,
+            title: 'Permission',
+            detail: null,
+            options: [
+              new PermissionAskOption({
+                option_id: 'allow',
+                label: 'Allow',
+                option_kind: 'allow_once',
+              }),
+            ],
+          }),
         }),
-      }),
-    );
-    await settle_backend_events();
+      );
+      await settle_backend_events();
+    };
+    await ask_permission('permission');
     await child.request_questions();
     await settle_backend_events();
-    expect((await attention()).awaiting_answer).toBe(true);
     const turn = context.core!.runtime_turn(id)!;
     const [permission] = turn.pending_permission_ask_ids;
     const [question] = turn.pending_user_input_questions.keys();
+    // Distinct risk: each place that says "this waits on the User" decided it alone, so an answer
+    // to the newer question lost the older one. All five must follow the same list.
+    const waits_on = async () => {
+      const conversation = `${server.address}/api/conversation/conversations/${id}`;
+      const record = (await (await fetch(conversation)).json()) as {
+        pending_permission_ask: { ask_id: string } | null;
+        pending_user_input: { request_id: string } | null;
+      };
+      const { status } = (await (await fetch(`${conversation}/view?lens=focus`)).json()) as {
+        status: ConversationViewStatus;
+      };
+      const review = f.database.read(read_review_queue).entries.find((entry) => entry.ask);
+      const review_ask = review?.ask?.pending_ask;
+      const alert = f.database.read((sql) =>
+        sql.get<{ active: number }>(
+          "SELECT active FROM notification_attention_state WHERE notification_type='awaiting_answer' AND active=1",
+        ),
+      );
+      return {
+        sidebar: (await attention()).awaiting_answer,
+        alert: alert !== undefined,
+        open_conversation: [
+          status.pending_permission?.request_id,
+          status.pending_user_input?.request_id,
+        ],
+        review:
+          review_ask?.kind === 'permission'
+            ? review_ask.ask_id
+            : review_ask?.kind === 'user_input'
+              ? review_ask.request_id
+              : undefined,
+        record: [record.pending_permission_ask?.ask_id, record.pending_user_input?.request_id],
+      };
+    };
+    // Review shows the newest question. The open conversation and the record carry the newest of
+    // each kind: the iPhone app reads a missing kind as proof that its question is gone.
+    const everywhere = (shown?: string, permission?: string, input?: string) => ({
+      sidebar: shown !== undefined,
+      alert: shown !== undefined,
+      open_conversation: [permission, input],
+      review: shown,
+      record: [permission, input],
+    });
+    expect(await waits_on()).toEqual(everywhere(question, permission, question));
+    // A question that failed waits for nobody, so the one before it shows again.
+    const broken = `${turn.token.turn_number}:user_input:broken`;
+    await child.emit(
+      new UserInputRequested({
+        request: { request_id: 'broken', can_decline: false, questions: [] },
+      }),
+    );
+    await settle_backend_events();
+    expect(await waits_on()).toEqual(everywhere(broken, permission, broken));
+    await child.emit(new UserInputFailed({ request_id: 'broken', detail: 'Synthetic' }));
+    await settle_backend_events();
+    expect(await waits_on()).toEqual(everywhere(question, permission, question));
+    // The newest shows, whatever its kind. Its answer brings back the one before it.
+    await ask_permission('later');
+    const later = `${turn.token.turn_number}:permission:later`;
+    expect(await waits_on()).toEqual(everywhere(later, later, question));
+    expect(await context.core!.answer_permission_ask(id, later, 'allow')).toBe('applied');
+    expect(await waits_on()).toEqual(everywhere(question, permission, question));
+    expect(
+      await context.core!.answer_user_input(id, question, [
+        new UserInputAnswer({ question_id: 'scope', answers: ['Composer'] }),
+        new UserInputAnswer({ question_id: 'proof', answers: ['Browser test'] }),
+      ]),
+    ).toBe('applied');
+    expect(await waits_on()).toEqual(everywhere(permission, permission));
+    // Distinct risk: a refused answer closed its question and opened it again, which sent a second
+    // alert for one question. It stays open everywhere, and takes no second answer meanwhile.
+    const alerts = () =>
+      f.database.read((sql) =>
+        sql.all(
+          "SELECT generation FROM notification_attention_edges WHERE notification_type='awaiting_answer'",
+        ),
+      );
+    const alerted = alerts();
+    await child.configure('answer_permission_ask', {
+      barrier: 'refusal',
+      error: { name: 'PermissionAnswerWriteFailed', message: 'Synthetic refusal' },
+    });
+    const refused = context.core!.answer_permission_ask(id, permission, 'allow');
+    await child.wait_for_barrier('refusal');
+    expect(await waits_on()).toEqual(everywhere(permission, permission));
+    expect(await context.core!.answer_permission_ask(id, permission, 'allow')).toBe('refused');
+    await child.release('refusal');
+    expect(await refused).toBe('refused');
+    expect(await waits_on()).toEqual(everywhere(permission, permission));
+    expect(alerts()).toEqual(alerted);
     // The routes carry the operation ID: a repeat gets the saved fate, and the lookup finds it.
     const answers = `${server.address}/api/conversation/conversations/${id}`;
     const answer = (body: object) =>
@@ -728,14 +878,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     expect(await (await fetch(`${answers}/answer-receipts/phone-op-2`)).json()).toEqual({
       receipt: null,
     });
-    expect((await attention()).awaiting_answer).toBe(true);
-    expect(
-      await context.core!.answer_user_input(id, question, [
-        new UserInputAnswer({ question_id: 'scope', answers: ['Composer'] }),
-        new UserInputAnswer({ question_id: 'proof', answers: ['Browser test'] }),
-      ]),
-    ).toBe('applied');
-    expect((await attention()).awaiting_answer).toBe(false);
+    expect(await waits_on()).toEqual(everywhere());
     await child.emit(new BackgroundTaskStarted({ task_id: 'task', task_description: 'Task' }));
     await settle_backend_events();
     await child.finish();
@@ -750,13 +893,17 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     await child.finish({ ending: 'failed', error_summary: 'Synthetic failure' });
     await settle_backend_events();
     expect((await attention()).last_turn_failed).toBe(true);
-    const through = context.record.store.read_conversation(id)!.latest_sequence;
-    // The acknowledgment's domain policy belongs elsewhere. Exercise its actual
-    // source transaction and producer trigger without a fabricated route.
-    context.record.database.write((tx) =>
-      tx.run('INSERT INTO conversation_error_acknowledgements VALUES(?,?)', [id, through]),
+    // The agent starts work again alone, and that work is still running.
+    await context.core!.take_backend_event(
+      null,
+      new AgentTurnStarted({ reason: 'Synthetic wake' }),
+      { conversation_id: id },
     );
-    expect((await attention()).last_turn_failed).toBe(false);
+    expect(await attention()).toMatchObject({ activity: 'working', last_turn_failed: false });
+    await context.core!.take_backend_event(
+      context.core!.runtime_turn(id)!.token,
+      new TurnEnded({ ending: 'completed' }),
+    );
     await child.configure('write_prompt', { barrier: 'shutdown' });
     const pending = post('shutdown').then(
       () => null,
@@ -806,6 +953,13 @@ test('moved startup only answers with its address and never constructs record or
     ),
   );
   const unchanged = f.database.read((sql) => sql.all('SELECT * FROM conversation_runtime_epoch'));
+  // The server stopped after it moved and before it deleted its copy.
+  const folder = dirname(fixture_path(f.database));
+  const copy = join(folder, 'server-move/move-1/secrets');
+  mkdirSync(copy, { recursive: true });
+  mkdirSync(join(folder, 'server-move/packages'), { recursive: true });
+  writeFileSync(join(copy, 'apns-key.p8'), 'fictional');
+  writeFileSync(join(folder, 'move-attempt.json'), JSON.stringify({ move_id: 'move-1' }));
   const forbidden = vi.fn(() => {
     throw new Error('A moved server constructed a work service');
   });
@@ -829,6 +983,7 @@ test('moved startup only answers with its address and never constructs record or
       expect(await response.json()).toEqual(location);
     }
     expect(forbidden).not.toHaveBeenCalled();
+    expect(readdirSync(join(folder, 'server-move'))).toEqual(['packages']);
     expect(f.database.read((sql) => sql.all('SELECT * FROM conversation_runtime_epoch'))).toEqual(
       unchanged,
     );

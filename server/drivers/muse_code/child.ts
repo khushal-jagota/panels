@@ -51,6 +51,7 @@ import { acp_child_environment } from '../acp/environment.ts';
 import { AcpMessages } from '../acp/messages.ts';
 import type { ExecutorDriverHost } from '../core/executor.ts';
 import { connect, control } from './protocol.ts';
+import { MusePermissions, type Request } from './permissions.ts';
 type Options = Parameters<BackendChildFactory>[0];
 type Host = Omit<ExecutorDriverHost, 'home'>;
 export function muse_environment(
@@ -85,12 +86,12 @@ interface Turn {
   token: TurnToken;
   admission: Deferred<Admission | null>;
   messages: Set<string>;
+  permissions: MusePermissions;
   publication: Deferred<CancellationResult>;
 }
 
 export class MuseChild implements BackendChild {
   default_model_ids?: string[];
-  readonly stop_outside_lock = false;
   private readonly host: Host;
   private readonly options: Options;
   private readonly environment: Record<string, string>;
@@ -260,6 +261,7 @@ export class MuseChild implements BackendChild {
       token,
       publication: new Deferred(),
       messages: new Set(),
+      permissions: new MusePermissions(),
     };
     this.turn = turn;
     this.publication = turn.publication.promise;
@@ -345,10 +347,47 @@ export class MuseChild implements BackendChild {
         ),
       );
     };
-    rpc.addNotificationListener('approval/requested', refuse);
+    const permission = async (
+      turn: Turn,
+      frame: Parameters<MusePermissions['request']>[0],
+      update = false,
+    ) => {
+      let event;
+      try {
+        event = await turn.permissions.request(frame, update);
+      } catch {
+        await this.finish(
+          turn,
+          new TurnEnded({
+            ending: 'failed',
+            child_disposition: 'broken',
+            error_summary:
+              'Muse requires an interactive decision. Regular Staff cannot answer approval or input requests.',
+          }),
+        );
+        return;
+      }
+      if (event) await sink.report(turn.token, event);
+    };
+    const request_permission = (frame: Request) => {
+      if (typeof frame.turnId === 'string')
+        onTurn(frame.sessionId, frame.turnId, (turn) => permission(turn, frame));
+    };
+    rpc.addNotificationListener('approval/requested', request_permission);
+    rpc.addNotificationListener('approval/updated', (frame) => {
+      const turnId = 'turnId' in frame ? frame.turnId : null;
+      if (turnId === null || typeof turnId === 'string')
+        onTurn(frame.sessionId, turnId, (turn) => permission(turn, frame, true));
+    });
+    rpc.addNotificationListener('approval/resolved', (frame) => {
+      if (typeof frame.turnId === 'string')
+        onTurn(frame.sessionId, frame.turnId, (turn) => turn.permissions.resolved(frame));
+    });
     rpc.addNotificationListener('userInput/requested', refuse);
     rpc.onServerRequest(async (request) => {
-      refuse(request.params ?? {});
+      if (request.method === 'approval/request' && request.params)
+        request_permission(request.params as unknown as Request);
+      else refuse(request.params ?? {});
       return {};
     });
     rpc.addNotificationListener('turn/started', ({ sessionId, turnId }) => {
@@ -430,6 +469,7 @@ export class MuseChild implements BackendChild {
 
   private async finish(turn: Turn, end: TurnEnded) {
     if (this.turn !== turn) return;
+    turn.permissions.stop();
     this.turn = undefined;
     try {
       await this.options.event_sink.report(turn.token, end);
@@ -443,6 +483,7 @@ export class MuseChild implements BackendChild {
   async cancel_running_turn(): Promise<CancellationResult | PendingCancellation> {
     const turn = this.turn;
     if (!turn) return this.publication ? { completion: this.publication } : 'unconfirmed';
+    turn.permissions.stop();
     try {
       const admission = await turn.admission.promise;
       if (!admission) return 'unconfirmed';
@@ -473,10 +514,16 @@ export class MuseChild implements BackendChild {
       refusal_reason: PromptDeliveryRefusalReason.backend_cannot_steer,
     });
   }
-  async answer_permission_ask(id: string): Promise<never> {
-    throw new PermissionAnswerWriteFailed(id);
+  async answer_permission_ask(id: string, option: string) {
+    // Apply earlier wire updates before looking up the choice. Never queue the wait for resolution.
+    await this.reports;
+    if (!this.turn || !this.rpc) throw new PermissionAnswerWriteFailed(id);
+    return this.turn.permissions.answer(this.rpc, this.sessionId, id, option);
   }
   async answer_user_input(id: string): Promise<never> {
+    throw new UserInputAnswerWriteFailed(id);
+  }
+  async decline_user_input(id: string): Promise<never> {
     throw new UserInputAnswerWriteFailed(id);
   }
   async withdraw_delivery() {
@@ -493,6 +540,7 @@ export class MuseChild implements BackendChild {
   }
   async stop(options?: StopOptions) {
     this.stopped = true;
+    this.turn?.permissions.stop();
     this.turn?.admission.resolve(null);
     this.turn?.publication.resolve('unconfirmed');
     if (this.supervisor) {

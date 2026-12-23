@@ -14,9 +14,10 @@ import type { ExecutorCancellation } from '../cancellations.ts';
  *    `start_agent_turn` returns a core-owned token, or null when another turn owns the conversation.
  * 3. Live deltas (`AgentMessageDelta`, `ModelThinkingHappened`, `ToolCallProgress`) are never
  *    stored. Facts are stored.
- * 4. `TurnEnded.child_disposition` says whether the child can take another prompt. A driver says
- *    `broken` when its wire or process has ended. The core retires a broken local child at turn
- *    end. A `child_disposition` other than `'broken'` reads as `'reusable'`. The wire schema does
+ * 4. `TurnEnded.child_disposition` says whether the child can take another prompt. A driver must say
+ *    `broken` when its wire or process has ended, and refuse the next prompt with
+ *    `NeedsRebind`. The Letta, MastraCode, Pi and Muse drivers give a plain refusal instead,
+ *    so the core does not replace their dead agent. A `child_disposition` other than `'broken'` reads as `'reusable'`. The wire schema does
  *    not check this field.
  * 5. An ask is answerable only through the child that raised it.
  * 6. `ToolCallStarted.tool_kind` is one of `TOOL_KINDS`. The raw tool name stays in `title`.
@@ -27,6 +28,7 @@ import type {
   ComposerCatalogEntry,
   PromptDeliveryMode,
   PromptDeliveryRefusalReason,
+  RefusalCode,
   ResolvedConversationStart,
 } from '../contracts.ts';
 import type {
@@ -55,13 +57,47 @@ export interface ChildReference {
 }
 export class BackendAdapterError extends Error {}
 export class BackendSpawnFailed extends BackendAdapterError {}
+/** This machine has no program for the agent of the conversation. */
+export class AgentNotInstalled extends BackendSpawnFailed {
+  readonly refusal_code: RefusalCode;
+  constructor(message: string, refusal_code: RefusalCode) {
+    super(message);
+    this.refusal_code = refusal_code;
+  }
+}
 export class BackendInitializationTimeout extends BackendSpawnFailed {}
 export class SessionLoadFailed extends BackendAdapterError {}
 /** Only a check that ran and rejected continuity raises this error. */
 export class SessionContinuityFailed extends SessionLoadFailed {}
+/** The conversation had a session and its saved identifier is gone. No retry and no other model can help. */
+export class SavedSessionMissing extends SessionContinuityFailed {
+  constructor() {
+    super(
+      'The saved session identifier is missing, so this conversation cannot resume and will not start a replacement session.',
+    );
+  }
+}
+/** The machine process ended before it took this command, so no agent has the prompt. */
+export class MachineProcessReplaced extends BackendAdapterError {}
 export class PromptWriteRefused extends BackendAdapterError {}
+/**
+ * A pre-send refusal for a message the agent cannot read: it carries an image or a file that this
+ * agent does not support. It keeps every `PromptWriteRefused` rule (nothing sent, draft kept),
+ * but the delivery layer maps it to the `attachment_not_supported` reason, which the client turns
+ * into an actionable sentence. The error text stays server-side and is never sent to the client.
+ */
+export class PromptAttachmentUnsupported extends PromptWriteRefused {}
 export class PromptWriteFailed extends BackendAdapterError {}
-export class RemoteCommandUncertain extends PromptWriteFailed {}
+export class RemoteCommandUncertain extends PromptWriteFailed {
+  /** Only populated for an explicitly recognized fixed failure cause; message keeps the command ID. */
+  readonly safe_failure_reason: string | null = null;
+  static with_safe_reason(
+    command_id: string,
+    safe_failure_reason: string | null,
+  ): RemoteCommandUncertain {
+    return Object.assign(new RemoteCommandUncertain(command_id), { safe_failure_reason });
+  }
+}
 export class DeliveryCancelled extends Error {}
 export class BackendPromptRejected extends BackendAdapterError {}
 export class PermissionAnswerWriteFailed extends BackendAdapterError {}
@@ -90,7 +126,6 @@ export class BackendSteerAccepted {
 }
 export class BackendSteerRefused {
   readonly refusal_reason: PromptDeliveryRefusalReason;
-  /** The backend's own text for this refusal, when it gave one. */
   readonly refusal_detail: string | null;
   constructor(values: {
     refusal_reason: PromptDeliveryRefusalReason;
@@ -102,16 +137,9 @@ export class BackendSteerRefused {
 }
 export class BackendSteerUncertain {
   readonly composed_content_delivered: boolean | null;
-  readonly not_delivered: Promise<boolean> | null;
-  constructor(
-    values: {
-      composed_content_delivered?: boolean | null;
-      not_delivered?: Promise<boolean> | null;
-    } = {},
-  ) {
+  constructor(values: { composed_content_delivered?: boolean | null } = {}) {
     this.composed_content_delivered =
       values.composed_content_delivered === undefined ? true : values.composed_content_delivered;
-    this.not_delivered = values.not_delivered === undefined ? null : values.not_delivered;
   }
 }
 export class BackendPermissionAsk {
@@ -142,14 +170,24 @@ export class BackendPermissionAsk {
 export class BackendUserInputRequest {
   readonly request_id: string;
   readonly questions: readonly UserInputQuestion[];
-  constructor(values: { request_id: string; questions: readonly UserInputQuestion[] }) {
+  /** Whether a person may decline the whole request. Only a backend that can send a distinct
+   * decline sets this; an older reader that does not know the field simply shows no decline. */
+  readonly can_decline: boolean;
+  constructor(values: {
+    request_id: string;
+    questions: readonly UserInputQuestion[];
+    can_decline?: boolean;
+  }) {
     this.request_id = values.request_id;
     this.questions = values.questions;
+    this.can_decline = values.can_decline ?? false;
   }
 }
 export class RetainedBackendRun {
   /** Exact existing remote prompt whose native admission lacks a committed receipt. */
   readonly pending_prompt: WireChildCommand | null;
+  /** The machine process ended before it took that prompt. */
+  readonly prompt_never_taken: boolean;
   readonly reference: ChildReference;
   readonly turn: WireTurnToken;
   readonly delivery_uncertain: boolean;
@@ -158,6 +196,7 @@ export class RetainedBackendRun {
   readonly incarnation_current: boolean;
   constructor(values: {
     pending_prompt?: WireChildCommand | null;
+    prompt_never_taken?: boolean;
     reference: ChildReference;
     turn: WireTurnToken;
     delivery_uncertain: boolean;
@@ -166,6 +205,7 @@ export class RetainedBackendRun {
     incarnation_current?: boolean;
   }) {
     this.pending_prompt = values.pending_prompt ?? null;
+    this.prompt_never_taken = values.prompt_never_taken ?? false;
     this.reference = values.reference;
     this.turn = values.turn;
     this.delivery_uncertain = values.delivery_uncertain;
@@ -308,17 +348,21 @@ export class TurnEnded {
   readonly standard_error_tail: string | null;
   /** Whether this child can take another prompt. Absent (an older Mac) means 'reusable'. */
   readonly child_disposition: ChildDisposition;
+  /** The tool itself said that it cannot use the model. No model ran. */
+  readonly model_not_found: boolean;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
     standard_error_tail?: string | null;
     child_disposition?: ChildDisposition;
+    model_not_found?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
     this.standard_error_tail =
       values.standard_error_tail === undefined ? null : values.standard_error_tail;
     this.child_disposition = values.child_disposition === 'broken' ? 'broken' : 'reusable';
+    this.model_not_found = values.model_not_found === true;
   }
 }
 export class VendorSessionCursorRebound {
@@ -327,7 +371,6 @@ export class VendorSessionCursorRebound {
     this.vendor_session_cursor = values.vendor_session_cursor;
   }
 }
-/** A persistent system line, including notices outside a model turn. */
 export class SystemNoticeReported {
   readonly notice_text: string;
   constructor(values: { notice_text: string }) {
@@ -364,15 +407,18 @@ export class BackgroundTaskStarted {
   readonly task_id: string;
   readonly task_description: string;
   declare readonly run_id?: string;
+  declare readonly parent_task_id?: string;
   declare readonly tool_call_id?: string;
   constructor(values: {
     run_id?: string;
+    parent_task_id?: string;
     tool_call_id?: string;
     task_id: string;
     task_description: string;
   }) {
     this.task_id = values.task_id;
     if (values.run_id !== undefined) this.run_id = values.run_id;
+    if (values.parent_task_id !== undefined) this.parent_task_id = values.parent_task_id;
     if (values.tool_call_id !== undefined) this.tool_call_id = values.tool_call_id;
     this.task_description = values.task_description;
   }
@@ -423,10 +469,7 @@ export interface BackendEventSink {
     signal?: AbortSignal,
     options?: { native_timer: boolean },
   ): Promise<TurnToken | null>;
-  /**
-   * The core applies the Ticket rule to native timer turns and decodes `NativeTimersReported`.
-   * Without it, a refused timer turn may only mean an older home, so the child lets it run.
-   */
+  /** A refused timer turn may only mean an older home, so the child lets it run. */
   admits_native_timers?(): boolean;
   report(turn: TurnToken | null, event: BackendEventValue): Promise<void>;
   record_local_child_supervision?(path: string): Promise<void>;
@@ -441,12 +484,18 @@ export type CancellationResult = 'published' | 'unconfirmed' | 'publication_fail
 export interface PendingCancellation {
   readonly completion: Promise<CancellationResult>;
 }
+/** The `message_id` of each steer that the agent did not read. The list is complete. */
+export interface UnreadSteers {
+  readonly unread_steers: readonly string[];
+}
+export interface SessionNotice {
+  readonly text: string;
+  delivered(): void;
+}
 export interface BackendChild {
-  /** For a start without a model, the session's choice followed by any equivalent aliases. */
   readonly default_model_ids?: readonly string[];
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;
-  readonly stop_outside_lock: boolean;
   /** Same value only for the same workspace and session, when process exit ends all turn work. */
   readonly process_session_identity?: string;
   /** Refuse a CLI below the backend's feature floor before any launch record is written. */
@@ -472,6 +521,7 @@ export interface BackendChild {
     resolved_start: ResolvedConversationStart,
     options: {
       vendor_session_cursor: string | null;
+      notice?: SessionNotice;
       /** Opted-in drivers must wait before opening a thread or inspecting the checkout. */
       before_thread?: () => Promise<void>;
       require_session_load?: boolean;
@@ -489,7 +539,6 @@ export interface BackendChild {
       sender_content: MessageContent;
       sender_message_count?: number;
       mode: PromptDeliveryMode;
-      /** The whole model and effort to run this turn with, or null to keep what runs. */
       selection_change: SelectionChange | null;
       automatic_compaction?: boolean;
     },
@@ -507,11 +556,13 @@ export interface BackendChild {
       sender_content?: MessageContent | null;
       sender_label: string;
       prepared_files_command_id?: string;
+      /** A UUID that names this steer to the agent, so a cancellation can report it unread. */
+      message_id?: string;
     },
   ): Promise<BackendSteerOutcome>;
   cancel_running_turn(
     cancellation?: ExecutorCancellation,
-  ): Promise<void | boolean | CancellationResult | PendingCancellation>;
+  ): Promise<void | boolean | CancellationResult | PendingCancellation | UnreadSteers>;
   observe_cancellation?(cancellation: ExecutorCancellation): Promise<CancellationResult>;
   answer_permission_ask(
     ask_id: string,
@@ -521,6 +572,11 @@ export interface BackendChild {
   answer_user_input(
     request_id: string,
     answers: readonly UserInputAnswer[],
+    options?: { answer_id?: string | null; turn_token?: TurnToken | null },
+  ): Promise<AnswerFate>;
+  /** Decline a question without ending the turn. A backend that cannot decline refuses this. */
+  decline_user_input(
+    request_id: string,
     options?: { answer_id?: string | null; turn_token?: TurnToken | null },
   ): Promise<AnswerFate>;
   stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;

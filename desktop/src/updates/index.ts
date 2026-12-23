@@ -1,17 +1,23 @@
+import { reporter } from '../failures/report';
+import { UpdateFault, reportCheck } from './failures';
 import { app, autoUpdater, BrowserWindow, dialog } from 'electron';
 import { rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { DESKTOP_BRIDGE_VERSION } from '../bridge_version';
 import { fetchDesktopCompatibility } from '../server_meta';
-import { BLOCKED_RETRY_MS, CHECK_INTERVAL_MS, NO_WINDOW_DELAY_MS, WAITING_CHECK_INTERVAL_MS } from './configuration';
+import { BLOCKED_RETRY_MS, CHECK_INTERVAL_MS, NO_WINDOW_DELAY_MS, QUIT_CHECK_LIMIT_MS, WAITING_CHECK_INTERVAL_MS } from './configuration';
 import type { ShellUpdates, VerifiedDesktopUpdate } from './contracts';
 import { windowlessInstall } from './lifecycle';
+import { removeOldDownloads } from './old_downloads';
 import { DesktopReleaseSource, prepareNativeInstall } from './package';
+
+export const SETUP_RUNNING = 'Setup is still running. Try the update again when it ends.';
 
 export function startShellUpdates(
   serverAddress: () => string | null,
   runActive: () => boolean,
   confirmationOpen: () => boolean,
+  setupRunning: () => boolean,
 ): ShellUpdates {
   const source = new DesktopReleaseSource();
   let verified: VerifiedDesktopUpdate | null = null;
@@ -20,12 +26,18 @@ export function startShellUpdates(
   let checking: Promise<void> | undefined;
   let installing = false;
   let quittingForInstall = false;
+  let quitRequested = false;
+  let quitWithoutInstall = false;
+  let handingOver = false;
+  let quitLimit: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let lastCheckStarted = -Infinity;
   let floor = 0;
   let remindAt = 0;
   let dialogOpen = false;
   const logError = (error: unknown): void => console.warn('Desktop update:', error);
+  // The first check waits, so its own download folder is never an old one.
+  const oldDownloadsRemoved = removeOldDownloads(app.getPath('userData')).catch(logError);
 
   const lifecycle = windowlessInstall({
     now: Date.now,
@@ -36,7 +48,7 @@ export function startShellUpdates(
   }, NO_WINDOW_DELAY_MS);
 
   // An open check blocks background installs but does not mean a Mac release is available.
-  function busy(): boolean { return confirmationOpen() || runActive(); }
+  function busy(): boolean { return confirmationOpen() || runActive() || setupRunning(); }
 
   function ready(): boolean {
     return !stopped && !quittingForInstall && !installing && !checking && !busy() && !dialogOpen && offered && !!verified && !issue;
@@ -46,8 +58,10 @@ export function startShellUpdates(
     if (checking) return checking;
     lastCheckStarted = Date.now();
     lifecycle.downloadPending();
+    const report = reporter();
     checking = (async () => {
       try {
+        await oldDownloadsRemoved;
         const release = await source.latest();
         if (stopped) return;
         offered = release !== null;
@@ -64,6 +78,7 @@ export function startShellUpdates(
         issue = null;
       } catch (error) {
         logError(error);
+        if (!stopped) reportCheck(error, report);
         issue = new Error('Regular Staff could not download or verify the Mac update.', { cause: error });
       }
     })().finally(() => {
@@ -76,7 +91,6 @@ export function startShellUpdates(
   }
 
   async function latestVerified(requiredBridge = 0): Promise<VerifiedDesktopUpdate | null> {
-    // Let an earlier background check finish before looking up the current release.
     if (checking) await checking;
     await check();
     if (issue) throw issue;
@@ -87,26 +101,49 @@ export function startShellUpdates(
     return candidate;
   }
 
+  function closeWithoutInstall(): void {
+    clearTimeout(quitLimit);
+    if (quitWithoutInstall) return;
+    quitWithoutInstall = true;
+    app.quit();
+  }
+
   async function install(relaunch: boolean, confirmedRun: boolean, requiredBridge?: number, beforeInstall?: (version: string) => void, requireMachineResume = false): Promise<boolean> {
+    // A restart would stop setup or sharing part way, also for an update that the person confirmed.
+    if (setupRunning()) {
+      if (confirmedRun) throw new Error(SETUP_RUNNING);
+      return false;
+    }
     if (stopped || quittingForInstall || (busy() && !confirmedRun)) return false;
     if (installing) throw new Error('The Mac app is already ready to restart.');
     installing = true;
     lifecycle.downloadPending();
     try {
-      // Resolve a newer release even if this process already verified a previous one.
       const candidate = await latestVerified(requiredBridge);
-      if (!candidate || stopped || (confirmedRun && !runActive())) return false;
+      if (!candidate || stopped || quitWithoutInstall || (confirmedRun && !runActive())) return false;
       if (requireMachineResume && !candidate.resumesMachines) return false;
+      if (setupRunning()) throw new Error(SETUP_RUNNING);
       beforeInstall?.(candidate.version);
       console.info(`Desktop update: native install requested for ${candidate.version}`);
-      await prepareNativeInstall(candidate);
-      console.info(`Desktop update: macOS staged ${candidate.version}`);
-      quittingForInstall = true;
-      if (relaunch) autoUpdater.quitAndInstall();
-      else app.quit();
-      return true;
+      const report = reporter();
+      // The quit limit ends here. macOS now copies and checks a file from this Mac, with no network.
+      clearTimeout(quitLimit);
+      handingOver = true;
+      try {
+        await prepareNativeInstall(candidate);
+        console.info(`Desktop update: macOS staged ${candidate.version}`);
+        quittingForInstall = true;
+        if (relaunch) autoUpdater.quitAndInstall();
+        else app.quit();
+        return true;
+      } catch (error) {
+        report(error instanceof UpdateFault ? error.failure : 'install');
+        throw error;
+      }
     } finally {
       installing = false;
+      handingOver = false;
+      if (quitRequested && !quittingForInstall) closeWithoutInstall();
     }
   }
 
@@ -173,17 +210,21 @@ export function startShellUpdates(
     // The offer reads metadata only. It must not wait for a background ZIP or
     // replace the provider state used by its download.
     checkForOffer: async () => {
+      const report = reporter();
       try { return (await new DesktopReleaseSource().latest()) !== null; }
       catch (error) {
+        if (!stopped) reportCheck(error, report);
         logError(error);
         throw error;
       }
     },
     installForUpdate: (requiredBridge, beforeInstall, requireMachineResume) => install(true, true, requiredBridge, beforeInstall, requireMachineResume),
     interceptQuit: () => {
-      if (quittingForInstall) return false;
+      if (quittingForInstall || quitWithoutInstall) return false;
+      if (!installing && !ready()) return false;
+      if (!quitRequested && !handingOver) quitLimit = setTimeout(closeWithoutInstall, QUIT_CHECK_LIMIT_MS);
+      quitRequested = true;
       if (installing) return true;
-      if (!ready()) return false;
       void install(false, false).catch(logError);
       return true;
     },

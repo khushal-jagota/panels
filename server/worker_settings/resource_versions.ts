@@ -1,3 +1,4 @@
+import { CHIEF_AGENT_KEY, CHIEF_ID } from '../managers/supervisors.ts';
 import type { FastifyRequest } from 'fastify';
 import type { Config } from '../core/config.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
@@ -25,29 +26,27 @@ export class ChiefResources implements ResourceProvider {
   capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
     if (key === '/api/workers') return content_snapshot(read_worker_roster(sql));
     if (key === '/api/skills') return content_snapshot(read_skills_home(sql));
-    if (key === '/api/workers/chief-of-staff/settings') {
+    if (key === '/api/managers/chief/settings') {
       return {
         revision:
-          revision(sql, 'chief-settings', 'chief_of_staff') +
+          'manager:' +
+          revision(sql, 'workspace-manager', CHIEF_ID) +
           ':' +
           revision(sql, 'skill-body', 'panels-chief-of-staff') +
-          // A move changes the Chief's machine without a write to its settings.
+          // A move changes the Chief's machine without a write to its settings, so the version
+          // must include the machine.
           ':' +
-          chosen_agent_machine_id(sql, 'chief_of_staff'),
+          chosen_agent_machine_id(sql, CHIEF_AGENT_KEY),
         read: () => read_chief_settings(sql),
       };
     }
-    if (key === '/api/chief/conversation/start-values') {
-      const row = sql.get<{
-        employee_backend: string;
-        employee_launch_model: string;
-      }>(
-        "SELECT employee_backend,employee_launch_model FROM chief_settings WHERE employee_id='chief_of_staff'",
-      );
-      const model = row ? `${row.employee_backend}:${row.employee_launch_model}` : '';
+    if (key === '/api/managers/chief/conversation/start-values') {
+      const { launch_defaults } = read_chief_settings(sql);
+      const model = `${launch_defaults.employee_backend}:${launch_defaults.employee_launch_model}`;
       return {
         revision:
-          revision(sql, 'chief-launch', 'chief_of_staff') +
+          'manager:' +
+          revision(sql, 'workspace-manager', CHIEF_ID) +
           ':' +
           revision(sql, 'model-enablement', model),
         read: () => {

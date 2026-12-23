@@ -1,4 +1,3 @@
-/** Port of test_stall_wait_registry.py: overlapping writers cannot hide an older wait. */
 import { expect, test } from 'vitest';
 import { ProcessWaitRegistry } from '../stalls/registry.ts';
 import { finding_key } from '../stalls/contracts.ts';

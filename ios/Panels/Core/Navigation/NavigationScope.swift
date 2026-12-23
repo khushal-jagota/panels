@@ -1,9 +1,6 @@
 import Foundation
 
-/// Mounted screens name the windows they show, like the web owner's setDemand.
-/// The phone's request is their union, bounded the way the web bounds it.
 extension ReviewItem {
-    /// The Review entry this card belongs to: a Ticket, or a Manager's or the Chief's conversation.
     var historyKey: RecordKey {
         if let ticket = owningTicketID { return RecordKey(kind: "ticket", id: ticket) }
         return RecordKey(kind: "conversation", id: conversationId ?? "")
@@ -13,9 +10,6 @@ extension ReviewItem {
 enum NavigationScope {
     static var baseWindows: [ViewWindowRequest] { [] }
     static let rowBudget = 256
-    /// A detail page's children window, whose members key its reloads. A manager's
-    /// children come most recently updated first; Chief's oldest first, so Chief follows
-    /// its active page, as its web child page does.
     static func children(of owner: ViewOwner) -> ViewWindowRequest {
         var window = ViewWindowRequest(section: "children", owner: owner, limit: owner.kind == "chief" ? 30 : maximumWindowRows)
         if owner.kind == "chief" { window.childFilter = "active" }
@@ -23,9 +17,7 @@ enum NavigationScope {
     }
     static let maximumWindowRows = 60
 
-    /// Mirrors refreshDemand in web/src/lib/navigation/views/owner.ts. Parent lists keep
-    /// their pages; other windows share what remains one row per window per round.
-    /// `selected` is the one owner whose record a detail screen keys its reloads on.
+    /// Mirrors refreshDemand in web/src/lib/navigation/views/owner.ts.
     static func request(demands: [String: [ViewWindowRequest]], selected: ViewOwner? = nil,
                         previous: ViewRequest) -> ViewRequest {
         var windows: [ViewWindowRequest] = []
@@ -37,8 +29,6 @@ enum NavigationScope {
             else { position[window.identity] = windows.count; windows.append(window) }
         }
         func stable(_ window: ViewWindowRequest) -> Bool {
-            // The Sidebar's lists are always in scope on the phone; their pages keep
-            // their size rather than shrinking as other screens add windows.
             window.section == "rail_parents" || window.section == "settled"
                 || (window.section == "children" && window.owner?.kind == "chief")
         }
@@ -74,8 +64,6 @@ enum NavigationScope {
 // MARK: Reload identities
 
 extension ViewRecord {
-    /// The facts a detail read shows for this record. Conversation marks are left out:
-    /// screens take them from the view, so a working or unread change needs no detail read.
     var stamp: String? {
         switch self {
         case .ticket(_, let t):
@@ -97,18 +85,16 @@ extension ViewRecord {
 // MARK: Existing native models from one view
 
 extension NavigationSignal {
-    /// The phone's two-fact mark; absent when neither fact is known.
     var conversationSignal: ConversationSignal? {
         activity == nil && messageForOwner == nil ? nil : ConversationSignal(activity: activity ?? .idle, messageForOwner: messageForOwner ?? false)
     }
 }
 
 extension NavigationPresentation {
-    /// Workspace cards come from the rail windows; nil when this view has none.
     func workspaceManagers(in snapshot: ViewSnapshot) -> [ManagerSummary]? {
         guard let window = snapshot.window("rail_parents") else { return nil }
         return window.members.compactMap { managersById[$0.id] }.map { manager in
-            ManagerSummary(id: manager.id, title: manager.title, projectId: manager.projectId, project: manager.project ?? "",
+            ManagerSummary(id: manager.id, title: manager.title, projectId: manager.projectId, project: manager.project,
                            settled: manager.settled, createdAt: manager.createdAt, updatedAt: manager.updatedAt,
                            awaitingReply: manager.awaitingReply ?? false, awaitingAnswer: manager.awaitingAnswer ?? false,
                            awaitingApproval: false, awaitingAgentApproval: false,
@@ -116,7 +102,6 @@ extension NavigationPresentation {
         }
     }
 
-    /// A settled window can carry lean rows. Its exact member order owns this list.
     func workspaceSettledManagers(in snapshot: ViewSnapshot) -> [ManagerSummary]? {
         guard let window = snapshot.window("settled") else { return nil }
         var rows: [String: ViewManagerValue] = [:]
@@ -131,7 +116,7 @@ extension NavigationPresentation {
         return window.members.compactMap { member in
             guard member.kind == "manager", let row = rows[member.id], row.settled else { return nil }
             let facts = row.conversationId.flatMap { knowledge[$0] }
-            return ManagerSummary(id: member.id, title: row.title, projectId: row.projectId ?? "", project: "",
+            return ManagerSummary(id: member.id, title: row.title, projectId: row.projectId, project: nil,
                                   settled: true, createdAt: row.createdAt, updatedAt: row.updatedAt,
                                   awaitingReply: facts?.messageForOwner ?? false, awaitingAnswer: facts?.awaitingAnswer ?? false,
                                   awaitingApproval: false, awaitingAgentApproval: false,
@@ -152,10 +137,10 @@ extension NavigationPresentation {
 }
 
 extension NavigationPresentation {
-    /// Who reviews a proposal now, when the view shows it still waiting on the same
-    /// revision but held by someone other than the owner. Nil when it no longer waits.
-    func movedReviewer(for item: ReviewItem, in snapshot: ViewSnapshot) -> String? {
-        guard item.isProposal, proposalWaits(item, in: snapshot) == true else { return nil }
+    /// A move gives the proposal a new number, so its Ticket, field and filing time identify it
+    /// here.
+    func movedReviewer(for item: ReviewItem, in snapshot: ViewSnapshot) -> MovedReviewer? {
+        guard item.isProposal else { return nil }
         var row: ViewTicketValue?
         var managerTitles: [String: String] = [:]
         for record in snapshot.content.records {
@@ -165,27 +150,52 @@ extension NavigationPresentation {
             default: break
             }
         }
-        guard let holder = row?.ceilingHolder, holder != ViewPrincipal(kind: "owner", id: "owner") else { return nil }
+        guard let row, row.holdsProposal(of: item), row.gatingField == item.field,
+              let holder = row.ceilingHolder, holder != .owner else { return nil }
+        let principal = Principal(kind: holder.kind, id: holder.id)
+        let name: String
         switch holder.kind {
-        case "chief": return chief?.label ?? "The Boss"
-        case "manager": return managerTitles[holder.id] ?? "the Manager"
-        default: return "the Worker"
+        case "chief": name = chief?.label ?? RoleName.boss
+        case "manager": name = managerTitles[holder.id] ?? "the Manager"
+        default: name = "the Worker"
         }
+        return MovedReviewer(name: name, principal: principal)
     }
 }
 
 extension NavigationPresentation {
-    /// Whether this exact proposal still waits for a decision, from anyone. Nil when the
-    /// view does not carry its Ticket.
+    func settledReason(_ version: ProposalVersion, in snapshot: ViewSnapshot) -> String? {
+        for case .ticket(let id, let row) in snapshot.content.records where id == version.ticketID {
+            return row.integrityError == nil ? version.settledReason(gate: row.gatingField, pending: row.proposalCreatedAt) : nil
+        }
+        return nil
+    }
+    func waitsForOwner(_ item: ReviewItem, in snapshot: ViewSnapshot) -> Bool {
+        guard proposalWaits(item, in: snapshot) == true else { return false }
+        return snapshot.content.records.contains { record in
+            guard case .ticket(item.ticketId, let row) = record else { return false }
+            return row.ceilingHolder == .owner
+        }
+    }
     func proposalWaits(_ item: ReviewItem, in snapshot: ViewSnapshot) -> Bool? {
         guard item.isProposal else { return nil }
         for case .ticket(let id, let row) in snapshot.content.records where id == item.ticketId {
-            return row.integrityError == nil && !row.isBacklogged && row.ticketStatus == "awaiting_approval"
-                && row.proposalCreatedAt == item.waitingSince
+            return row.holdsProposal(of: item)
                 && (item.proposalID.map { $0 == (row.proposalId ?? row.proposalRevision) } ?? true)
         }
         return nil
     }
+}
+
+private extension ViewTicketValue {
+    /// A proposal filed at the card's time waits for a decision, whatever its number.
+    func holdsProposal(of item: ReviewItem) -> Bool {
+        integrityError == nil && !isBacklogged && ticketStatus == "awaiting_approval" && proposalCreatedAt == item.waitingSince
+    }
+}
+
+private extension ViewPrincipal {
+    static let owner = ViewPrincipal(kind: "owner", id: "owner")
 }
 
 extension NavigationTicket {
@@ -195,6 +205,7 @@ extension NavigationTicket {
                       projectId: projectId, project: project, manager: manager, managerId: managerId, managerTitle: managerTitle,
                       awaitingReply: awaitingReply ?? false, awaitingAnswer: awaitingAnswer ?? false, awaitingApproval: awaitingApproval,
                       awaitingAgentApproval: awaitingAgentApproval, assigned: assigned, agentState: agentState ?? "idle",
+                      stageDisplay: stageDisplay,
                       conversationSignal: signal.conversationSignal)
     }
 }

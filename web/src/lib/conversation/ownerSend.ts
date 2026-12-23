@@ -1,29 +1,25 @@
 import { fetchJson } from "../api";
 import { mutateJson } from "../mutate";
-import { sendRequestLimitMs } from "./outgoing";
+import { SEND_REQUEST_LIMIT_MS } from "../requestLimit/config";
 import type { DeliveredMessage, OwnerSendBody, OwnerSendOutcome } from "./wire";
 
 export type SendOwner = { kind: "chief" | "manager" | "ticket"; id: string };
 
 export function ownerSendPath(owner: SendOwner): string {
-  if (owner.kind === "chief") return "/api/chief/conversation/send";
-  const category = owner.kind === "manager" ? "managers" : "tickets";
+  const category = owner.kind === "ticket" ? "tickets" : "managers";
   return `/api/${category}/${encodeURIComponent(owner.id)}/conversation/send`;
 }
 
-/** The response ends the send. The conversation tail and application change stream
- * reconcile reads independently. Attachment uploads retain their longer deadline. */
 export function postOwnerSend(path: string, body: OwnerSendBody): Promise<DeliveredMessage> {
   return mutateJson<DeliveredMessage>(path, {
-    method: "POST",
+    method: "POST", keptInOutbox: true,
     body,
     transport: body.conversation_id !== null && body.sender_message_id && body.content.every(piece => piece.piece === "text")
       ? "identified-send" : "http",
-    limitMs: sendRequestLimitMs(body.content)
+    limitMs: SEND_REQUEST_LIMIT_MS
   });
 }
 
-/** What home knows about one owner message, or null when it does not know the ID. */
 export async function readOwnerSend(
   owner: SendOwner,
   messageId: string,

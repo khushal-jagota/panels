@@ -1,8 +1,9 @@
 <script lang="ts">
   import { type MenuPoint } from "../lib/contextMenu";
-  /** A Review card has one owner even if the Ticket holds several parts. Read the
-   * page details only on demand. Keep its controls mounted for the move dialog
-   * and the outcome of an action after the menu closes. */
+  /**
+   * Keep the card's controls mounted for the move dialog and for an action's outcome after the
+   * menu closes.
+   */
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
@@ -22,10 +23,9 @@
   let menuState = $state<boolean | MenuPoint>(false);
   const kind = $derived(item.review_item_type === "ticket" ? "ticket" : item.owner_kind);
   const id = $derived(item.review_item_type === "ticket" ? item.ticket_id : item.owner_id);
-  // A proposal already owns a live workspace read. Share it without another fetch.
-  const ticket = createQuery(() => item.review_item_type === "ticket" && item.proposal
-    ? { ...queries.reviewProposal(item.proposal), enabled: false }
-    : { ...queries.workspaceTicket(id), enabled: menuState && kind === "ticket" });
+  // A proposal's card already reads its Ticket.
+  const ticket = createQuery(() => ({ ...queries.workspaceTicket(id),
+    enabled: menuState && kind === "ticket" && !(item.review_item_type === "ticket" && item.proposal) }));
 
   const manager = createQuery(() => ({ ...queries.managerWorkspaceContent(id), enabled: menuState && kind === "manager" }));
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: menuState && kind === "chief" }));

@@ -1,3 +1,4 @@
+import { NEED_BY_GROUP } from './logic/status_presentation.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
 import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
@@ -11,7 +12,6 @@ export class StoredTicketIntegrityError extends PlannerError {
 }
 export type ProposalId = number | bigint;
 export type DecisionHolder = Principal & { kind: 'owner' | 'chief' | 'manager' };
-/** Keys are the unfinished, nonterminal stages in the saved workflow. */
 export type StageReviewers = Record<string, Principal | null>;
 export interface DecisionCommand {
   expected_stage_reviewers?: StageReviewers;
@@ -22,7 +22,6 @@ export interface DecisionCommand {
   message?: string | null;
   next_ceiling?: string | null;
   next_holder?: DecisionHolder | null;
-  /** Pictures and files sent with the note, as conversation message pieces. */
   attachments?: readonly Record<string, unknown>[];
 }
 export interface DecisionTransition {
@@ -49,7 +48,6 @@ export interface DecisionOperationResponse {
   receipt: NumericJSON<DecisionReceipt> | null;
 }
 export type NextCeiling = string;
-/** Where a Ticket runs, derived from its `machine_id`: the home, or an external machine. */
 export type TicketLocale = 'vps' | 'external';
 /**
  * A Step Attempt is one try at the work of a Ticket's stage. Each entry into a stage opens one.
@@ -63,24 +61,12 @@ export interface StepAttempt {
   stage: string;
   state: Exclude<StepAttemptState, 'closed'>;
   error_reason: string | null;
+  error_detail?: string | null;
 }
 export type TicketStatus = 'empty' | 'blocked' | 'agent_owned' | 'awaiting_approval' | 'errored';
 /** What a Ticket needs next, and from whom. The order is the list sort order. */
-export const TICKET_NEEDS = [
-  'owner_approval',
-  'owner_answer',
-  'owner_stage',
-  'owner_reply',
-  'agent_approval',
-  'working',
-  'ready',
-  'blocked',
-  'errored',
-  'backlog',
-  'done',
-] as const;
+export const TICKET_NEEDS = Object.values(NEED_BY_GROUP);
 export type TicketNeed = (typeof TICKET_NEEDS)[number];
-/** The Ticket list's scope: `live` is neither backlogged nor terminal. */
 export const TICKET_LIST_SCOPES = ['live', 'backlog', 'done', 'all'] as const;
 export type TicketListScope = (typeof TICKET_LIST_SCOPES)[number];
 export type TicketApprovalMethod = 'explicit_accept' | 'auto_accept' | 'unknown';
@@ -96,6 +82,13 @@ export interface PendingTicketProposal {
   body: string;
   proposed_by: string;
   created_at: number;
+  /** A command stage's proposal: its run record, and whether the checkout changed during it. */
+  command_run?: ProposalCommandRun;
+}
+export interface ProposalCommandRun {
+  /** Relative to the Ticket's artifacts folder. */
+  run_record: string;
+  checkout_changed: boolean;
 }
 export type EmployeeLaunchConfiguration = LaunchConfiguration<string, string | null>;
 export interface ResolvedTicketCreationContext {
@@ -114,8 +107,8 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   starting_branch: string | null;
   project_id: string | null;
   project_name: string | null;
-  manager_id: string | null;
-  manager_kind: string;
+  /** A row in `managers`: The Boss or a Manager. */
+  manager_id: string;
   manager_title: string | null;
   recap: string;
   recap_updated_at: number | null;
@@ -124,7 +117,6 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   ceiling: string;
   ceiling_holder: Principal;
   ticket_status: TicketStatus;
-  /** The open Step Attempt, or null when no step is open. */
   step_attempt: StepAttempt | null;
   conversation_id: string | null;
   field_values: TicketFieldValues;
@@ -137,7 +129,20 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   is_backlogged: boolean;
   proposal_id: number;
 }
+/** A file that a Worker sent with its proposal, before Panels keeps a copy. */
+export interface SentFile {
+  readonly media_type: string;
+  readonly byte_count: number;
+  text(): string;
+  /** Keep a copy under this ID, which its row then names. */
+  keep(stored_file_id: string, name: string): void;
+}
+/** By the path that the text gives, for example `artifacts/screen.png`. */
+export type SentFiles = ReadonlyMap<string, SentFile>;
 export interface TicketEdit {
+  /** Stages that the Ticket has not reached: new ones as their author wrote them, and ids to remove. */
+  add_stages?: readonly unknown[];
+  remove_stages?: readonly string[];
   stage_reviewers?: StageReviewers;
   expected_stage_reviewers?: StageReviewers;
   title?: string;
@@ -148,10 +153,14 @@ export interface TicketEdit {
   manager?: Principal;
   recap?: string;
   field_values?: TicketFieldValues;
-  /** For each edited field, the settled text the edit replaces. */
   replaced_field_values?: TicketFieldValues;
+  /** The same for a settled result with parts. The text does not hold its HTML parts. */
+  filed_texts?: TicketFieldValues;
+  replaced_filed_texts?: TicketFieldValues;
   ceiling?: string;
   ceiling_holder?: Principal;
+  /** What the User asks the new Reviewer of the waiting proposal to check. */
+  review_note?: string;
 }
 export interface TicketDeletionPreview {
   title: string;

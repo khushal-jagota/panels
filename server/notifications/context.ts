@@ -1,4 +1,3 @@
-/** Snapshot optional notification copy while the source write owns the transaction. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { workflow_from_row } from '../worker_types/store.ts';
 import { ConversationEventKind, MessageToOwnerEventPayload } from '../conversation/events.ts';
@@ -17,9 +16,7 @@ function edge_context_json(sql: ReadSql, kind: string, id: string, type: string)
   }>(
     kind === 'ticket'
       ? 'SELECT title,conversation_id,stage,workflow_json FROM tickets WHERE id=?'
-      : kind === 'manager'
-        ? "SELECT i.title,a.conversation_id FROM managers i LEFT JOIN agents a ON a.agent_key='manager_'||i.id WHERE i.id=?"
-        : "SELECT 'The Boss' AS title,conversation_id FROM agents WHERE agent_key=?",
+      : "SELECT i.title,a.conversation_id FROM managers i LEFT JOIN agents a ON a.agent_key='manager_'||i.id WHERE i.id=?",
     [id],
   );
   if (!row) return null;

@@ -1,4 +1,3 @@
-/** Replaceable application entry. Signal handling and ordered close stay in startServer. */
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolved_path } from '../environments/paths.ts';
 import { startServer } from '../core/start.ts';
@@ -10,12 +9,11 @@ import { writeSync } from 'node:fs';
 import { setFlagsFromString } from 'node:v8';
 import { follow_supervisor_lifetime } from './supervisor_pipe.ts';
 
-/** Only an actual process entry supplies its terminal exit capability. */
 export async function run_application_process(
   application: ApplicationEntrypoint,
   exit: (code: 0 | 1) => void,
 ): Promise<void> {
-  // Node 24 WASM wrapper lifetime race: https://github.com/nodejs/node/issues/66366
+  // Node 24 has a WASM wrapper lifetime race (nodejs/node issue 66366).
   if (process.versions.node.startsWith('24.')) setFlagsFromString('--no-wasm-code-gc');
   let completed = false;
   const complete = (code: 0 | 1): void => {
@@ -24,7 +22,7 @@ export async function run_application_process(
     try {
       writeSync(
         2,
-        `Panels process exit ${code}; active resource types: ${process.getActiveResourcesInfo().join(', ')}\n`,
+        `Regular Staff process exit ${code}; active resource types: ${process.getActiveResourcesInfo().join(', ')}\n`,
       );
     } finally {
       exit(code);
@@ -37,7 +35,7 @@ export async function run_application_process(
     try {
       writeSync(
         2,
-        `${error instanceof Error ? error.message : 'Panels application startup failed'}\n`,
+        `${error instanceof Error ? error.message : 'Regular Staff application startup failed'}\n`,
       );
     } finally {
       complete(1);
@@ -58,7 +56,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       (code) => process.exit(code),
     );
   } catch (error) {
-    console.error(error instanceof Error ? error.message : 'Panels application startup failed');
+    console.error(
+      error instanceof Error ? error.message : 'Regular Staff application startup failed',
+    );
     process.exit(1);
   }
 }

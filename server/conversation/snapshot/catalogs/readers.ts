@@ -1,4 +1,3 @@
-/** The shared answer and model shapes every driver's catalog reader builds. */
 import type { CatalogAnswer, BackendModel } from '../contracts.ts';
 export function answer(overrides: Partial<CatalogAnswer> = {}): CatalogAnswer {
   return {

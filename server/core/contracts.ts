@@ -1,6 +1,6 @@
 /** Shared principal and rejection contracts. */
-import type { Principal as GeneratedPrincipal } from '../../web/src/lib/ticketWorkspace/contracts.ts';
-export type Principal = GeneratedPrincipal;
+import type { Principal } from '../shared/identity.ts';
+export type { Principal };
 export type PrincipalKind = Principal['kind'];
 export interface RequestContext {
   principal: Principal;
@@ -34,11 +34,14 @@ export class PlannerError extends Error {
         {
           not_found: 404,
           diagnostic_expired: 410,
+          machine_removed: 410,
           stale_claim: 409,
           revision_conflict: 409,
           already_running: 409,
           gateway_offline: 503,
           update_in_progress: 503,
+          package_list_unavailable: 503,
+          server_stopping: 503,
           skill_save_incomplete: 500,
           conversation_save_failed: 503,
           executor_version_refused: 409,

@@ -1,10 +1,10 @@
-/** HTTP custody ports. Wire values remain with the generated shared contract. */
 import type { ConnectionOptions } from 'node:tls';
 import type { IncomingMessage } from 'node:http';
 import type { ServerLinkAdmission } from '../../../server_link/contracts.ts';
 import type { MachineHttpConnectorSettings } from '../configuration.ts';
 
-export type MachineLoop = 'lease' | 'poll' | 'outcomes' | 'items' | 'downloads' | 'reads' | 'live';
+export type MachineLoop =
+  'lease' | 'poll' | 'outcomes' | 'items' | 'downloads' | 'reads' | 'failures';
 export interface HttpRequest {
   readonly loop: MachineLoop;
   readonly method: string;

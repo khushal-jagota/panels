@@ -1,21 +1,33 @@
-import type { Principal } from '../core/contracts.ts';
-import {
-  begin_recipient_lifecycle,
-  finish_recipient_lifecycle,
-} from '../message_delivery/data/lifecycles.ts';
-import { release_admission_leases } from '../runtime/admission_locks.ts';
+import { hand_over_sources } from '../measure_sources/responsibility.ts';
+import { CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
+import type { AgentToStop } from '../message_delivery/data/lifecycles.ts';
 import { with_admission_lease } from '../runtime/admission_locks.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
-import type { Database } from '../core/database/contracts.ts';
-import { run_recipient_lifecycle, read_agent_conversation } from '../runtime/conversation_start.ts';
-import { require_manager_can_delete, delete_manager_rows } from './data.ts';
+import type { Database, TransactionSql } from '../core/database/contracts.ts';
+import { conversation_link_lock } from '../runtime/conversation_start.ts';
+import { with_agents_stopped } from '../runtime/forced_stop.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { read_deletion_subject } from '../tickets/data/index.ts';
+import {
+  archive_manager_rows,
+  delete_manager_rows,
+  hand_over_manager_work,
+  manager_conversation_id,
+  manager_ticket_ids,
+  preview_manager_deletion,
+  require_manager_can_archive,
+  require_manager_can_delete,
+  return_outside_reviews,
+} from './data.ts';
+import type { Manager, ManagerTicketFate, TicketHolder } from './contracts.ts';
+import { CHIEF_HOLDER } from './contracts.ts';
 import type { QuarantinedFiles } from '../files/lifecycle.ts';
 import {
   quarantine_manager_files,
   restore_quarantined_files,
   purge_quarantined_files,
+  remove_moving_home,
 } from '../files/lifecycle.ts';
-/** Serialize Manager lifecycle operations across asynchronous conversation calls. */
 class LifecycleLock {
   private tail: Promise<void> = Promise.resolve();
   async run<T>(operation: () => Promise<T>): Promise<T> {
@@ -42,57 +54,136 @@ export function manager_lifecycle_lock(id: string): LifecycleLock {
   return lock;
 }
 
-export async function delete_manager(
+/**
+ * One archive, restore, delete or question about a delete at a time. A message to the Manager does
+ * not wait for this lock, so a refusal still comes at once while the Manager stops.
+ */
+export function run_manager_retirement<T>(id: string, operation: () => Promise<T>): Promise<T> {
+  return conversation_link_lock(`retirement:manager:${id}`).run_lifecycle(operation);
+}
+
+/** Both take `run_manager_retirement` and no other lock, so a reset or a move cannot hold them. */
+export function archive_manager(
+  system: ConversationSystem,
+  database: Database,
+  id: string,
+  options: { tickets_to: TicketHolder | null; principal: Principal; now: () => number },
+): Promise<{ manager: Manager; moved_ticket_ids: string[] }> {
+  const { tickets_to, principal, now } = options;
+  return run_manager_retirement(id, async () => {
+    const conversation_id = database.read((sql) => {
+      require_manager_can_archive(sql, id, principal, tickets_to);
+      return manager_conversation_id(sql, id);
+    });
+    return with_agents_stopped(
+      system,
+      {
+        agents: [{ kind: 'manager', id, conversation_id }],
+        origin: { reason: 'manager_archived', principal },
+        for_good: false,
+      },
+      () =>
+        database.write((tx) => {
+          require_manager_can_archive(tx, id, principal, tickets_to);
+          return {
+            // The agent keeps its link to the stopped conversation, so a restore continues it.
+            conversation_ids: [manager_conversation_id(tx, id)],
+            value: archive_manager_rows(tx, id, { tickets_to, principal, now: now() }),
+          };
+        }),
+    );
+  });
+}
+
+export function delete_manager(
   system: ConversationSystem,
   database: Database,
   id: string,
   db_path: string,
-  principal?: Principal,
-): Promise<{ manager_id: string; title: string }> {
-  return manager_lifecycle_lock(id).run(() =>
-    run_recipient_lifecycle(`agent:manager_${id}`, async () => {
-      database.read((sql) => require_manager_can_delete(sql, id));
-      const target = { kind: 'manager' as const, id };
-      const generation = database.write((tx) => begin_recipient_lifecycle(tx, target));
-      release_admission_leases();
-      for (;;) {
-        const item = database.read((sql) => require_manager_can_delete(sql, id));
-        const current = read_agent_conversation(database, item.manager_agent_key);
-        if (current !== null) {
-          await system.kill(current, { reason: 'manager_deleted', principal });
-          database.write((tx) =>
-            tx.run(
-              'UPDATE agents SET conversation_id=NULL WHERE agent_key=? AND conversation_id=?',
-              [item.manager_agent_key, current],
-            ),
-          );
-        }
-        let quarantined: QuarantinedFiles | null = null;
-        let outcome: { manager_id: string; title: string } | null;
-        try {
-          outcome = database.write((tx) => {
-            require_manager_can_delete(tx, id);
-            if (
-              tx.get<{ conversation_id: string | null }>(
-                'SELECT conversation_id FROM agents WHERE agent_key=?',
-                [item.manager_agent_key],
-              )?.conversation_id != null
-            )
-              return null;
-            quarantined = quarantine_manager_files(db_path, id);
-            const deleted = delete_manager_rows(tx, id);
-            finish_recipient_lifecycle(tx, target, generation);
-            return deleted;
-          });
-        } catch (error) {
-          restore_quarantined_files(quarantined);
-          throw error;
-        }
-        if (outcome) {
-          purge_quarantined_files(quarantined);
-          return outcome;
-        }
+  options: {
+    principal: Principal;
+    now: () => number;
+    tickets?: ManagerTicketFate | null;
+  },
+): Promise<{
+  manager_id: string;
+  title: string;
+  moved_ticket_ids: string[];
+  deleted_ticket_ids: string[];
+}> {
+  const { principal, now, tickets = null } = options;
+  return run_manager_retirement(id, async () => {
+    const agents = database.read((sql): AgentToStop[] => {
+      require_manager_can_delete(sql, id, tickets);
+      const manager = {
+        kind: 'manager' as const,
+        id,
+        conversation_id: manager_conversation_id(sql, id),
+      };
+      if (tickets?.kind !== 'delete') return [manager];
+      const { confirmation } = preview_manager_deletion(sql, id);
+      if (tickets.confirmation != null && tickets.confirmation !== confirmation)
+        throw new PlannerError(
+          'revision_conflict',
+          "The Manager's Workers changed, so nothing was deleted. Check the new numbers and try again.",
+          { manager_id: id },
+        );
+      return [
+        manager,
+        ...manager_ticket_ids(sql, id).map((ticket_id) => ({
+          kind: 'ticket' as const,
+          id: ticket_id,
+          conversation_id: read_deletion_subject(sql, ticket_id).conversation_id,
+        })),
+      ];
+    });
+    const agreed = agents.flatMap((agent) => (agent.kind === 'ticket' ? [agent.id] : []));
+    let quarantined: QuarantinedFiles | null = null;
+    let saved = false;
+
+    /** All of the agreed Tickets go with the Manager, or nothing goes. */
+    function remove(tx: TransactionSql) {
+      const o = { principal, now: now() };
+      require_manager_can_delete(tx, id, tickets);
+      const conversation_ids = [manager_conversation_id(tx, id)];
+      const deleted_ticket_ids: string[] = [];
+      for (const ticket_id of agreed) {
+        // A Ticket that moved to another holder stays with it.
+        if (!tx.get('SELECT 1 FROM tickets WHERE id=? AND manager_id=?', [ticket_id, id])) continue;
+        conversation_ids.push(read_deletion_subject(tx, ticket_id).conversation_id);
+        hand_over_sources(tx, { kind: 'ticket', id: ticket_id }, CHIEF, o.now);
+        apply(tx, 'delete', ticket_id, o);
+        deleted_ticket_ids.push(ticket_id);
       }
-    }),
-  );
+      // A Ticket that arrived after the agreement was not agreed to. It moves to The Boss.
+      const moved_ticket_ids =
+        tickets === null
+          ? []
+          : hand_over_manager_work(tx, id, 'all', {
+              ...o,
+              to: tickets.kind === 'move' ? tickets.to : CHIEF_HOLDER,
+            });
+      return_outside_reviews(tx, id, o);
+      const deleted = delete_manager_rows(tx, id, o.now);
+      quarantined = quarantine_manager_files(db_path, id);
+      return { value: { ...deleted, moved_ticket_ids, deleted_ticket_ids }, conversation_ids };
+    }
+    try {
+      return await with_agents_stopped(
+        system,
+        { agents, origin: { reason: 'manager_deleted', principal }, for_good: true },
+        () => {
+          const outcome = database.write(remove);
+          saved = true;
+          return outcome;
+        },
+      );
+    } finally {
+      // The save decides, also when a later step fails.
+      if (saved) {
+        purge_quarantined_files(quarantined);
+        remove_moving_home(db_path, id);
+      } else restore_quarantined_files(quarantined);
+    }
+  });
 }

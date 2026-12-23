@@ -1,7 +1,6 @@
 import XCTest
 @testable import Panels
 
-/// The screen stays awake only while a recorder holds and the app is in the foreground.
 @MainActor final class KeepAwakeTests: XCTestCase {
     private var applied: [Bool] = []
 
@@ -50,21 +49,21 @@ import XCTest
         XCTAssertEqual(applied, [true, false, true, false])
     }
 
-    func testConversationSpeechCancelReleasesItsHold() {
+    func testConversationVoiceCancelReleasesItsHold() {
         let awake = makeAwake()
-        let speech = ConversationSpeech(awake: awake)
-        awake.hold(speech)
-        speech.cancel()
+        let recorder = VoiceRecorder(awake: awake)
+        awake.hold(recorder)
+        recorder.cancel()
         XCTAssertFalse(awake.isAwake)
     }
 
     func testReviewVoiceCancelAndPreserveReleaseTheirHold() {
         let awake = makeAwake()
-        let cancelled = ReviewVoiceCapture(awake: awake)
+        let cancelled = VoiceRecorder(awake: awake)
         awake.hold(cancelled)
         cancelled.cancel()
         XCTAssertFalse(awake.isAwake)
-        let preserved = ReviewVoiceCapture(awake: awake)
+        let preserved = VoiceRecorder(awake: awake)
         awake.hold(preserved)
         preserved.preserve()
         XCTAssertFalse(awake.isAwake)
@@ -84,7 +83,6 @@ import XCTest
         XCTAssertFalse(awake.isAwake, "The keyboard going away releases it")
     }
 
-    /// The other tests use a stand-in for the idle timer. This one reads the real property.
     func testRealIdleTimerIsDisabledWhileHeldAndRestoredAfter() {
         let awake = KeepAwake()
         let recorder = NSObject()

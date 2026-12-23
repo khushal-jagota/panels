@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { relative_manifest, sha256_file } from '../backup/evidence.ts';
-import { server_state_manifest, server_state_valid } from './inventory.ts';
+import { server_state_manifest } from './inventory.ts';
 import type { ServerStatePaths } from './contracts.ts';
 
 const roots: string[] = [];
@@ -34,8 +34,6 @@ async function fixture() {
   return { root, paths, put };
 }
 
-// Gap: backup proves only its small scope. A move must include secrets and served files,
-// exclude machine custody, and detect complete-set changes after relocation.
 test('the full inventory covers the five state classes and verifies the same bytes at another root', async () => {
   const f = await fixture();
   for (const excluded of [
@@ -57,7 +55,14 @@ test('the full inventory covers the five state classes and verifies the same byt
   ])
     await f.put(excluded);
   await f.put('files/tickets/example/artifacts/back\\slash.txt', 'backslash filename');
-  const manifest = await server_state_manifest(f.paths);
+  // A link among the served files stays on the machine, and the caller hears of it.
+  await mkdir(join(f.root, 'files/chief'));
+  await symlink('CLAUDE.md', join(f.root, 'files/chief/AGENTS.md'));
+  const left_out: string[] = [];
+  const manifest = await server_state_manifest(f.paths, {
+    leave_out: (path) => left_out.push(path),
+  });
+  expect(left_out).toEqual(['files/chief/AGENTS.md']);
   expect(Object.keys(manifest)).toEqual([
     'credential-secrets/key',
     'files/tickets/example/artifacts/back\\slash.txt',
@@ -85,19 +90,19 @@ test('the full inventory covers the five state classes and verifies the same byt
     apns_key_path: join(copy, 'secrets/push.p8'),
     update_token_path: join(copy, 'secrets/update-token'),
   };
-  expect(await server_state_valid(moved, manifest)).toBe(true);
+  expect(await server_state_manifest(moved)).toEqual(manifest);
   await writeFile(moved.update_token_path, 'changed token');
-  expect(await server_state_valid(moved, manifest)).toBe(false);
+  expect(await server_state_manifest(moved)).not.toEqual(manifest);
   await writeFile(moved.update_token_path, 'token');
   await unlink(join(copy, 'files/tickets/example/artifacts/evidence.png'));
-  expect(await server_state_valid(moved, manifest)).toBe(false);
+  expect(await server_state_manifest(moved)).not.toEqual(manifest);
   await writeFile(join(copy, 'files/tickets/example/artifacts/evidence.png'), 'image');
   await writeFile(join(copy, 'secrets/additional'), 'new secret');
-  expect(await server_state_valid(moved, manifest)).toBe(false);
+  expect(await server_state_manifest(moved)).not.toEqual(manifest);
 });
 
-// Gap: backup-v2 ignores links, but a full proof must refuse incomplete inventory.
-// SQLite WAL and external configured paths otherwise silently omit required state.
+// A full proof must refuse incomplete inventory, because SQLite WAL and external configured paths
+// otherwise silently omit required state.
 test('a full inventory refuses links, live WAL, and secrets outside its explicit folder', async () => {
   const f = await fixture();
   await symlink(f.paths.update_token_path!, join(f.root, 'skills/example/linked'));
@@ -128,8 +133,8 @@ async function rename_key_directory(root: string) {
   await symlink(join(root, 'elsewhere'), join(root, 'credential-secrets'));
 }
 
-// Gap: a move lists a running server. Its live WAL is expected, and the database entry
-// must come from the checked copy under the database's own name, or be absent.
+// A running server's live WAL is expected, and the database entry must come from the checked copy
+// under the database's own name, or be absent.
 test('a running inventory takes the database entry from its copy, or omits it', async () => {
   const f = await fixture();
   await f.put('record.sqlite-wal', 'live pages');

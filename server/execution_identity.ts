@@ -1,4 +1,3 @@
-/** Executor identity checks are shared by both peers, independently of the codec facade. */
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from './execution_configuration.ts';
 import { supported_machine_versions } from './client_versions/policy.ts';
 import { ExecutorValidationError } from './executor/protocol_errors.ts';
@@ -10,6 +9,7 @@ export const ORIGINAL_MAC_MACHINE_ID = 'ee17b608-a449-4966-a808-a791ba7df1c7';
 
 export interface ExecutorIdentity {
   supports_work_moves?: boolean;
+  supports_user_input_decline?: boolean;
   protocol_version: number;
   application_revision: string;
   build_id?: string;
@@ -23,7 +23,6 @@ export class ProtocolRefused extends ExecutorValidationError {
     this.name = 'ProtocolRefused';
   }
 }
-/** A refusal reason completes a sentence that starts with the machine's name. */
 export const NEEDS_UPDATE = 'needs an update';
 export const VERSION_INCOMPATIBLE = 'has an incompatible version';
 function is_integer(value: unknown): value is number {
@@ -51,7 +50,6 @@ export function valid_uuid(text: string): boolean {
   while (end > start && (hex[end - 1] === '{' || hex[end - 1] === '}')) end--;
   hex = hex.slice(start, end).replaceAll('-', '');
   if (Array.from(hex).length !== 32 || /[\u001c-\u001f]/u.test(hex)) return false;
-  // Retain the wire's ASCII forms without interpreting Unicode digits as hex.
   return /^\+?(?:0[xX]_?)?[a-fA-F0-9](?:_?[a-fA-F0-9])*$/.test(strip(hex));
 }
 export function validate_identity(
@@ -63,6 +61,11 @@ export function validate_identity(
     typeof identity.supports_work_moves !== 'boolean'
   )
     throw new ProtocolRefused('machine work-move capability has wrong type');
+  if (
+    identity.supports_user_input_decline !== undefined &&
+    typeof identity.supports_user_input_decline !== 'boolean'
+  )
+    throw new ProtocolRefused('machine question-decline capability has wrong type');
   if (typeof identity.application_revision !== 'string' || !strip(identity.application_revision))
     throw new ProtocolRefused('application revision must be a nonempty diagnostic label');
   if (identity.build_id !== undefined && !/^[0-9a-f]{64}$/.test(identity.build_id))
@@ -111,8 +114,14 @@ export function parse_identity(
     throw new ProtocolRefused('machine build identity has wrong type');
   if (Object.hasOwn(raw, 'supports_work_moves') && typeof raw.supports_work_moves !== 'boolean')
     throw new ProtocolRefused('machine work-move capability has wrong type');
+  if (
+    Object.hasOwn(raw, 'supports_user_input_decline') &&
+    typeof raw.supports_user_input_decline !== 'boolean'
+  )
+    throw new ProtocolRefused('machine question-decline capability has wrong type');
   const identity: ExecutorIdentity = {
     supports_work_moves: (raw.supports_work_moves ?? false) as boolean,
+    supports_user_input_decline: (raw.supports_user_input_decline ?? false) as boolean,
     ...(raw.build_id === undefined ? {} : { build_id: raw.build_id as string }),
     protocol_version: raw.protocol_version as number,
     application_revision: raw.application_revision as string,

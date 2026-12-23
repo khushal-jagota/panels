@@ -1,4 +1,3 @@
-/** Diagnostic identity for this CLI installation. Authentication remains separate. */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
@@ -26,11 +25,9 @@ function installed_version(): string {
   return (version = revision && /^[a-f0-9]{40}$/.test(revision) ? revision : 'development');
 }
 
-export function cli_client_identity(env: NodeJS.ProcessEnv): ClientIdentity {
-  const device_id =
-    env.PLAN_EXECUTOR_ID?.trim() ||
-    createHash('sha256')
-      .update(JSON.stringify([hostname(), homedir()]))
-      .digest('hex');
+export function cli_client_identity(): ClientIdentity {
+  const device_id = createHash('sha256')
+    .update(JSON.stringify([hostname(), homedir()]))
+    .digest('hex');
   return { kind: 'cli', device_id, version: installed_version() };
 }

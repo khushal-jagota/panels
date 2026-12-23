@@ -6,7 +6,7 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 
 - **Subjects.** Tickets, the Chief, Managers, and Regular Staff itself (for the stall alarm). Preferences are per subject class: all Managers share one switch per kind,  A Chief preference never changes the matching Ticket preference.
 - **Attention flags.** Each subject can have an unread message, an open question, or a failure. Tickets also track Paired stages and approvals. An available Paired stage keeps its alert unless the Chief or a Manager holds its proposal for review. That handoff also stops queued Paired alerts. Only proposals that await the owner's decision trigger approval alerts.
-- **Edges.** A flag flipping from false to true is an edge. Apart from the Regular Staff alarms below, an edge is the only thing that can notify.
+- **Edges.** A flag flipping from false to true is an edge. Apart from the Regular Staff alarms below and a [refused iPhone reply](#native-ios-push), an edge is the only thing that can notify.
 - **The policy.** One decision door that turns an edge into a push or drops it, according to the owner's preferences.
 - **Devices.** Browsers use Web Push. The service worker checks links against the same destinations that the sender uses. Backup failures, update failures and stalls without a single Ticket keep their warning text and open Regular Staff home. The iPhone app uses APNs. The [desktop app](#desktop-app) uses a live stream.
 - **Regular Staff alarms.** Regular Staff itself is a subject with two switches, Stalled work and Backup failed. The stall watchdog unit sends the first when work stops moving or the server's stall checker stops. A backup sends the second when its copy of the database fails SQLite's integrity check, in the nightly backup or the update snapshot. Both run outside the server, so they have no edge and do not pass the policy, but each reads its switch. Each also messages the Chief, when the server is up. See [Executor](executor.md) for the watchdog and [Backups](backups.md).
@@ -31,13 +31,13 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 
 ## How it works
 
-The writer records the flag and the edge in the same transaction as the change that caused them. A Ticket's flags follow the change list of the Ticket core: after each change through `apply()`, the attention observer works out the flags of every Ticket that the change named, with one rule. The start-up reconciliation uses the same rule. A conversation event updates the flags of its Ticket, Manager or Chief by the same rule.
+The writer records the flag and the edge in the same transaction as the change that caused them. A Ticket's flags follow the change list of the Ticket core: after each change through `apply()`, the attention observer works out the flags of every Ticket that the change named, with one rule. The start-up reconciliation uses the same rule. When a conversation publishes a new [status](conversations.md), the same transaction updates the flags of its Ticket, Manager or Chief.
 
 A background pass later turns edges into deliveries, so several commits stay distinct even when one pass sends them. The pass wakes only after a commit that changed a flag, a Review skip, or a phone's Live Activity report, because only those can make a push due. A rolled-back write wakes nothing. A timer runs the pass every minute for retries. Each device gets its own delivery, retried with backoff. Deleting a Ticket or Manager deletes its notification rows in the same transaction, so the pass never scans for orphans. Start removes any left from before that rule. An expired subscription disables that device. Before each send, Regular Staff checks that the attention is still current and fresh. Stale deliveries expire without clearing the attention that they describe.
 
 [Ticket rules](tickets.md) govern task alerts and queued delivery. Done and backlogged Tickets have no tasks. A blocker suspends assignment and approval. Open requests still qualify unless the Ticket's Manager is settled. Message and failure alerts still report events.
 
-Regular Staff saves each conversation’s flags with the last event they cover. At startup, Regular Staff reads only newer events unless the saved result is outdated or invalid. A background check replays the full history, corrects differences and logs them.
+At startup, each conversation publishes its status first, and the flags then follow it. Neither step reads the full history. A flag that rises at startup takes the time of the newest event, so an old failure sends no late alert.
 
 The flags are separate because the events are separate. Held as one flag, a message and an ask that arrived second would raise no edge and reach nobody. Questions and permission requests expire with their turn. A pending key request still needs an answer after the turn ends.
 
@@ -51,8 +51,8 @@ Regular Staff can be installed from the browser. Pushes need HTTPS outside local
 
 ## Decisions that shape it
 
-- Only edges notify, apart from the Regular Staff alarms. A flag that stays true does not keep pushing, and a correction never pushes.
-- Every push passes the one policy door. Sources never call delivery. Delivery checks the retained attention flags.
+- Only edges notify, apart from the Regular Staff alarms and a refused iPhone reply. A flag that stays true does not keep pushing, and a correction never pushes.
+- Every push of an edge passes the one policy door. Sources never call delivery. Delivery checks the retained attention flags.
 - Push providers and the lock screen receive the bounded message preview. The full transcript, prompt, attachment contents, and text of asks stay in Regular Staff. System notification preview controls determine what the locked device displays.
 - Preferences are by class, not by item, so a new Manager needs no setup.
 
@@ -75,7 +75,16 @@ The desktop app holds one live stream, `GET /api/notifications/desktop`, while i
 The native app uses Apple Push Notification service (APNs). Press and hold a message notification to reply after device authentication. The app saves that reply in its ordinary outbox, addressed to the original conversation. The outbox sends it again with the same identity until the server answers. The action can launch the app in the background without an extension. The system permits one bounded delivery attempt, and pending work resumes when the app next opens. The browser keeps its
 existing Web Push path. Each path records delivery separately for the same attention
 edge and notification preference. Native retries stop after five minutes or five attempts.
+When home accepted such a reply and the agent refuses it later, home sends one push to the iPhone that sent it. The
+app adds `notification_name`, the name on the alert that the owner answered, and home keeps it with the message. The
+push says “Reply not delivered” with that name. It holds no reply text and no reason. Its identifier is the one that
+the app gives its own alert, `reply-failed-<message>`. `GET /api/conversation/owner-sends/<message>` then says `refusal_has_push`,
+and the app shows no alert of its own. The message row holds the state of the push, because this is no attention
+flag. The delivery pass sends it and tries again each time it runs, for five minutes. A resend stops it. There is no
+switch for it, and a message withdrawn without a reason sends nothing.
 Native push for other homes is deferred. The stock app does not require the owner to provision Apple credentials.
+
+For a [reply from a notification](../ios/NOTIFICATIONS.md), the iPhone checks the final result after acceptance for up to a day. A refusal shows a local alert unless the conversation is visible. A tap opens the original conversation. Waiting and unconfirmed replies stay quiet. If the app is suspended, the check resumes when it opens.
 
 ## Review Live Activity
 
@@ -102,11 +111,27 @@ Its launcher passes them to the server:
 - `PLAN_APNS_TEAM_ID`: the Apple developer team ID.
 - `PLAN_APNS_BUNDLE_IDS`: the allowed bundle IDs, separated by commas.
 
+A [server move](executor.md#moving-the-server) takes the key and these settings to the new server. Its settings file
+holds them as `apns_key_id`, `apns_team_id` and `apns_bundle_ids`, and the key is `secrets/apns-key.p8` in its data
+folder. The registrations of the phones are in the database, so no phone registers again.
+
 Use a canonical HTTPS origin and the configured Tailscale ingress. Device registration
 requires the owner identity from that ingress. A token or client identity header is not
 a login. `PUT /api/notifications/apns/devices` registers the device token, bundle ID, and
 `development` or `production` environment. `DELETE` revokes the same registration even
 after the operator removes the key. Tokens never appear in adapter logs.
+The server also records which app installation registered a token or a browser push
+subscription, from its client identity header. Remove on the Devices list deletes that
+app's tokens and subscriptions, with their queued pushes and Live Activities, so its
+notifications stop at once. A Mac app's open notification stream ends before its next
+notification or keep-alive. A token or subscription from before this record names no app
+until that iPhone or browser registers again, which it does each time it opens. Remove on
+an iPhone therefore also deletes the tokens that name no app, and Remove on a browser the
+subscriptions that name none.
+
+When an iPhone changes to another home, it asks the old home to revoke its token. If the
+old home is off, the iPhone says so once and asks again each time the app opens. Until the
+old home answers, or removes the iPhone from its Devices list, its notifications can arrive.
 
 For TestFlight, use an Apple developer membership, an App Store Connect app with the
 matching bundle ID, push capability, and the production APNs environment. Release builds for physical iPhones enable server registration by default.

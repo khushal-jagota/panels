@@ -3,31 +3,33 @@ import Foundation
 struct ManagerDetail: Codable, Identifiable, Sendable {
     let id: String
     let title: String
-    let project: String
-    let projectId: String
+    let project: String?
+    let projectId: String?
     let goal: String
     let recap: String
+    var recapRequestedAt: Double? = nil
     let conversationSignal: ConversationSignal?
     let settled: Bool?
+    var archivedAt: Double? = nil
     let manager: ManagerAgent
     let tickets: [ManagerTicket]
     let artifacts: [ManagedArtifact]
     let conversationHistory: [ConversationHistoryEntry]
 }
 struct ManagerAgent: Codable, Sendable { let agentKey: String; let conversationId: String?; let launchConfiguration: EmployeeConfiguration }
-struct EmployeeConfiguration: Codable, Sendable { let employeeBackend: String; let employeeLaunchModel: String?; let employeeLaunchReasoningEffort: String? }
+struct EmployeeConfiguration: Codable, Equatable, Sendable { let employeeBackend: String; let employeeLaunchModel: String?; let employeeLaunchReasoningEffort: String? }
 struct ConversationHistoryEntry: Codable, Sendable { let conversationId: String; let createdAt: Double }
 struct ManagerTicket: Codable, Identifiable, Sendable {
     var integrityError: TicketIntegrityIssue? = nil
     var locale: String? = nil
     var machineId: String? = nil
+    var machineName: String? = nil
     let id: String
     let title: String
     let recap: String
     let recapPreview: String
     var stage: String
     let ticketStatus: String
-    /// Where the server placed the Ticket.
     var group: String?
     let workerType: String?
     let isBacklogged: Bool
@@ -38,10 +40,11 @@ struct ManagerTicket: Codable, Identifiable, Sendable {
     var awaitingApproval: Bool
     var awaitingAgentApproval: Bool
     var agentState: String
+    var stageDisplay: ViewTicketValue.StageDisplay? = nil
     let assigned: Bool
     let activityAt: Double?
     var conversationSignal: ConversationSignal?
-    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, id, title, recap, recapPreview, stage, ticketStatus, group, workerType, isBacklogged, blocked, hasPendingProposal, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, agentState, assigned, activityAt, conversationSignal }
+    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, machineName, id, title, recap, recapPreview, stage, ticketStatus, group, workerType, isBacklogged, blocked, hasPendingProposal, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, agentState, stageDisplay, assigned, activityAt, conversationSignal }
 }
 
 extension ManagerTicket {
@@ -55,6 +58,7 @@ extension ManagerTicket {
         integrityError = issue
         locale = try c.decodeIfPresent(String.self, forKey: .locale)
         machineId = try c.decodeIfPresent(String.self, forKey: .machineId)
+        machineName = try c.decodeIfPresent(String.self, forKey: .machineName)
         id = try required(String.self, .id, broken: "")
         title = try required(String.self, .title, broken: "")
         recap = try required(String.self, .recap, broken: issue?.reason ?? "")
@@ -71,6 +75,7 @@ extension ManagerTicket {
         awaitingApproval = try required(Bool.self, .awaitingApproval, broken: false)
         awaitingAgentApproval = try required(Bool.self, .awaitingAgentApproval, broken: false)
         agentState = try required(String.self, .agentState, broken: "errored")
+        stageDisplay = try c.decodeIfPresent(ViewTicketValue.StageDisplay.self, forKey: .stageDisplay)
         assigned = try required(Bool.self, .assigned, broken: false)
         activityAt = try c.decodeIfPresent(Double.self, forKey: .activityAt)
         conversationSignal = try ConversationSignal.row(from: decoder)

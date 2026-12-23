@@ -1,31 +1,23 @@
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../../../../server/review_skips/contracts.ts';
 import type { ReviewHistoryKey } from '../navigation/contracts';
 
-/**
- * Storage and wire helpers for unsent offline Review skips.
- *
- * The server evaluates skips against live Review items (`GET /api/review/queue`) and stamps every
- * skip mark. The browser only persists skips that have not reached `POST /api/review-skips` yet.
- */
 export type SkipMarks = ReviewSkipMarks;
 export type SkipList = Record<string, ReviewSkipEntry>;
 
-/** The most skips one write sends. */
-export const SKIP_LIMIT = 500;
+import { REVIEW_SKIP_LIMIT as SKIP_LIMIT } from "../../../../server/shared/limits";
+export { SKIP_LIMIT };
 const STORED_VERSION = 1;
 
 export function skipKey(key: ReviewHistoryKey): string {
   return JSON.stringify([key.kind, key.id]);
 }
 
-/** Keeps the newest `limit` unsent skips. */
 export function limitSkips(list: SkipList, limit = SKIP_LIMIT): SkipList {
   const entries = Object.entries(list);
   if (entries.length <= limit) return list;
   return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, limit));
 }
 
-/** What storage holds. Anything invalid reads as no unsent skips and never throws. */
 export function parseSkips(raw: string | null): SkipList {
   try {
     const value: unknown = JSON.parse(raw ?? 'null');
@@ -52,16 +44,6 @@ export function parseSkips(raw: string | null): SkipList {
 
 export function stringifySkips(list: SkipList): string {
   return JSON.stringify({ version: STORED_VERSION, entries: list });
-}
-
-export function sameSkips(left: SkipList, right: SkipList): boolean {
-  return stringifySkips(left) === stringifySkips(right);
-}
-
-export function skipsToWire(list: SkipList): ReviewSkipEntry[] {
-  return Object.keys(list)
-    .sort()
-    .map((key) => list[key]!);
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

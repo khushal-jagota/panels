@@ -1,16 +1,14 @@
-/** Streamed CLI files share the conversation store and travel only with their submission. */
 import type { Database } from '../core/database/contracts.ts';
 import type { Principal, RequestContext } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { admitMessage, principal } from '../core/authority/intake.ts';
 import { is_record } from '../core/records.ts';
-import { VideoSendAdmission } from '../conversation/video_send_admission.ts';
+import { AttachmentSendAdmission } from '../conversation/attachment_send_admission.ts';
 import {
-  VideoUploadError,
+  AttachmentUploadError,
   type UploadDestination,
-} from '../conversation/video_uploads/contracts.ts';
-import type { VideoUploadService } from '../conversation/video_uploads/service.ts';
-import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
+} from '../conversation/attachment_uploads/contracts.ts';
+import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 
 export { principal };
 function destination(
@@ -37,7 +35,7 @@ function destination(
 }
 
 export async function receive_message_attachment(
-  uploads: VideoUploadService,
+  uploads: AttachmentUploadService,
   context: RequestContext,
   query: unknown,
   content_length: string | undefined,
@@ -63,7 +61,7 @@ export async function receive_message_attachment(
     const ready = await uploads.transfer(reserved.upload_id, chunks);
     return { upload_id: ready.upload_id };
   } catch (error) {
-    if (error instanceof VideoUploadError) throw new PlannerError('validation', error.message);
+    if (error instanceof AttachmentUploadError) throw new PlannerError('validation', error.message);
     throw error;
   }
 }
@@ -76,16 +74,15 @@ export function scoped_message_attachments(
   message: string,
   message_id: string | null,
   refs: unknown,
-): VideoSendAdmission | null {
+): AttachmentSendAdmission | null {
   if (refs === undefined) return null;
   if (!Array.isArray(refs) || !refs.length || refs.some((ref) => typeof ref !== 'string' || !ref))
     throw new PlannerError('validation', 'Attachment upload IDs must be a nonempty list.');
   if (!message_id?.trim())
     throw new PlannerError('validation', 'Attachments require a message ID.');
-  return new VideoSendAdmission(
+  return new AttachmentSendAdmission(
     database,
     db_path,
-    new ConversationMessageFiles(db_path),
     destination(context, target, message_id),
     [
       { piece: 'text', text: message },

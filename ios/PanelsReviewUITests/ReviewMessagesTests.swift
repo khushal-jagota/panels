@@ -1,10 +1,9 @@
 import XCTest
 import UIKit
 
-/// Reuses the offline harness: real SwiftUI, persisted outbox and loopback HTTP only.
 final class ReviewMessagesTests: XCTestCase {
-    /// The SwiftUI button and card exit must react while the app's unread request
-    /// is still held on the wire. The host test covers the sequence race.
+    /// The button and card exit must react while the app's unread request is still held on the
+    /// wire.
     @MainActor func testFirstTapReplyWhileUnreadRefreshWaits() async throws {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
@@ -59,6 +58,4 @@ final class ReviewMessagesTests: XCTestCase {
         add(shot)
         _ = try await proof("release-review-read")
     }
-
-    // This one-off walkthrough needs explicit live-read authorization before use.
 }

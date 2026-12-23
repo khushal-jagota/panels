@@ -1,4 +1,3 @@
-/** Production journal construction has one shared codec and one fixed worker entry. */
 import * as protocol from '../../protocol.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type {

@@ -1,0 +1,53 @@
+import SwiftUI
+
+struct WorkerTypesView: View {
+    @Environment(AppStore.self) private var store
+    @State private var search = ""
+    private var workersResource: ResourceHandle<SettingsWorkers> { store.resources.handle(SettingsResources.workers) }
+    private var typesResource: ResourceHandle<SettingsWorkerTypes> { store.resources.handle(SettingsResources.workerTypes) }
+    private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(machineID: nil) }
+
+    var body: some View {
+        List {
+            if let workers = workersResource.value?.workers {
+                let rows = workers.sorted { $0.label < $1.label }
+                    .map { (worker: $0, label: InlineMarkdown.label($0.label), words: store.modelWords($0.launchDefaults, in: catalog.value)) }
+                    .filter { SettingsModelWords.matches(search, in: [$0.label, $0.words.text]) }
+                if rows.isEmpty {
+                    MoreSelectableText(workers.isEmpty ? "No Worker types yet." : "No matching Worker types", color: PanelsTheme.muted)
+                        .listRowBackground(Color.clear)
+                } else {
+                    Section {
+                        ForEach(rows, id: \.worker.id) { row in
+                            SettingsLink(route: .settingsPage(.workerType(row.worker.workerType)), copies: row.label + "\n" + row.words.text) {
+                                SettingsRow(row.label, detail: stages(of: row.worker)) {
+                                    if store.workerTypeEditor(row.worker.workerType).hasProblem { WorkerTypeProblemDot() }
+                                    SettingsModelValue(words: row.words)
+                                }
+                            }
+                        }
+                    }.listRowBackground(PanelsTheme.raised)
+                }
+            } else {
+                ReadPlaceholder(label: "Reading Worker types…", error: workersResource.error) { await load() }
+            }
+        }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a Worker type or model")
+        .panelsNavigationTitle("Worker types").panelsScreen()
+        .resourceDemand(workersResource).resourceDemand(typesResource).resourceDemand(catalog)
+        .panelsRefreshable { await load() }
+    }
+
+    /// The line keeps its space while the stages are on their way, so no row moves.
+    private func stages(of worker: SettingsWorker) -> String {
+        guard let types = typesResource.value?.workerTypes else { return typesResource.error == nil ? " " : "Stages unavailable" }
+        guard let count = types.first(where: { $0.workerType == worker.workerType })?.stages.count else { return "Stages unavailable" }
+        return count == 1 ? "1 stage" : "\(count) stages"
+    }
+
+    @MainActor private func load() async {
+        async let workers: Void = workersResource.refreshNow()
+        async let types: Void = typesResource.refreshNow()
+        _ = await (workers, types)
+    }
+}

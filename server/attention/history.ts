@@ -1,3 +1,4 @@
+import { ticket_manager_fields } from '../managers/supervisors.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 function installed(sql: TransactionSql): boolean {
@@ -10,11 +11,8 @@ function destination(sql: TransactionSql, id: string): unknown {
     id: string;
     title: string;
     project_id: string | null;
-    manager_id: string | null;
-  }>(
-    "SELECT t.id,t.title,CASE WHEN t.manager_kind='manager' THEN m.project_id ELSE t.project_id END AS project_id,t.manager_id FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id WHERE t.id=?",
-    [id],
-  );
+    manager_id: string;
+  }>('SELECT id,title,project_id,manager_id FROM tickets WHERE id=?', [id]);
   return row
     ? {
         kind: 'ticket',
@@ -22,7 +20,7 @@ function destination(sql: TransactionSql, id: string): unknown {
         title: row.title,
         url: `/#/workspace/${id}`,
         project_id: row.project_id,
-        manager_id: row.manager_id,
+        manager_id: ticket_manager_fields(row.manager_id).manager_id,
         attribution_basis: 'recorded',
       }
     : null;

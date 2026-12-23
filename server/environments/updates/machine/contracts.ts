@@ -1,7 +1,6 @@
-/** Existing VPS/Mac update wire channel. */
 import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type { MachineUpdateOperations } from '../contracts.ts';
-import type { PresenceJudgement, PresenceRecord } from '../../../executor/contracts.ts';
+import type { PresenceRecord } from '../../../executor/contracts.ts';
 import type { FileUpdateAttemptStore } from '../attempts.ts';
 import type {
   PublishedUpdate,
@@ -15,6 +14,7 @@ import type {
   MacUpdateCheck,
   MacUpdateReport,
   MacUpdateStatus,
+  PresenceClass,
 } from '../../../executor/wire.generated.ts';
 export type {
   MacRuntimeManifest,
@@ -28,12 +28,13 @@ export type {
 } from '../../../executor/wire.generated.ts';
 
 export interface MachineUpdateHealthRead {
-  readonly presence: PresenceJudgement['presence'];
+  readonly presence: PresenceClass;
   readonly identity: PresenceRecord['identity'];
 }
 export interface MachineUpdateCompositionContext {
   readonly root: string;
-  readonly machine_id?: string;
+  /** The machine whose update records lie directly in `root`. */
+  readonly machine_id: string;
   readonly archive_root?: string;
   readonly platform?: string;
   readonly platform_for?: (machine_id: string) => string;

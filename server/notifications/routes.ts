@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
@@ -16,6 +16,15 @@ import * as live_activity_data from './live_activity_data.ts';
 import { desktop_notification_streams } from './desktop_streams.ts';
 import { LIVE_HEARTBEAT_MS } from '../live_updates/contracts.ts';
 import { STREAM_RETRY_FRAME } from '../core/http/live_streams/configuration.ts';
+import { declared_client } from '../client_versions/identity.ts';
+import { client_removed } from '../client_versions/data.ts';
+import { read_server_location } from '../server_link/data.ts';
+import type { ClientKind } from '../client_versions/contracts.ts';
+/** The app that registers a token, so that Remove on the Devices list can delete it. */
+function client_device_id(request: FastifyRequest, kind: ClientKind): string | null {
+  const client = declared_client(request.headers['x-panels-client']);
+  return client?.kind === kind ? client.device_id : null;
+}
 function settings(sql: ReadSql) {
   const preferences = data.resolved_preferences(sql);
   const identity = data.read_web_push_identity(sql);
@@ -61,13 +70,33 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get('/notifications/desktop', { config: { uncompressed: true } }, async (request, reply) => {
     const stream = new Readable({ read() {} });
     stream.push(STREAM_RETRY_FRAME);
+    // The Mac app counts the stream as lost after 2.5 of these.
+    stream.push(`data: ${JSON.stringify({ heartbeat_ms: LIVE_HEARTBEAT_MS })}\n\n`);
+    // Remove on another device ends an open stream before its next notification or keep-alive.
+    // The Mac app's reconnect is then refused as removed, and the app erases itself.
+    const client = declared_client(request.headers['x-panels-client']);
+    let ended = false;
+    // A server that moved ends it too. The reconnect then gets the new address.
+    const finished = (): boolean => {
+      if (ended) return true;
+      const over = services.database.read(
+        (sql) =>
+          read_server_location(sql)?.state === 'moved' ||
+          (client !== null && client_removed(sql, client)),
+      );
+      if (!over) return false;
+      ended = true;
+      stream.push(null);
+      return true;
+    };
     const stop_listening = desktop_notification_streams(services.database).listen(
       (notification) => {
-        if (!stream.destroyed) stream.push(`data: ${JSON.stringify(notification)}\n\n`);
+        if (!stream.destroyed && !finished())
+          stream.push(`data: ${JSON.stringify(notification)}\n\n`);
       },
     );
     const timer = setInterval(() => {
-      if (!stream.destroyed) stream.push(': keep-alive\n\n');
+      if (!stream.destroyed && !finished()) stream.push(': keep-alive\n\n');
     }, LIVE_HEARTBEAT_MS);
     timer.unref();
     desktop_streams.add(stream);
@@ -157,6 +186,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           endpoint: body.endpoint,
           p256dh: body.keys.p256dh,
           auth: body.keys.auth,
+          client_device_id: client_device_id(request, 'browser'),
           now: services.clock.nowUnix(),
         }).subscription_id,
       }));
@@ -178,7 +208,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!config.bundle_ids.includes(request.body.bundle_id))
       throw new PlannerError('validation', 'native push bundle ID is not allowed');
     const registration_version = services.database.write((sql) =>
-      apns_data.register_device(sql, { ...request.body, now: services.clock.nowUnix() }),
+      apns_data.register_device(sql, {
+        ...request.body,
+        client_device_id: client_device_id(request, 'ios'),
+        now: services.clock.nowUnix(),
+      }),
     );
     return { registered: true, registration_version };
   });

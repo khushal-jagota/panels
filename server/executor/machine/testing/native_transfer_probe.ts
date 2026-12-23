@@ -1,10 +1,9 @@
-/** Run the released Mac file worker and HTTP transfer code with the package's Node. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { ExecutorIdentity } from '../../../execution_identity.ts';
+import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../../../execution_identity.ts';
 
 const input = JSON.parse(await readFile(process.argv[2]!, 'utf8')) as {
   runtime: string;
@@ -20,10 +19,10 @@ const { FilesService } = await load('server/executor/machine/files.ts');
 const { MachineHttpClient } = await load('server/executor/machine/transport/http.ts');
 const { MachineFileTransport } = await load('server/executor/machine/transport/files.ts');
 const files = new FilesService();
-const client = new MachineHttpClient(input.origin, 'test-executor', input.identity);
+const client = new MachineHttpClient(input.origin, ORIGINAL_MAC_MACHINE_ID, input.identity);
 const transport = new MachineFileTransport(client, files);
 try {
-  await client.ensure_credential(input.credential_path);
+  await client.use_saved_credential(input.credential_path);
   const target = join(input.root, 'downloaded.bin');
   const digest = await transport.download_command_file(
     'rehearsal-command',

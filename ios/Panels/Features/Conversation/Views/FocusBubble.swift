@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Limit the proposal before Markdown measures its lines. Short messages
-/// keep their natural width, and wide tables get a bounded scroll view.
 struct FocusWidth: Layout {
     var fraction = PanelsTheme.Focus.width
 
@@ -18,8 +16,8 @@ struct FocusWidth: Layout {
     }
 }
 
-/// Keep the last clock measurement in this thread. A reply takes it once,
-/// even if the lazy stack later materializes the same row again.
+/// A reply takes the last clock measurement once, even if the lazy stack later materializes the
+/// same row again.
 final class FocusClockSize {
     var turn: String?
     var size = CGSize.zero
@@ -34,7 +32,6 @@ extension EnvironmentValues {
     @Entry var focusHandoff: FocusHandoff? = nil
 }
 
-/// Reveal the final layout from the clock's bottom left. Nothing rewraps.
 private struct FocusReveal: Shape {
     var start: CGSize
     var progress: CGFloat
@@ -58,7 +55,7 @@ struct FocusBubble<Content: View>: View {
     @State private var start = CGSize.zero
     @State private var progress: CGFloat = 1
     var own = false
-    var failed = false
+    var refused = false
     var clock = false
     @ViewBuilder var content: () -> Content
 
@@ -68,9 +65,10 @@ struct FocusBubble<Content: View>: View {
             content()
                 .opacity(progress)
                 .padding(.horizontal, PanelsTheme.Focus.bubbleInset).padding(.vertical, 9)
-                .background(own ? PanelsTheme.Focus.bubbleOwn : PanelsTheme.Focus.bubble, in: shape)
+                .background(refused ? .clear : own ? PanelsTheme.Focus.bubbleOwn : PanelsTheme.Focus.bubble, in: shape)
                 .overlay {
-                    if failed { shape.strokeBorder(PanelsTheme.Item.failure, lineWidth: 1.5) }
+                    if !own { shape.strokeBorder(PanelsTheme.cardEdge) }
+                    if refused { shape.strokeBorder(PanelsTheme.Focus.bubbleOwn, lineWidth: 1.5) }
                 }
                 .clipShape(FocusReveal(start: start, progress: progress))
                 // The stack already accounts for the new height. Keep the
@@ -95,27 +93,30 @@ struct FocusBubble<Content: View>: View {
     }
 }
 
-/// Only Ticket, Subagent and Background task use the compact item shape.
 struct FocusItemBubble: View {
     let line: ConversationItemLine
+    var turning = true
 
     var body: some View {
         FocusWidth(fraction: PanelsTheme.Focus.itemWidth) {
             HStack(spacing: 8) {
-                ConversationItemIcon(mark: line.mark, size: 16)
+                if line.status == .running { ConversationItemRing(turning: turning) }
+                else { ConversationItemIcon(mark: line.mark, size: 16) }
                 Text(line.displayLabel).layoutPriority(1)
                 if let name = line.displayPreview {
-                    Text(name).font(.caption).foregroundStyle(PanelsTheme.Item.system).lineLimit(1)
+                    Text(name).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.system).lineLimit(1)
+                }
+                if let ended = line.ended {
+                    Text(ended).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.system).fixedSize()
                 }
             }
-            .font(.subheadline).foregroundStyle(PanelsTheme.strong)
+            .font(ConversationTypography.body).foregroundStyle(PanelsTheme.strong)
             .padding(.vertical, 9).padding(.leading, 12).padding(.trailing, 14)
-            .background(PanelsTheme.Focus.bubble, in: RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular))
+            .contentShape(Rectangle())
         }
     }
 }
 
-/// Keep the reply against the clock’s bottom edge during the reveal.
 private struct FocusBottomAnchor: GeometryEffect {
     var height: CGFloat
     let enabled: Bool
@@ -128,60 +129,5 @@ private struct FocusBottomAnchor: GeometryEffect {
     func effectValue(size: CGSize) -> ProjectionTransform {
         let shift = enabled && height > 0 ? (size.height - height) * factor : 0
         return ProjectionTransform(CGAffineTransform(translationX: 0, y: shift))
-    }
-}
-
-/// A row reports its own final height, including its gap. The stack's estimated
-/// height never participates, even when an estimate changes with a real reply.
-struct FocusMeasurements: PreferenceKey {
-    static var defaultValue: FocusThreadFrame { .init() }
-    static func reduce(value: inout FocusThreadFrame, nextValue: () -> FocusThreadFrame) {
-        let next = nextValue()
-        value.viewport = next.viewport ?? value.viewport
-        value.measured.merge(next.measured) { _, new in new }
-    }
-}
-
-/// The layout moves straight to the new bottom. Offset it by the unplayed
-/// part of the measured change, including any move still in progress.
-private struct FocusShift: GeometryEffect {
-    let enabled: Bool
-    let target: CGFloat
-    var animatableData: CGFloat
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(CGAffineTransform(translationX: 0, y: enabled ? target - animatableData : 0))
-    }
-}
-
-struct FocusThreadMotion: ViewModifier {
-    let following: Bool
-    let ids: [String]
-    let tap: FocusThreadFrame.Tap?
-    @State private var previous = FocusThreadFrame()
-    @State private var distance: CGFloat = 0
-
-    func body(content: Content) -> some View {
-        content
-            .background {
-                if !ids.isEmpty {
-                    GeometryReader { proxy in
-                        Color.clear.preference(key: FocusMeasurements.self, value: .init(
-                            viewport: proxy.bounds(of: .scrollView)?.height))
-                    }
-                }
-            }
-            .modifier(FocusShift(enabled: following, target: distance, animatableData: distance))
-            .transformPreference(FocusMeasurements.self) {
-                $0.ids = ids
-                $0.tap = tap
-            }
-            .onPreferenceChange(FocusMeasurements.self) { frame in
-                let shift = following ? frame.shift(from: previous) : 0
-                previous = frame
-                if shift != 0 {
-                    withAnimation(PanelsTiming.move.animation) { distance += shift }
-                }
-            }
-            .onDisappear { previous = .init() }
     }
 }

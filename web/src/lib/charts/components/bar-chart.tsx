@@ -1,18 +1,14 @@
-/** Production adapter of the approved app.tsx BarCard (period and composition). */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useReducedMotion } from 'motion/react';
 import { Chart, registerables, type ChartDataset } from 'chart.js';
 import type { CategoryChartRange, ChartBlock, ChartSeries, ChartProjection } from '../../pageKit/contracts';
 import type { LineChartDatum } from './line-chart-integrated';
-import { chartHeadline, chartTone, formatReading, formatAxisTick, hasWholeAxis, chartReadings, categoryRange, seriesKey } from '../presentation';
+import { chartHeadline, chartTone, formatReading, formatWrittenReading, formatAxisTick, hasWholeAxis, chartReadings, categoryRange, seriesKey } from '../presentation';
 import { motionTokens } from '../lib/chart-motion';
 import { SeriesLegend } from './series-legend';
 import { ChartInspectionContent } from './chart-inspection-content';
 import { seriesColor } from './indicators';
 
-export const comparisonColor = seriesColor;
-
-// A grouped project chart has one series. Give each point the colour of its position.
 export function projectBarColours(range: CategoryChartRange | undefined): Map<string, string> {
   return new Map(range?.series[0]?.points.map((point, index) => [point.key, seriesColor(undefined, index)]));
 }
@@ -23,8 +19,6 @@ export function resolveTokens(css: string, value: (token: string) => string): st
 }
 
 Chart.register(...registerables);
-// Clip each stack as a whole, so a stacked column reads as one bar: one outer shape, the corners
-// round only at its top, and its segments meet edge to edge.
 Chart.register({
   id: 'columnCaps',
   beforeDatasetDraw(chart, args) {
@@ -48,8 +42,6 @@ Chart.register({
     ctx.save(); ctx.beginPath();
     columns.forEach(c => {
       const up = c.zero - c.top, down = c.bottom - c.zero;
-      // One shape per column: the radius stays small beside the bar's width, so a narrow column
-      // never wears a round cap on a square pile.
       if (up > 0) { const r = Math.min(radius, c.width / 4, up); ctx.roundRect(c.x, c.top, c.width, up, [r, r, 0, 0]); }
       if (down > 0) { const r = Math.min(radius, c.width / 4, down); ctx.roundRect(c.x, c.zero, c.width, down, [0, 0, r, r]); }
     });
@@ -57,6 +49,12 @@ Chart.register({
   },
   afterDatasetDraw(chart, args) { if (chart.options.scales?.x && 'stacked' in chart.options.scales.x && chart.options.scales.x.stacked && args.meta.type === 'bar') chart.ctx.restore(); },
 });
+
+function subscribeTheme(changed: () => void) {
+  const observer = new MutationObserver(changed);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  return () => observer.disconnect();
+}
 
 export function Bars({ block, data, series, compact, activeKey, onActive, projection, range = 'all', dateAxis, showLegend = false, loading = false }: {
   showLegend?: boolean; loading?: boolean; block: ChartBlock; data: LineChartDatum[]; series: ChartSeries[]; compact: boolean; dateAxis: boolean; activeKey: string | null; onActive: (d: LineChartDatum | null) => void; projection?: ChartProjection; range?: string;
@@ -68,8 +66,6 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const inspectionSource = useRef<'mouse' | 'keyboard' | 'touch' | null>(null);
   const found = data.findIndex(datum => datum.key === activeKey);
   const index = found < 0 ? null : found;
-  // Inspection repaints colours only. `shown` is the bar they were last resolved for. A repaint
-  // waits while the bars move, so a bar that is still growing keeps its own motion.
   const shown = useRef<number | null>(null), wanted = useRef(index), moving = useRef(false), drawnKeys = useRef('');
   wanted.current = index;
   function repaint() {
@@ -79,7 +75,9 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     c.update('none');
   }
   const reduce = useReducedMotion();
-  // A plot with no readings keeps its frame: its gridlines stay, its numbers go.
+  // The canvas holds resolved colors, so a theme change must draw it again.
+  const theme = useSyncExternalStore(subscribeTheme, () => document.documentElement.dataset.theme, () => undefined);
+  const format = showLegend ? formatWrittenReading : formatReading;
   const readingless = loading || chartReadings(data).length === 0;
   const plotted = series.length ? series : [{ name: block.title ?? 'Current', points: [] }];
   const latest = data.at(-1)?.values;
@@ -87,12 +85,12 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const summaries = new Map(selectedRange?.point_summaries.map(item => [item.key, item.summary]));
   const byProject = projection?.kind === 'category' && projection.split_by_project;
   const projectBars = projectBarColours(byProject && selectedRange?.axis === 'category' ? selectedRange : undefined);
-  const currentTone = chartTone(block, latest?.actual, latest?.target, undefined, summaries.get(data.at(-1)?.key ?? ''), data.at(-1)?.coverage_status);
+  const currentTone = chartTone(block, latest?.actual, latest?.target, undefined, summaries.get(data.at(-1)?.key ?? ''));
   const latestSummary = summaries.get(data.at(-1)?.key ?? '');
   const unknownVerdict = (summary: typeof latestSummary) => !!block.binding && !!summary && summary.comparison !== null && summary.meets_expectation === null;
   const currentColor = latest?.actual === undefined ? 'var(--chart-muted)' : unknownVerdict(latestSummary) ? 'var(--chart-muted)' : latest.target === undefined ? 'var(--chart-primary)'
     : { good: 'var(--chart-good)', bad: 'var(--chart-bad)', attention: 'var(--chart-attention)', neutral: 'var(--chart-muted)' }[currentTone];
-  const entries = plotted.map((item, i) => ({ key: block.measure_id && i === 0 ? 'actual' : seriesKey(item, i), label: item.name, color: block.stacked ? seriesColor(item, i, 'composition') : i === 0 && plotted.length === 1 && !showLegend ? currentColor : seriesColor(item, i) }));
+  const entries = plotted.map((item, i) => ({ key: block.measure_id && i === 0 ? 'actual' : seriesKey(item, i), label: item.name, color: block.stacked ? seriesColor(item, i) : i === 0 && plotted.length === 1 && !showLegend ? currentColor : seriesColor(item, i) }));
   if (data.some(d => d.values.target !== undefined)) entries.push({ key: 'target', label: block.target_label ?? 'Target', color: 'var(--chart-reference)' });
 
   const [legendInset, setLegendInset] = useState(0);
@@ -100,9 +98,7 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     if (!ref.current) return;
     const tokens = getComputedStyle(ref.current), color = (token: string) => tokens.getPropertyValue(token).trim();
     const resolve = (css: string) => resolveTokens(css, color);
-    // A chat snapshot (the one bar chart with its own key) reads its axes a step larger and
-    // brighter: it stands alone in a conversation, with no page around it to carry the scale.
-    const axis = { color: (showLegend && color('--chart-axis')) || color('--chart-muted'), font: showLegend ? { size: 13, lineHeight: 16 / 13 } : { size: 11 } }; // v10 (9): a chat snapshot's axis labels 13/16
+    const axis = { color: (showLegend && color('--chart-axis')) || color('--chart-muted'), font: showLegend ? { size: 13, lineHeight: 16 / 13 } : { size: 11 } };
     const datasets: ChartDataset<'bar' | 'line', (number | null)[]>[] = entries.map(entry => entry.key === 'target' ? {
       type: 'line', label: entry.label, data: data.map(d => d.values.target ?? null),
       borderColor: color('--chart-reference'), borderDash: [4, 5], borderWidth: 1.5, pointRadius: 0,
@@ -113,14 +109,13 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
         if (unknownVerdict(summaries.get(d.key))) return color('--chart-muted');
         if (d.values.target === undefined) return color('--chart-primary');
         const point = projection?.kind === 'scalar' ? projection.points.find(item => item.date === d.key) : undefined;
-        const tone = chartTone(block, d.values.actual, d.values.target, point, summaries.get(d.key), d.coverage_status);
+        const tone = chartTone(block, d.values.actual, d.values.target, point, summaries.get(d.key));
         return color(tone === 'good' ? '--chart-good' : tone === 'neutral' ? '--chart-muted' : tone === 'attention' ? '--chart-attention' : '--chart-bad');
       }),
       borderRadius: block.stacked ? 0 : Number.parseFloat(color('--chart-mark-radius')),
       borderSkipped: 'start',
       maxBarThickness: 40, ...(block.stacked ? { stack: 'composition' } : {}),
     });
-    // While a column is inspected the others fade to 45%.
     datasets.forEach(dataset => {
       if (dataset.type !== 'bar') return;
       const solid = dataset.backgroundColor;
@@ -137,7 +132,6 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
         interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: { display: false },
-          // The inspected column's popup is HTML (below), in the line chart's popup style.
           tooltip: { enabled: false },
         },
         scales: {
@@ -154,13 +148,11 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     shown.current = index;
     moving.current = !reduce;
     const current = chart.current;
-    // The same days with new readings keep their bars. Other days, such as another range, grow afresh.
     const keys = data.map(d => d.key).join('\u0000'), sameDays = keys === drawnKeys.current;
     drawnKeys.current = keys;
     if (current) {
-      // Chart.js keeps a dataset's bars only while the dataset object is the same one. A new
-      // object draws new bars from zero, so each kept dataset takes its new settings in place
-      // and its bars move to their new readings.
+      // Chart.js keeps a dataset's bars only while the dataset object is the same one; a new
+      // object draws new bars from zero.
       current.data.labels = configuration.data.labels;
       current.data.datasets = !sameDays ? datasets : datasets.map((next, i) => {
         const kept = current.data.datasets[i] as unknown as Record<string, unknown> | undefined;
@@ -173,9 +165,8 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     } else {
       chart.current = new Chart<'bar' | 'line'>(ref.current, configuration);
     }
-    // v5.2: a chat snapshot's key starts on the plot area's left edge (past the y-axis numbers).
     if (showLegend) setLegendInset(Math.max(0, Math.round(chart.current?.chartArea?.left ?? 0)));
-  }, [data, block, series, reduce, projection, range, dateAxis, showLegend, readingless]);
+  }, [data, block, series, reduce, projection, range, dateAxis, showLegend, readingless, theme]);
 
   useEffect(repaint, [index]);
 
@@ -194,18 +185,12 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const selected = index === null ? undefined : data[index];
   const reading = chartHeadline(block, data, selected?.key ?? null, projection, range).value;
   const readingLabel = selected?.label ?? (block.binding ? categoryRange(projection, range)?.label : data.at(-1)?.label) ?? 'No readings';
-  // The key stands above the plot, under the title, so it is read before the bars and is
-  // never the part a scrolled card leaves below the fold.
   return <>
     {(!byProject && (showLegend || block.stacked)) && <SeriesLegend series={entries} inset={legendInset} />}
-    {/* A chat snapshot is a figure in a sentence, not a dashboard: a shorter plot, so the
-        whole of it, axis labels included, reads in one glance with the words around it. */}
-    {/* A page chart's bars stand as tall as a line chart's plot and date axis together
-        (120 + 26 compact, 216 + 26 full), so line and bar cards in one row line up. */}
     <div className="bar-plot" style={{ height: block.plot_height ?? (showLegend ? 156 : compact ? 146 : 242) }}>
       <canvas ref={ref} role="slider" tabIndex={data.length ? 0 : -1} aria-label={`${block.title ?? 'Chart'}, explore observations`}
         aria-valuemin={1} aria-valuemax={Math.max(1, data.length)} aria-valuenow={Math.max(1, (index ?? data.length - 1) + 1)}
-        aria-valuetext={`${readingLabel}: ${reading === undefined ? 'No reading' : formatReading(block, reading)}`}
+        aria-valuetext={`${readingLabel}: ${reading === undefined ? 'No reading' : format(block, reading)}`}
         onPointerEnter={event => { pointerOrigin.current = event.pointerType; }}
         onPointerMove={event => { pointerOrigin.current = event.pointerType; }}
         onPointerDown={event => { pointerOrigin.current = event.pointerType; }}
@@ -221,20 +206,17 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       {readingless && !loading && <p className="chart-plot-message">No data yet</p>}
       {selected && index !== null && <BarInspection label={selected.label} share={(index + 0.5) / data.length} area={chart.current?.chartArea}
         rows={entries.filter(entry => (selected.values[entry.key] ?? 0) !== 0).map(entry => ({ key: entry.key, label: entry.label, color: entry.key === 'actual' ? projectBars.get(selected.key) ?? entry.color : entry.color,
-          value: formatReading(block, selected.values[entry.key]!), dashed: entry.key === 'target', square: entry.key !== 'target' }))} />}
+          value: format(block, selected.values[entry.key]!), dashed: entry.key === 'target', square: entry.key !== 'target' }))} />}
     </div>
   </>;
 }
 
-/** The inspected column's popup: as wide as what it holds, listing only parts with a reading
- * other than 0. It stands over the column, and its own share of its width shifts with the
- * column's share of the plot, so it never leaves the plot. */
 function BarInspection({ label, share, area, rows }: {
   label: string; share: number; area?: { left: number; right: number; top: number };
   rows: Array<{ key: string; label: string; value: string; color: string; dashed?: boolean; square?: boolean }>;
 }) {
   if (!area) return null;
-  return <div className="bar-tip" data-chart-tooltip aria-hidden="true"
+  return <div className="bar-tip popover-panel" data-chart-tooltip aria-hidden="true"
     style={{ left: area.left + share * (area.right - area.left), top: area.top + 4, transform: `translateX(${-share * 100}%)` }}>
     <ChartInspectionContent label={label} rows={rows} empty="None" />
   </div>;

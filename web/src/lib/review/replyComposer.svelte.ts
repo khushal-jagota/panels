@@ -1,23 +1,25 @@
 import { onDestroy, tick, untrack } from 'svelte';
+import { flushDrafts } from "../outbox/drafts";
+import { canPost } from "../outbox/messageSender";
 import { get } from 'svelte/store';
 import { connectionStatus, LIVE_FEED_RETRY_MS, onConnected } from '../liveSocket';
-import { isPanelsUnreachable, NOT_SENT_UNREACHABLE, reachPanels } from '../connectionSign';
+import { NOT_SENT_UNREACHABLE } from '../connectionSign';
 import { messageDraftKey, textDraft } from '../conversation/composerDraft';
 import { mintSentMessageId } from '../conversation/outgoing';
 import { watchReplyRecovery } from './replyRecovery.svelte';
 import { messageUploads } from "../conversation/sentMessages/parts";
 import type { SentMessage } from '../conversation/sentMessages/fate';
 import { sentMessageLedgerFor, type SentMessageLedger } from '../conversation/sentMessages/ledger.svelte';
+import { ConversationViewReader } from '../conversation/view/reader.svelte';
 import { heldPromptLenses } from '../conversation/lens';
 import { rememberSentAttachments } from '../conversation/localSentMedia';
 import type { SendOwner } from '../conversation/ownerSend';
-import { MAX_CONVERSATION_MESSAGE_FILE_BYTES, pendingConversationFileBytes, pendingFilesAsPieces, restoredPendingFiles, type PendingConversationFile } from '../conversation/pendingFiles';
-import { MAX_CONVERSATION_MESSAGE_IMAGE_BYTES, pendingConversationImageBytes, pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from '../conversation/pendingImages';
-import { attachmentTransfersFor, clearAttachmentDraft, openAttachmentDraft, pendingUploadsAsPieces, publishAttachmentDraft, restoredPendingUploads } from '../conversation/videoUploads/uploads';
-import { videoUploadAdapter } from '../conversation/videoUploads/adapter';
-import type { PendingAttachment, UploadDestination } from '../conversation/videoUploads/contracts';
-import { messageContentText, openConversationTail, readConversation, type SentMessagePiece } from '../conversation/wire';
-import { readReviewDraft, saveReviewDraft } from './messages';
+import { attachmentTransfersFor, openAttachmentDraft, publishAttachmentDraft, removeDraftUploads } from '../conversation/attachmentUploads/uploads';
+import { editUploads, importMessageFiles, resumeDraftUploads } from '../conversation/attachmentUploads/messageDraft';
+import { saveAttachmentFiles } from '../outbox/files';
+import { attachmentUploadAdapter } from '../conversation/attachmentUploads/adapter';
+import type { PendingAttachment, UploadDestination } from '../conversation/attachmentUploads/contracts';
+import { messageContentText, readConversation, type SentMessagePiece } from '../conversation/wire';
 
 /** A reply home has taken: accepted, held for a busy agent, or delivered. */
 function homeHasIt(reply: SentMessage): boolean {
@@ -29,9 +31,6 @@ type Options = {
   attachmentDraftId: string;
   owner: SendOwner;
   destination: () => string | null | Promise<string | null>;
-  /** Where the build before the sent-message ledger kept this composer's replies. Read once. */
-  attemptKey: string;
-  attemptMetadataKey: string;
   legacyConversationId?: string;
 };
 
@@ -64,13 +63,11 @@ export class ReviewReplyComposer {
   #refreshQueue?: () => Promise<void>;
   #draft: ReturnType<typeof textDraft>;
   returnedNote = $state<string>();
-  #files = $state.raw<PendingConversationFile[]>([]);
-  #images = $state.raw<PendingConversationImage[]>([]);
-  #uploads = $state.raw<PendingAttachment[]>([]);
   uploadDestination: UploadDestination = $state({ kind: 'chief', id: 'chief', expected_conversation_id: null });
   attachmentReady = $state(false);
-  #attachmentWrite = Promise.resolve(true);
-  #nextAttachmentId = 0;
+  /** The saved draft could not be read yet, so nothing may replace it. */
+  #savedDraftUnread = false;
+  #notReturned = $state.raw<readonly string[]>([]);
   ready = $state(false);
   intakeBusy = $state(false);
   error = $state<unknown>(null);
@@ -96,15 +93,37 @@ export class ReviewReplyComposer {
   get replies(): SentMessage[] {
     return this.#ledger.messages.filter(message => message.sentFrom === this.#key && !homeHasIt(message));
   }
-  /** The destination's messages still in this tab that another screen sent: waiting in the one
-   *  line, or stepped out of it. Review shows them, so the line reads the same here. */
-  get lineFromElsewhere(): SentMessage[] {
-    return this.#ledger.messages.filter(message => !message.fromServer && message.sentFrom !== this.#key
-      && (message.fate.kind === 'waiting' || (message.fate.kind === 'refused' && message.fate.local === true)));
+  /** The messages that Review shows above the box: this composer's replies that could not come
+   *  back into it, and those another screen sent that still wait in the destination's one line
+   *  or stepped out of it. */
+  get messagesAboveTheBox(): SentMessage[] {
+    return this.#ledger.messages.filter(message => !message.fromServer && (
+      message.fate.kind === 'waiting' || message.fate.kind === 'uncertain' || message.fate.kind === 'checking'
+      || message.fate.kind === 'no_answer' || (message.fate.kind === 'refused' && (message.restored || this.couldNotReturn(message) || message.sentFrom !== this.#key))));
+  }
+
+  async sendAgain(message: SentMessage): Promise<void> {
+    const checked = await this.#ledger.checkBeforeSendingAgain(message.messageId);
+    if (!checked?.request) return;
+    if (checked.fate.kind === 'no_answer' || checked.fate.kind === 'checking') {
+      await this.#ledger.post(message.messageId);
+    } else if (checked.fate.kind === 'uncertain' || checked.fate.kind === 'refused') {
+      const now = Date.now();
+      const id = mintSentMessageId(now);
+      const error = await this.#ledger.add({ ...checked, messageId: id, restored: false, sentAtUnixMilliseconds: now,
+        request: { ...checked.request, sender_message_id: id, sent_at_unix_milliseconds: now }, fate: { kind: 'waiting' } });
+      if (error) this.error = error;
+      else await this.#ledger.apply({kind: 'remove', messageId: message.messageId});
+    }
+  }
+  /** The box could not be saved with this reply in it, so the reply stays out until Edit. */
+  couldNotReturn(reply: SentMessage): boolean {
+    return this.#notReturned.includes(reply.messageId);
   }
   /** Try Again on a message that stepped out of the line. A file that has to be attached again
    *  brings it into this box instead. */
   async retryInLine(message: SentMessage): Promise<void> {
+    if (message.fate.kind === 'no_answer' || (message.fate.kind === 'refused' && !message.fate.local)) return this.sendAgain(message);
     if (!await this.#ledger.retry(message.messageId)) await this.edit(message);
   }
   removeFromLine(message: SentMessage): Promise<void> {
@@ -115,7 +134,7 @@ export class ReviewReplyComposer {
     return this.#saving > 0 || this.replies.some(reply => reply.fate.kind === 'waiting' || reply.fate.kind === 'sending' || reply.fate.kind === 'checking');
   }
   get submitting(): boolean {
-    return this.#editing || this.replies.some(reply => reply.fate.kind === 'sending');
+    return this.#saving > 0 || this.#editing || this.replies.some(reply => reply.fate.kind === 'sending');
   }
 
   get draftKey() { return this.#key; }
@@ -135,28 +154,15 @@ export class ReviewReplyComposer {
     return this.attachmentReady && (this.uploadDestination.expected_conversation_id !== null || (this.#saving === 0
       && !this.replies.some(reply => reply.fate.kind === 'waiting' || reply.fate.kind === 'sending')));
   }
-  get #transfers() { return attachmentTransfersFor(this.draftKey, videoUploadAdapter); }
+  get #transfers() { return attachmentTransfersFor(this.textKey, attachmentUploadAdapter); }
+  /** The draft that this reply shares with the conversation, so a voice note is shared too. */
+  get textKey() { return messageDraftKey(this.#options.owner); }
   get text() { return this.#draft.text; }
   set text(value: string) {
     this.#draft.text = value;
   }
-  get files() { return this.#files; }
-  set files(value: PendingConversationFile[]) {
-    this.#files = value;
-    void this.#saveAttachments();
-  }
-  get images() { return this.#images; }
-  set images(value: PendingConversationImage[]) {
-    this.#images = value;
-    void this.#saveAttachments();
-  }
-  get uploads() { return this.#uploads; }
-  set uploads(value: PendingAttachment[]) {
-    if (this.#uploads === value) return;
-    this.#uploads = value;
-    if (this.ready) void this.#saveAttachments();
-  }
-  get hasDraft() { return Boolean(this.text.trim() || this.files.length || this.images.length || this.uploads.length); }
+  get uploads() { return openAttachmentDraft(this.textKey); }
+  get hasDraft() { return Boolean(this.text.trim() || this.uploads.length); }
 
   retain(): void {
     const entry = mounted.get(this.#key)!;
@@ -179,6 +185,7 @@ export class ReviewReplyComposer {
         watchReplyRecovery(this);
         $effect(() => {
           for (const reply of this.replies) {
+            if (reply.restored) continue;
             for (const upload of messageUploads(reply)) {
               // File transfer ownership stays with the draft registry; the
               // same reactive handles now belong to this outgoing message.
@@ -186,7 +193,8 @@ export class ReviewReplyComposer {
               void upload.uploadId;
             }
           }
-          untrack(() => this.#ledger.touch(false));
+          if (this.replies.some(reply => !reply.restored && messageUploads(reply).length))
+            untrack(() => this.#ledger.touch(false));
         });
       });
       this.#watchQueue = $effect.root(() => {
@@ -216,9 +224,8 @@ export class ReviewReplyComposer {
     if (id === null) return;
 
     const scope = new AbortController();
-    let closeTail: (() => void) | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    let stopWaitingForSocket: (() => void) | undefined;
+    let watching = false;
     let reading = false;
     let requested = false;
     const refresh = async () => {
@@ -231,32 +238,18 @@ export class ReviewReplyComposer {
           const view = await readConversation(id);
           if (scope.signal.aborted) return;
           // The queue tells the ledger which replies the agent's queue holds.
-          void this.#ledger.apply({ kind: 'view', conversationId: id, held: view.held_prompts, pending: view.pending_messages,
+          void this.#ledger.apply({ kind: 'view', conversationId: id, drawn: new Set(), held: view.held_prompts, pending: view.pending_messages,
             shownInLenses: prompt => heldPromptLenses(prompt, 'owner') });
-          closeTail ??= openConversationTail(id, view.latest_sequence, {
-            onLiveFrame: frame => { if (frame.frame === 'held_prompts_changed') void refresh(); },
-            onCommittedEvent: event => {
-              if (event.kind === 'prompt' || event.kind === 'turn_ended'
-                || event.kind === 'prompt_delivery_refused' || event.kind === 'prompt_delivery_uncertain'
-                || event.kind === 'prompt_discarded') void refresh();
-            },
-            // A dropped socket reads again when the next socket is ready, from where the record is then.
-            onTrouble: dropped => { closeTail = undefined; if (dropped) readWhenConnected(); else scheduleRetry(); }
-          });
+          if (!watching) {
+            watching = true;
+            void reader.connect().catch(() => undefined);
+          }
         }
       } catch {
         scheduleRetry();
       } finally {
         reading = false;
       }
-    };
-    const readWhenConnected = () => {
-      if (scope.signal.aborted || stopWaitingForSocket !== undefined) return;
-      stopWaitingForSocket = onConnected(() => {
-        stopWaitingForSocket?.();
-        stopWaitingForSocket = undefined;
-        void refresh();
-      });
     };
     const scheduleRetry = () => {
       if (scope.signal.aborted || retry !== undefined) return;
@@ -266,14 +259,26 @@ export class ReviewReplyComposer {
       }, LIVE_FEED_RETRY_MS);
     };
 
+    // A subscription can start with the same revision after a change while away.
+    // Read again on its first frame, then only when the queue changes or a turn ends.
+    let revision: number | undefined;
+    let turn: string | null = null;
+    const reader = new ConversationViewReader(id, 'full', false, frame => {
+      const status = reader.status;
+      if (!frame || !status) return;
+      if (frame === 'first' || revision !== status.waiting_messages_revision || (turn !== null && turn !== status.turn_key)) {
+        void refresh();
+      }
+      revision = status.waiting_messages_revision;
+      turn = status.turn_key;
+    });
     this.#refreshQueue = refresh;
     void refresh();
     return () => {
       this.#refreshQueue = undefined;
       scope.abort();
       clearTimeout(retry);
-      stopWaitingForSocket?.();
-      closeTail?.();
+      reader.close();
     };
   }
 
@@ -282,101 +287,40 @@ export class ReviewReplyComposer {
     if (entry?.references !== 0 || entry.mounts !== 0 || this.#editing || this.sending) return;
     this.#watchReplies?.();
     this.#stopHearing();
-    releasePendingImages(this.#images);
     mounted.delete(this.#key);
   }
 
-  #attachments() {
-    return [...pendingImagesAsPieces(this.images), ...pendingFilesAsPieces(this.files), ...pendingUploadsAsPieces(this.uploads)];
-  }
-
-  #content(attachments = this.#attachments()): SentMessagePiece[] {
+  #content(attachments: SentMessagePiece[] = []): SentMessagePiece[] {
     const text = this.text.trim();
     return [...(text ? [{ piece: 'text' as const, text }] : []), ...attachments];
   }
 
-  #saveAttachments(): Promise<boolean> {
-    const content = this.#attachments();
-    this.#attachmentWrite = this.#attachmentWrite.then(async () => {
-      const saved = await saveReviewDraft(this.#options.attachmentDraftId, content);
-      if (!saved) this.error = new Error('The attachments could not be saved in this browser.');
-      return saved;
-    }).catch(problem => { this.error = problem; return false; });
-    return this.#attachmentWrite;
-  }
-
-  #restoreAttachments(pieces: SentMessagePiece[]) {
-    const images = restoredPendingImages(pieces, this.#nextAttachmentId);
-    const files = restoredPendingFiles(pieces, images.nextId);
-    this.#nextAttachmentId = files.nextId;
-    releasePendingImages(this.#images);
-    this.#images = images.images;
-    this.#files = files.files;
+  async #importFiles(): Promise<SentMessagePiece[]> {
+    const pieces = await importMessageFiles(this.textKey, this.uploadDestination, this.#options.attachmentDraftId);
+    this.#savedDraftUnread = false;
+    return pieces;
   }
 
   async #restore(signal: AbortSignal): Promise<void> {
     try {
-      const openedText = this.text;
-      const [attachments, destination] = await Promise.allSettled([
-        readReviewDraft(this.#options.attachmentDraftId),
-        this.#options.destination()
-      ]);
+      try { this.#updateUploadDestination(await this.#options.destination()); } catch { /* Retry at reconnect or Send. */ }
       if (signal.aborted) return;
-      // A destination that cannot be found now is found again at reconnect and at Send, which
-      // say so if it fails. An early failure tells the person nothing they can act on.
-      if (destination.status === 'fulfilled') this.#updateUploadDestination(destination.value);
-      if (attachments.status === 'fulfilled') {
-        this.#restoreAttachments(attachments.value);
-        this.#setUploads(restoredPendingUploads(attachments.value, this.uploadDestination, openAttachmentDraft(this.draftKey)));
+      try { await this.#importFiles(); }
+      catch (problem) {
+        this.#savedDraftUnread = true;
+        this.error = problem;
       }
-      else this.error = attachments.reason;
-      await this.#ledger.importLegacy({ review: { payloadKey: this.#options.attemptKey, metadataKey: this.#options.attemptMetadataKey,
-        legacyConversationId: this.#options.legacyConversationId, sentFrom: this.#key } });
       if (signal.aborted) return;
-      // Older Review stored the very same text and attachments as both draft and send.
-      // Preserve anything that differs, including a draft typed on this mount.
-      const savedDraft = attachments.status === 'fulfilled' ? this.#content(attachments.value) : null;
-      const unrecordedUpload = this.uploads.some(upload => !savedDraft?.some(piece =>
-        (piece.piece === 'attachment_upload' || piece.piece === 'video_upload') && piece.upload_id === upload.uploadId));
-      if (savedDraft && !unrecordedUpload && openedText === this.text
-        && this.replies.some(reply => !messageUploads(reply).length && JSON.stringify(reply.content) === JSON.stringify(savedDraft))) {
-        this.text = '';
-        this.#clearAttachments();
-        await this.#attachmentWrite;
-      }
+      await this.#ledger.load();
+      if (signal.aborted) return;
     } catch (problem) {
       if (!signal.aborted) this.error = problem;
     } finally {
       if (!signal.aborted) this.ready = true;
     }
     if (signal.aborted) return;
-    for (const reply of this.replies) {
-      for (const attachment of messageUploads(reply)) {
-        if (attachment.uploadId && attachment.phase === 'ready') {
-          attachment.phase = 'validating';
-          void this.#transfers.validate(attachment);
-        }
-      }
-    }
-    this.#ledger.touch(false);
+    await this.#ledger.pump();
     await this.reconcile();
-  }
-
-  #setUploads(uploads: PendingAttachment[]) {
-    this.#uploads = uploads;
-    publishAttachmentDraft(this.draftKey, uploads);
-  }
-
-  #clearAttachments(moveUploads = false) {
-    releasePendingImages(this.#images);
-    this.#images = [];
-    this.#files = [];
-    if (moveUploads) this.#setUploads([]);
-    else {
-      clearAttachmentDraft(this.draftKey);
-      this.#uploads = [];
-      void this.#saveAttachments();
-    }
   }
 
   /** A reply home took now: it is sent, so the card can finish, and the queue is read so a
@@ -412,22 +356,10 @@ export class ReviewReplyComposer {
     if (!this.ready || !this.hasDraft) return;
     this.error = null;
     if (this.returnedNote === NOT_SENT_UNREACHABLE) this.returnedNote = undefined;
-    // In the first seconds of a drop the reply waits, and goes if the connection is back in time.
-    // Once the page shows the drop, it stays in the box with a note.
-    this.#saving += 1;
-    let reached = true;
-    try { await reachPanels(NOT_SENT_UNREACHABLE); }
-    catch (problem) {
-      if (!isPanelsUnreachable(problem)) throw problem;
-      reached = false;
-      this.returnedNote = problem.message;
-    } finally { this.#saving -= 1; }
-    // Review can close while the reply waits.
-    if (!reached) { this.#disposeIfIdle(); return; }
     // Chief can start a new conversation after Review opened, so ask where the reply goes now.
     // The box is locked while it asks, and keeps the draft if it cannot find out.
     try {
-      const destination = await this.#options.destination();
+      const destination = canPost() ? await this.#options.destination() : this.uploadDestination.expected_conversation_id;
       if (destination !== this.uploadDestination.expected_conversation_id) this.#updateUploadDestination(destination);
     } catch (problem) {
       this.error = problem;
@@ -435,28 +367,25 @@ export class ReviewReplyComposer {
     }
     const uploads = this.uploads;
     const originalText = this.text;
-    const content = this.#content([...pendingImagesAsPieces(this.images), ...pendingFilesAsPieces(this.files)]);
+    const content = this.#content();
+    if (!uploads.length && !content.length) return;
     const conversationId = uploads.length ? uploads[0].destination.expected_conversation_id : this.uploadDestination.expected_conversation_id;
     const sentAtUnixMilliseconds = Date.now();
     const messageId = mintSentMessageId(sentAtUnixMilliseconds);
     rememberSentAttachments(messageId, uploads);
     const reply: SentMessage = {
-      messageId, restored: true, sentFrom: this.#key, conversationId, content, senderLabel: 'owner', mode: 'steer',
+      messageId, restored: false, sentFrom: this.#key, conversationId, content, senderLabel: 'owner', mode: 'steer',
       sentAtUnixMilliseconds, queueWhilePending: false, ...(uploads.length ? { uploads } : {}),
       request: { conversation_id: conversationId, sender_label: 'owner', mode: 'steer', sender_message_id: messageId,
         sent_at_unix_milliseconds: sentAtUnixMilliseconds, ...(through === undefined ? {} : { owner_read_through_sequence: through }) },
       fate: { kind: 'waiting' }
     };
-    this.#clearAttachments(true);
     this.#saving += 1;
-    // A reply with nothing ahead of it in the destination's line goes now, and the send waits for
-    // home's answer, as the box does. One behind another, or with files, waits its turn.
-    const goesNow = !uploads.length && !this.#ledger.lineIsBusy;
-    if (goesNow) Object.assign(reply, { fate: { kind: 'sending' }, postedAtUnixMilliseconds: sentAtUnixMilliseconds });
-    const refusal = await this.#ledger.add(reply, { pump: !goesNow });
-    this.#saving -= 1;
-    // The ledger or the refusal below now owns these words. Keep any later edits.
+    const refusal = await this.#ledger.submit(reply, true);
+    if (!refusal) removeDraftUploads(uploads);
+    // Recovery must not prepend the refused reply to its own submitted words.
     this.#draft.clearSubmitted(originalText);
+    this.#saving -= 1;
     if (refusal) {
       // Nothing was kept, so the reply comes back to the box with the reason, as a refused one does.
       await this.#ledger.apply({ kind: 'add', message: { ...reply, fate: { kind: 'refused', reason: refusal, local: true } } }, false);
@@ -464,50 +393,42 @@ export class ReviewReplyComposer {
       this.#disposeIfIdle();
       return;
     }
-    void this.#saveAttachments();
-    if (goesNow) {
-      await this.#ledger.post(messageId);
+    {
       // A refused or unsure reply is back in the box before the send ends, so the box keeps its size.
       await tick();
     }
   }
 
-  /** Put a reply that came back into the box, after anything already written there. */
+  /** Put a reply that came back into the box, before anything already written there. If the box
+   *  cannot be saved with it, the box is as it was and the reply stays above it. */
   async edit(reply: SentMessage): Promise<boolean> {
     const pausedInLine = reply.fate.kind === 'waiting' && !!reply.fate.paused;
     if (this.submitting || this.intakeBusy || (!pausedInLine && !['refused', 'no_answer', 'uncertain'].includes(reply.fate.kind))) return false;
-    const nextId = Math.max(this.#nextAttachmentId, ...[...this.#images, ...this.#files].map(file => file.id + 1));
     const pieces = reply.content as SentMessagePiece[];
-    const restoredImages = restoredPendingImages(pieces, nextId);
-    const restoredFiles = restoredPendingFiles(pieces, restoredImages.nextId);
-    const images = [...this.images, ...restoredImages.images];
-    const files = [...this.files, ...restoredFiles.files];
-    if (pendingConversationImageBytes(images) > MAX_CONVERSATION_MESSAGE_IMAGE_BYTES
-      || pendingConversationFileBytes(files) > MAX_CONVERSATION_MESSAGE_FILE_BYTES) {
-      this.error = new Error('Send or remove attachments from the current draft before adding this reply.');
-      return false;
-    }
     this.#editing = true;
     this.error = null;
     try {
+      if (this.#savedDraftUnread) await this.#importFiles();
+      const destination = { ...this.#options.owner, expected_conversation_id: reply.request?.conversation_id ?? reply.conversationId };
+      const before = this.uploads;
+      const uploads = editUploads(this.textKey, destination, pieces, messageUploads(reply));
+      const added = uploads.filter(file => !before.includes(file));
+      const bytes = added.filter(file => file.file);
+      if (bytes.length) await saveAttachmentFiles(bytes);
+      const current = this.uploads;
+      if (!publishAttachmentDraft(this.textKey, [...current, ...added])) {
+        publishAttachmentDraft(this.textKey, current);
+        throw new Error('The attachments could not be saved in this browser.');
+      }
       this.text = [messageContentText(pieces), this.text].filter(Boolean).join('\n\n');
-      this.#images = images;
-      this.#files = files;
-      this.#nextAttachmentId = restoredFiles.nextId;
-      const attemptDestination: UploadDestination = { ...this.#options.owner, expected_conversation_id: reply.request?.conversation_id ?? reply.conversationId };
-      // The reply's own files come back, renumbered for this box. One still on its way starts
-      // again here, which stops the ledger's transfer of it.
-      const firstId = Math.max(0, ...this.uploads.map(item => item.id)) + 1;
-      const transfers = messageUploads(reply);
-      transfers.forEach((upload, index) => { upload.id = firstId + index; });
-      const uploads = transfers.length
-        ? [...this.uploads, ...transfers]
-        : restoredPendingUploads(pieces, attemptDestination, this.uploads);
-      this.#setUploads(uploads);
-      if (!await this.#saveAttachments()) return false;
+      await flushDrafts();
       await this.#ledger.apply({ kind: 'remove', messageId: reply.messageId });
-      for (const upload of messageUploads(reply)) if (upload.phase !== 'ready' && upload.file) void this.#transfers.start(upload);
+      resumeDraftUploads(this.textKey, added);
       return true;
+    } catch (problem) {
+      this.error = problem;
+      if (reply.sentFrom === this.#key && !this.couldNotReturn(reply)) this.#notReturned = [...this.#notReturned, reply.messageId];
+      return false;
     } finally {
       this.#editing = false;
       this.#disposeIfIdle();

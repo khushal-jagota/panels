@@ -1,3 +1,4 @@
+import type { QuotedMessage } from '../message_delivery/data/moved_messages.ts';
 import type { CancellationOrigin } from './cancellations.ts';
 import type { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { ConversationActivity } from './activity.ts';
@@ -7,7 +8,6 @@ import type { StepDecision } from './events.ts';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { PlannerError } from '../core/contracts.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
@@ -34,8 +34,15 @@ export const WorkspacePathPolicy = {
 export type WorkspacePathPolicy = (typeof WorkspacePathPolicy)[keyof typeof WorkspacePathPolicy];
 export const AnswerFate = { applied: 'applied', saved: 'saved', refused: 'refused' } as const;
 export type AnswerFate = (typeof AnswerFate)[keyof typeof AnswerFate];
-export const PromptDeliveryMode = { queue: 'queue', send_now: 'send_now', steer: 'steer' } as const;
-export type PromptDeliveryMode = (typeof PromptDeliveryMode)[keyof typeof PromptDeliveryMode];
+/** Which kind of settlement a user-input answer envelope carries. An ordinary answer is
+ * `answer` (the default when the tag is absent, so older rows read as answers). A `decline`
+ * is the explicit refusal of the whole request; it is never inferred from empty content. */
+export const UserInputAction = { answer: 'answer', decline: 'decline' } as const;
+export type UserInputAction = (typeof UserInputAction)[keyof typeof UserInputAction];
+import { PromptDeliveryMode } from '../shared/conversation.ts';
+export { PromptDeliveryMode };
+/** What a send does if its sender names no choice. */
+export const DEFAULT_DELIVERY_MODE: PromptDeliveryMode = PromptDeliveryMode.steer;
 export const HeldPromptPromotionMode = { send_now: 'send_now', steer: 'steer' } as const;
 export type HeldPromptPromotionMode =
   (typeof HeldPromptPromotionMode)[keyof typeof HeldPromptPromotionMode];
@@ -45,6 +52,7 @@ export const PromptQueueReason = {
   run_change: 'run_change',
   steer_refused: 'steer_refused',
   command_needs_its_own_turn: 'command_needs_its_own_turn',
+  stop_unconfirmed: 'stop_unconfirmed',
 } as const;
 export type PromptQueueReason = (typeof PromptQueueReason)[keyof typeof PromptQueueReason];
 /**
@@ -58,6 +66,7 @@ export const PromptDeliveryRefusalReason = {
   model_resolution_failed: 'model_resolution_failed',
   session_did_not_load: 'session_did_not_load',
   write_to_backend_failed: 'write_to_backend_failed',
+  attachment_not_supported: 'attachment_not_supported',
   no_running_turn_to_steer_into: 'no_running_turn_to_steer_into',
   backend_cannot_steer: 'backend_cannot_steer',
   command_cannot_join_running_turn: 'command_cannot_join_running_turn',
@@ -67,6 +76,7 @@ export const PromptDeliveryRefusalReason = {
   message_cannot_be_steered: 'message_cannot_be_steered',
   backend_rejected_steer: 'backend_rejected_steer',
   backend_rejected_prompt: 'backend_rejected_prompt',
+  stopped_before_delivery: 'stopped_before_delivery',
 } as const;
 export type PromptDeliveryRefusalReason =
   (typeof PromptDeliveryRefusalReason)[keyof typeof PromptDeliveryRefusalReason];
@@ -113,8 +123,8 @@ export class ConversationStartRequest {
   readonly workspace_folder: string | null;
   readonly access: ConversationAccess | null;
   readonly workspace_path_policy: WorkspacePathPolicy;
-  /** The machine that runs this conversation, fixed at its start like the backend. */
-  readonly machine_id: string;
+  /** The machine that runs this conversation, fixed at its start. Null means the home then. */
+  readonly machine_id: string | null;
   constructor(values: {
     conversation_id: string;
     model: string;
@@ -124,10 +134,10 @@ export class ConversationStartRequest {
     workspace_folder?: string | null;
     access?: ConversationAccess | null;
     workspace_path_policy?: WorkspacePathPolicy;
-    machine_id?: string;
+    machine_id?: string | null;
   }) {
     this.conversation_id = values.conversation_id;
-    this.machine_id = values.machine_id ?? HOME_MACHINE_ID;
+    this.machine_id = values.machine_id ?? null;
     this.model = values.model;
     this.backend_key = values.backend_key === undefined ? null : values.backend_key;
     this.reasoning_effort = values.reasoning_effort === undefined ? null : values.reasoning_effort;
@@ -220,6 +230,16 @@ export class PromptDeliveryQueued {
 export class PromptDeliveryInjected {
   declare private readonly _PromptDeliveryInjected: void;
 }
+/** Names a refusal that the person can correct, where its reason does not say how. */
+export const RefusalCode = {
+  /** The machine has another agent. */
+  agent_not_installed: 'agent_not_installed',
+  no_agent_installed: 'no_agent_installed',
+} as const;
+export type RefusalCode = (typeof RefusalCode)[keyof typeof RefusalCode];
+export function refusal_code(value: unknown): RefusalCode | null {
+  return Object.values(RefusalCode).find((code) => code === value) ?? null;
+}
 export class PromptDeliveryRefused {
   readonly refusal_reason: PromptDeliveryRefusalReason;
   constructor(values: { refusal_reason: PromptDeliveryRefusalReason }) {
@@ -239,7 +259,6 @@ export class HeldPrompt {
   readonly sender: Principal | null;
   readonly recipient: Principal | null;
   readonly queue_reason: PromptQueueReason;
-  readonly delivery_uncertain: boolean;
   constructor(values: {
     requested_mode?: PromptDeliveryMode;
     held_prompt_id: string;
@@ -250,9 +269,8 @@ export class HeldPrompt {
     sender?: Principal | null;
     recipient?: Principal | null;
     queue_reason?: PromptQueueReason;
-    delivery_uncertain?: boolean;
   }) {
-    this.requested_mode = values.requested_mode ?? PromptDeliveryMode.queue;
+    this.requested_mode = values.requested_mode ?? DEFAULT_DELIVERY_MODE;
     this.held_prompt_id = values.held_prompt_id;
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -262,8 +280,6 @@ export class HeldPrompt {
     this.recipient = values.recipient === undefined ? null : values.recipient;
     this.queue_reason =
       values.queue_reason === undefined ? PromptQueueReason.requested : values.queue_reason;
-    this.delivery_uncertain =
-      values.delivery_uncertain === undefined ? false : values.delivery_uncertain;
   }
 }
 
@@ -304,7 +320,13 @@ export type PromptDeliveryFate =
   | PromptDeliveryUncertain
   | PromptDeliverySuppressed;
 export type HeldPromptPromotionFate = PromptDeliveryFate;
+/** The iPhone that sent this message as a reply to a notification, and the name on that alert. */
+export interface NotificationReplySource {
+  readonly device_id: string;
+  readonly name: string;
+}
 export interface NativeMessageOperation {
+  notification_reply?: NotificationReplySource;
   in_admission?: (
     transaction: TransactionSql,
     conversation_id: string,
@@ -345,6 +367,8 @@ export interface SendOptions {
   recording_receipt?: NativeMessageOperation | null;
   /** The decisions a Worker step opener carries; its prompt row records them. */
   step_decisions?: readonly StepDecision[];
+  /** What this first message of a move quotes. */
+  quoted_messages?: readonly QuotedMessage[];
 }
 export interface RecordMessageToOwnerOptions {
   sender_label: string;
@@ -407,7 +431,12 @@ export interface ConversationSystem {
     content: MessageContent,
     options: RecordMessageToAgentOptions,
   ): Promise<void>;
-  interrupt(conversation_id: string, origin?: CancellationOrigin): Promise<void>;
+  /** End the running turn. With `turn_number`, end it only while that turn is the one running. */
+  interrupt(
+    conversation_id: string,
+    origin?: CancellationOrigin,
+    turn_number?: number,
+  ): Promise<void>;
   held_prompts(conversation_id: string): Promise<readonly HeldPrompt[]>;
 
   sender_message_ids_awaiting_outcome(conversation_id: string): Promise<ReadonlySet<string>>;
@@ -432,8 +461,30 @@ export interface ConversationSystem {
     finish: (check_cleanup: ((sql: TransactionSql) => void) | null) => Promise<void>,
     origin?: CancellationOrigin,
   ): Promise<void>;
+  /**
+   * End the agent's process at once, without a wait for its turn to end. True means that the
+   * process is gone. The answer can take as long as the machine is away, so the caller decides
+   * how long it waits. Messages that wait stay, and the caller keeps new work out.
+   */
+  force_stop(conversation_id: string, origin: CancellationOrigin): Promise<boolean>;
+  /**
+   * The delete or the archive is saved. Discard the messages that wait, before any other work of
+   * this conversation. After a delete it also takes nothing more.
+   */
+  close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
+  /**
+   * The machine of this conversation was removed, so no process proves its end. Ends the turn and
+   * discards what waits.
+   */
+  leave_removed_machine(conversation_id: string, options: { for_good: boolean }): Promise<void>;
+  /**
+   * A stop for a move keeps the waiting messages and holds them. After a move, this conversation
+   * takes nothing more. After a failed one, they go out here.
+   */
+  end_move(conversation_id: string, options: { moved: boolean }): void;
   is_running(conversation_id: string): Promise<boolean>;
-  /** Give a message held for failed or interrupted workspace cleanup its terminal refusal. */
+  /** The agent's program is there, also between turns. A message to it starts nothing. */
+  agent_program_runs(conversation_id: string): Promise<boolean>;
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
   /** The Dangerous mode switch changed: answer, or give back, the permission asks that wait. */
   settle_permission_asks_for_dangerous_mode?(): Promise<void>;
@@ -444,10 +495,21 @@ export interface ConversationSignal {
   working: boolean;
   message_for_owner: boolean;
 }
+/** One question that waits for the User's answer, named by the event that asked it. */
+export interface OpenQuestion {
+  readonly kind: 'permission' | 'user_input';
+  readonly request_id: string;
+  readonly sequence: number;
+  readonly asked_at: number;
+}
+/** What a conversation needs from the User. The coordinator decides it and publishes it once. */
 export interface ConversationAttention {
   readonly activity: ConversationActivity;
   readonly signal: ConversationSignal;
   readonly awaiting_answer: boolean;
+  /** Oldest first. A key request is not one of them, because it outlives the turn. */
+  readonly open_questions: readonly OpenQuestion[];
+  /** Work that started again clears it, also when the agent started that work itself. */
   readonly last_turn_failed: boolean;
 }
 export class ConversationSignalPublicationV1 {

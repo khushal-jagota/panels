@@ -16,7 +16,11 @@ import { CommandSettlementReason } from '../executor/contracts.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { require_restartable } from '../tickets/worker_restart.ts';
-import { WORKER_SETUP_RESTART_REFUSAL_SECONDS } from '../ticket_workspaces/worker_setup.ts';
+import {
+  read_worker_setup,
+  WORKER_SETUP_RESTART_REFUSAL_SECONDS,
+} from '../ticket_workspaces/worker_setup.ts';
+import { register_workspace } from '../ticket_workspaces/data.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
@@ -74,7 +78,6 @@ function navigated_fixture(): Database {
   });
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'view-epoch',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
   });
   producer = new SignalPublicationCoordinator({ database, require_runtime_ownership: () => {} });
   producer.bind_runtime(() => null);
@@ -142,7 +145,6 @@ test('Another machine declares its setup while its start is open, and a withdraw
       db_path,
       changes: new ChangeSignal(),
       media_signal: new AbortController().signal,
-      original_enabled: true,
     },
   );
   database.read((sql) => registry.load(sql));
@@ -154,7 +156,7 @@ test('Another machine declares its setup while its start is open, and a withdraw
     executor_incarnation: '11111111-1111-4111-8111-111111111111',
     connection_generation: 1,
   };
-  await endpoint.presence.accept_lease({
+  const lease = {
     identity,
     process_id: 123,
     mac_wall_clock_ms: Date.now(),
@@ -167,7 +169,8 @@ test('Another machine declares its setup while its start is open, and a withdraw
     cleanup_uncertainties: [],
     driver_kinds: ['codex'],
     manager_workspace_handoff: true,
-  });
+  };
+  await endpoint.presence.accept_lease(lease);
   const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   one_minute_into_setup();
   try {
@@ -198,7 +201,31 @@ test('Another machine declares its setup while its start is open, and a withdraw
         event_sink: { async report() {} },
         message_files: null as never,
       });
-      await child.start(start as never, { vendor_session_cursor: null });
+      const begin = () => child.start(start as never, { vendor_session_cursor: null });
+      const moved = index === 1;
+      if (moved) {
+        // The Ticket moved here. Older machine code would start its Worker without the files.
+        database.write((tx) =>
+          tx.run(
+            "UPDATE tickets SET files_await_machine=1,move_id='move-1',move_note='Look' WHERE id=?",
+            [ticket.id],
+          ),
+        );
+        await expect(begin()).rejects.toThrow('Update this machine, then start the Ticket again');
+        // The record keeps the newest lease, so this one needs the real clock.
+        vi.restoreAllMocks();
+        await endpoint.presence.accept_lease({ ...lease, brings_ticket_files: true });
+        one_minute_into_setup();
+      }
+      await begin();
+      expect(
+        database.read((sql) =>
+          sql.get(
+            "SELECT json_extract(command_json,'$.child_command.arguments.bring_ticket_files') AS bring,json_extract(command_json,'$.child_command.arguments.move_note') AS note FROM executor_commands WHERE conversation_id=? AND operation='start'",
+            [conversation_id],
+          ),
+        ),
+      ).toEqual({ bring: moved ? 1 : null, note: moved ? 'Look' : null });
       const reference = database.read((sql) => {
         const row = sql.get<{ command_json: string }>(
           "SELECT command_json FROM executor_commands WHERE conversation_id=? AND operation='start'",
@@ -220,6 +247,28 @@ test('Another machine declares its setup while its start is open, and a withdraw
         step: 'preparing_workspace',
       });
       expect((await attention(database, ticket.id)).agent_state).toBe('setting_up');
+      // The first copy of a repository says so, until one is complete on that machine.
+      const first_copy = () =>
+        database.read((sql) => read_worker_setup(sql, ticket.id))?.first_copy ?? false;
+      expect(first_copy()).toBe(false);
+      database.write((tx) => {
+        tx.run('UPDATE conversations SET machine_id=? WHERE conversation_id=?', [
+          ORIGINAL_MAC_MACHINE_ID,
+          conversation_id,
+        ]);
+        tx.run(
+          "UPDATE projects SET repository_url='https://github.com/acorn-books/shop' WHERE id='project_vylo'",
+        );
+        tx.run("UPDATE tickets SET project_id='project_vylo' WHERE id=?", [ticket.id]);
+      });
+      expect(first_copy()).toBe(index === 0);
+      database.write((tx) =>
+        register_workspace(tx, ticket.id, conversation_id, {
+          machine_id: 'machine',
+          workspace_id: 'workspace',
+        }),
+      );
+      expect(first_copy()).toBe(false);
       expect(restart_refusal(database, ticket.id)).toMatch(/^Still setting up since .* UTC$/);
       await endpoint.report_worker_setup(identity, { child: reference, step: 'starting_worker' });
       expect(navigation_setup(database, ticket.id)).toMatchObject({ step: 'starting_worker' });
@@ -263,7 +312,7 @@ test('Another machine declares its setup while its start is open, and a withdraw
       { kind: 'manager' as const, id: manager_id },
     ]) {
       const conversation_id = `conv_move_${owner.kind}`;
-      const key = owner.kind === 'chief' ? 'chief_of_staff' : `manager_${owner.id}`;
+      const key = owner.kind === 'chief' ? 'manager_chief' : `manager_${owner.id}`;
       database.write((tx) => {
         tx.run(
           "INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,workspace_path_policy,access,created_at) VALUES(?,'codex','model','/','executor_default','full',?)",

@@ -3,7 +3,6 @@
   import { linkLabels } from "../../lib/markdownLinks";
   import { getContext } from "svelte";
   import { isMoving, move, valueNow } from "../../lib/motion/engine";
-  import { arrive, leave } from "../../lib/motion/presence";
   import type { Block, TableBlock } from "../../lib/pageKit";
 
   import { PAGE_CONTEXT, type PageContext } from "../../lib/pageKit/context";
@@ -11,7 +10,7 @@
   import { TABLE_COLUMN_MIN_WIDTH, TABLE_COLUMN_KEY_STEP, TABLE_COLUMN_LARGE_KEY_STEP } from "../../lib/pageKit/tableSizing";
   const context = getContext<PageContext | undefined>(PAGE_CONTEXT);
 
-  let { block, selectable = false }: { block: TableBlock; selectable?: boolean } = $props();
+  let { block }: { block: TableBlock } = $props();
 
   const emptyRows: string[][] = [];
   let reading = $derived(block.binding ? context?.tables?.[block.id] : undefined);
@@ -23,14 +22,10 @@
   const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
   let sort = $state<{ index: number; direction: Direction } | null>(null);
-  let selected = $state<number[]>([]);
   let message = $state("");
   let reduced = $state(false);
-  let shiftHeld = false;
-  let anchor: number | null = null;
   let tableEl = $state<HTMLTableElement | null>(null);
-  // Widths measured for one column count. A block that gains or loses columns
-  // lays out again and is measured again, so new columns never get zero width.
+  // Measured again when the column count changes, so new columns never get zero width.
   let measured = $state<{ count: number; widths: number[]; minWidth: number } | null>(null);
   let measuredWidths = $derived(measured?.count === block.columns.length ? measured.widths : null);
   let preferenceKey = $derived(JSON.stringify(["page-table-widths", context?.pageId ?? window.location.pathname + window.location.hash, block.id, block.columns]));
@@ -65,7 +60,7 @@
   function rememberWidths() {
     if (!pixelWidths) return;
     try { localStorage.setItem(preferenceKey, JSON.stringify(pixelWidths)); }
-    catch { /* A local preference must not prevent a resize. */ }
+    catch {}
   }
 
   function startResize(event: PointerEvent, index: number) {
@@ -120,8 +115,6 @@
       const cells = [...table.querySelectorAll<HTMLTableCellElement>("thead th[data-key]")];
       if (!total || cells.length !== block.columns.length) return false;
       const percents = cells.map((cell) => (cell.getBoundingClientRect().width / total) * 100);
-      // The narrowest table width at which every column still holds its content
-      // at its measured share. The fixed layout keeps it, so a crowded table scrolls.
       table.style.width = "0";
       const minWidth = Math.max(
         table.getBoundingClientRect().width,
@@ -182,8 +175,6 @@
   }
 
   let numeric = $derived(block.columns.map((_, index) => numericColumn(index)));
-  /** A column where any cell carries a status keeps a dot slot in every cell, so its values
-   *  share one edge and one line whether or not they carry a dot. */
   let toned = $derived(block.columns.map((_, index) => (block.cell_tones ?? []).some((row) => Boolean(row?.[index]))));
 
   let ordered = $derived.by(() => {
@@ -208,58 +199,6 @@
     });
   });
 
-  let selectedSet = $derived(new Set(selected));
-  let selectedCount = $derived(ordered.filter((line) => selectedSet.has(line.key)).length);
-  let allSelected = $derived(ordered.length > 0 && selectedCount === ordered.length);
-
-  let countLabel = $derived.by(() => {
-    if (selectable && selectedCount > 0) return `${selectedCount} selected`;
-    const count = rows.length;
-    const name = (block.columns[0] ?? "row").trim().toLowerCase() || "row";
-    const noun = count === 1 || name.endsWith("s") ? name : `${name}s`;
-    return `${count} ${noun}`;
-  });
-
-  function commit(next: Set<number>) {
-    const order = ordered.map((line) => line.key);
-    selected = order.filter((key) => next.has(key));
-    message = selected.length ? `${selected.length} of ${order.length} selected` : "Selection cleared";
-  }
-
-  function toggleRow(key: number, extend: boolean) {
-    const next = new Set(selected);
-    const turningOn = !next.has(key);
-    const order = ordered.map((line) => line.key);
-    const from = extend && anchor !== null ? order.indexOf(anchor) : -1;
-    const to = order.indexOf(key);
-    const span = from < 0 ? [key] : order.slice(Math.min(from, to), Math.max(from, to) + 1);
-    for (const item of span) {
-      if (turningOn) next.add(item);
-      else next.delete(item);
-    }
-    anchor = key;
-    shiftHeld = false;
-    commit(next);
-  }
-
-  function toggleAll() {
-    anchor = null;
-    if (allSelected) {
-      selected = [];
-      message = "Selection cleared";
-      return;
-    }
-    selected = ordered.map((line) => line.key);
-    message = `${selected.length} of ${ordered.length} selected`;
-  }
-
-  function clearSelection() {
-    anchor = null;
-    selected = [];
-    message = "Selection cleared";
-    tableEl?.querySelector<HTMLInputElement>("[data-role=all]")?.focus();
-  }
-
   function columnText(index: number, raw: string, old: Block): Block {
     if (old.type !== "table" || index >= old.columns.length) throw new Error("This table column no longer exists.");
     return { ...old, columns: old.columns.map((column, sourceIndex) => sourceIndex === index ? raw : column) };
@@ -268,33 +207,6 @@
   function cellText(row: number, column: number, raw: string, old: Block): Block {
     if (old.type !== "table" || !old.rows?.[row] || column >= old.rows[row].length) throw new Error("This table cell no longer exists.");
     return { ...old, rows: old.rows.map((cells, sourceRow) => sourceRow === row ? cells.map((cell, sourceColumn) => sourceColumn === column ? raw : cell) : cells) };
-  }
-
-  function onRowClick(event: MouseEvent, key: number) {
-    if (!selectable) return;
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    if (target.closest("a, button, input, label, select, textarea, [role=button], [role=textbox], [contenteditable=true]")) return;
-    if (window.getSelection()?.toString()) return;
-    toggleRow(key, event.shiftKey);
-    (event.currentTarget as HTMLElement).querySelector<HTMLInputElement>("input[type=checkbox]")?.focus({ preventScroll: true });
-  }
-
-  function onRowDown(event: MouseEvent) {
-    shiftHeld = event.shiftKey;
-    if (!selectable || !event.shiftKey) return;
-    const target = event.target;
-    if (target instanceof Element && target.closest("a, button, input, label, select, textarea, [role=button], [role=textbox], [contenteditable=true]")) return;
-    event.preventDefault();
-  }
-
-  function indeterminate(node: HTMLInputElement, mixed: boolean) {
-    node.indeterminate = mixed;
-    return {
-      update(next: boolean) {
-        node.indeterminate = next;
-      }
-    };
   }
 
   function ariaSort(index: number): "none" | "ascending" | "descending" {
@@ -323,29 +235,14 @@
 
   function moveFocus(node: HTMLElement, event: KeyboardEvent) {
     if (event.target instanceof Element && event.target.closest("[contenteditable=true], textarea, [role=textbox]")) return;
-    if (event.key === " " || event.key === "Enter") shiftHeld = event.shiftKey;
-    if (event.key === "Escape" && selectable && selectedCount > 0) {
-      event.preventDefault();
-      clearSelection();
-      return;
-    }
     const target = event.target;
-    if (!(target instanceof HTMLElement) || !target.dataset.nav) return;
-    const nav = target.dataset.nav;
-    const list = (name: string) => [...node.querySelectorAll<HTMLElement>(`[data-nav="${name}"]`)].filter((item) => item.getClientRects().length > 0);
-    const items = list(nav);
+    if (!(target instanceof HTMLElement) || target.dataset.nav !== "head") return;
+    const items = [...node.querySelectorAll<HTMLElement>('[data-nav="head"]')].filter((item) => item.getClientRects().length > 0);
     const index = items.indexOf(target);
     if (index < 0) return;
-    const selectAll = node.querySelector<HTMLElement>("[data-role=all]");
     let next: HTMLElement | undefined;
-    if (nav === "head") {
-      if (event.key === "ArrowRight") next = items[index + 1];
-      else if (event.key === "ArrowLeft") next = items[index - 1];
-      else if (event.key === "Home") next = items[0];
-      else if (event.key === "End") next = items[items.length - 1];
-      else if (event.key === "ArrowDown" && target.dataset.role === "all") next = list("row")[0];
-    } else if (event.key === "ArrowDown") next = items[index + 1];
-    else if (event.key === "ArrowUp") next = index === 0 ? selectAll ?? undefined : items[index - 1];
+    if (event.key === "ArrowRight") next = items[index + 1];
+    else if (event.key === "ArrowLeft") next = items[index - 1];
     else if (event.key === "Home") next = items[0];
     else if (event.key === "End") next = items[items.length - 1];
     if (!next || next === target) return;
@@ -353,8 +250,10 @@
     next.focus();
   }
 
-  /** A sorted row glides from where it stood to its new place on the move timing. Its cells
-   *  move, because a table row cannot. A sort during a glide starts from where each cell is. */
+  /**
+   * A table row cannot be transformed, so the glide moves each cell, and a sort during a glide
+   * starts from each cell's position.
+   */
   function rowGlide(node: HTMLTableRowElement, { from, to }: { from: DOMRect; to: DOMRect }) {
     const dy = from.top - to.top;
     if (!dy || reduced) return { duration: 0 };
@@ -369,8 +268,8 @@
   }
 </script>
 
-<!-- A number column shows its sort button before the label on wide pages and after it
-     on phones. Each layout shows one, so Tab order follows what the reader sees. -->
+<!-- Each layout shows only one of the two sort buttons, so Tab order follows what the reader
+     sees. -->
 {#snippet headSort(index: number, placement: "before" | "after")}
   <button type="button" class="sort icon-only" data-placement={placement} data-nav="head" aria-label={sortLabel(index)} onclick={() => sortBy(index)}>
     <span class="sort-icon" aria-hidden="true">
@@ -380,30 +279,7 @@
   </button>
 {/snippet}
 
-{#snippet box(checked: boolean, mixed: boolean, label: string, nav: "head" | "row", role: string, onToggle: (extend: boolean) => void)}
-  <label class="hit">
-    <input
-      type="checkbox"
-      class="hit-input"
-      {checked}
-      aria-label={label}
-      data-nav={nav}
-      data-role={role || undefined}
-      use:indeterminate={mixed}
-      onpointerdown={(event) => { shiftHeld = event.shiftKey; }}
-      onchange={() => onToggle(shiftHeld)}
-    />
-    <span class="box" data-on={checked || mixed ? "" : undefined} data-mixed={mixed ? "" : undefined} aria-hidden="true">
-      <span class="fill"></span>
-      <svg class="glyph" viewBox="0 0 18 18">
-        <path class="check" pathLength="1" d="M4.25 9.25 L7.25 12.25 L13.75 5.75" />
-        <path class="dash" pathLength="1" d="M4.75 9 L9 9 L13.25 9" />
-      </svg>
-    </span>
-  </label>
-{/snippet}
-
-<div class="table-block" class:reduced data-block="table" data-selectable={selectable ? "" : undefined} use:keys>
+<div class="table-block" class:reduced data-block="table" use:keys>
   {#if block.caption}<div class="caption"><PageText links blockId={block.id} field="caption" value={block.caption} label="Table caption" update={(old, raw) => {
     if (old.type !== "table") throw new Error("This table no longer exists.");
     return { ...old, caption: raw };
@@ -411,25 +287,17 @@
   <div class="card">
     <div class="scroller" data-scrolled={scrolled ? "" : undefined} onscroll={(event) => (scrolled = event.currentTarget.scrollLeft > 0)}>
       {#if band}<span class="band" style:left="{band.left}px" style:width="{band.width}px" aria-hidden="true"></span>{/if}
-      <table bind:this={tableEl} data-fixed={widths ? "" : undefined} data-resized={pixelWidths ? "" : undefined} style:width={pixelWidths ? `calc(${pixelWidths.reduce((sum, width) => sum + width, 0)}px + ${selectable ? "var(--space-7)" : "0px"})` : undefined} style:min-width={pixelWidths ? "0" : undefined} style:--table-min-width={!pixelWidths && !block.column_widths && measuredWidths ? `${measured?.minWidth}px` : undefined} data-selectable={selectable ? "" : undefined}>
+      <table bind:this={tableEl} data-fixed={widths ? "" : undefined} data-resized={pixelWidths ? "" : undefined} style:width={pixelWidths ? `${pixelWidths.reduce((sum, width) => sum + width, 0)}px` : undefined} style:min-width={pixelWidths ? "0" : undefined} style:--table-min-width={!pixelWidths && !block.column_widths && measuredWidths ? `${measured?.minWidth}px` : undefined}>
         {#if block.caption}<caption class="sr">{linkLabels(block.caption)}</caption>{/if}
-        {#if widths || selectable}
+        {#if widths}
           <colgroup>
-            {#if selectable}<col class="select-col" />{/if}
-            {#if widths}
-              {#each widths as width, index (`col-${index}`)}
-                <col style:width={pixelWidths ? `${width}px` : `${width}%`} />
-              {/each}
-            {/if}
+            {#each widths as width, index (`col-${index}`)}
+              <col style:width={pixelWidths ? `${width}px` : `${width}%`} />
+            {/each}
           </colgroup>
         {/if}
         <thead>
           <tr>
-            {#if selectable}
-              <th class="select-cell" scope="col">
-                {@render box(allSelected, selectedCount > 0 && !allSelected, "Select all rows", "head", "all", () => toggleAll())}
-              </th>
-            {/if}
             {#each block.columns as column, index (index)}
               <th
                 scope="col"
@@ -455,7 +323,6 @@
                     </span>
                   </button>
                 {/if}
-                <!-- A focusable separator follows the WAI window splitter pattern: arrow keys resize the column. -->
                 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
                 <div
                   class="resize-handle"
@@ -482,7 +349,7 @@
         <tbody>
           {#if ordered.length === 0}
             <tr>
-              <td class="empty" colspan={block.columns.length + (selectable ? 1 : 0)}>
+              <td class="empty" colspan={block.columns.length}>
                 {#if block.empty_message !== undefined}<PageText links blockId={block.id} field="empty_message" value={block.empty_message} label="Table empty message" update={(old, raw) => {
                   if (old.type !== "table") throw new Error("This table no longer exists.");
                   return { ...old, empty_message: raw };
@@ -491,17 +358,7 @@
             </tr>
           {:else}
             {#each ordered as line (line.key)}
-              <tr
-                animate:rowGlide
-                data-selected={selectable && selectedSet.has(line.key) ? "" : undefined}
-                onmousedown={onRowDown}
-                onclick={(event) => onRowClick(event, line.key)}
-              >
-                {#if selectable}
-                  <td class="select-cell">
-                    {@render box(selectedSet.has(line.key), false, `Select ${linkLabels(line.cells[0] || "row")}`, "row", "", (extend) => toggleRow(line.key, extend))}
-                  </td>
-                {/if}
+              <tr animate:rowGlide>
                 {#each line.cells as cell, index (index)}
                   <td
                     data-primary={index === 0 ? "" : undefined}
@@ -529,28 +386,18 @@
       </table>
     </div>
     {#if reading?.notice}<p class="table-notice">{reading.notice}</p>{/if}
-    {#if selectable}
-    <div class="footer">
-      <p class="count" data-active={selectable && selectedCount > 0 ? "" : undefined}>{countLabel}</p>
-      {#if selectable && selectedCount > 0}
-        <button type="button" class="clear" data-clear in:arrive={{ from: { opacity: 0 }, timing: "state" }} out:leave={{ to: { opacity: 0 } }} onclick={clearSelection}>Clear</button>
-      {/if}
-    </div>
-    {/if}
   </div>
   <p class="sr" role="status">{message}</p>
 </div>
 
 <style>
-  /* THE CARD (page system). The table sits on the card itself: no second box inside it,
-     only the hairlines between its rows. Its first and last columns stand on the card's
-     inset, the same edge as the caption above them. */
   .table-block {
     min-width: 0;
     padding: var(--page-card-pad);
     border: var(--border-hairline) solid var(--page-card-edge);
     border-radius: var(--page-card-radius);
     background: var(--page-card-fill);
+    box-shadow: var(--page-card-lift);
     color: var(--tone-primary);
   }
   .table-notice {
@@ -625,14 +472,9 @@
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
-  /* A label cell keeps room to read when columns are added, and breaks long words only where
-     it must (staging); its words in the page's voice. */
   td[data-period] { white-space: nowrap; }
   td[data-primary] { min-width: 180px; color: var(--tone-primary); font-weight: var(--weight-body); overflow-wrap: break-word; }
   td[data-missing] { color: var(--tone-tertiary); }
-  /* As staging, a cell with a status says it in its colour: the value and its dot in the
-     status colour. In a column with any status every cell keeps the dot's slot (empty where
-     there is none), so the values share one right edge and one line. */
   td[data-tone="good"] { color: var(--accent-done); }
   td[data-tone="attention"] { color: var(--accent-attention); }
   td[data-tone="bad"] { color: var(--accent-error); }
@@ -643,82 +485,8 @@
   .cell-status-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: transparent; }
   td[data-tone] .cell-status-dot { background: currentColor; }
   tbody tr:last-child td { border-bottom: 0; }
-  /* The outer columns stand on the card's inset, so the rules between rows span exactly the
-     card's content width. */
   td:first-child, th:first-child .sort, th:first-child .editable-sort { padding-left: 0; }
   td:last-child, th:last-child .sort { padding-right: 0; }
-  table[data-selectable] tbody tr { cursor: pointer; }
-  tbody tr[data-selected] td {
-    --cell-fill: color-mix(in srgb, var(--accent-bright) 8%, var(--cell-base));
-  }
-  .select-col { width: var(--space-7); }
-  .select-cell { width: var(--space-7); padding: 0 0 0 var(--space-3); }
-  .hit {
-    position: relative;
-    display: flex;
-    width: 100%;
-    height: 44px;
-    align-items: center;
-    cursor: pointer;
-  }
-  td.select-cell .hit { height: 40px; }
-  .hit-input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
-  .box {
-    position: relative;
-    display: block;
-    width: var(--space-4);
-    height: var(--space-4);
-    flex: none;
-    border: var(--border-hairline) solid var(--chart-grid);
-    border-radius: var(--radius-sm);
-    background: var(--chart-surface);
-    pointer-events: none;
-    transition: transform var(--motion-fast) var(--motion-ease);
-  }
-  .box[data-on] { border-color: var(--text-strong); }
-  .fill {
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    background: var(--text-strong);
-    opacity: 0;
-    transform: scale(0.6);
-    transition: opacity var(--motion-fast) linear, transform var(--timing-state-duration) var(--timing-ease);
-  }
-  .box[data-on] .fill { opacity: 1; transform: scale(1); }
-  .glyph {
-    position: absolute;
-    inset: -1px;
-    width: var(--space-4);
-    height: var(--space-4);
-    overflow: visible;
-  }
-  .glyph path {
-    fill: none;
-    stroke: var(--chart-surface);
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    stroke-dasharray: 1;
-    stroke-dashoffset: 1;
-    opacity: 0;
-    transition: stroke-dashoffset var(--motion-base) var(--motion-ease), opacity var(--motion-fast) linear;
-  }
-  .box[data-on]:not([data-mixed]) .check,
-  .box[data-mixed] .dash { stroke-dashoffset: 0; opacity: 1; }
-  .hit-input:focus-visible + .box {
-    outline: var(--focus-width) solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-  .hit-input:active + .box { transform: scale(0.95); }
   th[data-numeric], td[data-numeric] {
     text-align: right;
     font-variant-numeric: tabular-nums;
@@ -741,9 +509,6 @@
   th[data-numeric] .sort { justify-content: flex-end; }
   .editable-sort { display: flex; min-height: 44px; align-items: center; padding-left: var(--space-4); }
   .sort.icon-only { width: 40px; flex: none; justify-content: center; padding: 0; }
-  /* A number column's head ends where its values end. Its sort button is drawn once, before
-     the words on wide pages and after them on phones (staging), so Tab order follows what the
-     reader sees. */
   .sort[data-placement="before"] { display: none; }
   th[data-numeric] .editable-sort { justify-content: flex-end; padding-right: var(--space-4); }
   th:last-child .editable-sort { padding-right: 0; }
@@ -805,38 +570,7 @@
     font-weight: var(--weight-small);
     text-align: center;
   }
-  .footer {
-    display: flex;
-    height: 44px;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    margin: 0;
-    padding: 0 var(--space-2) 0 var(--space-4);
-    border-top: var(--border-hairline) solid var(--chart-grid);
-    color: var(--chart-muted);
-    font-size: var(--type-sm);
-    font-weight: var(--weight-small);
-    line-height: 1.4;
-  }
-  .count { margin: 0; font-variant-numeric: tabular-nums; }
-  .count[data-active] { color: var(--text-strong); }
-  .clear {
-    height: 30px;
-    flex: none;
-    margin: 0;
-    border: 0;
-    border-radius: var(--radius-md);
-    padding: 0 var(--space-3);
-    background: transparent;
-    color: var(--text-strong);
-    font: inherit;
-    font-size: var(--type-sm);
-    font-weight: var(--weight-small);
-    cursor: pointer;
-  }
   .header-copy { display: contents; }
-  /* Only user-sized columns need clipping: authored layouts retain their text treatment. */
   table[data-resized] .header-copy {
     display: block;
     min-width: 0;
@@ -888,7 +622,6 @@
   .resize-handle:focus-visible { outline: var(--border-strong) solid var(--accent-bright); outline-offset: calc(-1 * var(--border-strong)); }
   .reduced .resize-handle::after { transition: none; }
   @media (hover: none), (pointer: coarse) {
-    /* A trailing sort button keeps its center clear of the wider touch resize edge. */
     .sort[data-placement="after"] { margin-right: var(--space-2); }
     .resize-handle { width: var(--space-5); }
     .resize-handle::after { opacity: 0.6; }
@@ -908,42 +641,29 @@
     tbody tr:hover td {
       --cell-fill: color-mix(in srgb, var(--text-strong) 3%, var(--cell-base));
     }
-    tbody tr[data-selected]:hover td {
-      --cell-fill: color-mix(in srgb, var(--accent-bright) 12%, var(--cell-base));
-    }
     tbody tr:has(.empty):hover td { --cell-fill: var(--cell-base); }
-    .clear:hover { background: color-mix(in srgb, var(--text-strong) 6%, transparent); }
     th[aria-sort="none"] .sort:hover { color: var(--text-strong); }
     th[aria-sort="none"] .sort:hover .sort-hint { opacity: 0.6; }
   }
   .reduced .sort-arrow,
   .reduced .sort-hint,
-  .reduced .fill,
-  .reduced .glyph path,
-  .reduced .box,
   .reduced th,
   .reduced td {
     transition: none;
     filter: none;
   }
-  .reduced .hit-input:active + .box { transform: none; }
-  /* Aligned columns remain available at every page width. */
   @container page (min-width: 0px) {
-    /* The sort control takes its own space inside each number column, clear of
-       the previous column's resize edge. Header labels still end above their values. */
     th[data-numeric] .sort:not(.icon-only),
     th[data-numeric] .editable-sort { padding: 0 var(--space-2) 0 0; }
     td[data-numeric]:not([data-primary]) { padding: 0 var(--space-2) 0 6px; }
-    /* The sort glyph keeps clear space on both sides. */
     th[data-numeric] :is(.sort-hint, .sort-arrow) { inset: 2px; width: 12px; height: 12px; }
     th[data-numeric] .sort-inner { gap: 0; }
     th[data-numeric] .sort-inner .sort-icon { margin: 0; }
     th[data-numeric] .sort[data-placement="before"] { display: flex; width: 14px; }
     th[data-numeric] .sort[data-placement="after"] { display: none; }
     th[data-numeric] .sort.icon-only .sort-icon { margin: 0 -1px; }
-    /* A table too wide to fit scrolls, and its label column stays in view. */
-    table:not([data-selectable]) :is(th[data-key="0"], td[data-primary]) { position: sticky; left: 0; }
-    .scroller[data-scrolled] table:not([data-selectable]) :is(th[data-key="0"], td[data-primary]) {
+    table :is(th[data-key="0"], td[data-primary]) { position: sticky; left: 0; }
+    .scroller[data-scrolled] table :is(th[data-key="0"], td[data-primary]) {
       z-index: 5;
       box-shadow: inset calc(-1 * var(--border-hairline)) 0 var(--chart-grid);
     }

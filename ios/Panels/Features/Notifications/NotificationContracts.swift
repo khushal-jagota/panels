@@ -1,6 +1,5 @@
 import Foundation
 
-/// Native push wire contract, shared by registration and owner-scoped revocation.
 struct NativePushRegistration: Codable, Sendable, Equatable {
     let deviceToken: String
     let bundleId: String
@@ -9,6 +8,15 @@ struct NativePushRegistration: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey {
         case deviceToken = "device_token", bundleId = "bundle_id", environment
     }
+}
+
+/// It stays on disk until that home stops its notifications, or until the erase after Remove.
+struct HomePushRegistration: Codable, Equatable {
+    let home: URL
+    let device: NativePushRegistration
+    /// The id that the home knows, so the request does not add a second iPhone to its Devices list.
+    let deviceID: String
+    var told = false
 }
 
 protocol NativePushRegistering: Sendable {
@@ -27,18 +35,20 @@ struct NotificationOpen: Equatable, Sendable {
     let id: UUID
     let serverURL: URL
     let destination: NotificationDestination
+    var conversationID: String?
 }
 
-/// Only message notifications carry an immutable reply destination.
 struct NotificationReply: Equatable, Sendable {
     let serverURL: URL
     let conversationID: String
     let messageID: String
     let owner: ConversationOwner
+    var name: String = "Regular Staff"
 }
 
 enum NotificationActions {
     static let messageCategory = "PANELS_MESSAGE_REPLY"
     static let reply = "PANELS_REPLY"
+    static let homeBack = "connection-home-back"
     static let backgroundAttemptSeconds: Double = 15
 }

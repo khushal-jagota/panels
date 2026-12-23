@@ -1,6 +1,11 @@
+import { CHIEF_LABEL } from '../shared/identity.ts';
 import { is_record as object } from '../core/records.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import {
+  ORDINARY_MANAGERS,
+  supervisor_of_agent_key,
+  ticket_manager_fields,
+} from '../managers/supervisors.ts';
 import { destination } from './contracts.ts';
 import type { AttentionEvent, Destination, Evidence, GateInterval } from './contracts.ts';
 const key = (kind: string, id: string): string => JSON.stringify([kind, id]);
@@ -18,7 +23,7 @@ function destinations(sql: ReadSql): Map<string, Destination> {
   for (const row of sql.all<{ id: string; name: string }>('SELECT id,name FROM projects'))
     add(destination('project', row.id, row.name, null, { project_id: row.id }));
   for (const row of sql.all<{ id: string; title: string; project_id: string | null }>(
-    'SELECT id,title,project_id FROM managers',
+    `SELECT id,title,project_id FROM ${ORDINARY_MANAGERS}`,
   ))
     add(
       destination('manager', row.id, row.title, `/#/workspace/manager/${row.id}`, {
@@ -31,19 +36,16 @@ function destinations(sql: ReadSql): Map<string, Destination> {
     id: string;
     title: string;
     project_id: string | null;
-    manager_id: string | null;
-  }>(
-    `SELECT t.id,t.title,CASE WHEN t.manager_kind='manager' THEN m.project_id ELSE t.project_id END project_id,t.manager_id
-    FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id`,
-  ))
+    manager_id: string;
+  }>('SELECT id,title,project_id,manager_id FROM tickets'))
     add(
       destination('ticket', row.id, row.title, `/#/workspace/${row.id}`, {
         project_id: row.project_id,
-        manager_id: row.manager_id,
+        manager_id: ticket_manager_fields(row.manager_id).manager_id,
         attribution_basis: 'current_membership',
       }),
     );
-  add(destination('chief', 'chief', 'The Boss', '/#/workspace/chief-of-staff'));
+  add(destination('chief', 'chief', CHIEF_LABEL, '/#/workspace/chief-of-staff'));
   return values;
 }
 interface ApprovalRow {
@@ -115,12 +117,9 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
   for (const row of sql.all<{ agent_key: string; conversation_id: string }>(
     'SELECT agent_key,conversation_id FROM agents WHERE conversation_id IS NOT NULL',
   )) {
-    let identity: [string, string] | null = null;
-    if (row.agent_key === CHIEF_SETTINGS_KEY) identity = ['chief', 'chief'];
-    if (row.agent_key.startsWith('manager_'))
-      identity = ['manager', row.agent_key.slice('manager_'.length)];
-    if (identity !== null && !by_conversation.has(row.conversation_id))
-      by_conversation.set(row.conversation_id, identity);
+    const supervisor = supervisor_of_agent_key(row.agent_key);
+    if (supervisor !== null && !by_conversation.has(row.conversation_id))
+      by_conversation.set(row.conversation_id, [supervisor.kind, supervisor.id]);
   }
   const events: AttentionEvent[] = [],
     missing_senders: number[] = [];
@@ -165,9 +164,7 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
     let kind = 'activity';
     const sender = payload.sender;
     if (row.kind === 'user_input_answered' || row.kind === 'permission_answered') {
-      // Both answer routes require the owner. Answers have no prompt sender.
       if (item.kind !== 'ticket') continue;
-      // Dangerous mode answered without him.
       if (payload.answered_by_dangerous_mode === true) continue;
       kind = 'owner_answer';
     } else if (row.kind === 'prompt') {

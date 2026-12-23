@@ -9,35 +9,25 @@ import styles from "./line-chart.module.css";
 import { ChartInspectionContent } from "./chart-inspection-content";
 
 export interface LineChartSeries {
-  /** Stable identity. A series keeps its line across data changes, so switching ranges morphs the path instead of redrawing it. */
   key: string;
-  /** Name in the tooltip and the data table. */
   label: string;
-  /** Any CSS color. Defaults to the accent for the first series, then quieter neutral steps. */
   color?: string;
-  /** Draws a dashed stroke, useful for a previous period or a target. */
   dashed?: boolean;
   compareTo?: string;
-  /** Formula samples supply their server comparison, including neutral unavailable values. */
   datedComparisons?: boolean;
   neutralColor?: string;
   curve?: "smooth" | "linear";
   higherIsBetter?: boolean;
   goodColor?: string;
   badColor?: string;
-  /** Fills the area under the line with a faint tint of its color. Defaults to true for the first series. */
   area?: boolean;
 }
 
 export interface LineChartDatum {
-  /** Stable identity, such as an ISO date. */
   key: string;
   position?: number;
-  /** Full label for the tooltip and screen readers, such as "Tue, Sep 15". */
   label: string;
-  /** Short label on the x axis, such as "Sep 15". Leave it out to keep the axis quiet at that point. */
   axisLabel?: string;
-  /** One value per series key. A missing value leaves a gap. */
   values: Record<string, number | undefined>;
   breakBefore?: Record<string, boolean>;
   comparisons?: Record<string, boolean | null>;
@@ -46,38 +36,23 @@ export interface LineChartDatum {
   coverage_reasons?: MeasureValue["coverage_reasons"];
 }
 
-/** Use a line chart for one or more measures over time, when the shape of the trend matters more than any single value. */
 export interface LineChartProps {
   data: LineChartDatum[];
   series: LineChartSeries[];
-  /** What is measured, such as "Signups". Names the chart for assistive technology. */
   label: string;
-  /** Unit after each value in the tooltip, such as "ms". */
   unit?: string;
-  /** Plot height in pixels. The width follows the container. */
   height?: number;
   domain?: [number, number];
-  /** Formats values in the tooltip and data table. */
   formatValue?: (value: number, series: LineChartSeries) => string;
-  /** Formats the value axis. Defaults to a compact number, such as 1.2K. */
   formatTick?: (value: number) => string;
-  /** Count measures label only whole-number positions. */
   integerTicks?: boolean;
-  /** Controlled hidden series keys. The chart draws no control of its own for them. */
   hiddenSeries?: string[];
-  /** Called as the crosshair moves, and with null when it leaves. Use it to drive a headline readout. */
-  /** Commits a selected observation for an editable measurement. */
   onSelect?: (index: number) => void;
   onActiveChange?: (index: number | null, datum: LineChartDatum | null) => void;
-  /** Keeps the current lines on screen, dimmed, while the next range loads. */
   loading?: boolean;
-  /** Shown when there are no points. */
   emptyLabel?: string;
-  /** Header of the first column in the data table read by screen readers. */
   categoryLabel?: string;
-  /** Straight segments between readings by default, so the line never shows a value between two of them. Smooth curves are opt-in. */
   curve?: "smooth" | "linear";
-  /** Marks every reading with a dot, for a short run where each one counts. */
   markers?: boolean;
   ref?: Ref<HTMLElement>;
   className?: string;
@@ -86,7 +61,10 @@ export interface LineChartProps {
 type Track = { shape: Point[]; presence: number; fade: { stop: () => void } | null };
 
 const { spring, duration, ease } = motionTokens;
-/** Motion drops inherited velocity on time-defined springs, so values that retarget mid-flight run the same springs written as stiffness and damping. */
+/**
+ * The motion library drops inherited velocity on time-defined springs, so retargeted values use
+ * the same springs written as stiffness and damping.
+ */
 const physical = ({ visualDuration, bounce }: { visualDuration: number; bounce: number }, restDelta = .001) => { const root = (2 * Math.PI) / (visualDuration * 1.2); return { type: "spring" as const, stiffness: root * root, damping: 2 * (1 - bounce) * root, restDelta, restSpeed: restDelta * 2 }; };
 const settle = physical(spring.smooth);
 const glide = physical(spring.snappy, .0001);
@@ -94,18 +72,23 @@ const follow = { stiffness: glide.stiffness, damping: glide.damping, restDelta: 
 const draw = { duration: duration.lineReveal, ease: [...ease.inOut] } as const;
 const fadeFast = { duration: duration.instant, ease: [...ease.standard] } as const;
 
-/** Room above the top gridline, and the gap between the crosshair and its tooltip. */
 const TOP = 12, GAP = 14;
 const PALETTE = ["var(--accent)", "color-mix(in oklab, var(--foreground) 46%, var(--surface))", "color-mix(in oklab, var(--foreground) 26%, var(--surface))"];
+/** Whether a reading meets its target, or null for a date without a reading or a target. */
+const reached = (line: LineChartSeries, item: LineChartDatum): boolean | null => {
+  if (line.datedComparisons) return item.comparisons?.[line.key] ?? null;
+  const value = item.values[line.key], target = item.values[line.compareTo!];
+  if (value === undefined || target === undefined) return null;
+  return line.higherIsBetter === false ? value <= target : value >= target;
+};
 const grouped = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const colorOf = (series: LineChartSeries, index: number) => series.color ?? PALETTE[Math.min(index, PALETTE.length - 1)];
 const clean = (value: number) => Number(value.toPrecision(12));
 
-/** Clean gridlines: the smallest step of 1, 2, 2.5, or 5 that covers the data in four rows or fewer, from zero unless the data dips below it. */
 function niceScale(low: number, high: number) {
-  const lo = Math.min(0, low), hi = Math.max(high, lo + 1);
+  const lo = Math.min(0, low), hi = high > lo ? high : lo + 1;
   const span = hi - lo, magnitude = 10 ** Math.floor(Math.log10(span / 4));
   for (const factor of [1, 2, 2.5, 5, 10]) {
     const step = factor * magnitude, bottom = Math.floor(lo / step) * step, top = Math.ceil(hi / step) * step;
@@ -118,7 +101,6 @@ function niceScale(low: number, high: number) {
   return { min: lo, max: hi, ticks: [lo, hi] };
 }
 
-/** The stops each tone gradient holds. The painter runs every frame of a draw-in, and stops that are already there must not be built again. */
 const toned = new WeakMap<Element, string>();
 const tone = (gradient: Element, stops: string) => { if (toned.get(gradient) === stops) return; toned.set(gradient, stops); gradient.innerHTML = stops; };
 
@@ -139,7 +121,6 @@ function useRowY(value: number, scale: Scale, height: number) {
   return useTransform(() => { const span = scale.max.get() - scale.min.get() || 1; return Math.round(TOP + (1 - (value - scale.min.get()) / span) * (height - TOP)) + .5; });
 }
 
-/** A gridline rides the scale, so a taller range slides it down while new rows fade in above. */
 function Gridline({ value, scale, height }: { value: number; scale: Scale; height: number }) {
   const y = useRowY(value, scale, height);
   return <motion.line className={styles.grid} x1={0} x2="100%" y1={y} y2={y} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }} transition={{ duration: duration.standard, ease: [...ease.standard] }} />;
@@ -152,10 +133,6 @@ function TickLabel({ value, scale, height, format }: { value: number; scale: Sca
   </motion.span>;
 }
 
-/** Axis labels that fit: at most one per 76 pixels, from the first point to the latest, so the
- *  axis is dated from where the line starts to where it ends. The steps between labels are
- *  equal whenever a step that divides the run leaves at least half the room filled; otherwise
- *  they differ by one point at most. */
 function axisPicks(data: LineChartDatum[], width: number) {
   const labeled = data.flatMap((item, index) => item.axisLabel ? [index] : []);
   if (!width || !labeled.length) return [];
@@ -186,28 +163,22 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
   const uid = `line${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const last = data.length - 1;
   const positions = data.map((item,i)=>item.position ?? (last>0?i/last:.5));
-  // No readings to draw, even where the frame has days: a dashed reference, such as a target,
-  // is not a reading. The plot keeps its frame: its lines stay faint and its numbers go.
   const empty = !data.some(item => series.some(line => !line.dashed && Number.isFinite(item.values[line.key] ?? NaN)));
 
-  // Hidden series stay a caller's decision. The chart carries no series key of its own.
   const hidden = hiddenSeries ?? [];
   const visible = series.filter(item => !hidden.includes(item.key));
 
-  // Each series becomes a dense curve in data units; the scale fits only the series on show.
   const signature = `${curve}|${series.map(item => `${item.key}:${item.curve}`).join(",")}|${data.map(item => `${item.key}:${item.position??""}:${series.map(line => `${item.values[line.key] ?? NaN}:${!!item.breakBefore?.[line.key]}:${item.comparisons?.[line.key]}`).join(",")}`).join(";")}`;
   const targets = useMemo(() => new Map(series.map(line => [line.key, segmentedCurve(data.map(item => item.values[line.key] ?? NaN), positions, data.map(item => !!item.breakBefore?.[line.key]), (line.curve ?? curve) === "smooth")])), [signature]); // eslint-disable-line react-hooks/exhaustive-deps
   let low = Infinity, high = -Infinity;
   for (const line of visible) for (const item of data) { const value = item.values[line.key] ?? NaN; if (!Number.isFinite(value)) continue; low = Math.min(low, value); high = Math.max(high, value); }
-  const range = domain ? {min:domain[0],max:domain[1],ticks:Array.from({length:5},(_,i)=>clean(domain[0]+(domain[1]-domain[0])*i/4))} : Number.isFinite(low) ? niceScale(low, high) : null;
+  const range = domain ? {min:domain[0],max:domain[1],ticks:Array.from({length:5},(_,i)=>clean(domain[0]+(domain[1]-domain[0])*i/4))} : Number.isFinite(low) ? niceScale(low, integerTicks ? Math.max(high, Math.min(0, low) + 1) : high) : null;
   const [steady, setSteady] = useState(() => range ?? niceScale(0, 100));
   if (range && (range.min !== steady.min || range.max !== steady.max)) setSteady(range);
   const scale = { min: useMotionValue(steady.min), max: useMotionValue(steady.max) };
-  // An empty plot keeps faint lines at thirds, so the message in its middle sits clear of every line.
   const ticks = empty ? [0, 1, 2, 3].map(third => clean(steady.min + (steady.max - steady.min) * third / 3)) : integerTicks ? steady.ticks.filter(Number.isInteger) : steady.ticks;
   const tickLabels = empty ? [] : ticks;
 
-  // Scrubbing: a new range lets go of the crosshair.
   // Native edit focus can blur the plot while the mouse still owns inspection.
   const [inspection, setInspection] = useState<{ source: "mouse" | "keyboard" | "touch"; index: number } | null>(null);
   const pointerOrigin = useRef<string | null>(null);
@@ -229,7 +200,6 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
   const live = useRef({ series, hidden, data, positions, single:data.length===1 });
   useLayoutEffect(() => { live.current = { series, hidden, data, positions, single:data.length===1 }; });
 
-  // One writer for every drawn attribute: morphs, toggles, the scale, the crosshair, and the measured size all repaint through here.
   const paint = useCallback(() => {
     const w = width.current;
     if (!w) return;
@@ -250,24 +220,17 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
       const element = lines.current.get(line.key);
       element?.setAttribute("d",live.current.single&&!line.dashed?"":path);
       areas.current.get(line.key)?.setAttribute("d", live.current.single?"":runs.map(points=>`${runPath(points)}L${points.at(-1)![0]*w},${height}L${points[0]![0]*w},${height}Z`).join(''));
-      const comparisonSamples: Array<[number, boolean | null]> = line.datedComparisons ? live.current.data.map((item, index) => [live.current.positions[index], item.comparisons?.[line.key] ?? null]) : [];
-      const datedColor = (x: number) => {
+      const compared = !!(line.datedComparisons || line.compareTo);
+      const comparisonSamples: Array<[number, boolean | null]> = compared ? live.current.data.map((item, index) => [live.current.positions[index], reached(line, item)]) : [];
+      const toneAt = (x: number) => {
         const comparison = comparisonAt(comparisonSamples, x);
         return comparison === null ? line.neutralColor ?? line.color ?? PALETTE[0] : comparison ? line.goodColor ?? '#7fa564' : line.badColor ?? '#d85d5d';
       };
-      if (line.datedComparisons) {
+      if (compared) {
         const gradient = figure.current?.querySelector(`[id="${uid}-${line.key}-tone"]`);
         if (gradient) {
-          tone(gradient, live.current.data.map((_, index) => `<stop offset="${live.current.positions[index] * 100}%" stop-color="${datedColor(live.current.positions[index])}"/>`).join(''));
+          tone(gradient, live.current.data.map((_, index) => `<stop offset="${live.current.positions[index] * 100}%" stop-color="${toneAt(live.current.positions[index])}"/>`).join(''));
           if (element) element.style.stroke = `url(#${uid}-${line.key}-tone)`;
-        }
-      } else if (line.compareTo) {
-        const comparison = tracks.current.get(line.compareTo);
-        const gradient = figure.current?.querySelector(`[id="${uid}-${line.key}-tone"]`);
-        if (comparison && gradient) {
-          const stops = track.shape.filter(([,v])=>Number.isFinite(v)).map(([x,v])=>{const ref=valueAt(comparison.shape,x);const good=line.higherIsBetter===false?v<=ref:v>=ref;return `<stop offset="${x*100}%" stop-color="${good?line.goodColor??'#7fa564':line.badColor??'#d85d5d'}"/>`}).join('');
-          tone(gradient, stops);
-          if(element)element.style.stroke=`url(#${uid}-${line.key}-tone)`;
         }
       }
       const group = groups.current.get(line.key);
@@ -279,22 +242,14 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
         (mark as SVGCircleElement).style.display = Number.isFinite(cy) ? "" : "none";
         if (!Number.isFinite(cy)) return;
         mark.setAttribute("cx", (x! * w).toFixed(1)); mark.setAttribute("cy", cy.toFixed(1));
-        // A dot takes the colour its line has at that reading.
-        const other = line.compareTo ? tracks.current.get(line.compareTo) : undefined;
-        if (line.datedComparisons) (mark as SVGCircleElement).style.fill = datedColor(x!);
-        else if (other) { const reached = line.higherIsBetter === false ? value! <= valueAt(other.shape, x!) : value! >= valueAt(other.shape, x!); (mark as SVGCircleElement).style.fill = reached ? line.goodColor ?? '#7fa564' : line.badColor ?? '#d85d5d'; }
+        if (compared) (mark as SVGCircleElement).style.fill = toneAt(x!);
       });
       const dot = dots.current.get(line.key);
       if (dot && track.shape.length) {
         const cy = y(valueAt(track.shape, at));
         dot.style.display = Number.isFinite(cy) ? '' : 'none';
         if (!Number.isFinite(cy)) continue;
-        if (line.datedComparisons) dot.style.fill = datedColor(at);
-        else if (line.compareTo) {
-          const other=tracks.current.get(line.compareTo);const value=valueAt(track.shape,at),target=other?valueAt(other.shape,at):NaN;
-          const good=line.higherIsBetter===false?value<=target:value>=target;
-          dot.style.fill=good?line.goodColor??'#7fa564':line.badColor??'#d85d5d';
-        }
+        if (compared) dot.style.fill = toneAt(at);
         dot.style.opacity=live.current.single&&!line.dashed?"1":"";
         dot.setAttribute("cx", ((live.current.single?.5:at) * w).toFixed(1));
         dot.setAttribute("cy", cy.toFixed(1));
@@ -305,7 +260,6 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
     const cx = Math.round(at * w) + .5;
     crosshair.current?.setAttribute("x1", String(cx));
     crosshair.current?.setAttribute("x2", String(cx));
-    // The tooltip sits beside the crosshair, flips sides before it would leave the plot, and centres on the points it describes.
     const { w: tw, h: th } = tipSize.current;
     let x = cx + GAP;
     if (x + tw > w) x = cx - GAP - tw;
@@ -319,7 +273,6 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
   useMotionValueEvent(scale.max, "change", paint);
   useLayoutEffect(paint);
 
-  // The plot draws in its own pixels: measure the width, follow resizes, and size the tooltip for its flip.
   useLayoutEffect(() => {
     const node = plot.current, bubble = tip.current;
     if (!node) return;
@@ -332,7 +285,6 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
     return () => observer.disconnect();
   }, [paint]);
 
-  // New data morphs every line from the shape on screen, sampled on shared x positions so a range that gains or loses points still flows.
   const morph = useRef<{ stop: () => void } | null>(null);
   useEffect(() => {
     const moves: { track: Track; xs: number[]; from: Point[]; target: Point[] }[] = [];
@@ -349,7 +301,6 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
     return () => morph.current?.stop();
   }, [paint, reduced, targets]);
 
-  // A hidden series flattens into the baseline as it fades; the ones that stay rescale around it.
   const hiddenKey = hidden.join("|");
   useEffect(() => {
     for (const [key, track] of tracks.current) {
@@ -368,7 +319,6 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
     return () => controls.forEach(control => control.stop());
   }, [reduced, scale.max, scale.min, steady]);
 
-  // The lines draw left to right the first time the chart is seen with data.
   useEffect(() => {
     if (empty) return;
     if (reduced) { drawn.jump(1); return; }
@@ -377,7 +327,6 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
     return () => controls.stop();
   }, [drawn, empty, inView, reduced]);
 
-  // The crosshair appears on the first scrubbed point and glides between the ones after it; the tooltip follows on its own spring.
   const wasScrubbing = useRef(false);
   useEffect(() => {
     if (index === null) { wasScrubbing.current = false; return; }
@@ -452,7 +401,7 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
           </g>
           {series.map((line, at) => <circle key={line.key} ref={node => { if (node) dots.current.set(line.key, node); else dots.current.delete(line.key); }} data-dot={line.key} className={styles.dot} r={4} data-hidden={hidden.includes(line.key) || undefined} style={{ "--series": colorOf(line, at) } as CSSProperties} />)}
         </svg>
-        <motion.div ref={tip} data-chart-tooltip className={styles.tooltip} style={{ x: tipX, y: tipY }} aria-hidden="true">
+        <motion.div ref={tip} data-chart-tooltip className={`${styles.tooltip} popover-panel`} style={{ x: tipX, y: tipY }} aria-hidden="true">
           <ChartInspectionContent label={(reading ?? data[last])?.label ?? ""} rows={visible.map(line => ({
             key: line.key, label: line.label, color: colorOf(line, series.indexOf(line)), dashed: line.dashed,
             value: format((reading ?? data[last])?.values[line.key] ?? NaN, line),
@@ -464,8 +413,6 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
         </AnimatePresence>
       </div>
       <div className={styles.gutter} aria-hidden="true">
-        {/* The widest tick, in flow and invisible, gives the column its width. The labels
-            themselves are placed against the scale, so none of them can measure it. */}
         <span className={styles.gutterWidth}>{tickLabels.map(value => <b key={value}>{formatTick(value)}</b>)}</span>
         <AnimatePresence initial={false}>{tickLabels.map(value => <TickLabel key={value} value={value} scale={scale} height={height} format={formatTick} />)}</AnimatePresence>
       </div>

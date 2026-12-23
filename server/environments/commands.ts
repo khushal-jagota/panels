@@ -1,4 +1,3 @@
-/** Operator handlers select lazily; metadata belongs to the public CLI catalog. */
 import { create_commands } from '../cli/commands.ts';
 import { find_command } from '../cli/declarations.ts';
 

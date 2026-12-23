@@ -26,7 +26,6 @@ if len(sys.argv) > 7:
     asset = int(run_id) + 3
     payload["linux_executor"] = {"artifact_source": "github-release", "artifact_id": asset, "archive_sha256": lx["archive_sha256"], "archive_size": lx["archive_size"]}
     payload["parts"]["machines"]["linux-x86_64"] = {"archive_sha256": lx["archive_sha256"], "build_id": lx["build_id"]}
-    # GitHub's release asset is a stored zip of the archive and its proof, as the publish workflow uploads it.
     import zipfile
     bundle = os.path.join(os.path.dirname(os.path.abspath(feed)), f"linux-executor-{sha}.zip")
     with zipfile.ZipFile(bundle, "w", zipfile.ZIP_STORED) as z:

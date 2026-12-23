@@ -1,4 +1,3 @@
-/** The published limits and request admission use the same values. */
 import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
 import {
   MIN_SUPPORTED_PROTOCOL_VERSION,
@@ -43,7 +42,6 @@ export function supported_machine_versions(protocol: unknown, outbox: unknown): 
   );
 }
 
-/** A desktop below the bridge minimum or an iPhone below the build minimum must update. */
 export function client_update_required(client: ClientIdentity): boolean {
   return (
     (client.kind === 'desktop' && !supported_desktop_bridge(client)) ||
@@ -51,10 +49,6 @@ export function client_update_required(client: ClientIdentity): boolean {
   );
 }
 
-/**
- * Whether this release serves the client now. A record that already falls below the floor
- * describes a device that this update cannot affect, so the update offer leaves it out.
- */
 export function client_supported_now(client: ClientIdentity): boolean {
   if (client.kind === 'machine')
     return (

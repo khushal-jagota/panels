@@ -49,12 +49,13 @@ import {
 import { open_executor_link, type ExecutorLinkListener } from '../core/http/executor_link.ts';
 import { OWNER } from '../core/contracts.ts';
 import { bootstrap_application } from '../environments/bootstrap.ts';
+import { seed_shipped_worker_types } from '../worker_types/shipped.ts';
 import { create_test_environment_runtime } from '../environments/testing/composition.ts';
 import { HomeExecutorRegistry } from '../executor/registry.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import {
   issue_home_machine_credential,
-  issue_original_credential,
+  replace_credential,
 } from '../machines/executor_credentials.ts';
 import { seed_original_mac_rows } from '../machines/testing/original_mac.ts';
 import { compose_production_backends } from '../lifecycle/production_bindings.ts';
@@ -230,7 +231,6 @@ Object.assign(process.env, {
   PLAN_PORT: '0',
   PLAN_APP_ROOT: workspace,
   PLAN_APP_SHA: revision,
-  PLAN_EXECUTOR_ID: 'test-executor',
   PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
   PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: login,
   PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
@@ -242,12 +242,13 @@ const initial = createDatabaseFromSeed(
   ) as ApplicationSchemaSeed,
   (tx) => {
     bootstrap_application(tx, Math.floor(Date.now() / 1000));
+    seed_shipped_worker_types(tx);
     if (macRoot) seed_original_mac_rows(tx);
   },
 );
 const vpsCredential = initial.write((tx) => issue_home_machine_credential(tx, 'linux')).credential;
 const macCredential = macRoot
-  ? issue_original_credential(initial, randomUUID()).credential
+  ? initial.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID)).credential
   : undefined;
 if (macRoot)
   initial.write((tx) =>
@@ -273,7 +274,6 @@ async function startHome() {
         db_path: dbPath,
         changes: current.changes,
         media_signal: current.media_signal,
-        original_enabled: !!macRoot,
         application_revision: revision,
       });
       return registry;
@@ -322,7 +322,7 @@ async function startHome() {
       "INSERT OR IGNORE INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('private-chief','codex','/','full',0)",
     );
     tx.run(
-      "INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','private-chief') ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
+      "INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','private-chief') ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
     );
   });
   target = home.address;
@@ -400,7 +400,6 @@ class Companion {
             macRoot +
             ' && PREVIEW_SOAK_CONTROL=' +
             (process.env.PREVIEW_SOAK_CONTROL === 'disarm' ? 'disarm' : 'none') +
-            // The heavy slot shares Mac 1 fairly. caffeinate keeps it awake and ends with node.
             ' exec "$HOME/.local/bin/with-heavy-slot" caffeinate -i -s /opt/homebrew/bin/node ' +
             script +
             ' ' +
@@ -577,7 +576,7 @@ const escrowedWs = new Set<WebSocket>();
 async function sample(preview: Preview) {
   const machine = registry.get(preview.peer.machine.id)?.presence;
   let body = '';
-  // Through the private TLS front door, as a browser reaches it. fetch() drops a custom Host.
+  // fetch() drops a custom Host header.
   const raw = await new Promise<{ status: number }>((resolveReply, rejectReply) => {
     const outgoing = httpsRequest(
       origin + preview.base_path + '?client=soak',
@@ -844,7 +843,6 @@ try {
             reason: ended.state.ended_reason,
             machinePresent,
           });
-          // A dropped relay blames the machine only when the machine is really gone.
           assert.ok(ended.state.ended_reason);
           if (machinePresent)
             assert.notEqual(ended.state.ended_reason, 'The preview machine disconnected.');

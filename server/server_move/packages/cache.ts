@@ -1,7 +1,3 @@
-/**
- * The sealed server package for a target platform at the running revision. The cache in
- * `<data>/server-move/packages/<platform>-<revision>/` comes first; a release source fills it.
- */
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -24,14 +20,12 @@ import { SERVER_MOVE_MAX_MANIFEST_BYTES } from '../configuration.ts';
 
 export const SERVER_PACKAGE_RECEIPT = 'receipt.json';
 
-/** `receipt.json` next to the cached archive. */
 export interface ServerPackageReceipt {
   readonly manifest: AppManifest;
   readonly archive_sha256: string;
   readonly archive_size: number;
 }
 
-/** A trusted publication host for server packages. It writes the archive and names its receipt. */
 export interface ServerPackageSource {
   download(
     platform: ServerMovePlatform,
@@ -46,10 +40,6 @@ const TARGETS: Readonly<Record<ServerMovePlatform, { system: string; architectur
   darwin: { system: 'darwin', architecture: 'arm64' },
 };
 
-/**
- * The manifest names this revision and a home runtime for this platform. The archive's own
- * `manifest.json` carries its format; the publication's manifest is the parsed form without it.
- */
 function require_manifest(
   value: unknown,
   platform: ServerMovePlatform,
@@ -100,7 +90,6 @@ async function archive_manifest(archive: string): Promise<unknown> {
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(found));
 }
 
-/** The checks for a cached or a downloaded package: digest, size, and both manifests. */
 export async function validate_server_package(
   archive: string,
   receipt: ServerPackageReceipt,
@@ -126,6 +115,19 @@ export async function validate_server_package(
     inside.artifact_digest !== published.artifact_digest
   )
     throw new Error('The server package differs from its publication.');
+}
+
+function package_of(
+  receipt: ServerPackageReceipt,
+  platform: ServerMovePlatform,
+  revision: string,
+): ServerMovePackage {
+  return {
+    platform,
+    revision,
+    archive_sha256: receipt.archive_sha256,
+    archive_size: receipt.archive_size,
+  };
 }
 
 export class ServerPackageCache {
@@ -164,39 +166,58 @@ export class ServerPackageCache {
     signal: AbortSignal,
   ): Promise<ServerMovePackage> {
     const directory = this.directory(platform, revision);
-    let receipt = await this.cached(platform, revision);
-    if (receipt === null) {
-      if (this.source === null)
-        throw new Error(`No ${platform} server package is cached and no release source is set.`);
-      await mkdir(this.root, { recursive: true, mode: 0o700 });
-      const work = await mkdtemp(join(this.root, '.download-'));
-      try {
-        const archive = join(work, APP_ARCHIVE_NAME);
-        const published = await this.source.download(platform, revision, archive, signal);
-        signal.throwIfAborted();
-        const downloaded: ServerPackageReceipt = {
-          manifest: published.manifest,
-          archive_sha256: published.archive_sha256,
-          archive_size: (await stat(archive)).size,
-        };
-        await validate_server_package(archive, downloaded, platform, revision);
-        await writeFile(join(work, SERVER_PACKAGE_RECEIPT), JSON.stringify(downloaded) + '\n', {
-          flag: 'wx',
-          mode: 0o600,
-        });
-        signal.throwIfAborted();
-        await rename(work, directory);
-        receipt = downloaded;
-      } finally {
-        await rm(work, { recursive: true, force: true });
+    let damage: string | null = null;
+    try {
+      const saved = await this.cached(platform, revision);
+      if (saved !== null) {
+        await validate_server_package(join(directory, APP_ARCHIVE_NAME), saved, platform, revision);
+        return package_of(saved, platform, revision);
       }
-    } else
-      await validate_server_package(join(directory, APP_ARCHIVE_NAME), receipt, platform, revision);
-    return {
-      platform,
-      revision,
-      archive_sha256: receipt.archive_sha256,
-      archive_size: receipt.archive_size,
-    };
+    } catch (error) {
+      damage = error instanceof Error ? error.message : String(error);
+      console.warn(`The saved ${platform} server package is damaged: ${damage}`);
+    }
+    try {
+      return package_of(await this.fill(platform, revision, signal), platform, revision);
+    } catch (error) {
+      if (damage === null) throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`The saved ${platform} server package is damaged (${damage}). ${reason}`, {
+        cause: error,
+      });
+    }
+  }
+  /** Downloads and checks a package. Only then it takes the place of a damaged one. */
+  private async fill(
+    platform: ServerMovePlatform,
+    revision: string,
+    signal: AbortSignal,
+  ): Promise<ServerPackageReceipt> {
+    if (this.source === null)
+      throw new Error(`No ${platform} server package is cached and no release source is set.`);
+    const directory = this.directory(platform, revision);
+    await mkdir(this.root, { recursive: true, mode: 0o700 });
+    const work = await mkdtemp(join(this.root, '.download-'));
+    try {
+      const archive = join(work, APP_ARCHIVE_NAME);
+      const published = await this.source.download(platform, revision, archive, signal);
+      signal.throwIfAborted();
+      const downloaded: ServerPackageReceipt = {
+        manifest: published.manifest,
+        archive_sha256: published.archive_sha256,
+        archive_size: (await stat(archive)).size,
+      };
+      await validate_server_package(archive, downloaded, platform, revision);
+      await writeFile(join(work, SERVER_PACKAGE_RECEIPT), JSON.stringify(downloaded) + '\n', {
+        flag: 'wx',
+        mode: 0o600,
+      });
+      signal.throwIfAborted();
+      await rm(directory, { recursive: true, force: true });
+      await rename(work, directory);
+      return downloaded;
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
   }
 }

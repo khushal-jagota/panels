@@ -1,9 +1,9 @@
-/** The move routes of the old server and of the held new server, over one session each. */
 import type { IncomingMessage } from 'node:http';
 import type {
   ServerMoveCommitReply,
   ServerMoveFiles,
   ServerMoveInstruction,
+  ServerMoveLeftOut,
   ServerMoveProbeJob,
   ServerMoveReport,
   ServerMoveReportReply,
@@ -52,7 +52,6 @@ export class ServerMoveRequests {
     this.headers = headers;
     this.signal = signal;
   }
-  /** One JSON exchange. A 404 answers null when `absent` allows it. */
   private async json(
     method: 'GET' | 'POST',
     path: string,
@@ -78,7 +77,6 @@ export class ServerMoveRequests {
       },
     );
   }
-  /** The run for this machine, or null when the server has none. */
   async instruction(): Promise<ServerMoveInstruction | null> {
     const value = await this.json('GET', ROUTE, { absent: true });
     return value === null ? null : parse_instruction(value);
@@ -122,12 +120,19 @@ export class ServerMoveRequests {
     if ((value as { answered?: unknown } | null)?.answered !== true)
       throw new ServerMoveFailure('The new server did not accept the test job answer.');
   }
-  async commit(move_id: string): Promise<ServerMoveCommitReply> {
+  /** `old_command`: a `panels` command here that goes on to open the old server, or null. */
+  async commit(
+    move_id: string,
+    old_command: string | null,
+    left_out: ServerMoveLeftOut | undefined,
+    local_settings: readonly string[],
+  ): Promise<ServerMoveCommitReply> {
     return parse_commit_reply(
-      await this.json('POST', `${ROUTE}/held/commit`, { body: { move_id } }),
+      await this.json('POST', `${ROUTE}/held/commit`, {
+        body: { move_id, old_command, left_out, local_settings },
+      }),
     );
   }
-  /** The server identity that this session's address answers. */
   location(): Promise<unknown> {
     return this.session.request(
       {
@@ -141,7 +146,6 @@ export class ServerMoveRequests {
       read_server_location_probe,
     );
   }
-  /** Streams one download. `consume` receives a 200 answer without transport encoding. */
   download<T>(path: string, consume: (response: IncomingMessage) => Promise<T>): Promise<T> {
     return this.session.request(
       {

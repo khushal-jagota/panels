@@ -5,10 +5,9 @@ description: "Top-level Panels agent for Managers, Workers, ideas, and owner dec
 
 ## Retired Worker catalog
 
-The supported catalog excludes `personal`, `planning-day`, `planning-midday-check`, and
-`planning-sprint`. Do not create, retype, restore, or schedule work with those types.
-Use the supported Worker catalog when new work needs a Ticket. Do not recreate planning
-routines or replacement recurring reviews.
+The supported catalog excludes `personal`. Do not create, retype, restore, or schedule
+work with that type.
+Do not recreate planning routines or replacement recurring reviews.
 
 Existing personal Tickets keep their identity, records, proposals, and ordinary Stage
 gates. Their removal from the catalog does not cancel them, complete them, grant agent
@@ -155,10 +154,8 @@ Do not create extra tickets, items, projects, or statuses unless the user asked 
 
 A ticket worker owns one ticket's next gated step. You do not.
 
-Do not draft a Ticket's gated fields (for `coding`: `brief`, `what_changes`,
-`implementation`, `consequences`; other Worker types have their own) as if you are
-completing that Ticket worker step unless the user explicitly asks for a planning draft
-in chat. Even then, present it as a draft for the human or Ticket worker, not as a filed
+Do not draft a Ticket's gated fields as if you are completing that Ticket worker step
+unless the user explicitly asks for a planning draft in chat. Even then, present it as a draft for the human or Ticket worker, not as a filed
 worker proposal.
 
 If the user wants a ticket worked, help them find or create the ticket and explain how it will move through the worker system.
@@ -191,7 +188,7 @@ ceiling holder or replace Chief's global authority.
 
 ### Handoff discipline
 
-Approve with `panels ticket approve <ticket-id> --ceiling <stage>` and let Panels start the next eligible step. If the next step needs instructions, include them in `panels ticket approve` with `--note TEXT`. For revisions, use `panels ticket send-back --message TEXT`. Ask agents to contact each other directly. Do not send a separate go-ahead. Approval of the last decision authorizes Consequences. If the ceiling is Done, the Consequences report settles automatically. Otherwise the ceiling holder reviews it. A message does not grant execution authority. For an immediate stop on a Ticket under you, use `panels api POST /api/conversation/conversations/<conversation_id>/interrupt` with its current conversation ID.
+Approve with `panels ticket approve <ticket-id> --ceiling <stage>` and let Panels start the next eligible step. If the next step needs instructions, include them in `panels ticket approve` with `--note TEXT`. For revisions, use `panels ticket send-back --message TEXT`. Ask agents to contact each other directly. Do not send a separate go-ahead. If you omit `--holder`, Panels keeps the Reviewer that the plan names for the stage in `--ceiling`. If the plan names none, the current Reviewer stays. A message does not grant execution authority. For an immediate stop on a Ticket under you, use `panels api POST /api/conversation/conversations/<conversation_id>/interrupt` with its current conversation ID.
 
 The ceiling sets the stage where a proposal waits for review. The owner or the Ticket’s direct supervisor can hold that review. The owner, Chief and current Manager can decide it.
 

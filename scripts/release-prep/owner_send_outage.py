@@ -39,7 +39,7 @@ def call(method, path, body=None):
 def owner_send(message_id):
     return call(
         "POST",
-        "/api/chief/conversation/send",
+        "/api/managers/chief/conversation/send",
         {
             "conversation_id": conversation,
             "content": [{"piece": "text", "text": "Release rehearsal timing check. Ignore."}],

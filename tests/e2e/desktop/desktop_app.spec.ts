@@ -9,13 +9,15 @@
  * place survive a restart. Only real restarts can prove the last session: the screens'
  * storage on the app's own scheme survives them, and a server change drops it.
  */
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Page } from '@playwright/test';
 import { REPO_ROOT, WAIT_MS, api, decide, captureSuccess, cli, expect, proposeAsWorker, stopServer, test, withDatabase } from '../support/fixtures.ts';
-import { launchDesktopApp, waitForScreens } from '../support/desktop.ts';
+import type { ServerHandle } from '../support/server.ts';
+import { connectThisMac, launchDesktopApp, leaveHello, openAddressForm, waitForScreens, type DesktopApp } from '../support/desktop.ts';
 import { createTicketConversation, post } from '../support/conversation.ts';
 import { createVideoFixture } from '../support/video.ts';
 
@@ -39,23 +41,12 @@ test.use({
 });
 
 
-/** An address where nothing listens. */
 async function closedAddress(): Promise<string> {
   const listener = createServer();
   await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
   const { port } = listener.address() as { port: number };
   await new Promise<void>((done) => listener.close(() => done()));
   return `http://127.0.0.1:${port}`;
-}
-
-/** First launch always requires the person's explicit choice. */
-async function connectLocal(page: Page, address: string): Promise<void> {
-  await page.getByRole('radio', { name: 'On this Mac', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.getByRole('radio', { name: 'Yes, connect to it', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.fill('#address', address);
-  await page.click('#connect');
 }
 
 function newTicket(title: string) {
@@ -66,7 +57,6 @@ async function pageUrl(page: Page): Promise<string> {
   return page.evaluate(() => location.href);
 }
 
-/** The session the screens saved for the next launch, as text, or '' before the first save. */
 async function savedSession(page: Page): Promise<string> {
   return page.evaluate(
     () =>
@@ -84,6 +74,119 @@ async function savedSession(page: Page): Promise<string> {
         };
       }),
   );
+}
+
+type ServerChange = { sent: string[]; cleared: number; release: () => void; dropStream: () => void };
+
+/** What the screens keep in this window, read on a file of their origin that runs no script. */
+async function keptByScreens(desktop: DesktopApp) {
+  return desktop.app.evaluate(async ({ BrowserWindow }) => {
+    const { webContents } = BrowserWindow.getAllWindows()[0]!;
+    await webContents.loadURL('panels://app/assets/tokens.css');
+    const files = await webContents.session.getCacheSize();
+    return webContents.executeJavaScript(`(async () => ({ files: ${files},
+      session: Object.keys(sessionStorage), local: Object.keys(localStorage),
+      databases: (await indexedDB.databases()).map(({ name }) => name), caches: await caches.keys(),
+    }))()`) as Promise<{ files: number; session: string[]; local: string[]; databases: string[]; caches: string[] }>;
+  });
+}
+const sessionText = (page: Page) => () => page.evaluate(() => new Promise<string>((resolve, reject) => {
+  const request = indexedDB.open('panels-web-outbox');
+  request.onerror = () => reject(request.error);
+  request.onsuccess = () => {
+    const db = request.result;
+    const items = db.transaction('items').objectStore('items').getAll();
+    items.onerror = () => reject(items.error);
+    items.onsuccess = () => resolve(JSON.stringify({ ...sessionStorage, items: items.result }));
+    db.close();
+  };
+}));
+
+/** Ask the screens to keep their edits for a restart, as an update does. */
+async function keepForRestart(page: Page): Promise<boolean | undefined> {
+  return page.evaluate(() =>
+    (window as unknown as { __panelsPrepareScreenReplacement?: (options: { restart: boolean }) => Promise<boolean> })
+      .__panelsPrepareScreenReplacement?.({ restart: true }));
+}
+
+/** Record each message that the app forwards. The old server never answers one, so the next one waits. */
+async function recordServerChange(desktop: DesktopApp, oldServer: string): Promise<void> {
+  await desktop.app.evaluate(({ net }, old) => {
+    const state: ServerChange = { sent: [], cleared: 0, release: () => {}, dropStream: () => {} };
+    (globalThis as { serverChange?: ServerChange }).serverChange = state;
+    const fetchFromServer = net.fetch.bind(net);
+    net.fetch = (input: string | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/decision-operations/')) state.sent.push(url);
+      if (init?.method === 'POST' && /\/conversation\/send$/.test(url)) {
+        state.sent.push(url);
+        if (url.startsWith(old)) return new Promise(() => {});
+      }
+      return fetchFromServer(input, init);
+    };
+  }, oldServer);
+}
+const openedFilesSize = (desktop: DesktopApp) => () =>
+  desktop.app.evaluate(({ session }) => session.defaultSession.getCacheSize());
+
+/** Open one file of a Ticket, so that the native side keeps a copy of it. */
+async function openFile(desktop: DesktopApp, server: ServerHandle, ticketId: string): Promise<void> {
+  const folder = join(server.root, 'files/tickets', ticketId, 'artifacts');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'opened.html'), '<h1>Opened</h1>');
+  expect(await desktop.window.evaluate((url) => fetch(url).then((answer) => answer.text()),
+    `/files/tickets/${ticketId}/artifacts/opened.html`)).toBe('<h1>Opened</h1>');
+  await expect.poll(openedFilesSize(desktop)).toBeGreaterThan(0);
+}
+const NOTHING_KEPT = { files: 0, session: [], local: [], databases: [], caches: [] };
+
+/** Keep one decision in each place that holds one: waiting, refused, put back, and its files. Returns
+ *  what each place then holds. */
+async function keepDecision(page: Page, ticketId: string): Promise<string[]> {
+  return page.evaluate(async (id) => {
+    const identity = JSON.stringify([id, 7]);
+    const saved = JSON.stringify({ version: 1, ticketId: id, operationId: 'old-decision',
+      command: { decision: 'approve', field: 'brief', proposal_id: 7 },
+      reason: { code: 'validation', message: 'The visible proposal changed.' } });
+    const places = [`panels:outbox:decisions:old:${identity}`, `panels:outbox:decisions-returned:old:${identity}`];
+    for (const place of places) localStorage.setItem(place, saved);
+    const putBack = `panels:decision-put-back:${identity}`;
+    sessionStorage.setItem(putBack, saved);
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('panels-conversation-outgoing', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('messages');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const files = `panels.conversation.outgoing.review-draft:decision:${identity}`;
+    await new Promise<void>((resolve, reject) => {
+      const write = database.transaction('messages', 'readwrite');
+      write.objectStore('messages').put([{ kind: 'text', text: 'File of the old decision' }], files);
+      write.oncomplete = () => resolve();
+      write.onabort = () => reject(write.error);
+    });
+    const keys = await new Promise<IDBValidKey[]>((resolve) => {
+      const read = database.transaction('messages').objectStore('messages').getAllKeys();
+      read.onsuccess = () => resolve(read.result);
+    });
+    database.close();
+    return [...places.filter((place) => localStorage.getItem(place)),
+      ...[putBack].filter((place) => sessionStorage.getItem(place)), ...keys.map(String).filter((key) => key === files)];
+  }, ticketId);
+}
+
+/** Leave a failure log for a server, under the name that the app gives it. */
+function keepFailureLog(desktop: DesktopApp, address: string): string {
+  const id = appFile(desktop, 'client-identity.json').device_id;
+  const name = `failures-${createHash('sha256').update(JSON.stringify([address, id])).digest('hex')}.json`;
+  writeFileSync(join(desktop.userData, name), JSON.stringify({ entries: [{ cause: 'crash', count: 1, at: 1 }] }));
+  return name;
+}
+const failureLogs = (desktop: DesktopApp) => readdirSync(desktop.userData).filter((name) => name.startsWith('failures-'));
+
+function appFile(desktop: DesktopApp, name: string): any {
+  const path = join(desktop.userData, name);
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
 }
 
 test('the screens reach the server through the app, and links leave it', async ({ serverFactory, newContext }, testInfo) => {
@@ -104,11 +207,10 @@ test('the screens reach the server through the app, and links leave it', async (
     })
   ).id as string;
 
-  // Even when a local server answers, the app asks the person first.
   const desktop = await launchDesktopApp({ localServerAddress: server.base });
   try {
     const page = desktop.window;
-    await connectLocal(page, server.base);
+    await connectThisMac(page);
     await waitForScreens(page, WORKSPACE);
 
     expect(await pageUrl(page)).toMatch(/^panels:\/\/app\//);
@@ -148,13 +250,26 @@ test('the screens reach the server through the app, and links leave it', async (
     const nativeRequests = () => desktop.app.evaluate(() =>
       (globalThis as { nativeRequests?: NativeRequest[] }).nativeRequests ?? []);
 
-    // Read: the ticket screen shows the server's ticket.
     await page.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
     const title = page.locator('.ticket-title');
     await expect(title).toHaveText('Desktop ticket before the change', { timeout: WAIT_MS });
     await captureSuccess(page, 'desktop-ticket.png');
 
-    // Live: a change made elsewhere reaches the open screen without a reload.
+    // The hidden sidebar preview stays open, and a backdrop is as large as the window. If either one is
+    // `no-drag`, a Mac window cannot be moved by its top strip. Only a menu on screen can be.
+    await test.step('only a menu on screen stops the window drag', async () => {
+      const popovers = () => page.evaluate(() => [...document.querySelectorAll('.popover-panel:popover-open')].map((panel) => [
+        panel.getAttribute('role') ?? 'preview',
+        ...[undefined, '::backdrop'].map((part) => getComputedStyle(panel, part).getPropertyValue('-webkit-app-region')),
+      ]));
+      await expect.poll(popovers).toEqual([['preview', 'none', 'none']]);
+      const actions = page.locator('[data-page-actions]').first();
+      await actions.click();
+      await expect.poll(popovers).toEqual(expect.arrayContaining([['menu', 'no-drag', 'none'], ['preview', 'none', 'none']]));
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[data-page-actions-menu]')).toHaveCount(0);
+    });
+
     await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Desktop ticket after the change' });
     await expect(title).toHaveText('Desktop ticket after the change', { timeout: WAIT_MS });
 
@@ -173,7 +288,6 @@ test('the screens reach the server through the app, and links leave it', async (
       console.log(`DESKTOP_WAKE_RECONNECT_MS ${Math.round(performance.now() - started)}`);
     });
 
-    // Write: a write from the screens' own relative path passes the server's rules.
     const write = await page.evaluate(async (ticket) => {
       const response = await fetch('/api/tickets', {
         method: 'POST',
@@ -228,7 +342,6 @@ test('the screens reach the server through the app, and links leave it', async (
       expect(JSON.stringify(await api.get(server, '/api/tickets?detail=summary'))).not.toContain('Ticket written by a foreign page');
     }, { timeout: WAIT_MS * 3 });
 
-    // Links that leave the app go to the browser, and the app stays on its screens.
     const brief = page.locator('[data-stage-state][data-field="brief"]');
     await brief.locator('.step').click();
     await brief.locator('[data-markdown-inline-edit] a').click();
@@ -259,9 +372,57 @@ test('the screens reach the server through the app, and links leave it', async (
       (parent as unknown as { panels: { useServerAddress(address: string): Promise<unknown> } }).panels
         .useServerAddress(address).then(() => 'answered', (error: Error) => error.message), server.base);
     expect(bridgeAnswer).toContain('Only the address page can change the server address.');
+    // A server setup takes a password, and a join installs machine code on this Mac. So only the
+    // setup page can start or read them.
+    const reachSetup = () => Promise.all((['setUpServer', 'serverSetup', 'cancelServerSetup', 'openServerSetupPage', 'serverSetupCommand', 'findNewServer', 'thisMacQuestion', 'leaveThisMac', 'joinThisMac'])
+      .map((method) => (parent as unknown as { panels: Record<string, (value: unknown) => Promise<unknown>> }).panels[method]!({ address: '127.0.0.1', password: '' })
+        .then(() => 'answered', (error: Error) => error.message)));
+    for (const answers of [await page.frame({ name: 'artifact' })!.evaluate(reachSetup), await page.evaluate(reachSetup)])
+      for (const answer of answers) expect(answer).toContain('Only setup can');
     // The explicit authorization error proves refusal before validation, storage and navigation.
     expect(await page.evaluate(() => (window as unknown as { panels: { storedServerAddress(): Promise<string> } }).panels.storedServerAddress())).toBe(server.base);
     expect(await pageUrl(page)).toMatch(/^panels:\/\/app\//);
+
+    await test.step('only the app itself, and no artifact, sets the address of the home', async () => {
+      const settings = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
+      const config = server.environment.PLAN_CONFIG_PATH!;
+      const before = readFileSync(config, 'utf8');
+      const post = async ({ url, body }: { url: string; body: unknown }) => {
+        const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        return (await response.json() as { error?: { message: string } }).error?.message;
+      };
+      const artifact = page.frame({ name: 'artifact' })!;
+      // Each spelling is the same path to the server. The request after them skips the app's forward.
+      for (const path of ['/api/machines/home-address', '/api/machines/%68ome-address', '/api/machines\\home-address'])
+        expect(await artifact.evaluate(post, { url: path, body: settings })).toBe('Only the Mac app itself can set the home address');
+      await artifact.evaluate(([url, body]) => fetch(url!, { method: 'POST', mode: 'no-cors', body }).then(() => undefined, () => undefined),
+        [`${server.base}/api/machines/home-address`, JSON.stringify(settings)]);
+      const browser = await (await newContext()).newPage();
+      await browser.goto(`${server.base}/files/tickets/${ticketId}/artifacts/bridge.html`);
+      await expect(browser.getByRole('heading', { name: 'Artifact' })).toBeVisible({ timeout: WAIT_MS });
+      expect(await browser.evaluate(post, { url: '/api/machines/home-address', body: settings })).toBe('A page cannot set the address of this home');
+      await browser.close();
+      expect(readFileSync(config, 'utf8')).toBe(before);
+
+      // The app's own call works on a new home, and on one that took the same address before.
+      const shared = await serverFactory({ appRoot, environment: {
+        PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+        PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: settings.login,
+        PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: settings.origin,
+      } });
+      for (const home of [server.base, shared.base]) {
+        const answer = await desktop.app.evaluate(async ({ app }, [address, plan]) => {
+          const load = process.getBuiltinModule('node:module').createRequire(`${app.getAppPath()}/build/main.js`);
+          return load('./home_sharing_mac.js').macSharingSteps(address, 'iphone', async () => {}).setHome(plan);
+        }, [home, settings] as const);
+        expect(answer).toEqual({ kind: 'taken' });
+      }
+      expect(readFileSync(config, 'utf8')).toContain(settings.origin);
+      // The home received the artifact's direct write and the app's own call, and nothing from the forward.
+      const sent = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? []);
+      expect(sent.filter(({ path, method }) => method === 'POST' && decodeURIComponent(path) === '/api/machines/home-address').map(({ origin }) => origin))
+        .toEqual(['panels://app', null]);
+    });
 
     await test.step('closed page streams release native upstream requests', async () => {
       const started = performance.now();
@@ -375,7 +536,9 @@ test('the screens reach the server through the app, and links leave it', async (
     });
 
     await test.step('forwarded requests share identity and the server retains it', async () => {
-      const forwarded = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? []);
+      const forwarded = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? [])
+        // The artifact step above sent its write to the server directly.
+        .then((requests) => requests.filter(({ path }) => path !== '/api/machines/home-address'));
       for (const path of ['/api/meta', '/api/tickets', '/files/missing-client-identity-proof', '/api/notifications/desktop'])
         expect(forwarded.some((request) => request.path === path)).toBe(true);
       const identities = forwarded.map((request) => {
@@ -384,19 +547,16 @@ test('the screens reach the server through the app, and links leave it', async (
         return JSON.parse(request.identity!);
       });
       const nativeIdentity = identities[0];
-      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 3, device_id: expect.any(String) });
+      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 8, device_id: expect.any(String) });
       for (const identity of identities) expect(identity).toEqual(nativeIdentity);
-      // The bridge hands the page the same address and identity, for its own WebSocket.
       expect(await page.evaluate(() => (window as unknown as { panels: { liveConnection(): Promise<unknown> } }).panels.liveConnection()))
         .toEqual({ address: server.base, identity: nativeIdentity });
-      // The server received and retained these facts, independent of the observation above.
       expect(withDatabase(server, (db) => db.read((sql) => sql.get<{ identity_json: string }>(
         "SELECT identity_json FROM client_versions WHERE kind='desktop' AND device_id=?", [nativeIdentity.device_id],
       )))?.identity_json).toBe(JSON.stringify(nativeIdentity));
     }, { timeout: WAIT_MS * 3 });
 
     await test.step('a stopped server produces a network failure', async () => {
-      // With the server gone, a request fails as a network error, so live streams reconnect.
       await stopServer(server);
       const failure = await page.evaluate(() =>
         fetch('/api/meta').then((response) => `HTTP ${response.status}`, (error: Error) => error.name),
@@ -423,7 +583,7 @@ test('a link in a message opens in the browser, and a page of the connected serv
   const desktop = await launchDesktopApp({ localServerAddress: server.base });
   try {
     const page = desktop.window;
-    await connectLocal(page, server.base);
+    await connectThisMac(page);
     await waitForScreens(page, WORKSPACE);
     await page.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
     await page.locator('[data-conversation-expand]').dispatchEvent('click');
@@ -460,13 +620,11 @@ test('a link in a message opens in the browser, and a page of the connected serv
     await press(0);
     await expect.poll(desktop.openedOutside, { timeout: WAIT_MS }).toEqual(['https://panels.example.org:8473/']);
 
-    // The connected server's own page opens in the app, not in the browser.
     await press(1);
     await expect.poll(() => pageUrl(page), { timeout: WAIT_MS }).toBe(`panels://app/#/workspace/${otherId}`);
     await expect(page.locator('.ticket-title')).toHaveText('Ticket the link opens', { timeout: WAIT_MS });
     expect(await desktop.openedOutside()).toEqual(['https://panels.example.org:8473/']);
 
-    // A link the app cannot open says so.
     await page.evaluate(() => window.open('ftp://files.example.org/report', '_blank'));
     await expect
       .poll(() => desktop.app.evaluate(() => (globalThis as { shownDialogs?: string[] }).shownDialogs ?? []), { timeout: WAIT_MS })
@@ -485,12 +643,9 @@ test('setup works offline, and the app keeps an address and window place', async
   const place = { x: 120, y: 80, width: 1000, height: 700 };
   try {
     const page = first.window;
-    await expect(page.getByRole('heading', { name: 'Where does Regular Staff run?' })).toBeVisible({ timeout: WAIT_MS });
-    await page.getByRole('radio', { name: 'On this Mac', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.getByRole('radio', { name: 'Yes, connect to it', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.waitForSelector('#address-form', { timeout: WAIT_MS * 2 });
+    await leaveHello(page);
+    await expect(page.getByRole('heading', { name: 'Where should Regular Staff live?' })).toBeVisible({ timeout: WAIT_MS });
+    await openAddressForm(page);
     expect(await pageUrl(page)).toBe('panels://setup/');
 
     await page.fill('#address', nothing);
@@ -508,7 +663,6 @@ test('setup works offline, and the app keeps an address and window place', async
     await first.app.close();
   }
 
-  // The second start uses the stored address, and the window opens where it was left.
   const second = await launchDesktopApp({ localServerAddress: nothing, userData: first.userData });
   try {
     await waitForScreens(second.window, WORKSPACE);
@@ -519,7 +673,6 @@ test('setup works offline, and the app keeps an address and window place', async
   }
 });
 
-/** What the test reads of an Electron notification the app tried to show. */
 type RecordedNotification = { title: string; body: string; emit(event: 'click'): boolean };
 
 // Only the built app against a live server can prove the native path: Electron's network
@@ -543,7 +696,7 @@ test('the native side shows a notification from the server, and a click opens it
         shown.push(this);
       };
     });
-    await connectLocal(page, server.base);
+    await connectThisMac(page);
     await waitForScreens(page, WORKSPACE);
 
     // In the app, Settings says that the Mac gets the notifications, not that Web Push is missing.
@@ -592,71 +745,210 @@ test('the app reopens with the last session, marks it until the server replaces 
 
   const first = await launchDesktopApp({ localServerAddress: server.base });
   try {
-    await connectLocal(first.window, server.base);
+    await connectThisMac(first.window);
     await waitForScreens(first.window, WORKSPACE);
     await first.window.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
     await expect(title(first.window)).toHaveText('Saved ticket before the change', { timeout: WAIT_MS });
     await expect.poll(() => savedSession(first.window), { timeout: WAIT_MS }).toContain('Saved ticket before the change');
     // Risk: session storage ends with the process, so an update restart loses an unsaved draft.
-    // The app asks the screens to keep their edits before a restart, as an update does.
-    expect(await first.window.evaluate(async () => {
-      sessionStorage.setItem('panels:composer-draft:owner:chief', 'draft kept across the restart');
-      const screens = window as unknown as { __panelsPrepareScreenReplacement?: (options: { restart: boolean }) => Promise<boolean> };
-      return screens.__panelsPrepareScreenReplacement?.({ restart: true });
-    })).toBe(true);
+    await first.window.locator('[data-conversation-input]').first().fill('draft kept across the restart');
+    // Risk: a skip that waits in the outbox is lost in the restart, and its card comes back. One
+    // waits for this server, and one for another server that must not get it here.
+    const { scope: home } = await api.get(server, '/api/review/queue');
+    await first.window.evaluate(([servers, id]) => {
+      const target = JSON.stringify(['ticket', id]);
+      const entry = { kind: 'ticket', id, marks: { proposal: null, messages: {}, asks: {} }, at: Date.now(), whole: true };
+      for (const name of servers) localStorage.setItem(`panels:outbox:review-skips:${name}:${target}`, JSON.stringify({ version: 1, entries: { [target]: entry } }));
+    }, [[String(home), 'another-home'], ticketId] as const);
+    expect(await keepForRestart(first.window)).toBe(true);
   } finally {
     await first.app.close();
   }
 
-  // With the server up, the app reopens on the same Ticket, the server's newer title
-  // replaces the saved one, and the mark for saved data clears.
   await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Saved ticket after the change' });
   const second = await launchDesktopApp({ localServerAddress: nothing, userData: first.userData });
   try {
     const page = second.window;
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
-    expect(await page.evaluate(() => sessionStorage.getItem('panels:composer-draft:owner:chief')))
-      .toBe('draft kept across the restart');
+    await expect(page.locator('[data-conversation-input]').first()).toHaveValue('draft kept across the restart');
+    // Both came back. The one for this server went, though nobody opened Review.
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).flatMap((name) => name.split('panels:outbox:review-skips:')[1]?.split(':')[0] ?? [])),
+      { timeout: WAIT_MS }).toEqual(['another-home']);
     expect(await pageUrl(page)).toBe(`panels://app/#/workspace/${ticketId}`);
     await expect(savedMark(page)).toHaveCount(0, { timeout: WAIT_MS });
     await expect.poll(() => savedSession(page), { timeout: WAIT_MS }).toContain('Saved ticket after the change');
+
+    await openFile(second, server, ticketId);
+    // Work for this server's Chief: a message with no answer, one that waits behind it, and a draft.
+    await recordServerChange(second, server.base);
+    await page.evaluate(() => (location.hash = '#/workspace/chief-of-staff'));
+    const words = page.locator('[data-conversation-input]');
+    for (const message of ['Unanswered by the old Chief', 'Waiting for the old Chief']) {
+      await expect(words).toBeEnabled({ timeout: WAIT_MS });
+      await words.fill(message);
+      await words.press('Enter');
+      await expect(words).toHaveValue('', { timeout: WAIT_MS });
+    }
+    await words.fill('Draft for the old Chief');
+    await expect.poll(sessionText(page), { timeout: WAIT_MS }).toContain('Draft for the old Chief');
+    await page.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
+    await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
+    expect(await keepForRestart(page)).toBe(true);
   } finally {
     await second.app.close();
   }
 
-  // With the server gone, the last session still shows at once, with its mark.
   const other = await serverFactory({ appRoot: desktopScreensRoot });
+  const otherTicket = (await api.post(other, '/api/tickets', newTicket('Ticket of the other server'))).id as string;
   await stopServer(server);
   const third = await launchDesktopApp({ localServerAddress: nothing, userData: first.userData });
   try {
     const page = third.window;
+    await recordServerChange(third, server.base);
+    await third.app.evaluate(({ Notification, powerMonitor }, oldServer) => {
+      powerMonitor.emit('lock-screen');
+      // One notification of the old server, on the stream that the app opens again.
+      const shown: RecordedNotification[] = [];
+      (globalThis as { shownNotifications?: RecordedNotification[] }).shownNotifications = shown;
+      Notification.prototype.show = function (this: RecordedNotification) { shown.push(this); };
+      const nativeFetch = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        const url = String(input);
+        if (url === `${oldServer}/api/notifications/desktop`)
+          return new Response(`data: ${JSON.stringify({ title: 'Old', body: 'Old', route: '/#/workspace/chief-of-staff', tag: 'old' })}\n\n`);
+        if (!url.endsWith('/api/notifications/desktop')) return nativeFetch(input, init);
+        const drop = new AbortController();
+        (globalThis as unknown as { serverChange: ServerChange }).serverChange.dropStream = () => drop.abort();
+        return nativeFetch(input, { ...init, signal: AbortSignal.any([init!.signal!, drop.signal]) });
+      };
+    }, server.base);
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
     await expect(railRow(page)).toBeVisible();
     await expect(page.locator('[data-shell-status]:visible')).toContainText("Can't reach Regular Staff", { timeout: WAIT_MS });
-    // The desktop warning replaces the navigation detail in this state.
     await expect(page.locator('[data-shell-status]:visible [data-out]')).toHaveCount(0);
     await captureSuccess(page, 'desktop-last-session-offline.png');
 
-    // Another server has other Tickets, so nothing of the last session shows under it.
     await third.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.loadURL('panels://setup/'));
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
+
+    // The old Chief's opened file, draft and waiting message came along, so they are there to be dropped.
+    expect(await openedFilesSize(third)()).toBeGreaterThan(0);
+    await expect.poll(sessionText(page), { timeout: WAIT_MS }).toContain('Waiting for the old Chief');
+    expect(await sessionText(page)()).toContain('Draft for the old Chief');
+    expect(await keepDecision(page, ticketId)).toHaveLength(4);
+    const oldFailures = keepFailureLog(third, server.base);
+
     await page.getByRole('button', { name: "Can't reach Regular Staff" }).click();
     await expect(page.getByRole('dialog')).toContainText(server.base);
     await captureSuccess(page, 'desktop-cannot-reach-server.png');
     await page.getByRole('link', { name: 'Change server…', exact: true }).click();
     await expect.poll(() => pageUrl(page)).toBe('panels://setup/');
-    await page.getByRole('radio', { name: 'On this Mac', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.getByRole('radio', { name: 'Yes, connect to it', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.waitForSelector('#address-form', { timeout: WAIT_MS });
+    await openAddressForm(page);
     await page.fill('#address', other.base);
+    const identity = appFile(third, 'client-identity.json').device_id;
+    expect(appFile(third, 'connection-events.json')).toHaveLength(1);
+
+    // The first clean-up fails. The second holds after it cleared, before the address
+    // is stored. The third is Remove, and holds too.
+    await third.app.evaluate(({ session }) => {
+      const state = (globalThis as unknown as { serverChange: ServerChange }).serverChange;
+      const clear = session.defaultSession.clearStorageData.bind(session.defaultSession);
+      let calls = 0;
+      session.defaultSession.clearStorageData = async (options?: object) => {
+        calls += 1;
+        if (calls === 1) throw new Error('The disk is full');
+        await clear(options);
+        state.cleared += 1;
+        if (calls === 2 || calls === 3) await new Promise<void>((release) => { state.release = release; });
+      };
+    });
+    const cleared = () => third.app.evaluate(() =>
+      (globalThis as unknown as { serverChange: ServerChange }).serverChange.cleared);
+    const sent = () => third.app.evaluate(() =>
+      (globalThis as unknown as { serverChange: ServerChange }).serverChange.sent);
     await page.click('#connect');
+    await expect(page.locator('#address-form')).toContainText('could not clear the data', { timeout: WAIT_MS });
+    expect(appFile(third, 'server.json').address).toBe(server.base);
+    expect(appFile(third, 'connection-events.json')).toHaveLength(1);
+    expect(failureLogs(third)).toContain(oldFailures);
+
+    const sentBefore = await sent();
+    await page.click('#connect');
+    await expect.poll(cleared, { timeout: WAIT_MS }).toBe(1);
+    // A click on the old server's notification cannot open the screens during the change.
+    await third.app.evaluate(() =>
+      (globalThis as { shownNotifications?: RecordedNotification[] }).shownNotifications![0]!.emit('click'));
+    await page.waitForTimeout(1_000);
+    expect(await pageUrl(page)).toBe('panels://setup/');
+    expect(await keptByScreens(third)).toEqual(NOTHING_KEPT);
+    expect(appFile(third, 'server.json').address).toBe(server.base);
+    await third.app.evaluate(() => (globalThis as unknown as { serverChange: ServerChange }).serverChange.release());
+
     await waitForScreens(page, WORKSPACE);
+    expect(appFile(third, 'server.json').address).toBe(other.base);
+    expect(appFile(third, 'connection-events.json')).toBeNull();
+    expect(appFile(third, 'client-identity.json').device_id).toBe(identity);
+    expect(failureLogs(third)).not.toContain(oldFailures);
     expect(await pageUrl(page)).not.toContain(ticketId);
     await expect(railRow(page)).toHaveCount(0);
     expect(await savedSession(page)).not.toContain('Saved ticket');
+    await page.evaluate(() => (location.hash = '#/workspace/chief-of-staff'));
+    const words = page.locator('[data-conversation-input]');
+    await words.waitFor({ timeout: WAIT_MS });
+    await expect(words).toHaveValue('');
+    await expect(page.getByText('for the old Chief')).toHaveCount(0);
+    expect(await sent()).toEqual(sentBefore);
+    await captureSuccess(page, 'desktop-new-server-chief.png');
+
+    // Remove on this Mac: the open page writes as it leaves, and that goes too.
+    await words.fill('Draft before Remove');
+    await openFile(third, other, otherTicket);
+    expect(await keepDecision(page, ticketId)).toHaveLength(4);
+    keepFailureLog(third, other.base);
+    await page.evaluate(() => addEventListener('pagehide', () => {
+      sessionStorage.setItem('written-on-leave', 'x');
+      localStorage.setItem('written-on-leave', 'x');
+    }));
+    await third.app.evaluate(({ powerMonitor }) => { powerMonitor.emit('lock-screen'); });
+    expect(appFile(third, 'connection-events.json')).toHaveLength(1);
+    expect((await fetch(`${other.base}/api/devices/desktop/${identity}`, { method: 'DELETE' })).ok).toBe(true);
+    await expect.poll(cleared, { timeout: WAIT_MS * 2 }).toBe(2);
+    await page.waitForURL('panels://setup/#removed');
+    await expect(page.locator('body')).toContainText('removed');
+    // The same old notification cannot open the screens while Remove erases the app.
+    await third.app.evaluate(() =>
+      (globalThis as { shownNotifications?: RecordedNotification[] }).shownNotifications![0]!.emit('click'));
+    await page.waitForTimeout(1_000);
+    expect(await pageUrl(page)).toBe('panels://setup/#removed');
+    expect(await keptByScreens(third)).toEqual(NOTHING_KEPT);
+    await third.app.evaluate(() => (globalThis as unknown as { serverChange: ServerChange }).serverChange.release());
+    // The app shows its own page last. A load by this test before that would cut it off.
+    await page.waitForURL('panels://setup/#removed');
+    await expect.poll(() => failureLogs(third), { timeout: WAIT_MS }).toEqual([]);
+    for (const name of ['server.json', 'last_session.json', 'connection-events.json'])
+      expect(appFile(third, name), name).toBeNull();
+    expect(appFile(third, 'client-identity.json')?.device_id).not.toBe(identity);
+
+    // With no window open, as on a Mac after its window closes, only the notification stream hears Remove.
+    await third.app.evaluate(async ({ BrowserWindow }) => { await BrowserWindow.getAllWindows()[0]!.loadURL('panels://setup/'); });
+    await leaveHello(page);
+    await openAddressForm(page);
+    await page.fill('#address', other.base);
+    await page.click('#connect');
+    await waitForScreens(page, WORKSPACE);
+    const next = appFile(third, 'client-identity.json').device_id;
+    await third.app.evaluate(({ app, BrowserWindow }) => {
+      app.removeAllListeners('window-all-closed');
+      app.on('window-all-closed', () => {});
+      BrowserWindow.getAllWindows()[0]!.close();
+    });
+    const setup = third.app.waitForEvent('window', { timeout: 40_000 });
+    expect((await fetch(`${other.base}/api/devices/desktop/${next}`, { method: 'DELETE' })).ok).toBe(true);
+    // The stream ends at its next keep-alive. Drop it now, so the app connects again and hears the refusal.
+    await third.app.evaluate(() => (globalThis as unknown as { serverChange: ServerChange }).serverChange.dropStream());
+    await (await setup).waitForURL('panels://setup/#removed');
+    expect(appFile(third, 'server.json')).toBeNull();
   } finally {
     await third.app.close();
   }

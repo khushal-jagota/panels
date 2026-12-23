@@ -1,4 +1,4 @@
-/** Only the peer's file byte routes are simulated; the home owns all other routes. */
+import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
 import assert from 'node:assert/strict';
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
 import { createHash } from 'node:crypto';
@@ -17,7 +17,7 @@ export function native_file_peer(credential: string, incarnation: string) {
       const path = request.url?.split('?')[0];
       if (path !== file_peer_download && path !== `/api/executor/ticket-files/${file_peer_digest}`)
         return false;
-      assert.equal(request.headers['x-panels-executor-id'], 'test-executor');
+      assert.equal(request.headers['x-panels-executor-id'], ORIGINAL_MAC_MACHINE_ID);
       assert.equal(request.headers['x-panels-executor-credential'], credential);
       assert.equal(request.headers['x-panels-executor-incarnation'], incarnation);
       assert.equal(request.headers['x-panels-executor-protocol'], String(PROTOCOL_VERSION));

@@ -21,7 +21,7 @@ def call(method, path, body=None):
 
 def path(t):
     if t["kind"] == "chief":
-        return "/api/chief/conversation/send"
+        return "/api/managers/chief/conversation/send"
     return f"/api/{'managers' if t['kind'] == 'manager' else 'tickets'}/{urllib.parse.quote(t['id'])}/conversation/send"
 
 results = []

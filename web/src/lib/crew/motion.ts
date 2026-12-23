@@ -1,0 +1,42 @@
+import { reducedMotion } from "../stage/seams";
+import { BEAT_MS, DOT_WAVE, FIRST_BEAT_MS, HELLO_WAVE, NOD_MS } from "../motion/crewTimings";
+
+export type CrewOnStage = { header: HTMLElement; figures: () => HTMLElement[]; dots: () => HTMLElement[] };
+const crews = new Set<CrewOnStage>();
+let clock: ReturnType<typeof setTimeout> | undefined;
+
+function nod(figure: HTMLElement, delay = 0): void {
+  figure.animate([{ transform: "none" }, { transform: "translateY(-1.5px) rotate(-3deg)", offset: .35 }, { transform: "rotate(1.5deg)", offset: .7 }, { transform: "none" }],
+    { duration: NOD_MS, delay, easing: "ease-in-out" });
+}
+function waveDots(crew: CrewOnStage): void {
+  crew.dots().forEach((dot, index) => dot.animate([{ transform: "none" }, { transform: "translateY(-2px)" }, { transform: "none" }],
+    { duration: DOT_WAVE.duration, delay: index * DOT_WAVE.apart, easing: "ease-in-out" }));
+}
+function onScreen({ header }: CrewOnStage): boolean {
+  const box = header.getBoundingClientRect(), list = header.closest("[data-active-work-scroll]")?.getBoundingClientRect();
+  return box.bottom > (list?.top ?? 0) && box.top < (list?.bottom ?? innerHeight);
+}
+function beat(): void {
+  clock = setTimeout(beat, BEAT_MS);
+  if (document.hidden || reducedMotion()) return;
+  const seen = [...crews].filter(onScreen), figures = seen.flatMap((crew) => crew.figures());
+  if (figures.length) nod(figures[Math.floor(Math.random() * figures.length)]);
+  seen.forEach(waveDots);
+}
+
+export function joinCrewClock(crew: CrewOnStage): () => void {
+  crews.add(crew);
+  clock ??= setTimeout(beat, FIRST_BEAT_MS);
+  return () => {
+    crews.delete(crew);
+    if (!crews.size) { clearTimeout(clock); clock = undefined; }
+  };
+}
+
+export function greetPointer(crew: CrewOnStage): void {
+  if (reducedMotion()) return;
+  const figures = crew.figures().sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+  figures.forEach((figure, index) => nod(figure, index * Math.min(HELLO_WAVE.apart, HELLO_WAVE.inAll / figures.length)));
+  waveDots(crew);
+}

@@ -1,4 +1,3 @@
-/** One-shot command for Unit 21's timer and Unit 20's CLI dispatcher. */
 import { statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
@@ -31,7 +30,6 @@ export async function watchdog_command(
   if (!state_dir) throw new Error('Missing option --state-dir');
   return watchdog_handler({ db: db_path, state_dir }, env);
 }
-/** The provider transport of a Panels alarm. Its Chief message goes to the local server. */
 export interface AlarmTransport {
   readonly web_push: WebPushAdapter;
   readonly apns: APNsAdapter | null;
@@ -39,16 +37,14 @@ export interface AlarmTransport {
   message_chief(text: string): Promise<boolean>;
   close(): Promise<void>;
 }
-/** The watchdog and the backup alarm share this. A test-mode home never gets a transport. */
 export async function open_alarm_transport(
   env: NodeJS.ProcessEnv,
   admit_path: (path: string) => string,
   home?: string,
 ): Promise<AlarmTransport> {
   const config = loadConfig(undefined, env, { home, admit_path });
-  // A test-mode command must never instantiate a provider transport.
   if (config.test_mode || backend_io_is_test())
-    throw new Error('Panels alarm provider transport is unavailable in test mode');
+    throw new Error('Regular Staff alarm provider transport is unavailable in test mode');
   const { StandardsWebPushAdapter } = await import('../notifications/web_push.ts');
   const { TokenAPNsAdapter, canonical_server_origin } = await import('../notifications/apns.ts');
   const origin = canonical_server_origin(config.trusted_ingress_canonical_origin);

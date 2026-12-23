@@ -1,12 +1,7 @@
-/**
- * The writers of a Ticket's Worker setup (`ticket_workspaces/worker_setup.ts` describes it). Each
- * runs through `apply()`, so the rail shows a setup the moment it opens or closes.
- */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { WorkerSetupStep } from '../../ticket_workspaces/worker_setup.ts';
-import { HOME_MACHINE_ID } from '../../execution_identity.ts';
+import { home_machine_id } from '../../machines/home.ts';
 
-/** Open the setup for this start, or move it to a later step. A new start replaces an older one. */
 export function declare_worker_setup(
   tx: TransactionSql,
   ticket_id: string,
@@ -26,7 +21,6 @@ export function declare_worker_setup(
   );
 }
 
-/** Close the Ticket's setup for this conversation, if it is still open. */
 export function close_worker_setup(
   tx: TransactionSql,
   ticket_id: string,
@@ -43,7 +37,6 @@ export interface OpenWorkerSetup {
   readonly conversation_id: string;
 }
 
-/** The setups of this conversation. Its start command settled, so they are over. */
 export function worker_setups_of_conversation(
   sql: ReadSql,
   conversation_id: string,
@@ -54,13 +47,10 @@ export function worker_setups_of_conversation(
   );
 }
 
-/**
- * The setups that the direct path made inside an earlier server process, which is gone. Machine
- * code reports its own setups, and its start command settling closes them.
- */
+/** These setups belong to an earlier server process, which is gone. */
 export function orphaned_home_worker_setups(sql: ReadSql): OpenWorkerSetup[] {
   return sql.all<OpenWorkerSetup>(
     "SELECT ticket_id,conversation_id FROM ticket_worker_setups WHERE machine_id=? AND NOT EXISTS (SELECT 1 FROM executor_commands c WHERE c.conversation_id=ticket_worker_setups.conversation_id AND c.operation='start' AND c.state IN ('waiting','delivered')) ORDER BY ticket_id",
-    [HOME_MACHINE_ID],
+    [home_machine_id(sql)],
   );
 }

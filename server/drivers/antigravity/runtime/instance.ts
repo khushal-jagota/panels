@@ -1,4 +1,3 @@
-/** One Antigravity instance: its ACP child factory, card, allowance usage and transcripts. */
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { DriverCreateInput, DriverInstance } from '../../core/driver.ts';
@@ -16,7 +15,6 @@ import { AntigravityUsageAdapter, antigravity_usage_runner } from './allowance_u
 import { AntigravityModelCatalog } from './catalog.ts';
 import { AGY_APP_DATA_DIRECTORY_NAME, AGY_LOG_DIRECTORY_NAME } from './configuration.ts';
 import { create_antigravity_flavor } from './flavor.ts';
-import { AntigravitySignIn } from './sign_in.ts';
 import { create_antigravity_status } from './status.ts';
 
 export async function create_antigravity_instance(
@@ -60,7 +58,6 @@ export async function create_antigravity_instance(
       { child_processes: host.child_processes, worker_supervision: host.worker_supervision },
     ),
   };
-  // A test instance starts no catalog and reads no account. Its card says agy did not answer.
   if (host.test_mode || backend_io_is_test())
     return {
       ...base,
@@ -73,27 +70,18 @@ export async function create_antigravity_instance(
   });
   const executable = () =>
     override ?? host.executable_on_path(antigravity_manifest.executable.name);
-  const sign_in = new AntigravitySignIn(launch_options, {
-    executable,
-    child_processes: host.child_processes,
-    one_shot_children: host.one_shot_children,
-    // A throwaway catalog session that starts signed in confirms the sign-in.
-    verify: async (executable) => (await catalog.read(executable)).signed_in,
-    now: () => host.now(),
-  });
   return {
     ...base,
     status: create_antigravity_status({
       catalog: (executable) => catalog.read(executable),
       log_directory,
     }),
-    sign_in,
     allowance_usage: new AntigravityUsageAdapter({
       run_usage: antigravity_usage_runner(launch_options, executable, host.one_shot_children),
       now: () => new Date(),
     }),
     dispose: async (options) => {
-      await Promise.all([catalog.shutdown(options), sign_in.shutdown(options)]);
+      await catalog.shutdown(options);
     },
   };
 }

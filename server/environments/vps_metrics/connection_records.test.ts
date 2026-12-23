@@ -17,10 +17,8 @@ import { metrics_config } from './configuration.ts';
 import { Store } from './data/store.ts';
 import { MetricsRuntime } from './runtime.ts';
 import { create_metrics_routes } from './routes.ts';
-import type { ConnectionRecords } from './connection_records.ts';
+import { parse_client_events, type ConnectionRecords } from './connection_records.ts';
 
-// Existing coverage reaches the metrics runtime only through scripted probes and a mocked
-// composition, so none of it proves that a real stream close reaches the store and the read.
 let directory: string;
 let app: FastifyInstance;
 let runtime: MetricsRuntime;
@@ -50,7 +48,6 @@ async function start(): Promise<void> {
     (record) => runtime.record_stream_close(record),
   );
   app.register(create_metrics_routes(runtime) as never, { prefix: '/api' });
-  // These routes end their streams the way the real ones do: destroy on stop, end by themselves.
   app.addHook('preClose', async () => {
     for (const reply of live) reply.raw.destroy();
   });
@@ -69,7 +66,6 @@ async function start(): Promise<void> {
         20,
       );
     if (mode === 'write_error') setTimeout(() => reply.raw.destroy(), 40);
-    // Other modes stay silent after the first frame. That is the frozen stream.
   });
   await app.listen({ port: 0, host: '127.0.0.1' });
   address = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
@@ -108,7 +104,6 @@ async function closes(device_id: string, count = 1): Promise<StreamCloseRecord[]
   throw new Error(`no stream close recorded for ${device_id}`);
 }
 
-// Only the stream and client-event tests need the server; the store and parse tests below do not.
 describe('with a running metrics server', () => {
   beforeEach(start);
   afterEach(async () => {
@@ -120,7 +115,6 @@ describe('with a running metrics server', () => {
   });
 
   test('each way a live stream ends is stored with the right closer', async () => {
-    // Reset: the client drops the TCP connection without a goodbye.
     (await open_stream('plain', 'reset')).socket.resetAndDestroy();
     expect((await closes('reset'))[0]).toMatchObject({
       closed_by: 'peer',
@@ -128,8 +122,6 @@ describe('with a running metrics server', () => {
       route: '/stream/:mode',
     });
 
-    // Freeze: the server sends nothing more, the client gives up later. The gap is the evidence.
-    // A fake wall clock makes the gap; real timers keep the sockets and the reads moving.
     vi.useFakeTimers({ toFake: ['Date'] });
     let freeze: StreamCloseRecord | undefined;
     try {
@@ -144,18 +136,15 @@ describe('with a running metrics server', () => {
     expect(freeze!.last_write_ago_ms).toBe(300);
     expect(freeze!.age_ms).toBe(300);
 
-    // The route finishes the response itself.
     await open_stream('server_end', 'server-end');
     expect((await closes('server-end'))[0]).toMatchObject({ closed_by: 'server_ended' });
 
-    // A write fails on the response.
     await open_stream('write_error', 'write-error');
     expect((await closes('write-error'))[0]).toMatchObject({
       closed_by: 'write_error',
       error_code: 'EPIPE',
     });
 
-    // The server stops and destroys what is open.
     await open_stream('plain', 'stop');
     await app.close();
     for (let attempt = 0; attempt < 100; attempt++) {
@@ -200,6 +189,14 @@ describe('with a running metrics server', () => {
         },
       ],
     });
+    const failure = {
+      version: 1,
+      events: [
+        { at: 1, kind: 'command_failed', reason: 'List models: permission denied', count: 1 },
+      ],
+    };
+    expect((await post('bad', failure)).status).toBe(422);
+    expect(() => parse_client_events(failure, 'desktop')).toThrow();
     expect((await post(null, batch('x'))).status).toBe(400);
     expect((await post('bad', { ...batch('x'), version: 2 })).status).toBe(422);
     expect(
@@ -271,9 +268,65 @@ test('records older than 30 days are deleted and the rest read back oldest first
   store.add_stream_close(record(old));
   store.add_client_events('mac', 'desktop', old, [{ at: old, kind: 'online' }]);
   store.add_client_events('mac', 'desktop', recent, [{ at: recent, kind: 'online' }]);
+  const failure = (at: number, count: number) =>
+    parse_client_events(
+      {
+        version: 1,
+        events: [
+          {
+            at,
+            kind: 'update_failed',
+            count,
+            reason: 'Install\nfailed password=private token=secret /Users/example/key',
+            message: 'private',
+            content: 'file data',
+          },
+        ],
+      },
+      'desktop',
+    );
+  store.add_client_events('mac', 'desktop', old, failure(old, 1));
+  for (const count of [1, 3, 3, 1])
+    store.add_client_events('mac', 'desktop', recent, failure(recent, count));
   store.prune(now);
   const reads = createReadAccess(path, { busyTimeoutMs: 100 });
   try {
+    const failures = reads.read((sql) =>
+      store.connection_records(sql, {
+        since: 0,
+        until: now * 1000,
+        device_id: 'mac',
+        client_kind: 'desktop',
+        failures: true,
+        limit: 10,
+      }),
+    );
+    expect(failures).toEqual({
+      stream_closes: [],
+      client_events: [
+        {
+          id: expect.any(Number),
+          at: recent,
+          received_at: recent,
+          client_kind: 'desktop',
+          device_id: 'mac',
+          kind: 'update_failed',
+          reason: 'Install failed password=[redacted]',
+          count: 3,
+        },
+      ],
+    });
+    expect(
+      parse_client_events(
+        {
+          version: 1,
+          events: [
+            { at: 1, kind: 'worker_start_failed', reason: 'Read /home/name/file', count: 1 },
+          ],
+        },
+        'machine',
+      )[0]?.reason,
+    ).toBe('Read [home]');
     const kept = reads.read((sql) =>
       store.connection_records(sql, { since: 0, until: now * 1000, device_id: null, limit: 10 }),
     );

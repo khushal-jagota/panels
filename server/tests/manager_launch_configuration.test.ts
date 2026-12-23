@@ -8,7 +8,8 @@ import { installCompatibility } from '../core/http/compatibility.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import { routes } from '../managers/routes.ts';
-import { create_manager, manager_agent_key } from '../managers/data.ts';
+import { create_manager } from '../managers/data.ts';
+import { manager_agent_key } from '../managers/supervisors.ts';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import { create, fixture, fixture_path, now, worker } from './ticket_fixture.ts';
@@ -51,8 +52,6 @@ function setup() {
   return { app, database, conversationSystem };
 }
 
-// Gap: the creation route previously copied defaults only. This proves that explicit choices
-// reach the first conversation, and that rejected choices do not leave partial Managers.
 test('Manager creation stores explicit launch choices and starts on them, or keeps defaults', async () => {
   const { app, database, conversationSystem } = setup();
   try {
@@ -127,6 +126,9 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
       'medium',
     );
 
+    database.write((tx) =>
+      tx.run("INSERT INTO backend_model_enablement VALUES('codex','switched-off',0)"),
+    );
     const before_invalid = database.read(
       (sql) => sql.get<{ count: number }>('SELECT COUNT(*) AS count FROM managers')!.count,
     );
@@ -136,7 +138,7 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
       { employee_launch_reasoning_effort: 'high' },
       {
         employee_backend: 'codex',
-        employee_launch_model: 'unknown-model',
+        employee_launch_model: 'switched-off',
         employee_launch_reasoning_effort: 'high',
       },
     ];
@@ -158,8 +160,6 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
   }
 });
 
-// Gap: no Manager launch-setting route test covered saved changes, backend pinning, or admission.
-// This uses the real registered access hook and canonical launch tokens for both denied callers.
 test('Manager configuration updates choices, pins existing backends, and applies access checks', async () => {
   const { app, database } = setup();
   try {

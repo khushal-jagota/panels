@@ -1,14 +1,15 @@
+import { reporter } from '../failures/report';
 import { net } from 'electron';
 import { desktopIdentityHeaders } from '../client_identity';
 import { UpdateConnectionError, type DesktopUpdateServer, type DesktopServerStatus } from './contracts';
 
-// The native run uses the same owner endpoints and targets as the browser.
-export function desktopUpdateServer(address: string): DesktopUpdateServer {
+export function desktopUpdateServer(address: string, probe = false): DesktopUpdateServer {
   async function request(path: string, signal: AbortSignal, method = 'GET', body?: object, sha?: string) {
+    const report = reporter();
     let response: Response;
     try {
-      // Isolate the install POST from Chromium's connection retries. Other
-      // requests keep Electron's system proxy and certificate settings.
+      // Isolate the install POST from Chromium's connection retries; other requests keep
+      // Electron's proxy and certificate settings.
       const send = path === '/install' ? fetch : net.fetch.bind(net);
       response = await send(`${address}/api/updates${path}`, {
         method,
@@ -30,6 +31,9 @@ export function desktopUpdateServer(address: string): DesktopUpdateServer {
     if (response.status === 502 || response.status === 503 || response.status === 504)
       throw new UpdateConnectionError('Regular Staff cannot reach its server.');
     const refusal = await response.json().catch(() => null);
+    // Conflict and precondition replies also cover superseded offers.
+    if (!probe && refusal && !signal.aborted && ![408, 409, 412].includes(response.status))
+      report(method === 'GET' ? 'status' : 'request');
     throw new Error(refusal?.detail ?? refusal?.error?.message ?? `The server refused the update (${response.status}).`);
   }
   return {

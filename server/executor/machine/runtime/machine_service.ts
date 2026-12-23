@@ -1,11 +1,19 @@
-/** Discover the machine's own installed service and retain its native settings. */
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { userInfo } from 'node:os';
 import { lstat, readFile, realpath, rm } from 'node:fs/promises';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { run_release_command } from '../../../environments/release/process.ts';
-import { unit_value } from '../../../environments/release/units.ts';
+import {
+  home_machine_job,
+  home_machine_unit,
+  installed_environment_lines,
+  joined_machine_job,
+  joined_machine_unit,
+  MACHINE_SUFFIX,
+  unit_command,
+  unit_value,
+} from '../../../installation/service_definition.ts';
 import { replace_existing_text } from '../../../environments/updates/attempts.ts';
 import { launchd_field } from '../../../environments/updates/darwin/logic/launchd.ts';
 import { WORKER_LAUNCHER_MODE } from '../../../platform_runtime/darwin/launchd/configuration.ts';
@@ -20,11 +28,10 @@ import {
   LINUX_EXECUTOR_SERVICE_NAME,
 } from '../../../environments/linux_executor/configuration.ts';
 
-import { MACHINE_RUNTIME_READY_TIMEOUT_SECONDS, MACHINE_WORKER_APP_ENV } from '../configuration.ts';
+import { MACHINE_SERVICE_STOP_TIMEOUT_SECONDS, MACHINE_WORKER_APP_ENV } from '../configuration.ts';
 const linux_control = '/usr/bin/systemctl';
 const mac_control = '/bin/launchctl';
 const domain = () => 'gui/' + process.getuid!();
-const unit_arg = (value: string) => unit_value(value.replaceAll('$', '$$$$'));
 
 export type MachineService = {
   label: string;
@@ -33,7 +40,6 @@ export type MachineService = {
   candidate: string;
   installed_app?: string;
   previous_app?: string;
-  /** Mac only: the signed Panels app executable that starts the machine's jobs. */
   launcher?: string;
 };
 
@@ -42,7 +48,7 @@ export async function machine_service_command(argv: string[], allow_nonzero = fa
   try {
     return await run_release_command(
       argv,
-      { timeout_seconds: 110, allow_nonzero },
+      { timeout_seconds: MACHINE_SERVICE_STOP_TIMEOUT_SECONDS, allow_nonzero },
       { child_processes: children, signal: new AbortController().signal, deadline: null },
     );
   } finally {
@@ -84,10 +90,12 @@ export async function installed_machine_service(
     )
       throw new Error('The installed machine service has different startup inputs.');
     const start = [process.execPath, join(runtime, LINUX_EXECUTOR_ENTRYPOINT), ...args];
-    const candidate = previous.replace(
-      /^ExecStart=.+$/m,
-      () => 'ExecStart=' + start.map(unit_arg).join(' '),
-    );
+    // The environment belongs to this installation. All the rest comes from the new release.
+    const environment = installed_environment_lines(previous);
+    const candidate =
+      label === LINUX_EXECUTOR_SERVICE_NAME
+        ? joined_machine_unit(start, environment)
+        : home_machine_unit(dirname(dirname(root)), start, environment);
     return { label, path, previous, candidate };
   }
 
@@ -103,7 +111,7 @@ export async function installed_machine_service(
     );
     if (home.root !== home_root || !/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(home.label))
       throw new Error('Cannot identify the Mac home machine service.');
-    label = home.label + '.machine';
+    label = home.label + MACHINE_SUFFIX;
     path = join(home_root, 'agents', label + '.plist');
   }
   const loaded = await command([mac_control, 'print', domain() + '/' + label], true);
@@ -121,17 +129,26 @@ export async function installed_machine_service(
   const launcher = at_joined_path
     ? joined.app_executable
     : join(runtime, MAC_RUNTIME_LAUNCHER_APP, 'Contents/MacOS/Panels');
-  const candidate = plist({
-    ...job,
-    ProgramArguments: [
-      launcher,
-      WORKER_LAUNCHER_MODE,
-      join(runtime, 'node/bin/node'),
-      join(runtime, LINUX_EXECUTOR_ENTRYPOINT),
-      ...args,
-    ],
-    EnvironmentVariables: { ...job.EnvironmentVariables, [MACHINE_WORKER_APP_ENV]: launcher },
-  });
+  const start = [
+    launcher,
+    WORKER_LAUNCHER_MODE,
+    join(runtime, 'node/bin/node'),
+    join(runtime, LINUX_EXECUTOR_ENTRYPOINT),
+    ...args,
+  ];
+  const environment = { ...job.EnvironmentVariables, [MACHINE_WORKER_APP_ENV]: launcher };
+  const candidate = plist(
+    at_joined_path
+      ? joined_machine_job({
+          label,
+          bundle_id: joined.bundle_id,
+          command: start,
+          environment,
+          stdout: joined.stdout,
+          stderr: joined.stderr,
+        })
+      : home_machine_job(home_root, label, start, environment),
+  );
   const previous_launcher = job.EnvironmentVariables[MACHINE_WORKER_APP_ENV];
   return {
     label,
@@ -172,7 +189,7 @@ export async function stop_machine_service(service: MachineService) {
     const pid = Number(launchd_field(loaded.stdout, 'pid'));
     const birth = pid > 0 ? darwin_worker_process_birth(pid) : null;
     await machine_service_command([mac_control, 'bootout', target]);
-    const deadline = performance.now() + MACHINE_RUNTIME_READY_TIMEOUT_SECONDS * 1000;
+    const deadline = performance.now() + MACHINE_SERVICE_STOP_TIMEOUT_SECONDS * 1000;
     for (;;) {
       const label_state = await machine_service_command([mac_control, 'print', target], true);
       if (
@@ -205,9 +222,9 @@ export async function start_machine_coordinator(
     const path = join(dirname(service.path), helper_label);
     replace_existing_text(
       path,
-      '[Unit]\nDescription=Panels machine update\n[Service]\nType=exec\n' +
+      '[Unit]\nDescription=Regular Staff machine update\n[Service]\nType=exec\n' +
         'ExecStart=' +
-        args.map(unit_arg).join(' ') +
+        unit_command(args) +
         '\nRestart=on-failure\nRestartSec=2\n[Install]\nWantedBy=default.target\n',
     );
     await machine_service_command([linux_control, '--user', 'enable', '--now', '--no-block', path]);

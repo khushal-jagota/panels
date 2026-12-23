@@ -2,6 +2,7 @@ import { is_body_read } from './body_reads.ts';
 import type { WriteAdmission } from '../../environments/write_admission.ts';
 import { Transform } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
+import { isIP } from 'node:net';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Config } from '../config.ts';
 import { PlannerError } from '../contracts.ts';
@@ -12,7 +13,8 @@ import {
   supported_desktop_bridge,
 } from '../../client_versions/policy.ts';
 import { parse_client_identity } from '../../client_versions/identity.ts';
-import { remember_client_version } from '../../client_versions/data.ts';
+import { client_removed, remember_client_version } from '../../client_versions/data.ts';
+import { DEVICE_REMOVED_CODE } from '../../client_versions/contracts.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
 import type { Database } from '../database/contracts.ts';
 import type { Clock } from '../clock.ts';
@@ -23,10 +25,10 @@ import { ClientLiveStreams, count_live_stream } from './live_streams/index.ts';
 import { track_stream_close, type StreamCloseSink } from './live_streams/records.ts';
 import { SERVER_LOCATION_PATH } from '../../server_link/contracts.ts';
 import { gzip_response } from './gzip.ts';
+import { named_work, request_work_name } from '../slow_tasks.ts';
 const SEND_PATHS = [
   /^\/api\/conversation\/conversations\/[^/]+\/send$/,
   /^\/api\/conversation\/conversations\/[^/]+\/user-input-answers$/,
-  /^\/api\/chief\/conversation\/send$/,
   /^\/api\/tickets\/[^/]+\/conversation\/send$/,
   /^\/api\/managers\/[^/]+\/conversation\/send$/,
   /^\/api\/messages\/send$/,
@@ -45,29 +47,66 @@ export function raw_header_map(message: IncomingMessage): Map<string, string[]> 
   return result;
 }
 const rawHeaders = (request: FastifyRequest) => raw_header_map(request.raw);
-function reject(reply: FastifyReply, message: string): void {
-  reply.code(403).send({ error: { code: 'agent_forbidden', message, detail: {} } });
+/** Return each refusal from its hook. Fastify then waits until the answer is out, and runs nothing
+ * more. After a plain `send`, the next hooks can still run and change the answer. */
+function reject(reply: FastifyReply, message: string): FastifyReply {
+  return reply.code(403).send({ error: { code: 'agent_forbidden', message, detail: {} } });
 }
-/** HTTP and raw WebSocket upgrades share the same hosted ingress authority. */
+/** The name in a `Host`, without its port, letter case or final full stop. */
+function host_name(host: string): string | null {
+  const url = `http://${host}`;
+  return URL.canParse(url) ? new URL(url).hostname.replace(/\.$/, '') : null;
+}
+/** Panels answers only to its own names. An IP address and `localhost` need no setup. */
+function is_own_name(config: Config, name: string | null): boolean {
+  if (config.answers_to_any_name) return true;
+  if (name === null) return false;
+  if (name === 'localhost' || isIP(name.replace(/^\[|\]$/g, ''))) return true;
+  const own = config.trusted_ingress_provider
+    ? new URL(config.trusted_ingress_canonical_origin!).host
+    : config.home_name;
+  return own !== null && name === host_name(own);
+}
+/**
+ * HTTP and raw WebSocket upgrades share this gate. Every request must use one of the home's own
+ * names. On every home, a write or an upgrade from a web page must come from the server's own
+ * address or the desktop app. A request with no Origin is normally not a web page, so it passes
+ * unless its browser marks it as sent from another address. The Tailscale login applies only where
+ * trusted ingress is configured.
+ */
 export function trusted_ingress_login(
   config: Config,
   raw: ReadonlyMap<string, readonly string[]>,
   method: string,
 ): string | null {
-  if (!config.trusted_ingress_provider) return null;
   const refuse = (message: string): never => {
     throw new PlannerError('agent_forbidden', message);
   };
   if ([...securityHeaders].some((name) => (raw.get(name)?.length ?? 0) > 1))
     refuse('duplicate security header is not allowed');
+  const host = raw.get('host')?.[0] ?? '';
+  const name = host_name(host);
+  if (!is_own_name(config, name)) {
+    if (name === null) refuse('This request does not give a name that the home can read.');
+    refuse(
+      `This home does not answer to the name ${name}. ` +
+        (config.trusted_ingress_provider
+          ? 'Use its Tailscale address. If that changed, set trusted_ingress_canonical_origin'
+          : `To allow it, set home_name to ${name}`) +
+        ' in the config.yaml of the home, then restart the home.',
+    );
+  }
   const origin = raw.get('origin')?.[0]?.trim();
-  if (
-    origin !== undefined &&
-    !safe.has(method) &&
-    origin !== config.trusted_ingress_canonical_origin &&
-    origin !== DESKTOP_APP_ORIGIN
-  )
+  // A home without trusted ingress has no configured address, so the page must match the Host.
+  const own_origins = config.trusted_ingress_provider
+    ? [config.trusted_ingress_canonical_origin]
+    : [`http://${host}`, `https://${host}`];
+  const own_page =
+    (origin === undefined || own_origins.includes(origin)) &&
+    !['cross-site', 'same-site'].includes(raw.get('sec-fetch-site')?.[0] ?? '');
+  if (!safe.has(method) && !own_page && origin !== DESKTOP_APP_ORIGIN)
     refuse('request origin is not allowed');
+  if (!config.trusted_ingress_provider) return null;
   const login = raw.get('tailscale-user-login')?.[0]?.trim();
   if (login !== undefined && login !== config.trusted_ingress_allowed_login)
     refuse('Tailscale user is not allowed');
@@ -99,7 +138,7 @@ export function installMiddleware(
             .send({
               error: {
                 code: 'update_in_progress',
-                message: 'Owner update in progress.',
+                message: 'User update in progress.',
                 detail: {},
               },
             });
@@ -141,8 +180,7 @@ export function installMiddleware(
           const headers = request.headers['access-control-request-headers'];
           if (headers !== undefined) reply.raw.setHeader('access-control-allow-headers', headers);
           reply.raw.setHeader('access-control-max-age', '600');
-          reply.code(204).send();
-          return;
+          return reply.code(204).send();
         }
       }
       Object.assign(request, { [TRUSTED_INGRESS_CONFIGURED]: !!config.trusted_ingress_provider });
@@ -152,17 +190,27 @@ export function installMiddleware(
         if (!executor_link) login = trusted_ingress_login(config, raw, request.method);
       } catch (error) {
         if (!(error instanceof PlannerError)) throw error;
-        reject(reply, error.message);
-        return;
+        return reject(reply, error.message);
       }
       let client: ClientIdentity | null;
       try {
         client = parse_client_identity(raw.get('x-panels-client'));
       } catch (error) {
-        reply
+        return reply
           .code(400)
           .send({ error: { code: 'validation', message: (error as Error).message, detail: {} } });
-        return;
+      }
+      // A removed app erases itself on this answer. Its id grants nothing, so this is no lock.
+      if (client && client_versions?.database.read((sql) => client_removed(sql, client!))) {
+        // A page cannot clear the browser's own copies of files, so the browser gets the order.
+        if (client.kind === 'browser') reply.header('clear-site-data', '"cache"');
+        return reply.code(410).send({
+          error: {
+            code: DEVICE_REMOVED_CODE,
+            message: 'This device was removed from your Regular Staff.',
+            detail: {},
+          },
+        });
       }
       // The owner uses the web, desktop and iOS apps. The CLI on the owner's device is an
       // external sender. The client header can only withhold owner authority, never grant it.
@@ -200,7 +248,7 @@ export function installMiddleware(
         request.method !== 'OPTIONS' &&
         !supported_desktop_bridge(client)
       ) {
-        reply
+        return reply
           .code(426)
           .header('cache-control', 'no-store')
           .send({
@@ -211,7 +259,6 @@ export function installMiddleware(
               details: CLIENT_COMPATIBILITY.desktop_shell,
             },
           });
-        return;
       }
       if (
         !['GET', 'HEAD', 'OPTIONS'].includes(request.method) &&
@@ -219,7 +266,7 @@ export function installMiddleware(
       ) {
         const sha = request.headers['x-panels-app-sha'];
         if (sha !== undefined && sha !== config.app_sha) {
-          reply
+          return reply
             .code(409)
             .header('X-Panels-Write-Admitted', 'false')
             .send({
@@ -229,7 +276,6 @@ export function installMiddleware(
                 detail: {},
               },
             });
-          return;
         }
         if (
           write_admission &&
@@ -242,7 +288,7 @@ export function installMiddleware(
           );
           if (!lease.admitted) {
             lease.release();
-            reply
+            return reply
               .code(503)
               .header('X-Panels-Write-Admitted', 'false')
               .send({
@@ -252,7 +298,6 @@ export function installMiddleware(
                   detail: {},
                 },
               });
-            return;
           }
           let released = false;
           const release = (): void => {
@@ -280,7 +325,7 @@ export function installMiddleware(
             !supported_ios_build(Number(builds[0])))) ||
         (client?.kind === 'ios' && !supported_ios_build(client.build))
       ) {
-        reply
+        return reply
           .code(426)
           .header('cache-control', 'no-store')
           .send({
@@ -290,12 +335,11 @@ export function installMiddleware(
               details: { minimum_build: CLIENT_COMPATIBILITY.ios.minimum_build },
             },
           });
-        return;
       }
       if (request.method === 'POST' && SEND_PATHS.some((pattern) => pattern.test(path))) {
         const length = request.headers['content-length'];
         if (typeof length === 'string' && Number(length) > MAX_CONVERSATION_SEND_REQUEST_BYTES)
-          reply.code(413).send({ detail: 'a conversation send request is too large' });
+          return reply.code(413).send({ detail: 'a conversation send request is too large' });
       }
     };
     if (!lifetime) return operation();
@@ -338,6 +382,9 @@ export function installMiddleware(
     if (String(reply.getHeader('content-type') ?? '').startsWith('application/json'))
       reply.header('content-type', 'application/json');
     if (reply.statusCode === 307 || reply.statusCode === 304) reply.removeHeader('content-type');
-    return gzip_response(request, reply, payload, lifetime);
+    return named_work(
+      () => request_work_name(request),
+      () => gzip_response(request, reply, payload, lifetime),
+    );
   });
 }

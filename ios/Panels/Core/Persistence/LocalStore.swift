@@ -15,8 +15,21 @@ import SwiftData
     }
 }
 
-/// Cached reads are evictable by count and size. Finished outgoing work is cleared by
-/// `Outbox.clearFinished`. Drafts, recordings and unfinished work have no age limit.
+@MainActor protocol DraftFilesPage: AnyObject {
+    var filesDraft: LocalStore.FilesDraft { get }
+    var unsavedFiles: [ConversationSend.Piece]? { get }
+    func showFiles(_ files: [ConversationSend.Piece])
+}
+
+/// When spoken words arrive, the saved draft and every open box of that draft update in one step
+/// on the main thread.
+@MainActor protocol DraftTextPage: AnyObject {
+    var textDraft: LocalStore.FilesDraft { get }
+    func showDraft(_ text: String)
+    func refreshPendingVoice()
+}
+
+/// Drafts, recordings and unfinished work have no age limit.
 @MainActor @Observable final class LocalStore {
     static let shared = LocalStore()
     nonisolated static let cacheLimit = 96
@@ -28,55 +41,77 @@ import SwiftData
     private var startupError: Error?
     @ObservationIgnored private var videoStartupSweep: Task<Void, Never>?
     private let beforeSave: (() throws -> Void)?
+    private let location: URL
     private let onPayloadDecode: (() -> Void)?
-    // Cached GET responses are handed to their screen by the caller. Only durable
-    // user work needs to wake draft restoration and outgoing-work observers.
     private(set) var workRevision = 0
     private var outgoingRevisions: [String: Int] = [:]
     func outgoingRevision(_ server: String) -> Int { outgoingRevisions[server, default: 0] }
     var saveError: String?
-    private(set) var outgoingError: String?
+    /// Another save that works leaves the failed ones, so the warning stays while something is
+    /// not saved.
+    @ObservationIgnored private var failedSaves: [String: String] = [:]
+    /// A screen that leaves during the erase can try to save on its way out; nothing new is kept
+    /// then.
+    private(set) var refusesWrites = false
+    struct WritesRefused: LocalizedError {
+        var errorDescription: String? { "This iPhone was removed, so it keeps nothing new." }
+    }
+    func refuseWrites() { refusesWrites = true }
+    func acceptWrites() { refusesWrites = false }
+    private func admitWrite() throws { if refusesWrites { throw WritesRefused() } }
+    /// Why the last outgoing save failed. A card that shows this reason takes the place of the line.
+    private(set) var outgoingReason: String?
+    var outgoingError: String? { outgoingReason.map { "Couldn’t save outgoing work: \($0)" } }
     private(set) var cacheErrors: [String: String] = [:]
     private var cacheWriteGenerations: [String: Int] = [:]
 
     init(url: URL? = nil, cacheWrite: (@Sendable () throws -> Void)? = nil, beforeSave: (() throws -> Void)? = nil, onPayloadDecode: (() -> Void)? = nil) {
         self.beforeSave = beforeSave
         self.onPayloadDecode = onPayloadDecode
+        let location = url ?? Self.file
+        self.location = location
         do {
             if url == nil { Self.removeRetiredStore() }
-            let location = url ?? Self.directory.appendingPathComponent("phone.store")
             try FileManager.default.createDirectory(at: location.deletingLastPathComponent(), withIntermediateDirectories: true)
             container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]), configurations: [ModelConfiguration(url: location)])
             if let container { cacheWriter = ResponseCacheWriter(container: container, beforeWrite: cacheWrite) }
         } catch { container = nil; startupError = error; saveError = "Couldn’t open saved work: \(error.localizedDescription)" }
         if let container {
-            do { try OutgoingStore.backfillAskIDs(in: container) }
+            do { try OutgoingStore.backfillAskIDs(in: container); try OutgoingStore.backfillUncertainMessages(in: container) }
             catch { outgoingFailed(error) }
+            // It ends before the first page or send reads a record, and before the sweep below.
+            OutgoingStore.moveInlineFiles(in: container, root: Self.directory, beforeSave: beforeSave)
         }
         // Cleanup is optional and must never make an already-open store unavailable.
         if url == nil, let container {
             let directory = Self.directory
             videoStartupSweep = Task.detached(priority: .utility) {
-                try? Self.sweepVideoFiles(in: directory, container: container)
+                try? Self.sweepVideoFiles(in: directory, container: container, phoneIsLowOnSpace: Self.isLowOnSpace(directory))
             }
         }
     }
-    /// Imports wait for this launch-only sweep, so an in-flight new copy cannot be swept.
+    nonisolated static let lowSpace: Int64 = 1024 * 1024 * 1024
+    nonisolated private static func isLowOnSpace(_ directory: URL) -> Bool {
+        guard let free = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage else { return false }
+        return free < lowSpace
+    }
+    /// Each writer of a new file waits for this launch-only sweep, so the sweep cannot remove a
+    /// file that no record names yet.
     func waitForVideoStartupSweep() async { await videoStartupSweep?.value }
 
-    func sweepUnownedVideoFiles(in directory: URL) async throws {
+    func sweepUnownedVideoFiles(in directory: URL, phoneIsLowOnSpace: Bool = false) async throws {
         guard let container else { throw startupError ?? CocoaError(.fileReadUnknown) }
         try await Task.detached(priority: .utility) {
-            try Self.sweepVideoFiles(in: directory, container: container)
+            try Self.sweepVideoFiles(in: directory, container: container, phoneIsLowOnSpace: phoneIsLowOnSpace)
         }.value
     }
-    nonisolated private static func sweepVideoFiles(in directory: URL, container: ModelContainer) throws {
-        let videos = directory.appendingPathComponent("videos", isDirectory: true)
+    nonisolated private static func sweepVideoFiles(in directory: URL, container: ModelContainer, phoneIsLowOnSpace: Bool) throws {
+        let videos = FileAttachments.folder(in: directory)
         guard FileManager.default.fileExists(atPath: videos.path) else { return }
         let context = ModelContext(container)
         context.autosaveEnabled = false
-        let payloads = try OutgoingStore.videoOwnershipPayloads(in: context)
-        // An unreadable record may own any file. Preserve everything until it is readable.
+        let payloads = try OutgoingStore.videoOwnershipPayloads(in: context, phoneIsLowOnSpace: phoneIsLowOnSpace)
+        // An unreadable record may own any file, so keep every file until it is readable.
         guard let owned = OutgoingStore.ownedVideoFiles(payloads) else { return }
         for file in try FileManager.default.contentsOfDirectory(at: videos, includingPropertiesForKeys: nil) {
             if !owned.contains("videos/" + file.lastPathComponent) {
@@ -88,15 +123,19 @@ import SwiftData
         if let path = ProcessInfo.processInfo.environment["PANELS_STORE_DIRECTORY"] { return URL(fileURLWithPath: path) }
         return URL.applicationSupportDirectory.appendingPathComponent("PanelsPhoneStore", isDirectory: true)
     }
-    /// Earlier builds kept a migrated store and its recordings here. This build starts
-    /// fresh: their drafts, unsent work and recordings are dropped once.
+    nonisolated static var file: URL { directory.appendingPathComponent("phone.store") }
     nonisolated static let retiredDirectory = URL.applicationSupportDirectory.appendingPathComponent("PanelsPhone", isDirectory: true)
     private static func removeRetiredStore() {
         guard ProcessInfo.processInfo.environment["PANELS_STORE_DIRECTORY"] == nil,
               FileManager.default.fileExists(atPath: retiredDirectory.path) else { return }
         try? FileManager.default.removeItem(at: retiredDirectory)
     }
-    nonisolated static func server(_ url: URL) -> String {
+    nonisolated static func server(_ url: URL, in defaults: UserDefaults = .standard) -> String {
+        origin(SettingsServerAddress.storage(url, in: defaults))
+    }
+
+    /// Network checks always compare the actual origins, even when two addresses share saved work.
+    nonisolated static func origin(_ url: URL) -> String {
         var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         parts.scheme = parts.scheme?.lowercased(); parts.host = parts.host?.lowercased()
         parts.path = ""; parts.query = nil; parts.fragment = nil
@@ -105,23 +144,25 @@ import SwiftData
     }
     var outgoing: OutgoingStore {
         get throws {
+            try admitWrite()
             guard let container else { throw startupError ?? CocoaError(.fileWriteUnknown) }
             return OutgoingStore(container: container, writes: durableWrites, beforeSave: beforeSave,
-                onPayloadDecode: onPayloadDecode, changed: { [weak self] in self?.outgoingChanged($0) },
+                onPayloadDecode: onPayloadDecode, changed: { [weak self] in self?.outgoingChanged($0, taken: $1) },
                 failed: { [weak self] in self?.outgoingFailed($0) })
         }
     }
 
     func writeOutgoing<Value: Sendable>(server: String, beforePublish: () -> Void = {},
                                         _ operation: @escaping @Sendable (OutgoingStore) throws -> Value) async throws -> Value {
+        try admitWrite()
         guard let container else { throw startupError ?? CocoaError(.fileWriteUnknown) }
         let writes = durableWrites
-        let (result, saved) = await withCheckedContinuation { continuation in
+        let (result, saved, taken) = await withCheckedContinuation { continuation in
             outgoingWriter.async {
-                var saved = false
-                let outgoing = OutgoingStore(container: container, writes: writes, changed: { _ in saved = true })
+                var saved = false, taken: [String] = []
+                let outgoing = OutgoingStore(container: container, writes: writes, changed: { saved = true; taken += $1 })
                 let result = Result { try operation(outgoing) }
-                continuation.resume(returning: (result, saved))
+                continuation.resume(returning: (result, saved, taken))
             }
         }
         do {
@@ -129,7 +170,7 @@ import SwiftData
             if saved {
                 // Review pins the saved card before the queue sees the new fact.
                 beforePublish()
-                outgoingChanged(server)
+                outgoingChanged(server, taken: taken)
             }
             return value
         } catch {
@@ -146,22 +187,29 @@ import SwiftData
         }.value
     }
 
-    private func outgoingChanged(_ server: String) {
+    private func outgoingChanged(_ server: String, taken: [String]) {
+        if !failedSaves.isEmpty { settled(taken.flatMap { [Self.key(server, "draft", $0), Self.key(server, "attachments", $0)] }) }
         outgoingRevisions[server, default: 0] += 1
         workRevision += 1
-        if saveError == outgoingError { saveError = nil }
-        outgoingError = nil
+        for case let page as any DraftTextPage in draftPages.allObjects where page.textDraft.server == server {
+            page.refreshPendingVoice()
+        }
+        if saveError == outgoingError { saveError = failedSaves.values.first }
+        outgoingReason = nil
     }
 
+    private func settled(_ keys: [String]) {
+        for key in keys { failedSaves[key] = nil }
+        if failedSaves.isEmpty { saveError = nil }
+    }
     private func outgoingFailed(_ error: Error) {
-        outgoingError = "Couldn’t save outgoing work: \(error.localizedDescription)"
+        outgoingReason = error.localizedDescription
         saveError = outgoingError
     }
     func records(server: String, kind: String) throws -> [LocalRecord] {
         _ = workRevision
         return try readContext().fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.server == server && $0.kind == kind }, sortBy: [SortDescriptor(\.updatedAt)]))
     }
-    /// Every server's rows of one kind.
     func records(kind: String) throws -> [LocalRecord] {
         try readContext().fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.kind == kind }))
     }
@@ -171,12 +219,14 @@ import SwiftData
         let context = try readContext()
         return try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first
     }
+    nonisolated static let questionDraftPrefix = "answer:"
     nonisolated static func key(_ server: String, _ kind: String, _ id: String) -> String { [server, kind, id].joined(separator: "\u{1f}") }
     private func readContext() throws -> ModelContext {
         guard let container else { throw startupError ?? CocoaError(.fileReadUnknown) }
         return OutgoingStore.makeContext(container)
     }
     func cacheResponse(server: String, id: String, data: Data, updated: Date = .now) async throws {
+        try admitWrite()
         guard let cacheWriter else { throw startupError ?? CocoaError(.fileWriteUnknown) }
         cacheWriteGenerations[server, default: 0] += 1
         let generation = cacheWriteGenerations[server]
@@ -190,6 +240,7 @@ import SwiftData
     }
     /// Admission is synchronous and bounded. A cache save never delays live content.
     func enqueueCacheResponse(server: String, id: String, data: Data, updated: Date = .now) {
+        guard !refusesWrites else { return }
         guard let cacheWriter else {
             cacheErrors[server] = "Couldn’t open the response cache."
             return
@@ -206,44 +257,36 @@ import SwiftData
     func cachedResponse(server: String, id: String) async -> Data? { try? await cacheWriter?.read(server: server, id: id) }
     func flushCache() async { await cacheWriter?.flush() }
 
-    func put(server: String, kind: String, id: String, data: Data, draft: (String, String)? = nil) throws {
+    func put(server: String, kind: String, id: String, data: Data) throws {
         precondition(kind != "outbox", "Outgoing work is saved through LocalStore.outgoing.")
-        guard kind != "cache" || data.count <= Self.cacheByteLimit else { return }
+        try admitWrite()
         do {
-            try withDraftWrites(kind, alsoWritesDraft: draft != nil) {
+            try withDraftWrites(kind) {
                 let context = try readContext()
                 let key = Self.key(server, kind, id)
                 let existing = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first
                 if let record = existing { record.payload = data; record.updatedAt = .now }
                 else { context.insert(LocalRecord(key: Self.key(server, kind, id), server: server, kind: kind, payload: data, updated: .now)) }
-                if let (id, text) = draft {
-                    let draftKey = Self.key(server, "draft", id)
-                    let query = FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == draftKey })
-                    if let row = try context.fetch(query).first { row.payload = Data(text.utf8); row.updatedAt = .now }
-                    else { context.insert(LocalRecord(key: draftKey, server: server, kind: "draft", payload: Data(text.utf8), updated: .now)) }
-                }
-                if kind == "cache" {
-                    let rows = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.kind == "cache" }, sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))
-                    var bytes = 0
-                    for (index, row) in rows.enumerated() {
-                        bytes += row.payload.count
-                        if index >= Self.cacheLimit || bytes > Self.cacheByteLimit { context.delete(row) }
-                    }
-                }
+                try beforeSave?()
                 try context.save()
             }
-            // A plain draft save is read back only by its own composer. Waking every
-            // saved-work observer on each key press made typing lag.
-            if (kind != "cache" && kind != "draft") || draft != nil { workRevision += 1 }
-            saveError = nil
-        } catch { saveError = "Couldn’t save on this phone: \(error.localizedDescription)"; throw error }
+            // Plain draft saves must not wake saved-work observers; doing so on each key press
+            // made typing lag.
+            if kind != "draft" { workRevision += 1 }
+            settled([Self.key(server, kind, id)])
+        } catch {
+            let reason = "Couldn’t save on this phone: \(error.localizedDescription)"
+            failedSaves[Self.key(server, kind, id)] = reason
+            saveError = reason
+            throw error
+        }
     }
     func remove(server: String, kind: String, id: String) throws {
         try remove(server: server, kind: kind, ids: [id])
     }
-    /// One save and one observer wake for the whole batch.
     func remove(server: String, kind: String, ids: [String]) throws {
         guard !ids.isEmpty else { return }
+        try admitWrite()
         if kind == "outbox" { try outgoing.remove(server: server, ids: ids); return }
         try withDraftWrites(kind) {
             let context = try readContext()
@@ -253,9 +296,31 @@ import SwiftData
             try context.save()
         }
         if kind != "cache" { workRevision += 1 }
+        if !failedSaves.isEmpty { settled(ids.map { Self.key(server, kind, $0) }) }
     }
-    private func withDraftWrites(_ kind: String, alsoWritesDraft: Bool = false, save: () throws -> Void) throws {
-        if kind == "draft" || kind == "attachments" || alsoWritesDraft {
+    var isOpen: Bool { container != nil }
+
+    func eraseAll() throws {
+        guard let container else { throw startupError ?? CocoaError(.fileWriteUnknown) }
+        try durableWrites.withLock {
+            let context = OutgoingStore.makeContext(container)
+            try context.delete(model: LocalRecord.self)
+            try context.delete(model: OutgoingMetadata.self)
+            try context.save()
+        }
+        // A file that stays fails the erase, so the app never says it erased what it still holds.
+        let manager = FileManager.default
+        for file in try manager.contentsOfDirectory(at: location.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+        where !file.lastPathComponent.hasPrefix(location.lastPathComponent) {
+            do { try manager.removeItem(at: file) }
+            catch CocoaError.fileNoSuchFile {}
+        }
+        saveError = nil; outgoingReason = nil; cacheErrors = [:]; failedSaves = [:]
+        for server in outgoingRevisions.keys { outgoingRevisions[server, default: 0] += 1 }
+        workRevision += 1
+    }
+    private func withDraftWrites(_ kind: String, save: () throws -> Void) throws {
+        if kind == "draft" || kind == "attachments" {
             try durableWrites.withLock(save)
         } else {
             try save()
@@ -264,6 +329,83 @@ import SwiftData
     func draft(server: String, id: String) -> String? {
         guard let data = try? record(server: server, kind: "draft", id: id)?.payload else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+    /// Drafts whose files were carried to a new ID in this run. Preparation of a file ends
+    /// with the app, so this is not saved.
+    @ObservationIgnored var carriedDrafts: [String: String] = [:]
+    func carryAttachments(server: String, from old: String, to new: String) {
+        carriedDrafts[Self.key(server, "attachments", old)] = new
+        guard let files = try? record(server: server, kind: "attachments", id: old)?.payload,
+              (try? record(server: server, kind: "attachments", id: new)) == nil else { return }
+        try? put(server: server, kind: "attachments", id: new, data: files)
+    }
+    func attachmentsDraft(server: String, id: String) -> String {
+        var id = id
+        while let next = carriedDrafts[Self.key(server, "attachments", id)] { id = next }
+        return id
+    }
+    func note(server: String, id: String) -> SavedNote? {
+        SavedNote(text: draft(server: server, id: id), files: try? record(server: server, kind: "attachments", id: id)?.payload)
+    }
+
+    // MARK: Files in preparation
+
+    struct FilesDraft: Equatable { let server: String?; let id: String }
+    struct FilePreparation: Identifiable {
+        enum Kind { case photo, video, file }
+        let id: UUID
+        let draft: FilesDraft
+        let fileName: String
+        let kind: Kind
+        let cancel: @MainActor () -> Void
+        var progress: Double = 0
+    }
+    /// Each file from the moment the User picks it until it is in its draft's list. Every page
+    /// that shows the draft shows the file, and no send leaves without it.
+    private var filesInPreparation: [FilePreparation] = []
+    func filesInPreparation(for draft: FilesDraft) -> [FilePreparation] {
+        filesInPreparation.filter { currentDraft($0.draft) == draft }
+    }
+    func beginPreparation(_ fileName: String, kind: FilePreparation.Kind, for draft: FilesDraft, identity: UUID, cancel: @escaping @MainActor () -> Void) {
+        filesInPreparation.append(FilePreparation(id: identity, draft: draft, fileName: fileName, kind: kind, cancel: cancel))
+    }
+    func isInPreparation(_ id: UUID) -> Bool { filesInPreparation.contains { $0.id == id } }
+    func removePreparation(_ id: UUID) {
+        guard let at = filesInPreparation.firstIndex(where: { $0.id == id }) else { return }
+        filesInPreparation.remove(at: at).cancel()
+    }
+    func setPreparationProgress(_ progress: Double, of id: UUID) {
+        guard let at = filesInPreparation.firstIndex(where: { $0.id == id }) else { return }
+        filesInPreparation[at].progress = progress
+    }
+    func endPreparation(_ id: UUID) { filesInPreparation.removeAll { $0.id == id } }
+    func currentDraft(_ draft: FilesDraft) -> FilesDraft {
+        guard let server = draft.server else { return draft }
+        return FilesDraft(server: server, id: attachmentsDraft(server: server, id: draft.id))
+    }
+    @ObservationIgnored private let filesPages = NSHashTable<AnyObject>.weakObjects()
+    func openFilesPage(_ page: any DraftFilesPage) { filesPages.add(page) }
+    @ObservationIgnored private let draftPages = NSHashTable<AnyObject>.weakObjects()
+    func openDraftPage(_ page: any DraftTextPage) { draftPages.add(page) }
+    /// Updates every open box of a draft on the main thread, right after the saved draft changes.
+    func notifyDraftChanged(server: String, id: String, text: String) {
+        let target = FilesDraft(server: server, id: id)
+        for case let page as any DraftTextPage in draftPages.allObjects where page.textDraft == target {
+            page.showDraft(text)
+        }
+    }
+    func unsavedFiles(of draft: FilesDraft) -> [ConversationSend.Piece]? {
+        for case let page as any DraftFilesPage in filesPages.allObjects where page.filesDraft == draft {
+            if let files = page.unsavedFiles { return files }
+        }
+        return nil
+    }
+    /// A page that kept its older list saved it over the new file.
+    func saveFinishedFile(_ files: [ConversationSend.Piece], server: String, id: String) throws {
+        try put(server: server, kind: "attachments", id: id, data: JSONEncoder().encode(files))
+        for case let page as any DraftFilesPage in filesPages.allObjects where page.filesDraft == FilesDraft(server: server, id: id) {
+            page.showFiles(files)
+        }
     }
     func saveDraft(_ value: String, server: String, id: String) {
         do { try put(server: server, kind: "draft", id: id, data: Data(value.utf8)) }

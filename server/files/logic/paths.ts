@@ -8,7 +8,6 @@ export const PRIVATE_TICKET_NAMES = new Set([
   '.panels-workspace.json',
   '.panels-workspace.json.tmp',
 ]);
-/** Atomic ownership writes use a UUID-shaped temporary filename. */
 export function is_private_ticket_name(name: string): boolean {
   return (
     PRIVATE_TICKET_NAMES.has(name) || /^\.panels-workspace\.json\.[0-9a-f]{32}\.tmp$/.test(name)
@@ -24,7 +23,8 @@ export function private_ticket_path(ownerRoot: string, path: string): boolean {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
     let cursor = isAbsolute(target) ? '/' : base;
-    // Process each symlink before the following '..'. Lexical normalization loses that order.
+    // Process each symlink before the following '..', because lexical normalization loses that
+    // order.
     for (const part of target.split('/')) {
       if (!part || part === '.') continue;
       if (part === '..') {
@@ -78,25 +78,26 @@ export function symlink(path: string): boolean {
     return false;
   }
 }
-/** The server's files: one folder in its data folder, beside its database. */
 export function server_files_folder(data_folder: string): string {
   return join(data_folder, 'files');
 }
-/** The served root of one owner kind, from the server's data folder. */
 export function served_files_root(data_folder: string, kind: OwnerKind): string {
   return join(server_files_folder(data_folder), { ticket: 'tickets', manager: 'managers' }[kind]);
 }
 export function filesRoot(db: string, kind: OwnerKind): string {
   return served_files_root(dirname(db), kind);
 }
-/** The Chief's home sits beside the served roots. It is served read-only at `/files/chief/`. */
 export function chief_home_folder(data_folder: string): string {
   return join(server_files_folder(data_folder), 'chief');
 }
-/** The folders of the Chief's home that are never served. */
-const PRIVATE_CHIEF_NAMES = new Set(['.claude', 'tmp']);
+/** The home of an agent that moved to this machine is built or put aside in these folders. */
+const PRIVATE_HOME_NAMES = ['.arriving-files', 'earlier-files'];
+const PRIVATE_CHIEF_NAMES = new Set(['.claude', 'tmp', ...PRIVATE_HOME_NAMES]);
 export function is_private_chief_name(name: string): boolean {
   return PRIVATE_CHIEF_NAMES.has(name);
+}
+export function is_private_manager_name(name: string): boolean {
+  return PRIVATE_HOME_NAMES.includes(name);
 }
 export function resolveChiefFile(db: string, path: string): string {
   safeRelative(path);
@@ -107,11 +108,18 @@ export function resolveChiefFile(db: string, path: string): string {
   inside(root, target);
   // The requested name and the real name both count, so no link opens a private folder.
   for (const name of [path, relative(root, target)])
-    if (is_private_chief_name(name.split('/')[0]!)) throw new Error('private Chief folder');
+    if (is_private_chief_name(name.split('/')[0]!)) throw new Error('private folder for The Boss');
   if (!statSync(target).isFile()) throw new Error('managed file is not a regular file');
   return target;
 }
-export function resolveFile(db: string, kind: OwnerKind, owner: string, path: string): string {
+/** `folder` keeps the real file inside one folder of its owner, so no link leads out of it. */
+export function resolveFile(
+  db: string,
+  kind: OwnerKind,
+  owner: string,
+  path: string,
+  folder = '',
+): string {
   safeId(owner);
   safeRelative(path);
   const rootPath = filesRoot(db, kind);
@@ -124,7 +132,10 @@ export function resolveFile(db: string, kind: OwnerKind, owner: string, path: st
   const ownerRoot = realpathSync(ownerPath);
   const target = realpathSync(join(ownerRoot, path));
   inside(root, ownerRoot);
-  inside(ownerRoot, target);
+  inside(join(ownerRoot, folder), target);
+  if (kind === 'manager')
+    for (const name of [path, relative(ownerRoot, target)])
+      if (PRIVATE_HOME_NAMES.includes(name.split('/')[0]!)) throw new Error('private home folder');
   if (!statSync(target).isFile()) throw new Error('managed file is not a regular file');
   return target;
 }

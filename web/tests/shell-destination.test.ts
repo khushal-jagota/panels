@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { joinedMachine } from "../src/lib/homeSetup/address";
 import { parseShellDestination } from "../src/lib/shellDestination";
 
 describe("persistent shell addresses", () => {
@@ -15,16 +16,27 @@ describe("persistent shell addresses", () => {
     expect(parseShellDestination(destination.hash)).toEqual(destination);
   });
 
-  it("changes Settings detail keys", () => {
+  // Risk: a Mac that joins the home comes back to the app, and the person never sees its agents.
+  it("reads the machine of a setup address before the page of The Boss takes its place", () => {
+    expect(joinedMachine("#/setup/agents?machine=m_1")).toBe("m_1");
+    expect(joinedMachine("#/setup/model")).toBeNull();
+    for (const address of ["#/setup/agents?machine=m_1", "#/setup/model"])
+      expect(parseShellDestination(address).hash).toBe("#/workspace/chief-of-staff");
+  });
+
+  // Risk: a new key draws the page again. A tab of Usage then forgets the period and the filter.
+  it("changes Settings detail keys, but keeps one key for the tabs of Usage", () => {
+    const usage = ["", "/tokens", "/cost", "/limits"].map(tab => parseShellDestination("#/settings/usage" + tab).key);
+    expect(new Set(usage).size).toBe(1);
     expect(parseShellDestination("#/settings/agents/chief-of-staff").key)
       .not.toBe(parseShellDestination("#/settings/workers/coding").key);
   });
 
   it("preserves preview and workspace open-file query state", () => {
-    const query = "?source=ticket&ticket=t_1&path=artifacts%2Freport.html";
+    const query = "?source=ticket&ticket=t_00000001&path=artifacts%2Freport.html";
     expect(parseShellDestination("#/preview" + query)).toMatchObject({ name: "preview", hash: "#/preview" + query });
-    const input = "#/workspace/t_1" + query;
-    expect(parseShellDestination(input)).toMatchObject({ name: "workspace", hash: input, workspace: { openFile: { kind: "ticket-file", ticketId: "t_1", path: "artifacts/report.html" } } });
+    const input = "#/workspace/t_00000001" + query;
+    expect(parseShellDestination(input)).toMatchObject({ name: "workspace", hash: input, workspace: { openFile: { kind: "ticket-file", ticketId: "t_00000001", path: "artifacts/report.html" } } });
   });
 
   it.each(["#/settings/unknown", "#/settings/config/unknown", "#/backends/config/unknown", "#/vps/unknown", "#/review/unknown", "#/day/2026-07-29", "#/sprint", "#/feedback", "#/workspace/utility/feedback", "#/dev", "#/dev/goal-components", "#/dev/conversation", "#/dev/file-preview-gallery", "#/dev/goal-components/unknown"])("keeps an unavailable destination explicit: %s", hash => {

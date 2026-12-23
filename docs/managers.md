@@ -4,14 +4,16 @@ A Manager is an agent that holds one direction and the Tickets that serve it. It
 
 ## What a Manager is made of
 
+A new title can have up to four words. An existing longer title stays valid until the title changes.
+
 - **A goal**: the sentence that says why this Manager exists. It is plain text on the Manager.
 - **A recap**: the current status line. Each new recap replaces the old one. The server refuses a recap that is longer than 80 characters or that names an internal ID. See [Tickets](tickets.md).
 - **A page document**: the overview that the Manager keeps for the owner, with text, checklists, charts, layouts, Tickets, and an optional headline.
-- **An optional project.** A Manager's project is also the effective project of its Tickets.
+- **An optional project.** New Tickets of the Manager start with it. A Manager from a [package](#packages) has none. Without a project, the Manager names one on each Ticket, or its Worker gets no code. See [Projects](projects.md#how-work-is-classified).
 - **Child Tickets**: the Tickets assigned to it.
 - **Artifacts** and **its own conversation**, on the ordinary [conversation system](conversations.md).
 - **A launch setup**: the backend, model, and reasoning its conversation uses.
-- **An avatar** combines a colour, a felt character and a pair of eyes. The owner and Chief can change all three together. The server stores each Manager’s defaults at creation. It chooses the least used character and eyes. It assigns the first of 12 colours that no active Manager or Chief uses. The server treats Violet choices and defaults as Purple. If all colours are in use, it chooses the least shared one. Managers can share a colour. Changes to a Project or another Manager leave these defaults alone. Reset restores them. The avatar leads the Manager's name in the sidebar, its hover card, its page title and the top line of its Tickets and Review cards. The title avatar opens the editor, whose draft shows everywhere until Done saves it or Cancel restores the saved one. `GET /api/avatars` reads every avatar and its colour, and `PATCH /api/managers/<id>` with `avatar` and `colour` sets or clears the choices. An avatar edit leaves the Manager's `updated_at` alone. The web app draws and moves avatars in `web/src/lib/avatars/`: `felt.ts` paints a pose, and `motion.ts` alone owns the timing. The iPhone app paints the same artwork, still, in `ios/Panels/Features/Avatars/`: in the sidebar, the Settled list, the page titles and the Ticket top line. Its editor is a sheet. It has no hover card, and its Review names no owner, so neither shows an avatar.
+- **An avatar** combines a colour, a felt character and a pair of eyes. The owner and Chief can change all three together. The server stores each Manager’s defaults at creation. It chooses the least used character and eyes. It assigns the first of the 14 colours, in picker order, that no active Manager or Chief uses. Four colours are retired: the server treats Violet and Magenta as Purple, Rose as Pink, and Azure as Blue, in choices and defaults. If all colours are in use, it chooses the least shared one. Managers can share a colour. Changes to a Project or another Manager leave these defaults alone. Reset restores them. The avatar leads the Manager's name in the sidebar, its hover card, its page title and the top line of its Tickets and Review cards. The title avatar opens the editor, whose draft shows everywhere until Done saves it or Cancel restores the saved one. `GET /api/avatars` reads every avatar and its colour, and `PATCH /api/managers/<id>` with `avatar` and `colour` sets or clears the choices. An avatar edit leaves the Manager's `updated_at` alone. The web app draws and moves avatars in `web/src/lib/avatars/`: `felt.ts` paints a pose, and `motion.ts` alone owns the timing. The iPhone app paints the same artwork, still, in `ios/Panels/Features/Avatars/`: in the sidebar, the Settled list, the page titles and the Ticket top line. Its editor is a sheet. It has no hover card, and its Review names no owner, so neither shows an avatar.
 
 The sidebar follows one saved Manager order across web, desktop, and iPhone. The owner or Chief can move a Manager with `panels manager order <MANAGER_ID> --before <MANAGER_ID>` or `--after <MANAGER_ID>`. New Managers go last. A settled Manager retains its place for reactivation. Chief stays above Managers, and the Settled list keeps its recent-first order.
 
@@ -25,15 +27,50 @@ Manager IDs begin with `m_`. An upgrade from the preparation release replaces th
 
 ## Chief
 
-Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. Chief is not stored as an ordinary Manager, has no goal field, and can never be settled. Its default avatar is a steel Centurion. The Chief can use steel, gold or any Manager colour. The owner and Chief can change it through `PUT /api/workers/chief-of-staff/avatar`.
+Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. The Boss is one fixed row in the `managers` table, with the ID `chief`. Its page, recap, avatar, model settings and Tickets are stored as those of a Manager. It has no goal and no project, and no list of Managers shows it. Nobody can settle, archive or delete it, and the database refuses that too. Its authority does not come from this row. It comes from [who the caller is](authority.md). Its default avatar is a steel Centurion. The Chief chooses from the same 14 colours as a Manager. The User and The Boss can change it through `PATCH /api/managers/chief`.
 
-The owner or Chief can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. Its private memory stays on the old machine.
+The web app, Mac app, iPhone app and `panels` use `/api/managers/chief` for The Boss. A patch sets the recap or avatar. The page and its readings use `/page` and `/page/readings`. Every agent can read this page. Only the User and The Boss can edit it. A Manager page stays private to that Manager, the User and The Boss. Settings use `/settings`, `/launch-defaults` and `/skill`.
+
+The chat uses `/conversation` and its `/start-values`, `/send` and `/reset` actions. The recipient stays `chief`. An existing chat of The Boss keeps its model when the default changes. A Manager takes the new model on the next message. The Boss can change its backend with an existing chat. A Manager cannot.
+
+The owner or Chief can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. [Its whole home folder](executor.md#the-home-of-a-moved-manager-or-chief) goes with it. The private session of its backend stays on the old machine.
 
 ## What a Manager does
 
 A Manager acts through the same routes as everyone else. It has no private API. [Authority](authority.md) limits it to its own record and its current children. It can create child Tickets, approve or send back their proposals, message them, delete them, and restart a Worker that errored. It can move a Ticket to a different machine or hand it to another Manager or the Chief. A handoff ends its authority over the Ticket.
 
 The Manager can edit its own page directly. A captured document revision protects an edit from replacing newer content. Its plain goal field states its purpose. Artifacts hold supporting files. Neither replaces a page document.
+
+## Packages
+
+A package is a ready Manager for one kind of work: its name, look, goal and instructions, its questions for a new person, and its [types of Ticket](worker-types.md). It is text only.
+
+- **Add** saves the types, creates the Manager without a project and writes its instructions in its home. The new Manager speaks first, through the [mover](needs.md). Then it is an ordinary Manager and gets no updates. A person's own type keeps its name, and the new one gets another. The model is a suggestion. A package cannot hold a [command stage](worker-steps.md#command-stages).
+- **Make** starts when the User tells a Manager to turn itself into a package. `panels package guide` tells it how. The first draft puts its card in the chat, and the card and its page then show each later draft. Only the User can publish the draft, on that page.
+
+```
+ official packages (in the release) ──────────┐
+                                              ▼
+ author's Manager ─► draft ─► User publishes ─► list service ─► Settings and website
+```
+
+A home reads the public list and allows publishing by default. To use only official packages and disable publishing, set `PLAN_PACKAGE_LIST_URL` to an empty string. Test mode uses only official packages unless a list address is set.
+
+The list service at `packages.regularstaff.com` holds the packages of other people. An author needs no account. The official packages also ship in each release, so a home can add them when the service is away. Only that shipped list gives the official mark. Coding is the first one (`server/packages/coding/`). The key that lets a home publish again is in the database. After the User removes a package from the list, its Manager cannot publish it again.
+
+Settings → Packages shows the official packages first, then the search and all others. The page of a package holds all its text, so a person can read it before Add. Text that Markdown would hide, and each picture, shows there as its source (`web/src/lib/packages/wholeText.ts`). A package cannot hold a character that nobody can see. Add on that page installs only the text that the page showed. For a stage with proposal parts, Proposal shows a read-only sample card. Open Worker instructions to see the exact filing instructions and all part and layout labels. The public website shows the same text. Add checks the package again after it renames a type. The list is read again when that page opens. `PackageCard.svelte` in `web/src/components/packages/` works alone, so other places can show it too.
+
+## Schedules
+
+A Manager or The Boss can schedule a note to itself or a new [Ticket](tickets.md). Each controls its own schedules through the API or [command line](cli.md). No review applies to the schedule. The User can see schedules for active Managers and The Boss in Settings.
+
+A schedule runs once or at selected local times every day or on selected weekdays. The time zone follows local clock changes. A missing time moves forward by the clock change. A repeated time runs once, at its first occurrence.
+
+The clock records each result and the next time together. After downtime it takes only the latest missed run per schedule. Each schedule keeps only its latest undelivered wake and its latest undelivered failure notice. The [mover](needs.md) delivers the note or a failure notice. To check a condition, a Manager schedules a wake and checks it on receipt.
+
+An edit applies after the latest due run. A time change keeps a waiting note. If the note changes before delivery, the run shows as skipped.
+
+A settled or archived Manager skips its runs and any wake that still awaits delivery. On return, each repeat resumes at its next normal time. A missed one-time run shows its scheduled time and the reason for the skip. Delete removes its schedules. Existing Tickets follow their own rules.
 
 ## The page and its headline
 
@@ -60,13 +97,35 @@ Some events become **notices**, real prompts sent to the responsible Chief or Ma
 - a Ticket that reaches its final Stage after someone else approves it or Regular Staff accepts it automatically;
 - a message that Manager or the Chief sent that did not arrive.
 
-Each notice is a [need](needs.md), written in the same transaction as the event that caused it. The mover sends every waiting notice for one recipient as one message, so a crash cannot lose one and a later change cannot repeat one. The mover drops stale notices, such as a completion notice for a deleted Ticket. Backlog pauses an undelivered proposal notice until resume. Completion and failure notices still go out. Replying to a notice approves nothing. Proposals are decided only through the [Ticket lifecycle](tickets.md).
+Each notice is a [need](needs.md), written in the same transaction as the event that caused it. The mover sends every waiting notice for one recipient as one message, so a crash cannot lose one and a later change cannot repeat one. The mover drops stale notices, such as a completion notice for a deleted Ticket. A note on the approval that ends a Ticket goes into the completion notice, because no Worker gets it. If the Manager is archived or deleted first, that notice goes to The Boss. Backlog pauses an undelivered proposal notice until resume. Completion and failure notices still go out. Replying to a notice approves nothing. Proposals are decided only through the [Ticket lifecycle](tickets.md).
 
 Owner events reach the owner through [Review](review.md) and [notifications](notifications.md) instead.
 
 ## Settlement
 
-Settling a Manager is a presentation control, and only the owner and the Chief may do it, with the same effect. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running, and their parked approvals stay in Review until decided. Their unread messages and asks leave Review while the Manager is settled, and come back if it is reopened or the Ticket moves to a live Manager. Settled means "don't put new work here", not "stop". Each rail card carries its background with its words through movement, size changes, and fades.
+The User and The Boss can settle a Manager. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running, and their parked approvals stay in Review until decided. Their unread messages and asks leave Review while the Manager is settled, and come back if it is reopened or the Ticket moves to a live Manager. Settled means "don't put new work here", not "stop". Each rail card carries its background with its words through movement, size changes, and fades.
+
+## Archive, restore and delete
+
+Only the owner and the Chief can archive, restore or delete a Manager. The Manager's menu, **Settings › Archived** and `panels manager` offer the same actions.
+
+**Archive ends a Manager and keeps its record.** The Manager stops, also in the middle of a turn. It leaves the sidebar for Settings › Archived. Its chat, page, files and done Tickets stay readable. Its open and backlogged Tickets go to the Chief or to a Manager that the caller names, and their Workers keep going. An archived Manager is also settled, so every rule for settled Managers covers it. In addition, it takes no message, no notice and no new Ticket.
+
+**Restore makes it active again**, at its old place in the sidebar and with the same chat. Tickets that moved stay with their new holder. If the old agent still runs, new messages wait until its process is gone. So one chat never has two agents.
+
+**Delete removes the Manager, its schedules, its page and its files, on every machine.** One choice covers all its Tickets, open and done. They move to the Chief or a named Manager, or they are deleted too. Without a choice, the server refuses to delete a Manager that has Tickets.
+
+A delete of the Tickets has three steps:
+
+1. **Agree.** The dialog reads its numbers and a code for them together, and sends the code back. If the Tickets changed since then, the server deletes nothing and the dialog shows the new numbers. The command line has no dialog, so its list is fixed when the command arrives.
+2. **Stop.** Panels ends all Workers on the list and the Manager by force, at the same time. It waits 10 seconds at most for all of them together. Until the delete ends, none of them takes a message or starts work.
+3. **Delete.** One write removes the Tickets and the Manager, also when an agent did not stop yet. If the write fails, nothing is deleted. The Tickets then take work again at once, also after a server restart, and their waiting messages stay.
+
+**An agent that did not stop loses its rights.** The same write marks it, so Panels refuses its commands, proposals, messages and late results. While its machine is connected, Panels repeats the stop each minute until the process is gone. A machine that was away gets the stop when it returns. The mark is stored, so all of this survives a server restart. A machine removes the folder of a deleted Ticket only when its process is gone. The folder of a deleted Manager on the home goes at once, and again at that time if the old process wrote it. Another machine that has a folder of the Manager, also from before a move, [asks the home](executor.md) and removes it. A machine that was away does this when it returns. An archive and the delete of one Ticket work the same way.
+
+A Ticket that arrives during the delete goes to the Chief. A Ticket that moved away stays with its new Manager. A damaged Ticket can be deleted with its Manager or alone. Before the delete, the dialog names the open Tickets outside the Manager that lose their last blocker, because their work can then start. Another archive, restore, delete or preview of the same Manager waits for the first to end.
+
+Reviews that the Manager held on its Tickets move to the new holder with them. A Ticket elsewhere that names the Manager as its Reviewer goes to its own supervisor, also on archive. The Manager's measure sources go to the new holder, or to the Chief when the Tickets are deleted. If a crash cuts a delete short, startup puts the files of a Manager that remains back, and removes those of a deleted one.
 
 ## Launch setup
 
@@ -76,11 +135,11 @@ The owner and Chief set the default backend, model, and reasoning for new Manage
 
 Manager and Chief pages display their text without owner edits. Agents still update the text through their tools. Charts, tables, checklists, and conversations retain their controls.
 
-The Workspace shows The Boss first, then active Managers. In Focus and All, each card has a compact header above one list of Tickets. Each row shows one mark, and rows with the same mark stand together: Needs User review, then the blue dot (a message for the User or a question to answer), Paired, Errored, Needs Manager review, working, and idle rows last. A pointer resting on a mark names it. The marks that need the User take the card's colour, and every spinner in a card is grey. Every spinner in the app turns in step. `web/src/lib/railMark.ts` decides the mark and its place. Settled Managers open from the Settled icon in the sidebar's bottom bar. A Manager page shows its header, recap, conversation, and current work. The Goal and Artifacts rows start closed on each visit and open into a card. The Goal row says "Not set" when the Manager has no goal, and the Artifacts row shows the file count.
+The Workspace shows The Boss first, then active Managers. In Focus and All, each card has a compact header above one list of Tickets. Each row shows one mark, and rows with the same mark stand together: Needs User review, then the blue dot (a message for the User or a question to answer), Paired, Errored, Needs Manager review, working, and idle rows last. A pointer resting on a mark names it. The marks that need the User take the card's colour, and every spinner in a card is grey. Every spinner in the app turns in step. `web/src/lib/railMark.ts` selects the mark. The server supplies the group order. Settled Managers open from the Settled icon in the sidebar's bottom bar. A Manager page shows its header, recap, conversation, and current work. The Goal and Artifacts rows start closed on each visit and open into a card. The Goal row says "Not set" when the Manager has no goal, and the Artifacts row shows the file count.
 
-Web and desktop save the sidebar choice. The switch goes from Managers only to Focus to All. All is the default and shows every Ticket. Focus hides Staff owned Tickets and those that need Manager review, with an exception for Tickets with a message for the User. Managers only shows large illustrated cards for Chief and each Manager without Tickets. The portrait character selects the scene on every device. Managers with the same character share the scene in their own colors. Settled works the same in all three views.
+Web and desktop save the sidebar choice. The switch goes from Managers only to Focus to All. All is the default. Each card always holds all of its active Tickets. Done, backlogged and Blocked Tickets stay out. Focus hides Worker owned Tickets and those that need Manager review, with an exception for Tickets with a message for the User. Managers only shows large illustrated cards for The Boss and each Manager without Tickets. On these cards, small gray copies of the Manager's character stand below the name, one for each Ticket at work, 20 at most. The server sends the list of working Tickets, because the sidebar does not load every Ticket. It counts a blocked Ticket while its Worker works. It does not count a Ticket on a machine that is away, because its state is unknown. The hover preview gives the full number. A letter means an unread message, and three dots mean the Manager's own work. The iPhone sidebar shows the same crew in full color by default and shows the message or the work in a speech bubble. On both, the message comes first until the User reads it. The portrait character selects the scene on every device. Managers with the same character share the scene in their own colors. Settled works the same in all three views, and no view shows an archived Manager.
 
-Ticket groups appear below the header, before the document. They use the sidebar order, with Backlogged and Done last. Done shows the most recently completed Tickets first. Later edits do not change that order. Sidebar Focus does not affect the page. Needs User review and Paired start open. Each group keeps its count when open or closed. An open group loads one page at a time and shows activity and unread marks. A closed group hides every Ticket. The choice lasts for the visit. Empty groups stay hidden. Recap previews stay in the sidebar.
+Ticket groups appear below the header, before the document. They use the sidebar order, with Backlogged and Done last. Done shows the most recently completed Tickets first. Later edits do not change that order. Sidebar Focus does not affect the page. Needs User review, Needs User answer and Paired start open. Each group keeps its count when open or closed. An open group loads one page at a time and shows activity and unread marks. A closed group hides every Ticket. The choice lasts for the visit. Empty groups stay hidden. Recap previews stay in the sidebar.
 
 Chief and Manager recaps keep the time of their latest nonempty recap. Manager lists show active Managers by default, with recap freshness and a count of each Manager's Tickets by need. Backlogged and done Tickets have their own counts and never count as waiting. Workspace reads also include each child Ticket's recap and freshness.
 
@@ -92,14 +151,17 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 
 - **No private API.** A Manager's power is exactly what the authority rule gives it over its current children.
 - **Notices are written with their cause.** A supervisor is never told about something that did not commit, and never misses something that did.
-- **Settlement hides. It does not stop.** Work in flight always finishes or fails on its own terms.
+- **Settlement pauses schedules.** Work in flight keeps its normal rules. Archive stops the Manager and leaves its Workers active.
 
 ## Code
 
-- `server/managers/`: the record, settlement, launch settings, and avatars (`logic/avatar.ts` holds the catalog and the default rule).
+- `server/managers/`: the record, settlement, archive and deletion (`service.ts`), launch settings, and avatars (`logic/avatar.ts` holds the catalog and the default rule).
+- `server/managers/supervisors.ts`: the agent key and the ID of the Chief and of each Manager, and `ORDINARY_MANAGERS`, the read that leaves The Boss out. Every list of Managers uses it.
 - `server/pages/`: page charts, readings, and headlines.
+- `server/packages/`: the format, Add, drafts and Publish. `package_list/`: the list service and its runbook.
+- `server/schedules/`: the clock, saved Ticket definitions, commands and API.
 - `server/needs/`: notices and the mover that delivers them.
-- `server/worker_settings/`: Chief's own settings.
+- `server/worker_settings/`: the settings routes of the Chief.
 - `web/src/components/ManagerWorkspace.svelte` and `web/src/components/ChiefConversation.svelte`: the screens.
 
-_Last verified: 2026-12-18._
+_Last verified: 2026-12-22._

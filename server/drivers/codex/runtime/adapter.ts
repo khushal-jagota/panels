@@ -1,7 +1,7 @@
-/** Codex behind the fixed backend seam: one child, one thread, one native turn. */
 import { BackgroundCommands } from '../../core/background_commands.ts';
 import { conversation_settings } from '../../core/environment.ts';
 import { codex_manifest } from '../manifest.ts';
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { StopOptions, OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';
@@ -43,9 +43,15 @@ import {
   CodexAppServerClient,
   CodexAppServerError,
   CodexChildWouldNotStart,
+  CodexOutputLineLimitExceeded,
   CodexRequestRejected,
   CodexWireFailed,
 } from './client.ts';
+import {
+  OUTPUT_LINE_LIMIT_REASON,
+  RESUME_OPTION_UNSUPPORTED_REASON,
+  read_safe_backend_failure,
+} from '../../../conversation/backends/safe_failures.ts';
 import { child_environment } from './environment.ts';
 import { BackendCliIncompatible } from '../../../conversation/backends/cli_compatibility.ts';
 import { codex_home, read_stored_codex_login, RememberedCodexLoginRejection } from './login.ts';
@@ -117,6 +123,7 @@ export type CodexClient = Pick<
   | 'standard_error_since'
   | 'settle_standard_error'
 > & {
+  readonly ended_by_output_line_limit?: boolean;
   confirm_cli_compatible?: CodexAppServerClient['confirm_cli_compatible'];
   local_child_identity?: () => Promise<LocalChildIdentity | null>;
   settled?: () => Promise<void>;
@@ -156,13 +163,29 @@ function same_generation(
 function text(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+function rejected_exclude_turns(error: unknown): boolean {
+  if (!(error instanceof CodexRequestRejected) || error.method !== 'thread/resume') return false;
+  if (error.code !== -32600 && error.code !== -32602) return false;
+  // An error about another field can list excludeTurns among the names it expected.
+  return [error.rejection_message, error.data].some(
+    (detail) =>
+      typeof detail === 'string' &&
+      /\b(?:unknown|unrecognized|unsupported|unexpected) (?:field|parameter|option|argument|property|key):? ?[`'"]?excludeTurns\b/i.test(
+        detail,
+      ),
+  );
+}
+function prompt_write_error(error: CodexAppServerError): B.BackendAdapterError {
+  if (error instanceof CodexWireFailed && !error.request_may_have_been_written)
+    return new B.PromptWriteRefused(text(error), { cause: error });
+  return new B.PromptWriteFailed(text(error), { cause: error });
+}
 function wire(value: object): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(value).filter(([, item]) => item !== undefined && item !== null),
   );
 }
 export class CodexAppServerBackendChild implements B.BackendChild {
-  readonly stop_outside_lock = false;
   private readonly launch: CodexChildLaunch;
   private resolved_start: ResolvedConversationStart;
   private readonly sink: B.BackendEventSink;
@@ -172,6 +195,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   private readonly client: CodexClient;
   private thread_id: string | null = null;
   private thread_is_ephemeral = false;
+  /** Codex before 0.136 does not repeat the id of a message that it reads. */
+  private repeats_message_ids = false;
   default_model_ids?: string[];
   private model: string | null;
   private reasoning_effort: string | null;
@@ -260,7 +285,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   }
   async start(
     resolved_start: ResolvedConversationStart,
-    options: { vendor_session_cursor: string | null; before_thread?: () => Promise<void> },
+    options: Parameters<B.BackendChild['start']>[1],
   ): Promise<void> {
     if (resolved_start.workspace_path_policy === WorkspacePathPolicy.executor_default)
       throw new B.BackendSpawnFailed('executor workspace requires native resolution');
@@ -296,6 +321,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         });
         await this.client.notify('initialized');
       } catch (error) {
+        if (error instanceof CodexOutputLineLimitExceeded)
+          throw new B.BackendSpawnFailed(OUTPUT_LINE_LIMIT_REASON, { cause: error });
         if (error instanceof CodexAppServerError)
           throw new B.BackendSpawnFailed(await this.with_standard_error(text(error)), {
             cause: error,
@@ -308,7 +335,11 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         cwd: resolved_start.workspace_folder,
         model: resolved_start.model || undefined,
         ...CODEX_PERMISSION_DEFAULTS,
-        developerInstructions: resolved_start.role_materials?.role_text,
+        developerInstructions: options.notice
+          ? [resolved_start.role_materials?.role_text, options.notice.text]
+              .filter(Boolean)
+              .join('\n\n')
+          : resolved_start.role_materials?.role_text,
         // Codex pins the request effort when the thread starts or resumes. An effort sent only
         // with a turn reaches the model as a later note and leaves the pinned default in force.
         config: {
@@ -319,15 +350,17 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         },
       });
       const cursor = options.vendor_session_cursor;
+      if (cursor !== null && !/\S/.test(cursor))
+        throw new B.SessionLoadFailed('codex cannot resume a blank thread id');
       const method = cursor === null ? 'thread/start' : 'thread/resume';
       let response: P.ThreadStartResponse;
       try {
         const result = await this.client.request(
           method,
-          cursor === null ? parameters : { threadId: cursor, ...parameters },
+          cursor === null ? parameters : { threadId: cursor, excludeTurns: true, ...parameters },
         );
         try {
-          response = P.ThreadStartResponse.read(result);
+          response = P.ThreadResumeResponse.read(result);
         } catch (error) {
           throw new B.SessionLoadFailed(
             `codex answered ${method} with something this cannot read: ${text(error)}`,
@@ -335,6 +368,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           );
         }
       } catch (error) {
+        if (error instanceof CodexOutputLineLimitExceeded)
+          throw new B.BackendSpawnFailed(OUTPUT_LINE_LIMIT_REASON, { cause: error });
+        if (cursor !== null && rejected_exclude_turns(error))
+          throw new B.BackendSpawnFailed(RESUME_OPTION_UNSUPPORTED_REASON, { cause: error });
         if (error instanceof CodexAppServerError)
           throw new B.SessionLoadFailed(await this.with_standard_error(text(error)), {
             cause: error,
@@ -358,9 +395,15 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         );
       await this.publish_catalog();
       this.coordinator.start();
+      options.notice?.delivered();
     } catch (error) {
       await this.coordinator.close();
-      await this.client.stop();
+      try {
+        await this.client.stop();
+      } catch (cleanup) {
+        // The caller stops a failed child again, so a fixed cause outranks this cleanup failure.
+        if (read_safe_backend_failure(text(error)) === null) throw cleanup;
+      }
       throw error;
     }
   }
@@ -375,11 +418,13 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   ): Promise<B.BackendPromptAccepted> {
     // A child that ended while idle cannot take this prompt, so the core replaces it now.
     if (!this.client.is_alive) {
-      // The client keeps only its failure text, so there is no error to pass as the cause.
       const reason = this.client.end_reason ?? 'the codex process ended';
-      throw new B.NeedsRebind(`this child's wire has already failed: ${reason}`, {
-        failed_child_recovery: true,
-      });
+      throw new B.NeedsRebind(
+        this.client.ended_by_output_line_limit
+          ? OUTPUT_LINE_LIMIT_REASON
+          : `this child's wire has already failed: ${reason}`,
+        { failed_child_recovery: true },
+      );
     }
     let thread_id: string;
     try {
@@ -425,6 +470,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         parameters = wire({
           threadId: thread_id,
           input: this.turn_input(content, invocation),
+          clientUserMessageId: randomUUID(),
           model,
           approvalPolicy: CODEX_PERMISSION_DEFAULTS.approvalPolicy,
           approvalsReviewer: CODEX_PERMISSION_DEFAULTS.approvalsReviewer,
@@ -448,7 +494,11 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         ? await this.start_native(thread_id, invocation!, turn)
         : await this.start_turn(parameters, turn, effort);
     } catch (error) {
-      if (error instanceof B.PromptWriteFailed || error instanceof B.BackendPromptRejected) {
+      if (
+        error instanceof B.PromptWriteFailed ||
+        error instanceof B.PromptWriteRefused ||
+        error instanceof B.BackendPromptRejected
+      ) {
         if (this.turn === turn) this.set_turn(null);
       }
       throw error;
@@ -465,7 +515,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   async steer(
     token: B.TurnToken,
     content: MessageContent,
-    options: { sender_content?: MessageContent | null; sender_label: string },
+    options: { sender_content?: MessageContent | null; sender_label: string; message_id?: string },
   ): Promise<B.BackendSteerOutcome> {
     const turn = this.turn;
     const refused = (refusal_reason: R, refusal_detail: string | null = null) =>
@@ -492,11 +542,13 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         return refused(R.write_to_backend_failed, text(error));
       throw error;
     }
+    const message_id = options.message_id ?? randomUUID();
     let parameters: Record<string, unknown>;
     try {
       parameters = {
         threadId: thread,
         expectedTurnId: native,
+        clientUserMessageId: message_id,
         input: this.turn_input(
           sender_labeled_composed_message_content(content, sender, options.sender_label),
         ),
@@ -511,17 +563,19 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       throw error;
     }
     let result: unknown;
+    // Codex can read the message before it answers the request.
+    turn.unread_steers?.add(message_id);
     try {
       result = await this.client.request('turn/steer', parameters, {
         poison_wire_on_timeout: false,
       });
     } catch (error) {
+      if (error instanceof CodexWireFailed && error.request_may_have_been_written)
+        return new B.BackendSteerUncertain();
+      turn.unread_steers?.delete(message_id);
       if (error instanceof CodexRequestRejected)
         return refused(steer_rejection_reason(error), text(error));
-      if (error instanceof CodexWireFailed)
-        return error.request_may_have_been_written
-          ? new B.BackendSteerUncertain()
-          : refused(R.write_to_backend_failed, text(error));
+      if (error instanceof CodexWireFailed) return refused(R.write_to_backend_failed, text(error));
       throw error;
     }
     try {
@@ -532,9 +586,9 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     }
     return new B.BackendSteerAccepted({ composed_content_delivered: true });
   }
-  async cancel_running_turn(): Promise<void> {
+  async cancel_running_turn(): Promise<void | B.UnreadSteers> {
     const turn = this.turn;
-    if (turn === null) return;
+    if (turn === null) return { unread_steers: [] };
     let id = turn.interrupt_turn_id ?? turn.turn_id;
     if (id === null && turn.awaiting_start_response) {
       const started = await observe_promise(
@@ -555,10 +609,15 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     }
     if (
       !(await observe_promise(turn.ended.promise, CANCEL_SETTLING_TIMEOUT_SECONDS * 1000)).completed
-    )
+    ) {
       console.warn(
         `conversation ${this.resolved_start.conversation_id}: codex took the interrupt but never said the turn ended`,
       );
+      return;
+    }
+    // An interrupt drops what Codex holds unread, and nothing follows the end of the turn.
+    if (this.repeats_message_ids && turn.unread_steers !== null)
+      return { unread_steers: [...turn.unread_steers] };
   }
   async answer_permission_ask(
     ask_id: string,
@@ -624,6 +683,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       throw error;
     }
     return AnswerFate.applied;
+  }
+  /** Codex questions carry no decline, so a decline is refused. */
+  async decline_user_input(request_id: string): Promise<AnswerFate> {
+    throw new B.UserInputAnswerWriteFailed(request_id);
   }
   async withdraw_delivery(): Promise<boolean> {
     return true;
@@ -762,8 +825,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           );
         throw new B.BackendPromptRejected(text(error), { cause: error });
       }
-      if (error instanceof CodexAppServerError)
-        throw new B.PromptWriteFailed(text(error), { cause: error });
+      if (error instanceof CodexAppServerError) throw prompt_write_error(error);
       throw error;
     }
     let id: string;
@@ -814,8 +876,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     try {
       answer = await this.client.begin_request(method, parameters);
     } catch (error) {
-      if (error instanceof CodexAppServerError)
-        throw new B.PromptWriteFailed(text(error), { cause: error });
+      if (error instanceof CodexAppServerError) throw prompt_write_error(error);
       throw error;
     }
     const accepted = this.client.finish_request(method, answer);
@@ -887,7 +948,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           ? 'Goal cleared.'
           : 'No goal was set.';
     } catch (error) {
-      if (error instanceof CodexAppServerError || error instanceof P.CodexProtocolError)
+      if (error instanceof CodexAppServerError) throw prompt_write_error(error);
+      if (error instanceof P.CodexProtocolError)
         throw new B.PromptWriteFailed(text(error), { cause: error });
       throw error;
     }
@@ -925,7 +987,12 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     }
     return null;
   }
-  private async end_turn(turn: TurnInFlight, ending: E, summary: string | null): Promise<void> {
+  private async end_turn(
+    turn: TurnInFlight,
+    ending: E,
+    summary: string | null,
+    model_not_found = false,
+  ): Promise<void> {
     if (this.turn !== turn) return;
     if (ending === E.failed) await this.client.settle_standard_error();
     for (const [id, command] of this.commands)
@@ -948,6 +1015,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         error_summary: summary,
         standard_error_tail: ending === E.failed ? this.client.standard_error_tail() : null,
         child_disposition: this.client.is_alive ? 'reusable' : 'broken',
+        model_not_found,
       }),
     );
     turn.ended.resolve();
@@ -1080,7 +1148,6 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       if (call.senderThreadId !== this.thread_id) return;
       for (const id of call.receiverThreadIds) {
         const state = call.agentsStates[id]?.status;
-        // Only the root's direct agents belong to this conversation.
         if (['spawnAgent', 'resumeAgent', 'sendInput', 'followupTask'].includes(call.tool))
           this.child_threads.add(id);
         if (!this.child_threads.has(id)) continue;
@@ -1101,8 +1168,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           await this.start_background(id, command.command, command.processId);
       } else {
         this.commands.delete(id);
-        // Codex can send "failed" before the terminate reply. The same reader handles both,
-        // so leave that ending for the receipt instead of waiting here and blocking the reply.
+        // Codex can send failed before its terminate reply, and waiting here would block that
+        // reply on the same reader.
         if (command.status === 'failed' && this.background_commands.stopping(id)) return;
         await this.end_background(id, command.status);
       }
@@ -1172,7 +1239,12 @@ export class CodexAppServerBackendChild implements B.BackendChild {
               ? normalized_failure_summary(turn.last_error_summary)
               : error_summary(value.turn.error)
             : null;
-        await this.end_turn(turn, ending, summary);
+        await this.end_turn(
+          turn,
+          ending,
+          summary,
+          ending === E.failed && value.turn.error?.codexErrorInfo === 'modelNotFound',
+        );
         return;
       }
       case 'item/agentMessage/delta': {
@@ -1189,6 +1261,16 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         const value = notification as P.ItemStartedNotification;
         const turn = this.turn_for(value.turnId);
         if (turn === null) return;
+        if (value.item.type === 'userMessage') {
+          const { clientId } = value.item as P.UserMessageThreadItem;
+          if (clientId === null) {
+            if (turn.unread_steers?.size) turn.unread_steers = null;
+            return;
+          }
+          this.repeats_message_ids = true;
+          turn.unread_steers?.delete(clientId);
+          return;
+        }
         if (value.item.type === 'reasoning') {
           await this.sink.report(turn.token, new B.ModelThinkingHappened());
           return;
@@ -1389,15 +1471,18 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     turn.parked_asks.clear();
     turn.parked_user_inputs.clear();
     await this.complete_messages(turn);
+    const line_limit = this.client.ended_by_output_line_limit === true;
     await this.sink.report(
       turn.token,
       new B.TurnEnded({
         ending: E.failed,
-        error_summary: this.read_login_failure(
-          turn,
-          this.client.end_reason ?? 'the codex process ended while the turn was running',
-        ),
-        standard_error_tail: this.client.standard_error_tail(),
+        error_summary: line_limit
+          ? OUTPUT_LINE_LIMIT_REASON
+          : this.read_login_failure(
+              turn,
+              this.client.end_reason ?? 'the codex process ended while the turn was running',
+            ),
+        standard_error_tail: line_limit ? null : this.client.standard_error_tail(),
         child_disposition: 'broken',
       }),
     );

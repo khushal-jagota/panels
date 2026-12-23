@@ -44,11 +44,29 @@ export function proposal_to_json(proposal: PendingTicketProposal | null): string
 export function proposal_from_json(raw: string | null): PendingTicketProposal | null {
   if (raw === null) return null;
   const v: unknown = JSON.parse(raw);
-  require(object(v) && exact(v, ['field', 'body', 'proposed_by', 'created_at']));
+  require(
+    object(v) &&
+      exact(v, [
+        'field',
+        'body',
+        'proposed_by',
+        'created_at',
+        ...('command_run' in v ? ['command_run'] : []),
+      ]),
+  );
   require(
     ['field', 'body', 'proposed_by'].every((k) => typeof v[k] === 'string') &&
       Number.isInteger(v.created_at),
   );
+  if ('command_run' in v) {
+    const run = v.command_run;
+    require(
+      object(run) &&
+        exact(run, ['run_record', 'checkout_changed']) &&
+        typeof run.run_record === 'string' &&
+        typeof run.checkout_changed === 'boolean',
+    );
+  }
   return v as unknown as PendingTicketProposal;
 }
 export function validate_state(
@@ -73,19 +91,6 @@ export function validate_state(
         typeof proposal.proposed_by === 'string' &&
         Number.isInteger(proposal.created_at),
     );
-}
-export function field_value(
-  values: TicketFieldValues,
-  field: string,
-  {
-    worker_type_definition: d,
-  }: {
-    worker_type_definition: WorkflowDefinition;
-  },
-): string | null {
-  if (!d.fields.some((f) => f.id === field))
-    throw new PlannerError('validation', 'unknown ticket field', { field });
-  return values[field] ?? null;
 }
 export function approvals_to_json(approvals: TicketFieldApprovals): string {
   return JSON.stringify(approvals);

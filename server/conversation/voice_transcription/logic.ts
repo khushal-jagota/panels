@@ -10,7 +10,6 @@ export function without_whisper_hallucination(transcript: string): string {
   const comparable = characters.slice(start, end).join('').toLowerCase();
   return !comparable || WHISPER_HALLUCINATION_PHRASES.has(comparable) ? '' : stripped;
 }
-/** An unsuccessful trim preserves the original clip and never declares silence. */
 export function silence_trim_result(
   audio: Uint8Array,
   result: { exit_code: number; contents: Uint8Array } | null,

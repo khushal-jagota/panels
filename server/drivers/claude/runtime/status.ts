@@ -1,4 +1,3 @@
-/** Claude's card: its recipe, its `auth status` answer and its local model catalog. */
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -74,7 +73,10 @@ export function claude_auth_paths(
   };
 }
 
-/** Non-secret local auth metadata only; never reads `.credentials.json` contents or Keychain. */
+/**
+ * This reads only non-secret file metadata; the credentials file and Keychain must never be read
+ * here.
+ */
 export function read_claude_auth_freshness(paths: ClaudeAuthPaths): string {
   return JSON.stringify({
     credentials: read_file_metadata(paths.credentials_path),
@@ -83,9 +85,7 @@ export function read_claude_auth_freshness(paths: ClaudeAuthPaths): string {
 }
 
 export function create_claude_status(sources: {
-  /** Null: the card lists no models and says Claude did not answer. */
   readonly catalog: ClaudeModelCatalogSource | null;
-  /** Null or omitted: the card does not track local Claude auth metadata. */
   readonly read_freshness?: (() => string | null) | null;
 }): DriverStatus {
   const read_catalog = claude_catalog_reader(sources.catalog);

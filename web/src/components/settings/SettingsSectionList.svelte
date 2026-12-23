@@ -1,41 +1,51 @@
 <script lang="ts">
   import { SETTINGS_GROUPS, settingsHref, type SettingsSection } from "../../lib/settings/address";
+  import { openAddIPhone } from "../../lib/iphone/addIPhone.svelte";
+  import SettingsSectionIcon from "./SettingsSectionIcon.svelte";
 
-  /* The Settings sections in their groups. In the wide layout they open in the sidebar's
-     bottom card while Settings is on the page; on a phone they are Settings' first screen. */
+  /* The Settings sections, each with its icon, in three groups that space separates. In the
+     wide layout they open in the sidebar's bottom card while Settings is on the page; on a
+     phone they are Settings' first screen, and each group is one card. */
   let { section, page = false }: { section: SettingsSection | null; page?: boolean } = $props();
 </script>
 
 <nav class="settings-sections" class:settings-sections--page={page} aria-label="Settings" data-settings-sections>
   {#if page}<h1 class="settings-sections-title">Settings</h1>{/if}
-  {#each SETTINGS_GROUPS as group (group.label)}
-    <div class="settings-sections-group">{group.label}</div>
-    {#each group.sections as item (item.key)}
-      <a class="settings-sections-item" href={settingsHref(item.key)} aria-current={section === item.key ? "page" : undefined} data-settings-section={item.key}>
-        {item.label}
-        {#if page}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" /></svg>{/if}
-      </a>
-    {/each}
+  {#each SETTINGS_GROUPS as group (group[0].key)}
+    <div class="settings-sections-group">
+      {#each group as item (item.key)}
+        <a class="settings-sections-item" href={settingsHref(item.key)} aria-current={section === item.key ? "page" : undefined} data-settings-section={item.key}>
+          <SettingsSectionIcon section={item.key} />{item.label}
+          {#if page}<svg class="settings-sections-end" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5.5 6.5 6.5L9 18.5" /></svg>{/if}
+        </a>
+      {/each}
+    </div>
   {/each}
-  <a class="settings-sections-item settings-iphone-link" href="https://testflight.apple.com/join/xggptFBx" target="_blank" rel="noreferrer">
-    Regular Staff for iPhone
-  </a>
+  <div class="settings-sections-group">
+    <button type="button" class="settings-sections-item settings-iphone-link" onclick={openAddIPhone} data-add-iphone-open>
+      <SettingsSectionIcon section="iphone" />Add iPhone
+    </button>
+  </div>
 </nav>
 
 <style>
-  .settings-sections { display:flex; flex-direction:column; gap:0; padding:var(--space-1) 0 var(--space-2); }
-  .settings-sections-group { padding:var(--space-2) 9px 3px; font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); line-height:var(--rail-heading-line); text-transform:uppercase; color:var(--rail-tone-heading); }
-  .settings-sections-item { display:flex; align-items:center; height:30px; padding:0 9px; border-radius:var(--radius-md); color:var(--tone-secondary); font-size:var(--type-row); text-decoration:none; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
-  .settings-sections-item:hover { background:var(--wash-hover); color:var(--tone-strong); }
-  .settings-iphone-link { margin-top:var(--space-3); }
+  .settings-sections { display:flex; flex-direction:column; }
+  .settings-sections-group + .settings-sections-group { margin-top:var(--space-2); }
+  .settings-sections-item { position:relative; display:flex; align-items:center; gap:10px; height:30px; padding:0 9px; border-radius:var(--radius-md); color:var(--tone-secondary); font-size:var(--type-row); text-decoration:none; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); --focus-offset:calc(-1 * var(--focus-width)); }
+  .settings-sections-item :global(svg) { flex:none; width:16px; height:16px; color:var(--tone-tertiary); transition:color var(--motion-fast) var(--motion-ease); }
+  .settings-iphone-link { width:100%; border:0; background:none; font-family:inherit; text-align:left; cursor:pointer; }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .settings-sections-item:hover { background:var(--wash-hover); color:var(--tone-strong); } }
   .settings-sections-item[aria-current="page"] { background:var(--wash-selected); color:var(--tone-strong); }
-  .settings-sections-item:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--focus-width)); }
-  /* A phone's first Settings screen: the page title, then the sections as a list of rows. */
-  .settings-sections--page { gap:0; padding:var(--space-4) var(--page-gutter) var(--space-page-tail); }
-  .settings-sections-title { margin:var(--space-3) 0 var(--space-2); font-size:var(--type-page-title); font-weight:var(--weight-page-title); letter-spacing:var(--tracking-page-title); color:var(--tone-strong); }
-  .settings-sections--page .settings-sections-group { margin-top:var(--space-5); padding:0; }
-  .settings-sections--page .settings-sections-item { height:44px; padding:0; border-radius:0; color:var(--tone-primary); font-size:var(--type-body); }
-  .settings-sections--page .settings-sections-item + .settings-sections-item { border-top:var(--border-hairline) solid var(--border-color); }
-  .settings-sections--page .settings-sections-item svg { margin-left:auto; width:14px; height:14px; color:var(--tone-faint); }
-  .settings-sections--page .settings-sections-item:is([aria-current="page"], :hover) { background:none; color:var(--tone-strong); }
+  .settings-sections-item:is(:hover, [aria-current="page"]) :global(svg) { color:currentColor; }
+  .settings-sections-item .settings-sections-end { width:12px; height:12px; margin-left:auto; color:var(--tone-faint); }
+  .settings-sections--page { padding:var(--space-4) 0 var(--space-page-tail); }
+  .settings-sections-title { margin:var(--space-3) 0 var(--space-4); font-size:var(--type-page-title); font-weight:var(--weight-page-title); letter-spacing:var(--tracking-page-title); color:var(--tone-strong); }
+  .settings-sections--page .settings-sections-group { overflow:clip; background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); }
+  .settings-sections--page .settings-sections-group + .settings-sections-group { margin-top:var(--space-5); }
+  .settings-sections--page .settings-sections-item { gap:var(--space-3); min-height:54px; padding:0 var(--page-card-pad); border-radius:0; color:var(--tone-primary); font-size:var(--type-body); }
+  .settings-sections--page .settings-sections-item > :global(svg:first-child) { width:18px; height:18px; margin:0 3px; }
+  .settings-sections--page .settings-sections-item + .settings-sections-item::before { content:""; position:absolute; top:0; left:calc(var(--page-card-pad) + 24px + var(--space-3)); right:var(--page-card-pad); border-top:var(--border-hairline) solid var(--border-color); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .settings-sections--page .settings-sections-item:hover { background:var(--wash-context); } }
+  .settings-sections--page .settings-sections-end { width:14px; height:14px; }
+  @media (prefers-reduced-motion: reduce) { .settings-sections-item, .settings-sections-item :global(svg) { transition:none; } }
 </style>

@@ -1,39 +1,34 @@
 import { counter } from './logic/counters.ts';
-/** Home file intake: async byte work, retained parents and bounded publication. */
-import { constants, fstat, fsync, lstatSync, read, readFile, renameSync, write } from 'node:fs';
+import { constants, fstat, fsync, lstatSync, read, readFile, write } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
-import { link, lstat, mkdir, open, rename, rmdir, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, rename, rmdir, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import {
   close_native_descriptor,
   darwin_regular_file_version,
   directory_open_flags,
-  link_relative,
   mkdir_relative,
   open_relative,
-  rename_relative,
   rename_relative_async,
   rmdir_relative,
   unlink_relative_async,
 } from './machine/platform.ts';
 import { promisify } from 'node:util';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import { FILE_CHUNK_BYTES } from './configuration.ts';
-import { version, same_version } from './machine/file_metadata.ts';
+import { version } from './machine/file_metadata.ts';
 import type { FileVersion } from './machine/file_metadata.ts';
 import type {
   DirectoryHandle,
   HeldFileLocation,
   InputFileReader,
   FileOperationOptions,
-  WireValue,
 } from './contracts.ts';
 export type { FileVersion } from './machine/file_metadata.ts';
 
-/** Proven cleanup failures, distinct from an operation's ordinary refusal. */
 export class FileCleanupError extends AggregateError {
   readonly cleanup_errors: readonly unknown[];
   constructor(errors: readonly unknown[], cleanup_errors: readonly unknown[]) {
@@ -54,7 +49,6 @@ function check_aborted(signal?: AbortSignal): void {
 function has_code(error: unknown, code: string): boolean {
   return error instanceof Error && 'code' in error && error.code === code;
 }
-/** Cleanup cannot hide either the operation failure or another cleanup failure. */
 async function with_cleanup<T>(
   work: () => Promise<T>,
   cleanup: () => void | Promise<void>,
@@ -92,7 +86,6 @@ function at(parent: DirectoryHandle, leaf: string): string {
   if (parent.fd < 0) throw new ExecutorValidationError('directory descriptor is closed');
   return `/proc/self/fd/${parent.fd}/${component(leaf)}`;
 }
-/** Refuse before intake. This checks the actual capability namespace, without a fallback. */
 export async function assert_file_support(): Promise<void> {
   if (process.platform === 'darwin') return;
   require_linux();
@@ -140,7 +133,7 @@ async function is_symlink(path: string): Promise<boolean> {
     throw error;
   }
 }
-/** Source-compatible preflight. Descriptor walks, rather than this path, authorize I/O. */
+/** Descriptor walks, rather than this path, authorize I/O. */
 export async function contained_path(root: string, relative_path: string): Promise<string> {
   if (
     !relative_path ||
@@ -237,7 +230,6 @@ const read_descriptor = promisify(read);
 const write_descriptor = promisify(write);
 const read_descriptor_file = promisify(readFile);
 const sync_descriptor = promisify(fsync);
-/** Libc owns the open and close. Node's async I/O borrows the descriptor for each call. */
 class DarwinFileHandle implements DirectoryHandle, ReadableFileHandle, WritableFileHandle {
   fd: number;
 
@@ -337,7 +329,6 @@ export function create_file_at(target: HeldFileLocation): Promise<WritableFileHa
     0o600,
   );
 }
-/** Positional reads leave the descriptor ready for another operation starting at zero. */
 export async function descriptor_hash(
   incoming: InputFileReader,
   options: FileOperationOptions = {},
@@ -382,72 +373,6 @@ export async function copy_hashed(
     }
   }
 }
-/** Both parent capabilities are borrowed until all byte work and cleanup settle. */
-export async function copy_verified(
-  source: HeldFileLocation,
-  target: HeldFileLocation,
-  manifest: WireValue<'FileManifest'>,
-  options: FileOperationOptions = {},
-): Promise<void> {
-  let created = false;
-  try {
-    const incoming = await regular_descriptor(source);
-    await with_cleanup(
-      async () => {
-        check_aborted(options.signal);
-        const outgoing = await create_file_at(target);
-        created = true;
-        await with_cleanup(
-          async () => {
-            const length = manifest.byte_count;
-            const [digest, count] = await copy_hashed(incoming, outgoing, {
-              ...options,
-              byte_limit: length,
-            });
-            if (count !== length || digest !== manifest.sha256)
-              throw new ExecutorValidationError('incomplete or corrupt file');
-            await outgoing.sync();
-          },
-          () => outgoing.close(),
-        );
-      },
-      () => incoming.close(),
-    );
-  } catch (error) {
-    if (!created) throw error;
-    await with_cleanup(
-      async () => {
-        throw error;
-      },
-      () => unlink_at(target.parent, target.leaf),
-    );
-  }
-}
-export async function install_verified(
-  source: HeldFileLocation,
-  target: HeldFileLocation,
-  manifest: WireValue<'FileManifest'>,
-  options: FileOperationOptions = {},
-): Promise<void> {
-  const temporary: HeldFileLocation = {
-    parent: target.parent,
-    leaf: '.tmp-' + randomUUID().replaceAll('-', ''),
-    path: target.path,
-  };
-  let copied = false;
-  await with_cleanup(
-    async () => {
-      await copy_verified(source, temporary, manifest, options);
-      copied = true;
-      check_aborted(options.signal);
-      await rename_at(target.parent, temporary.leaf, target.parent, target.leaf);
-      await fsync_directory(target.parent);
-    },
-    async () => {
-      if (copied) await unlink_at(target.parent, temporary.leaf, { missing_ok: true });
-    },
-  );
-}
 export async function with_regular_descriptor<T>(
   source: string | HeldFileLocation,
   work: (incoming: ReadableFileHandle) => Promise<T>,
@@ -463,37 +388,6 @@ export function file_digest(
   options: FileOperationOptions = {},
 ): Promise<readonly [string, number]> {
   return with_regular_descriptor(source, (incoming) => descriptor_hash(incoming, options));
-}
-export async function verified_version(
-  source: string | HeldFileLocation,
-  manifest: WireValue<'FileManifest'>,
-  options: FileOperationOptions = {},
-): Promise<FileVersion | null> {
-  try {
-    return await with_location(source, async (location) => {
-      const incoming = await regular_descriptor(location);
-      return await with_cleanup(
-        async () => {
-          const before = version(await incoming.stat({ bigint: true }));
-          const [digest, count] = await descriptor_hash(incoming, options);
-          const after = version(await incoming.stat({ bigint: true }));
-          if (
-            !same_version(before, after) ||
-            digest !== manifest.sha256 ||
-            count !== manifest.byte_count
-          )
-            return null;
-          return same_version(file_version_at(location.parent, location.leaf), after)
-            ? after
-            : null;
-        },
-        () => incoming.close(),
-      );
-    });
-  } catch (error) {
-    if (has_code(error, 'ENOENT')) return null;
-    throw error;
-  }
 }
 /** Synchronous metadata only. Byte work stays outside writers. */
 export function file_version_at(parent: DirectoryHandle, leaf: string): FileVersion | null {
@@ -517,27 +411,6 @@ export async function rename_at(
     await rename_relative_async(from.fd, component(source_leaf), to.fd, component(target_leaf));
   else await rename(at(from, source_leaf), at(to, target_leaf));
 }
-/** Publication only: caller retains parents and pins overwritten inodes before its writer. */
-export function rename_at_sync(
-  from: DirectoryHandle,
-  source_leaf: string,
-  to: DirectoryHandle,
-  target_leaf: string,
-): void {
-  if (process.platform === 'darwin')
-    rename_relative(from.fd, component(source_leaf), to.fd, component(target_leaf));
-  else renameSync(at(from, source_leaf), at(to, target_leaf));
-}
-/** link() refuses an occupied hold name. No target bytes are copied or opened. */
-export async function link_at(
-  parent: DirectoryHandle,
-  source_leaf: string,
-  hold_leaf: string,
-): Promise<void> {
-  if (process.platform === 'darwin')
-    await link_relative(parent.fd, component(source_leaf), component(hold_leaf));
-  else await link(at(parent, source_leaf), at(parent, hold_leaf));
-}
 export async function unlink_at(
   parent: DirectoryHandle,
   leaf: string,
@@ -550,7 +423,6 @@ export async function unlink_at(
     if (!options.missing_ok || !has_code(error, 'ENOENT')) throw error;
   }
 }
-/** Removes an empty folder and reports it. A folder with content, or an absent one, stays. */
 export async function remove_empty_directory_at(
   parent: DirectoryHandle,
   leaf: string,

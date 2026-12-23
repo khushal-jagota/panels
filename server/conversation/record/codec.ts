@@ -1,14 +1,15 @@
-/** Event JSON encoding and the legacy stored-payload decoder. */
 import { is_record } from '../../core/records.ts';
 import * as E from '../events.ts';
 import {
   AnswerFate,
+  UserInputAction,
   PromptDeliveryMode,
   PromptDeliveryRefusalReason,
   DeploymentRecoveryReference,
+  refusal_code,
 } from '../contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
-import type { CredentialRequestRowBody } from '../../../web/src/lib/conversation/view/contracts.ts';
+import type { CredentialRequestRowBody } from '../../shared/conversationView.ts';
 import {
   message_content_from_stored,
   message_content_json_entries,
@@ -127,8 +128,8 @@ function step_decisions(stored: ObjectValue): E.StepDecision[] {
     };
   });
 }
-function mode(stored: ObjectValue) {
-  const value = text(stored, 'mode');
+function mode(stored: ObjectValue, key = 'mode') {
+  const value = text(stored, key);
   return value === 'run_when_free'
     ? PromptDeliveryMode.queue
     : choice(value, PromptDeliveryMode, 'PromptDeliveryMode');
@@ -275,6 +276,7 @@ export function conversation_event_payload_from_canonical_json(
     case 'background_task_started':
       return new E.BackgroundTaskStartedEventPayload({
         run_id: optionalText(stored, 'run_id') ?? undefined,
+        parent_task_id: optionalText(stored, 'parent_task_id') ?? undefined,
         tool_call_id: optionalText(stored, 'tool_call_id') ?? undefined,
         task_id: text(stored, 'task_id'),
         task_description: text(stored, 'task_description'),
@@ -299,12 +301,15 @@ export function conversation_event_payload_from_canonical_json(
       return new E.PromptDeliveryRefusedEventPayload({
         ...promptFields(stored),
         mode: mode(stored),
+        requested_mode: stored.requested_mode === undefined ? null : mode(stored, 'requested_mode'),
         refusal_reason: choice(
           text(stored, 'refusal_reason'),
           PromptDeliveryRefusalReason,
           'PromptDeliveryRefusalReason',
         ),
         refusal_detail: optionalText(stored, 'refusal_detail'),
+        refusal_code: refusal_code(stored.refusal_code),
+        saved_session_missing: stored.saved_session_missing === true,
         step_decisions: step_decisions(stored),
       });
     case 'prompt_delivery_uncertain':
@@ -400,6 +405,7 @@ export function conversation_event_payload_from_canonical_json(
     case 'user_input_requested':
       return new E.UserInputRequestedEventPayload({
         request_id: text(stored, 'request_id'),
+        can_decline: stored.can_decline === true,
         questions: sequence(stored, 'questions').map((value) => {
           const fields = record(value);
           return new E.UserInputQuestion({
@@ -408,6 +414,7 @@ export function conversation_event_payload_from_canonical_json(
             question: text(fields, 'question'),
             multi_select: boolean(fields, 'multi_select'),
             allow_other: boolean(fields, 'allow_other'),
+            text_only: fields.text_only === true,
             options: sequence(fields, 'options').map((value) => {
               const option = record(value);
               return new E.UserInputOption({
@@ -420,34 +427,42 @@ export function conversation_event_payload_from_canonical_json(
       });
     case 'user_input_answered': {
       const answers = object(required(stored, 'answers'), 'answers must be an object');
+      const user_input_action = choice(
+        stored.user_input_action === undefined ? 'answer' : stored.user_input_action,
+        UserInputAction,
+        'UserInputAction',
+      );
+      const parsed = Object.entries(answers)
+        .filter(([, value]) => value !== null && typeof value === 'object' && !Array.isArray(value))
+        .map(([question_id, value]) => {
+          const entries = required(record(value), 'answers');
+          if (!Array.isArray(entries) || !entries.every((entry) => typeof entry === 'string'))
+            throw new Error('answers must be a list of text');
+          return new E.UserInputAnswer({
+            question_id,
+            answers: entries,
+            ...(record(value).attachments
+              ? {
+                  attachments: message_content_from_stored({
+                    content: record(value).attachments,
+                  }).filter(
+                    (piece): piece is MessageImage | MessageFile => !(piece instanceof MessageText),
+                  ),
+                }
+              : {}),
+          });
+        });
+      // A declined request carries no selections. The explicit tag marks the decline; an
+      // empty answer list is never read as one, and a tagged decline may not smuggle answers.
+      if (user_input_action === UserInputAction.decline && parsed.length > 0)
+        throw new Error('a declined request carries no answers');
       return new E.UserInputAnsweredEventPayload({
         request_id: text(stored, 'request_id'),
         fate: choice(stored.fate === undefined ? 'applied' : stored.fate, AnswerFate, 'AnswerFate'),
         answer_id: stored.answer_id as string | null | undefined,
         operation_id: stored.operation_id as string | null | undefined,
-        answers: Object.entries(answers)
-          .filter(
-            ([, value]) => value !== null && typeof value === 'object' && !Array.isArray(value),
-          )
-          .map(([question_id, value]) => {
-            const entries = required(record(value), 'answers');
-            if (!Array.isArray(entries) || !entries.every((entry) => typeof entry === 'string'))
-              throw new Error('answers must be a list of text');
-            return new E.UserInputAnswer({
-              question_id,
-              answers: entries,
-              ...(record(value).attachments
-                ? {
-                    attachments: message_content_from_stored({
-                      content: record(value).attachments,
-                    }).filter(
-                      (piece): piece is MessageImage | MessageFile =>
-                        !(piece instanceof MessageText),
-                    ),
-                  }
-                : {}),
-            });
-          }),
+        user_input_action,
+        answers: parsed,
       });
     }
     case 'credential_request':
@@ -497,6 +512,11 @@ export function conversation_event_payload_from_canonical_json(
         ticket_id: text(stored, 'ticket_id'),
         title: text(stored, 'title'),
       });
+    case 'package_drafted':
+      return new E.PackageDraftedEventPayload({
+        manager_id: text(stored, 'manager_id'),
+        title: text(stored, 'title'),
+      });
     case 'proposal_filed':
       return new E.ProposalFiledEventPayload({
         ticket_id: text(stored, 'ticket_id'),
@@ -525,6 +545,7 @@ export function conversation_event_payload_from_canonical_json(
           result === null
             ? null
             : choice(result, E.AutomaticCompactionResult, 'AutomaticCompactionResult'),
+        saved_session_missing: stored.saved_session_missing === true,
       });
     }
   }
@@ -559,6 +580,7 @@ export function conversation_event_payload_json_object(
         task_id: payload.task_id,
         task_description: payload.task_description,
         ...(payload.run_id && { run_id: payload.run_id }),
+        ...(payload.parent_task_id && { parent_task_id: payload.parent_task_id }),
         ...(payload.tool_call_id && { tool_call_id: payload.tool_call_id }),
       };
     case 'background_task_ended':
@@ -593,6 +615,9 @@ export function conversation_event_payload_json_object(
               ...(payload.withdrawn_for_edit ? { withdrawn_for_edit: true } : {}),
             }
           : { mode: payload.mode }),
+        ...(payload.kind === 'prompt_delivery_refused'
+          ? minted('requested_mode', payload.requested_mode)
+          : {}),
         ...(payload.kind === 'prompt'
           ? {
               ...minted('reconciles_sequence', payload.reconciles_sequence),
@@ -614,7 +639,12 @@ export function conversation_event_payload_json_object(
             }
           : {}),
         ...(payload.kind === 'prompt_delivery_refused'
-          ? { refusal_reason: payload.refusal_reason, refusal_detail: payload.refusal_detail }
+          ? {
+              refusal_reason: payload.refusal_reason,
+              refusal_detail: payload.refusal_detail,
+              ...minted('refusal_code', payload.refusal_code ?? null),
+              ...(payload.saved_session_missing ? { saved_session_missing: true } : {}),
+            }
           : {}),
         ...(payload.kind === 'prompt_delivery_uncertain'
           ? minted('failure_detail', payload.failure_detail)
@@ -677,6 +707,7 @@ export function conversation_event_payload_json_object(
     case 'user_input_requested':
       return {
         request_id: payload.request_id,
+        ...(payload.can_decline ? { can_decline: true } : {}),
         questions: payload.questions.map((question) => ({
           question_id: question.question_id,
           header: question.header,
@@ -687,6 +718,7 @@ export function conversation_event_payload_json_object(
           })),
           multi_select: question.multi_select,
           allow_other: question.allow_other,
+          ...(question.text_only ? { text_only: true } : {}),
         })),
       };
     case 'user_input_answered':
@@ -694,6 +726,11 @@ export function conversation_event_payload_json_object(
         request_id: payload.request_id,
         ...(payload.answer_id === null ? {} : { fate: payload.fate, answer_id: payload.answer_id }),
         ...(payload.operation_id === null ? {} : { operation_id: payload.operation_id }),
+        // The tag is written only for a decline; its absence reads back as an ordinary answer,
+        // so older rows and older readers are unaffected.
+        ...(payload.user_input_action === UserInputAction.decline
+          ? { user_input_action: payload.user_input_action }
+          : {}),
         answers: Object.fromEntries(
           payload.answers.map((answer) => [
             answer.question_id,
@@ -732,6 +769,8 @@ export function conversation_event_payload_json_object(
       };
     case 'ticket_created':
       return { ticket_id: payload.ticket_id, title: payload.title };
+    case 'package_drafted':
+      return { manager_id: payload.manager_id, title: payload.title };
     case 'proposal_filed':
       return {
         ticket_id: payload.ticket_id,
@@ -754,6 +793,7 @@ export function conversation_event_payload_json_object(
         ending: payload.ending,
         error_summary: payload.error_summary,
         ...minted('automatic_compaction_result', payload.automatic_compaction_result),
+        ...(payload.saved_session_missing ? { saved_session_missing: true } : {}),
       };
   }
 }

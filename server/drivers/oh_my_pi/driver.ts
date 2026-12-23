@@ -19,16 +19,38 @@ export const oh_my_pi_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_OMP_EXECUTABLE'],
     reserved_environment_prefixes: ['OMP_'],
+    account_install: {
+      kind: 'script',
+      address: 'https://omp.sh/install',
+      arguments: ['--binary'],
+      program: '.local/bin/omp',
+      needs: ['curl', 'openssl'],
+    },
     status_recipe: {
       executable_name: 'omp',
       missing_binary_diagnosis:
         'Install Oh My Pi and put `omp` on PATH or set PLAN_OMP_EXECUTABLE.',
       identity_arguments: null,
       login_command: null,
-      registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      registry_package_name: '@oh-my-pi/pi-coding-agent',
+      homebrew_packages: ['omp'],
+      native_path_marker: '/.local/bin/omp',
+      native_update_command: ['omp', 'update'],
       manual_only_detail: 'Update Oh My Pi on the machine that runs it.',
+    },
+    // The menu number moves between versions, so the answer reads it off the menu.
+    // omp has no logout command, and its login store is encrypted.
+    sign_in: {
+      kind: 'command',
+      arguments: ['login'],
+      answers: [
+        {
+          prompt: /(\d+)\. ChatGPT Plus\/Pro \(Codex, headless\/device\)[\s\S]*?Enter number/,
+          send: '$1',
+        },
+      ],
+      link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
+      code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
   },
   home_instructions_file: 'AGENTS.md',

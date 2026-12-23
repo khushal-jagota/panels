@@ -1,11 +1,10 @@
-/** A fenced code block drawn as a first-class block: the language it was fenced with, a
- * copy button that copies exactly the code, and quiet syntax colour.
- *
- * Colour never touches the DOM of the code itself. The text nodes the Markdown renderer
- * made stay exactly as they were, because text locations, selection copy and restoration
- * all address those nodes. Colour is laid over them with the CSS Custom Highlight API,
- * and a browser without it shows the same code uncoloured. */
+/**
+ * Keep the rendered text nodes unchanged, since text locations, selection copy and restoration
+ * address them; replacing them breaks all three.
+ */
+import { copyToClipboard } from "../clipboard";
 import "./codeBlocks.css";
+import { COPIED_MARK_MS } from "../copiedMark";
 
 export type CodeTokenKind = "comment" | "string" | "number" | "keyword" | "literal" | "function" | "type" | "inserted" | "deleted";
 export type CodeToken = { kind: CodeTokenKind; start: number; end: number };
@@ -34,10 +33,8 @@ for (const name of ["sql", "sqlite", "postgres", "postgresql", "psql", "mysql"])
 for (const name of ["json", "jsonc", "json5", "jsonl", "ndjson"]) FAMILIES[name] = "json";
 for (const name of ["diff", "patch"]) FAMILIES[name] = "diff";
 
-/** Above this, a block is left uncoloured: it stays readable and costs nothing. */
 const HIGHLIGHT_LIMIT = 60_000;
 
-/** The language a fence named, from the `language-…` class the renderer keeps. */
 export function codeLanguage(code: Element | null): string | null {
   if (!code) return null;
   for (const name of Array.from(code.classList)) {
@@ -47,7 +44,6 @@ export function codeLanguage(code: Element | null): string | null {
   return null;
 }
 
-/** Where each coloured stretch of `text` starts and ends. Unknown languages get none. */
 export function tokenizeCode(text: string, language: string | null): CodeToken[] {
   const family = language === null ? undefined : FAMILIES[language];
   if (family === undefined || text.length > HIGHLIGHT_LIMIT) return [];
@@ -63,14 +59,12 @@ export function tokenizeCode(text: string, language: string | null): CodeToken[]
     const ch = text[i];
     const next = text[i + 1];
     const previous = i > 0 ? text[i - 1] : "\n";
-    // Comments.
     if ((family === "c" || family === "json") && ch === "/" && next === "/") { const end = lineEnd(i); push("comment", i, end); i = end; continue; }
     if ((family === "c" || family === "sql" || family === "json") && ch === "/" && next === "*") {
       const close = text.indexOf("*/", i + 2); const end = close < 0 ? text.length : close + 2; push("comment", i, end); i = end; continue;
     }
     if (family === "hash" && ch === "#" && /\s/.test(previous)) { const end = lineEnd(i); push("comment", i, end); i = end; continue; }
     if (family === "sql" && ch === "-" && next === "-") { const end = lineEnd(i); push("comment", i, end); i = end; continue; }
-    // Strings. Triple quotes and backticks may span lines; the rest stop at the line's end.
     if (family === "hash" && (ch === '"' || ch === "'") && text.startsWith(ch.repeat(3), i)) {
       const close = text.indexOf(ch.repeat(3), i + 3); const end = close < 0 ? text.length : close + 3; push("string", i, end); i = end; continue;
     }
@@ -86,13 +80,11 @@ export function tokenizeCode(text: string, language: string | null): CodeToken[]
       const end = Math.min(text.length, j + 1);
       push("string", i, end); i = end; continue;
     }
-    // Numbers, only where a word does not continue into them.
     if (/[0-9]/.test(ch) && !/[\w$]/.test(previous)) {
       const number = /^(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?)[a-zA-Z]*/.exec(text.slice(i, i + 64));
       const length = number ? number[0].length : 1;
       push("number", i, i + length); i += length; continue;
     }
-    // Words.
     if (/[A-Za-z_$]/.test(ch)) {
       let j = i + 1;
       while (j < text.length && /[\w$]/.test(text[j])) j += 1;
@@ -127,7 +119,6 @@ function highlightRegistry(): HighlightRegistry | null {
   return typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight === "function" ? CSS.highlights : null;
 }
 
-/** Lay colour over the code's own text nodes. Returns how to take it off again. */
 function highlightCode(code: HTMLElement, language: string | null): () => void {
   const registry = highlightRegistry();
   if (registry === null) return () => {};
@@ -165,8 +156,6 @@ function highlightCode(code: HTMLElement, language: string | null): () => void {
   return () => { for (const { highlight, range } of added) highlight.delete(range); };
 }
 
-/** A safety net for surfaces dropped without their teardown: forget ranges over text
- *  that is no longer in any document, so nothing outlives the code it coloured. */
 function pruneDetached(highlight: Highlight): void {
   if (highlight.size < 2000) return;
   for (const range of [...highlight]) {
@@ -192,19 +181,18 @@ const LANGUAGE_NAMES: Record<string, string> = {
   md: "Markdown", markdown: "Markdown", text: "Text", txt: "Text", plaintext: "Text", graphql: "GraphQL", gql: "GraphQL",
 };
 
-/** The name a person calls a fenced language by ("TypeScript", "Shell"), never the fence's
- *  short tag ("ts", "sh"). A tag this does not know is shown as it was written. */
+/** The page names or colours these. It drops any other word after a fence. */
+export const isKnownCodeLanguage = (name: string): boolean => Object.hasOwn(FAMILIES, name) || Object.hasOwn(LANGUAGE_NAMES, name);
+
 export function codeLanguageName(language: string | null): string {
   if (language === null) return "";
   return LANGUAGE_NAMES[language] ?? language;
 }
 
-/** The words a copy should hold: the code, without the fence's closing line break. */
 export function codeCopyText(raw: string): string {
   return raw.endsWith("\n") ? raw.slice(0, -1) : raw;
 }
 
-const COPIED_MS = 1500;
 const SVG = "http://www.w3.org/2000/svg";
 type CopyWords = "Copy" | "Copied" | "Selected";
 const COPY_GLYPHS = {
@@ -212,8 +200,10 @@ const COPY_GLYPHS = {
   check: ["m3.5 8.5 3 3 6-7"],
 } as const;
 
-/** Put a header on one rendered `<pre>`: its language and an icon-only copy button. The `<pre>` and
- *  every text node inside it are kept, moved into a frame rather than rebuilt. */
+/**
+ * Keep the <pre> and every text node inside it: move them into the frame rather than rebuild
+ * them.
+ */
 export function presentCodeBlock(pre: HTMLElement): { frame: HTMLElement; stop: () => void } {
   const doc = pre.ownerDocument;
   const code = pre.querySelector<HTMLElement>(":scope > code");
@@ -223,7 +213,6 @@ export function presentCodeBlock(pre: HTMLElement): { frame: HTMLElement; stop: 
   frame.dataset.markdownCode = "";
   const head = doc.createElement("div");
   head.className = "markdown-code-head";
-  // Chrome, not content: a selection copy across the block leaves it out.
   head.dataset.markdownChrome = "";
   const label = doc.createElement("span");
   label.className = "markdown-code-language";
@@ -232,8 +221,6 @@ export function presentCodeBlock(pre: HTMLElement): { frame: HTMLElement; stop: 
   copy.type = "button";
   copy.className = "button button--ghost markdown-code-copy";
   copy.title = "Copy this code";
-  // An icon only: the copy mark, then a check once the code is on the clipboard. Its words
-  // are its accessible name.
   const glyph = doc.createElementNS(SVG, "svg");
   glyph.setAttribute("class", "markdown-code-copy-glyph");
   glyph.setAttribute("viewBox", "0 0 16 16");
@@ -253,20 +240,21 @@ export function presentCodeBlock(pre: HTMLElement): { frame: HTMLElement; stop: 
   const settle = (words: CopyWords) => {
     show(words);
     if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; show("Copy"); }, COPIED_MS);
+    timer = setTimeout(() => { timer = null; show("Copy"); }, COPIED_MARK_MS);
   };
   const onCopy = (): void => {
     const text = codeCopyText((code ?? pre).textContent ?? "");
     const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
     const selectCode = () => {
-      // Without clipboard access the code is selected, so the keyboard can copy it.
       const selection = doc.getSelection();
       if (!selection) return;
       const range = doc.createRange(); range.selectNodeContents(code ?? pre);
       selection.removeAllRanges(); selection.addRange(range);
     };
-    if (!clipboard?.writeText) { selectCode(); settle("Selected"); return; }
-    clipboard.writeText(text).then(() => settle("Copied"), () => { selectCode(); settle("Selected"); });
+    void copyToClipboard(text, clipboard).then((ok) => {
+      if (ok) settle("Copied");
+      else { selectCode(); settle("Selected"); }
+    });
   };
   copy.addEventListener("click", onCopy);
   const unhighlight = code ? highlightCode(code, language) : () => {};

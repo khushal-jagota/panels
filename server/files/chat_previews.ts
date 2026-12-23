@@ -3,6 +3,7 @@ import { constants, type BigIntStats } from 'node:fs';
 import { open, stat, type FileHandle } from 'node:fs/promises';
 import { addAbortListener } from 'node:events';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { file_version } from '../core/http/static.ts';
 import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import { child_lifetime, signal_child } from '../lifecycle/owned_processes.ts';
 
@@ -24,11 +25,12 @@ const FORMATS = new Map([
   ['video/x-m4v', 'mov'],
 ]);
 type Preview = { body: Buffer; type: string; tag: string; duration: string | undefined };
-type Entry = { version: string; preview: Promise<Preview | null> };
-
-function version(info: BigIntStats): string {
-  return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
-}
+type Entry = {
+  version: string;
+  preview: Promise<Preview | null>;
+  readers: number;
+  abandoned: AbortController;
+};
 
 export async function preview_missing(reply: FastifyReply): Promise<void> {
   await reply
@@ -38,7 +40,7 @@ export async function preview_missing(reply: FastifyReply): Promise<void> {
     .send();
 }
 
-/** One bounded cache per server. The caller must resolve and authorize the original on every read. */
+/** The cache is shared, so the caller must authorize the original on every read. */
 export class ChatPreviews {
   private readonly cache = new Map<string, Entry>();
   private readonly waiting: (() => void)[] = [];
@@ -70,8 +72,9 @@ export class ChatPreviews {
     }
 
     const original = await this.source(path);
+    if (reply.raw.destroyed) return;
     if (!original) return this.missing(key, reply);
-    const current = version(original);
+    const current = file_version(original);
     let entry = this.cache.get(key);
     this.cache.delete(key);
     if (entry?.version !== current) {
@@ -79,14 +82,25 @@ export class ChatPreviews {
         await reply.header('cache-control', 'no-store').code(503).send();
         return;
       }
-      entry = { version: current, preview: this.generate(path, current, mime, format) };
+      const abandoned = new AbortController();
+      const preview = this.generate(path, current, mime, format, abandoned.signal);
+      entry = { version: current, preview, readers: 0, abandoned };
     }
     this.cache.set(key, entry);
     if (this.cache.size > MAX_ENTRIES) this.cache.delete(this.cache.keys().next().value!);
 
+    const job = entry;
+    job.readers++;
+    const left = () => {
+      if (--job.readers > 0) return;
+      if (this.cache.get(key) === job) this.cache.delete(key);
+      job.abandoned.abort();
+    };
+    reply.raw.once('close', left);
     const media = await entry.preview;
+    reply.raw.off('close', left);
     const latest = await this.source(path);
-    if (!latest || version(latest) !== current) {
+    if (!latest || file_version(latest) !== current) {
       if (this.cache.get(key) === entry) this.cache.delete(key);
       return preview_missing(reply);
     }
@@ -119,19 +133,20 @@ export class ChatPreviews {
     current: string,
     mime: string,
     format: string,
+    abandoned: AbortSignal,
   ): Promise<Preview | null> {
     if (this.running < PARALLEL_JOBS) this.running++;
-    else await new Promise<void>((ready) => this.waiting.push(ready));
+    else if (!(await this.turn(abandoned))) return null;
     try {
-      if (this.children.signal.aborted) return null;
+      if (this.children.signal.aborted || abandoned.aborted) return null;
       const input = await open(
         path,
         constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
       );
       try {
         const info = await input.stat({ bigint: true });
-        if (!info.isFile() || version(info) !== current) return null;
-        return await this.render(input, mime, format);
+        if (abandoned.aborted || !info.isFile() || file_version(info) !== current) return null;
+        return await this.render(input, mime, format, abandoned);
       } finally {
         await input.close();
       }
@@ -144,8 +159,26 @@ export class ChatPreviews {
     }
   }
 
-  private async render(input: FileHandle, mime: string, format: string): Promise<Preview | null> {
-    // Inherit only the authorized file descriptor. The demuxer can only read that local file.
+  private turn(abandoned: AbortSignal): Promise<boolean> {
+    return new Promise((done) => {
+      const ready = () => done(true);
+      this.waiting.push(ready);
+      abandoned.addEventListener('abort', () => {
+        const place = this.waiting.indexOf(ready);
+        if (place < 0) return;
+        this.waiting.splice(place, 1);
+        done(false);
+      });
+    });
+  }
+
+  private async render(
+    input: FileHandle,
+    mime: string,
+    format: string,
+    abandoned: AbortSignal,
+  ): Promise<Preview | null> {
+    // Inherit only the authorized file descriptor, so the demuxer can only read that local file.
     const inputPath = process.platform === 'linux' ? '/proc/self/fd/3' : '/dev/fd/3';
     const png = mime === 'image/png';
     const child = this.children.spawn(
@@ -193,7 +226,7 @@ export class ChatPreviews {
       failed = true;
       signal_child(child, 'SIGKILL');
     };
-    const timeout = addAbortListener(AbortSignal.timeout(6000), stop);
+    const timeout = addAbortListener(AbortSignal.any([AbortSignal.timeout(6000), abandoned]), stop);
     child.stdout!.on('data', (chunk: Buffer) => {
       length += chunk.length;
       if (length > MAX_OUTPUT) stop();

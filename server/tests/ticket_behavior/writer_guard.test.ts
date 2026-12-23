@@ -1,15 +1,4 @@
-/** The writer guard: only the Ticket core writes to a Ticket table, and only through `apply()`.
- *
- * The Ticket tables are the `tickets` and `ticket_*` tables of the application schema, and the
- * `api_operations` store. The first scan reads every production `.ts` file under `server/` and
- * finds each INSERT, REPLACE, UPDATE or DELETE statement that names one of them. The core is
- * `tickets/core/` (the door) and `tickets/data/` (its writers). The named exceptions are records
- * of other systems keyed by Ticket that no Ticket rule reads. Tests and test support are not
- * production code. Schema steps run once, before the server starts.
- *
- * The second scan holds the door shut: outside the core, production code imports only read
- * functions from `tickets/data/`. Every change goes through `apply()` in `tickets/core/apply.ts`.
- * A statement that builds its table name at run time escapes the first scan. */
+/** Only the Ticket core writes to a Ticket table, and only through `apply()`. */
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,42 +13,57 @@ const NAMED_EXCEPTIONS: Record<string, string[]> = {
     'ticket_workspace_fields',
   ],
 };
-/** What production code outside the core may import from `tickets/data/`. */
 const DATA_READS = new Set([
   'LIVE_BLOCKER_PREDICATE',
   'StepOpenerOutcome',
   'TicketIntegrityAuditFailure',
-  'TICKET_PROJECT_ID',
   'TICKET_STORED_COLUMNS',
   'TicketImage',
   'audit_ticket_registry_integrity',
+  'awaited_ticket_files',
   'blocked_ticket_ids',
   'blocker_summary',
-  'current_send_back',
+  'current_decision',
   'decision_notes',
+  'decisions_to_bring',
   'deletion_blocks',
   'employee_configuration_editable',
   'employee_launch_configuration',
   'expected_open_attempt',
+  'filed_card',
+  'filed_text_sha256',
+  'filed_texts_for_agents',
+  'has_current_filed_text',
+  'has_note',
   'has_undelivered_notes',
+  'has_unread_notes',
   'is_paired_stage',
+  'is_running_command_attempt',
+  'is_step_opener',
   'load_ticket_for_write',
+  'manager_deletion_blocks',
   'may_start_turn',
-  'opener_carries_send_back',
   'opener_outcome_from_ledger',
+  'read_deletion_subject',
+  'read_known_stages',
   'read_open_attempt',
   'read_resume_attempt',
   'read_ticket',
   'read_ticket_by_conversation_id',
   'receipt_sender_message_id',
+  'recognized_failure_sentence',
   'refuse_message_the_ticket_would_drop',
   'requested_ticket_launch_configuration',
   'resolve_ticket_creation_context',
   'resolve_ticket_draft_context',
   'resume_reason',
+  'stages_for_worker',
   'ticket_record_sha256',
   'ticket_run_choice',
+  'tickets_reviewed_from_outside',
+  'unread_move_note_ticket',
   'unresolved_notes',
+  'user_decision_to_deliver_at',
   'would_create_active_ticket_block_cycle',
 ]);
 
@@ -110,7 +114,6 @@ test('only the Ticket core and the named exceptions write to a Ticket table', ()
   expect(outside).toEqual(NAMED_EXCEPTIONS);
 });
 
-/** Names that a production file outside the core takes from `tickets/data/`. */
 function data_imports(): Record<string, string[]> {
   const found: Record<string, string[]> = {};
   for (const path of production_files(server_root)) {

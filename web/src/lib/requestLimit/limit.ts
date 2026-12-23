@@ -1,4 +1,7 @@
-/** The request passed its time limit. The server gave no answer, which is not a refusal. */
+/**
+ * A time limit means the server gave no answer, not a refusal, so a write may still have been
+ * saved.
+ */
 export class RequestLimitError extends Error {
   constructor() {
     super("The server did not answer in time.");

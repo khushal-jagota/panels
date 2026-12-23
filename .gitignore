@@ -10,6 +10,7 @@ playwright-report/
 .DS_Store
 *.egg-info/
 .gstack/
+# A checkout from before releases stopped carrying agents still holds these large files.
 agent_backends/node_modules
 agent_backends/package-lock.json
 web/dist/
@@ -27,3 +28,4 @@ diagnostics/run-before-main/
 server/node_modules
 tests/e2e/node_modules
 /node_modules
+package_list/.wrangler/

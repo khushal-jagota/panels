@@ -20,24 +20,24 @@
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import RequestRecapAction from "./RequestRecapAction.svelte";
   import SkeletonRegion from "./SkeletonRegion.svelte";
-  import { releasePendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
-  import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
-  import { clearAttachmentDraft } from "../lib/conversation/videoUploads/uploads";
-  import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
+  import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
+  import { pendingUploadsAsPieces, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
   import DraftComposer from "./conversation/DraftComposer.svelte";
+  import DeclineConfirm from "./conversation/DeclineConfirm.svelte";
+  import { recallDraftUploads } from "../lib/conversation/attachmentUploads/localSends";
   import ConversationCredentialRequestCard from "./conversation/ConversationCredentialRequestCard.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { withinScreenWait } from "../lib/mutate";
   import type { ReviewAskItem } from "../lib/types";
   import { machineName } from "../lib/ticketMachines";
   import { queries } from "../lib/queryCatalogue";
-  import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { queryClient } from "../lib/queryClient";
   import { reviewQuestion } from "../lib/review/prepare";
-  import { reviewAskHref } from "../lib/review/asks";
+  import { reviewAskHref, shownAsk } from "../lib/review/asks";
   import {
     answerPermissionAsk,
     answerUserInput,
+    declineUserInput,
     readConversation,
     type ConversationView,
     type UserInputAnswers
@@ -47,7 +47,8 @@
   import { readableConversationDetail } from "../lib/conversation/conversationDetail";
   import {
     completeUserInputAnswers,
-    pendingAnswerAttachments,
+    declineLosesAnswer,
+    filesRefusedNote,
     emptyUserInputDraft,
     finishUserInputDraft,
     recallUserInputDraft,
@@ -55,6 +56,8 @@
     withOwnAnswer,
     toggleUserInputChoice,
     userInputAnswerFor,
+    reviewUploadDraftKey,
+    savedAnswerFiles,
     type SavedUserInputDraft,
     type UserInputDraft
   } from "../lib/conversation/userInput";
@@ -62,7 +65,6 @@
   let { item, onSkip, onResolved, onBusy, embedded = false, footer }: {
     item: ReviewAskItem;
     onSkip: () => void;
-    /** This card answered its ask. An ask answered elsewhere leaves when the queue drops it. */
     onResolved: () => void;
     onBusy?: (busy: boolean, conversationId: string) => void;
     embedded?: boolean;
@@ -77,29 +79,29 @@
   let busy = $state(false);
   let note = $state<string | null>(null);
   let noteSaved = $state(false);
+  let noteDeclined = $state(false);
   const machines = createQuery(() => ({ ...queries.machines(), enabled: !!view?.machine_id }));
   const destinationName = $derived(machineName(undefined, view?.machine_id, machines.data?.machines));
-  const displayedNote = $derived(noteSaved ? executorAnswerSentence("saved", destinationName) : note);
+  const displayedNote = $derived(noteSaved ? executorAnswerSentence("saved", destinationName, noteDeclined) : note);
   let draft = $state<UserInputDraft>(emptyUserInputDraft());
   let savedDraft: SavedUserInputDraft | null = null;
   let draftRequestId = $state("");
-  let attachmentDrafts = $state<Record<string, { images: PendingConversationImage[]; files: PendingConversationFile[]; uploads: PendingAttachment[]; busy: boolean }>>({});
+  let attachmentDrafts = $state<Record<string, { uploads: PendingAttachment[]; busy: boolean }>>({});
   let attachmentReadBusy = $derived(Object.values(attachmentDrafts).some((value) => value.busy));
   function releaseAttachments(): void {
-    for (const [questionId, entry] of Object.entries(attachmentDrafts)) {
-      releasePendingImages(entry.images);
-      clearAttachmentDraft(`answer:${conversationId}:${draftRequestId}:${questionId}`);
+    for (const questionId of Object.keys(attachmentDrafts)) {
+      clearAttachmentDraft(reviewUploadDraftKey(conversationId, draftRequestId, questionId));
     }
     attachmentDrafts = {};
   }
   let destroyed = false;
 
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === "chief" && !embedded }));
-  const recapBody = selectedRecap(() => item.recap_reference, () => !embedded);
-  let recap = $derived(item.owner_kind === "chief" ? chief.data?.recap ?? "" : recapBody.body ?? item.recap);
+  let recap = $derived(item.owner_kind === "chief" ? chief.data?.recap ?? "" : item.recap);
 
-  let permission = $derived(view?.pending_permission_ask ?? null);
-  let userInput = $derived(view?.pending_user_input ?? null);
+  let shown = $derived(shownAsk(item, view));
+  let permission = $derived(shown.permission);
+  let userInput = $derived(shown.userInput);
   let credentialRequest = $derived(item.pending_ask?.kind === "credential_request" ? item.pending_ask.request : null);
   let from = $derived(item.owner_kind === "ticket" ? "the Worker" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
   let available = $derived(
@@ -109,7 +111,9 @@
         ? executorAnswerAvailable(view, "user_input", userInput.request_id)
         : false
   );
-  let answers = $derived(userInput ? completeUserInputAnswers(draft, userInput.questions, Object.fromEntries(Object.entries(attachmentDrafts).map(([id, entry]) => [id, pendingAnswerAttachments(entry.images, entry.files, entry.uploads)]))) : null);
+  let answerAttachments = $derived(Object.fromEntries(Object.entries(attachmentDrafts).map(([id, entry]) => [id, pendingUploadsAsPieces(entry.uploads)])));
+  let answers = $derived(userInput ? completeUserInputAnswers(draft, userInput.questions, answerAttachments) : null);
+  let filesNote = $derived(userInput ? filesRefusedNote(userInput.questions, answerAttachments) : null);
   let detail = $derived(readableConversationDetail(permission?.detail));
   $effect(() => {
     const active = busy || attachmentReadBusy;
@@ -132,7 +136,7 @@
     const questions = next.pending_user_input?.questions ?? [];
     savedDraft = id ? recallUserInputDraft(conversationId, { requestId: id, questions }) : null;
     draft = savedDraft?.draft ?? emptyUserInputDraft();
-    attachmentDrafts = Object.fromEntries(questions.map((question) => [question.question_id, { images: [], files: [], uploads: [], busy: false }]));
+    attachmentDrafts = Object.fromEntries(questions.map((question) => [question.question_id, { uploads: [], busy: false }]));
   }
 
   async function load(initial = false): Promise<void> {
@@ -150,14 +154,15 @@
   }
   onMount(() => {
     void load(true);
-    return () => { destroyed = true; for (const entry of Object.values(attachmentDrafts)) releasePendingImages(entry.images); };
+    return () => { destroyed = true; };
   });
 
   /** The ask that the server took an answer for. The card can stay for a moment after
    *  that, and a second press must not send a second answer. */
   let answered: string | null = null;
-  function sentence(fate: "applied" | "saved" | "refused", refused: string): string | null {
+  function sentence(fate: "applied" | "saved" | "refused", refused: string, declined = false): string | null {
     noteSaved = fate === "saved";
+    noteDeclined = declined;
     return fate === "refused" ? refused : null;
   }
   /** The answer this card sent closed the ask. Only its own answer says so: a read that finds
@@ -180,9 +185,45 @@
       const { fate } = await answerPermissionAsk(conversationId, ask.ask_id, optionId);
       if (fate !== "refused") answered = ask.ask_id;
       note = sentence(fate, "The backend did not take that answer. Open the conversation to stop the turn.");
-      // The card leaves when the conversation is read again. Review waits for that only
-      // a short, limited time.
       if (fate === "refused") return;
+      await withinScreenWait(load());
+      resolveIfClosed();
+    } catch (problem) {
+      error = problem;
+    } finally {
+      busy = false;
+    }
+  }
+  let declineConfirm = $state<DeclineConfirm | null>(null);
+  const canDeclineNow = (requestId: string) => !destroyed && userInput?.request_id === requestId && Boolean(userInput.can_decline)
+    && !busy && !attachmentReadBusy && available && answered !== requestId;
+  function wouldLoseAnswer({ request_id, questions }: NonNullable<typeof userInput>): boolean {
+    const key = messageDraftKey({ kind: item.owner_kind, id: item.owner_id });
+    const files = [...Object.values(answerAttachments).flat(), ...Object.values(savedDraft?.attachmentsByQuestion ?? {}).flat(),
+      ...savedAnswerFiles(key, conversationId, { requestId: request_id, questions })];
+    return declineLosesAnswer(questions, draft, files,
+      { words: savedDraft?.inheritedText, files: recallDraftUploads(key) });
+  }
+  /** Refuses the whole question. The turn runs on: this is not Stop. */
+  async function declineQuestion(): Promise<void> {
+    const request = userInput;
+    if (!request || !canDeclineNow(request.request_id)) return;
+    if (wouldLoseAnswer(request) && (!await declineConfirm?.ask() || !canDeclineNow(request.request_id))) return;
+    busy = true;
+    error = null;
+    note = null;
+    noteSaved = false;
+    try {
+      const pressedIn = conversationId;
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      if (destroyed || conversationId !== pressedIn || userInput?.request_id !== request.request_id) return;
+      const { fate } = await declineUserInput(conversationId, request.request_id);
+      if (fate !== "refused") answered = request.request_id;
+      note = sentence(fate, "The backend did not take that decline. Answer the question or open the conversation to stop the turn.", true);
+      if (fate === "refused") return;
+      finishUserInputDraft(conversationId, { requestId: request.request_id, questions: request.questions }, {},
+        messageDraftKey({ kind: item.owner_kind, id: item.owner_id }));
+      releaseAttachments();
       await withinScreenWait(load());
       resolveIfClosed();
     } catch (problem) {
@@ -265,11 +306,9 @@
                 {#if attachmentDraft}
                 <div class="ask-own-words">
                   <DraftComposer
-                    draftKey={`answer:${conversationId}:${draftRequestId}:${question.question_id}`}
+                    draftKey={reviewUploadDraftKey(conversationId, draftRequestId, question.question_id)}
                     uploadDestination={{ kind: "conversation", id: conversationId, expected_conversation_id: conversationId }}
                     bind:uploads={attachmentDraft.uploads}
-                    bind:images={attachmentDraft.images}
-                    bind:files={attachmentDraft.files}
                     bind:intakeBusy={attachmentDraft.busy}
                     onError={(problem) => { error = problem; }}
                     bind:value={
@@ -287,16 +326,19 @@
               {/if}
             </div>
           {/each}
+          {#if filesNote}<p class="ask-note" role="alert" data-review-ask-files-refused>{filesNote}</p>{/if}
           <div class="ask-actions">
             <Button variant="secondary" data-review-ask-send disabled={busy || attachmentReadBusy || !available || !answers} onclick={() => void submitUserInput()}>Send answer</Button>
+            {#if userInput.can_decline}
+              <Button variant="secondary" data-review-ask-decline disabled={busy || attachmentReadBusy || !available} onclick={() => void declineQuestion()}>Decline</Button>
+            {/if}
           </div>
+          {#if userInput.can_decline}<DeclineConfirm bind:this={declineConfirm} subject={`${conversationId}:${userInput.request_id}`} />{/if}
         {/if}
         {#if displayedNote}<p class="ask-note" data-review-ask-note>{displayedNote}</p>{/if}
         {#if error}<ErrorLine {error} />{/if}
       </section>
     {:else if credentialRequest}
-      <!-- The form the conversation shows, with its own plane. Saving or declining it settles the
-           request, and the card leaves when the queue no longer holds it. -->
       <div class="ask-credential" data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
         <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} />
       </div>
@@ -311,11 +353,9 @@
 </div>
 
 <style>
-  /* The same card as a proposal: its plane, its line above, its prose, and its action row. */
-  .ask { padding:var(--page-card-pad); background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
+  .ask { padding:var(--page-card-pad); background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
   .ask--alone { margin-top:var(--space-5); }
   .ask:not(.ask--alone), .ask-credential:not(.ask--alone) { margin-bottom:var(--space-3); }
-  /* Inside a Ticket's card the key request can follow the title directly. */
   .ask-credential:not(.ask--alone) { margin-top:var(--space-4); }
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }

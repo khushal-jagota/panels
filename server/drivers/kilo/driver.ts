@@ -19,6 +19,7 @@ export const kilo_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_KILO_EXECUTABLE', 'KILO_CONFIG'],
     reserved_environment_prefixes: ['KILO_'],
+    account_install: { kind: 'npm', package: '@kilocode/cli' },
     status_recipe: {
       executable_name: 'kilo',
       missing_binary_diagnosis: 'Install Kilo Code and put `kilo` on PATH.',
@@ -29,6 +30,13 @@ export const kilo_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update Kilo Code on the machine that runs it.',
     },
+    sign_in: {
+      kind: 'command',
+      arguments: ['account', 'login', '--device'],
+      link: /https:\/\/uts\.kiloapps\.io\/device\S*/,
+      code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
+    sign_out: { kind: 'command', arguments: ['account', 'logout'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

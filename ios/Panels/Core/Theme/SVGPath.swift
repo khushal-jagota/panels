@@ -1,8 +1,6 @@
 import CoreGraphics
 import Foundation
 
-/// A small reader for SVG path data: the commands the icon set uses (M L H V C S Q A Z,
-/// absolute and relative). Arcs become cubic curves.
 enum SVGPath {
     static func path(_ data: String) -> CGPath {
         let path = CGMutablePath()
@@ -18,7 +16,6 @@ enum SVGPath {
             switch command.uppercased().first! {
             case "M":
                 current = point(); start = current; path.move(to: current); lastControl = nil
-                // Coordinates after a move continue as lines.
                 command = relative ? "l" : "L"
             case "L": current = point(); path.addLine(to: current); lastControl = nil
             case "H": current.x = (relative ? current.x : 0) + tokens.number(); path.addLine(to: current); lastControl = nil
@@ -48,7 +45,6 @@ enum SVGPath {
         return path
     }
 
-    /// An SVG arc as cubic curves (the endpoint-to-centre conversion of the SVG spec).
     private static func arc(_ path: CGMutablePath, from p0: CGPoint, to p1: CGPoint, rx rxIn: CGFloat, ry ryIn: CGFloat,
                             rotation: CGFloat, large: Bool, sweep: Bool) {
         var rx = abs(rxIn), ry = abs(ryIn)
@@ -111,7 +107,7 @@ enum SVGPath {
                 return c.isNumber || c == "-" || c == "." || c == "+"
             }
         }
-        /// A flag of an arc: one digit, which may run straight into the next number.
+        /// An SVG arc flag is one digit, which may run straight into the next number.
         mutating func flag() -> Bool {
             skipSeparators()
             guard at < characters.count else { return false }

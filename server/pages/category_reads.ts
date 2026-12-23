@@ -1,11 +1,10 @@
-/** Compose complete retained inputs inside the caller's read snapshot. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import * as datasets from '../datasets/data/index.ts';
 import type {
   CategoryChartProjection,
   SourceHealthSummary,
   MeasureValue,
-} from '../../web/src/lib/pageKit/contracts.ts';
+} from '../shared/pages.ts';
 import type { Definitions, MeasureDate } from '../measures/contracts.ts';
 import {
   earliest_retained_date,
@@ -32,7 +31,6 @@ import { MAX_PROJECTED_CHART_DATES, MAX_DEMANDED_MEASURE_DATES } from './configu
 export interface ReadOptions {
   first_date?: string | null;
   last_date?: string | null;
-  /** The ranges to build for each chart that a client asks for. Absent: every range. */
   show?: ChartSelection;
 }
 export type ChartSelection = ReadonlyMap<string, ReadonlySet<ChartRangeId>>;

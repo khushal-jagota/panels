@@ -30,7 +30,6 @@ const load = () => execSync('uptime').toString().match(/load averages?: ([\d.]+)
     let trace = null;
     if (doTrace) { trace = []; cdp.on('Tracing.dataCollected', (e) => trace.push(...e.value)); await cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8.execute', 'blink.user_timing'] } }); }
     await page.mouse.click(box.x + Math.min(box.width / 2, 80), box.y + box.height / 2);
-    // settle: no added nodes for 1200 ms and no request in flight for 1200 ms, max 12 s
     let settled = false; const tEnd = Date.now() + 20000; let lastReqCount = -1, lastChange = Date.now();
     while (Date.now() < tEnd) {
       await page.waitForTimeout(150);
@@ -46,7 +45,6 @@ const load = () => execSync('uptime').toString().match(/load averages?: ([\d.]+)
     const reqs = log.reqs.slice(r0).map((r) => ({ at: Math.round(r.start - wall0), dur: Math.round(r.dur), ttfb: Math.round(r.ttfb || 0), wire: r.wire, bytes: r.bytes || 0, u: r.u.replace(/conv_[a-f0-9]+/g, 'conv_X').replace(/(t|si)_[a-z0-9]{6,}/g, '$1_X').slice(0, 120), st: r.st }));
     const ws = log.ws.slice(w0).map((f) => ({ at: f.t - wall0, dir: f.dir, len: f.len, k: f.k || f.head.slice(0, 90) }));
     const first = rec.adds[0]?.[0] ?? null; const lastAdd = rec.adds.at(-1)?.[0] ?? null;
-    // "main content" time: the add burst holding the most nodes
     const big = rec.adds.reduce((m, a) => (a[1] > (m?.[1] ?? 0) ? a : m), null);
     const res = { name, load: load(), settled, firstAdd: first, bigAdd: big, lastAdd, addedNodes: rec.adds.reduce((s, a) => s + a[1], 0), longTaskMs: rec.lt.reduce((s, a) => s + a[1], 0), lt: rec.lt, gaps: rec.gaps.slice(0, 12), ev: rec.ev, nodes: rec.nodes, rows: rec.rows, hash: rec.hash.replace(/conv_[a-f0-9]+/, 'conv_X'), reqs, ws, blocked: log.blocked.slice(b0).map((b) => b.m + ' ' + b.u.replace(BASE, '')), adds: rec.adds };
     await page.screenshot({ path: `${out}.${results.length}.${name}.png` });

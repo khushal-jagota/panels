@@ -1,5 +1,3 @@
-// This shell page uses the ordinary server API. It exposes no native action.
-// This bundled page has no workspace edits or attachments.
 window.__panelsPrepareScreenReplacement = async () => true;
 const status = document.getElementById('status');
 const address = document.getElementById('server-address');
@@ -7,7 +5,6 @@ const errorIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" st
 let answer;
 let macAvailable = false;
 
-// All server-provided text uses textContent, including refusal details and the address.
 function render(line, { note = '', quiet = false, error = false, loading = false, action = null, updating = false } = {}) {
   status.replaceChildren();
   const content = document.createElement('div');

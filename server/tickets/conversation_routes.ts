@@ -1,9 +1,9 @@
 import { delete_ticket, preview_deletion } from './deletion.ts';
 import { discover_model, require_usable_model } from '../conversation/backend_state.ts';
-/** Ticket and Chief conversation routes. Runtime helpers own associations and execution. */
 import { apply } from './core/apply.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { requestContext } from '../core/authority/identity.ts';
 import { CHIEF, PlannerError } from '../core/contracts.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
@@ -15,14 +15,15 @@ import {
   conversation_message_content,
   delivery_fate_json,
 } from '../conversation/http.ts';
-import { video_send_admission } from '../conversation/video_send_admission.ts';
-import { ConversationMessageFiles as FileConversationMessageFiles } from '../conversation/record/message_files.ts';
+import { attachment_send_admission } from '../conversation/attachment_send_admission.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import type { ConversationStartValues } from '../runtime/logic/conversation_start_resolution.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { send_message } from '../message_delivery/service.ts';
+import { declared_client } from '../client_versions/identity.ts';
 import { run_owner_send, type OwnerSendTarget } from '../message_delivery/owner_sends.ts';
 import * as data from './data/index.ts';
+import { keep_proposal_message } from '../proposal_editor/messages.ts';
 import { ticket_detail, ticket_json } from './views.ts';
 import { body_str, body_opt_str } from './routes.ts';
 import { ticket_start_values } from './resource_versions.ts';
@@ -63,7 +64,6 @@ async function resolve_configuration(
   };
 }
 export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
-  const files = new FileConversationMessageFiles(services.config.db_path);
   app.post<{ Params: { ticket_id: string } }>(
     '/tickets/:ticket_id/recheck-worker-cleanup',
     async (request) => {
@@ -102,7 +102,9 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     const ticket = services.database.write((tx) =>
       apply(tx, 'employee_configuration', request.params.ticket_id, { ...resolved, now }),
     );
-    return services.database.read((sql) => ticket_detail(sql, ticket.id, now));
+    return services.database.read((sql) =>
+      ticket_detail(sql, ticket.id, now, requestContext(request, sql).principal),
+    );
   });
   app.post<{
     Params: {
@@ -118,6 +120,9 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         'a launch configuration needs both a backend and a model',
       );
     }
+    const rerun_command = request.body.rerun_command === true;
+    if (rerun_command && backend !== null)
+      throw new PlannerError('validation', 'a rerun of a command takes no launch configuration');
     const effort = body_opt_str(request.body, 'employee_launch_reasoning_effort');
     const resolved =
       backend !== null && model !== null
@@ -130,6 +135,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       request.params.ticket_id,
       {
         now: () => services.clock.nowUnix(),
+        rerun_command,
         write_employee_configuration:
           resolved === null
             ? null
@@ -158,26 +164,8 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     Params: {
       ticket_id: string;
     };
-  }>('/tickets/:ticket_id', async (request, reply) => {
+  }>('/tickets/:ticket_id', async (request) => {
     const query = new URL(request.url, 'http://panels.invalid').searchParams;
-    const raw_force = query.getAll('force').at(-1);
-    let force = false;
-    if (raw_force !== undefined) {
-      if (['true', 't', 'yes', 'y', 'on', '1'].includes(raw_force.toLowerCase())) force = true;
-      else if (!['false', 'f', 'no', 'n', 'off', '0'].includes(raw_force.toLowerCase())) {
-        reply.code(422).send({
-          detail: [
-            {
-              type: 'bool_parsing',
-              loc: ['query', 'force'],
-              msg: 'Input should be a valid boolean, unable to interpret input',
-              input: raw_force,
-            },
-          ],
-        });
-        return;
-      }
-    }
     const deleted = await delete_ticket(
       {
         database: services.database,
@@ -185,26 +173,23 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         principal: services.identity(request).principal,
         id: request.params.ticket_id,
       },
-      force,
       query.get('confirmation'),
       () => services.clock.nowUnix(),
     );
     return { ok: true, ...deleted };
   });
-  app.get('/chief/conversation', async () => ({
-    conversation_id: conversation_start.read_agent_conversation(
-      services.database,
-      CHIEF_SETTINGS_KEY,
-    ),
+  const chat = '/managers/chief/conversation';
+  app.get(chat, async () => ({
+    conversation_id: conversation_start.read_agent_conversation(services.database, CHIEF_AGENT_KEY),
   }));
-  app.get('/chief/conversation/start-values', async () =>
+  app.get(chat + '/start-values', async () =>
     start_values_json(conversation_start.agent_resolve(services.database)),
   );
-  app.post('/chief/conversation/reset', async (request) => {
+  app.post(chat + '/reset', async (request) => {
     await conversation_start.reset_agent_conversation(
       conversations(services),
       services.database,
-      CHIEF_SETTINGS_KEY,
+      CHIEF_AGENT_KEY,
       services.identity(request).principal,
     );
     return { conversation_id: null };
@@ -234,9 +219,10 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       ticket_json(data.read_ticket(sql, request.params.ticket_id), now),
     );
   });
-  for (const kind of ['chief', 'ticket'] as const) {
-    const path =
-      kind === 'chief' ? '/chief/conversation/send' : '/tickets/:ticket_id/conversation/send';
+  for (const { kind, path } of [
+    { kind: 'chief' as const, path: chat + '/send' },
+    { kind: 'ticket' as const, path: '/tickets/:ticket_id/conversation/send' },
+  ]) {
     app.post<{
       Params: {
         ticket_id?: string;
@@ -256,12 +242,26 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         identity.principal,
         target,
         parsed,
-        async (body, remember_destination, recording_receipt) => {
+        async (sent, recording_receipt) => {
+          const { proposal_stage: place, sender_message_id: message_id } = sent;
+          const body =
+            kind === 'chief' && place && message_id !== null
+              ? {
+                  ...sent,
+                  content: services.database.write((tx) =>
+                    keep_proposal_message(tx, {
+                      message_id,
+                      place,
+                      content: sent.content,
+                      now: services.clock.nowUnix(),
+                    }),
+                  ),
+                }
+              : sent;
           const created_conversation_id = conversation_start.new_conversation_id();
-          const admission = video_send_admission(
+          const admission = attachment_send_admission(
             services.database,
             services.config.db_path,
-            files,
             body.content,
             body.sender_message_id,
             { kind, id: target.id, expected_conversation_id: body.conversation_id },
@@ -274,14 +274,9 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
             services.clock,
             identity,
             target,
-            remember_destination(
-              admission !== null
-                ? (id) => admission.content(id)
-                : (id) =>
-                    conversation_message_content(files, id, body.content, {
-                      sender_message_id: body.sender_message_id,
-                    }),
-            ),
+            admission !== null
+              ? (id) => admission.content(id)
+              : async (id) => conversation_message_content(id, body.content),
             body.mode,
             {
               admission,
@@ -300,6 +295,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
             ...delivery_fate_json(delivered.fate),
           };
         },
+        declared_client(request.headers['x-panels-client']),
       );
     });
   }

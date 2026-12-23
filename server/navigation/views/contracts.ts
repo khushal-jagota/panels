@@ -1,7 +1,6 @@
 import type { ConversationActivity } from '../../conversation/activity.ts';
-import type { RecordKind } from '../../../web/src/lib/navigation/contracts.ts';
+import type { RecordKind } from '../../shared/navigation.ts';
 export type Key = readonly [kind: string, id: string];
-/** Navigation records arrive from the canonical source derivation, not request bodies. */
 export type Fact = Record<string, any>;
 export interface ProjectionMetadata {
   kind: string;
@@ -29,7 +28,7 @@ export interface Membership {
   title_key: Buffer;
   id_key: Buffer;
 }
-/** Intl exposes comparison rather than ICU sort-key bytes. Persist its complete operands. */
+/** Intl exposes only comparison, not ICU sort-key bytes, so persist the complete operands. */
 export interface SortOperand {
   mode: 'binary' | 'base' | 'variant';
   text: string;

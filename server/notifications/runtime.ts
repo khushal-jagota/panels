@@ -1,4 +1,3 @@
-/** Explicitly composed single-owner notification delivery. No constructor starts it. */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
@@ -10,6 +9,7 @@ import * as data from './data.ts';
 import * as apns_data from './apns_data.ts';
 import * as live_activity_data from './live_activity_data.ts';
 import { live_activity_payload, read_review_cards } from './live_activity.ts';
+import { next_refused_reply_push, record_refused_reply_push } from './refused_replies.ts';
 import { task_alert_is_current } from './attention.ts';
 import { desktop_notification_streams } from './desktop_streams.ts';
 export interface NotificationLoopOptions {
@@ -56,7 +56,6 @@ export class NotificationLoop {
       const now = clock.nowUnix();
       const allowed: Parameters<typeof data.queue_deliveries>[2] = [];
       database.write((sql) => data.queue_deliveries(sql, now, allowed));
-      // Desktop apps get each new notification once, after its decision commits.
       const desktop = desktop_notification_streams(database);
       if (desktop.listening)
         for (const { edge, intent } of allowed)
@@ -99,6 +98,21 @@ export class NotificationLoop {
           if (this.expired) return sent;
           database.write((sql) => apns_data.record_result(sql, delivery, result, send_now));
         }
+        for (let after = 0; !this.stop_requested;) {
+          const send_now = clock.nowUnix();
+          const push = database.read((sql) => next_refused_reply_push(sql, after, send_now));
+          if (push === null) break;
+          after = push.message_order;
+          sent++;
+          const result = await apns_adapter.send(push.delivery, {
+            server_url: origin,
+            now: send_now,
+          });
+          if (this.expired) return sent;
+          database.write((sql) =>
+            record_refused_reply_push(sql, after, push.delivery, result, send_now),
+          );
+        }
       }
       if (apns_adapter && !this.stop_requested)
         sent += await this.push_live_activities(apns_adapter);
@@ -107,7 +121,6 @@ export class NotificationLoop {
       admission?.release();
     }
   }
-  /** Tell each phone's Review Live Activity what the queue holds. Writes only when it sends. */
   private async push_live_activities(apns_adapter: APNsAdapter): Promise<number> {
     const { database, clock } = this.options;
     const devices = database.read((sql) => live_activity_data.live_activity_devices(sql));
@@ -199,7 +212,6 @@ export class NotificationLoop {
     const sends = Promise.allSettled([...this.pending, ...(this.active ? [this.active] : [])]);
     this.shutdown_settlement = Promise.resolve().then(async () => {
       await sends;
-      // A live send still owns the adapter. Close only after every send actually ended.
       await this.options.apns_adapter?.close();
     });
     this.closing = observe_shutdown(

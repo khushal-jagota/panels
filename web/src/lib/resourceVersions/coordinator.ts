@@ -5,17 +5,12 @@ import type { ResourceQueryData } from './query';
 import { RESOURCE_VERSION_BATCH_SIZE } from './config';
 
 type Version = { epoch: string; revision: string | null };
-/**
- * One body read that a round started and that did not settle yet.
- *
- * `wanted` is set when a later round finds this query changed while the read is in
- * flight: the version that round saw, or `true` when there is no version to compare.
- * `settled` resolves with the one read that followed this one, or null.
- */
 type Reading = { wanted: Version | true | null; settled: Promise<Reading | null> };
 
-/** Whether the body on screen is the server's. A body whose last read failed is not: the
- *  error stays on screen until a read succeeds, even when the revision did not change. */
+/**
+ * A body whose last read failed is not current; the error stays until a read succeeds, even when
+ * the revision did not change.
+ */
 function current(query: Query, version: Version | undefined): boolean {
   const data = query.state.data as ResourceQueryData | undefined;
   return !!version && version.revision !== null && !!data && query.state.status !== 'error' &&
@@ -23,20 +18,14 @@ function current(query: Query, version: Version | undefined): boolean {
 }
 
 /**
- * One active revision probe and one pending round, regardless of commit volume.
- *
- * A round checks revisions and starts a read for each changed body. It does not wait for
- * those reads, so one slow body cannot hold the next round or any other body. A later
- * round leaves a read in flight alone, because a restart on each round can keep a slow
- * read from ever finishing. That read is followed by at most one more read of the same
- * body, and only a round sets that up, so the reads cannot feed themselves.
+ * Later rounds must leave an in-flight read alone, or a slow read never finishes, and only a
+ * round may queue its one follow-up read.
  */
 export function createResourceCoordinator(client: QueryClient) {
   let generation = 0;
   let pending = false;
   let probing: Promise<void> | null = null;
   let controller: AbortController | null = null;
-  /** Resolves when the bodies that the last round found changed are on screen. */
   let shown: Promise<void> = Promise.resolve();
   const reading = new Map<Query, Reading>();
 
@@ -105,8 +94,8 @@ export function createResourceCoordinator(client: QueryClient) {
       waits.push(started.settled.then(next => next?.settled));
     }
     if (changed.size) {
-      // An initial V1 read can still be in flight after the probe observes V2.
-      // Explicit cancellation makes that first read lose authority too.
+      // An initial read can still be in flight after a newer probe; cancelling it makes that read
+      // lose authority.
       await client.cancelQueries({ predicate: query => changed.has(query) });
       if (expectedGeneration !== generation) return;
       for (const query of changed) waits.push(read(query, expectedGeneration).settled);
@@ -115,7 +104,14 @@ export function createResourceCoordinator(client: QueryClient) {
   }
 
   return {
-    /** Resolves when the revision check ended and the bodies that it found changed are on screen. */
+    /** Read one shown body now, without a revision check. Its change is already known. */
+    readNow(queryKey: readonly unknown[]): void {
+      const query = client.getQueryCache().find({ queryKey, exact: true });
+      if (!query?.isActive()) return;
+      const started = reading.get(query);
+      if (started) started.wanted = true;
+      else read(query, generation);
+    },
     refresh(): Promise<void> {
       pending = true;
       if (!probing) {

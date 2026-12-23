@@ -1,4 +1,6 @@
 {
+  "versions": ["1.2.3", "1.0.125", null, null, null],
+  "ordering": [true, false, true],
   "probes": [
     {
       "name": "codex-native-saved-login",
@@ -82,10 +84,10 @@
         "default_reasoning_effort": "medium",
         "update_advisory": {
           "install_method": "native",
-          "update_command": "codex update",
+          "update_command": "/synthetic/bin/codex update",
           "latest_version": null,
           "update_available": false,
-          "detail": "Regular Staff can run this backend's own update command; there is no newer version to report."
+          "detail": "Run the updater on this machine to check for a new version."
         },
         "diagnoses": [],
         "read_at": null,
@@ -132,10 +134,10 @@
         "default_reasoning_effort": null,
         "update_advisory": {
           "install_method": "native",
-          "update_command": "codex update",
+          "update_command": "/synthetic/bin/codex update",
           "latest_version": null,
           "update_available": false,
-          "detail": "Regular Staff can run this backend's own update command; there is no newer version to report."
+          "detail": "Run the updater on this machine to check for a new version."
         },
         "diagnoses": [
           "`codex` is not signed in. Run `codex login` in a terminal.",
@@ -265,7 +267,7 @@
       ]
     },
     {
-      "name": "claude-manual-unavailable",
+      "name": "claude-homebrew-unavailable",
       "card": {
         "backend_key": "claude",
         "installed": true,
@@ -282,11 +284,11 @@
         "default_model_id": null,
         "default_reasoning_effort": null,
         "update_advisory": {
-          "install_method": "manual_only",
-          "update_command": null,
+          "install_method": "homebrew",
+          "update_command": "/opt/homebrew/bin/brew upgrade --cask claude-code",
           "latest_version": null,
           "update_available": false,
-          "detail": "Regular Staff only updates `claude` from this machine's user-local npm prefix; update this installation on the machine itself."
+          "detail": "Run the updater on this machine to check for a new version."
         },
         "diagnoses": [
           "`claude --version` did not report a version, so Regular Staff cannot tell which one is installed.",
@@ -812,7 +814,7 @@
           "update_command": null,
           "latest_version": null,
           "update_available": false,
-          "detail": "Regular Staff only updates `codex` from this machine's user-local npm prefix; update this installation on the machine itself."
+          "detail": "Update this copy of Codex with its installer on this machine. The administrator can specify its updater in /etc/panels/backend-updates.json."
         },
         "diagnoses": [],
         "read_at": null,
@@ -1013,8 +1015,8 @@
         "version": "0.150.0",
         "identity": {
           "status": "authenticated",
-          "account_label": "Logged in using ChatGPT",
-          "detail": null,
+          "account_label": null,
+          "detail": "Logged in using ChatGPT",
           "login_command": "codex login"
         },
         "available_models": [
@@ -1072,8 +1074,8 @@
         "version": "0.150.0",
         "identity": {
           "status": "authenticated",
-          "account_label": "Logged in using ChatGPT",
-          "detail": null,
+          "account_label": null,
+          "detail": "Logged in using ChatGPT",
           "login_command": "codex login"
         },
         "available_models": [
@@ -1135,8 +1137,8 @@
         "version": "0.150.0",
         "identity": {
           "status": "authenticated",
-          "account_label": "Logged in using ChatGPT",
-          "detail": null,
+          "account_label": null,
+          "detail": "Logged in using ChatGPT",
           "login_command": "codex login"
         },
         "available_models": [
@@ -1194,8 +1196,8 @@
         "version": "0.150.0",
         "identity": {
           "status": "authenticated",
-          "account_label": "Logged in using ChatGPT",
-          "detail": null,
+          "account_label": null,
+          "detail": "Logged in using ChatGPT",
           "login_command": "codex login"
         },
         "available_models": [
@@ -1260,8 +1262,8 @@
           "version": "0.150.0",
           "identity": {
             "status": "authenticated",
-            "account_label": "Logged in using ChatGPT",
-            "detail": null,
+            "account_label": null,
+            "detail": "Logged in using ChatGPT",
             "login_command": "codex login"
           },
           "available_models": [
@@ -1362,8 +1364,8 @@
           "version": "0.150.0",
           "identity": {
             "status": "authenticated",
-            "account_label": "Logged in using ChatGPT",
-            "detail": null,
+            "account_label": null,
+            "detail": "Logged in using ChatGPT",
             "login_command": "codex login"
           },
           "available_models": [

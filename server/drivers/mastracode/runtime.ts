@@ -67,10 +67,14 @@ function catalog(host: Host | null, custody?: ExecutorCatalogCustody) {
   const reads = new Set<Promise<unknown>>();
 
   const status: DriverStatus = {
-    // The version comes from the package, not the CLI.
     version_detects_upgrade: false,
+    async read_version(environment) {
+      const executable = environment.executable_path(driver.manifest.executable.name);
+      return executable
+        ? ((await installation(executable).catch(() => null))?.version ?? null)
+        : null;
+    },
     probe: (context) => {
-      // The card only requests --version. Use the same package as the session.
       const environment: typeof context.environment = Object.create(context.environment);
       environment.run = async ([executable]) => {
         const pkg = await installation(executable).catch(() => null);

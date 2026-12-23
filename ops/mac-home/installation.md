@@ -14,6 +14,10 @@ A disposable test home can share an account with `--isolated-providers --skip-co
 Use only its private provider folders. Use its absolute `ROOT/app/bin/panels` command.
 The test home does not create, replace, or remove the account command.
 
+## Set up on a Mac with the app
+
+On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 800 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
+
 ## Install with one command
 
 The server release carries its own Node. The installer needs `curl` and Python 3.11.8 or newer. The Mac requires macOS 15 or newer.
@@ -28,24 +32,28 @@ On Linux, use the machine account's `~/.local/bin` or the system bin directories
 
 Setup uses the host's time zone for attention and daily measures. To choose a different IANA time zone, add an option like `--time-zone Asia/Tokyo` after `home` in the command.
 
-<!-- panels-desktop-install-command -->
 ```sh
 (panels_setup=$(mktemp) && trap 'rm -f -- "$panels_setup"' EXIT && curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$panels_setup" 'https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_install.py' && python3 "$panels_setup" home)
 ```
 
 The command uses the official public releases. Anyone can download them without a GitHub login.
-It selects a publication from the trusted release workflow on `main`.
+It selects the newest [trusted release](../../docs/deployment.md#which-release-is-trusted) that has a package for this machine.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
-It refuses an existing installation root, service name, or occupied port.
+It refuses an existing installation root, service name, or occupied port. It also refuses a Mac account that already does work for another home.
+It also refuses if a numbered folder next to the root, such as `PanelsHome-2`, holds a server that moved back to this machine.
+Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
+If the path exceeds that limit, choose a shorter `--root`.
 It starts only the new server and machine code.
 It checks the exact release health and an accepted machine connection before it reports its address.
-It refuses an existing `~/.local/bin/panels`, then writes a small command there that runs the installed app.
+It writes a small command to `~/.local/bin/panels` that runs the installed app. If a command is already there, it stays, and the installer names this home's own command, `app/bin/panels` in the installation root.
 
 The Mac default root is `~/Library/Application Support/PanelsHome`. The service name is `com.panels.home`.
 Linux uses `~/.local/share/panels-home` and the user service `com.panels.home.service`.
 Both hosts schedule the backup at 02:30 each day, maintenance at 03:15 each day, and the stall watchdog every 30 seconds.
 Linux uses a user service and timer for each job, for example `com.panels.home.backup.service` and `com.panels.home.backup.timer`.
-The server service and its separate machine service restart after an exit.
+The server service and its separate machine service restart 5 seconds after an exit. Each gets 90 seconds to stop.
+Each update writes the home's service files again from the new release and keeps their environment.
+On Linux, put your own settings in a drop-in file, for example `com.panels.home.service.d/local.conf`.
 Apple Silicon registers the server and machine jobs for this installation and future logins.
 The machine job uses the server label plus `.machine`, for example `com.panels.home.machine`.
 Linux adds `.service` to that label.
@@ -67,6 +75,7 @@ The server archive supplies both programs at the same revision. A second downloa
 Use `--isolated-providers` for disposable checks. It prevents account skill links and uses private provider folders.
 If setup fails, it stops its new machine job before the server jobs.
 It removes only its created root, links, and unit files.
+After a power loss during setup, the root keeps the file `installation-unfinished.json`. The Mac app then offers to remove that root and start again.
 Existing roots and services remain untouched. If cleanup cannot confirm a stopped job, setup retains its files and reports that job.
 No existing home is restarted or replaced. Updates still use the owner Update action.
 Mac updates stop this installation's home and auxiliary jobs before replacement.
@@ -75,20 +84,54 @@ An update also supplies maintenance and watchdog jobs to older two-job homes, wi
 Foreign login links cause an error and remain unchanged.
 An auxiliary restart failure after accepted health does not restore the previous database.
 
+## Put Regular Staff on a Linux server
+
+A rented Linux x86_64 server with systemd can hold the home. One script does the install and
+step 4 below for you. Run it as root, or with sudo:
+
+```sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
+```
+
+The server must run a Linux distribution that the release supports, today Debian 13 or
+Ubuntu 24.04. The script makes a `panels` user with lingering and installs the home as that
+user. If that user cannot run `git`, the script installs it from the distribution's own packages.
+It installs Tailscale with Tailscale's own script and runs `tailscale up`. Open the sign-in
+address that it prints, and sign in as the owner.
+The Tailscale login that adds the server becomes the allowed login. The server's Tailscale
+name becomes the origin. The script writes the three trusted ingress settings, restarts the
+home, checks that it refuses a loopback caller, and runs `tailscale serve`. If your tailnet has no HTTPS
+certificates yet, it prints an address to turn them on and waits. Add `-s -- --time-zone ZONE`
+after `sh` to choose the home's time zone.
+
+The script looks at the server before its first change. It changes nothing if a home is already
+there, also under another user, if port 8767 is in use, if Tailscale Serve already shares
+something at the same address, or if the server is too small. It needs 9 GB of free disk and
+2 GB of memory. If a setup did not finish, run the command again. It continues also after a lost
+connection or a stop during the install. A note in `/var/lib/regular-staff-setup` names the home
+that the setup made and its settings.
+
+In some cases the note does not fit the home. The script then says that a home is already there,
+and changes nothing. This happens if you changed the settings, installed the home again or turned
+Serve on yourself. It also happens if the server restarted, or the script was killed, between the
+install of the home and the note. Then finish by hand with "Reach the home from a different device" below.
+
+The desktop app does the same with the server's address and password, or with the Mac's own
+SSH key. It runs this script as a system job, shows each step, and signs out. It never saves
+the password. It remembers the server's host key at the first connection, and sends no password
+if the key changed. The server must join the same Tailscale account as the Mac.
+
+Make the first project with the Chief, because a terminal on the server is not the owner.
+
 ## After the install
 
 The installer prints the local address. Do these steps in this order. Each step names how to check it.
 
-### 1. Sign in to a provider
+### 1. Install an agent and sign in
 
-Provider logins belong to this machine. The server never holds them. Sign in as the account that runs the home:
+A release holds no agent. A new home opens at "Choose your agents". Later, open Settings → Backends. In both places, Sign in also installs the agent. For a few agents, the page shows a command to run instead. The agent and its sign-in belong to this machine, in the account that runs the home. The server never holds a provider login.
 
-```sh
-codex login          # Codex
-claude auth login    # Claude
-```
-
-Antigravity uses the sign-in of the `agy` command. Check a login with `codex login status` or `claude auth status`.
+A copy that you installed yourself, and its sign-in, are used as they are. The page shows the version and the sign-in of each agent.
 
 ### 2. Choose the model of the Chief and the Managers
 
@@ -102,15 +145,17 @@ A new home has no projects. The browser app shows projects but does not make the
 panels project create --name "My project" --repository-url https://github.com/OWNER/REPO.git
 ```
 
-The installer puts `panels` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `panels`. Check with `panels project list`.
+The installer puts `panels` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If it said that another `panels` command stays, use the path that it gave. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `panels`. Check with `panels project list`.
 
-Make the first project before step 4. After step 4, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
+Make the first project before step 4. After step 4, whether you or the app did it, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
 
 For a private Project repository, configure Git access for each machine account that runs its Tickets. Check that account's access with `git ls-remote` before starting a Ticket. Configure push access only on machines that need it for approved work.
 
 ### 4. Reach the home from a different device
 
 The home listens on loopback. Tailscale Serve supplies HTTPS and the caller's login from your other devices.
+
+On a Mac, the Regular Staff app can do this step for you. In Settings, choose Add iPhone, or Add a machine and Continue. Then choose Turn on sharing. The app takes the login and address from Tailscale. The home restarts once. Turn on MagicDNS and HTTPS certificates for your tailnet first, or the app asks you to. The steps below do the same by hand, and they are the way for a Linux home.
 
 Configure owner access before you start Serve. Until the settings take effect, the server treats loopback callers as the owner.
 
@@ -126,16 +171,18 @@ Configure owner access before you start Serve. Until the settings take effect, t
 
    Set the allowed login to the exact Tailscale login for the owner.
 4. Restart the home. On Linux, run `systemctl --user restart com.panels.home.service` with your home service name. On Mac, use the stop and start steps below.
-5. Check that the owner-only endpoint below returns HTTP 403 on loopback. The empty request cannot create a machine.
+5. Check that the owner-only endpoint below answers `agent_forbidden` on loopback. The empty request cannot create a machine.
 
    ```sh
-   curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' \
+   curl --silent --show-error \
      --header 'Content-Type: application/json' --data '{}' \
      http://127.0.0.1:8767/api/machines/join-command
    ```
 
-   Use your home port if it differs. If the result differs from 403, keep the route closed and check the settings.
+   Use your home port if it differs. If the answer has another code, such as `validation`, keep the route closed and check the settings.
 6. Run `tailscale serve --bg http://127.0.0.1:8767` with your home port. Check the origin with `tailscale serve status`.
+
+If you give the Mac a new name in Tailscale later, open the Regular Staff app on that Mac and choose Use the new name. On a Linux home, change `trusted_ingress_canonical_origin` in step 3, then do steps 4 to 6 again. Your other devices then need the new address. A second machine that runs Workers must be installed again.
 
 Open the HTTPS address on a different device signed in to the allowed login. See [authority](../../docs/authority.md) for what the login decides.
 
@@ -156,6 +203,20 @@ panels machine join-command "Second machine" --home https://MACHINE.TAILNET.ts.n
 Run the printed command on the other machine. The same command supports Linux x86_64 and Apple Silicon.
 See the [Linux installation notes](../linux-executor/installation.md) or [Apple Silicon installation notes](../mac-executor/typescript-installation.md).
 The new machine signs in to its own providers, as in step 1.
+
+#### If the home gets a new address
+
+A second machine follows a moved server by itself. It cannot follow a new Tailscale name, because nothing answers under the old one. The home then shows the machine as away.
+
+1. On the home, open Settings → Machines. Under the machine that is away, open "Does Regular Staff have a new address?" and copy the line.
+2. On that machine, run the line in the account that runs Regular Staff.
+
+The machine asks the new address who answers there. It saves the address only for the same home, and then connects by itself. It needs no new installation and no new credential. The line holds no secret.
+
+The line fits a standard installation. For another one:
+
+- **Linux:** the program is `bin/panels` in the folder that `PLAN_APP_ROOT` names in `~/.config/systemd/user/panels-executor-typescript.service`. If `PLAN_EXECUTOR_ROOT` in that file is not `~/.local/share/panels/executor-typescript/data`, set the same variable before you run the line.
+- **Mac:** the program is `~/Deployments/PanelsExecutorTypeScript/bin/panels`.
 
 ## Regular Staff for iPhone
 

@@ -2,7 +2,7 @@
  * Every explicit conversation open lands at the bottom on its first visible frame and stays.
  *
  * The risk is an open that shows the thread before it is placed: a frame above the newest
- * line, a slide down to it, a body that grows after the reveal, a scope fetch that changes
+ * line, a slide down to it, a reply that moves after the reveal, a scope fetch that changes
  * the thread under the reader, or "Jump to latest" flashing on. Only real layout in a browser,
  * fed by a live server's tail and pages over a slow network, shows it. Each case reads the
  * thread on every animation frame from the first frame the thread is visible, for 1.5 s, with
@@ -10,7 +10,7 @@
  *
  * 1. The thread is at its bottom (within 2 px) on the first frame and every frame after.
  * 2. The bottom visible item on the first frame is the bottom visible item on the last.
- * 3. The thread does not grow by more than 2 px and never moves down by more than 2 px.
+ * 3. The last visible item keeps its lower edge within 2 px of its initial offset from the thread bottom.
  * 4. An idle open asks for no history page after it is revealed.
  * 5. "Jump to latest" never shows.
  *
@@ -28,13 +28,9 @@ import { chooseLens, post } from './support/conversation.ts';
 type Lens = 'full' | 'focus';
 
 type ProbeOptions = {
-  /** How long to read after the first visible frame. */
   windowMs: number;
-  /** How long to wait for the first visible frame. */
   waitMs: number;
-  /** An item whose distance from the thread's top each frame records. */
   trackKey: string | null;
-  /** A selector that must match before a visible frame counts as the first. */
   readyWhen: string | null;
 };
 
@@ -46,6 +42,7 @@ type Frame = {
   clientHeight: number | null;
   distance: number | null;
   bottomKey: string | null;
+  bottomInset: number | null;
   jump: boolean;
   entry: string | null;
   tracked: number | null;
@@ -55,7 +52,6 @@ type ProbeState = {
   frames: Frame[];
   done: boolean;
   failure: string | null;
-  /** Page fetches after the probe started, and after the first visible frame. */
   pageFetchesAfterStart: string[];
   pageFetchesAfterReveal: string[];
 };
@@ -74,14 +70,8 @@ declare global {
 
 const PROBE: ProbeOptions = { windowMs: 1500, waitMs: 15_000, trackKey: null, readyWhen: null };
 const LATENCY_MS = 80;
-/** No image extension, so the Markdown image stays unclaimed: a bare `<img>` with no size. */
 const IMAGE_URL = 'http://images.example.test/render?frame=1';
 
-/**
- * The page's own instruments, installed before the app's scripts. It records every history
- * page fetch on the page's clock, counts the live socket's frames, and defines the frame probe. A test can also take over
- * `document.visibilityState`, which is how it hides and shows the tab.
- */
 function installInstruments(setup: PageSetup): void {
   const fetches: { at: number; url: string }[] = [];
   window.__pageFetches = fetches;
@@ -91,7 +81,6 @@ function installInstruments(setup: PageSetup): void {
     if (url.includes('/view/pages')) fetches.push({ at: performance.now(), url });
     return original.call(window, input, init);
   };
-  // A hidden tab still hears the live socket. The count shows when the server's news has reached the page.
   const frames = { change: 0, subscription: 0 };
   window.__socketFrames = frames;
   const NativeSocket = window.WebSocket;
@@ -104,7 +93,6 @@ function installInstruments(setup: PageSetup): void {
           if (envelope.sub !== null) frames.subscription += 1;
           else if (envelope.kind === 'change') frames.change += 1;
         } catch {
-          // The app reads the frame and answers for a bad one.
         }
       });
     }
@@ -151,13 +139,17 @@ function installInstruments(setup: PageSetup): void {
       const jump = document.querySelector('[data-conversation-jump]') !== null;
       const entry = document.querySelector('[data-conversation-entry]')?.getAttribute('data-conversation-entry') ?? null;
       if (thread === null) {
-        state.frames.push({ t: now - first, visible: false, scrollTop: null, scrollHeight: null, clientHeight: null, distance: null, bottomKey: null, jump, entry, tracked: null });
+        state.frames.push({ t: now - first, visible: false, scrollTop: null, scrollHeight: null, clientHeight: null, distance: null, bottomKey: null, bottomInset: null, jump, entry, tracked: null });
       } else {
         const box = thread.getBoundingClientRect();
         let bottomKey: string | null = null;
+        let bottomInset: number | null = null;
         for (const item of Array.from(thread.querySelectorAll<HTMLElement>('[data-conversation-view-key]'))) {
           const rect = item.getBoundingClientRect();
-          if (rect.height > 0 && rect.top < box.bottom - 1 && rect.bottom > box.top + 1) bottomKey = item.dataset.conversationViewKey ?? null;
+          if (rect.height > 0 && rect.top < box.bottom - 1 && rect.bottom > box.top + 1) {
+            bottomKey = item.dataset.conversationViewKey ?? null;
+            bottomInset = box.bottom - rect.bottom;
+          }
         }
         const tracked = options.trackKey === null
           ? null
@@ -170,6 +162,7 @@ function installInstruments(setup: PageSetup): void {
           clientHeight: thread.clientHeight,
           distance: thread.scrollHeight - thread.clientHeight - thread.scrollTop,
           bottomKey,
+          bottomInset,
           jump,
           entry,
           tracked: tracked === null ? null : tracked - box.top,
@@ -182,7 +175,6 @@ function installInstruments(setup: PageSetup): void {
   };
 }
 
-/** A context with the lens chosen, conversation requests slowed, and the test image served. */
 async function measuredContext(
   newContext: (options?: BrowserContextOptions) => Promise<BrowserContext>,
   lens: Lens,
@@ -202,7 +194,6 @@ async function measuredContext(
   return context;
 }
 
-/** Open a screen with the instruments installed and wait for its first reconciliation. */
 async function openScreen(context: BrowserContext, server: ServerHandle, route: string, readySelector: string, setup: Partial<PageSetup> = {}): Promise<Page> {
   const page = await context.newPage();
   await page.addInitScript(installInstruments, { visibilityControl: setup.visibilityControl ?? false });
@@ -216,19 +207,37 @@ async function openScreen(context: BrowserContext, server: ServerHandle, route: 
   return page;
 }
 
-/** Wait until the dock has drawn and settled, so the open starts from rest. */
 async function dockReady(page: Page): Promise<void> {
   await page.locator('[data-conversation-rest-bar]').waitFor({ timeout: WAIT_MS });
   await dockStill(page);
 }
 
-/** Wait until no dock is opening or closing and every animation has ended. */
 async function dockStill(page: Page): Promise<void> {
   await expect(page.locator('[data-conversation-dock-transition]')).toHaveCount(0, { timeout: WAIT_MS });
   await settleAnimations(page);
 }
 
-/** Start the probe, do the action, and read the probe when its window ends. */
+/** Pause the dock clock partway so a slow runner still sends input during entry. */
+async function pauseDockUntil(page: Page, input: 'wheel' | 'keydown'): Promise<void> {
+  await page.evaluate((input) => {
+    const frame = window.requestAnimationFrame.bind(window);
+    let stop = Infinity;
+    let stopped = 0;
+    const opening = new MutationObserver(() => {
+      if (document.querySelector('[data-conversation-dock-transition]') === null) return;
+      stop = performance.now() + 100;
+      opening.disconnect();
+    });
+    opening.observe(document.body, { subtree: true, attributeFilter: ['data-conversation-dock-transition'] });
+    addEventListener(input, () => {
+      document.body.dataset.inputDuringOpen = String(document.querySelector('[data-conversation-dock-transition]') !== null);
+      stopped = Math.max(0, performance.now() - stop);
+      stop = Infinity;
+    }, { capture: true, once: true });
+    window.requestAnimationFrame = (callback) => frame((time) => callback(Math.min(time - stopped, stop)));
+  }, input);
+}
+
 async function measure(page: Page, action: (() => Promise<void>) | null, options: Partial<ProbeOptions> = {}): Promise<ProbeState> {
   if (action !== null) {
     await page.evaluate((probe) => window.__startOpenProbe(probe), { ...PROBE, ...options });
@@ -238,7 +247,6 @@ async function measure(page: Page, action: (() => Promise<void>) | null, options
   return await page.evaluate(() => window.__openProbe!);
 }
 
-/** Start the probe and show the tab in one task, so the first frame follows the return. */
 async function returnToTab(page: Page, options: Partial<ProbeOptions> = {}): Promise<ProbeState> {
   await page.evaluate((probe) => {
     window.__startOpenProbe(probe);
@@ -247,20 +255,17 @@ async function returnToTab(page: Page, options: Partial<ProbeOptions> = {}): Pro
   return await measure(page, null);
 }
 
-/** Frames are written into the test's output folder, which the browser job keeps. */
 async function attachFrames(testInfo: TestInfo, name: string, state: ProbeState): Promise<void> {
   const path = testInfo.outputPath(`${name}.frames.json`);
   writeFileSync(path, JSON.stringify(state, null, 1));
   await testInfo.attach(`${name}.frames.json`, { path, contentType: 'application/json' });
 }
 
-/** A screenshot only for a case that has just failed, before its page closes. */
 async function captureIfFailed(page: Page, testInfo: TestInfo, errorsBefore: number, name: string): Promise<void> {
   if (testInfo.errors.length === errorsBefore) return;
   await testInfo.attach(`${name}.png`, { body: await page.screenshot({ timeout: 5_000 }).catch(() => Buffer.alloc(0)), contentType: 'image/png' });
 }
 
-/** The five rules, as soft checks so every case of a test reports. */
 async function expectOpenAtBottom(testInfo: TestInfo, name: string, state: ProbeState, options: { idle?: boolean } = {}): Promise<void> {
   await attachFrames(testInfo, name, state);
   expect.soft(state.failure, `${name}: ${state.failure}`).toBeNull();
@@ -270,32 +275,23 @@ async function expectOpenAtBottom(testInfo: TestInfo, name: string, state: Probe
   const first = frames[0];
   const last = frames.at(-1)!;
   const shown = frames.filter((frame) => frame.visible);
-  // A thread shorter than its view is at its bottom by definition, which would prove nothing.
   expect.soft((last.scrollHeight ?? 0) - (last.clientHeight ?? 0), `${name}: the thread is long enough to scroll`).toBeGreaterThan(300);
   const offBottom = frames.filter((frame) => !frame.visible || frame.distance! > 2).map((frame) => `${frame.t.toFixed(0)} ms: ${frame.visible ? `${frame.distance} px above the bottom` : 'not visible'}`);
   expect.soft(offBottom, `${name}: rule 1, every frame at the bottom`).toEqual([]);
   expect.soft(first.bottomKey, `${name}: rule 2, the first frame's bottom item is the last frame's`).toBe(last.bottomKey);
-  const growth = Math.max(...shown.map((frame) => frame.scrollHeight!)) - (first.scrollHeight ?? 0);
-  expect.soft(growth, `${name}: rule 3, the thread grew after the reveal`).toBeLessThanOrEqual(2);
-  const downward = shown.slice(1).flatMap((frame, index) => {
-    const moved = frame.scrollTop! - shown[index].scrollTop!;
-    return moved > 2 ? [`${frame.t.toFixed(0)} ms: down ${moved} px`] : [];
-  });
-  expect.soft(downward, `${name}: rule 3, no downward jump`).toEqual([]);
+  // Older rows can increase both scrollHeight and scrollTop without moving the reply.
+  const shifts = shown.filter((frame) => frame.bottomInset === null || first.bottomInset === null ||
+    Math.abs(frame.bottomInset - first.bottomInset) > 2);
+  expect.soft(shifts, `${name}: rule 3, the last item's lower edge stays in place`).toEqual([]);
   if (options.idle !== false) expect.soft(state.pageFetchesAfterReveal, `${name}: rule 4, no history page after the reveal`).toEqual([]);
   expect.soft(frames.filter((frame) => frame.jump).map((frame) => `${frame.t.toFixed(0)} ms`), `${name}: rule 5, no Jump to latest`).toEqual([]);
 }
 
-// ---------------------------------------------------------------------------------------------
-// Fixture conversations on the scripted backend.
-
 type Host = {
-  /** The principal that writes the replies. */
   kind: 'ticket';
   id: string;
   label: string;
   conversation: string;
-  /** The owner's send route, which starts each later turn. */
   sendPath: string;
 };
 
@@ -326,13 +322,11 @@ const reply = (turn: number) =>
 
 const imageReply = `The render is below.\n\n![Render](${IMAGE_URL})`;
 
-/** A tool call that starts and finishes. */
 const tool = (id: string, kind: string, title: string, detail: string) => [
   { kind: 'tool_call_started', tool_call_id: id, title, tool_kind: kind, detail },
   { kind: 'tool_call_finished', tool_call_id: id, tool_call_status: 'completed', detail: `${title}: done` },
 ];
 
-/** The work of one turn: narration, a run of three tool calls, narration, one tool call, narration. */
 async function playWork(server: ServerHandle, host: Host, turn: number): Promise<void> {
   const call = `${host.conversation}-${turn}`;
   await post(server, `/api/test/signals/${host.conversation}/backend-news`, {
@@ -348,7 +342,6 @@ async function playWork(server: ServerHandle, host: Host, turn: number): Promise
   });
 }
 
-/** One whole turn. The first turn is the one the scripted start already opened. */
 async function playTurn(server: ServerHandle, host: Host, turn: number, text: string, options: { finish?: boolean } = {}): Promise<void> {
   if (turn > 1)
     await post(server, host.sendPath, { sender_label: 'Owner', mode: 'queue', content: [{ piece: 'text', text: `Question ${turn}: what changed, and what is next?` }] });
@@ -357,13 +350,11 @@ async function playTurn(server: ServerHandle, host: Host, turn: number, text: st
   if (options.finish !== false) await post(server, `/api/test/signals/${host.conversation}/finish`);
 }
 
-/** Four settled turns, then a last turn whose reply is `last`. */
 async function playConversation(server: ServerHandle, host: Host, last: string = reply(5)): Promise<void> {
   for (let turn = 1; turn <= 4; turn++) await playTurn(server, host, turn, reply(turn));
   await playTurn(server, host, 5, last);
 }
 
-/** A solid PNG of a fixed size, so an image with no stated dimensions has a real one. */
 function solidPng(width: number, height: number): Buffer {
   const table = Array.from({ length: 256 }, (_, n) => {
     let c = n;
@@ -397,14 +388,11 @@ function solidPng(width: number, height: number): Buffer {
 const TEST_IMAGE = solidPng(1200, 900);
 const ticketScreen = (ticket: string) => `[data-screen="ticket"][data-ticket-id="${ticket}"]`;
 const expand = (page: Page) => page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
-/** Wait until the open thread is drawn and visible, as the reader's tail has delivered it. */
 const threadShown = (page: Page) =>
   page.waitForFunction(() => {
     const thread = document.querySelector<HTMLElement>('[data-conversation-thread]');
     return thread !== null && thread.clientHeight > 0 && getComputedStyle(thread).visibility === 'visible' && thread.querySelector('[data-conversation-view-key]') !== null;
   }, undefined, { timeout: WAIT_MS });
-
-// ---------------------------------------------------------------------------------------------
 
 test('image and live replies open at the bottom on their first frame', async ({ signalServer: server, newContext }, testInfo) => {
   const image = await ticketHost(server, 'open-bottom-image', 'Image at the bottom');
@@ -420,8 +408,8 @@ test('image and live replies open at the bottom on their first frame', async ({ 
   expect(loaded).toBe(true);
   await imagePage.close();
 
-  // Live output is spooled only while a Full transcript watches a running turn, so one page
-  // watches while the output streams. The measured open is a second page.
+  // Live output is spooled only while a Full transcript watches a running turn, so a separate
+  // page watches while output streams.
   const live = await ticketHost(server, 'open-bottom-live', 'Live output at the bottom');
   const full = await measuredContext(newContext, 'full', [live]);
   for (let turn = 1; turn <= 3; turn++) await playTurn(server, live, turn, reply(turn));
@@ -455,7 +443,6 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   const work = await ticketHost(server, 'open-bottom-return', 'Return to the bottom');
   await playConversation(server, work);
   const long = await ticketHost(server, 'open-bottom-restoration', 'Restoration falls back');
-  // More items than one history page holds, so a line near the top is outside the tail.
   for (let message = 1; message <= 110; message++)
     await post(server, `/api/test/signals/${long.conversation}/message`, { kind: 'ticket', id: long.id, label: long.label, text: `Message ${message}. ` + 'A line of the long record. '.repeat(6) });
   await post(server, `/api/test/signals/${long.conversation}/finish`);
@@ -467,7 +454,6 @@ test('every way back to a conversation lands where it should', async ({ signalSe
       const element = document.querySelector<HTMLElement>('[data-conversation-thread]');
       return element !== null && element.clientHeight > 0 && element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
     }, undefined, { timeout: WAIT_MS });
-  /** Wheel up over the thread and wait until its scroll has ended. A thread already at its top does not scroll. */
   const scrollUp = async (page: Page, pixels: number) => {
     await thread(page).hover();
     const scrolls = await thread(page).evaluate((element) => {
@@ -479,13 +465,11 @@ test('every way back to a conversation lands where it should', async ({ signalSe
     await page.mouse.wheel(0, -pixels);
     if (scrolls) await page.evaluate(() => (window as unknown as { __wheelScrolled: Promise<void> }).__wheelScrolled);
   };
-  /** The page's visibility handlers run inside the event, so a drawn frame after it is enough. */
   const hideTab = async (page: Page) => {
     await page.evaluate(() => window.__setDocumentHidden!(true));
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
   };
   let replies = 0;
-  /** A reply arrives while the tab is hidden: the server's change notice and its rows reach the page, which holds them. */
   const replyWhileAway = async (page: Page) => {
     replies += 1;
     const before = await page.evaluate(() => ({ ...window.__socketFrames! }));
@@ -500,7 +484,6 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   await atBottom(page);
   await dockStill(page);
 
-  // (a) A tab that was at the bottom returns to the bottom, with what arrived while away.
   let errors = testInfo.errors.length;
   await hideTab(page);
   await replyWhileAway(page);
@@ -508,7 +491,6 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   await expect.soft(thread(page).getByText('Away reply 1.'), 'tab-return-at-bottom: the reply that arrived while away is shown').toBeVisible();
   await captureIfFailed(page, testInfo, errors, 'tab-return-at-bottom');
 
-  // (b) A tab the reader had scrolled up returns where it was, not at the bottom.
   errors = testInfo.errors.length;
   await scrollUp(page, 900);
   const held = await thread(page).evaluate((element) => {
@@ -528,7 +510,6 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   expect.soft(kept.frames.filter((frame) => (frame.distance ?? 0) <= 2).length, 'tab-return-scrolled-up: no frame at the bottom').toBe(0);
   await captureIfFailed(page, testInfo, errors, 'tab-return-scrolled-up');
 
-  // (c) Reopening from the dock lands at the bottom, however far up the reader had been.
   errors = testInfo.errors.length;
   await scrollUp(page, 600);
   await page.locator('[data-conversation-collapse]').click({ timeout: WAIT_MS });
@@ -537,8 +518,6 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   await expectOpenAtBottom(testInfo, 'dock-reopen', await measure(page, () => expand(page)));
   await captureIfFailed(page, testInfo, errors, 'dock-reopen');
 
-  // A switch of lens is a new reader, which opens at the bottom too. The old lens is on
-  // screen until the click, so the reading starts at the first frame after it.
   for (const [name, choice] of [['lens-switch-to-focus', 'focus'], ['lens-switch-to-full', 'full']] as const) {
     errors = testInfo.errors.length;
     await settleAnimations(page);
@@ -547,35 +526,16 @@ test('every way back to a conversation lands where it should', async ({ signalSe
     await captureIfFailed(page, testInfo, errors, name);
   }
 
-  // A reader who scrolls away while the dock is still opening is left where they went.
   errors = testInfo.errors.length;
   const open = (await thread(page).boundingBox())!;
   const pointer = { x: open.x + open.width / 2, y: open.y + open.height - 20 };
   await page.locator('[data-conversation-collapse]').click({ timeout: WAIT_MS });
   await page.locator('[data-conversation-state="rest"]').waitFor({ timeout: WAIT_MS });
   await dockStill(page);
-  // The thread's bottom edge stays put while the dock opens, so the pointer waits just above it.
   await page.mouse.move(pointer.x, pointer.y);
-  // The dock's move reads the frame clock. The clock stops part way until the wheel arrives, then
-  // goes on from there, so a slow runner cannot send the wheel after the open has ended.
-  await page.evaluate(() => {
-    const frame = window.requestAnimationFrame.bind(window);
-    let stop = Infinity;
-    let stopped = 0;
-    const opening = new MutationObserver(() => {
-      if (document.querySelector('[data-conversation-dock-transition]') === null) return;
-      stop = performance.now() + 100;
-      opening.disconnect();
-    });
-    opening.observe(document.body, { subtree: true, attributeFilter: ['data-conversation-dock-transition'] });
-    addEventListener('wheel', () => {
-      document.body.dataset.wheelDuringOpen = String(document.querySelector('[data-conversation-dock-transition]') !== null);
-      stopped = Math.max(0, performance.now() - stop);
-      stop = Infinity;
-    }, { capture: true, once: true });
-    window.requestAnimationFrame = (callback) => frame((time) => callback(Math.min(time - stopped, stop)));
-  });
-  // A scripted click, so the pointer stays where it is.
+  // Also cover browsers that do not anchor older rows for the reader.
+  await page.addStyleTag({ content: '[data-conversation-thread] { overflow-anchor: none; }' });
+  await pauseDockUntil(page, 'wheel');
   await page.locator('[data-conversation-expand]').evaluate((button: HTMLElement) => button.click());
   await page.waitForFunction((y) => {
     const opening = document.querySelector('[data-conversation-dock-transition] [data-conversation-thread][data-conversation-placement-ready="true"]');
@@ -583,26 +543,34 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   }, pointer.y, { timeout: WAIT_MS });
   await page.mouse.wheel(0, -2000);
   const fromBottom = () => thread(page).evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
-  await expect.soft(page.locator('body'), 'scroll-during-open: the wheel arrived while the dock was opening').toHaveAttribute('data-wheel-during-open', 'true');
-  // Read where the reader is once the open has ended.
+  await expect.soft(page.locator('body'), 'scroll-during-open: the wheel arrived while the dock was opening').toHaveAttribute('data-input-during-open', 'true');
   await dockStill(page);
   const left = await fromBottom();
   expect.soft(left, 'scroll-during-open: the reader is away from the bottom').toBeGreaterThan(300);
-  // Nothing marks the moment nothing more will move the thread, so this proof keeps a window.
   await page.waitForTimeout(800);
   expect.soft(Math.abs((await fromBottom()) - left), 'scroll-during-open: the reader stays there').toBeLessThanOrEqual(2);
   await captureIfFailed(page, testInfo, errors, 'scroll-during-open');
   await page.close();
 
-  // (d) A return whose saved line cannot be restored shows the bottom, without sliding to it.
   errors = testInfo.errors.length;
   const restoring = await openScreen(context, server, `#/workspace/${long.id}`, ticketScreen(long.id), { visibilityControl: true });
   await dockReady(restoring);
+  // A key during the fill must start from the newly placed bottom. Otherwise the
+  // prepend masks the Page Up and the next reply pulls the reader back down.
+  await pauseDockUntil(restoring, 'keydown');
   await expand(restoring);
   await threadShown(restoring);
   await atBottom(restoring);
-  // Scroll back until the oldest row has been read in from an older page. At the top, the thread
-  // reads in the page above, and the reader then stands below what it added.
+  const reading = thread(restoring);
+  await reading.locator('[data-more-initial-rows]').waitFor({ state: 'attached', timeout: WAIT_MS });
+  await reading.press('PageUp');
+  await expect(restoring.locator('body')).toHaveAttribute('data-input-during-open', 'true');
+  await dockStill(restoring);
+  await expect(reading).toHaveAttribute('data-conversation-position-owner', 'manual');
+  const text = 'A reply after Page Up.';
+  await post(server, `/api/test/signals/${long.conversation}/message`, { kind: long.kind, id: long.id, label: long.label, text });
+  await expect(reading.getByText(text)).toBeAttached();
+  await expect(reading).toHaveAttribute('data-conversation-position-owner', 'manual');
   const oldest = restoring.locator('[data-conversation-view-key="e1"]');
   for (let attempt = 0; attempt < 15 && (await oldest.count()) === 0; attempt++) {
     await scrollUp(restoring, 20_000);

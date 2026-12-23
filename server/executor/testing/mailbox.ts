@@ -1,4 +1,3 @@
-/** Fixed controls over one real mailbox and application database, without a host. */
 import { createInterface } from 'node:readline';
 import { getEventListeners } from 'node:events';
 import type { Database, SqlValue, ReadSql } from '../../core/database/contracts.ts';
@@ -90,7 +89,7 @@ changes.subscribe(() => {
       health: presence.health(),
       present: presence.is_present(),
       record: presence.record(),
-      sql: database.read(read_presence),
+      sql: database.read((sql) => read_presence(sql, machine_id)),
     });
 });
 const scalar = (value: unknown): number => {
@@ -356,8 +355,6 @@ async function presence_control(action: Action): Promise<unknown> {
       return p.accept_lease(action.args[0] as WireTypes['LeaseRequest']);
     case 'contact':
       return p.record_contact();
-    case 'refuse':
-      return p.refuse_old_websocket();
     case 'fence':
       return p.require_current(action.args[0] as Parameters<typeof p.require_current>[0]);
     case 'activity':
@@ -377,7 +374,7 @@ async function presence_control(action: Action): Promise<unknown> {
     case 'cursor_race': {
       const before = mailbox.high_sequence();
       const placed = database.write((tx) =>
-        data.insert_child_command(tx, action.args[1] as WireTypes['ChildCommand'], now),
+        data.insert_child_command(tx, action.args[1] as WireTypes['ChildCommand'], now, machine_id),
       );
       const reply = await p.accept_lease(action.args[0] as WireTypes['LeaseRequest']);
       return { placed, reply, cached: mailbox.high_sequence(), before };
@@ -406,7 +403,7 @@ async function presence_control(action: Action): Promise<unknown> {
       return reads + writes - before;
     }
     case 'stored':
-      return database.read(read_presence);
+      return database.read((sql) => read_presence(sql, machine_id));
     case 'reopen':
       await p.stop({ deadline: performance.now() / 1000 + 5 });
       await p.settled();
@@ -515,7 +512,6 @@ async function execute(action: Action): Promise<unknown> {
     case 'admission':
       return admission_control(action);
     case 'open':
-      // The previous fixture owner already completed its explicit stop controls.
       database?.close();
       signals = 0;
       trace = [];
@@ -554,7 +550,6 @@ async function execute(action: Action): Promise<unknown> {
       });
     case 'validate_lease': {
       if (!presence) presence_owner();
-      // Real transaction validation, without a protocol-version admission claim.
       const validator = presence as unknown as {
         validated_lease(
           sql: ReadSql,
@@ -588,7 +583,7 @@ async function execute(action: Action): Promise<unknown> {
           },
         },
         mailbox,
-        { changes },
+        { changes, machine_id },
       );
       try {
         await cold.stop({ deadline: performance.now() / 1000 + 5 });
@@ -666,9 +661,6 @@ async function execute(action: Action): Promise<unknown> {
     case 'inspect':
       return {
         open: mailbox.open_command_ids_of(action.child),
-        withdrawn: mailbox.prompt_withdrawn_at_replacement(action.child, action.turn),
-        rewritten: mailbox.prompts_written_again(),
-        late: mailbox.late_steers_left_by_a_restart(),
         start: mailbox.start_of(action.child),
         input: mailbox.command_for_input(action.key),
         row: mailbox.command_row(action.key),
@@ -732,8 +724,8 @@ async function execute(action: Action): Promise<unknown> {
       try {
         return reader.read((sql) =>
           action.ids.map((id) => ({
-            row: data.command_row(sql, id),
-            input: data.command_for_input(sql, id),
+            row: data.command_row(sql, id, machine_id),
+            input: data.command_for_input(sql, id, machine_id),
           })),
         );
       } finally {

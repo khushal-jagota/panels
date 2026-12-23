@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
@@ -10,18 +11,24 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { mutateJson, mutateJsonAndWaitForScreen } from "../lib/mutate";
+  import { readNow } from "../lib/resourceVersions/refresh";
+  import { FAILED_READ_RETRY_MS } from "../lib/resourceVersions/config";
+  import type { TicketState } from "../lib/ticketWorkspace/contracts";
+  import type { TicketValue } from "../lib/navigation/contracts";
   import { queries } from "../lib/queryCatalogue";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationConversationSignal, type NavigationTicketMasthead } from "../lib/navigation/presentation";
-  import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from "../lib/ticketSection";
+  import { rowAheadOfRead, settledFieldEdit, settledPartsEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from "../lib/ticketSection";
 
   import { workspaceAddress } from "../lib/workspaceAddress";
-  import { labelize } from "../lib/ui";
+  import { errorCode, labelize } from "../lib/ui";
+  import { canSendBack, isCommandStage } from "../lib/lifecycle";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import { conversationDock } from "../lib/conversation/layout/dock";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
   import { createConversationDismissal } from "../lib/conversation/dismissal";
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import { initialTicketConversationState } from "../lib/conversation/ticketConversationState";
   import {
     type DeliveredMessage,
@@ -36,6 +43,8 @@
   import WorkerErrorLine from "../components/WorkerErrorLine.svelte";
   import { WorkerRestart, provideWorkerRestart } from "../lib/workerRestart.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
+  import ReturnedDecision from "../components/ReturnedDecision.svelte";
+  import { forgetReturnedDecisions, returnedDecisions } from "../lib/review/decision";
   import TicketStageSection from "../components/TicketStageSection.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import ArtifactsBand from "../components/ArtifactsBand.svelte";
@@ -76,17 +85,49 @@
   let screenElement=$state<HTMLElement | null>(null);
   let currentView=$derived(navigation.selectors.effective);
   let currentMasthead=$derived(currentView ? navigation.presentationFor(currentView).ticketMastheadsById.get(stableId) : undefined);
-  // Held from the first render, so the page draws its title in its first frame.
-  let heldMasthead=$state.raw<NavigationTicketMasthead | undefined>(untrack(() => currentMasthead));
-  $effect(()=>{if(currentMasthead) heldMasthead=currentMasthead;});
-  let masthead=$derived(heldMasthead ? {...heldMasthead,
-    conversation_signal:navigationConversationSignal(currentView,heldMasthead.conversation_id)} : undefined);
-  const machineHealth = createQuery(() => ({...queries.executorHealth(masthead?.machine_id), enabled: masthead?.locale === EXTERNAL_LOCALE}));
-  const ticket = createQuery(() => queries.workspaceTicket(stableId));
+  const ticketQuery = queries.workspaceTicket(stableId);
+  const openedAt = Date.now();
+  // A failed read is read again by itself, because no change of the Ticket has to follow it.
+  const ticket = createQuery(() => ({ ...ticketQuery,
+    refetchInterval: ({ state }) => state.status === "error" && errorCode(state.error) !== "not_found" ? FAILED_READ_RETRY_MS : false }));
+  const healthyTicket = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
+  // Whether the server sent the Ticket on this visit. Before that, the copy of an earlier visit can
+  // be old. `isFetchedAfterMount` does not say this: a failed read sets it too.
+  const answered = $derived(ticket.dataUpdatedAt > openedAt || (ticket.isSuccess && ticket.fetchStatus === "idle"));
+  const sidebarRow = $derived.by(() => {
+    const record = currentView ? navigation.presentationFor(currentView).rawTicketsById.get(stableId) : undefined;
+    return record && !("integrity_error" in record.value) ? record.value as TicketValue & TicketState : undefined;
+  });
+  /** The title, line and state come from the sidebar until the server answers, and then from the read. */
+  const fromSidebar = $derived(answered && healthyTicket ? undefined : sidebarRow);
   let brokenTicket = $derived(isBrokenTicket(ticket.data) ? ticket.data : undefined);
-  let healthyTicket = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
+  // An earlier copy does not show if its stage or proposal is another one, or if the sidebar cannot
+  // say. So no decision goes out on it.
+  const oldCopy = $derived(healthyTicket !== undefined && !answered && (sidebarRow === undefined || healthyTicket.stage !== sidebarRow.stage
+    || (healthyTicket.pending_proposal?.proposal_id ?? null) !== (sidebarRow.proposal_field === null ? null : sidebarRow.proposal_id)));
+  let pageState = $derived<TicketState | undefined>(fromSidebar ?? healthyTicket);
+  let conversationId = $derived((fromSidebar ?? healthyTicket ?? sidebarRow)?.conversation_id ?? null);
+  let masthead = $derived.by((): NavigationTicketMasthead | undefined => {
+    const conversation_signal = navigationConversationSignal(currentView, conversationId);
+    if (fromSidebar || !healthyTicket) return currentMasthead && { ...currentMasthead, conversation_signal };
+    return { id: stableId, machine_id: healthyTicket.machine_id, locale: healthyTicket.locale, title: healthyTicket.title,
+      worker_type: healthyTicket.worker_type, workflow_label: healthyTicket.workflow?.label,
+      manager: healthyTicket.manager_id === null ? CHIEF_LABEL : healthyTicket.manager_title ?? "Manager",
+      managerOwner: healthyTicket.manager_id === null ? { kind: "chief" } : { kind: "manager", id: healthyTicket.manager_id },
+      conversation_id: conversationId, conversation_signal, worker_setup: healthyTicket.worker_setup };
+  });
+  // The sidebar hears of a change first. The page then reads at once, and does not wait for the
+  // next revision check.
+  let readFor: string | null = null;
+  $effect(() => {
+    const ahead = answered && healthyTicket && sidebarRow ? rowAheadOfRead(sidebarRow, healthyTicket) : null;
+    if (ahead === null || ahead === readFor) return;
+    readFor = ahead;
+    readNow(ticketQuery.queryKey);
+  });
+  const machineHealth = createQuery(() => ({...queries.executorHealth(masthead?.machine_id ?? ""), enabled: masthead?.locale === EXTERNAL_LOCALE}));
   // One restart for the red line and the conversation's "Not delivered" line.
-  const workerRestartAction = new WorkerRestart(() => stableId, () => Boolean(healthyTicket?.worker_error_reason));
+  const workerRestartAction = new WorkerRestart(() => stableId, () => Boolean(healthyTicket?.worker_error_reason) && !isCommandStage(healthyTicket));
   provideWorkerRestart(workerRestartAction);
   // What a conversation for this Ticket's worker would start on, asked of the server
   // because the server is what resolves it: the Worker type's launch defaults and
@@ -95,44 +136,37 @@
     queries.ticketConversationStartValues(stableId)
   );
   let manifestMissingWorkerType = $derived(Boolean(healthyTicket && !healthyTicket.workflow));
-  let canonicalTicket=$derived(currentView ? navigation.presentationFor(currentView).rawTicketsById.get(stableId) : undefined);
   let sectionConfiguration=$derived(healthyTicket?.workflow);
   let section=$derived(ticketSection(healthyTicket,sectionConfiguration));
-  let sectionFacts=$derived(section ? ticketSectionFacts(section,currentView) : undefined);
-  let conversationId=$state<string | null>(null);
+  let sectionFacts=$derived(section ? pageState && ticketSectionFacts(section,pageState,masthead?.conversation_signal ?? {}) : undefined);
   let selectedPastConversationId=$state<string | null>(null);
   let shownConversationId=$derived(selectedPastConversationId ?? conversationId);
   // The Ticket owns its conversations, so its conversation menu offers the earlier ones.
   let historyOwner=$derived({ kind: "ticket" as const, id: stableId });
-  $effect(() => navigation.owner.setDemand("ticket", {
+  const askForRow = () => navigation.owner.setDemand("ticket", {
     selected: historyOwner,
     selected_conversation_id: selectedPastConversationId, windows: []
-  }));
+  });
+  // Asked before the last page goes, so that the sidebar keeps the row that this page starts from.
+  untrack(askForRow);
+  $effect(askForRow);
   // The page draws its line, title and composer at once from what the sidebar holds. The rest
   // waits for what the page reads (lib/pageReads) and comes in one piece: at once when the reads
   // are done before the page draws, as usual after a pointer rests on the link, or with a short
   // fade when they come after it.
-  const body = createPageBody(readPage({ markedTicketId: stableId, openManagerId: null, chiefMarked: false }, navigation), () => Boolean(section));
-  const bodyComesLate = body.comesLate;
+  const body = createPageBody(readPage({ markedTicketId: stableId, openManagerId: null, chiefMarked: false }, navigation), () => Boolean(section) && !oldCopy);
+  const bodyComesLate = $derived(body.comesLate);
   let whole = $derived(body.whole);
   let routeMounted = true;
   onDestroy(() => {
     routeMounted = false;
     navigation.owner.setDemand("ticket", undefined);
   });
-  let observedPointer:string | undefined;
-  $effect(()=>{
-    if(!canonicalTicket) return;
-    const key=JSON.stringify([stableId,canonicalTicket.value.conversation_id]);
-    if(key===observedPointer) return;
-    observedPointer=key;
-    conversationId=canonicalTicket.value.conversation_id;
-  });
   let requestedConversationApplied: string | null | undefined;
   $effect(() => {
-    if (!canonicalTicket || requestedConversationApplied === requestedConversationId) return;
+    if (!pageState || requestedConversationApplied === requestedConversationId) return;
     requestedConversationApplied = requestedConversationId;
-    selectedPastConversationId = requestedConversationId && requestedConversationId !== canonicalTicket.value.conversation_id ? requestedConversationId : null;
+    selectedPastConversationId = requestedConversationId && requestedConversationId !== conversationId ? requestedConversationId : null;
     if (requestedConversationId) conversationState = "opened";
   });
   // Use the assigned Manager’s saved title in the ceiling picker.
@@ -153,7 +187,7 @@
    * opens full, and every other Ticket opens at rest. The person moves it from there and
    * the conversation writes back here when they do.
    */
-  let conversationState = $state<ConversationState>("rest");
+  let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
   /** Seed the conversation once from the status at the start of this Ticket visit.
    *
    * A live status change is not a new visit. After the seed, only the person's expand,
@@ -162,10 +196,10 @@
    */
   let seededConversationStateFromStatus = false;
   $effect(() => {
-    const ownership = canonicalTicket && 'stage_ownership' in canonicalTicket.value ? canonicalTicket.value.stage_ownership : undefined;
+    const ownership = fromSidebar ? fromSidebar.stage_ownership : oldCopy ? undefined : section?.record.value.stage_ownership;
     if (ownership === undefined || seededConversationStateFromStatus) return;
     seededConversationStateFromStatus = true;
-    conversationState = requestedConversationId ? "opened" : initialTicketConversationState(ownership);
+    conversationState = returningConversationState() ?? (requestedConversationId ? "opened" : initialTicketConversationState(ownership));
   });
 
   const dismissal = createConversationDismissal(() => { conversationState = "rest"; });
@@ -182,8 +216,13 @@
   });
   /** The current stage's proposal, when one waits. A link inside it opens its artifact with
    *  the note and decisions under it, in place of the conversation. */
-  let pageProposal = $derived(section && section.detail.pending_proposal?.field === section.record.value.gating_field ? section.detail.pending_proposal : null);
+  let pageProposal = $derived(section && !oldCopy && section.detail.pending_proposal?.field === section.record.value.gating_field ? section.detail.pending_proposal : null);
   let pageProposalKey = $derived(pageProposal ? proposalContentIdentity(pageProposal) : null);
+  /** A decision that came back when no proposal waits here any more. The page shows it, so it goes when the page does. */
+  const returnedHere = $derived(pageProposal ? undefined : $returnedDecisions.find(decision => decision.ticketId === stableId));
+  let returnedShown: string | undefined;
+  $effect(() => { returnedShown = section && whole ? returnedHere?.operationId : undefined; });
+  onDestroy(() => { if (returnedShown) forgetReturnedDecisions(({ operationId }) => operationId === returnedShown); });
   let notedProposalKey: string | null = null;
   let proposalBarDetached = $state(false);
   $effect(() => {
@@ -230,8 +269,7 @@
   /** New: the old conversation is killed and the Ticket stops pointing at it. The next
    *  message starts a fresh one, through the same door as the first one ever did. */
   async function resetTicketConversation(): Promise<void> {
-    await mutateJson(`/api/tickets/${stableId}/conversation/reset`, { method: "POST"});
-    conversationId=null;
+    await mutateJsonAndWaitForScreen(`/api/tickets/${stableId}/conversation/reset`, { method: "POST"});
   }
 
   async function patch(body: Record<string, unknown>): Promise<unknown> {
@@ -252,15 +290,14 @@
     }
   }
 
-  function saveValue(field: string, body: string, replaced: string): Promise<unknown> {
-    return mutateJsonAndWaitForScreen(`/api/tickets/${stableId}`, {
-      method: "PATCH", body: settledFieldEdit(field, body, replaced)});
+  function saveSettled(body: ReturnType<typeof settledFieldEdit> | ReturnType<typeof settledPartsEdit>): Promise<unknown> {
+    return mutateJsonAndWaitForScreen(`/api/tickets/${stableId}`, { method: "PATCH", body });
   }
 
   // The composer names the worker from the sidebar's record, so it reads the same before and
   // after the Ticket's own record comes.
   function conversationEmployeeLabel(): string {
-    return /worker$/i.test(mastheadTypeLabel) ? mastheadTypeLabel : `${mastheadTypeLabel} worker`;
+    return /(?:er|or)$/i.test(mastheadTypeLabel) ? mastheadTypeLabel : `${mastheadTypeLabel} worker`;
   }
 
   async function removeBlocker(blockerTicketId: string): Promise<void> {
@@ -295,38 +332,38 @@
   class="ticket-screen"
   data-screen="ticket"
   data-ticket-id={stableId}
-  data-stage={section?.record.value.stage}
+  data-stage={oldCopy ? undefined : section?.record.value.stage}
   onclick={claimTicketArtifactPress}
 >
   {#if brokenTicket}
     <div class="ticket-page" data-broken-ticket>
       <main class="ticket-doc" data-page-scroll>
         <header class="ticket-head">
-          <p class="worker-eyebrow">Broken Ticket</p>
+          <p class="worker-eyebrow">Broken Worker</p>
           <h1 class="ticket-title">{linkLabels(brokenTicket.title)}</h1>
         </header>
         <ErrorLine error={{message:brokenTicket.integrity_error.reason}} />
       </main>
     </div>
   {:else}
-  <ResourceState shape="document" layout="fill" error={ticket.error} loading={!masthead} hasData={Boolean(masthead)} loadingText="Loading ticket...">
+  <ResourceState shape="document" layout="fill" error={ticket.error} loading={!masthead} hasData={Boolean(masthead)} loadingText="Loading Worker...">
     {#if healthyTicket && manifestMissingWorkerType}
       <div class="ticket-page" data-ticket-manifest-error>
         <ErrorLine
-          error={{ code: "invalid_workflow", message: "The Ticket workflow is unavailable." }}
+          error={{ code: "invalid_workflow", message: "The Worker’s workflow is unavailable." }}
         />
       </div>
     {:else if masthead}
-      <div class="ticket-page" use:conversationDock use:dismissOutsideConversation>
+      <div class="ticket-page" data-page-body-waiting={body.waiting} use:conversationDock use:dismissOutsideConversation>
       <div class="ticket-reading">
       <main class="ticket-doc" data-page-scroll>
         <header bind:this={mastheadElement} class="ticket-head" data-ticket-masthead-id={masthead.id} data-ticket-locale={masthead.locale}>
           <!-- Every page has one line above its title: where it lives, and its menu. -->
           <PageLine facts={[masthead.manager, mastheadTypeLabel]} factOwner={masthead.managerOwner}
-            stateFact={section && !section.record.value.terminal && section.detail.is_backlogged ? "Backlogged" : null}>
+            stateFact={pageState?.group === "backlog" ? "Backlogged" : null}>
             <!-- Where the Ticket runs leads the line, as its icon alone; the machine's name is
                  the mark's accessible name and tooltip. -->
-            {#snippet mark()}<MachineIdentity machineId={masthead.machine_id} locale={masthead.locale} />{/snippet}
+            {#snippet mark()}<MachineIdentity savedName={ticket.data?.machine_name} machineId={masthead.machine_id} locale={masthead.locale} />{/snippet}
             {#snippet controls()}{#if section && whole}<TicketLifecycleControls ticket={section.detail} terminal={section.record.value.terminal}
               machineId={masthead.machine_id} locale={masthead.locale} bind:cleanupNote bind:error={actionError} />{/if}{/snippet}
           </PageLine>
@@ -354,7 +391,7 @@
             </div>
             {/if}
           </div>
-          {#if masthead.locale === EXTERNAL_LOCALE}<MachineStatus machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
+          {#if masthead.locale === EXTERNAL_LOCALE}<MachineStatus savedName={ticket.data?.machine_name} machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
           {#if whole && healthyTicket}
           {@const detail = healthyTicket}
           <div class:page-arrives={bodyComesLate}>
@@ -378,35 +415,38 @@
           <WorkerErrorLine ticket={detail} restart={workerRestartAction} />
           {#if headerError}<ErrorLine error={headerError} />{/if}
           </div>
-          {:else if ticket.error && !healthyTicket}<ErrorLine error={ticket.error} />{/if}
+          {:else if ticket.error && !whole}<ErrorLine error={ticket.error} />{/if}
         </header>
 
-        {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading ticket..." />{/if}
+        {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading Worker..." />{/if}
         {#if section && whole}
         {@const detail=section.detail}
         {@const lc=section.lifecycle}
         <div bind:this={sectionElement} class="ticket-col" class:page-arrives={bodyComesLate} data-ticket-section={section.record.id} data-section-stage={section.record.value.stage}>
+          {#if returnedHere}<div class="returned"><ReturnedDecision decision={returnedHere} /></div>{/if}
           <div class="page-list ticket-steps">
             {#each lc.fieldIds as name (`${stableId}:${name}`)}
               {@const current = name === section.record.value.gating_field}
               {#snippet reviewer()}
                 <StageReviewer stage={lc.gatedStage[name]} stageLabel={lc.fieldLabel[name]} {detail}
-                  pending={current && !!detail.pending_proposal} save={updateScope} />
+                  pending={current && !!detail.pending_proposal} save={current && detail.pending_proposal ? saveScope : updateScope} />
               {/snippet}
               {#snippet work()}
+                {#if sectionFacts?.agent_state === "running_command"}<p class="command-running" role="status" data-command-running>Running command</p>{/if}
                 {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
               {/snippet}
               <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
-                approval={detail.field_approvals?.[name]} stageState={ticketSectionFieldState(section,currentView,name)}
+                approval={detail.field_approvals?.[name]} stageState={ticketSectionFieldState(section,sectionFacts ?? {group:"empty"},name)}
                 lifecycle={lc} ticketStage={detail.stage} {work}
                 proposalCard={current && pageProposal ? {
                   ticketId: stableId, conversationId: detail.conversation_id, proposal: pageProposal, lifecycle: lc,
                   stage: detail.stage, ceiling: detail.ceiling, holder: detail.ceiling_holder, manager: ticketManager,
-                  canReturn: Boolean(detail.conversation_id), briefDetail: detail, onScope: updateScope,
+                  canReturn: canSendBack(detail), briefDetail: detail,
                   onAccept: async () => {}, onReturn: async () => {}
                 } : undefined}
-                {reviewer} live={current && sectionFacts ? {...sectionFacts, id:detail.id, title:detail.title, stage:detail.stage, is_backlogged:detail.is_backlogged, blocked:detail.blocked, conversation_id:detail.conversation_id, machine_id:detail.machine_id, locale:detail.locale} : undefined}
-                onSaveValue={(raw, replaced) => saveValue(name,raw,replaced)} />
+                {reviewer} live={current && sectionFacts ? {...sectionFacts, stage_display:sidebarRow?.stage === detail.stage && sidebarRow.group === sectionFacts.group ? sidebarRow.stage_display : undefined, id:detail.id, title:detail.title, stage:detail.stage, is_backlogged:sectionFacts.group === "backlog", blocked:sectionFacts.group === "blocked", conversation_id:conversationId, machine_id:detail.machine_id, locale:detail.locale} : undefined}
+                onSaveValue={(raw, replaced) => saveSettled(settledFieldEdit(name, raw, replaced))}
+                onSaveParts={(raw, replaced) => saveSettled(settledPartsEdit(name, raw, replaced))} />
             {/each}
           </div>
           <div class="page-list worker-bands">
@@ -433,9 +473,8 @@
         {#if section && pageProposal}
           {#key pageProposalKey}
             <WorkerProposalCard conversationId={section.detail.conversation_id} composerOnly briefDetail={section.detail} ticketId={stableId} proposal={pageProposal} lifecycle={section.lifecycle} stage={section.detail.stage}
-              ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={Boolean(section.detail.conversation_id)}
+              ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={canSendBack(section.detail)}
               onAccept={async () => { if (routeMounted) artifact.close(); }}
-              onScope={updateScope}
               onReturn={async () => { if (routeMounted) artifact.close(); }} />
           {/key}
         {/if}
@@ -446,13 +485,14 @@
         data-conversation-layer-host
       >
         <div class="conversation-column">
-          <LiveConversation machineId={masthead.machine_id} locale={masthead.locale}
+          <LiveConversation savedMachineName={ticket.data?.machine_name} machineId={masthead.machine_id} locale={masthead.locale}
             bind:conversationState
             waitingOnPage={selectedPastConversationId === null && pageProposal && sectionFacts?.awaiting_approval ? "approval" : null}
             conversationId={shownConversationId}
             {historyOwner}
             bind:selectedPastConversationId
             workerSetup={selectedPastConversationId === null ? masthead.worker_setup : null}
+            runningCommand={selectedPastConversationId === null && sectionFacts?.agent_state === "running_command"}
             readOnly={selectedPastConversationId !== null}
             persistenceKey={messageDraftKey(historyOwner)}
             uploadOwner={historyOwner}
@@ -475,6 +515,7 @@
 
 <style>
   .ticket-col { padding-top:0; }
+  .command-running { margin:0; color:var(--tone-secondary); }
   .ticket-doc { scrollbar-gutter:auto; isolation:isolate; }
   .ticket-head { padding-top:var(--page-top); }
   .ticket-title-row { display:block; }
@@ -493,6 +534,7 @@
   .ticket-title :global(.ed) { font:inherit; color:var(--tone-strong); }
   .ticket-head :global([data-recap]) { max-width:var(--page-prose-measure); font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .ticket-head :global([data-recap] .ed) { font:inherit; }
+  .returned { margin-top:var(--space-6); }
   .ticket-steps { margin-top:var(--space-6); }
   .worker-bands { line-height:1.6; margin-top:var(--space-6); padding-bottom:var(--space-7); }
 </style>

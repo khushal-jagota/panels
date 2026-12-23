@@ -32,7 +32,7 @@ while time.time() - t0 < 600 and not os.path.exists(f"{R}/data/update-barrier.js
          "staged_snapshot": ((u or {}).get("attempt") or {}).get("staged_snapshot") if isinstance(u, dict) else None, "lease": lease()}
     if staged and not sent:
         mid = str(uuid.uuid4())
-        e["owner_send"] = call("POST", "/api/chief/conversation/send", {"conversation_id": conv, "content": [{"piece": "text", "text": "Rehearsal send during snapshot. Ignore."}], "sender_label": "Release rehearsal", "mode": "queue", "sender_message_id": mid, "sent_at_unix_milliseconds": int(time.time() * 1000)})[:2]
+        e["owner_send"] = call("POST", "/api/managers/chief/conversation/send", {"conversation_id": conv, "content": [{"piece": "text", "text": "Rehearsal send during snapshot. Ignore."}], "sender_label": "Release rehearsal", "mode": "queue", "sender_message_id": mid, "sent_at_unix_milliseconds": int(time.time() * 1000)})[:2]
         e["ordinary_write"] = call("POST", "/api/client-events", {"events": []})[:2]
         sent = True
     tl.append(e)

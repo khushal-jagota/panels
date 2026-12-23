@@ -1,4 +1,3 @@
-/** A Manager's CLI, both HTTP paths, and a remote Worker's command share one test Home. */
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -29,7 +28,6 @@ import { configure_conversation_start, worker_resolve } from '../../runtime/conv
 import { create } from '../../tests/ticket_fixture.ts';
 import { write_credential } from '../credential_file.ts';
 import { MAX_ENVELOPE_BYTES } from '../configuration.ts';
-import type { HomeExecutor } from '../home_transport.ts';
 import { AgentGateway } from '../machine/ipc/gateway.ts';
 import { GatewayOutbox } from '../machine/ipc/outbox.ts';
 import type { GatewayOptions } from '../machine/ipc/contracts.ts';
@@ -189,8 +187,8 @@ export async function prove_message_attachment_delivery(
   let target: { kind: 'ticket'; id: string };
   const deliveries = () =>
     database.read((sql) =>
-      sql.all<{ submission_id: string; state: string }>(
-        'SELECT submission_id,state FROM recipient_deliveries WHERE conversation_id=? ORDER BY delivery_order',
+      sql.all<{ message_id: string; state: string }>(
+        'SELECT message_id,state FROM messages WHERE conversation_id=? ORDER BY message_order',
         [receiver_id],
       ),
     );
@@ -260,7 +258,7 @@ export async function prove_message_attachment_delivery(
     expect(response.receipts[0]?.result).toMatchObject({ applied: true });
   }
   try {
-    await sender.ensure_credential(credential_file);
+    await sender.use_saved_credential(credential_file);
     expect('error' in (await sender.lease({ ...lease, identity: sender_identity }))).toBe(false);
     const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
     target = { kind: 'ticket', id: ticket.id };
@@ -283,7 +281,7 @@ export async function prove_message_attachment_delivery(
         'manager_' + manager.id,
         sender_id,
       ]);
-      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL)', [
+      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL,NULL)', [
         sender_child.executor_incarnation,
         sender_child.child_id,
         sender_id,
@@ -343,7 +341,6 @@ export async function prove_message_attachment_delivery(
     const video = Buffer.concat([clip, padding_size, Buffer.alloc(MAX_ENVELOPE_BYTES)]);
     const video_path = join(sender_root, 'large.webm');
     await writeFile(video_path, video);
-    // Advance the stored lease age without a live machine or a wall-clock wait.
     database.write((tx) =>
       tx.run('UPDATE machine_presence SET last_lease_at_ms=0 WHERE machine_id=?', [
         ORIGINAL_MAC_MACHINE_ID,
@@ -385,19 +382,15 @@ export async function prove_message_attachment_delivery(
     expect(pinned.map((row) => row.state)).toEqual(['linked', 'linked', 'linked']);
     expect(
       deliveries()
-        .map((row) => row.submission_id)
+        .map((row) => row.message_id)
         .slice(1),
-    ).toEqual([
-      receiver_id + ':' + file_message_id,
-      receiver_id + ':' + machine_message_id,
-      receiver_id + ':' + plain.message_id,
-    ]);
+    ).toEqual([file_message_id, machine_message_id, plain.message_id]);
     await vi.waitFor(() =>
       expect(
         deliveries()
           .slice(1)
           .map((row) => row.state),
-      ).toEqual(['held', 'held', 'held']),
+      ).toEqual(['waiting', 'waiting', 'waiting']),
     );
     await expect_relay_status(
       file_message_id,
@@ -446,11 +439,9 @@ export async function prove_message_attachment_delivery(
       ]),
     );
     await expect_relay_status(file_message_id, `delivered · ${file_message_id}`);
-    // The prompt receipt also scopes a direct HTTP send after journal retention ends.
+    // The row drops its words after seven days, and still answers its sender only.
     database.write((tx) =>
-      tx.run('DELETE FROM recipient_deliveries WHERE submission_id=?', [
-        receiver_id + ':' + plain.message_id,
-      ]),
+      tx.run('UPDATE messages SET payload=NULL WHERE message_id=?', [plain.message_id]),
     );
     expect(await status(plain.message_id, direct)).toEqual({
       message_id: plain.message_id,
@@ -538,7 +529,7 @@ export async function prove_message_attachment_delivery(
         outcomes: [{ command_id: command.command_id, child_outcome, model_list: null }],
       });
     try {
-      await peer.ensure_credential(linux_credential);
+      await peer.use_saved_credential(linux_credential);
       expect(
         'error' in
           (await peer.lease({ ...lease, identity: linux_identity, prepare_steer_files: true })),

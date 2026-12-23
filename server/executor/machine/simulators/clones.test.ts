@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { access, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -105,6 +105,26 @@ const setup = test.extend<{ mac: Awaited<ReturnType<typeof fixture>> }>({
   },
 });
 
+setup('only the creator can exempt its exact clone from automatic cleanup', async ({ mac }) => {
+  const { store, create, devices, clone, actions, pass } = mac;
+  const kept = await create();
+  devices.push({ ...clone, state: 'Booted' });
+  clone.udid = device().udid;
+  const abandoned = await create();
+  devices.push(clone);
+  await expect(store.handoff('t_bbbbbbbb', kept)).rejects.toThrow('no verified clone');
+  mac.lookup.mockResolvedValueOnce({
+    simulator_public_key: 'another issuer',
+    at_vps_ms: 100_000,
+    states: [],
+  });
+  await expect(store.handoff(ticket_id, kept)).rejects.toThrow('no verified clone');
+  expect(await store.ticket_ids()).toHaveLength(2);
+  expect(await store.handoff(ticket_id, kept)).toBe(kept);
+  await pass();
+  expect(actions).toEqual([['delete', abandoned]]);
+});
+
 setup('creation signs only a new UDID from simctl in the assigned workspace', async ({ mac }) => {
   const { store, workspace, source, clone, create, simctl, keys } = mac;
   for (const bad of ['booted', 'all', '', source.udid.slice(1), source.udid + 'x', null])
@@ -179,7 +199,6 @@ setup(
     }
     unavailable.isAvailable = false;
     devices.push(target, unavailable);
-    await rm(folder, { recursive: true });
     const deleted = { ticket_id, done_at: null, deleted: true };
     const worker = {
       owner: { kind: 'ticket', id: ticket_id },
@@ -190,9 +209,19 @@ setup(
       background_task_ids: new Set(),
     } as unknown as MachineRunningChild;
     children.push(worker);
+    const paused = { ticket_id, done_at: null, deleted: false, is_backlogged: true };
+    const cache = join(folder, 'build-cache');
+    await mkdir(cache);
+    await pass(paused);
+    await access(cache);
     await pass(deleted);
     expect(approve).not.toHaveBeenCalled();
     worker.open_tool_calls.clear();
+    await pass(paused);
+    await expect(access(cache)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(actions).toEqual([]);
+    expect(children).toContain(worker);
+    await rm(folder, { recursive: true });
     let between = false;
     let next_saw_waiter = false;
     approve
@@ -222,13 +251,11 @@ setup(
     approve.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
     await pass(deleted);
     expect(actions).toHaveLength(2);
-    // A Mac can reconnect after the normal seven-day folder cleanup.
     await pass(deleted, 100 + 8 * 24 * 60 * 60);
     expect(actions.slice(2)).toEqual([['delete', target.udid]]);
     expect(await store.ticket_ids()).toEqual([ticket_id]);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      // Loss of the issuer key must not keep an expired record alive.
       const savedKeys = new Map(mac.keys);
       mac.keys.clear();
       mac.lookup.mockClear();
@@ -241,7 +268,6 @@ setup(
       expect(warn).toHaveBeenCalledWith(expect.stringContaining(unavailable.udid));
       const path = join(mac.paths.root, 'simulator-clones', unavailable.udid + '.json');
       await rename(path + '.expired', path);
-      // Replaying the file with a missing machine marker must still expire it.
       for (const [id, key] of savedKeys) mac.keys.set(id, key);
       await rm(workspace_machine_marker(mac.paths.ticket_folders));
       unavailable.isAvailable = true;

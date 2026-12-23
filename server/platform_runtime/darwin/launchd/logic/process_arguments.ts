@@ -1,4 +1,7 @@
-/** KERN_PROCARGS2: argc, executable, NUL padding, argc argv strings, then environment. */
+/**
+ * On macOS, KERN_PROCARGS2 holds argc, the executable, NUL padding, argc argv strings, then the
+ * environment.
+ */
 import { WORKER_JOB_ENVIRONMENT_KEY } from '../configuration.ts';
 export function has_worker_job_marker(bytes: Uint8Array, label: string): boolean {
   const raw = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);

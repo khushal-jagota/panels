@@ -1,4 +1,3 @@
-/** Python's bounded view budgets, shared by projection and read paths. */
 export const VIEW_CONFIG = Object.freeze({
   maximum_records: 512,
   maximum_request_bytes: 128 * 1024,

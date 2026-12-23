@@ -1,4 +1,3 @@
-/** Pure HTTP policy for prefix-aware trusted applications. */
 import { HEADER_BYTES } from './config.ts';
 import { PreviewError, type Header } from './contracts.ts';
 const HOP = new Set([
@@ -45,7 +44,6 @@ interface Cookie {
   coded_value: string;
   attributes: Map<string, string>;
 }
-/** Preserve quoted cookie values, as SimpleCookie does. */
 function unquote(value: string): string {
   if (!value.startsWith('"') || !value.endsWith('"')) return value;
   return value

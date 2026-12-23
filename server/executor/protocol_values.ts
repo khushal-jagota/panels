@@ -1,4 +1,3 @@
-/** Native JSON values admitted by the shared executor schemas. */
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import type { ValidateFunction } from 'ajv';
 import { isDeepStrictEqual } from 'node:util';
@@ -27,6 +26,26 @@ function command_admission(command: ChildCommand): boolean {
     throw new ExecutorValidationError('Prompt commands require their exact turn.');
   if (args.kind === 'answer_permission_ask' || args.kind === 'answer_user_input') {
     const answer = args.answer;
+    // The action tag belongs to questions. A permission that carries one, at either layer, is not
+    // a permission answer that this build understands.
+    if (
+      args.kind === 'answer_permission_ask' &&
+      (Object.hasOwn(args, 'user_input_action') ||
+        (answer != null && Object.hasOwn(answer, 'user_input_action')))
+    )
+      throw new ExecutorValidationError('A permission answer carries no question action.');
+    // A decline has no legacy form, so it always names its durable answer and nothing else.
+    const declines =
+      args.kind === 'answer_user_input' &&
+      (args.user_input_action === 'decline' || answer?.user_input_action === 'decline');
+    if (
+      declines &&
+      (answer == null ||
+        args.answers.length > 0 ||
+        answer.user_input_answers?.length !== 0 ||
+        Boolean(command.file_dependencies?.length))
+    )
+      throw new ExecutorValidationError('A decline requires its durable answer and no content.');
     if (answer !== null && answer !== undefined) {
       const ask = answer.ask;
       const matching_command =
@@ -45,7 +64,8 @@ function command_admission(command: ChildCommand): boolean {
           ask.kind === 'user_input' &&
           ask.ask_id === args.request_id &&
           isDeepStrictEqual(answer.user_input_answers, args.answers) &&
-          answer.option_id === null;
+          answer.option_id === null &&
+          (args.user_input_action ?? 'answer') === (answer.user_input_action ?? 'answer');
       if (!matching_command || !matching_answer)
         throw new ExecutorValidationError('Durable answer conflicts with its command.');
     }
@@ -60,6 +80,8 @@ function mailbox_admission(command: MailboxCommand): boolean {
       command.backend_request,
       command.work_move_request,
       command.preview_request,
+      command.command_run_request,
+      command.command_run_stop_request,
     ].filter((value) => value != null).length !== 1
   )
     throw new ExecutorValidationError('A mailbox command requires exactly one payload.');
@@ -127,13 +149,11 @@ export function decode_value<K extends WireRootName>(value: unknown, root: K): W
     throw new ExecutorValidationError('The lease lacks Worker cleanup evidence');
   return validate_value(value, root);
 }
-/** Native parser and serializer callbacks share the finite-number rule. */
 export function finite_json_value(_key: string, value: unknown): unknown {
   if (typeof value === 'number' && !Number.isFinite(value))
     throw new ExecutorValidationError('Executor JSON numbers must be finite.');
   return value;
 }
-/** The native JSON serializer is the one conversion from native classes to wire data. */
 export function encode_value<K extends WireRootName>(
   value: WireInput<NoInfer<K>>,
   root: K,

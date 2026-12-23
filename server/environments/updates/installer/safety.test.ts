@@ -17,10 +17,11 @@ import { create_installer_effects } from './commands.ts';
 import { assert_installer_path } from './configuration.ts';
 import { install } from './install.ts';
 import { InstallationRecord } from './record.ts';
+import { pin_existing } from './selection.ts';
+import { saved_attempt } from '../testing/attempt.ts';
 import type { InstallerRequest } from './contracts.ts';
 
 it('keeps actual-test boundaries and stops before rename after a warning abort', async () => {
-  // Existing algorithm parity cannot prove these safety boundaries. No native child starts.
   const root = mkdtempSync(join(tmpdir(), 'panels-installer-safety-'));
   const from = 'a'.repeat(40),
     to = 'b'.repeat(40),
@@ -62,6 +63,7 @@ it('keeps actual-test boundaries and stops before rename after a warning abort',
     mkdirSync(join(root, 'app'));
     mkdirSync(join(root, '.app-next-' + to));
     writeFileSync(join(root, 'app/manifest.json'), JSON.stringify({ app_sha: from }));
+    pin_existing(root, from);
     writeFileSync(
       join(value.data_directory, 'update-attempt.json'),
       JSON.stringify({
@@ -113,7 +115,6 @@ it('keeps actual-test boundaries and stops before rename after a warning abort',
     assert.deepEqual(events, ['stop']);
     assert.equal(JSON.parse(readFileSync(join(root, 'app/manifest.json'), 'utf8')).app_sha, from);
     assert(existsSync(join(root, '.app-next-' + to)));
-    assert(!existsSync(join(root, '.app-previous-' + from)));
     const record = JSON.parse(
       readFileSync(join(value.data_directory, 'update-attempt.json'), 'utf8'),
     );
@@ -128,7 +129,6 @@ it('keeps actual-test boundaries and stops before rename after a warning abort',
 });
 
 it('refuses non-loopback health URLs despite a supplied normal-mode environment', async () => {
-  // Existing path/service guards do not protect the health URL boundary. No network call runs.
   const root = mkdtempSync(join(tmpdir(), 'panels-installer-health-guard-'));
   const owner = new ChildProcesses(),
     controller = new AbortController();
@@ -162,7 +162,6 @@ it('refuses non-loopback health URLs despite a supplied normal-mode environment'
 });
 
 it('stores the install decision before opening writes', async () => {
-  // Observe the on-disk barrier at the instant the installer records its decision.
   const root = mkdtempSync(join(tmpdir(), 'panels-installer-terminal-'));
   const original = InstallationRecord.prototype.record;
   try {
@@ -176,15 +175,10 @@ it('stores the install decision before opening writes', async () => {
       mkdirSync(join(current, 'app'));
       mkdirSync(join(current, '.app-next-' + to));
       writeFileSync(join(current, 'app/manifest.json'), JSON.stringify({ app_sha: from }));
+      pin_existing(current, from);
       writeFileSync(
         join(data, 'update-attempt.json'),
-        JSON.stringify({
-          attempt_id: 'terminal',
-          state: 'installing',
-          from_sha: from,
-          to_sha: to,
-          steps: {},
-        }),
+        JSON.stringify(saved_attempt({ attempt_id: 'terminal', from_sha: from, to_sha: to })),
       );
       const barrier = new WriteAdmission(join(data, 'update-barrier.json'));
       barrier.freeze('terminal');

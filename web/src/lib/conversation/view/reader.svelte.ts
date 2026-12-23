@@ -1,8 +1,9 @@
+import { HISTORY_PAGE_ITEMS, HISTORY_PAGE_BODY_BYTES } from "../../../../../server/shared/conversation";
 import { clientFetch } from "../../clientIdentity";
+import { utf8ByteLength } from "../../encoding";
 import type { ViewPageRequestOwner } from './requestContracts';
 import { copyViewReaderAnchor } from './copyAnchor';
 import { DiagnosticExpiredError, isDiagnosticExpiry } from '../diagnosticExpiry';
-/** One selected view: bounded pages, one stream, and cancellable demand reads. */
 import { SvelteSet } from 'svelte/reactivity';
 import type { ConversationViewItem, ConversationViewPage, ConversationViewSnapshot, ConversationViewStatus, ConversationViewLens, ViewPageCursor, ViewHistoryScope, ViewTailChanges, ViewTailDelta, ViewBodyReference, ViewMessageReceipts } from './contracts';
 import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from './contracts';
@@ -10,7 +11,6 @@ import { forgetKeptConversation, keepConversation, keptConversation } from './ke
 export const READER_ITEMS = 300;
 export const READER_BODY_BYTES = 512 * 1024;
 const timeline: ViewHistoryScope = { kind: 'timeline', key: null };
-const encoder = new TextEncoder();
 const byteSizes = new WeakMap<ConversationViewItem, number>();
 function scopeKey(scope: ViewHistoryScope): string { return `${scope.kind}:${scope.key ?? ''}`; }
 function sameScope(a: ViewHistoryScope, b: ViewHistoryScope): boolean { return a.kind === b.kind && a.key === b.key; }
@@ -21,7 +21,7 @@ function sameCursor(a: ViewPageCursor | null, b: ViewPageCursor | null): boolean
 }
 export function compareItems(a: ConversationViewItem, b: ConversationViewItem): number { return a.order.sequence - b.order.sequence || a.order.slot - b.order.slot; }
 function itemBytes(item: ConversationViewItem): number { const cached = byteSizes.get(item); if (cached !== undefined)
-    return cached; const count = item.kind === 'row' && item.body.kind === 'inline' ? encoder.encode(JSON.stringify(item.body.value)).byteLength : 0; byteSizes.set(item, count); return count; }
+    return cached; const count = item.kind === 'row' && item.body.kind === 'inline' ? utf8ByteLength(JSON.stringify(item.body.value)) : 0; byteSizes.set(item, count); return count; }
 export type { ViewReaderAnchor } from './anchorContracts';
 import { LIVE_FEED_RETRY_MS, subscribeLive, type LiveLoss } from '../../liveSocket';
 import type { ViewReaderAnchor, RestorationOutcome } from './anchorContracts';
@@ -84,22 +84,17 @@ export class ConversationViewReader {
         this.changed();
     }
     entryPhase = $state<'idle' | 'loading' | 'placing' | 'error' | 'complete'>('idle');
-    /** A reader drawn from a kept window is resuming until its first tail frame lands. */
     private resuming = false;
-    /** The tail refused the kept window (a reset, a gap, a new runtime). Its owner replaces
-     *  this reader with a fresh one, which enters hidden and is placed like a first open. */
     keptWindowRefused = $state(false);
-    /** Messages up to here were written while the conversation was away, not now. The
-     *  viewport does not animate them in as arrivals. */
     caughtUpThroughSequence = 0;
     private receivedSnapshot = false;
-    private initialLiveOutput: string | null = null;
-    private initialLiveOutputTurn: string | null = null;
-    /** An existing snapshot body is layout restoration, not newly arriving text. */
+    private initialLiveOutput: ConversationViewStatus['live_output'] = null;
     liveOutputIsArrival(reference: ViewBodyReference, replacingBody: boolean): boolean {
+        const initial = this.initialLiveOutput;
         const output = this.status?.live_output;
-        const turn = output ? JSON.stringify([output.runtime_epoch, output.turn_key]) : null;
-        return this.initialLiveOutput === null || turn !== this.initialLiveOutputTurn || replacingBody && this.initialLiveOutput !== JSON.stringify(reference);
+        return !initial?.byte_count || !output || initial.runtime_epoch !== output.runtime_epoch
+            || initial.turn_key !== output.turn_key || initial.reference.version !== reference.version
+            || replacingBody && initial.reference.byte_count !== reference.byte_count;
     }
     private rangeTimer: ReturnType<typeof setTimeout> | null = null;
     revision = $state(0);
@@ -107,16 +102,10 @@ export class ConversationViewReader {
     private releaseSource: () => void = () => { };
     private abort = new AbortController();
     private generation = 0;
-    /** Everything held is suspect, so read it all again - but keep showing it.
-     *
-     * What the reader is looking at stays true until something truer arrives. Taking it
-     * away first leaves them watching an empty conversation for as long as the re-read
-     * takes, and if the re-read never lands they are left with nothing at all. The
-     * replacement happens in one write, when the replacement exists.
-     *
-     * An ordinary reconnect does not even come here. The stream is torn down once per
-     * page of scroll-back by design, so treating its snapshot as a new conversation
-     * threw the reader's history away every time they scrolled back. */
+    /**
+     * Keep the held history on screen during a re-read and swap it in one write, or an unfinished
+     * re-read leaves an empty conversation.
+     */
     private rereadHistory(): void {
         this.discardedBodies++;
         this.cancelPages();
@@ -127,12 +116,6 @@ export class ConversationViewReader {
         this.revision++;
     }
     private wholeHistoryIsSuspect = false;
-    /** Counts the times the bodies drawn in the page stopped being true.
-     *
-     * Diagnostic output expires, and a runtime that goes away takes its output with
-     * it. What a row has already read is then wrong and has to be read again. This
-     * says so without anything being unmounted: a cache is not what a reader is
-     * looking at, and dropping one lets the row show the truth rather than a blank. */
     discardedBodies = $state(0);
     private retry: ReturnType<typeof setTimeout> | null = null;
     private disposed = false;
@@ -151,13 +134,11 @@ export class ConversationViewReader {
             return;
         }
         const held = this.requests.get(scopeKey(timeline));
-        // An automatic destination waits for independently owned history demand.
         if (held && (held.cursor !== null || held.direction !== 'older' || !held.replace)) return;
         if (!held && this.requests.size >= 20) return;
         this.pendingLatest = null;
         void this.load(timeline, null, 'older', true, pending.owner).then(pending.finish);
     }
-    /** One pending destination reuses the page queue when its bounded slot is free. */
     loadLatest(owner: ViewPageRequestOwner): Promise<boolean> {
         this.pendingLatest?.finish(false);
         if (this.disposed || owner.signal.aborted || !owner.isCurrent()) return Promise.resolve(false);
@@ -176,21 +157,9 @@ export class ConversationViewReader {
             this.wakeLatest();
         });
     }
-    /** Close the live stream so a history read is not racing a writer.
-     *
-     * Every page read calls this and then schedules a reconnect in its `finally`, so the
-     * stream is deliberately torn down and re-opened once per page of scroll-back. That
-     * churn is by design and is not a fault: it is what stops a live writer starving
-     * history reads. It was measured and found not to be what makes scrolling back feel
-     * stuck, so if you are chasing that, this is not it - the reader's retention slides
-     * its window correctly at the ceiling, with or without a writer.
-     *
-     * One thing to know before believing a scroll-back measurement. A gesture that fires
-     * faster than a page completes can call this again while the previous re-open is
-     * still in flight, tearing the stream down mid-re-open. Repeated demand for one scope
-     * otherwise coalesces, because `load` returns the in-flight promise for that scope. A
-     * hand cannot scroll fast enough to reach that state; a test driving `scrollTop`
-     * directly can, and will then be measuring the probe rather than the product.
+    /**
+     * Each history read closes the live stream first, on purpose. A live writer would otherwise
+     * starve history reads.
      */
     private pauseTail(): void {
         if (this.rangeTimer !== null) clearTimeout(this.rangeTimer);
@@ -216,11 +185,7 @@ export class ConversationViewReader {
         this.restoring = transcript && initialAnchor !== null && !initialAnchor.following;
         this.restorationAnchor = this.restoring ? initialAnchor ? copyViewReaderAnchor(initialAnchor) : null : null;
         this.restorationOutcome = this.restoring ? 'pending' : 'idle';
-        // Every new transcript reader stays hidden until it is placed, a reader made at the
-        // bottom (a switch of lens, say) as much as a first open. Restoration has its own path.
         if (transcript && !this.restoring) this.entryPhase = 'loading';
-        // A conversation this screen read before draws at once from what it kept, and the
-        // tail asks only for what came after it, as a reconnect does.
         const held = useKept && transcript && !this.restoring ? keptConversation(id, lens) : null;
         if (held) {
             this.pages = [held.timeline];
@@ -229,25 +194,18 @@ export class ConversationViewReader {
             this.safeReadThroughSequence = held.safeReadThroughSequence;
             this.newestReadWitness = held.newestReadWitness;
             this.receivedSnapshot = true;
-            this.initialLiveOutput = held.status.live_output ? JSON.stringify(held.status.live_output.reference) : null;
-            this.initialLiveOutputTurn = held.status.live_output ? JSON.stringify([held.status.live_output.runtime_epoch, held.status.live_output.turn_key]) : null;
-            // Drawn at once. What changed while it was away is added below it when the tail
-            // answers, without the arrival motion.
+            this.initialLiveOutput = held.status.live_output;
             this.entryPhase = 'placing';
             this.resuming = true;
             this.caughtUpThroughSequence = Number.MAX_SAFE_INTEGER;
         }
     }
-    /** The first tail frame after a kept window. What it brings happened while the
-     *  conversation was away, so it is caught up, not arriving. */
     private resumed(status: ConversationViewStatus, through: number): void {
         if (!this.resuming) return;
         this.resuming = false;
         this.caughtUpThroughSequence = through;
-        this.initialLiveOutput = status.live_output ? JSON.stringify(status.live_output.reference) : null;
-        this.initialLiveOutputTurn = status.live_output ? JSON.stringify([status.live_output.runtime_epoch, status.live_output.turn_key]) : null;
+        this.initialLiveOutput = status.live_output;
     }
-    /** The kept window cannot be brought up to date. Forget it and let the owner start over. */
     private refuseKeptWindow(source: { close(): void }): void {
         this.resuming = false;
         forgetKeptConversation(this.id, this.lens);
@@ -257,9 +215,6 @@ export class ConversationViewReader {
         this.keptWindowRefused = true;
         this.changed();
     }
-    /** Hand what this reader holds at the newest line to the next reader of it. Only a
-     *  whole, current newest window is kept: not a scrolled-back window, not one that is
-     *  waiting to be read again, and not one still being restored. */
     private keep(): void {
         const timelinePage = this.pages.find(page => page.scope.kind === 'timeline');
         if (!this.transcript || !this.receivedSnapshot || this.wholeHistoryIsSuspect || this.restoring || this.status === null
@@ -268,9 +223,6 @@ export class ConversationViewReader {
         keepConversation(this.id, this.lens, { timeline: timelinePage, status: this.status, coverage: this.coverage,
             safeReadThroughSequence: this.safeReadThroughSequence, newestReadWitness: this.newestReadWitness });
     }
-    /** Restore a bounded neighborhood, not a page that ends at the held line.
-     * The newest snapshot already suffices when it still contains that line.
-     * Otherwise one older page and one newer page supply both sides of it. */
     private async restoreAnchor(): Promise<void> {
         if (!this.restoring || !this.initialAnchor || this.disposed) return;
         const anchor = this.restorationAnchor ?? this.initialAnchor;
@@ -337,15 +289,13 @@ export class ConversationViewReader {
         return await response.json() as T;
     }
     private checkPage(page: ConversationViewPage): void {
-        if (page.conversation_id !== this.id || page.lens !== this.lens || page.protocol_version !== VIEW_PROTOCOL_VERSION || page.projection_version !== VIEW_PROJECTION_VERSION || page.items.length > 100 || page.body_bytes > 128 * 1024)
+        if (page.conversation_id !== this.id || page.lens !== this.lens || page.protocol_version !== VIEW_PROTOCOL_VERSION || page.projection_version !== VIEW_PROJECTION_VERSION || page.items.length > HISTORY_PAGE_ITEMS || page.body_bytes > HISTORY_PAGE_BODY_BYTES)
             throw new Error('Conversation view version or bounds changed');
     }
-    /** Take a snapshot as the truth about the range it covers, and nothing beyond it.
-     *
-     * One arrives on every reconnect, and the stream reconnects once per page of
-     * scroll-back, so reading it as the truth about the whole timeline threw away
-     * everything the reader had scrolled back to admit. Items inside its range that it
-     * does not carry are gone. Items outside it are untouched. */
+    /**
+     * A snapshot is the truth only for its own range; reading it as the whole timeline discards
+     * scrolled-back history.
+     */
     private admitSnapshot(page: ConversationViewPage): void {
         // A page that names nothing older and nothing newer is the whole scope, so it
         // is the truth about all of it, including what it leaves out.
@@ -366,7 +316,6 @@ export class ConversationViewReader {
         }
         this.accept(page, false);
     }
-    /** Diagnostics that expired take every body read from them with them. */
     private noteStatus(status: ConversationViewStatus): void {
         if (status.diagnostics_expired && this.status?.diagnostics_expired !== true) this.discardedBodies++;
         this.status = status;
@@ -378,8 +327,10 @@ export class ConversationViewReader {
         return this.heldTimeline().some(held => held.key === item.key && compareItems(held, item) === 0
             && held.changed_through_sequence === item.changed_through_sequence);
     }
-    /** Acquire evidence from a whole newest slice, after retention has run.
-     * Cursor exhaustion proves no delivery; a null cursor can prove an empty scope. */
+    /**
+     * Acquire read evidence from a whole newest slice only after retention has run; cursor
+     * exhaustion proves no delivery.
+     */
     private acquireReadWitness(page: ConversationViewPage, checkpoint: number, authoritativeEmpty: boolean): void {
         if (!this.transcript || page.scope.kind !== 'timeline' || page.newer !== null) return;
         // A fresh newest slice supersedes the old proof even when retention cannot
@@ -420,7 +371,6 @@ export class ConversationViewReader {
             const removable = pages.filter(p => p.items.length > 0 && !(p.items.length === 1 && p.items[0].key === protectedKey));
             const page = removable.find(p => scopeKey(p.scope) !== preferred) ?? removable[0];
             if (!page) {
-                // An oversized target cannot enlarge the bounded neighborhood.
                 if (this.restorationAnchor) this.failTextRestoration(this.restorationAnchor.key, true);
                 pages = []; break;
             }
@@ -479,7 +429,6 @@ export class ConversationViewReader {
         }
         return new Promise<'dropped' | void>((resolve, reject) => {
             let settled = false;
-            // The live socket delivers parsed frames. A listener is the old stream's event handler.
             // Only a full status from this subscription can seed its deltas.
             let base: ConversationViewStatus | null = null;
             const listeners = new Map<string, (data: unknown) => void>();
@@ -497,7 +446,8 @@ export class ConversationViewReader {
                 this.loading = false;
                 this.tailTrouble = false;
                 this.updateTrouble();
-                // Only live frames carry this flag. A resumed subscription can start with changes.
+                // Only live frames carry this flag, and a resumed subscription can start with
+                // changes.
                 this.changed(settled ? "update" : "first");
                 if (!settled) {
                     settled = true;
@@ -519,8 +469,6 @@ export class ConversationViewReader {
                 try {
                     const value = data as ConversationViewSnapshot;
                     this.checkPage(value.page);
-                    // A reconnect's snapshot is the newest page of a conversation already
-                    // on screen. Merge it. Nothing about identity changed.
                     if (this.wholeHistoryIsSuspect) {
                         this.wholeHistoryIsSuspect = false;
                         this.pages = [];
@@ -529,15 +477,12 @@ export class ConversationViewReader {
                     this.acquireReadWitness(value.page, value.coverage.through_sequence, true);
                     if (!this.receivedSnapshot) {
                         this.receivedSnapshot = true;
-                        this.initialLiveOutput = value.status.live_output ? JSON.stringify(value.status.live_output.reference) : null;
-                        this.initialLiveOutputTurn = value.status.live_output ? JSON.stringify([value.status.live_output.runtime_epoch, value.status.live_output.turn_key]) : null;
+                        this.initialLiveOutput = value.status.live_output;
                     }
                     base = value.status;
                     this.noteStatus(value.status);
                     this.coverage = value.coverage.through_sequence;
                     if (this.restoring) await this.restoreAnchor();
-                    // Fresh entry retains the admitted newest snapshot. Presentation
-                    // readiness belongs to the viewport, not the durable read position.
                     if (this.entryPhase === 'loading' || this.entryPhase === 'error') this.entryPhase = 'placing';
                     ready();
                 }
@@ -610,8 +555,8 @@ export class ConversationViewReader {
                             if (removed.includes(this.restorationAnchor.key)) this.failTextRestoration(this.restorationAnchor.key, true);
                         }
                         if (stoppedChanged) {
-                            // Runtime stop has no durable row to change pending ask bodies.
-                            // Re-read only held windows under the normal serialized demand bound.
+                            // A runtime stop has no durable row to change pending ask bodies, so
+                            // held windows are re-read.
                             for (const page of this.pages) {
                                 const last = page.items.at(-1);
                                 const cursor: ViewPageCursor | null = page.newer && last ? { projection_version: VIEW_PROJECTION_VERSION, lens: this.lens, scope: page.scope, order: { sequence: last.order.sequence, slot: last.order.slot + 1 } } : null;
@@ -631,7 +576,6 @@ export class ConversationViewReader {
                     if (value.invalidated_scopes.some(scope => scope.kind === 'timeline')) this.newestReadWitness = undefined;
                     if (this.transcript && this.newestReadWitness !== undefined)
                         this.safeReadThroughSequence = Math.max(this.safeReadThroughSequence, value.coverage.through_sequence);
-                    // A live change that cost the newest window its proof reads that window again.
                     if (this.transcript && hadReadWitness && this.newestReadWitness === undefined
                         && this.pages.find(page => page.scope.kind === 'timeline')?.newer === null)
                         void this.load(timeline, null, 'older', true);
@@ -661,8 +605,8 @@ export class ConversationViewReader {
                 if (!active() || this.source !== source) return;
                 source.close();
                 this.source = null;
-                // A dropped socket is not this tail's trouble: the connection card reports it.
-                // Subscribe again at once. The subscribe goes out when the next socket is ready.
+                // A dropped socket is reported by the connection card, so subscribe again at
+                // once; the subscribe goes out when the next socket is ready.
                 if (loss === 'dropped') {
                     if (this.status) this.status = { ...this.status, authority: 'unknown', activity: null, turn_running: null, pending_permission: null, pending_user_input: null, live_output: null, live_tool_key: null, live_tool_progress: null };
                     this.changed();
@@ -690,16 +634,16 @@ export class ConversationViewReader {
         const pending = this.requests.get(key);
         if (pending) {
             if (sameScope(pending.scope, scope) && sameCursor(pending.cursor, cursor) && pending.direction === direction && pending.replace === replace) {
-                // Ordinary demand now owns the shared read too. Restoration failure
-                // must not cancel it, even if restoration requested it first.
+                // Once ordinary demand shares a read, a restoration failure must not cancel it,
+                // even if restoration requested it first.
                 if (owner === null) pending.owner = null;
                 return this.ownedResult(pending.operation, owner);
             }
             if (!replace) return false;
             pending.abort.abort();
         }
-        // Replacement reserves the existing scope slot synchronously, even at capacity.
-        // The same bound applies to held scopes and queued demand. No response bodies queue.
+        // Replacement must reserve the existing scope slot synchronously, even at capacity, or
+        // requests race.
         if (!pending && this.requests.size >= 20) return false;
         const controller = new AbortController();
         const request = { operation: Promise.resolve(false), abort: controller, scope, cursor, direction, replace, owner };
@@ -726,8 +670,8 @@ export class ConversationViewReader {
             const readCheckpoint = this.coverage;
             let stopAbort = () => {};
             try {
-                // Abort retires the queue slot even if a transport never settles.
-                // Its eventual response still cannot pass the request identity guard.
+                // Abort must free its queue slot even if the transport never settles, or the
+                // queue jams.
                 const canceled = new Promise<null>(resolve => {
                     const onAbort = () => resolve(null);
                     controller.signal.addEventListener('abort', onAbort, {once:true});

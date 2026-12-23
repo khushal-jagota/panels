@@ -2,7 +2,6 @@ import {
   LAUNCH_TOKEN_ENVIRONMENT_NAME,
   UNIDENTIFIED_LAUNCH_TOKEN,
 } from '../../../agent_identity/contracts.ts';
-/** One selected Claude CLI child, persistent session, and backend event stream. */
 import { randomUUID } from 'node:crypto';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
@@ -114,7 +113,6 @@ type Base64ImageSource = Extract<
   { type: 'base64' }
 >;
 export class ClaudeAgentSdkBackendChild implements B.BackendChild {
-  readonly stop_outside_lock = false;
   private readonly launch: ClaudeAgentSdkChildLaunch;
   private resolved_start: ResolvedConversationStart;
   private readonly sink: B.BackendEventSink;
@@ -136,7 +134,6 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     task_id: string;
     run_id: string | null;
   } | null = null;
-  // A timer command that Panels refused, until its terminal lifecycle frame.
   private refused_timer_command: { command_uuid: string; settled: Deferred<void> } | null = null;
   private last_ended_turn: TurnInFlight | null = null;
   private reader: Promise<void> | null = null;
@@ -179,7 +176,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   }
   async start(
     resolved_start: ResolvedConversationStart,
-    options: { vendor_session_cursor: string | null },
+    options: Parameters<B.BackendChild['start']>[1],
   ): Promise<void> {
     if (this.client !== null || this.reader !== null)
       throw new B.BackendSpawnFailed('the previous Claude child still owns cleanup handles');
@@ -190,7 +187,9 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     this.resolved_start = resolved_start;
     const cursor = options.vendor_session_cursor;
     const minted = cursor === null ? randomUUID() : null;
-    const client = this.client_factory(this.options(resolved_start, cursor, minted));
+    const client = this.client_factory(
+      this.options(resolved_start, cursor, minted, options.notice?.text),
+    );
     this.wire_broken = true;
     this.client = client;
     try {
@@ -243,11 +242,13 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       this.available_command_names = new Set(catalog.map((entry) => entry.display_text.slice(1)));
       await this.sink.report(null, new B.ComposerCatalogReported({ composer_catalog: catalog }));
     }
+    options.notice?.delivered();
   }
   private options(
     start: ResolvedConversationStart,
     resume: string | null,
     sessionId: string | null,
+    notice?: string,
   ): ClaudeSdkOptions {
     const environment = Object.fromEntries([
       ...(this.launch.environment_overrides ?? []),
@@ -264,7 +265,11 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       custody_sink: this.sink,
       cwd: start.workspace_folder,
       pathToClaudeCodeExecutable: this.launch.claude_executable,
-      systemPrompt: { type: 'preset', preset: 'claude_code' },
+      systemPrompt: {
+        type: 'preset',
+        preset: 'claude_code',
+        ...(notice ? { append: notice } : {}),
+      },
       ...(start.model ? { model: start.model } : {}),
       ...(start.reasoning_effort === null
         ? {}
@@ -461,7 +466,6 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     if (this.agent_turn_activation !== null) await this.agent_turn_activation.promise;
     const refused = this.refused_timer_command;
     if (refused !== null) {
-      // The interrupt's own receipt comes first, then the run's end.
       const settled = await observe_promise(
         refused.settled.promise,
         (CLAUDE_CANCEL_QUEUED_TIMEOUT_SECONDS + CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS) * 1000,
@@ -537,7 +541,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   async steer(
     turn_token: B.TurnToken,
     content: MessageContent,
-    options: { sender_content?: MessageContent | null; sender_label: string },
+    options: { sender_content?: MessageContent | null; sender_label: string; message_id?: string },
   ): Promise<B.BackendSteerOutcome> {
     // A steer belongs to its named current turn, never to a pending replacement.
     const sender_content = options.sender_content ?? content;
@@ -546,7 +550,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       new B.BackendSteerRefused({ refusal_reason: reason, refusal_detail: detail });
     if (!turn || !same_turn(turn.token, turn_token))
       return refused(R.no_running_turn_to_steer_into);
-    const uuid = randomUUID();
+    const uuid = (options.message_id ?? randomUUID()) as ReturnType<typeof randomUUID>;
     const client = this.connected_client();
     const native_command = this.is_catalog_command(sender_content);
     let asked: string | AsyncIterable<SDKUserMessage>;
@@ -601,16 +605,19 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     }
     return new B.BackendSteerUncertain({ composed_content_delivered: !native_command });
   }
-  async cancel_running_turn(): Promise<void> {
+  async cancel_running_turn(): Promise<B.UnreadSteers> {
     const activation = this.agent_turn_activation;
     if (activation !== null) await activation.promise;
     const turn = this.turn;
-    if (!turn && activation === null) return;
+    if (!turn && activation === null) return { unread_steers: [] };
     if (turn) turn.cancel_requested = true;
     const client = this.connected_client();
+    // Claude reports a steer that it read as cancelled too. Only the interrupt names the unread ones.
+    const owned = [...(turn?.owned_steer_uuids ?? [])];
+    let cancelled: ReadonlySet<string>;
     let still_queued: ReadonlySet<string>;
     try {
-      [, still_queued] = await client.interrupt_and_cancel_queued();
+      [cancelled, still_queued] = await client.interrupt_and_cancel_queued();
     } catch (error) {
       this.break_wire(error_text(error), error);
       throw new B.PromptWriteFailed(error_text(error), { cause: error });
@@ -619,7 +626,8 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       this.break_wire('claude did not confirm cancellation of every queued command');
       throw new B.PromptWriteFailed('claude did not confirm cancellation of every queued command');
     }
-    if (!turn) return;
+    const unread_steers = owned.filter((uuid) => cancelled.has(uuid));
+    if (!turn) return { unread_steers };
     turn.owned_steer_uuids.clear();
     settle_parked_asks(turn);
     try {
@@ -633,6 +641,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       this.break_wire(why, error);
       throw new B.PromptWriteFailed(why, { cause: error });
     }
+    return { unread_steers };
   }
   async answer_permission_ask(ask_id: string, option_id: string): Promise<AnswerFate> {
     return this.asks.answer_permission(ask_id, option_id);
@@ -645,6 +654,10 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       request_id,
       answer_file_references(answers, this.message_files, this.resolved_start.conversation_id),
     );
+  }
+  /** Claude's questions carry no decline, so a decline is refused. */
+  async decline_user_input(request_id: string): Promise<AnswerFate> {
+    throw new B.UserInputAnswerWriteFailed(request_id);
   }
   async withdraw_delivery(): Promise<boolean> {
     return true;
@@ -726,6 +739,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
           standard_error_tail:
             ending === ConversationTurnEnding.failed ? this.standard_error_tail() : null,
           child_disposition: this.wire_broken ? 'broken' : 'reusable',
+          model_not_found: ending === ConversationTurnEnding.failed && turn.model_not_found,
         }),
       );
     } finally {
@@ -892,8 +906,11 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       return;
     }
     if (message.type === 'stream_event') await this.events.stream_event(turn, message);
-    else if (message.type === 'assistant') await this.events.assistant_message(turn, message);
-    else if (message.type === 'user') await this.events.user_message(turn, message);
+    else if (message.type === 'assistant') {
+      if (message.error === 'model_not_found' && message.parent_tool_use_id == null)
+        turn.model_not_found = true;
+      await this.events.assistant_message(turn, message);
+    } else if (message.type === 'user') await this.events.user_message(turn, message);
     else if (message.type === 'result') await this.result_message(turn, message, result_names);
     else if (message.type === 'system' && message.subtype === 'permission_denied')
       await this.events.safety_refusal(turn, message);

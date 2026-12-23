@@ -1,4 +1,3 @@
-/** One deterministic scripted agent. Neither adapter owns its behavior. */
 import { createInterface } from 'node:readline';
 import type {
   ScriptedBehavior,
@@ -171,6 +170,8 @@ async function run(request: ScriptedRequest): Promise<unknown> {
       answers[args.request_id as string] = args.answers;
       return behavior?.result ?? 'applied';
     case 'answer_permission_ask':
+      return behavior?.result ?? 'applied';
+    case 'decline_user_input':
       return behavior?.result ?? 'applied';
     case 'cancel_running_turn':
     case 'stop':

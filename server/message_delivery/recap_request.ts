@@ -4,7 +4,6 @@ import { apply } from '../tickets/core/apply.ts';
 import { answer_at_acceptance } from './acceptance.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { MessageAcceptedForDelivery } from './contracts.ts';
-/** Clear the spent recap through its canonical writer, record the ask, then request its replacement. */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { Principal, RequestContext } from '../core/contracts.ts';
@@ -30,7 +29,7 @@ export async function request_recap(
   if (!['ticket', 'manager', 'chief'].includes(recipient.kind)) {
     throw new PlannerError(
       'validation',
-      'a recap can be asked of a ticket, a Manager, or the Chief',
+      'a recap can be asked of a ticket, a Manager, or The Boss',
       {
         kind: recipient.kind,
       },

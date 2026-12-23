@@ -7,6 +7,11 @@ export const hermes_agent_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('hermes_agent'),
   client: {
     label: 'Hermes Agent',
+    account_name: 'Nous Research',
+    installed_by_person: {
+      how: 'Install it in a terminal on {machine}. On its page, use “Without Hermes Desktop”.',
+      page: 'https://hermes-agent.nousresearch.com',
+    },
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#aa6026',
   },
@@ -19,16 +24,32 @@ export const hermes_agent_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_HERMES_EXECUTABLE'],
     reserved_environment_prefixes: ['HERMES_'],
+    // No account_install: it keeps its Python environment in its home, beside the person's own data.
     status_recipe: {
       executable_name: 'hermes',
-      missing_binary_diagnosis: 'Install Hermes Agent and put `hermes` on PATH.',
+      missing_binary_diagnosis:
+        'To install Hermes Agent, run `curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash` on the machine that runs it.',
       identity_arguments: null,
       login_command: 'hermes setup',
       registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      homebrew_packages: ['hermes-agent'],
+      native_path_marker: [
+        '/.hermes/hermes-agent/.hermes/bin/hermes',
+        '/.hermes/hermes-agent/venv/bin/hermes',
+        '/.hermes/hermes-agent/.venv/bin/hermes',
+        '/.local/bin/hermes',
+      ],
+      native_update_command: ['hermes', 'update', '--yes', '--no-gateway-restart'],
       manual_only_detail: 'Update Hermes Agent on the machine that runs it.',
     },
+    sign_in: {
+      kind: 'command',
+      arguments: ['auth', 'add', 'nous', '--type', 'oauth', '--no-browser'],
+      link: /https:\/\/portal\.nousresearch\.com\/\S*user_code=\S+/,
+      code: /enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
+    // No logout command. auth.json holds every provider, so this signs all of them out.
+    sign_out: { kind: 'remove_files', paths: ['auth.json'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

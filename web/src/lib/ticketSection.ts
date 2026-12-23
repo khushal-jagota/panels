@@ -1,10 +1,10 @@
 import type { TicketValue } from './navigation/contracts';
-import type { EffectiveNavigationView } from './navigation/knowledge';
+import type { ConversationSignal } from './conversationSignal';
+import type { TicketState, ValidWorkspaceTicket } from './ticketWorkspace/contracts';
 import type { TicketDetail } from './types';
 import type { WorkflowManifest } from './lifecycle';
 import { buildLifecycle, ticketStageVisualStateFor, type Lifecycle } from './lifecycle';
-import { navigationKnownBoolean, navigationConversationSignal } from './navigation/presentation';
-import { currentStageLabel, stageMarkerStatus, type TicketPresentation } from '../../../server/tickets/logic/status_presentation';
+import { stageMarkerStatus } from '../../../server/tickets/logic/status_presentation';
 import type { FieldStageVisualState } from './ui';
 
 export type TicketSection = {
@@ -15,7 +15,6 @@ export type TicketSection = {
   readonly lifecycle: Lifecycle;
 };
 
-/** Render the loaded Ticket directly. The server decides whether an action is valid. */
 export function ticketSection(detail:TicketDetail | undefined,configuration:WorkflowManifest | undefined):TicketSection | undefined {
   if(!detail || !configuration) return undefined;
   const lifecycle=buildLifecycle(configuration),stage=configuration.stages.find(stage=>stage.id===detail.stage);
@@ -35,38 +34,35 @@ export function ticketSection(detail:TicketDetail | undefined,configuration:Work
 export function settledFieldEdit(field:string,body:string,replaced:string):{field_values:Record<string,string>;replaced_field_values:Record<string,string>} {
   return {field_values:{[field]:body},replaced_field_values:{[field]:replaced}};
 }
-
-/** What the server decided about this Ticket. The page always asks the live view for its
- *  Ticket. Until that view arrives, the page shows the Ticket as resting. */
-const RESTING:TicketPresentation={group:'empty',awaiting_approval:false,awaiting_agent_approval:false,assigned:false,agent_state:'idle'};
-function decided(section:TicketSection,view:EffectiveNavigationView | null | undefined):TicketPresentation {
-  const live=view?.publication.records.find(record=>record.kind==='ticket' && record.id===section.record.id);
-  if(!live) return RESTING;
-  const value=live.value as TicketPresentation;
-  return {group:value.group,awaiting_approval:value.awaiting_approval,awaiting_agent_approval:value.awaiting_agent_approval,assigned:value.assigned,agent_state:value.agent_state};
+/** The same for a result with parts. The server checks the text as it checks a proposal. */
+export function settledPartsEdit(field:string,text:string,replaced:string):{filed_texts:Record<string,string>;replaced_filed_texts:Record<string,string>} {
+  return {filed_texts:{[field]:text},replaced_filed_texts:{[field]:replaced}};
 }
 
-/** The server's decision, with the conversation facts the live view knows. */
-export function ticketSectionFacts(section:TicketSection,view:EffectiveNavigationView | null | undefined) {
-  const row=section.record.value;
-  const knowledge=row.conversation_id===null ? undefined : view?.conversations.get(row.conversation_id);
+type SharedFacts = Pick<ValidWorkspaceTicket,'title' | 'recap' | 'stage' | 'ticket_status' | 'ceiling' | 'conversation_id' | 'updated_at' | keyof TicketState> & {ceiling_holder:{kind:string;id:string}};
+function sharedFacts(value:SharedFacts,proposal_id:number):string {
+  return JSON.stringify([value.title,value.recap,value.stage,value.ticket_status,value.ceiling,value.ceiling_holder.kind,value.ceiling_holder.id,proposal_id,value.conversation_id,value.updated_at,value.group,value.awaiting_approval,
+    value.awaiting_agent_approval,value.assigned,value.agent_state,value.awaiting_answer,value.awaiting_reply,value.worker_setup ?? null]);
+}
+
+/** Changes when the sidebar row has facts that the page's read does not have yet. Null when they agree. */
+export function rowAheadOfRead(row:TicketValue & TicketState,read:ValidWorkspaceTicket):string | null {
+  const ahead=sharedFacts(row,row.proposal_field===null ? 0 : row.proposal_id);
+  return ahead===sharedFacts(read,read.pending_proposal?.proposal_id ?? 0) ? null : ahead;
+}
+
+/** The state the server decided, with the live marks of the conversation. */
+export function ticketSectionFacts(section:TicketSection,state:TicketState,signal:Partial<ConversationSignal>) {
   return {
-    ...decided(section,view),
-    awaiting_reply:navigationKnownBoolean(knowledge?.message_for_owner),
-    awaiting_answer:navigationKnownBoolean(knowledge?.awaiting_answer),
-    ticket_status:row.ticket_status,
-    conversation_signal:navigationConversationSignal(view,row.conversation_id),
+    group:state.group,awaiting_approval:state.awaiting_approval,awaiting_agent_approval:state.awaiting_agent_approval,
+    assigned:state.assigned,agent_state:state.agent_state,awaiting_reply:state.awaiting_reply,awaiting_answer:state.awaiting_answer,
+    ticket_status:section.record.value.ticket_status,
+    conversation_signal:state.agent_state==='running_command' ? {...signal,running_command:true} : signal,
   };
 }
 
-export function ticketSectionRunLabel(section:TicketSection,view:EffectiveNavigationView | null | undefined):string {
-  const row=section.record.value,facts=ticketSectionFacts(section,view);
-  return currentStageLabel(facts,row.is_backlogged);
-}
-
-/** The stage marker shows the same group as the heading. */
-export function ticketSectionFieldState(section:TicketSection,view:EffectiveNavigationView | null | undefined,field:string):FieldStageVisualState {
-  const row=section.record.value,group=ticketSectionFacts(section,view).group;
+export function ticketSectionFieldState(section:TicketSection,{group}:Pick<TicketState,'group'>,field:string):FieldStageVisualState {
+  const row=section.record.value;
   return ticketStageVisualStateFor(section.lifecycle,{ticketStage:row.stage,ticketStatus:stageMarkerStatus(group,row.ticket_status),fieldName:field,
     fieldHasProposal:row.proposal_field===field && group!=='blocked'});
 }

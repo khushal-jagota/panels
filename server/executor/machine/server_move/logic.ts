@@ -1,4 +1,3 @@
-/** Rules of a server move on the target machine. No I/O. */
 import { join, posix } from 'node:path';
 import type { ChecksumManifest } from '../../../environments/server_state/contracts.ts';
 import type {
@@ -13,8 +12,8 @@ import type {
   ServerMoveProbeJob,
   ServerMoveReportReply,
 } from '../../../server_move/contracts.ts';
-import { SERVER_MOVE_DEFAULT_SERVICE } from '../../../server_move/contracts.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
+import { parse_left_out } from '../../../server_move/logic/run.ts';
 import { is_record } from '../../../core/records.ts';
 import { ExecutorHttpError } from '../transport/errors.ts';
 import { failure_detail } from '../failure_detail.ts';
@@ -36,7 +35,6 @@ const PHASES: readonly ServerMovePhase[] = [
 const SHA256 = /^[0-9a-f]{64}$/;
 const REVISION = /^[0-9a-f]{40}$/;
 
-/** A move id names a folder, so it is one plain path component. */
 export function valid_move_id(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
@@ -87,6 +85,13 @@ export function parse_instruction(value: unknown): ServerMoveInstruction {
     !(is_record(ingress) && text(ingress.provider) && typeof ingress.allowed_login === 'string')
   )
     invalid('move instruction');
+  // A run that the version before saved has none, and its switch must still finish.
+  const settings = value.settings ?? {};
+  const local_settings = value.local_settings ?? [];
+  if (!Array.isArray(local_settings) || !local_settings.every((item) => typeof item === 'string'))
+    invalid('move instruction');
+  if (!is_record(settings) || !Object.values(settings).every((item) => typeof item === 'string'))
+    invalid('move instruction');
   return {
     move_id: value.move_id,
     phase: value.phase as ServerMovePhase,
@@ -99,12 +104,10 @@ export function parse_instruction(value: unknown): ServerMoveInstruction {
       ingress === null
         ? null
         : { provider: ingress.provider as string, allowed_login: ingress.allowed_login as string },
+    settings: settings as Record<string, string>,
+    local_settings: local_settings as string[],
   };
 }
-/**
- * A listed name is a plain relative path inside the staged folder: no absolute path, no empty,
- * `.` or `..` part, no backslash and no control character.
- */
 export function valid_relative_path(value: string): boolean {
   return (
     value !== '' &&
@@ -124,7 +127,8 @@ export function parse_files(value: unknown, complete: boolean): ServerMoveFiles 
       invalid('file list');
     manifest[path] = digest;
   }
-  return { complete, manifest };
+  const left_out = parse_left_out(value.left_out);
+  return { complete, manifest, ...(left_out === undefined ? {} : { left_out }) };
 }
 export function parse_report_reply(value: unknown): ServerMoveReportReply {
   if (!is_record(value) || typeof value.commit !== 'boolean') invalid('report answer');
@@ -156,7 +160,6 @@ export function parse_install_result(value: unknown, root: string): ServerMoveIn
   if (link === null) throw new ServerMoveFailure('The installer gave an invalid executor link.');
   return { root, data_directory: value.data_directory, executor_link: link };
 }
-/** Why this package cannot be installed here, or null. */
 export function package_problem(
   pack: ServerMovePackage,
   platform: ServerMovePlatform,
@@ -165,14 +168,12 @@ export function package_problem(
     ? null
     : `The server package is for ${pack.platform}, but this machine runs ${platform}.`;
 }
-/** Staged names that the complete list no longer has. */
 export function extra_staged_files(
   staged: readonly string[],
   manifest: ChecksumManifest,
 ): string[] {
   return staged.filter((path) => !Object.hasOwn(manifest, path));
 }
-/** The platform default root of a first server installation. */
 export function server_install_root(platform: ServerMovePlatform, home: string): string {
   return platform === 'darwin'
     ? join(home, 'Library', 'Application Support', 'PanelsHome')
@@ -180,20 +181,26 @@ export function server_install_root(platform: ServerMovePlatform, home: string):
 }
 export function install_request(
   record: ServerMoveRunRecord,
-  paths: { readonly root: string; readonly archive: string; readonly data_directory: string },
+  paths: {
+    readonly root: string;
+    readonly service: string;
+    readonly archive: string;
+    readonly data_directory: string;
+  },
   machine_id: string,
 ): ServerMoveInstallRequest {
   const { instruction } = record;
   return {
     command: 'install',
     root: paths.root,
-    service: SERVER_MOVE_DEFAULT_SERVICE,
+    service: paths.service,
     port: instruction.port,
     archive: paths.archive,
     archive_sha256: instruction.package.archive_sha256,
     revision: instruction.package.revision,
     data_directory: paths.data_directory,
     trusted_ingress: instruction.trusted_ingress,
+    settings: instruction.settings,
     held: {
       move_id: instruction.move_id,
       target_machine_id: machine_id,
@@ -203,7 +210,6 @@ export function install_request(
     },
   };
 }
-/** The plain reason that the old server shows the owner. */
 export function failure_reason(error: unknown): string {
   const reason =
     error instanceof ServerMoveFailure

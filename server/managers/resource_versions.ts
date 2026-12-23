@@ -1,6 +1,6 @@
+import { CHIEF_ID, manager_agent_key } from './supervisors.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import { requestContext } from '../core/authority/identity.ts';
-/** Manager documents and the Chief page share the selected-resource protocol. */
 import type { FastifyRequest } from 'fastify';
 import type { Clock } from '../core/clock.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
@@ -32,15 +32,13 @@ export class ManagerDocumentResources implements ResourceProvider {
       admitCommand(sql, requestContext(request, sql).principal, 'GET', key, { item_id }, {});
       return item_id;
     };
-    if (key === '/api/chief/page') {
-      const row = sql.get<{ page_revision: number }>(
-        'SELECT page_revision FROM chief_page WHERE singleton=1',
-      );
-      if (!row) throw new Error('Chief page singleton is missing');
-      return { revision: String(row.page_revision), read: () => read_page(sql, null) };
+    if (key === '/api/managers/chief/page') {
+      return {
+        revision: String(read_page(sql, CHIEF_ID).page_revision),
+        read: () => read_page(sql, CHIEF_ID),
+      };
     }
-    // A read in parts names its part, and the ranges its viewer chose.
-    const readings = /^\/api\/(?:chief|managers\/([^/?]+))\/page\/readings(?:\?(.*))?$/.exec(key),
+    const readings = /^\/api\/managers\/([^/?]+)\/page\/readings(?:\?(.*))?$/.exec(key),
       query = new URLSearchParams(readings?.[2] ?? '');
     if (
       readings &&
@@ -48,7 +46,7 @@ export class ManagerDocumentResources implements ResourceProvider {
     )
       return page_readings_snapshot(
         sql,
-        readings[1] === undefined ? null : manager(readings[1]),
+        readings[1] === CHIEF_ID ? CHIEF_ID : manager(readings[1]),
         calendar_now(clock),
         clock instanceof TestClock ? clock.isoformat() : undefined,
         request.server.server,
@@ -62,16 +60,14 @@ export class ManagerDocumentResources implements ResourceProvider {
     if (!match) return null;
     const id = manager(match[1]);
     return {
-      // A move changes the Manager's machine without a write to the Manager row.
       revision:
         revision(sql, 'workspace-manager', id) +
         ':' +
-        chosen_agent_machine_id(sql, `manager_${id}`),
+        chosen_agent_machine_id(sql, manager_agent_key(id)),
       read: () => manager_workspace_document(sql, id),
     };
   }
 }
-/** Every avatar, so a screen that shows any of them refreshes when one changes. */
 export class AvatarResources implements ResourceProvider {
   capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
     if (key !== '/api/avatars') return null;

@@ -1,7 +1,7 @@
+import type { HeaderPlacement } from "./crew/logic/places";
 import { isMoving, move, release, type MotionValues } from "./motion/engine";
 
-// Keep one live name, portrait and signal. A new choice retargets each move in flight.
-export function sidebarHeader(header: HTMLElement, { large, marked, title }: { large: boolean; marked: boolean; title: string }) {
+export function sidebarHeader(header: HTMLElement, { large, marked, title, onPlace }: { large: boolean; marked: boolean; title: string; onPlace?: (placement: HeaderPlacement) => void }) {
   const name = header.querySelector<HTMLElement>(".item-name")!;
   const signal = header.querySelector<HTMLElement>(".signal")!;
   const goals = new Map<HTMLElement, MotionValues>();
@@ -16,7 +16,6 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title }: { l
     if (x !== undefined) node.style.transform = `translate(${x}px,${y}px) scale(${scale ?? 1})`;
   }
 
-  // Use the final position while the name moves between compact and large layouts.
   const range = document.createRange();
   function protectTitle(x: number, y: number) {
     range.selectNodeContents(name);
@@ -56,6 +55,7 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title }: { l
     const bend = marked && width < 240 && (!stack || name.offsetHeight === 24);
     name.style.width = available - x - (stack ? 12 : large ? 36 : 30) + "px";
     textHeight = name.offsetHeight;
+    header.toggleAttribute("data-wrapped", large && textHeight > 24);
     const height = stack ? 104 + textHeight : large ? Math.max(96, textHeight + 24) : Math.max(60, textHeight + 8);
     const px = !large || stack ? 12 : small ? 0 : 4;
     const py = stack ? 12 : large ? height - size + (small ? 8 : 12) : (height - size) / 2;
@@ -64,7 +64,13 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title }: { l
     else header.style.removeProperty("--print-mask");
     place(header, { height }, instant);
     if (portrait) place(portrait, { x: px, y: py, scale: size / 104 }, instant);
-    place(signal, { x: available - (large ? 28 : 30), y: stack ? 36 : (height - 24) / 2 }, instant);
+    if (large && marked) {
+      release(signal);
+      goals.delete(signal);
+      signal.style.transform = "";
+    } else {
+      place(signal, { x: available - (large ? 28 : 30), y: (height - 24) / 2 }, instant);
+    }
     name.toggleAttribute("data-bend", bend && textHeight === 24);
     if (name.hasAttribute("data-bend")) {
       release(name);
@@ -73,6 +79,7 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title }: { l
     } else {
       place(name, { x, y: stack ? 92 : (height - textHeight) / 2 }, instant);
     }
+    if (large && marked) onPlace?.({ width, height, nameHeight: textHeight, stacked: stack });
   }
 
   const observer = new ResizeObserver(() => {

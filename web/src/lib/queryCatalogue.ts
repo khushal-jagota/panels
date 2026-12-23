@@ -1,17 +1,16 @@
 import type { ExecutorHealth, TicketLocale } from "./ticketMachines";
-import { ORIGINAL_MAC_MACHINE_ID } from "./machines/contracts";
-import { MACHINE_HEALTH_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
+import { MACHINE_HEALTH_POLL_MS, MACHINE_REMOVAL_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
 import { serverMoveActive } from "./machines/logic/serverMove";
 import { machineUpdateInProgress } from "./machines/machineUpdateStatus";
 import { queryOptions } from "@tanstack/svelte-query";
 import { fetchJson, PlannerFetchError } from "./api";
-import { resourceQuery } from "./resourceVersions/query";
-import { USAGE_SCAN_LIMIT_MS } from "./requestLimit/config";
+import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query";
 import type { ConversationStartValues } from "./conversation/wire";
 import { backendQuery } from "./conversation/backendQuery";
-import { usageSummaryPath, type UsageSummaryInput, type UsageSummary } from "./conversation/recordedUsageWire";
+import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
 import { readDrivers } from "./drivers/read";
 import type { DriversResponse } from "./drivers/contracts";
+import type { WorkspaceTicket } from "./ticketWorkspace/contracts";
 import type { WorkerTypesResponse } from "./lifecycle";
 import type {
   ChiefPageSettings,
@@ -22,10 +21,13 @@ import type {
   ManagersResponse,
   ManagerWorkspace,
   ManagerWorkspaceContent,
-  TicketDetail,
   WorkerManagementDetail,
   WorkersResponse
 } from "./types";
+
+const FIRST_TASK_POLL_MS = 2_000;
+const PROPOSAL_MESSAGE_POLL_MS = 5_000;
+type ProposalMessages = { messages: import("../../../server/proposal_editor/contracts").ProposalMessage[] };
 
 type ChiefConversationReference = {
   conversation_id: string | null;
@@ -42,16 +44,6 @@ export function versionedJsonQuery<T>(queryKey: readonly unknown[], path: string
   return resourceQuery<T>(queryKey, path, true);
 }
 
-/** Whether a single-type manifest read failed because the type is not installed.
- *
- * The whole-list read answered this by absence from the list. The single-type read
- * answers it with the canonical not-found, and a screen that treats that as an ordinary
- * failure would replace a precise sentence about an unknown Worker type with a generic
- * one. */
-export function manifestWorkerTypeIsUnknown(error: unknown): boolean {
-  return error instanceof PlannerFetchError && (error.status === 404 || error.code === "not_found");
-}
-
 export const queries = {
   workMoves: () => jsonQuery<import("../../../server/work_moves/contracts").WorkMoveStatus>(["work-moves"], "/api/work-moves"),
   workMoveOperations: () => ({
@@ -63,6 +55,13 @@ export const queries = {
   // read. It needs no timer either. Presence moves announce a change (server/executor/home_presence.ts),
   // so the change check reads it again then, as it does after any other change.
   machines: () => ({...jsonQuery<import("./machines/contracts").MachinesResponse>(["machines"], "/api/machines"), retry: false}),
+  // Polled, because the machine can answer again while the person reads the confirm.
+  machineRemoval: (machineId: string) => ({
+    ...jsonQuery<{ machine: import("../../../server/machines/contracts").MachineRemovalView | null }>(
+      ["machine-removal", machineId], `/api/machines/${encodeURIComponent(machineId)}/removal`),
+    retry: false, refetchInterval: MACHINE_REMOVAL_POLL_MS}),
+  schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
+  devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
   serverMove: () => {
@@ -84,7 +83,7 @@ export const queries = {
   // itself and so cannot answer inside the revision check's read. It needs no timer: presence
   // moves announce a change (server/executor/home_presence.ts), and the change check reads it
   // again then. Only a Mac update in progress reports its phases without one, so it polls then.
-  executorHealth: (machineId = ORIGINAL_MAC_MACHINE_ID) => ({
+  executorHealth: (machineId: string) => ({
     ...jsonQuery<ExecutorHealth>(["executor-health", machineId],
       `/api/executor/health?machine_id=${encodeURIComponent(machineId)}`),
     refetchInterval: (state: {state: {data?: {body: ExecutorHealth}}}) =>
@@ -105,19 +104,17 @@ export const queries = {
     ...versionedJsonQuery<import("./usage/usageAccounts").UsageAccounts>(["usage-accounts"], "/api/conversation/usage/accounts"),
     retry: false
   }),
-  recordedUsage: (input: UsageSummaryInput, machineId?: string) => ({
-    ...resourceQuery<UsageSummary>(["recorded-usage", input, machineId ?? null], usageSummaryPath(input, machineId), false, USAGE_SCAN_LIMIT_MS),
-    // Transcript scans follow explicit window changes and Refresh, not database commits.
-    meta: { resourceBody: true, followsChangeStream: false },
-    retry: false,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false
+  // Recorded usage of one window. Its revision moves as each machine answers. A page opens the
+  // window first: only that and Refresh start transcript scans, never this read.
+  recordedUsage: (input: UsageSummaryInput) => ({
+    ...versionedJsonQuery<RecordedUsage>(["recorded-usage", input], recordedUsagePath(input)),
+    select: (result: ResourceQueryData<RecordedUsage>): RecordedUsageRead => ({ ...result.body, window: input }),
+    retry: false
   }),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
   avatars: () => versionedJsonQuery<import("../../../server/managers/contracts").AvatarsResponse>(["avatars"], "/api/avatars"),
   reviewQueue: () => versionedJsonQuery<import("../../../server/navigation/views/review_queue_contracts").ReviewQueueResponse>(["review-queue"], "/api/review/queue"),
-  managers: () => jsonQuery<ManagersResponse>(["managers"], "/api/managers?detail=full"),
+  archivedManagers: () => jsonQuery<ManagersResponse>(["managers", "archived"], "/api/managers?detail=full&archived=true"),
   managerWorkspaceContent: (itemId: string) =>
     versionedJsonQuery<ManagerWorkspaceContent>(
       ["manager", itemId, "workspace-content"],
@@ -128,6 +125,11 @@ export const queries = {
       ["manager", itemId, "workspace"],
       `/api/managers/${encodeURIComponent(itemId)}/workspace`
     ),
+  // Only the title, for a chat row that names a Ticket or a Manager.
+  ticketTitle: (ticketId: string) =>
+    versionedJsonQuery<{ title: string }>(["ticket", ticketId, "title"], `/api/tickets/${encodeURIComponent(ticketId)}/title`),
+  managerTitle: (itemId: string) =>
+    versionedJsonQuery<{ title: string }>(["manager", itemId, "title"], `/api/managers/${encodeURIComponent(itemId)}/title`),
   managerLaunchDefaults: () =>
     jsonQuery<EmployeeConfigurationSnapshot>(["manager-launch-defaults"], "/api/managers/launch-defaults"),
   managerConversationStartValues: (itemId: string) =>
@@ -144,15 +146,18 @@ export const queries = {
       `/api/artifact-catalog/${kind}/${encodeURIComponent(id)}?count=files`),
     meta: { resourceBody: true, followsChangeStream: false }
   }),
+  // The one entry for a Ticket. It names the long text that it holds, so a change of anything
+  // else sends no text.
   workspaceTicket: (ticketId: string) =>
-    versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceTicket>(["ticket", ticketId, "workspace"], `/api/tickets/${encodeURIComponent(ticketId)}/workspace`),
+    resourceQuery<WorkspaceTicket>(["ticket", ticketId, "workspace"], `/api/tickets/${encodeURIComponent(ticketId)}/workspace`, true, {
+      name: (body) => "text_sha256" in body ? body.text_sha256 : undefined,
+      restore: (body, held) => "text_unchanged" in body && "text_sha256" in body && "text_sha256" in held
+        ? { ...body, field_values: held.field_values,
+          pending_proposal: body.pending_proposal && held.pending_proposal
+            && { ...body.pending_proposal, body: held.pending_proposal.body, card: held.pending_proposal.card } } : body
+    }),
   workspaceTicketField: (ticketId: string, field: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceFieldBody>(["ticket", ticketId, "workspace", "field", field], `/api/tickets/${encodeURIComponent(ticketId)}/workspace/fields/${encodeURIComponent(field)}`),
-  ticket: (ticketId: string) =>
-    jsonQuery<TicketDetail>(["ticket", ticketId], `/api/tickets?detail=full&id=${encodeURIComponent(ticketId)}`),
-  reviewProposal: (item: import('./types').NavigationReviewProposalItem) =>
-    versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceTicket>(["ticket",item.ticket_id,"proposal",item.field,item.proposal_field,item.waiting_since,item.proposal_id],
-      `/api/tickets/${encodeURIComponent(item.ticket_id)}/workspace`),
   // What a conversation started right now would run on, for each owner that starts one.
   // It follows the change stream because the owner can change it: Config sets the
   // Chief's, and a Ticket's own last-chosen values move when its worker is talked to.
@@ -163,43 +168,50 @@ export const queries = {
     ),
   chiefSettings: () =>
     versionedJsonQuery<ChiefPageSettings>(
-      ["chief", "settings"], "/api/workers/chief-of-staff/settings"
+      ["chief", "settings"], "/api/managers/chief/settings"
     ),
   chiefConversationStartValues: () =>
     versionedJsonQuery<ConversationStartValues>(
       ["chief", "conversation-start-values"],
-      "/api/chief/conversation/start-values"
+      "/api/managers/chief/conversation/start-values"
     ),
   chiefConversation: () =>
     queryOptions<ChiefConversationReference>({
       queryKey: ["chief", "conversation"],
       queryFn: ({ signal }) =>
-        fetchJson<ChiefConversationReference>("/api/chief/conversation", { signal }),
+        fetchJson<ChiefConversationReference>("/api/managers/chief/conversation", { signal }),
       // A failed owner lookup is a screen state with an explicit user-controlled retry.
       // Hiding it behind automatic attempts makes a blank/new thread appear authoritative.
       retry: false
     }),
   supportedWorkerTypeManifests: () => versionedJsonQuery<WorkerTypesResponse>(["worker-types", "supported"], "/api/worker-types?supported=true"),
-  workerTypeManifests: () => versionedJsonQuery<WorkerTypesResponse>(["worker-types"], "/api/worker-types"),
-  /** The manifest of one Worker type, in the shape the whole list arrives in.
-   *
-   * A screen drawing one Ticket's stages needs one type, and the whole list is 21,544
-   * bytes for fourteen of them against 1,865 for one. The answer is the same shape so
-   * that nothing downstream has to know which it was handed.
-   *
-   * Worth knowing before moving another screen onto this: it only pays where the whole
-   * list is not already being read. The Ticket page was moved onto it and then moved
-   * back, because dogfooding showed the workspace shell around it already reads the list
-   * to write a stage sentence on every rail row - so the single-type read added a second
-   * request rather than removing the first. The review screen has no rail, reads no list,
-   * and saves 91%. Check which it is before switching a screen over. */
   workerTypeRecord: (workerType: string) =>
     jsonQuery<import("./types").WorkerTypeRecord>(["worker-type-record", workerType], `/api/worker-types/${encodeURIComponent(workerType)}`),
-  workerTypeManifest: (workerType: string) =>
-    versionedJsonQuery<WorkerTypesResponse>(
-      ["worker-types", "one", workerType],
-      `/api/worker-types/${encodeURIComponent(workerType)}/manifest`
-    ),
+  // The list of other people comes from the internet, so it does not follow each change here.
+  packages: () => ({
+    ...jsonQuery<import("../../../server/packages/contracts").PackageListResponse>(["packages", "list"], "/api/packages"),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnMount: "always" as const, retry: false
+  }),
+  package: (id: string) => ({
+    ...jsonQuery<import("../../../server/packages/contracts").PackageResponse>(["packages", "one", id], `/api/packages/${encodeURIComponent(id)}`),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnMount: "always" as const, retry: false
+  }),
+  managerPackage: (managerId: string) =>
+    versionedJsonQuery<import("../../../server/packages/contracts").ManagerPackageResponse>(["manager", managerId, "package"], `/api/managers/${encodeURIComponent(managerId)}/package`),
+  // The end of a turn of The Boss is an event of a conversation, and it announces no change. So a
+  // message that still waits is asked about again.
+  proposalMessages: (workerType: string) => ({
+    ...jsonQuery<ProposalMessages>(["proposal-messages", workerType], `/api/worker-types/${encodeURIComponent(workerType)}/proposal-messages`),
+    refetchInterval: (state: {state: {data?: {body: ProposalMessages}}}) =>
+      state.state.data?.body.messages.some((message) => message.state === "waiting") ? PROPOSAL_MESSAGE_POLL_MS : false
+  }),
+  // The example stays the same while the person edits, so that the words of the card do not change under them.
+  proposalExample: (workerType: string, stage: string) => queryOptions({
+    queryKey: ["proposal-example", workerType, stage],
+    queryFn: ({ signal }) => fetchJson<import("../../../server/proposal_editor/contracts").StageExample>(
+      `/api/worker-types/${encodeURIComponent(workerType)}/stages/${encodeURIComponent(stage)}/example`, { signal }),
+    staleTime: Infinity, meta: { followsChangeStream: false }
+  }),
   workers: () => jsonQuery<WorkersResponse>(["workers"], "/api/workers"),
   worker: (workerType: string) =>
     jsonQuery<WorkerManagementDetail>(
@@ -212,6 +224,16 @@ export const queries = {
       ["notification-settings"],
       "/api/notifications/settings"
     ),
+  /** Only a new home answers with a step. An older home has no such address, and so no setup. */
+  homeSetup: () => queryOptions({
+    queryKey: ["home-setup"], queryFn: () => fetchJson<import("../../../server/home_setup/contracts").HomeSetup>("/api/home-setup"),
+    staleTime: Infinity, retry: false, meta: { followsChangeStream: false }
+  }),
+  firstTask: () => queryOptions({
+    queryKey: ["first-task"], queryFn: () => fetchJson<{ first_task: import("../../../server/home_setup/contracts").FirstTask | null }>("/api/home-setup/first-task"),
+    refetchInterval: query => query.state.data?.first_task ? FIRST_TASK_POLL_MS : false,
+    retry: false, meta: { followsChangeStream: false }
+  }),
   dangerousMode: () =>
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode")
 };

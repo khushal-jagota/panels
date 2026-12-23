@@ -1,10 +1,9 @@
+import type { Principal } from '../../core/contracts.ts';
 import type { Ticket } from '../contracts.ts';
-import { approvalLabel } from './status_presentation.ts';
+import { approvalEndsTicket, approvalLabel } from './status_presentation.ts';
 
 export type PendingCeilingIntent = 'scope' | 'approve';
 
-/** A scope edit grants approval only when it raises both stored permission and the
- * waiting boundary. Explicit Approve can approve work under already-higher permission. */
 export function pendingCeilingApproves(
   lifecycle: { stageOrder: readonly string[] } | null,
   pendingStage: string,
@@ -23,13 +22,16 @@ export function pendingCeilingApproves(
   );
 }
 
-/** Compute both possible gestures with the same rule the web picker calls. */
-export function reviewChoices(ticket: Ticket) {
+export function reviewChoices(ticket: Ticket, reader: Principal) {
   const stageOrder = ticket.workflow.stages.map((s) => s.id);
   const start = stageOrder.indexOf(ticket.stage);
   const approves = (stage: string, intent: PendingCeilingIntent) =>
     pendingCeilingApproves({ stageOrder }, ticket.stage, ticket.ceiling, stage, true, intent);
   return {
+    /** What the User asked the Reviewer of this stage to check. No Worker reads it. */
+    review_note: ['owner', 'chief', 'manager'].includes(reader.kind)
+      ? (ticket.workflow.stages[start]?.review_note ?? null)
+      : null,
     review_choices: stageOrder.slice(start).map((stage) => ({
       stage,
       approve: approves(stage, 'approve'),
@@ -38,7 +40,12 @@ export function reviewChoices(ticket: Ticket) {
     approval_labels: Object.fromEntries(
       Object.entries(ticket.field_approvals).map(([field, approval]) => [
         field,
-        approvalLabel(approval),
+        approvalLabel(
+          approval,
+          ticket.workflow.stages.some(
+            (s) => s.gating_field === field && approvalEndsTicket(ticket.workflow.stages, s.id),
+          ),
+        ),
       ]),
     ),
   };

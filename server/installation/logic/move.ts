@@ -1,5 +1,5 @@
-/** The installer's move mode: install a held server around a copied data folder, or remove it. */
 import { isAbsolute } from 'node:path';
+import { MOVED_SETTINGS } from '../../core/moved_settings.ts';
 import { is_record } from '../../core/records.ts';
 import type {
   ServerMoveHeldMarker,
@@ -15,7 +15,6 @@ function plain_text(value: Record<string, unknown>, name: string): string {
   if (/[\x00-\x1f\x7f]/u.test(item)) throw new Error(`Invalid move field: ${name}`);
   return item;
 }
-/** The new server's public HTTPS origin, which trusted ingress repeats as its canonical origin. */
 export function https_origin(address: string): string {
   const origin = validate_server_address(address);
   if (!origin.startsWith('https://'))
@@ -45,6 +44,13 @@ function trusted_ingress(value: unknown): ServerMoveIngress | null {
     allowed_login: plain_text(value, 'allowed_login'),
   };
 }
+function moved_settings(value: unknown): Record<string, string> {
+  if (!is_record(value)) throw new Error('The moved settings must be an object');
+  for (const [name, item] of Object.entries(value))
+    if (!Object.hasOwn(MOVED_SETTINGS, name) || typeof item !== 'string')
+      throw new Error(`Invalid moved setting: ${name}`);
+  return value as Record<string, string>;
+}
 export function move_install_request(value: unknown): ServerMoveInstallRequest {
   if (!is_record(value) || value.command !== 'install')
     throw new Error('A move installation request must be an install command object');
@@ -56,6 +62,7 @@ export function move_install_request(value: unknown): ServerMoveInstallRequest {
     ...release_install_fields(value),
     data_directory,
     trusted_ingress: trusted_ingress(value.trusted_ingress),
+    settings: moved_settings(value.settings),
     held: held_marker(value.held),
   };
 }
@@ -64,18 +71,21 @@ export function move_remove_request(value: unknown): ServerMoveRemoveRequest {
     throw new Error('A move removal request must be a remove command object');
   return { command: 'remove', root: request_root(value), service: request_service(value) };
 }
-/** Fresh settings for the moved server. Settings are not state, so the copy has none. */
 export function moved_home_settings(
-  request: Pick<ServerMoveInstallRequest, 'trusted_ingress' | 'held'>,
+  request: Pick<ServerMoveInstallRequest, 'trusted_ingress' | 'settings' | 'held'>,
 ): Record<string, string> {
-  if (!request.trusted_ingress) return {};
+  if (!request.trusted_ingress)
+    return {
+      ...request.settings,
+      home_name: new URL(https_origin(request.held.server_url)).hostname,
+    };
   return {
+    ...request.settings,
     trusted_ingress_provider: request.trusted_ingress.provider,
     trusted_ingress_allowed_login: request.trusted_ingress.allowed_login,
     trusted_ingress_canonical_origin: https_origin(request.held.server_url),
   };
 }
-/** What a root made by the move mode may hold. A first install also has `machine/`. */
 export const MOVED_HOME_ENTRIES: ReadonlySet<string> = new Set([
   'app',
   'data',

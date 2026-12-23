@@ -1,4 +1,3 @@
-/** Inventory only validated, extracted sealed bytes, before admission tools run. */
 import { createHash } from 'node:crypto';
 import { lstat, readFile, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
@@ -66,7 +65,7 @@ export async function inventory_package_licenses(
       kind:
         name === null
           ? 'descriptor'
-          : ['.', 'server', 'web', 'agent_backends'].includes(location)
+          : ['.', 'server', 'web'].includes(location)
             ? 'workspace'
             : slot
               ? 'installed'

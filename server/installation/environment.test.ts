@@ -1,11 +1,10 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { machine_service_environment } from './environment.ts';
 import type { HomeInstallHost, HomeInstallRequest } from './contracts.ts';
 
-/** Only the fields the environment reads. */
 const request = (isolated_providers: boolean) =>
   ({ root: join(tmpdir(), 'panels-root'), port: 1, isolated_providers }) as HomeInstallRequest;
 const host = (system: 'linux' | 'darwin', environment: NodeJS.ProcessEnv = {}) =>
@@ -15,16 +14,19 @@ const host = (system: 'linux' | 'darwin', environment: NodeJS.ProcessEnv = {}) =
     environment,
   }) as HomeInstallHost;
 
-test('a macOS home install leaves CLAUDE_CONFIG_DIR unset so the saved Keychain login stays visible', async () => {
-  const mac = await machine_service_environment(request(false), host('darwin'));
-  expect(mac).not.toHaveProperty('CLAUDE_CONFIG_DIR');
-  expect(mac).toHaveProperty('CODEX_HOME');
+test('a home install in the default folder leaves CLAUDE_CONFIG_DIR unset, also through a link', async () => {
+  const linked = host('linux');
+  mkdirSync(join(linked.account_home, 'dotfiles'));
+  symlinkSync('dotfiles', join(linked.account_home, '.claude'));
+  const environment = { CLAUDE_CONFIG_DIR: join(linked.account_home, 'dotfiles') };
+  for (const install of [host('darwin'), host('linux'), { ...linked, environment }]) {
+    const environment = await machine_service_environment(request(false), install);
+    expect(environment).not.toHaveProperty('CLAUDE_CONFIG_DIR');
+    expect(environment).toHaveProperty('CODEX_HOME');
+  }
 });
 
-test('CLAUDE_CONFIG_DIR is still set on Linux, when the owner set it, and for isolated providers', async () => {
-  expect(await machine_service_environment(request(false), host('linux'))).toHaveProperty(
-    'CLAUDE_CONFIG_DIR',
-  );
+test('CLAUDE_CONFIG_DIR is still set when the owner set it, and for isolated providers', async () => {
   expect(
     (
       await machine_service_environment(

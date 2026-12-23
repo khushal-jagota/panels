@@ -9,7 +9,7 @@ import type { BackendRequest } from '../executor/wire.generated.ts';
 import { decode_machine_update } from '../conversation/snapshot/machine.ts';
 /** Distinct gap: Home-only card tests cannot prove provider state stays with its machine. */
 import { expect, test, vi } from 'vitest';
-import { fixture, fixture_path } from './ticket_fixture.ts';
+import { create, fixture, fixture_path } from './ticket_fixture.ts';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import {
@@ -23,7 +23,8 @@ import {
   keep_backend_card_failure,
   save_machine_model_list,
 } from '../conversation/backend_state.ts';
-import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
+import { createBackendRoutes, refresh_backend_usage } from '../conversation/snapshot/routes.ts';
+import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from '../conversation/snapshot/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
@@ -32,9 +33,13 @@ import { run_backend_request } from '../executor/backend_controls.ts';
 import { decode_machine_usage } from '../conversation/backend_usage/machine.ts';
 import type { BackendUsageAdapter } from '../conversation/backend_usage/contracts.ts';
 import { usage_window } from '../conversation/backend_usage/logic/windows.ts';
+import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
+import { launch_headers } from '../testing/launch_identity.ts';
 import { HomeBackendControlRelay } from '../executor/backend_control_relay.ts';
 import { Deferred } from '../core/deferred.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
+import { RecordedUsageWindows } from '../conversation/usage/recorded_windows.ts';
+import { RecordedUsageResources } from '../conversation/usage/resource_versions.ts';
 import { AntigravityUsageAdapter } from '../drivers/antigravity/runtime/allowance_usage.ts';
 import { ClaudeUsageAdapter } from '../drivers/claude/runtime/allowance_usage.ts';
 const key = parse_backend_instance_id('codex');
@@ -111,19 +116,30 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       },
     };
     const state = new BackendStateStore(backend_database);
-    state.keep_successful_usage(usage(91));
+    state.keep_successful_usage(usage(91), undefined);
     state.keep_successful_usage(usage(17), machine_id);
     const home_sign_in = vi.fn(() => null);
     const operations: string[] = [];
     let available = true;
+    let installs = true;
+    const install_id = '0b9b14f6-3fe8-4bcc-a23b-e57af4c4b410';
+    let install_failure: string | undefined;
     let sign_in_state = 'pending';
+    let queued = false;
+    const queue_entry = {
+      outcome: 'queued',
+      update_id: 'sample',
+      workers: 2,
+      detail: 'Update waiting for 2 Workers',
+      output_tail: '',
+    };
     const catalog_snapshot = vi.fn(async (_key: unknown, _options: unknown) => snapshot);
     const runtime: BackendHttpRuntime = {
       database: backend_database,
       backend_state: state,
       backend_ids: [key],
       drivers: [],
-      driver_of: () => null,
+      driver_of: (name) => built_in_driver_of(name) ?? null,
       reports_allowance_usage: () => false,
       backend_snapshots: {
         retained: () => snapshot,
@@ -147,11 +163,38 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           get available() {
             return available;
           },
+          get installs() {
+            return installs;
+          },
           async request(request) {
             operations.push(request.operation);
             if (!available) throw new Error('machine absent');
             if (request.operation === 'capabilities')
-              return { can_sign_in: true, reports_allowance_usage: true };
+              return {
+                can_sign_in: true,
+                reports_allowance_usage: true,
+                ...(queued ? { update: queue_entry } : {}),
+                install_failure,
+              };
+            if (request.operation === 'update_backend') {
+              expect(request.allow_queue).toBe(true);
+              queued = true;
+              return queue_entry;
+            }
+            if (request.operation === 'install_backend') {
+              // Only the agent crosses to the machine.
+              expect(request).toEqual({
+                backend_key: key,
+                operation: 'install_backend',
+                update_id: install_id,
+              });
+              return { outcome: 'succeeded', detail: 'Installed 2.0.0.', output_tail: '' };
+            }
+            if (request.operation === 'cancel_update') {
+              expect(request.update_id).toBe('sample');
+              queued = false;
+              return { outcome: 'cancelled', detail: 'Cancelled', output_tail: '' };
+            }
             if (request.operation === 'refresh_usage') return JSON.parse(JSON.stringify(usage(23)));
             if (request.operation === 'sign_in_read') return { sign_in: { state: sign_in_state } };
             return { sign_in: null };
@@ -184,7 +227,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       write.mockClear();
       const versioned = (await app.inject({ method: 'GET', url: path + '&versioned=true' })).json();
       expect(versioned.body.backends[0]).toEqual(card);
-      const resource_key = backend_resource_key({ machine_id });
+      const resource_key = backend_resource_key({ machine_id }, HOME_MACHINE_ID);
       const probe = (
         await app.inject({
           method: 'GET',
@@ -203,6 +246,67 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         })
       ).json();
       expect(unchanged.resources[0].revision).toBe(versioned.revision);
+      if (machine_id === HOME_MACHINE_ID) {
+        const ticket = create(database);
+        const ticketPath = backend_resource_key({ ticket_id: ticket.id }, HOME_MACHINE_ID);
+        const otherPath = backend_resource_key(
+          { machine_id: ORIGINAL_MAC_MACHINE_ID },
+          HOME_MACHINE_ID,
+        );
+        const read = async (url: string) => {
+          if (url === otherPath)
+            return (
+              await app.inject({
+                url: '/api/resource-versions?keys=' + encodeURIComponent(JSON.stringify([url])),
+              })
+            ).json().resources[0];
+          return (
+            await app.inject(
+              url === ticketPath
+                ? {
+                    method: 'POST',
+                    url: '/api/conversation/backends?versioned=true',
+                    payload: { ticket_id: ticket.id },
+                  }
+                : { url: url + '&versioned=true' },
+            )
+          ).json();
+        };
+        database.write((tx) =>
+          tx.run(
+            "UPDATE machine_backend_snapshots SET snapshot_json=json_set(snapshot_json,'$.models_good_at',read_at) WHERE machine_id=? AND backend_key=?",
+            [machine_id, key],
+          ),
+        );
+        const before = await Promise.all([path, ticketPath, otherPath].map(read));
+        const mark = (failed: boolean) =>
+          database.write((tx) =>
+            tx.run(
+              "UPDATE machine_backend_snapshots SET snapshot_json=json_set(snapshot_json,'$.models_failed',json(?)) WHERE machine_id=? AND backend_key=?",
+              [JSON.stringify(failed), machine_id, key],
+            ),
+          );
+        mark(true);
+        const after = await Promise.all([path, ticketPath, otherPath].map(read));
+        for (const index of [0, 1]) {
+          expect(before[index].revision).toBeTruthy();
+          expect(after[index].revision).not.toBe(before[index].revision);
+          expect(after[index].key).toBe(index ? ticketPath : resource_key);
+          expect(after[index].epoch).toBe(before[index].epoch);
+          const { readiness, ...rest } = after[index].body.backends[0];
+          expect(readiness.models.reason).toBeTruthy();
+          expect(readiness.models.stale).toBe(true);
+          expect(readiness.models.last_good_at).toBe(
+            before[index].body.backends[0].readiness.models.last_good_at,
+          );
+          expect({ ...rest, readiness: before[index].body.backends[0].readiness }).toEqual(
+            before[index].body.backends[0],
+          );
+        }
+        expect(after[2].revision).toBeTruthy();
+        expect(after[2].revision).toBe(before[2].revision);
+        mark(false);
+      }
       write.mockClear();
       expect(operations).toEqual([]);
       expect(write).not.toHaveBeenCalled();
@@ -227,6 +331,70 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       expect(home_sign_in).not.toHaveBeenCalled();
       if (machine_id !== HOME_MACHINE_ID)
         expect(state.read_usage(key, HOME_MACHINE_ID)?.windows[0]?.used_percent).toBe(91);
+      const update = '/api/conversation/backends/codex/update';
+      const selection = '?machine_id=' + machine_id;
+      const count = catalog_snapshot.mock.calls.length;
+      expect((await app.inject({ method: 'POST', url: update + selection })).json()).toEqual(
+        queue_entry,
+      );
+      expect(
+        (await app.inject({ method: 'GET', url: update + '/sample' + selection })).json(),
+      ).toEqual(queue_entry);
+      expect(catalog_snapshot.mock.calls).toHaveLength(count);
+      const refreshed = (await app.inject({ method: 'GET', url: path + '&refresh=true' })).json();
+      expect(refreshed.backends[0].pending_update).toEqual(queue_entry);
+      const cancel = { method: 'DELETE', url: update + '/sample' + selection } as const;
+      expect((await app.inject(cancel)).json().outcome).toBe('cancelled');
+      expect((await app.inject(cancel)).statusCode).toBe(409);
+      expect(operations.filter((operation) => operation === 'cancel_update')).toHaveLength(1);
+      // An install runs a vendor's code. Anything but an agent of the list, a machine and the User
+      // is refused before the machine hears of it.
+      const install = (agent: string, more = {}, query = '') =>
+        app.inject({
+          method: 'POST',
+          url: `/api/conversation/backends/${agent}/install${selection}${query}`,
+          payload: { install_id },
+          ...more,
+        });
+      database.write((tx) => {
+        tx.run(
+          "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES ('c_chief','codex','sample','/synthetic','full',1)",
+        );
+        tx.run(
+          "INSERT OR REPLACE INTO agents(agent_key,conversation_id) VALUES('manager_chief','c_chief')",
+        );
+      });
+      operations.length = 0;
+      const refused = [
+        await install('unknown'),
+        await install('codex', { payload: {} }),
+        await install('codex', { payload: { install_id: 'any text' } }),
+        await install('codex', { payload: { install_id, version: '1.0.0' } }),
+        await install('codex', {}, '&address=https%3A%2F%2Fexample.test'),
+        await install('codex', { headers: launch_headers(database, 'c_chief') }),
+      ];
+      expect(refused.map(({ statusCode }) => statusCode)).toEqual([422, 422, 422, 422, 422, 400]);
+      expect(refused.at(-1)!.json().error.code).toBe('agent_forbidden');
+      expect(operations).toEqual([]);
+      expect((await install('codex')).json().outcome).toBe('succeeded');
+      expect(operations).toEqual(['install_backend']);
+      expect(card.can_install).toBeUndefined();
+      // A machine without the agent: it can install it, says why the last try failed, or, with
+      // older code, says what to do first.
+      const missing = async () => {
+        catalog_snapshot.mockResolvedValueOnce({ ...snapshot, installed: false });
+        const answer = await app.inject({ method: 'GET', url: path + '&refresh=true' });
+        const { can_install, install_note, install_failure: why } = answer.json().backends[0];
+        return { can_install, install_note, why };
+      };
+      install_failure = 'The disk is full.';
+      expect(await missing()).toEqual({ can_install: true, why: install_failure });
+      installs = false;
+      install_failure = undefined;
+      expect(await missing()).toEqual({
+        install_note: 'Update Regular Staff on this machine, then you can install it from here.',
+        why: null,
+      });
       available = false;
       const cached = (await app.inject({ method: 'GET', url: path })).json().backends[0];
       expect(cached.cached_usage.windows[0].used_percent).toBe(17);
@@ -236,14 +404,35 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
   },
 );
 
-test('machine driver capabilities and allowance failures retain distinct outcomes', async () => {
+test('machine allowance outcomes stay distinct and an unsupported backend never shows a failure', async () => {
   expect(
     await run_backend_request({ backend_key: key, operation: 'capabilities' }, undefined),
   ).toEqual({ can_sign_in: false, reports_allowance_usage: false });
+  // An absent source (no driver for the key on this machine) stays an error, not unsupported.
   expect(
     (await run_backend_request({ backend_key: key, operation: 'refresh_usage' }, undefined))
       .outcome,
   ).toBe('unavailable');
+  // A known active backend with no reader confirms unsupported. The decision is the missing
+  // reader, never the detail text.
+  const without_reader = { status: {} as never };
+  expect(
+    await run_backend_request({ backend_key: key, operation: 'capabilities' }, without_reader),
+  ).toEqual({ can_sign_in: false, reports_allowance_usage: false });
+  expect(
+    (await run_backend_request({ backend_key: key, operation: 'refresh_usage' }, without_reader))
+      .outcome,
+  ).toBe('unsupported');
+  // The wire decoder accepts the new outcome, so a machine answer survives the boundary.
+  expect(
+    decode_machine_usage(key, {
+      backend_key: key,
+      outcome: 'unsupported',
+      detail: 'This backend does not report allowance.',
+      observed_at: null,
+      windows: [],
+    }).outcome,
+  ).toBe('unsupported');
   const database = fixture();
   const state = new BackendStateStore(database);
   state.keep_successful_usage(usage(17), ORIGINAL_MAC_MACHINE_ID);
@@ -260,6 +449,100 @@ test('machine driver capabilities and allowance failures retain distinct outcome
   expect(() =>
     decode_machine_usage(key, { ...JSON.parse(JSON.stringify(usage(5))), backend_key: 'claude' }),
   ).toThrow();
+  // An unsupported answer is not a failure. Through a real refresh it clears a stale offline
+  // warning and leaves a reporting backend and other machines untouched.
+  const machine_db = fixture();
+  machine_db.write((tx) => seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID));
+  const machine_state = new BackendStateStore(machine_db);
+  const claude_key = parse_backend_instance_id('claude');
+  const reporting: BackendUsageAdapter = { refresh: async () => usage(42) };
+  let available = false;
+  const card = (backend_key: typeof key): BackendSnapshot => ({ ...snapshot, backend_key });
+  const runtime: BackendHttpRuntime = {
+    database: machine_db,
+    backend_state: machine_state,
+    backend_ids: [key, claude_key],
+    drivers: [],
+    driver_of: () => null,
+    reports_allowance_usage: () => false,
+    backend_snapshots: {
+      retained: () => snapshot,
+      snapshot: async () => snapshot,
+      snapshots: async () => [snapshot],
+      update_backend: vi.fn(),
+    },
+    backend_usage: { refresh: vi.fn() },
+    sign_in: () => null,
+    settled: async () => {},
+    machine_catalog: () => ({
+      retained: (backend_key) => card(backend_key),
+      snapshot: async (backend_key) => card(backend_key),
+      identity: null,
+      ready: true,
+      owns_conversation: () => false,
+    }),
+    machine_backends: () => ({
+      available,
+      async request(request) {
+        if (request.operation === 'capabilities')
+          return { can_sign_in: false, reports_allowance_usage: request.backend_key === key };
+        if (request.operation !== 'refresh_usage') return {};
+        // The reporting backend has a reader; the other is a known active backend with none.
+        const source =
+          request.backend_key === key
+            ? { allowance_usage: reporting, status: {} as never }
+            : { status: {} as never };
+        return run_backend_request(request, source);
+      },
+    }),
+  };
+  // The non-reporting backend also carried a stale warning on another machine.
+  machine_state.keep_usage_result(
+    {
+      backend_key: claude_key,
+      outcome: 'unavailable',
+      detail: 'off',
+      observed_at: null,
+      windows: [],
+    },
+    HOME_MACHINE_ID,
+  );
+  // Offline: both backends on this machine keep a genuine unavailable warning.
+  await refresh_backend_usage(runtime, ORIGINAL_MAC_MACHINE_ID, key);
+  await refresh_backend_usage(runtime, ORIGINAL_MAC_MACHINE_ID, claude_key);
+  expect(machine_state.read_failed_usage(key, ORIGINAL_MAC_MACHINE_ID)?.outcome).toBe(
+    'unavailable',
+  );
+  expect(machine_state.read_failed_usage(claude_key, ORIGINAL_MAC_MACHINE_ID)?.outcome).toBe(
+    'unavailable',
+  );
+  // Reconnect: the reporting backend restores figures; the non-reporting backend clears, and only
+  // on its own machine and backend.
+  available = true;
+  await refresh_backend_usage(runtime, ORIGINAL_MAC_MACHINE_ID, key);
+  await refresh_backend_usage(runtime, ORIGINAL_MAC_MACHINE_ID, claude_key);
+  expect(machine_state.read_usage(key, ORIGINAL_MAC_MACHINE_ID)?.windows[0]?.used_percent).toBe(42);
+  expect(machine_state.read_failed_usage(key, ORIGINAL_MAC_MACHINE_ID)).toBeNull();
+  expect(machine_state.read_failed_usage(claude_key, ORIGINAL_MAC_MACHINE_ID)).toBeNull();
+  expect(machine_state.read_usage(claude_key, ORIGINAL_MAC_MACHINE_ID)).toBeNull();
+  expect(machine_state.read_failed_usage(claude_key, HOME_MACHINE_ID)?.outcome).toBe('unavailable');
+  // The no-registry path lists built-in placeholders, not verified sources. A placeholder, even
+  // for a backend that normally reports allowance, stays unavailable, so no stale failure clears.
+  const placeholder_db = fixture();
+  const no_registry = create_backend_runtime({
+    database: placeholder_db,
+    config: loadConfig(undefined, {
+      PLAN_TEST_MODE: '1',
+      PLAN_DB_PATH: fixture_path(placeholder_db),
+    }),
+    now: () => new Date(),
+    environment: new RecordingBackendProbeEnvironment(),
+  });
+  try {
+    expect((await no_registry.backend_usage.refresh(key)).outcome).toBe('unavailable');
+  } finally {
+    await no_registry.shutdown?.({ deadline: performance.now() / 1000 + 5 });
+  }
 });
 
 test.each(['unavailable', 'unauthenticated', 'failed'] as const)(
@@ -267,7 +550,6 @@ test.each(['unavailable', 'unauthenticated', 'failed'] as const)(
   (outcome) => {
     const state = new BackendStateStore(fixture());
     const failure = { backend_key: key, outcome, detail: 'Why', observed_at: null, windows: [] };
-    // A provider that never succeeded still records its failure.
     state.keep_usage_result(failure, ORIGINAL_MAC_MACHINE_ID);
     expect(state.read_usage(key, ORIGINAL_MAC_MACHINE_ID)).toBeNull();
     expect(state.read_failed_usage(key, ORIGINAL_MAC_MACHINE_ID)).toMatchObject({
@@ -491,6 +773,7 @@ test('provider update crosses the backend relay and executes in the machine acco
       },
       async wait_result(_id, seconds, options) {
         wait_seconds = seconds;
+        if (admitted?.operation === 'sign_in_start') return null;
         return {
           command_id: 'update',
           child_outcome: null,
@@ -519,6 +802,16 @@ test('provider update crosses the backend relay and executes in the machine acco
     relay.request({ backend_key: key, operation: 'capabilities' }),
   ).resolves.toMatchObject({ can_sign_in: false });
   expect(wait_seconds).toBe(60);
+  // The web app reads 504 as "it can still run", and any other refusal as "it did not start".
+  for (const [taken_back, statusCode] of [
+    [false, 504],
+    [true, 503],
+  ] as const) {
+    withdraw.mockResolvedValueOnce(taken_back);
+    await expect(
+      relay.request({ backend_key: key, operation: 'sign_in_start' }),
+    ).rejects.toMatchObject({ statusCode });
+  }
   expect(environment.commands).toEqual([]);
   peer = peer_at_version(27);
   const result = decode_machine_update(
@@ -562,7 +855,6 @@ test('a fresh card admits no command, an old card is read again, and a failed re
   expect(await relay.snapshot(key)).toMatchObject(snapshot);
   expect(put).not.toHaveBeenCalled();
 
-  // The machine signed in to another account outside Panels, after the card was read.
   const old = new Date(Date.now() - CARD_REREAD_AFTER_MS - 1000);
   database.write((tx) =>
     tx.run('UPDATE machine_backend_snapshots SET read_at=? WHERE backend_key=?', [
@@ -578,7 +870,6 @@ test('a fresh card admits no command, an old card is read again, and a failed re
   const read_at = card().read_at!;
   expect(read_at.getTime()).toBeGreaterThan(old.getTime());
 
-  // A forced read that times out keeps the card, marked, with its read time unchanged.
   answer = null;
   const kept = await relay.snapshot(key, { refresh: true });
   expect(kept.identity?.account_label).toBe('new@x');
@@ -586,10 +877,37 @@ test('a fresh card admits no command, an old card is read again, and a failed re
     read_at,
     refresh_failure: { failed_at: expect.any(Date), reason: 'The machine did not answer in time.' },
   });
-  // The next answer clears the mark.
-  answer = { model_list: moved };
-  await relay.snapshot(key, { refresh: true });
+  // Setup has completed. Its forced read must not join an older forced read.
+  const held = Promise.withResolvers<unknown>();
+  answer = held.promise;
+  const earlier = relay.snapshot(key, { refresh: true });
+  await Promise.resolve();
+  const installed = {
+    ...moved,
+    version: '2',
+    identity: { ...moved.identity, account_label: 'after install' },
+  };
+  answer = { model_list: installed };
+  expect(await relay.snapshot(key, { refresh: true, after_change: true })).toMatchObject(installed);
+  held.resolve({ model_list: moved });
+  await earlier;
+  expect(relay.retained(key)).toMatchObject(installed);
   expect(card().refresh_failure).toBeNull();
+  database.write((tx) =>
+    tx.run('UPDATE machine_backend_snapshots SET read_at=? WHERE backend_key=?', [
+      old.toISOString(),
+      key,
+    ]),
+  );
+  const background = Promise.withResolvers<unknown>();
+  answer = background.promise;
+  expect(await relay.snapshot(key)).toMatchObject(installed);
+  expect(put).toHaveBeenLastCalledWith({ backend_key: key, refresh: false });
+  answer = { model_list: moved };
+  const fresh = relay.snapshot(key, { refresh: true, after_change: true });
+  expect(put).toHaveBeenLastCalledWith({ backend_key: key, refresh: true });
+  expect(await fresh).toMatchObject(moved);
+  background.resolve({ model_list: installed });
   await relay.stop({ deadline: performance.now() / 1000 + 5 });
 });
 
@@ -639,6 +957,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
   async (machine_id) => {
     const claude_key = parse_backend_instance_id('claude');
     const antigravity_key = parse_backend_instance_id('antigravity');
+    const silent_key = parse_backend_instance_id('opencode');
     const reset = '2026-11-30T21:02:00Z';
     const bucket = (id: string, window: string, remaining: number, at: string) => ({
       id,
@@ -730,11 +1049,24 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           ],
         },
       ],
+      [silent_key, { ...snapshot, backend_key: silent_key }],
     ]);
     const database = fixture();
     database.write((tx) => seed_machine_lease(tx, machine_id));
     const state = new BackendStateStore(database);
-    const backend_ids = [key, claude_key, antigravity_key];
+    const backend_ids = [key, claude_key, antigravity_key, silent_key];
+    const usage_asked: string[] = [];
+    // Older servers saved this for each backend that does not report usage.
+    state.keep_usage_result(
+      {
+        backend_key: silent_key,
+        outcome: 'unavailable',
+        detail: 'This backend does not report allowance.',
+        observed_at: null,
+        windows: [],
+      },
+      machine_id,
+    );
     const runtime: BackendHttpRuntime = {
       database,
       backend_state: state,
@@ -762,8 +1094,12 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         available: true,
         async request(request) {
           if (request.operation === 'capabilities')
-            return { can_sign_in: false, reports_allowance_usage: true };
+            return {
+              can_sign_in: false,
+              reports_allowance_usage: request.backend_key !== silent_key,
+            };
           if (request.operation !== 'refresh_usage') return {};
+          usage_asked.push(request.backend_key);
           if (request.backend_key === key) throw new Error('Codex did not answer');
           const allowance_usage = sources.get(request.backend_key)!;
           return run_backend_request(request, { allowance_usage, status: {} as never });
@@ -789,6 +1125,10 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
               backend_ids,
               backend_state: state,
               recorded_usage: {} as never,
+              recorded_windows: new RecordedUsageWindows(),
+              run: (operation) => operation(),
+              announce: () => {},
+              allowance_refresh: { backends: runtime },
             }),
           },
         ],
@@ -805,6 +1145,11 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         { backend_key: 'claude', outcome: 'succeeded', detail: null },
         { backend_key: 'antigravity', outcome: 'succeeded', detail: null },
       ]);
+      // Every model list is renewed. Only the backends that report usage are asked for it.
+      expect(
+        refreshed.json().backends.map((card: { backend_key: string }) => card.backend_key),
+      ).toEqual(backend_ids);
+      expect(usage_asked).toEqual([key, claude_key, antigravity_key]);
       const limits = (
         await app.inject({
           method: 'GET',
@@ -853,7 +1198,6 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         [machine_id, 'antigravity', 'Machine account', null],
       ]);
       expect(every.readings[0].machine_name).toEqual(expect.any(String));
-      // The failed codex refresh is served beside the readings, with its time.
       expect(every.failures).toEqual([
         {
           machine_id,
@@ -865,8 +1209,17 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         },
       ]);
       expect(every.readings[0].limits).toEqual(limits.claude);
-      // A card shows the account its machine signs in to now. Sign back in to the account the
-      // figures were read for.
+      // The one refresh asks the same backends, and the saved row of the other one never shows.
+      usage_asked.length = 0;
+      await app.inject({ method: 'POST', url: '/api/conversation/usage/refresh' });
+      await vi.waitFor(() => expect(state.usage_refresh.view().members).toEqual([]));
+      expect(usage_asked).toEqual([key, claude_key, antigravity_key]);
+      const { accounts } = (
+        await app.inject({ method: 'GET', url: '/api/conversation/usage/accounts' })
+      ).json();
+      expect(
+        new Set(accounts.map((account: { backend_key: string }) => account.backend_key)),
+      ).toEqual(new Set([key, claude_key, antigravity_key]));
       database.write((tx) => save_machine_model_list(tx, machine_id, cards.get(claude_key)!));
       // A family window covers each model of its family that no window names exactly, and
       // cards leave out a window with no reset time.
@@ -876,6 +1229,44 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           url: `/api/conversation/backends?machine_id=${machine_id}`,
         })
       ).json().backends;
+      // Machines of one account can list different models. The picker shows them on each machine.
+      const other_list = (account_label: string, ...ids: string[]) => ({
+        ...snapshot,
+        backend_key: claude_key,
+        identity: { ...snapshot.identity!, account_label },
+        available_models: ids.map((model_id) => ({ ...snapshot.available_models[0]!, model_id })),
+      });
+      const picker = async () =>
+        (
+          await app.inject({
+            method: 'GET',
+            url: `/api/conversation/backends?machine_id=${machine_id}`,
+          })
+        )
+          .json()
+          .backends.find((value: { backend_key: string }) => value.backend_key === 'claude')
+          .available_models.map((model: { model_id: string }) => model.model_id);
+      const own = await picker();
+      const other_machine =
+        machine_id === HOME_MACHINE_ID ? ORIGINAL_MAC_MACHINE_ID : HOME_MACHINE_ID;
+      const list = (account: string) =>
+        database.write((tx) =>
+          save_machine_model_list(
+            tx,
+            other_machine,
+            other_list(account, 'sample-lone', 'sample-group-9'),
+          ),
+        );
+      list('other@example.com');
+      expect(await picker()).toEqual(own);
+      list('Machine account');
+      expect(await picker()).toEqual([...own, 'sample-lone']);
+      database.write((tx) =>
+        tx.run('DELETE FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?', [
+          other_machine,
+          claude_key,
+        ]),
+      );
       const covered = (backend: string) =>
         backends
           .find((value: { backend_key: string }) => value.backend_key === backend)
@@ -898,8 +1289,8 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           identity: { ...snapshot.identity!, account_label: 'other@example.com' },
         }),
       );
-      // A refresh whose card read failed reads new figures for an account it cannot name. The
-      // card's account stays current and marked as failed; it is never stamped on the figures.
+      // After a failed card read, the card's account stays current and marked failed; it is never
+      // stamped on the new figures.
       database.write((tx) =>
         keep_backend_card_failure(
           tx,
@@ -931,7 +1322,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
 // Gap: allowance relay tests do not prove that a joined machine's recorded usage crosses the
 // relay under the wire schema, or that older machine code is refused before any command exists.
 // This reuses the SQL presence fixture and the real relay; the machine's scan is a stub.
-test('a joined machine answers its recorded usage summary through the backend relay', async () => {
+test('a joined machine answers its recorded usage through the backend relay into the merged totals', async () => {
   const database = fixture();
   database.write((tx) => seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID));
   // The presence service reads its record once, as each lease replaces it.
@@ -1003,46 +1394,101 @@ test('a joined machine answers its recorded usage summary through the backend re
       supports_backend_controls: (operation) => peer.supports_backend_controls(operation),
     },
   );
+  const recorded_windows = new RecordedUsageWindows();
+  const home_scan = vi.fn(async () => summary('vps-1') as never);
+  const running: Promise<void>[] = [];
   const app = await createApp(
     loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: fixture_path(database) }),
     {
       database,
       areas: [
         {
+          prefix: '/api',
+          routes: createResourceRoutes([new RecordedUsageResources(recorded_windows)]),
+        },
+        {
           prefix: '/api/conversation/usage',
           routes: createUsageRoutes({
             conversation_runtime_available: true,
             backend_ids: [],
             backend_state: null,
-            recorded_usage: { readSummary: async () => summary('vps-1') } as never,
+            recorded_windows,
+            announce: () => {},
+            run: async (operation) => void running.push(operation()),
+            recorded_usage: {
+              readSummary: home_scan,
+              refreshRates: async () => {
+                throw new Error('prices unavailable');
+              },
+            } as never,
             machine_backends: (id) => (id === ORIGINAL_MAC_MACHINE_ID ? relay : null),
           }),
         },
       ],
     },
   );
-  const window = '/api/conversation/usage/summary?sinceDay=2026-11-20&untilDay=2026-11-26';
-  try {
-    const old_code = await app.inject({
-      url: `${window}&machine_id=${ORIGINAL_MAC_MACHINE_ID}`,
+  // Two apps can spell one window in two ways. The server holds it once, so nobody scans twice.
+  const window = '?untilDay=2026-11-26&sinceDay=2026-11-20&timeZone=Europe/Amsterdam';
+  const key =
+    '/api/conversation/usage/recorded?sinceDay=2026-11-20&untilDay=2026-11-26&timeZone=Europe%2FAmsterdam';
+  const body_url = `/api/resource-body?key=${encodeURIComponent(key)}`;
+  const versions_url = `/api/resource-versions?keys=${encodeURIComponent(JSON.stringify([key]))}`;
+  const mac = (response: { json(): any }) =>
+    response.json().body.machines.find((item: any) => item.machine_id === ORIGINAL_MAC_MACHINE_ID);
+  const ask = async (call: 'open' | 'refresh') => {
+    const answer = await app.inject({
+      method: 'POST',
+      url: `/api/conversation/usage/recorded/${call}${window}`,
     });
-    expect(old_code.statusCode).toBe(503);
-    expect(old_code.body).toContain('Update machine code before you read its recorded usage.');
+    await Promise.all(running);
+    return answer;
+  };
+  try {
+    // A window that no page opened, as after a restart, is a normal answer that says so. The
+    // iPhone reads a 404 or a missing revision as an old server. The read starts no scan.
+    const unheld = (await app.inject({ url: body_url })).json();
+    expect(unheld).toMatchObject({ key, body: { held: false, summary: null, machines: [] } });
+    expect((await app.inject({ url: versions_url })).json().resources).toEqual([
+      { key, revision: unheld.revision },
+    ]);
+    expect(home_scan).not.toHaveBeenCalled();
+
+    const opened = await ask('open');
+    expect(opened.statusCode).toBe(200);
+    expect(opened.json()).toMatchObject({ held: true, summary: null });
+    expect(opened.json().machines.map((item: any) => item.state)).toEqual(['reading', 'reading']);
+    const old_code = await app.inject({ url: body_url });
+    expect(mac(old_code)).toMatchObject({ state: 'missing', checking: false });
+    expect(mac(old_code).notice).toContain(
+      'is not in these totals. Update machine code before you read its recorded usage.',
+    );
     expect(admitted).toBeUndefined();
+
     peer = advertise(true);
-    const machine = await app.inject({ url: `${window}&machine_id=${ORIGINAL_MAC_MACHINE_ID}` });
-    expect(machine.statusCode).toBe(200);
-    expect(machine.json().sources[0].fingerprint.hostId).toBe('mac-1');
+    expect((await ask('refresh')).statusCode).toBe(200);
+    const merged = await app.inject({ url: body_url });
+    expect(merged.json().revision).not.toBe(old_code.json().revision);
+    expect(mac(merged)).toMatchObject({ state: 'included', notice: null });
+    expect(
+      merged
+        .json()
+        .body.summary.sources.map((source: any) => source.fingerprint.hostId)
+        .sort(),
+    ).toEqual(['mac-1', 'vps-1']);
     // A first scan builds the machine's cache, so it waits longer than other controls.
     expect(wait_seconds).toBe(110);
     expect(machine_scan).toHaveBeenCalledWith({
       sinceDay: '2026-11-20',
       untilDay: '2026-11-26',
-      timeZone: 'UTC',
+      timeZone: 'Europe/Amsterdam',
       resolution: 'day',
     });
-    const home = await app.inject({ url: window });
-    expect(home.json().sources[0].fingerprint.hostId).toBe('vps-1');
+    // Reads after a signal scan nothing.
+    expect(home_scan).toHaveBeenCalledTimes(2);
+    expect(machine_scan).toHaveBeenCalledTimes(1);
+    // The installed iPhone app reads the home's own totals here, in their old shape.
+    const home = await app.inject({ url: `/api/conversation/usage/summary${window}` });
+    expect(home.json()).toEqual(summary('vps-1'));
   } finally {
     await app.close();
   }

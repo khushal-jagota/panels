@@ -1,6 +1,6 @@
 /**
- * The needs step on live wake shapes. The risk is the cutover: a notice already sent must not
- * go again, and a notice that never reached delivery must not be lost.
+ * Cutover risk: a notice already sent must not go again, and a notice that never reached delivery
+ * must not be lost.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -19,7 +19,6 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 const LIVE_REVISION = 'ts_20261203_recap_requests';
-// Ordered schema statements from the 5 Dec release, 734655e0ac3378f775c417ed42319e2c03b3807f.
 const LIVE_STATEMENTS_SHA256 = '1be3293e38eb0cdd34820ba2fc501c949b52339b697a728cb333bcedc1ec0625';
 const firstNewStep = SCHEMA_STEPS.findIndex((step) => step.previous_revision === LIVE_REVISION);
 
@@ -67,7 +66,6 @@ it('preserves wake delivery and withheld alerts from the 5 Dec schema through th
   wake.run(4, 't_error_handed_off', 'turn_failure', 9, 'unsent turn failure', 'c1');
   wake.run(5, 't_error_handed_off', 'turn_failure', 8, 'sent turn failure', 'c1');
   wake.run(6, 't_error_unsent', 'worker_error', 50, 'unsent error', null);
-  // An older wake on this Ticket does not stand in for its current withheld alert.
   wake.run(7, 't_error_withheld', 'worker_error', 50, 'older error', null);
   db.prepare(
     "INSERT INTO manager_wake_batches(id,manager_id,sender_message_id,message,status,created_at,updated_at,target_kind,target_id) VALUES (1,'mg','b1','m','delivered',1,1,'manager','mg'),(2,'mg','b2','m','refused',1,1,'manager','mg'),(3,'mg','b3','m','offering',1,1,'manager','mg')",

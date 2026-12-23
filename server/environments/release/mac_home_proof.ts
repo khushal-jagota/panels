@@ -1,4 +1,3 @@
-/** Hosted-only proof of the exact sealed home archive, using the shared boot entry. */
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -85,7 +84,7 @@ export async function prove_mac_home(
     if (!isDeepStrictEqual(extracted, result.manifest))
       throw new Error('Mac home extraction differs from its build');
     await validate();
-    await prove_built_runtime(sealed, result.manifest, execution.child_processes);
+    const agents = await prove_built_runtime(sealed, result.manifest, execution.child_processes);
     await validate();
     await unchanged_archive();
     await writeFile(
@@ -97,6 +96,7 @@ export async function prove_mac_home(
           archive_sha256: result.archive_sha256,
           manifest: result.manifest,
           seconds: (performance.now() - began) / 1000,
+          agents,
         },
         null,
         2,
@@ -161,7 +161,6 @@ export async function prove_mac_home(
     throw new Error('Mac home foreground boot proof failed. See proof-work logs.', {
       cause: boot,
     });
-  // The fixed entry reports only after exact ready health and actual clean supervisor close.
   await copyFile(
     join(boot_root, 'boot-proof.json'),
     join(output, 'boot-proof.json'),
@@ -181,8 +180,8 @@ export async function prove_mac_home(
       sha256: await sha256_file(join(output, 'boot-proof.json')),
     },
   };
-  // The boot entry creates this root before the app runs. Its original identity is
-  // not ours to prove, so retain the diagnostic tree rather than adopt a replacement.
+  // The boot entry creates this root and its original identity is unproven, so retain the
+  // diagnostic tree rather than adopt a replacement.
   fence();
   await writeFile(
     join(output, MAC_HOME_PUBLICATION_METADATA),

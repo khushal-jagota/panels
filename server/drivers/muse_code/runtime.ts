@@ -1,7 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { identity } from '../../conversation/snapshot/identity.ts';
 import {
   error_text,
   normalized_failure_summary,
@@ -59,11 +58,8 @@ async function discover(
         model({ model_id: item.modelId, display_name: item.displayLabel }),
       ),
       default_model_id: offered.find((item) => item.isDefault)?.modelId ?? null,
-      identity: identity(
-        'unknown',
-        null,
-        'Muse can list cached models while signed out. Run muse login on this machine if needed.',
-      ),
+      // Muse can list cached models while signed out, so its models do not prove a sign-in.
+      identity: null,
       diagnoses: offered.length
         ? []
         : ['Muse returned no models. Run muse login and refresh Backends.'],

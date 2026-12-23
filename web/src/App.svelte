@@ -6,26 +6,38 @@
   import LazyRegion from "./components/LazyRegion.svelte";
   import { cachedImport } from "./lib/lazyViews";
   import ErrorLine from "./components/ErrorLine.svelte";
-  import { onMount, tick, untrack } from "svelte";
-  import { recoverSavedReviewDecisions } from "./lib/review/decision";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { decisions as decisionOutbox, returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
+  import { leftBehindLine, waitingLine } from "./lib/review/decisionWords";
+  import { returnSign } from "./lib/review/returnSign";
+  import { startMessageSending } from "./lib/outbox/messageSender";
+  import { selectMessageHome } from "./lib/outbox/storage";
+  import { reviewSkips } from "./lib/review/skipStore.svelte";
+  import { readMarks } from "./lib/review/readMarks.svelte";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
-  import { connectionStatus } from "./lib/liveSocket";
+  import { appTooOld, connectionStatus } from "./lib/liveSocket";
   import { shownConnection } from "./lib/connectionSign";
+  import { movedAddress, openMovedServer } from "./lib/serverMove";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
-  import type { WorkspaceAddress } from "./lib/workspaceAddress";
+  import { workspaceAddress, type WorkspaceAddress } from "./lib/workspaceAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
+  import AddIPhone from "./components/AddIPhone.svelte";
+  import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
+  import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
   import UpdateCover from "./components/UpdateCover.svelte";
   import UpdateConfirm from "./components/UpdateConfirm.svelte";
   import LinkHover from "./components/LinkHover.svelte";
+  import { startPagesAhead } from "./lib/pagesAhead";
+  import SignInSheetHost from "./components/settings/SignInSheetHost.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { updateRoute } from "./lib/updates/route";
   import { replacingScreens, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_DONE_HOLD_MS, UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
-  import { updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
+  import { movedServerCard, updateCard, updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
   import { performUpdateAction, settleUpdateStarting, updateAccepted, updatePressedAt, updateStarting } from "./lib/updates/api";
   import { readUpdateSession, saveUpdateSession, startingUpdateProgress, updateCoverView } from "./lib/updates/cover";
   import type { UpdateStatus } from "./lib/updates/contracts";
@@ -42,12 +54,17 @@
   import { toggleStageSidebar, wideLayout } from "./lib/stage/frame.svelte";
   import CommandMenu from "./components/keyboard/CommandMenu.svelte";
   import ShortcutSheet from "./components/keyboard/ShortcutSheet.svelte";
-  import ShortcutTooltip from "./components/keyboard/ShortcutTooltip.svelte";
+  import Tooltip from "./components/Tooltip.svelte";
   import SettingsSectionList from "./components/settings/SettingsSectionList.svelte";
   // VPS lives in Settings (owner): the phone's More sheet does not list it; #/vps still opens it.
   const SHEET_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
   import DestinationIcon from "./components/DestinationIcon.svelte";
   import { desktopBridge } from "./desktop/bridge";
+  import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
+  import { officeLater } from "./lib/homeSetup/officeLater.svelte";
+  import { joinedMachine } from "./lib/homeSetup/address";
+  import DeviceRemovedCover from "./components/DeviceRemovedCover.svelte";
+  import { browserRemoved } from "./lib/deviceRemoval";
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
   const blockUpdateKeys = (event: KeyboardEvent): void => {
     if (!shellBlocked) return;
@@ -58,11 +75,28 @@
     window.addEventListener("keydown", blockUpdateKeys, true);
     return () => window.removeEventListener("keydown", blockUpdateKeys, true);
   });
+  onMount(startPagesAhead);
   const navigation = provideNavigationApplication();
   let displayed = $state.raw<import("./lib/navigation/knowledge").EffectiveNavigationView | null>(null);
   $effect(() => { const view = navigation.selectors.effective; if (view) displayed = view; });
-  // The server's Review count. The queue's own window holds the same members.
-  let reviewCount = $derived(displayed ? navigation.presentationFor(displayed).globalCounts?.review ?? 0 : 0);
+  $effect(() => {
+    const view = navigation.selectors.effective;
+    if (!view) return;
+    selectMessageHome(view.publication.authority.permit.scope);
+    if (!view.runtimeCurrent) return;
+    for (const outbox of [decisionOutbox, readMarks, reviewSkips]) outbox.sendTo(view.publication.authority.permit.scope);
+  });
+  const presented = $derived(displayed ? navigation.presentationFor(displayed) : null);
+  // The server's Review count, less the cards that left with a decision the server does not have yet.
+  // The queue's own window holds the same members.
+  let reviewCount = $derived.by(() => {
+    const decided = new Set($waitingDecisions.map(decision => decision.ticketId));
+    const left = [...decided].filter(id => {
+      const ticket = presented?.ticketsById.get(id);
+      return ticket?.awaiting_approval && !ticket.conversation_signal?.message_for_owner && ticket.group !== "awaiting_answer";
+    });
+    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length);
+  });
 
   // A server receipt can predate the Mac restart, or a dismissed failure.
   let desktopResult = $state.raw<import("../../desktop/src/updates/contracts").DesktopUpdateResult | null>();
@@ -77,6 +111,17 @@
   // A cover that the page starts with is already on screen: its frame does not fade in again.
   let coverBoot = $state(startedCovered);
   const pausedForPolling = $derived($updatePause.blocked || !!updateSession.progress);
+  // The address of a step gives way to the page under the setup, so its machine is read first.
+  let setupMachine = $state(joinedMachine(window.location.hash));
+  const homeSetup = createQuery(() => queries.homeSetup());
+  const setupStep = $derived(homeSetup.data?.unfinished_step ?? null);
+  const setupOpen = $derived(setupStep !== null || homeSetup.data !== undefined && setupMachine !== null);
+  const officeOpen = $derived(setupOpen || officeLater.step !== null);
+  let HomeSetup = $state.raw<typeof import("./components/homeSetup/HomeSetup.svelte").default>();
+  $effect(() => {
+    if (setupOpen) void import("./components/homeSetup/HomeSetup.svelte").then(module => { HomeSetup = module.default; });
+    else if (!homeSetup.isPending) document.documentElement.removeAttribute("data-office-opens");
+  });
   const updates = createQuery(() => {
     // The status follows its revision: the server announces discovery, a new attempt, and an
     // attempt that another client started. While an update runs, or the page is paused, the
@@ -116,7 +161,9 @@
     accepted: $updateAccepted, pause: $updatePause.reason, behind: $releaseState.pageBehindServer,
     session: updateSession, now: updateClock, pressedAt: $updatePressedAt,
   }));
-  const shellBlocked = $derived($updatePause.blocked || coverOnScreen || !!cover);
+  // Writes stay paused, but a page that waits for screens it can never open must still show its card.
+  const waitsForNewerApp = $derived($appTooOld && $updatePause.reason === "screens");
+  const shellBlocked = $derived(($updatePause.blocked && !waitsForNewerApp) || coverOnScreen || !!cover);
   $effect(() => {
     const view = cover;
     const status = updates.data;
@@ -200,8 +247,52 @@
   }
   const update = $derived(updatePresentation({ status: updates.data, connection: $shownConnection,
     pageIsBehind: $releaseState.pageBehindServer, covered: !!cover || coverOnScreen,
-    macAvailable, success: desktopResult === undefined ? null : updateSession.success, now: updateClock }));
+    macAvailable, appTooOld: $appTooOld, success: desktopResult === undefined ? null : updateSession.success, now: updateClock }));
+  const sidebar = sidebarQueue();
+  onDestroy(sidebar.destroy);
   let route = $state<ShellDestination>(parseRoute());
+  let reviewTicket = $state<string | null>(null);
+  const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
+  let connectionCard: SidebarCard | null = null;
+  /** Review shows this Ticket's card. `at` makes each press a new request. */
+  let reviewRequest = $state.raw<{ ticketId: string; at: number } | null>(null);
+  let signDraws = $state(0);
+  const decisions = returnSign(async (decision, inReview) => {
+    const { ticketId } = decision;
+    if (!inReview && await returnedTicket(decision) === "deleted") return;
+    if (inReview) reviewRequest = { ticketId, at: Date.now() };
+    window.location.hash = inReview ? "#/review" : workspaceAddress({ kind: "ticket", id: ticketId });
+  }, () => { signDraws += 1; });
+  /** The sidebar view leaves out Tickets past its row limit, blocked ones and those of settled Managers. */
+  function waitsForDecision(ticketId: string): boolean | "not_shown" | null {
+    if (!navigation.selectors.effective?.runtimeCurrent) return null;
+    const ticket = presented?.ticketsById.get(ticketId);
+    return ticket ? ticket.awaiting_approval || ticket.awaiting_agent_approval : "not_shown";
+  }
+  $effect(() => {
+    const cards: SidebarCard[] = [];
+    const state = update.state;
+    const health = navigation.state.health?.state ?? ($savedSessionOnScreen ? "saved_session" : null);
+    if (state === "unreachable" || state === "offline") {
+      connectionCard = updateCard(state, updates.data);
+      const address = $movedAddress;
+      if (address && state === "unreachable") connectionCard = movedServerCard(() => openMovedServer(address), $waitingDecisions.length ? leftBehindLine($waitingDecisions) : null);
+      else if ($waitingDecisions.length) connectionCard.line = waitingLine($waitingDecisions);
+      decisions.dropped($waitingDecisions);
+    } else if (shellBlocked || (state && state !== "check_unavailable")) {
+      connectionCard = null;
+    } else if ($shownConnection === "connected") {
+      signDraws;
+      connectionCard = decisions.card(connectionCard, updateCard("unreachable", updates.data), {
+        waiting: $waitingDecisions, returned: $returnedDecisions, waits: waitsForDecision, review: reviewTicket, page: ticketPage,
+      });
+    }
+    if (connectionCard) cards.push(connectionCard);
+    if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null));
+    if (health) cards.push({ id: "navigation", kind: "notice", size: "slim", health,
+      title: health === "saved_session" ? "Showing the last session" : `Navigation ${health}` });
+    sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)]);
+  });
   let reviewSelection = $state(0);
   const routeModule = $derived.by(() => {
     switch (route.name) {
@@ -229,7 +320,7 @@
     closeMore();
     reviewSelection += 1;
   }
-  const emptyAddress: WorkspaceAddress = { selection: { kind: "none" }, view: "managers", openFile: null };
+  const emptyAddress: WorkspaceAddress = { selection: { kind: "none" }, openFile: null };
   let workspaceRouteAddress = $derived(route.workspace ?? emptyAddress);
   let settingsSection = $derived(route.name === "settings" ? route.params.section as SettingsSection : null);
   let selectedDestination = $derived(settingsSection === "usage" ? "usage" : route.name);
@@ -277,6 +368,7 @@
 
   // The keys that work on every page. Pages register their own (lib/keyboard/layer.svelte.ts).
   function toggleOverlay(name: "commands" | "sheet"): void {
+    if (officeOpen) return;
     keyboardOverlay.open = keyboardOverlay.open === name ? null : name;
   }
   onMount(() => {
@@ -294,6 +386,7 @@
     return () => { for (const stop of stops) stop(); };
   });
 
+  onMount(() => { void continueAddIPhone(); void offerIPhone(); });
   onMount(() => {
     const stopHandoff = startUpdateHandoff();
     const bridge = desktopBridge();
@@ -303,7 +396,7 @@
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
     }
-    void recoverSavedReviewDecisions();
+    const stopOutbox = [startMessageSending(), startDecisionSending(), readMarks.start(), reviewSkips.start()];
     const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
     const syncCompact = () => {
       const activeElement = document.activeElement as HTMLElement | null;
@@ -330,7 +423,10 @@
     syncCompact();
     media.addEventListener("change", syncCompact);
     const onHash = () => {
+      setupMachine = joinedMachine(window.location.hash) ?? setupMachine;
       route = parseRoute();
+      // "Open it" is for one visit. The next one opens on the summary.
+      if (route.name !== "review") reviewRequest = null;
       closeMore();
     };
     window.addEventListener("hashchange", onHash);
@@ -339,6 +435,7 @@
     return () => {
       window.clearInterval(macOfferTimer);
       stopHandoff();
+      for (const stop of stopOutbox) stop();
       media.removeEventListener("change", syncCompact);
       window.removeEventListener("hashchange", onHash);
       stopChangeStream();
@@ -349,13 +446,13 @@
 
 <svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onfocusin={onWindowFocusIn} />
 
-<div class="shell" inert={shellBlocked} aria-busy={shellBlocked}>
+<div class="shell" inert={shellBlocked || officeOpen} aria-busy={shellBlocked}>
   <main class="shell-content">
     <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
       {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
   </main>
   <!-- Phone: the card stands on the page, the stage gap above the bar. -->
-  <div class="compact-status">{@render updateCard()}</div>
+  <div class="compact-status">{@render sidebarCard()}</div>
   {#if moreOpen}<button type="button" class="compact-scrim" aria-label="Close navigation menu" onclick={closeMore} in:arrive={{ from: { opacity: 0 } }} out:leave={{ to: { opacity: 0 }, timing: "move" }}></button>{/if}
   <nav class="compact-bar workspace-mobile-nav" aria-label="Destinations" bind:this={compactFoot}>
     {#if moreOpen}
@@ -377,24 +474,29 @@
   </nav>
 </div>
 
-<UpdatePause covered={!!cover || coverOnScreen} />
+{#if setupOpen && HomeSetup}<HomeSetup unfinishedStep={setupStep} joinedMachine={setupMachine} onjoined={() => { setupMachine = null; }} />{/if}
+{#if officeLater.step !== null}{#await import("./components/homeSetup/OfficeLater.svelte") then later}<later.default />{/await}{/if}
+<AgentInstallCard />
+<UpdatePause covered={!!cover || coverOnScreen || waitsForNewerApp} />
+{#if $browserRemoved}<DeviceRemovedCover />{/if}
+{#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
 <UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmAction, status); }} />
 <UpdateCover view={cover} boot={coverBoot} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />
 <LinkHover />
+<SignInSheetHost />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
 <ShortcutSheet />
-<ShortcutTooltip />
+<Tooltip />
 
 <!-- The desktop card sits at the foot of the list, over the bottom card. Phone has its own above the bar. -->
 {#snippet railStatus()}
-  {@render updateCard()}
+  {@render sidebarCard()}
 {/snippet}
 
-{#snippet updateCard()}
-  <ShellStatus connectionState={$shownConnection} navigationHealth={navigation.state.health}
-    showsSavedSession={$savedSessionOnScreen} status={updates.data} presentation={update.state} blocked={shellBlocked}
-    actionError={updateError} version={desktopVersion}
+{#snippet sidebarCard()}
+  <ShellStatus connectionState={$shownConnection} request={$sidebar} ondismiss={sidebar.dismiss}
+    attempt={updates.data?.attempt?.attempt_id} actionError={updateError}
     oninstall={openUpdate}
     onretry={retryFromCard} />
 {/snippet}
@@ -404,7 +506,7 @@
     <div class="destination-pane" class:destination-pane--document={!["review", "preview"].includes(route.name)} class:screen-enter={true}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
-          {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} />{:catch error}<ErrorLine {error} />{/await}
+          {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "settings"}
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if compact && route.params.chosen !== "true"}<SettingsSectionList section={null} page />

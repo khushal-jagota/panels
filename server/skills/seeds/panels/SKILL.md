@@ -5,10 +5,9 @@ description: "Orientation to the Panels system \u2014 its pieces, the daily cycl
 
 ## Retired Worker catalog
 
-The supported catalog excludes `personal`, `planning-day`, `planning-midday-check`, and
-`planning-sprint`. Do not create, retype, restore, or schedule work with those types.
-Use the supported Worker catalog when new work needs a Ticket. Do not recreate planning
-routines or replacement recurring reviews.
+The supported catalog excludes `personal`. Do not create, retype, restore, or schedule
+work with that type.
+Do not recreate planning routines or replacement recurring reviews.
 
 Existing personal Tickets keep their identity, records, proposals, and ordinary Stage
 gates. Their removal from the catalog does not cancel them, complete them, grant agent
@@ -36,12 +35,7 @@ A measure source and its outputs follow their saved owner. A Worker building a s
 Day records and date-range Sprints are removed, including their screens and read commands.
 Managers retain their Item identities and supervisors. Do not recreate calendar planning or replacement recurring reviews.
 
-Each Ticket owns its stages, fields, ownership, and guidance. Worker types are reusable presets for new Tickets. Worker types include
-`coding` (product or repo work), `new_worker` (creating a new kind of worker),
-`exploration` (a worker for exploring something undefined and making it clearer),
-and `initiative_planning` (working out the shared top-level how for a confirmed
-direction before creating its downstream Tickets). New Worker types are added here
-as they ship.
+Each Ticket owns its stages, fields, ownership, and guidance. A Worker type is a preset of stages and guidance for a new Ticket. Run `panels worker-type list` to see the types in this Panels. There can be none. A Ticket can also have a custom workflow.
 
 Ticket workers follow the stages saved on their Ticket. Each non-terminal stage fills one canonical field. Every Ticket receives its own complete guide at kickoff, and its Worker follows that guide.
 
@@ -116,6 +110,10 @@ SELF-CHECK before returning: scan for contractions, "has been", "should", ", mak
 A Ticket owns its documents, images, evidence, and scratch. Panels clears its files seven days after it ends. New activity on an ended Ticket starts a fresh seven-day wait. Its stage text and proposals remain, but links to cleared files expire.
 
 Use the artifact folder named in the Worker prompt. It is on the machine that runs the Ticket. Panels transfers artifacts to the home. Link them as `[UI plan](/files/tickets/<ticket-id>/artifacts/ui-plan.html)`. Keep code and dependencies in `worktree/`. The checkout is private. It is not served, transferred or backed up. Do not infer paths from the current directory.
+
+To open a file that a Brief or a message names, run `panels file get <link>`. It saves a copy on your machine and prints the path. It works on each machine, for text, pictures, HTML and video. Do not use `curl`.
+
+When you name a file for a Worker, use its `/files/...` link. A Worker can open the `artifacts/` files of each Ticket and of its own Manager. It can also open `/files/chief/...` links, but not files in `tmp/`. It cannot open other folders of a Manager, or the files of another Manager. Copy such a file to your `artifacts/` first, or attach it with `panels send-message --file`. Do not give a `/home/...` path, because it exists on one machine only.
 
 Artifacts complement the ticket record. Brief, success condition, what changes, plan, implementation, consequences, and recaps remain concise canonical Markdown, with links to richer work when it helps.
 

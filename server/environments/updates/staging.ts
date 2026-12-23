@@ -1,4 +1,3 @@
-/** Bind the exact publication receipt before an app becomes the retained stage. */
 import { createWriteStream } from 'node:fs';
 import { lstat, mkdtemp, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -117,12 +116,7 @@ export function create_release_staging(
         signal.throwIfAborted();
         const artifact = join(work, 'artifact.zip');
         const archive = join(work, APP_ARCHIVE_NAME);
-        await provider.download_artifact(
-          release.artifact_id,
-          artifact,
-          signal,
-          release.artifact_source,
-        );
+        await provider.download_artifact(release.artifact_id, artifact, signal);
         signal.throwIfAborted();
         await with_zip_member(artifact, APP_ARCHIVE_NAME, (input) =>
           pipeline(input, createWriteStream(archive, { flags: 'wx' }), { signal }),

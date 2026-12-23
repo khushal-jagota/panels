@@ -33,7 +33,6 @@ type Leaf = { node: Text; blockIndex: number; path: readonly number[] };
 type Group = { element: HTMLElement; start: number; end: number };
 const key = (block: number, path: readonly number[]) => `${block}:${path.join('.')}`;
 
-/** One facade lives as long as its Markdown host, including released surfaces. */
 export function createMarkdownPresentation(host: HTMLElement) {
   let source: string | undefined;
   let identity: MarkdownContentIdentity | null = null;
@@ -80,7 +79,6 @@ export function createMarkdownPresentation(host: HTMLElement) {
         const range = leaf.node.ownerDocument.createRange(); range.selectNodeContents(leaf.node);
         const boxes = Array.from(range.getClientRects());
         if (!boxes.some(rect => rect.bottom > viewport.top && rect.top < viewport.bottom && rect.right > viewport.left && rect.left < viewport.right)) continue;
-        // Binary search locates the first visible line even inside an oversized block.
         let low = 0; let high = leaf.node.length;
         while (low < high) {
           let mid = (low + high) >>> 1;
@@ -126,7 +124,6 @@ export function createMarkdownPresentation(host: HTMLElement) {
       return { read: () => measure(location), subscribe(callback) { subscribers.add(callback); return () => subscribers.delete(callback); }, release: entry.release };
     }
   };
-  // Layout and reservation completion notify the viewport without a polling loop.
   const mutation = new MutationObserver(changed);
   mutation.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-visible-content-restoring', 'data-markdown-rendering', 'aria-busy', 'data-visible-content-state'] });
   const resize = new ResizeObserver(changed); resize.observe(host);

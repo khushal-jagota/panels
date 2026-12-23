@@ -10,34 +10,50 @@ import { managerView, ticketView } from "./lib/pageReads";
 import type { DriversResponse } from "./lib/drivers/contracts";
 import { restoreUpdateHandoff } from "./lib/updates/handoff";
 import { restoreSavedSession } from "./lib/savedSession";
+import { wasSharingFor } from "./desktop/homeSharing";
+import { pictureUrl } from "./lib/sidebarCards";
+import { keepPushSubscription } from "./lib/pushSubscription";
 import { registerServiceWorker } from "./lib/serviceWorkerRegistration";
 import { readUpdateSession, startingUpdateProgress, takeDesktopUpdateDone } from "./lib/updates/cover";
 
 ensureDebug();
-// Backend names and marks come from this list. Asking before mount keeps first paint steady.
+// The Mac app keeps its picture of the office until App knows whether this home opens one (docs/setup-office.md).
+document.documentElement.toggleAttribute("data-office-opens", true);
+void queryClient.prefetchQuery(queries.homeSetup());
 const drivers = queryClient.prefetchQuery(queries.drivers());
 
 registerServiceWorker();
 
-// A font face and a backend's mark load the first time a page draws them, and they land after
-// the page: the first Ticket page set its italic and its code line in a stand-in face and moved,
-// and its model's mark came half a second late. Load them all once the first screen has drawn.
+// Fonts and marks load on first draw and land after the page, which moved the first Ticket page.
 const whenIdle = (work: () => void) => {
   if ("requestIdleCallback" in window) requestIdleCallback(work, { timeout: 2000 }); else setTimeout(work, 1000);
 };
 whenIdle(() => { for (const face of document.fonts) void face.load().catch(() => undefined); });
-// The Ticket and Manager pages load their code once the first screen has drawn, so the first one
-// opened in a session draws at the click, not after its code arrives.
+whenIdle(() => { void keepPushSubscription().catch(() => undefined); });
 whenIdle(() => { void ticketView().catch(() => undefined); void managerView().catch(() => undefined); });
 void drivers.then(() => whenIdle(() => {
   for (const driver of queryClient.getQueryData<DriversResponse>(queries.drivers().queryKey)?.drivers ?? []) new Image().src = driver.icon.url;
 }));
 
+// A lost server cannot send the pictures of the card that says so. The document keeps them from the
+// start, because the browser can drop an image that nothing holds.
+whenIdle(() => {
+  for (const name of ["cant-reach", "back-again"] as const) {
+    const image = new Image();
+    image.hidden = true;
+    image.alt = "";
+    image.src = pictureUrl(name);
+    document.body.append(image);
+  }
+});
+
+// The Mac app holds a picture of the office until Add iPhone shows its own (desktop/src/held_picture.ts).
+if (wasSharingFor("iphone")) document.documentElement.setAttribute("data-office-opens", "");
 takeDesktopUpdateDone(Date.now());
 const handoff = startingUpdateProgress(readUpdateSession(), Date.now());
 const bootCover = handoff ? mount(UpdateCover, { target: document.body, props: { view: handoff.view, boot: true } }) : null;
-// In the desktop app, the last session goes back into the cache before the first paint.
-void Promise.all([restoreSavedSession(queryClient), restoreUpdateHandoff(), readPreviewOrigin()]).finally(async () => {
+restoreUpdateHandoff();
+void Promise.all([restoreSavedSession(queryClient), readPreviewOrigin()]).finally(async () => {
   mount(AppWithQueryClient, { target: document.getElementById("app") as HTMLElement });
   await tick();
   if (bootCover) void unmount(bootCover);

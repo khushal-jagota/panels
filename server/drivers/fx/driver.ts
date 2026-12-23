@@ -19,6 +19,16 @@ export const fx_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_FX_EXECUTABLE'],
     reserved_environment_prefixes: ['FX_'],
+    // Another tool, a JSON viewer, has this name too.
+    program_check: { arguments: ['--help'], pattern: /^\s*acp\s+.*ACP/m },
+    account_install: {
+      kind: 'archive',
+      version: { address: 'https://releases.fx.sh/latest.txt', pattern: /^(v[\d.]+)\s*$/ },
+      platforms: { 'linux-x64': 'linux-x86_64', 'darwin-arm64': 'macos-aarch64' },
+      archive: 'https://releases.fx.sh/{version}/fx-{platform}.tar.gz',
+      checksum: 'https://releases.fx.sh/{version}/fx-{platform}.tar.gz.sha256',
+      program: 'fx',
+    },
     status_recipe: {
       executable_name: 'fx',
       missing_binary_diagnosis:
@@ -26,9 +36,16 @@ export const fx_driver: AgentDriver<null> = {
       identity_arguments: null,
       login_command: 'fx login',
       registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      native_path_marker: '/.local/bin/fx',
+      native_update_command: ['fx', 'upgrade'],
       manual_only_detail: 'Update fx on the machine that runs it.',
+    },
+    // fx has no logout command.
+    sign_in: {
+      kind: 'command',
+      arguments: ['login', 'vercel'],
+      link: /https:\/\/vercel\.com\/oauth\/device\S*/,
+      code: /Code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
   },
   home_instructions_file: 'AGENTS.md',

@@ -1,3 +1,4 @@
+import { FAILURE_TIMEOUT_SECONDS } from '../../../failure_records/configuration.ts';
 import type { WorkspaceStates } from '../../contracts.ts';
 import { workspace_from_wire, workspace_to_wire } from '../../workspace_wire.ts';
 import type { WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
@@ -12,26 +13,27 @@ import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { CLIENT_IDENTITY_HEADER } from '../../../client_versions/contracts.ts';
 import type { ClientIdentity } from '../../../client_versions/contracts.ts';
 import type { ExecutorIdentity } from '../../../execution_identity.ts';
-import { is_os_error } from '../../../core/system_errors.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
-import { read_credential, write_credential } from '../../credential_file.ts';
+import { read_credential } from '../../credential_file.ts';
 import { decode_bounded, encode_bounded, ExecutorValidationError } from '../../protocol.ts';
 import type {
   CommandOutcomeReply,
+  CommandRunCredentialRead,
   ChildReference,
   ItemBatch,
+  KeptWork,
   LeaseRequest,
-  LiveEventBatch,
   LiveReadRequest,
   JsonObject,
   WorkspaceIdentity,
 } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
+import { validate_server_address } from '../../../server_link/logic.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
 import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
-import { ExecutorHttpError, HttpTimeout, http_error } from './errors.ts';
+import { http_error } from './errors.ts';
 export { ExecutorHttpError, failure_name } from './errors.ts';
 export const CONNECTORS = {
   lease: settings.MACHINE_LEASE_CONNECTOR,
@@ -40,7 +42,7 @@ export const CONNECTORS = {
   items: settings.MACHINE_ITEMS_CONNECTOR,
   downloads: settings.MACHINE_DOWNLOADS_CONNECTOR,
   reads: settings.MACHINE_READS_CONNECTOR,
-  live: settings.MACHINE_LIVE_CONNECTOR,
+  failures: settings.MACHINE_FAILURES_CONNECTOR,
 };
 const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-ID',
@@ -48,61 +50,6 @@ const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-Platform',
   CLIENT_IDENTITY_HEADER,
 ]);
-const CERTIFICATE_ERRORS = new Set([
-  'CERT_HAS_EXPIRED',
-  'CERT_NOT_YET_VALID',
-  'CERT_REJECTED',
-  'CERT_SIGNATURE_FAILURE',
-  'CERT_UNTRUSTED',
-  'CRL_HAS_EXPIRED',
-  'CRL_NOT_YET_VALID',
-  'DEPTH_ZERO_SELF_SIGNED_CERT',
-  'SELF_SIGNED_CERT_IN_CHAIN',
-  'UNABLE_TO_GET_CRL',
-  'UNABLE_TO_GET_ISSUER_CERT',
-  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
-  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
-]);
-export function executor_request_failure(error: unknown): boolean {
-  if (
-    error instanceof ExecutorHttpError ||
-    error instanceof HttpTimeout ||
-    error instanceof ExecutorValidationError ||
-    is_os_error(error)
-  )
-    return true;
-  if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string')
-    return false;
-  return (
-    /^(?:ERR_TLS_|ERR_SSL_|HPE_)/u.test(error.code) ||
-    error.code === 'ERR_STREAM_PREMATURE_CLOSE' ||
-    CERTIFICATE_ERRORS.has(error.code)
-  );
-}
-function granted_credential(body: Uint8Array): string {
-  let value: unknown;
-  try {
-    value = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body));
-  } catch (error) {
-    if (
-      error instanceof SyntaxError ||
-      (error instanceof TypeError &&
-        'code' in error &&
-        error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA')
-    )
-      throw new ExecutorValidationError('The home returned an invalid machine credential');
-    throw error;
-  }
-  if (
-    value === null ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    !('credential' in value) ||
-    typeof value.credential !== 'string'
-  )
-    throw new ExecutorValidationError('The home returned an invalid machine credential');
-  return value.credential;
-}
 export class MachineHttpClient {
   readonly sessions: HttpSessions;
   readonly server_link: ServerLinkAdmission | undefined;
@@ -112,7 +59,6 @@ export class MachineHttpClient {
     return this.sessions.address;
   }
   private request_headers: Readonly<Record<string, string>>;
-  private readonly identity: Readonly<ExecutorIdentity>;
   constructor(
     server_url: string,
     executor_id: string,
@@ -120,11 +66,11 @@ export class MachineHttpClient {
     options: MachineHttpOptions = {},
   ) {
     this.server_link = options.server_link;
-    this.initial_server_url = settings.validate_server_url(server_url).replace(/\/$/, '');
-    this.identity = { ...identity };
+    this.initial_server_url = validate_server_address(server_url);
     this.request_headers = Object.freeze({
       [CLIENT_IDENTITY_HEADER]: JSON.stringify({
         kind: 'machine',
+        failure_records_version: 1,
         device_id: executor_id,
         version: identity.application_revision,
         protocol_version: identity.protocol_version,
@@ -146,40 +92,15 @@ export class MachineHttpClient {
       Object.entries(this.headers).filter(([name]) => AUTHENTICATION_HEADERS.has(name)),
     );
   }
-  async ensure_credential(path: string): Promise<void> {
+  /** Every request after this one carries the saved credential of this machine. */
+  async use_saved_credential(path: string): Promise<void> {
     return this.sessions.own('lease', async (require_open) => {
-      const saved = await read_credential(path);
+      const credential = await read_credential(path);
       require_open();
-      const headers = { ...this.headers };
-      delete headers['X-Panels-Executor-Credential'];
-      this.request_headers = Object.freeze(headers);
-      let credential: string;
-      try {
-        const identity = this.identity;
-        const reply = await this.json({
-          loop: 'lease',
-          method: 'POST',
-          path: '/api/executor/credential',
-          timeout: settings.LEASE_TIMEOUT_SECONDS,
-          body: Buffer.from(
-            JSON.stringify({
-              protocol_version: identity.protocol_version,
-              application_revision: identity.application_revision,
-              spool_format_version: identity.spool_format_version,
-              executor_incarnation: identity.executor_incarnation,
-            }),
-          ),
-        });
-        require_open();
-        if (reply.status !== 200) throw http_error(reply.status, reply.body);
-        const granted = granted_credential(reply.body);
-        if (granted !== saved) await write_credential(path, granted);
-        credential = granted;
-      } catch (error) {
-        if (saved === null || !executor_request_failure(error)) throw error;
-        require_open();
-        credential = saved;
-      }
+      if (credential === null)
+        throw new ExecutorValidationError(
+          'This machine has no saved credential. Ask The Boss for a new one, and save it with "panels executor credential --file FILE".',
+        );
       this.request_headers = Object.freeze({
         ...this.headers,
         'X-Panels-Executor-Credential': credential,
@@ -210,6 +131,21 @@ export class MachineHttpClient {
         body: await read_bounded_json(response, limit),
       }),
     );
+  }
+  async report_failures(body: Buffer, signal: AbortSignal) {
+    return (
+      await this.json(
+        {
+          loop: 'failures',
+          method: 'POST',
+          path: '/api/executor/client-events',
+          body,
+          signal,
+          timeout: FAILURE_TIMEOUT_SECONDS,
+        },
+        16384,
+      )
+    ).status;
   }
   async lease(request: LeaseRequest, signal?: AbortSignal) {
     const reply = await this.json({
@@ -293,6 +229,28 @@ export class MachineHttpClient {
       this.headers,
     );
   }
+  /** The one report that the server takes from a removed machine. */
+  async report_kept_work(kept: KeptWork, signal?: AbortSignal): Promise<void> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'POST',
+      path: '/api/executor/kept-work',
+      body: encode_bounded(kept, 'KeptWork'),
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 204) throw http_error(reply.status, reply.body);
+  }
+  async backend_changed(key: string, signal: AbortSignal): Promise<void> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'POST',
+      path: `/api/executor/backends/${encodeURIComponent(key)}/changed`,
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 202) throw http_error(reply.status, reply.body);
+  }
   async backend_secret(id: string, signal?: AbortSignal): Promise<string> {
     const reply = await this.json({
       loop: 'reads',
@@ -358,6 +316,22 @@ export class MachineHttpClient {
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
     return decode_bounded(reply.body, 'JsonObject');
   }
+  /** One credential value for a running command. The home decides whether it serves it. */
+  async command_run_credential(
+    read: CommandRunCredentialRead,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'POST',
+      path: '/api/executor/command-runs/credential',
+      body: encode_bounded(read, 'CommandRunCredentialRead'),
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return decode_bounded(reply.body, 'CommandRunCredentialValue').value;
+  }
   async workspace_states(
     ticket_ids: readonly string[],
     signal?: AbortSignal,
@@ -385,6 +359,32 @@ export class MachineHttpClient {
       limit: settings.MAX_WORKSPACE_STATES_BYTES,
     });
     return { ...result, states: result.states.map(workspace_from_wire) };
+  }
+  /** Null from a home that is too old for the question. */
+  async deleted_manager_ids(
+    manager_ids: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<readonly string[] | null> {
+    const limit = settings.MAX_WORKSPACE_STATES_BYTES;
+    const reply = await this.compressed_json(
+      {
+        loop: 'reads',
+        method: 'POST',
+        path: '/api/executor/workspaces/states',
+        body: encode_bounded(
+          { ticket_ids: [], manager_ids: [...manager_ids] },
+          'WorkspaceStatesRequest',
+          { limit },
+        ),
+        timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+        signal,
+      },
+      limit,
+    );
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return (
+      decode_bounded(reply.body, 'WorkspaceStatesReply', { limit }).deleted_manager_ids ?? null
+    );
   }
   async register_workspace(
     child: ChildReference,
@@ -429,21 +429,6 @@ export class MachineHttpClient {
     });
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
     return decode_bounded(reply.body, 'WorkspaceRetirementReply').authorized;
-  }
-  async post_live(
-    conversation_id: string,
-    batch: LiveEventBatch,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    const reply = await this.json({
-      loop: 'live',
-      method: 'POST',
-      path: `/api/executor/conversations/${encodeURIComponent(conversation_id)}/live`,
-      body: encode_bounded(batch, 'LiveEventBatch'),
-      timeout: settings.LIVE_EVENT_TIMEOUT_SECONDS,
-      signal,
-    });
-    if (reply.status !== 204) throw http_error(reply.status, reply.body);
   }
   reset(): Promise<void> {
     return this.sessions.reset();

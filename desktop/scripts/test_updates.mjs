@@ -1,4 +1,3 @@
-// Updater tests exercise the compiled native logic without a browser or app host.
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,8 +15,14 @@ try {
   status = compile.status ?? 1;
   if (status === 0) {
     const tests = spawnSync(process.execPath, [
-      '--unhandled-rejections=strict', '--test', join(desktop, 'src', process.argv[2] ?? 'updates/updates.test.cjs'),
-    ], { stdio: 'inherit', env: { ...process.env, PANELS_DESKTOP_TEST_BUILD: compiled } });
+      '--unhandled-rejections=strict', '--test',
+      ...(process.argv.length > 2 ? process.argv.slice(2) : ['updates/updates.test.cjs', 'failures/failures.test.cjs'])
+        .map(file => join(desktop, 'src', file)),
+    ], { stdio: 'inherit', env: {
+      ...process.env, PANELS_DESKTOP_TEST_BUILD: compiled,
+      // The compiled code is outside this folder, and still needs its packages.
+      NODE_PATH: join(desktop, 'node_modules'),
+    } });
     status = tests.status ?? 1;
   }
 } finally {

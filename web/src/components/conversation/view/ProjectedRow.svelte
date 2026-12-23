@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { setContext } from 'svelte';
+  import { setContext, type Snippet } from 'svelte';
   import { messageMedia } from '../../../lib/chatMediaPreview';
   import SkeletonRegion from "../../SkeletonRegion.svelte";
   import { DiagnosticExpiredError, DIAGNOSTIC_EXPIRED_MESSAGE } from "../../../lib/conversation/diagnosticExpiry";
@@ -16,7 +16,8 @@
   import type { BackendModel } from '../../../lib/conversation/wire';
   import type { SvelteMap, SvelteSet } from 'svelte/reactivity';
   let { activityUncertain = false,
-    destinationName, item, reader, models, ownSenderLabel, openRows, wholeDetails, onEmptyEnding, nested = false }: {
+    destinationName, item, reader, models, ownSenderLabel, openRows, wholeDetails, onEmptyEnding, taskDetails, nested = false }: {
+      taskDetails?: Snippet;
       activityUncertain?: boolean;
     destinationName?: string;
       item: ConversationViewRow;
@@ -26,7 +27,6 @@
       openRows: SvelteSet<string>;
       wholeDetails: SvelteMap<string, string>;
       onEmptyEnding: (reference: ViewBodyReference) => void;
-      /** A step drawn inside its run's card. */
       nested?: boolean;
   } = $props();
   setContext(messageMedia, () => item?.linked_media);
@@ -36,8 +36,6 @@
   const presentationAttempt = $derived(reader.restorationAnchor?.key === item.key ? reader.restorationAttempt : 0);
   const body = $derived(item.body.kind === 'inline' ? item.body.value : deferred?.reference.body_id === item.body.reference.body_id && deferred.reference.version === item.body.reference.version ? deferred.body : null);
   const row = $derived(body === null ? null : rowForBody(item, body));
-  /** v6: in Full, prose that is not its turn's final message is narration; while the turn is
-   *  live, all of its prose is. */
   const narration = $derived.by(() => {
       if (item.row_kind !== 'agent_message' || item.turn_key === null) return null;
       for (const page of reader.pages)
@@ -46,8 +44,6 @@
                   return !each.settled || each.latest_message_key !== item.key;
       return null;
   });
-  /** The slash command a command reply answers: the nearest message before it, in the pages
-   *  held, that is one. */
   const commandName = $derived.by(() => {
       if (item.row_kind !== 'command_reply') return null;
       let found: { at: number; name: string } | null = null;
@@ -65,7 +61,6 @@
    *  server restarted): it stops turning. While the status is unread, it is taken as live. */
   const taskGone = $derived(body?.kind === 'background_task_started' && body.task_status === null && reader.status !== null
       && !reader.status.background_tasks.some(task => task.task_id === body.task_id));
-  /** How long this ending's turn ran, from its head in the pages held. */
   const turnDuration = $derived.by(() => {
       if (item.turn_key === null) return null;
       for (const page of reader.pages)
@@ -74,10 +69,7 @@
                   return each.duration_seconds;
       return null;
   });
-  // A turn's ending and a turn that stopped without one are status lines, drawn in the
-  // same family as a message that was not delivered. A stopped turn's one line carries
-  // its length ("Stopped after 8m 45s"); its head is not drawn (ProjectedTranscript).
-  const endingStatus = $derived(row?.kind === 'turn_ended' && row.automaticCompactionResult !== 'not_compacted' ? turnEndingStatus(row.ending, row.errorSummary, turnDuration) : row?.kind === 'turn_stopped' ? TURN_STOPPED_STATUS : null);
+  const endingStatus = $derived(row?.kind === 'turn_ended' && row.automaticCompactionResult !== 'not_compacted' ? turnEndingStatus(row.ending, row.errorSummary, turnDuration, row.savedSessionMissing) : row?.kind === 'turn_stopped' ? TURN_STOPPED_STATUS : null);
   $effect(() => { if (body !== null) { reader.textBodyReady(item.key, row && 'content' in row ? row.content : []); } });
   $effect(() => {
       if (item.body.kind === 'deferred' && body?.kind === 'turn_ended' && body.ending === 'completed' && body.automatic_compaction_result !== 'not_compacted')
@@ -118,7 +110,7 @@
   <ConversationCredentialRequestCard request={row.request}/>
 {:else if row!==null}
   {#key presentationAttempt}
-  <ConversationTranscript {activityUncertain} {destinationName} rows={[]} visibleRows={[]} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} {commandName} {taskGone} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
+  <ConversationTranscript {activityUncertain} {destinationName} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} {commandName} {taskGone} {taskDetails} {nested} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
   {/key}
 {:else}
   {#if error}<SystemLine mark="info" role="status">{error}</SystemLine>{:else}<div aria-busy="true" role="status"></div>{/if}

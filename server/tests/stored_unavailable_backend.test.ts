@@ -43,7 +43,6 @@ function stored_hermes() {
   const ticket = create(database, { title: 'Saved Hermes Ticket' });
   const manager = database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'stored-hermes-view',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'stored-hermes')");
     tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('project','Project',0,0)");
     tx.run(
@@ -64,9 +63,7 @@ function stored_hermes() {
       "UPDATE worker_types SET definition_json=json_set(definition_json,'$.profile.default_backend','hermes') WHERE worker_type='coding'",
     );
     tx.run(
-      `INSERT OR REPLACE INTO chief_settings
-        (employee_id,label,employee_backend,employee_launch_model,employee_launch_reasoning_effort,recap)
-        VALUES('chief_of_staff','Chief','hermes',?,NULL,'')`,
+      "UPDATE managers SET manager_backend='hermes',manager_model=?,manager_reasoning_effort=NULL WHERE id='chief'",
       [MODEL],
     );
     tx.run("INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'hermes',?,NULL)", [MODEL]);
@@ -102,11 +99,12 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     PLAN_SERVER_URL: 'http://127.0.0.1:0',
     PLAN_TEST_MODE: '1',
     PLAN_DISPATCH_ENABLED: 'false',
+    // One Ticket read would load a reader thread for a second. It has nothing to do with Hermes.
+    PLAN_READ_THREADS_LISTS: 'false',
     PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
     PLAN_CREDENTIAL_KEY_PATH: f.path + '.credential-key',
-    PLAN_EXECUTOR_ID: '',
     PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
     PLAN_APP_ROOT: resolve(import.meta.dirname, '../..'),
   }))
@@ -125,27 +123,29 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
           environment: new RecordingBackendProbeEnvironment(),
         }),
       createConversationCore(context) {
-        return new SqliteProcessConversationSystem({
-          store: context.record.store,
-          execution_refusal: (id) =>
-            context.database.read((sql) =>
-              conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
-            ),
-          delivery_model_refusal: (backend, model, conversation_id) =>
-            new BackendStateStore(context.database).delivery_model_refusal(
-              backend,
-              model,
-              conversation_id,
-            ),
-          backend_registry: registry.registry,
-          message_files: new ConversationMessageFiles(context.config.db_path),
-          require_runtime_ownership: context.require_runtime_ownership,
-          require_signal_current: () => context.publication.current_read(),
-          save_attempt: context.publication.save_attempt,
-          publish_event: (event) => context.record.live_tail.publish_event(event),
-          publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
-          publish_status_changed: (id) => context.record.live_tail.views.publish_status_changed(id),
-        });
+        return registry.attach_core(
+          new SqliteProcessConversationSystem({
+            store: context.record.store,
+            execution_refusal: (id) =>
+              context.database.read((sql) =>
+                conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
+              ),
+            delivery_model_refusal: (backend, model, conversation_id) =>
+              new BackendStateStore(context.database).delivery_model_refusal(
+                backend,
+                model,
+                conversation_id,
+              ),
+            backend_registry: registry.registry,
+            message_files: new ConversationMessageFiles(context.config.db_path),
+            require_runtime_ownership: context.require_runtime_ownership,
+            require_signal_current: () => context.publication.current_read(),
+            save_attempt: context.publication.save_attempt,
+            publish_event: (event) => context.record.live_tail.publish_event(event),
+            publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
+            publish_status_changed: (id) => context.record.live_tail.publish_status_changed(id),
+          }),
+        );
       },
       testAreas: (context) => [
         moverTestArea(
@@ -201,7 +201,7 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     const view = await call('GET', '/conversation/conversations/stored-hermes/view?lens=focus');
     expect(view.status).toBe(200);
     expect(view.body.page.items.map((item: Body) => item.key)).toEqual(['e1']);
-    const events = await call('GET', '/conversation/conversations/stored-hermes/events');
+    const events = await call('GET', '/conversation/conversations/stored-hermes/history?limit=100');
     expect(events.body.events.map((event: Body) => event.kind)).toEqual(['command_reply']);
     // A prompt is refused by name, twice: the first refusal leaves nothing reserved.
     for (const text of ['first', 'second'])
@@ -213,7 +213,7 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     const ticket = await call('GET', `/tickets?detail=full&id=${f.ticket.id}`);
     expect(ticket.body).toMatchObject({ employee_backend: 'hermes', ticket_status: 'empty' });
     expect(ticket.body).not.toHaveProperty('integrity_error');
-    const chief = await call('GET', '/workers/chief-of-staff/settings');
+    const chief = await call('GET', '/managers/chief/settings');
     expect(chief.body.launch_defaults.employee_backend).toBe('hermes');
     const managers = await call('GET', '/managers?detail=full');
     expect(managers.body.managers[0].manager.launch_configuration.employee_backend).toBe('hermes');
@@ -223,7 +223,7 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     ).toBe('hermes');
 
     // Every launch from them is refused by name.
-    expect(await call('POST', '/chief/conversation/send', send('chief'))).toEqual({
+    expect(await call('POST', '/managers/chief/conversation/send', send('chief'))).toEqual({
       status: 400,
       body: REFUSAL,
     });

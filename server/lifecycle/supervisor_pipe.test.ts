@@ -1,4 +1,3 @@
-/** Real supervisor and APP processes: a supervisor death or group hangup stops APP and frees its port. */
 import { spawn } from 'node:child_process';
 import {
   existsSync,
@@ -56,8 +55,8 @@ test.each(['SIGKILL', 'SIGHUP'] as const)(
     const record = join(root, 'app.json');
     const app = join(root, 'app.mjs');
     const supervisor = join(root, 'supervisor.mjs');
-    // APP leaves a detached child alive. If that child held APP's pipe end, the supervisor's
-    // wait for APP's close would hang to its stop bound.
+    // If APP's detached child held APP's pipe end, the supervisor's wait for APP's close would
+    // hang to its stop bound.
     writeFileSync(
       app,
       [
@@ -90,7 +89,6 @@ test.each(['SIGKILL', 'SIGHUP'] as const)(
       ].join('\n'),
     );
     let output = '';
-    // Its own process group models a terminal's foreground group.
     const host = spawn(process.execPath, [supervisor], {
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
@@ -109,7 +107,6 @@ test.each(['SIGKILL', 'SIGHUP'] as const)(
       );
       descendant = value.descendant;
       if (value.pipe !== null) {
-        // Linux names the pipe end: APP's child must hold no copy of it.
         expect(value.pipe).toMatch(/^socket:\[\d+\]$/);
         const held = readdirSync(`/proc/${descendant}/fd`).map((fd) => {
           try {
@@ -121,7 +118,6 @@ test.each(['SIGKILL', 'SIGHUP'] as const)(
         expect(held).not.toContain(value.pipe);
       }
       expect(await port_refuses(value.port)).toBe(false);
-      // A terminal hangup reaches the whole group. On Darwin that group includes APP.
       process.kill(signal === 'SIGHUP' ? -host.pid! : host.pid!, signal);
       const result = await exited;
       if (signal === 'SIGKILL') expect(result.signal).toBe('SIGKILL');
@@ -131,8 +127,8 @@ test.each(['SIGKILL', 'SIGHUP'] as const)(
       expect(alive(descendant)).toBe(true);
       expect(output).toContain('APP received SIGTERM');
       if (signal === 'SIGKILL')
-        expect(output).toContain('Panels supervisor is gone; the application stops.');
-      else expect(output).not.toContain('Panels supervisor is gone');
+        expect(output).toContain('Regular Staff supervisor is gone; the application stops.');
+      else expect(output).not.toContain('Regular Staff supervisor is gone');
     } finally {
       if (alive(host.pid!)) host.kill('SIGKILL');
       if (descendant && alive(descendant)) process.kill(descendant, 'SIGKILL');

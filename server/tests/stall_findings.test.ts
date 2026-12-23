@@ -1,4 +1,3 @@
-/** The 14 existing findings tests, with their original parameter cases and simulated clock. */
 import { expect, test } from 'vitest';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import * as configuration from '../stalls/configuration.ts';
@@ -6,8 +5,8 @@ import { PAUSED_WHILE_MACHINE_AWAY, TRACKED_WAIT_KINDS, finding_key } from '../s
 import type { TrackedWaitKind, TrackedWait } from '../stalls/contracts.ts';
 import type { StallLease, StallPresenceRecord } from '../executor/contracts.ts';
 import {
-  empty_observation,
   forget_present_time_before,
+  observation_from_open_findings,
   overdue_waits,
   presence_waits,
 } from '../stalls/logic/findings.ts';
@@ -28,7 +27,10 @@ const IDENTITY = {
   connection_generation: 1,
   executor_incarnation: 'incarnation-1',
 };
+/** From `ops/panels-environments/panels-stall-watchdog.timer`. */
+const WATCHDOG_INTERVAL_SECONDS = 30;
 const WATCHDOG_TIMER_ACCURACY_SECONDS = 5;
+const empty_observation = () => observation_from_open_findings([]);
 function lease(
   waiting: readonly (readonly [string, number])[] = [],
   working: readonly { child: { conversation_id: string }; tool_running: boolean }[] = [],
@@ -50,7 +52,6 @@ function lease(
       tool_running,
     })),
     admission_stopped: false,
-    going_to_sleep: false,
   };
 }
 function present(
@@ -64,7 +65,6 @@ function present(
     last_contact_at_ms: last_lease_ms,
     last_lease_at_ms: last_lease_ms,
     continuous_since_ms: since_ms,
-    going_to_sleep_at_ms: null,
     lease: value,
     refusal: null,
   };
@@ -82,7 +82,7 @@ function present_for(first_ms: number, last_ms: number): PresenceObservation {
   return { ...empty_observation(), present_stretches: [[first_ms, last_ms]] };
 }
 test('production limits with leases checker and watchdog stay within five minutes', () => {
-  const watchdog = configuration.WATCHDOG_INTERVAL_SECONDS + WATCHDOG_TIMER_ACCURACY_SECONDS;
+  const watchdog = WATCHDOG_INTERVAL_SECONDS + WATCHDOG_TIMER_ACCURACY_SECONDS;
   const first_sighting: Partial<Record<TrackedWaitKind, number>> = {
     machine_items_not_moving: LEASE_INTERVAL_SECONDS + configuration.STALL_CHECK_INTERVAL_SECONDS,
     machine_turn_silent: LEASE_INTERVAL_SECONDS,
@@ -120,11 +120,9 @@ test('Mac kinds count only present time and VPS kinds do not pause', () => {
   const vps_only = new Set(
     TRACKED_WAIT_KINDS.filter((kind) => !PAUSED_WHILE_MACHINE_AWAY.has(kind)),
   );
-  const asleep = { ...present(long_ago, 0), going_to_sleep_at_ms: 0 };
+  const away = present(long_ago, 0);
   expect(
-    new Set(
-      overdue_waits(waits, asleep, 10 * S, empty_observation()).map((item) => item.wait.kind),
-    ),
+    new Set(overdue_waits(waits, away, 90 * S, empty_observation()).map((item) => item.wait.kind)),
   ).toEqual(vps_only);
   expect(vps_only.has('vps_replacement_retiring')).toBe(true);
   const returned = present(0, 60 * S);
@@ -355,7 +353,6 @@ function failing_mac(options: {
       last_contact_at_ms: contact,
       last_lease_at_ms: options.last_accepted_ms,
       continuous_since_ms: options.last_accepted_ms,
-      going_to_sleep_at_ms: null,
       lease: null,
       refusal:
         refusal === null

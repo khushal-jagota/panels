@@ -1,4 +1,3 @@
-/** The real supervisor keeps or reverts owned trials before credential handover can close. */
 import {
   existsSync,
   mkdirSync,
@@ -24,7 +23,7 @@ import {
 } from '../configuration.ts';
 import { FilesService } from '../files.ts';
 import { atomic_record } from './records.ts';
-import { supervise } from './supervisor.ts';
+import { supervise, timestamp_lines } from './supervisor.ts';
 import { runtime_archive } from '../updates/testing/runtime_archive.ts';
 import { LINUX_EXECUTOR } from '../../../environments/release/contracts.ts';
 import { LINUX_EXECUTOR_ENTRYPOINT } from '../../../environments/linux_executor/configuration.ts';
@@ -33,8 +32,6 @@ import { MachineUpdateController } from '../updates/controller.ts';
 import { HttpSessions } from '../transport/sessions.ts';
 import { CONNECTORS } from '../transport/http.ts';
 import type { HttpRequest, ReplyReader } from '../transport/contracts.ts';
-import { EXECUTOR_HANDOVER_CLOSE_PATH } from '../../configuration.ts';
-import { observe_promise } from '../../../core/promise_observer.ts';
 
 const timing = vi.hoisted(() => ({ poll: 0.01 }));
 vi.mock('../configuration.ts', async (importOriginal) => {
@@ -69,14 +66,12 @@ test.each([
       one_shot_children = new OneShotChildren(owners);
     const launches = vi.spyOn(owners, 'spawn');
     let controller: MachineUpdateController | undefined;
-    const closes: unknown[] = [];
     const failure = vi.fn();
     timing.poll = 0.01;
     Object.defineProperty(process, 'platform', { ...original_platform, value: platform });
     try {
       const releases = join(root, 'updates/releases');
       let runtime = join(releases, `${next_revision}-${'c'.repeat(64)}`);
-      // Only the accepted runtime, the one it replaced and an extraction in progress survive.
       for (const name of ['previous', 'older', '.install-partial'])
         mkdirSync(join(releases, name, 'node'), { recursive: true });
       writeFileSync(join(releases, 'stray-file'), 'stray');
@@ -188,7 +183,6 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         if (dirname(path) === join(root, 'updates/ready')) {
           ready_polls++;
           if (kept && ready_polls === 1) {
-            // The controller sees the pending request only after the supervisor starts this trial.
             await controller!.apply({
               schema_version: 1,
               prefetch: null,
@@ -235,22 +229,11 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         ): Promise<T> {
           expect(headers['X-Panels-Executor-Credential']).toBe(credential);
           expect(input.method).toBe('POST');
-          if (input.path === EXECUTOR_HANDOVER_CLOSE_PATH) {
-            const selected = JSON.parse(readFileSync(join(root, 'updates/selection.json'), 'utf8'));
-            expect(selected).toEqual(pending);
-            expect(existsSync(join(root, 'updates/pending.json'))).toBe(false);
-            closes.push(selected);
-          } else expect(input.path).toBe('/api/executor/update');
+          expect(input.path).toBe('/api/executor/update');
           const response = new IncomingMessage(new Socket());
           response.statusCode = 200;
           response.complete = true;
-          response.push(
-            Buffer.from(
-              input.path === EXECUTOR_HANDOVER_CLOSE_PATH
-                ? '{"closed":true}'
-                : '{"confirmed":true}',
-            ),
-          );
+          response.push(Buffer.from('{"confirmed":true}'));
           response.push(null);
           try {
             return await consume(response);
@@ -288,7 +271,6 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         request_exit() {},
         on_failure: failure,
       });
-      const handover = controller.close_handover_once_kept();
       const args = [
         'executor',
         'run',
@@ -313,12 +295,12 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         }),
       ).toBe(0);
       await owners.settled();
+      expect(await controller.kept_by_supervisor()).toBe(kept);
       if (kept) {
-        expect((await observe_promise(handover, 2000)).completed).toBe(true);
-        expect(closes).toEqual([pending]);
-      } else {
-        expect(await controller.kept_by_supervisor()).toBe(false);
-        expect(closes).toEqual([]);
+        expect(JSON.parse(readFileSync(join(root, 'updates/selection.json'), 'utf8'))).toEqual(
+          pending,
+        );
+        expect(existsSync(join(root, 'updates/pending.json'))).toBe(false);
       }
       if (trial === 'marker_after_last_poll') {
         expect(ready_polls).toBeGreaterThan(0);
@@ -393,8 +375,17 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
             row.handoff === join(root, 'updates/handoff.json'),
         ),
       ).toBe(true);
-      if (service_boot) expect(existsSync(join(root, 'updates/failure.json'))).toBe(false);
-      else
+      if (service_boot) {
+        expect(existsSync(join(root, 'updates/failure.json'))).toBe(false);
+        const log = timestamp_lines();
+        const bytes = Buffer.from('café\nnext\npartial');
+        log.write(bytes.subarray(0, 4));
+        log.end(bytes.subarray(4));
+        const stamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z /;
+        const lines = String(log.read()).split('\n');
+        expect(lines.every((line) => stamp.test(line))).toBe(true);
+        expect(lines.map((line) => line.replace(stamp, ''))).toEqual(['café', 'next', 'partial']);
+      } else
         expect(JSON.parse(readFileSync(join(root, 'updates/failure.json'), 'utf8'))).toMatchObject({
           request_id: kept ? 'interrupted' : 'trial',
           phase: 'reverted',

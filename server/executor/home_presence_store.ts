@@ -1,12 +1,10 @@
-/** Caller-owned presence SQL. Lease admission and postcommit publication belong to the owner. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
+import type { ExecutorIdentity } from '../execution_identity.ts';
 import type { AcceptedLease, ExecutorRefusal, PresenceRecord, WireValue } from './contracts.ts';
 import { as_object, decode_json, decode_value, ExecutorValidationError } from './protocol.ts';
 import { continuous_since_after_lease } from './logic/presence.ts';
 
-/** Stored identities need shape decoding, without ingress UUID or version admission. */
 function identity(value: WireValue<'ExecutorIdentity'>): ExecutorIdentity {
   return {
     ...value,
@@ -26,27 +24,22 @@ function parse_lease(text: string | null): WireValue<'LeaseRequest'> | null {
   try {
     return decode_json(text, 'LeaseRequest');
   } catch (error) {
-    // A lease from an older shape is diagnostic only. Other stored records remain authoritative.
     if (error instanceof ExecutorValidationError) return null;
     throw error;
   }
 }
-export function read_presence(
-  sql: ReadSql,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
-): PresenceRecord | null {
+export function read_presence(sql: ReadSql, machine_id: string): PresenceRecord | null {
   const row = sql.get<{
     executor_incarnation: string | null;
     identity_json: string | null;
     last_contact_at_ms: number | null;
     last_lease_at_ms: number | null;
     continuous_since_ms: number | null;
-    going_to_sleep_at_ms: number | null;
     lease_json: string | null;
     refusal_json: string | null;
   }>(
     'SELECT executor_incarnation,identity_json,last_contact_at_ms,last_lease_at_ms,' +
-      'continuous_since_ms,going_to_sleep_at_ms,lease_json,refusal_json FROM machine_presence WHERE machine_id=?',
+      'continuous_since_ms,lease_json,refusal_json FROM machine_presence WHERE machine_id=?',
     [machine_id],
   );
   if (!row) return null;
@@ -59,13 +52,28 @@ export function read_presence(
     last_contact_at_ms: row.last_contact_at_ms,
     last_lease_at_ms: row.last_lease_at_ms,
     continuous_since_ms: row.continuous_since_ms,
-    going_to_sleep_at_ms: row.going_to_sleep_at_ms,
     lease: parse_lease(row.lease_json),
     refusal:
       row.refusal_json === null ? null : refusal(decode_json(row.refusal_json, 'ExecutorRefusal')),
   };
 }
 export const read_stall_presence = read_presence;
+/**
+ * The names of the machines, except `machine_id`, whose last lease holds a cleanup record for
+ * this Ticket. An old process may still run there, also when that machine is away now.
+ */
+export function other_machines_with_cleanup_record(
+  sql: ReadSql,
+  ticket_id: string,
+  machine_id: string,
+): string[] {
+  return sql
+    .all<{ name: string }>(
+      "SELECT m.name FROM machine_presence p JOIN machines m USING(machine_id) WHERE p.machine_id<>? AND EXISTS(SELECT 1 FROM json_each(p.lease_json,'$.cleanup_uncertainties') r WHERE json_extract(r.value,'$.ticket_id')=?) ORDER BY m.name",
+      [machine_id, ticket_id],
+    )
+    .map((row) => row.name);
+}
 
 export function not_current(executor_incarnation: string): PlannerError {
   return new PlannerError(
@@ -74,10 +82,7 @@ export function not_current(executor_incarnation: string): PlannerError {
     { executor_incarnation },
   );
 }
-export function current_incarnation(
-  sql: ReadSql,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
-): string | null {
+export function current_incarnation(sql: ReadSql, machine_id: string): string | null {
   return (
     sql.get<{ executor_incarnation: string | null }>(
       'SELECT executor_incarnation FROM machine_presence WHERE machine_id=?',
@@ -89,18 +94,17 @@ export function current_incarnation(
 export function require_current_incarnation_in_transaction(
   sql: ReadSql,
   executor_incarnation: string,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): void {
   if (current_incarnation(sql, machine_id) !== executor_incarnation)
     throw not_current(executor_incarnation);
 }
 
-/** Caller admits versions and samples now_ms inside its writer. Settle replaced commands in this same transaction. */
 export function accept_lease_in_transaction(
   tx: TransactionSql,
   request: WireValue<'LeaseRequest'>,
   now_ms: number,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): AcceptedLease {
   request = decode_value(request, 'LeaseRequest');
   const incarnation = request.identity.executor_incarnation;
@@ -130,8 +134,8 @@ export function accept_lease_in_transaction(
     request.simulator_public_key &&
     request.simulator_public_key !== seen?.simulator_public_key
   ) {
-    // A failed update trial can lease before its replacement replays the handoff.
-    // Once a Ticket has been assigned this incarnation may have signed records.
+    // A failed update trial can lease before its replacement replays the handoff; once a Ticket
+    // is assigned, its incarnation may have signed records.
     tx.run(
       "UPDATE executor_incarnations SET simulator_public_key=? WHERE executor_incarnation=? AND NOT EXISTS (SELECT 1 FROM executor_child_assignments WHERE executor_incarnation=? AND principal_kind='ticket')",
       [request.simulator_public_key, incarnation, incarnation],
@@ -146,15 +150,12 @@ export function accept_lease_in_transaction(
         : Math.max(now_ms, previous.last_contact_at_ms),
     last_lease_at_ms: now_ms,
     continuous_since_ms: continuous_since_after_lease(previous, { new_incarnation, now_ms }),
-    going_to_sleep_at_ms: request.going_to_sleep
-      ? ((new_incarnation ? null : previous?.going_to_sleep_at_ms) ?? now_ms)
-      : null,
     lease: request,
     refusal: null,
   };
   tx.run(
-    'INSERT INTO machine_presence(machine_id,executor_incarnation,identity_json,last_contact_at_ms,last_lease_at_ms,continuous_since_ms,going_to_sleep_at_ms,lease_json,refusal_json) VALUES (?,?,?,?,?,?,?,?,?) ' +
-      'ON CONFLICT(machine_id) DO UPDATE SET executor_incarnation=excluded.executor_incarnation,identity_json=excluded.identity_json,last_contact_at_ms=excluded.last_contact_at_ms,last_lease_at_ms=excluded.last_lease_at_ms,continuous_since_ms=excluded.continuous_since_ms,going_to_sleep_at_ms=excluded.going_to_sleep_at_ms,lease_json=excluded.lease_json,refusal_json=excluded.refusal_json',
+    'INSERT INTO machine_presence(machine_id,executor_incarnation,identity_json,last_contact_at_ms,last_lease_at_ms,continuous_since_ms,lease_json,refusal_json) VALUES (?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(machine_id) DO UPDATE SET executor_incarnation=excluded.executor_incarnation,identity_json=excluded.identity_json,last_contact_at_ms=excluded.last_contact_at_ms,last_lease_at_ms=excluded.last_lease_at_ms,continuous_since_ms=excluded.continuous_since_ms,lease_json=excluded.lease_json,refusal_json=excluded.refusal_json',
     [
       machine_id,
       incarnation,
@@ -162,7 +163,6 @@ export function accept_lease_in_transaction(
       current.last_contact_at_ms,
       now_ms,
       current.continuous_since_ms,
-      current.going_to_sleep_at_ms,
       JSON.stringify(as_object(request, 'LeaseRequest')),
       null,
     ],
@@ -188,11 +188,10 @@ export function same_identity(
     left.connection_generation === right.connection_generation
   );
 }
-/** Version refusal precedes the current-incarnation fence. True means this commit announces a change. */
 export function record_refusal(
   tx: TransactionSql,
   value: ExecutorRefusal,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): boolean {
   value = refusal(decode_value(value, 'ExecutorRefusal'));
   const stored = read_presence(tx, machine_id)?.refusal ?? null;
@@ -208,23 +207,17 @@ export function record_refusal(
   );
   return true;
 }
-/** Contact-only commits remain silent. No lease or incarnation authority is required. */
-export function record_contact(
-  tx: TransactionSql,
-  at_ms: number,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
-): void {
+export function record_contact(tx: TransactionSql, at_ms: number, machine_id: string): void {
   tx.run(
     'INSERT INTO machine_presence(machine_id,last_contact_at_ms) VALUES (?,?) ON CONFLICT(machine_id) DO UPDATE SET last_contact_at_ms=MAX(COALESCE(last_contact_at_ms,0),excluded.last_contact_at_ms)',
     [machine_id, at_ms],
   );
 }
 
-/** An old incarnation can replay only within its original machine. */
 export function require_incarnation_owner(
   sql: ReadSql,
   incarnation: string,
-  machine_id: string = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): void {
   const row = sql.get<{ machine_id: string }>(
     'SELECT machine_id FROM executor_incarnations WHERE executor_incarnation=?',

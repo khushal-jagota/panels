@@ -4,8 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { validate_cli_version } from '../../conversation/backends/cli_compatibility.ts';
 import { mastracode_driver } from './driver.ts';
 
-// Read the installed SDK and version from the same package. Shared CLI version
-// commands inherit executor credentials even when given a child environment.
+// Shared CLI version commands inherit executor credentials even when given a child environment.
 export async function installation(executable: string) {
   const bin = await realpath(executable);
   const root = resolve(dirname(bin), '..');

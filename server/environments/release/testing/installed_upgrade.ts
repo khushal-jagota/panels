@@ -1,8 +1,8 @@
-/** Execute the normal owner action against the previously installed home and its existing machine. */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -14,6 +14,7 @@ import {
   seed_active_histories,
   check_committed_views,
 } from './large_conversation.ts';
+import { finish_home_setup } from './finish_home_setup.ts';
 import { overlap_installed_linux_trial } from './installed_linux_trial.ts';
 import { installed_update_labels } from './installed_update_labels.ts';
 import { published_mac_home_fault } from './mac_home_machine_fault.ts';
@@ -29,6 +30,7 @@ import { MACHINE_SERVICE_TRIAL_FILE } from '../../../executor/machine/configurat
 import { mac_installation_paths } from '../../../executor/machine/platform.ts';
 import { LINUX_EXECUTOR_SERVICE_NAME } from '../../linux_executor/configuration.ts';
 import { launchd_field } from '../../updates/darwin/logic/launchd.ts';
+import { RELEASE_AGENTS } from '../agents.ts';
 
 interface Options {
   base: string;
@@ -89,6 +91,16 @@ async function machine_service_snapshot(label: string) {
   };
 }
 
+async function claude_version(folder: string): Promise<string | null> {
+  const program = join(folder, 'claude');
+  try {
+    return (await promisify(execFile)(program, ['--version'], { timeout: 30_000 })).stdout;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 export async function qualify_installed_upgrade(o: Options): Promise<void> {
   const url = `http://127.0.0.1:${o.port}`;
   const candidate = (await readFile(join(o.base, 'candidate.sha'), 'utf8')).trim();
@@ -99,17 +111,26 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       const response = await fetch(url + '/api/updates', { signal: AbortSignal.timeout(3000) });
       return response.ok ? await response.json() : null;
     } catch {
-      return null; // The listener disappears during the restart.
+      return null;
     }
   };
   const installed = await read_status();
   assert.equal(installed?.app_sha, o.predecessor);
-  // This same build serves the offer and, after the verified rollback, the recovery dialog.
+  const carried_claude = await claude_version(
+    join(o.base, 'installed/app', RELEASE_AGENTS, '.bin'),
+  );
   const labels = installed_update_labels(installed.card.experience.copy);
   const workspace = join(o.base, 'conversation-workspace');
   await mkdir(workspace, { mode: 0o700 });
   const missingMachine = await published_mac_home_fault(o.base, o.service, o.predecessor);
-  // The installed package decides how its replies stream: a release without the live socket has only the tail.
+  // The predecessor can predate history, both before the update and after rollback.
+  const history_path = async () =>
+    (await stat(join(o.base, 'installed/app/server/conversation/reads.ts')).then(
+      () => true,
+      () => false,
+    ))
+      ? '/history?limit=100'
+      : '/events';
   const reply_stream = async () =>
     (await stat(join(o.base, 'installed/app/server/live_updates/contracts.ts')).then(
       () => true,
@@ -130,6 +151,14 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         after_rollback,
         worker_artifact,
         reply_stream: await reply_stream(),
+        history_path: await history_path(),
+        // The installed release can use the earlier upload address again after rollback.
+        upload_route: await stat(
+          join(o.base, 'installed/app/server/conversation/video_uploads/routes.ts'),
+        ).then(
+          () => 'video-uploads' as const,
+          () => 'attachment-uploads' as const,
+        ),
       },
       o.machine_id,
     );
@@ -146,6 +175,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   );
   const readJournal = async () =>
     JSON.parse(await readFile(join(o.base, 'installed/data/update-attempt.json'), 'utf8'));
+  // The previous release only. The updated home must not open in the setup again.
+  await finish_home_setup(url);
   const browser = await chromium.launch();
   const qualify_service = process.env.QUALIFY_MACHINE_SERVICE === '1';
   const joined_label =
@@ -162,7 +193,6 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   try {
     const page = await browser.newPage();
     await page.goto(url);
-    // Other journeys make the real candidate fail to bind on this disposable port.
     const fault = createServer((_request, response) => {
       response.writeHead(503, { Connection: 'close' });
       response.end();
@@ -319,7 +349,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     await o.verify_rollback?.();
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
     const preserved = { ...before, model: 'TEST' };
-    await verify_smoke_history(url, preserved);
+    await verify_smoke_history(url, preserved, await history_path());
     const recovered = await turn(true, missingMachine ? 'after-rollback' : undefined);
     const expectedBuild = JSON.parse(await readFile(join(o.base, 'feed/publication.json'), 'utf8'))
       .parts.machines[process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x86_64'].build_id;
@@ -369,8 +399,6 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       : null;
     if (predecessor_service) {
       assert.ok(predecessor_service.pid > 0);
-      // Only this machine loses the ability to persist its trial readiness.
-      // Its old version can lease and run ordinary work without a trial marker.
       await mkdir(ready, { recursive: true });
       await rename(ready, retained_ready);
       readiness_blocked = true;
@@ -546,6 +574,18 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         const service = await machine_service_snapshot(label);
         assert.ok(service.pid > 0);
         assert.ok(service.command.includes('updates/releases/' + candidate));
+        // A planned stop of a joined machine stays stopped. The home restarts its own machine.
+        const joined = label === joined_label;
+        assert.match(
+          service.definition,
+          process.platform === 'linux'
+            ? joined
+              ? /^Restart=on-failure$/m
+              : /^Restart=always$/m
+            : joined
+              ? /<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>/
+              : /<key>KeepAlive<\/key>\s*<true\/>/,
+        );
       }
       await writeFile(
         join(o.base, 'evidence/machine-service.json'),
@@ -589,7 +629,21 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
     }
     assert.notEqual(before.conversation_id, after.conversation_id);
-    await verify_smoke_history(url, preserved);
+    if (carried_claude !== null)
+      assert.equal(
+        await claude_version(join(homedir(), '.local/share/panels/backends/claude/current/bin')),
+        carried_claude,
+        'The account must keep the Claude Code that the predecessor carried',
+      );
+    await verify_smoke_history(url, preserved, await history_path());
+    const home_setup = await fetch(url + '/api/home-setup', {
+      signal: AbortSignal.timeout(10_000),
+    });
+    assert.deepEqual(
+      await home_setup.json(),
+      { unfinished_step: null },
+      'The updated home must not open in the setup',
+    );
     phase = 'reopening the update screen';
     const rail = page.getByRole('region', { name: 'Workspace', exact: true });
     const reopen = async (alreadyQuiet = false) => {
@@ -616,7 +670,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       await cards.waitFor({ state: 'detached' });
     };
     await reopen();
-    await reopen(true); // A second visit must not revive a completed update.
+    await reopen(true);
     await rail.screenshot({
       path: join(o.base, 'evidence/sidebar-after-update.png'),
       animations: 'disabled',
@@ -668,6 +722,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           candidate,
           machine_id: o.machine_id,
           reported_build: expectedBuild,
+          kept_claude: carried_claude,
           baseline_file_check: missingMachine
             ? 'joined text turn and Worker-written Ticket artifact'
             : 'file attachment delivered to the joined agent',

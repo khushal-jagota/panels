@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { PlannerError } from '../../core/contracts.ts';
+import { check_edited_from, fail_stale_save } from '../../core/stale_save.ts';
 import type { WorkerProfile, WorkerTypeDefinition } from '../../worker_types/contracts.ts';
 import type { ManagedWorkerLaunchDefaults } from '../contracts.ts';
 
@@ -26,12 +27,10 @@ function with_defaults(
   };
 }
 
-function conflict(worker_type: string, missing = false): never {
+function fail_without_original(worker_type: string): never {
   throw new PlannerError(
     'revision_conflict',
-    missing
-      ? 'This preset already exists. Include the original record as edited_from to edit it.'
-      : 'This preset changed since you opened it. Reload it to see the saved version, then make your edit again.',
+    'This preset already exists. Include the original record as edited_from to edit it.',
     { worker_type },
   );
 }
@@ -42,12 +41,14 @@ export function change_launch_defaults(
   next: ManagedWorkerLaunchDefaults,
 ): WorkerTypeDefinition {
   // A stored backend can be unavailable now. Only the new selection must be usable.
-  if (!isDeepStrictEqual(launch_defaults(stored.worker_profile), original))
-    conflict(stored.worker_type, original == null);
+  const { worker_type } = stored;
+  if (original == null) fail_without_original(worker_type);
+  check_edited_from(original, launch_defaults(stored.worker_profile), next, 'preset', {
+    worker_type,
+  });
   return with_defaults(stored, next);
 }
 
-/** The model picker owns the launch defaults. All other preset fields form one edit. */
 export function resolve_preset_save(
   stored: WorkerTypeDefinition | null,
   original: WorkerTypeDefinition | null,
@@ -56,10 +57,10 @@ export function resolve_preset_save(
 ): WorkerTypeDefinition {
   const { worker_type } = submitted;
   if (!original) {
-    if (stored) conflict(worker_type, true);
+    if (stored) fail_without_original(worker_type);
     return submitted;
   }
-  if (!stored || original.worker_type !== worker_type) conflict(worker_type);
+  if (!stored || original.worker_type !== worker_type) fail_stale_save('preset', { worker_type });
 
   const before = launch_defaults(original.worker_profile);
   const next = launch_defaults(submitted.worker_profile);
@@ -72,7 +73,14 @@ export function resolve_preset_save(
   )
     return current;
 
-  if (!isDeepStrictEqual(with_defaults(stored, before), original)) conflict(worker_type);
+  // The model is checked apart, so this compares the rest.
+  check_edited_from(
+    original,
+    with_defaults(stored, before),
+    with_defaults(submitted, before),
+    'preset',
+    { worker_type },
+  );
   return changes_model
     ? submitted
     : with_defaults(submitted, launch_defaults(stored.worker_profile));

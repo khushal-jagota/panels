@@ -43,7 +43,6 @@ test('Worker run owns private disk scratch, prunes old run, sets all temporary v
   expect(fresh.environment.TMPDIR).toBe(fresh.directory);
   expect(fresh.environment.TMP).toBe(fresh.directory);
   expect(fresh.environment.TEMP).toBe(fresh.directory);
-  // Terminal servers must live inside this run, never an inherited multiplexer.
   expect(fresh.environment.TMUX).toBeUndefined();
   expect(fresh.environment.STY).toBeUndefined();
   expect(fresh.environment.TMUX_TMPDIR).toBe(fresh.directory);
@@ -57,7 +56,7 @@ test('Worker run owns private disk scratch, prunes old run, sets all temporary v
     WorkerScratch.create({ PLAN_TICKET_ID: '../escape' }, { home, processes }),
   ).rejects.toThrow();
 });
-// Gap: only Workers had scratch, so a Manager's shell had no TMPDIR and wrote into its served home.
+// Risk: a Manager's shell has no TMPDIR and writes into its served home.
 test('Manager run gets scratch named for the Manager and prunes only its own leftovers', async () => {
   const home = await fixture();
   const processes = new ChildProcesses();
@@ -72,9 +71,7 @@ test('Manager run gets scratch named for the Manager and prunes only its own lef
   await fresh.close();
   await other.close();
 });
-// Gap: every existing case deletes freely. On 22 Nov a busy folder failed a stop and every start.
-// A read-only subfolder makes every delete attempt fail. The removal limit is cut from 1.5 s
-// to 200 ms, so each call still retries and then gives up, without the full real wait.
+// Risk: a folder that cannot be deleted fails a stop and every later start.
 test('a scratch folder that cannot be deleted stays in place and fails no stop, start or retirement', async () => {
   const home = await fixture();
   const processes = new ChildProcesses();
@@ -85,7 +82,6 @@ test('a scratch folder that cannot be deleted stays in place and fails no stop, 
   const locked = join(old.directory, 'build');
   await mkdir(locked);
   await writeFile(join(locked, 'output.log'), 'busy');
-  // The warning must list a link without walking into it.
   await symlink(home, join(locked, 'home-link'));
   await chmod(locked, 0o500);
   try {
@@ -175,7 +171,6 @@ test('public Ticket files and catalogs hide private checkouts, markers and alias
   expect(links.entries.map((row) => row.path)).toEqual(['future.html']);
 });
 
-// Linux scratch checks never launch the Mac probe. This proves the caller owns its real lifetime.
 test('caller shutdown owns the Mac disk probe until actual child close', async () => {
   const home = await fixture(),
     processes = new ChildProcesses();

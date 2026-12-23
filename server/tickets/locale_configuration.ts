@@ -1,14 +1,21 @@
 import type { ReadSql } from '../core/database/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID, supports_executor_versions } from '../execution_identity.ts';
-import { read_machine } from '../machines/data.ts';
+import { supports_executor_versions } from '../execution_identity.ts';
+import { machine_is_removed, read_machine } from '../machines/data.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import type { ExecutorRefusal } from '../executor/contracts.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { MACHINE_UNAVAILABLE } from '../conversation/contracts.ts';
+/** How soon a Ticket label is tried again: after a closed write gate, and after a failure. */
+export const HOME_LABEL_CLOSED_RETRY_MS = 1_000;
+export const HOME_LABEL_RETRY_MS = 600_000;
 export function machine_is_present(sql: ReadSql, now_ms: number, machine_id: string): boolean {
   return judge_presence(read_presence(sql, machine_id), now_ms).presence === 'present';
+}
+/** Work that is older than the machine's present stay waited for the machine to come back. */
+export function machine_was_away_since(sql: ReadSql, at_ms: number, machine_id: string): boolean {
+  return (read_presence(sql, machine_id)?.continuous_since_ms ?? -Infinity) > at_ms;
 }
 function render_refusal(name: string, refusal: ExecutorRefusal): string {
   const server = refusal.server_identity;
@@ -42,19 +49,16 @@ export function can_execute_machine(machine_id: string, connection: ReadSql): bo
 }
 
 /**
- * A machine that can never lease again under current records: it holds no credential, and
- * it is neither the home machine, which enrolls at install, nor the original Mac with its
- * legacy authority still open. A replaced credential is not this: its join is pending.
+ * A machine that can never lease again under current records: it was removed, or it holds no
+ * credential and is not the home machine, which enrolls at install. A replaced credential is not
+ * this: its join is pending.
  */
 export function machine_can_never_join(machine_id: string, sql: ReadSql): boolean {
-  if (machine_id === HOME_MACHINE_ID) return false;
-  const row = sql.get<{ credential_sha256: string | null; legacy_closed_at_ms: number | null }>(
-    'SELECT credential_sha256,legacy_closed_at_ms FROM machine_executor_credentials WHERE machine_id=?',
+  if (machine_id === home_machine_id(sql)) return false;
+  return !sql.get(
+    'SELECT 1 FROM machine_executor_credentials WHERE machine_id=? AND credential_sha256 IS NOT NULL',
     [machine_id],
   );
-  if (!row) return true;
-  if (row.credential_sha256 !== null) return false;
-  return machine_id !== ORIGINAL_MAC_MACHINE_ID || row.legacy_closed_at_ms !== null;
 }
 
 /** The terminal refusal for a machine that can never join, or null while it still can. */
@@ -64,9 +68,14 @@ export function machine_never_joins_refusal(
   detail: Record<string, unknown>,
 ): PlannerError | null {
   if (!machine_can_never_join(machine_id, sql)) return null;
+  if (machine_is_removed(sql, machine_id))
+    return new PlannerError(MACHINE_UNAVAILABLE, machine_unavailable_reason(machine_id, sql), {
+      ...detail,
+      machine_id,
+    });
   return new PlannerError(
     MACHINE_UNAVAILABLE,
-    `${read_machine(sql, machine_id).name} can no longer join: it has no machine credential. Replace its credential and run the join command to use it again.`,
+    `${read_machine(sql, machine_id).name} can no longer join: it has no machine credential. Ask The Boss for a new credential, and save it on the machine with "panels executor credential --file FILE".`,
     { ...detail, machine_id },
   );
 }
@@ -74,6 +83,20 @@ export function machine_never_joins_refusal(
 /** Why the machine cannot run work now, naming it: its version refusal, or a wait for it. */
 export function machine_unavailable_reason(machine_id: string, connection: ReadSql): string {
   const name = read_machine(connection, machine_id).name;
+  if (machine_is_removed(connection, machine_id))
+    return `${name} was removed. Move this work to another machine first.`;
   const refusal = read_presence(connection, machine_id)?.refusal;
   return refusal ? render_refusal(name, refusal) : `Waiting for ${name}`;
+}
+/**
+ * Why the machine's code cannot take a command run now, or null. Machine code from before command
+ * runs says nothing. Machine code that stops or updates would hand the run straight back.
+ */
+export function command_run_blocker(sql: ReadSql, machine_id: string): string | null {
+  const lease = read_presence(sql, machine_id)?.lease;
+  if (lease?.command_runs !== true)
+    return `the machine ${read_machine(sql, machine_id).name} needs an update before it runs commands`;
+  if (lease.admission_stopped)
+    return `the machine ${read_machine(sql, machine_id).name} is stopping or updating`;
+  return null;
 }

@@ -1,6 +1,4 @@
-/** Secret-bearing values stay inside the host. Only CredentialMetadata is a public DTO. */
 export type CredentialScheme = 'local';
-/** `fields` holds named secret values that a script reads by name and signs with itself. */
 export type CredentialAuthKind = 'bearer' | 'header' | 'basic' | 'fields';
 export interface CredentialReference {
   scheme: CredentialScheme;

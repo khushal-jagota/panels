@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { tick } from "svelte";
 import type { BoardCard, BoardManager, ManagerWorkspaceTicket } from "../src/lib/types";
 import { buildLifecycle, type WorkerTypeManifest } from "../src/lib/lifecycle";
-import { buildWorkspaceRail, previewWorkLabel, refreshWorkspaceRailSignals, stabilizeWorkspaceRail, workspaceWorkerStage, workspaceListRecap } from "../src/lib/workspaceRail";
+import { buildWorkspaceRail, firstRailRows, previewWorkLabel, refreshWorkspaceRailSignals, stabilizeWorkspaceRail, workspaceWorkerStage, workspaceListRecap } from "../src/lib/workspaceRail";
 import { railDomMatches } from "./support/workspaceRailDom";
 import { createRailMotionController, type WorkspaceRailPresentation } from "../src/lib/workspaceRailMotion";
 import { TIMINGS } from "../src/lib/motion/timings";
@@ -45,6 +45,10 @@ describe("manager rail projection", () => {
     expect(rail.chiefGroups.flatMap((group) => group.cards.map((row) => row.id))).toEqual(["legacy-chief", "explicit-chief"]);
     expect(rail.items[0].groups.flatMap((group) => group.cards.map((row) => row.id))).toEqual(["complete-child", "agent-child", "historical"]);
     expect(rail.items[0].tickets).toHaveLength(3);
+    const drawn = (count: number) => { const first = firstRailRows(rail, count);
+      return [first.chiefGroups, ...first.items.map((row) => row.groups)].map((groups) => groups.flatMap((group) => group.cards.map((row) => row.id))); };
+    expect(drawn(3)).toEqual([["legacy-chief", "explicit-chief"], ["complete-child"]]);
+    expect(drawn(1)).toEqual([["legacy-chief"], []]);
     expect(rail.items[0].conversationSignal).toBeUndefined();
   });
 
@@ -96,7 +100,6 @@ describe("manager rail projection", () => {
       for (const row of rows) expect(groups.flatMap((group) => group.cards).find((entry) => entry.id === row.id)).toBe(row);
     }
     expect(rows).toEqual(originals);
-    // Read messages leave the dot: the working row joins the working marks, the quiet row the idle ones.
     const after = stabilizeWorkspaceRail(buildWorkspaceRail(rows.map((row) => ({...row,
       awaiting_reply:false, conversation_signal:row.conversation_signal
         ? {...row.conversation_signal, message_for_owner:false} : undefined }))), before);
@@ -124,7 +127,6 @@ describe("manager rail projection", () => {
     const reentered = stabilizeWorkspaceRail(buildWorkspaceRail([card("a"), card("b"), card("new")]), moved);
     expect(reentered.chiefGroups[0].cards.map((row) => row.id)).toEqual(["b", "new", "a"]);
     expect(reentered.chiefGroups[0].cards[2].awaiting_approval).toBe(false);
-    // Hover defers reassignment and new groups, while the exact conversation stays live.
     const updated = buildWorkspaceRail([], [item("new-parent", { tickets: [
       card("a", {awaiting_approval:true, group:"awaiting_approval", title:"Changed title", conversation_id:"rebound",
         conversation_signal:{working:true,message_for_owner:false}})
@@ -174,8 +176,12 @@ describe("manager rail projection", () => {
     vi.stubGlobal("window", {matchMedia:()=>({matches:false,addEventListener() {},removeEventListener() {}})});
     const flush = async () => { for (let i=0;i<12;i++) await tick(); };
     const departing = new Surface("row:departing"), leaving = new Surface("row:leaving");
+    const newCard = new Surface("card:new"), rowInSight = new Surface("row:carried"), rowBelow = new Surface("row:below");
+    rowBelow.getBoundingClientRect = () => ({height:20, top:400, left:0});
     const railRoot = {querySelector:()=>null, querySelectorAll:()=>[departing,
-      ...(presented.rail.chiefGroups.some(group=>group.cards.some(row=>row.id==='leaving'))?[leaving]:[])],
+      ...(presented.rail.chiefGroups.some(group=>group.cards.some(row=>row.id==='leaving'))?[leaving]:[]),
+      ...(presented.rail.items.length?[newCard,rowInSight,rowBelow]:[])],
+      getBoundingClientRect:()=>({height:100,top:0,left:0}),
       setAttribute() {}, removeAttribute() {}} as unknown as HTMLElement;
     const published:string[]=[];
     const motion=createRailMotionController(()=>railRoot,()=>presented,next=>{
@@ -191,6 +197,17 @@ describe("manager rail projection", () => {
       expect(published).not.toContain('Stale');
       expect(presented.rail.chiefGroups[0].cards[0].title).toBe('Latest Agent');
       for(const play of plays.slice(1))play.finish();
+      await flush();
+      plays.length=0;
+      motion.update({rail:buildWorkspaceRail([card("departing",{title:"Latest Agent"})],[item("new",{tickets:[card("carried"),card("below")]})]),settledOpen:false});
+      await flush();
+      expect(plays.map(play=>play.node)).toEqual(["card:new","row:carried"]);
+      const measured=vi.spyOn(rowInSight,'getBoundingClientRect');
+      const again=(recap:string)=>motion.update({rail:buildWorkspaceRail([card("departing",{title:"Latest Agent",recap})],[item("new",{tickets:[card("carried"),card("below")]})]),settledOpen:false});
+      again("Fresh recap");await flush();
+      expect(presented.rail.chiefGroups[0].cards[0].recap).toBe("Fresh recap");
+      expect(measured).not.toHaveBeenCalled();
+      for(const play of plays)play.finish();
       await flush();
     } finally { motion.dispose(); vi.unstubAllGlobals(); vi.useRealTimers(); }
   });
@@ -210,7 +227,6 @@ describe("manager rail projection", () => {
   });
 
   it("credits only manager order, matching controls, and no Settled message rows", () => {
-    // A selector host tests acknowledgment refusal without another browser host.
     const rail=buildWorkspaceRail([], [item("older",{settled:true,updated_at:1}),item("newer",{settled:true,updated_at:2})]);
     const title=(text:string,label:string)=>({textContent:text,getAttribute:()=>label,querySelector:()=>null});
     let reopenLabel="Reopen newer",openLabel="Open newer",message=false;
@@ -244,31 +260,32 @@ describe("manager rail projection", () => {
     const setup = {step:"preparing_workspace" as const, began_at:1, machine_id:"local"};
     expect(workspaceWorkerStage({...ticket, worker_setup:setup, conversation_signal:undefined})).toEqual({current:"At Review", approval});
     expect(workspaceWorkerStage({...ticket, worker_setup:{...setup, step:"starting_worker"}})).toEqual({current:"Working on Review", approval});
-    expect(workspaceWorkerStage({...ticket, stage_ownership:"paired"}).current).toBe("Working with the User on Review");
+    expect(workspaceWorkerStage({...ticket, stage_ownership:"user"}).current).toBe("Working with the User on Review");
     expect(workspaceWorkerStage({...ticket, group:"status_awaiting_approval"})).toEqual({current:"Needs Manager review at Review · Reviewer The Boss", approval:""});
     expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"owner",id:"owner"}})).toEqual({current:"Needs User review at Review", approval:""});
     expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"}).current).toBe("Needs Manager review at Review · Reviewer Design");
     expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"}).approval).toBe("Review at Consequences · Reviewer Design");
     expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"owner",id:"owner"}}).approval).toBe("Review at Consequences · Reviewer User");
     expect(workspaceWorkerStage({...ticket, group:"done"})).toEqual({current:"Done", approval:""});
-    expect(workspaceWorkerStage({...ticket, conversation_signal:{working:false}})).toEqual({current:"At Review · Worker idle", approval});
+    expect(workspaceWorkerStage({...ticket, conversation_signal:undefined, agent_state:"running_command"}).current).toBe("Running the command of Review");
+    expect(workspaceWorkerStage({...ticket, conversation_signal:{working:false}})).toEqual({current:"At Review · Idle", approval});
     expect(workspaceWorkerStage({...ticket, ceiling:"review", ceiling_label:"Review"}).approval).toBe("Review at this stage · Reviewer The Boss");
     expect(workspaceWorkerStage({...ticket, ceiling:"done", ceiling_label:"Done"}).approval).toBe("No further review");
     expect(workspaceWorkerStage({...ticket, ceiling:undefined, ceiling_label:undefined}).approval).toBe("");
-    for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Last turn failed at Review"], ["awaiting_answer", "Needs User answer at Review"], ["backlog", "Backlogged at Review"], ["assigned", "Paired on Review"]] as const)
+    for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Errored at Review"], ["awaiting_answer", "Needs User answer at Review"], ["backlog", "Backlogged at Review"], ["assigned", "Paired on Review"]] as const)
       expect(workspaceWorkerStage({...ticket, group})).toEqual({current, approval});
     expect(workspaceWorkerStage({...ticket, stage_label:undefined})).toEqual({current:"", approval:""});
   });
 });
 
-// Shared-publication adoption: these are browser adapters, not a new Signal policy.
 import { createNavigationCollection } from './support/navigation/collection';
 import { createNavigationKnowledge } from '../src/lib/navigation/knowledge';
-import { navigationWorkspacePresentation, navigationTicketMasthead, navigationWorkingAgentCount, reviewProposalDetailMatches } from '../src/lib/navigation/presentation';
+import { navigationWorkspacePresentation, navigationWorkingAgentCount, reviewProposalDetailMatches } from '../src/lib/navigation/presentation';
 import { currentSnapshot, conversation, continuity, envelope } from './support/navigation/fixtures';
 import { encodeCursor } from './support/navigation/fixtures';
 import type { TicketRecord, NavigationRecord } from '../src/lib/navigation/contracts';
 import { conversationSignalKind } from '../src/lib/conversationSignal';
+import { railMark } from '../src/lib/railMark';
 const sourceTicket:(TicketRecord & {value:import('../src/lib/navigation/contracts').TicketValue})={kind:'ticket',id:'source-ticket',value:{
   title:'Source Ticket',recap:'Full source recap.\n'+'Body continues. '.repeat(20),recap_preview:'Source recap',recap_updated_at:null,recap_stage_changed:false,worker_type:'coding',stage_label:'Implementation',workflow_label:'Coding',stage:'needs_implementation',ticket_status:'empty',blocked:false,created_at:1,
   updated_at:11,worker_step_claim_out:false,deadline:null,project_id:'project',manager_kind:'manager',
@@ -293,7 +310,7 @@ describe('canonical navigation workspace presentation',()=>{
         const view=knowledge.accept({...adapter.getPublication()!,view:{id:'rail',scopeGeneration:0,contentVersion:ids.join(','),orderingGeneration:'fixture',
           windows:[{window_id:'rail_parents',request:{section:'rail_parents',owner:null,group:'all',child_filter:'all',anchor:null,direction:'after',limit:60},
             members,total:3,previous:null,next:null,forward_overlap:null,backward_overlap:null}],
-          counts:{running_conversations:0,out_claims:0,review:0,unread:0,settled:0}}});
+          counts:{running_conversations:0,out_claims:0,review:0,unread:0,settled:0},workingTickets:[]}});
         const projected=navigationWorkspacePresentation(view);
         // BoardRoute filters membership before it builds the rail. Dependency order cannot win.
         const parents=new Set(members.map(key=>key.id));
@@ -305,26 +322,11 @@ describe('canonical navigation workspace presentation',()=>{
   it('carries the workflow limit and holder name into the hover facts',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     try {
-      const source={...sourceTicket,value:{...sourceTicket.value,stage_ownership:'paired',ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder:{kind:'manager',id:'item'}}};
+      const source={...sourceTicket,value:{...sourceTicket.value,stage_ownership:'user',ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder:{kind:'manager',id:'item'}}};
       adapter.publishSnapshot(currentSnapshot({...continuity,records:[source,...sourceRecords.slice(1)]}),'hover');
       const ticket=navigationWorkspacePresentation(knowledge.accept(adapter.getPublication()!)).tickets[0];
-      expect(ticket).toMatchObject({ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder_name:'Parent',stage_ownership:'paired'});
+      expect(ticket).toMatchObject({ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder_name:'Parent',stage_ownership:'user'});
       expect(workspaceWorkerStage(ticket)).toEqual({current:'Needs User answer at Implementation', approval:'Review at Consequences · Reviewer Parent'});
-    } finally {adapter.destroy();}
-  });
-  it('names the masthead Manager through the assigned parent without a raw Ticket fallback',()=>{
-    const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
-    try {
-      const read=(records:NavigationRecord[])=>{
-        adapter.publishSnapshot(currentSnapshot({...continuity,records}),'masthead');
-        return navigationTicketMasthead(knowledge.accept(adapter.getPublication()!),sourceTicket.id);
-      };
-      expect(read(sourceRecords)).toMatchObject({id:sourceTicket.id,title:'Source Ticket',manager:'Parent',conversation_id:'conversation',
-        conversation_signal:{working:true,message_for_owner:true}});
-      expect(read(sourceRecords.filter(record=>record.kind!=='manager'))).toBeUndefined();
-      // A Chief Ticket names the Chief, by the Chief's own label.
-      expect(read(sourceRecords.map(record=>record.kind==='ticket' ? {...record,value:{...record.value,manager_id:null,manager_kind:'chief'}} : record))?.manager).toBe('Chief');
-      expect(read(sourceRecords.filter(record=>record.kind!=='ticket'))).toBeUndefined();
     } finally {adapter.destroy();}
   });
   it('preserves independent canonical structural facts and exact known/unknown conversation values',()=>{
@@ -339,7 +341,6 @@ describe('canonical navigation workspace presentation',()=>{
       const parent=sourceRecords.find(record=>record.kind==='manager')!;
       expect(first.managers[0].recap).toBe(parent.value.recap);
       expect(first.managers[0].updated_at).toBe(11);
-      // A block defers approval while the live turn and unread conversation mark remain visible.
       expect(first.tickets[0]).toMatchObject({blocked:true,assigned:false,awaiting_approval:false,awaiting_agent_approval:false,
         agent_state:'working',awaiting_reply:true,conversation_signal:{working:true,message_for_owner:true}});
       expect(buildWorkspaceRail(first.tickets,first.managers).items[0].groups.flatMap(group=>group.cards.map(row=>row.group))).toEqual(['blocked']);
@@ -365,12 +366,12 @@ describe('canonical navigation workspace presentation',()=>{
       expect(last.awaiting_approval).toBe(false);expect(last.awaiting_agent_approval).toBe(true);
     } finally {adapter.destroy();}
   });
-  it('reads a Worker being set up as setting_up, below a live turn',()=>{
+  it('reads a running command and a Worker being set up as work, below a live turn',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     try {
       const worker_setup={step:'preparing_workspace' as const,began_at:100,machine_id:sourceTicket.value.machine_id};
-      const read=(conversation_id:string | null)=>{
-        const ticket={...sourceTicket,value:{...sourceTicket.value,conversation_id,worker_setup}};
+      const read=(conversation_id:string | null,command={})=>{
+        const ticket={...sourceTicket,value:{...sourceTicket.value,conversation_id,worker_setup,...command}};
         adapter.publishSnapshot(currentSnapshot({...continuity,records:[ticket,...sourceRecords.slice(1)]}),'setup');
         return navigationWorkspacePresentation(knowledge.accept(adapter.getPublication()!));
       };
@@ -381,6 +382,10 @@ describe('canonical navigation workspace presentation',()=>{
       expect(buildWorkspaceRail(before.tickets,before.managers).items[0].groups.flatMap(group=>group.cards.map(row=>row.group))).toEqual(['agent']);
       const running=read('conversation').tickets[0];
       expect(running.agent_state).toBe('working');
+      // The stage's command is a Ticket fact: its row shows the working mark with no conversation.
+      const command=read(null,{stage_ownership:'command',ticket_status:'agent_owned',worker_setup:null}).tickets[0];
+      expect(railMark(command)).toEqual({kind:'running_command',name:'Running command',place:'working'});
+      expect(workspaceWorkerStage(command).current).toMatch(/^Running the command of /);
       expect(conversationSignalKind({...running.conversation_signal,message_for_owner:false})).toBe('working');
     } finally {adapter.destroy();}
   });
@@ -401,7 +406,7 @@ describe('canonical navigation workspace presentation',()=>{
       expect(staleLabels.gatingField.needs_implementation).toBe('implementation');
       const ticket=navigationWorkspacePresentation(knowledge.getView()!).tickets[0];
       expect(ticket.gating_field).toBe('consequences');
-      expect(workspaceWorkerStage(ticket)).toEqual({current:'At Implementation · Worker idle', approval:''});
+      expect(workspaceWorkerStage(ticket)).toEqual({current:'At Implementation · Idle', approval:''});
     } finally {adapter.destroy();}
   });
   it('retains exact historical unread addresses independently of current conversation and visible sidebar classification',()=>{

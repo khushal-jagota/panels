@@ -1,6 +1,5 @@
-import { RequestError } from '@agentclientprotocol/sdk/unstable';
-import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import { create_acp_child_factory } from '../acp/child.ts';
+import { has_sign_in_code } from '../acp/sign_in_error.ts';
 import { acp_command, create_catalog, type AcpCatalog } from '../acp/catalog.ts';
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
 import {
@@ -27,13 +26,8 @@ function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, str
 const sign_in_help = 'Run `droid` on this machine and sign in to Factory.';
 
 function sign_in_error(error: unknown) {
-  if (
-    !(error instanceof RequestError) ||
-    error.code !== -32000 ||
-    !error.message.startsWith('Authentication required:')
-  )
+  if (!has_sign_in_code(error) || !error.message.startsWith('Authentication required:'))
     return null;
-  // The ACP child retains the original error as its cause. Droid includes a device code.
   error.message = 'Authentication required: ' + sign_in_help;
   return sign_in_help;
 }
@@ -45,19 +39,7 @@ const catalog: AcpCatalog = {
   async environment(env) {
     return configuration(env);
   },
-  async read_models(session) {
-    const option = session.configOptions?.find((o) => o.category === 'model');
-    if (option?.type !== 'select' || !option.options.length)
-      return answer({
-        diagnoses: ['Factory Droid offered no models. Check your account and settings in `droid`.'],
-      });
-    const entries = option.options.flatMap((o) => ('value' in o ? [o] : o.options));
-    return answer({
-      models: entries.map(({ value, name }) => model({ model_id: value, display_name: name })),
-      default_model_id: option.currentValue,
-      complete: true,
-    });
-  },
+  no_models: 'Factory Droid offered no models. Check your account and settings in `droid`.',
 };
 
 function child_factory(host: Omit<ExecutorDriverHost, 'home'>, root?: string): BackendChildFactory {

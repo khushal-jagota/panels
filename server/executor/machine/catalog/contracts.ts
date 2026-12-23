@@ -3,11 +3,11 @@ import type { BackendSnapshot } from '../../wire.generated.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 export interface MachineCatalogDependencies {
   readonly snapshots: BackendSnapshotSource;
+  launched?(backend: string): void;
   backend_request?(
     request: import('../../wire.generated.ts').BackendRequest,
     signal: AbortSignal,
   ): Promise<import('../../wire.generated.ts').JsonObject>;
-  /** The backends this machine runs. Any other is answered with a card that says so. */
   readonly backend_ids: readonly string[];
   /** Cancel current provider probes without sealing later reads. */
   cancel_sources?(reason: unknown): Promise<void>;

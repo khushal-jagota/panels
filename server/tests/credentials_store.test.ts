@@ -33,8 +33,6 @@ function key_path(): string {
   roots.push(root);
   return join(root, 'private', 'key');
 }
-// A committed Python oracle checks the cross-language cipher format without a live
-// Python implementation dependency in the server suite. Live writes run in pytest.
 test('Python-produced cipher vectors pin exact associated data and decrypt with a synthetic key', () => {
   const oracle = JSON.parse(
     readFileSync(join(import.meta.dirname, '../credentials/fixtures/python-cipher.json'), 'utf8'),
@@ -76,7 +74,6 @@ test('Python-produced cipher vectors pin exact associated data and decrypt with 
   }
 });
 
-// A wrong key must not silently replace existing encrypted values or reset a store.
 test('wrong keys and stale revisions leave ciphertext and metadata unchanged', () => {
   const database = fixture();
   const key = key_path();
@@ -129,8 +126,7 @@ test('wrong keys and stale revisions leave ciphertext and metadata unchanged', (
   expect(database.read((sql) => read_metadata(sql, metadata.id)).revision).toBe(1);
 });
 
-// Risk: a pasted key keeps its trailing spaces or its "Bearer " prefix, and the provider refuses
-// it (Wren, 29 Nov 2026). No other test reads back what a save stored. Both writers reuse this fixture.
+// The provider refuses a pasted key that keeps its trailing spaces or its Bearer prefix.
 test('a saved key loses the spaces and the Bearer prefix that a paste brings', () => {
   const database = fixture();
   const key = key_path();
@@ -176,7 +172,6 @@ test('a saved key loses the spaces and the Bearer prefix that a paste brings', (
       options,
     ),
   );
-  // A header value is sent as given, so only its spaces go.
   expect(stored('header')).toEqual({
     kind: 'header',
     header_name: 'X-Api-Key',
@@ -184,8 +179,6 @@ test('a saved key loses the spaces and the Bearer prefix that a paste brings', (
   });
 });
 
-// JSON comparison lists cannot send malformed raw UTF-8 or prove parser error privacy.
-// Fastify injection reuses the existing fixture; no browser or network host is needed.
 test('private HTTP parsing rejects malformed bytes without secret reflection for the owner and Chief', async () => {
   const database = fixture();
   const key = key_path();
@@ -202,6 +195,8 @@ test('private HTTP parsing rejects malformed bytes without secret reflection for
   });
   registerArea(app, { prefix: '/api', routes }, { database, config, clock: buildClock(config) });
   try {
+    const listed = await app.inject({ method: 'GET', url: '/api/credentials' });
+    expect(listed.json().page.limit).toBe(30);
     const invalidBytes = Buffer.concat([
       Buffer.from('{"scheme":"local","name":"invalid","auth_kind":"bearer","secret":{"token":"'),
       Buffer.from([0xff]),
@@ -233,7 +228,7 @@ test('private HTTP parsing rejects malformed bytes without secret reflection for
       );
       tx.run(
         'INSERT INTO agents(agent_key,conversation_id) VALUES(?,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
-        ['chief_of_staff', chief_conversation_id],
+        ['manager_chief', chief_conversation_id],
       );
     });
     const chief = await app.inject({

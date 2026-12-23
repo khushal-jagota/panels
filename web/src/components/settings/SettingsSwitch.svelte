@@ -1,6 +1,4 @@
 <script lang="ts">
-  /* The one Settings switch. It has the Focus switch's geometry. On is the neutral primary
-     fill, not the accent: the accent means "needs you". */
   let { checked, label, disabled = false, onchange }: {
     checked: boolean;
     label: string;
@@ -13,6 +11,7 @@
 
 <style>
   .settings-switch { position:relative; flex:none; width:34px; height:20px; padding:0; border:0; border-radius:var(--radius-pill); background:var(--surface-input); box-shadow:inset 0 0 0 1px rgb(var(--lift-rgb) / 8%); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease); }
+  .settings-switch::before { content:""; position:absolute; inset:-12px -8px; }
   .settings-switch::after { content:""; position:absolute; top:3px; left:3px; width:14px; height:14px; border-radius:50%; background:var(--tone-secondary); transition:transform var(--motion-base) var(--motion-ease), background var(--motion-fast) var(--motion-ease); }
   .settings-switch:hover::after { background:var(--tone-strong); }
   .settings-switch[aria-checked="true"] { background:var(--button-primary-fill); box-shadow:none; }

@@ -51,7 +51,6 @@ export interface ExecutorCompositionContext {
   readonly one_shot_children: OwnedOneShotChildren;
   readonly child_processes: OwnedChildProcesses;
 }
-/** One reconciled record is shared by the core, ordinary areas, and view readers. */
 export interface ConversationCompositionContext extends Omit<
   BackgroundCompositionContext,
   'assert_database_owned'
@@ -72,7 +71,6 @@ export interface TestCompositionContext extends ConversationCompositionContext {
   core?: SqliteProcessConversationSystem;
   conversationSystem?: ConversationSystem;
 }
-/** Shared process lifecycle for the normal entry point and comparison host. */
 export interface ServerOptions {
   config?: Config;
   httpExposure?: HttpExposure;
@@ -83,16 +81,13 @@ export interface ServerOptions {
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
   createUsageService?: (context: ConversationCompositionContext) => RecordedUsageService;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
-  /** Off until Unit 21 explicitly composes the production lifecycle. */
   enableWorkerReadiness?: boolean;
-  /** Unit 21 supplies UpdateService.poll. True suppresses this poll. */
   beforeWorkerReadinessPoll?: () => boolean;
   /** Construction is side-effect free or cleans up before throwing. */
   createEnvironments?: (
     context: TestCompositionContext,
   ) => EnvironmentRuntime | Promise<EnvironmentRuntime>;
   testAreas?: readonly Area[] | ((context: TestCompositionContext) => readonly Area[]);
-  /** Lifecycle composition opts in explicitly. Ordinary startup never polls wakes. */
   areaLoops?: AreaLoopOptions;
   /** Retained facts enter the sole reconciliation before the core adopts them. */
   readOpenRuns?: (
@@ -101,16 +96,13 @@ export interface ServerOptions {
   createConversationCore?: (
     context: ConversationCompositionContext,
   ) => SqliteProcessConversationSystem;
-  /** Async preparation for the synchronous conversation factories, after the record exists. */
   prepareConversationComposition?: (
     context: ConversationCompositionContext,
     signal: AbortSignal,
   ) => Promise<void>;
-  /** Explicit composition switches. No factory means no task or provider adapter. */
   notificationDelivery?: BackgroundServiceFactory;
   stallChecker?: BackgroundServiceFactory;
   conversationSystem?: ConversationSystem;
-  /** Test-host projection bootstrap, after reconciliation and before publication. */
   beforePublication?: (database: Database) => void;
 }
 export interface StartedServer extends ShutdownOwner {
@@ -210,9 +202,10 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       // Independent fences all run, even if one throws. The coordinator publishes
       // its latch/deadlines and referenced hard timer before entering this callback.
       stages.own('HTTP admission', () => request_lifetime.seal());
+      stages.own('database reads that wait', () => services.readers?.seal());
       stages.own('conversation write admission', () => conversationWrites.seal());
-      stages.own('video admission', () => {
-        services.video.value?.seal();
+      stages.own('attachment admission', () => {
+        services.uploads.value?.seal();
       });
       stages.own('preview producer admission', () => areas.sealPreviews());
       stages.own('write admission', () => services.write_admission.stop());
@@ -221,7 +214,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         services.app.value?.server.close(() => {});
         services.executor_link?.close();
       });
-      stages.own('video timer', () => clearInterval(services.video_cleanup_timer));
+      stages.own('attachment timer', () => clearInterval(services.attachment_cleanup_timer));
       stages.own('normal work release', () => services.stop_normal_work_release());
       stages.own('publication', services.revokeSignal);
       stages.own('record admission and subscriptions', () => areas.sealRecord());
@@ -233,7 +226,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
           console.error('Environment setup failed before shutdown', error),
         ),
       );
-      for (const resource of [services.backend, services.executor, services.core, services.video])
+      for (const resource of [services.backend, services.executor, services.core, services.uploads])
         resource.begin(stages, stop);
       const http_actual = request_lifetime.settled();
       const previews = services.resources.service<typeof areas>(
@@ -246,7 +239,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       stages.own('one-shot children', () => one_shot_children.settled());
       services.app.begin(stages, stop);
       stages.own('HTTP work', () => http_actual);
-      stages.own('media cleanup', () => services.video_cleanup_work);
+      stages.own('media cleanup', () => services.attachment_cleanup_work);
       stages.own('HTTP writes', () => conversationWrites.drain());
       services.credentials.begin(stages, stop);
       stages.own('startup recovery', () =>
@@ -257,22 +250,15 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       // Producer cleanup can publish additional native control children. Take this
       // snapshot only AFTER every producer begins, then make a FRESH native join.
       const producer_actual = shutdown.shutdown_settled;
-      stages.own('Worker supervision', async () => {
-        await producer_actual.catch(() => {});
-        // The coordinator observes the shared deadline. This stage owns actual cleanup.
-        void services.worker_supervision
-          .close(stop)
-          .catch((error: unknown) => console.error('Worker supervision close failed', error));
-        await services.worker_supervision.shutdown_settled;
-      });
       stages.own('native processes and worker units', async () => {
-        await producer_actual.catch(() => {}); // Individual stages retain their failures.
+        await producer_actual.catch(() => {});
         await child_processes.settled();
       });
     },
     finalize: [
       { name: 'conversation record', run: () => areas.closeRecord() },
       { name: 'navigation detach', run: () => areas.detachNavigation() },
+      { name: 'database readers', run: () => services.readers?.close() },
       {
         name: 'database',
         run: () => {

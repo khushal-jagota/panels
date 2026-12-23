@@ -1,6 +1,4 @@
-/** Gap: the live bypass dropped deltas during an outage, outside the durable event sequence.
- * Exercise the real spool and existing publication door without a backend or network host.
- */
+/** Risks: deltas are dropped during an outage, outside the durable event sequence, and a key that an agent prints is saved. */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,16 +11,22 @@ import {
   AgentMessageDelta,
   ModelThinkingHappened,
   ToolCallProgress,
+  ToolCallFinished,
   TurnEnded,
   BackendPromptAccepted,
+  BackendSteerAccepted,
   BackendSteerRefused,
 } from '../../../conversation/backends/contracts.ts';
 import { text_message_content } from '../../../conversation/message_content.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { row_envelope } from '../storage/envelopes.ts';
-import type { BackendEvent, QueuedEnvelope } from '../../wire.generated.ts';
+import type { BackendEvent, ChildCommand, QueuedEnvelope } from '../../wire.generated.ts';
 import { decode_event_arguments } from '../../backend_events.ts';
 import type { MachineNativeChildrenContract, MachineRunningChild } from './contracts.ts';
+import { MachineCommandService } from './service.ts';
+import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
+import { shortened } from '../../../drivers/codex/runtime/events.ts';
+import { MAX_TOOL_DETAIL_CHARACTERS } from '../configuration.ts';
 import { MachineRunnerEvents } from './events.ts';
 import { create_machine_output_publication } from './publication.ts';
 import { MachineSourceWork } from './source_work.ts';
@@ -44,8 +48,10 @@ test('offline event publication preserves every delta and its order with complet
   let store = await OutboxStore.open(root, clock, stop_options(), (error) => failures.push(error));
   const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'one' };
   const turn = { conversation_id: 'one', turn_number: 1, generation: 'turn' };
+  const capability = 'Zq7_'.repeat(10) + 'end';
   const child = {
     reference,
+    capability,
     active_turn: turn,
     open_tool_calls: new Set(),
   } as unknown as MachineRunningChild;
@@ -57,23 +63,61 @@ test('offline event publication preserves every delta and its order with complet
       sources,
       native_children: { get: () => child } as unknown as MachineNativeChildrenContract,
       publication: create_machine_output_publication(store),
-      live: {
-        send: () => {
-          throw new Error('Events must not use lossy delivery');
-        },
-      },
     });
     const sink = events.event_sink(reference);
-    // More than the previous live queue retained, with no HTTP sender present.
     for (let index = 0; index < 70; index++)
       await sink.report(turn, new AgentMessageDelta({ text_delta: String(index) }));
     await sink.report(turn, new ModelThinkingHappened());
-    await sink.report(turn, new ToolCallProgress({ tool_call_id: 'tool', detail: 'offline' }));
+    // Invented keys, in parts so that no scanner takes this file for a leak.
+    const body = 'a1B2'.repeat(24);
+    const pem_line = 'MIIE'.repeat(16);
+    const pem = (kind: string) => `-----BEGIN ${kind}PRIVATE KEY-----`;
+    const openai = `sk-${body.slice(0, 48)}`;
+    const aws = `AKIA${'Q7'.repeat(8)}`;
+    const keys = [
+      ...['gho', 'ghp', 'ghu', 'ghs', 'ghr'].map((prefix) => `${prefix}_${body.slice(0, 36)}`),
+      `ghs_${'1234567'}_eyJ${body}.${body}.${body}`,
+      `github_pat_${body.slice(0, 22)}_${body.slice(0, 59)}`,
+      `sk-ant-${'api03'}-${body}`,
+      `sk-${'proj'}-${body}`,
+      openai,
+      `xoxb-${'123456789012'}-${body.slice(0, 24)}`,
+      aws,
+      `${pem('RSA ')}\n${pem_line}\n${pem_line}\nMIIE==\n-----END RSA PRIVATE KEY-----`,
+      `${pem('')}\n+MC4C${pem_line.slice(4)}\n+-----END PRIVATE KEY-----`,
+      `${pem('EC ')}\nMHcC${pem_line.slice(4)}\n${pem_line}\n-----END EC PRIVATE KEY-----`,
+      // A file read with line numbers, and shown inside JSON text.
+      `${pem('')}\\n     2\\t${pem_line}\\n     3\\t${pem_line}`,
+    ];
+    const normal = [
+      'gho_… and ghp_xxxx, sk-ant-…, sk-..., xoxb-your-token-goes-here, AKIA…',
+      "const row = document.querySelector('.sk-loading-spinner-container-large-with-shadow');",
+      'task-0123456789abcdef0123456789abcdef',
+      `const start = '${pem('')}'; const end = '-----END PRIVATE KEY-----';`,
+      'unidentified Zq7_',
+      `grep "${pem('')}" src\n/home/user/${'folder/'.repeat(12)}a.ts\nindex ${'0a1b'.repeat(16)}`,
+    ].join('\n');
+    const printed = `\u001b[32m${openai}\u001b[0m Credential=${aws}/20261222/x\n${keys.map((key) => `{"out":"a\\n${key}"}`).join('\n')}\n${normal}`;
+    const hidden = `\u001b[32m[redacted]\u001b[0m Credential=[redacted]/20261222/x\n${keys.map(() => '{"out":"a\\n[redacted]"}').join('\n')}\n${normal}`;
     await sink.report(
       turn,
-      new AgentMessageCompleted({ content: text_message_content('complete') }),
+      new ToolCallProgress({
+        tool_call_id: 'tool',
+        detail: `PLAN_EXECUTOR_CAPABILITY=${capability}\n${printed}`,
+      }),
     );
-    await sink.report(turn, new TurnEnded({ ending: 'completed' }));
+    // The length cut falls inside this key.
+    const filler = '. '.repeat(MAX_TOOL_DETAIL_CHARACTERS / 2 - 15);
+    await sink.report(
+      turn,
+      new ToolCallFinished({
+        tool_call_id: 'tool',
+        tool_call_status: 'completed',
+        detail: filler + keys[0],
+      }),
+    );
+    await sink.report(turn, new AgentMessageCompleted({ content: text_message_content(printed) }));
+    await sink.report(turn, new TurnEnded({ ending: 'failed', error_summary: printed }));
     await sources.finish();
     await store.stop(stop_options());
     await store.settled();
@@ -86,12 +130,13 @@ test('offline event publication preserves every delta and its order with complet
       }
     }
     expect(envelopes.map((envelope) => envelope.sequence)).toEqual(
-      Array.from({ length: 74 }, (_, index) => index + 1),
+      Array.from({ length: 75 }, (_, index) => index + 1),
     );
     expect(envelopes.map((envelope) => envelope.payload.method)).toEqual([
       ...Array.from({ length: 70 }, () => 'agent_message_delta'),
       'model_thinking_happened',
       'tool_call_progress',
+      'tool_call_finished',
       'agent_message_completed',
       'turn_ended',
     ]);
@@ -100,6 +145,19 @@ test('offline event publication preserves every delta and its order with complet
         .slice(0, 70)
         .map((envelope) => (envelope.payload.arguments as { text_delta: string }).text_delta),
     ).toEqual(Array.from({ length: 70 }, (_, index) => String(index)));
+    expect(envelopes.slice(71).map((envelope) => envelope.payload.arguments)).toMatchObject([
+      { detail: `PLAN_EXECUTOR_CAPABILITY=[redacted:PLAN_EXECUTOR_CAPABILITY]\n${hidden}` },
+      { detail: `${filler}[redacted]` },
+      { content: [{ text: hidden }] },
+      { error_summary: hidden },
+    ]);
+    const { error_outcome } = await import('./logic/outcomes.ts');
+    expect(
+      error_outcome({ child: reference } as ChildCommand, new Error(printed)).result.error_message,
+    ).toBe(hidden);
+    // Codex text and failure text are cut before they reach the sink.
+    expect(shortened(`${'. '.repeat(90)}${keys[0]}`, 200)).toBe(`${'. '.repeat(90)}[redacted]`);
+    expect(recorded_failure_detail(`Refused ${keys[0]}`)).toBe('Refused [redacted]');
     expect(failures).toEqual([]);
   } finally {
     await store.stop(stop_options());
@@ -108,8 +166,6 @@ test('offline event publication preserves every delta and its order with complet
   }
 });
 
-// Gap: an autonomous turn must receive the core token before later native events,
-// and native steer/cancel must see that same token. No network/backend is needed.
 test('agent turn start waits for its durable receipt and installs the allocated token', async () => {
   const root = await mkdtemp(join(tmpdir(), 'agent-turn-receipt-'));
   const stop_options = () => ({ deadline: performance.now() / 1000 + 10 });
@@ -134,10 +190,14 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     async () => new BackendPromptAccepted({ composed_content_delivered: true }),
   );
   const steer = vi.fn(
-    async () => new BackendSteerRefused({ refusal_reason: 'no_running_turn_to_steer_into' }),
+    async (): Promise<BackendSteerAccepted | BackendSteerRefused> =>
+      new BackendSteerRefused({ refusal_reason: 'no_running_turn_to_steer_into' }),
   );
+  const fresh_copy_delivered = vi.fn();
   const child = {
     reference,
+    capability: 'second-child-capability',
+    notice: { text: 'Fresh checkout', delivered: fresh_copy_delivered },
     active_turn: null,
     pending_agent_turn: null,
     lock: new FifoLock(),
@@ -162,12 +222,10 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       sources,
       native_children: { get: () => child } as unknown as MachineNativeChildrenContract,
       publication: create_machine_output_publication(store),
-      live: null,
       supports_agent_turns: () => presence.agent_started_turns,
       supports_native_timers: () => presence.native_timers,
       confirm_agent_turn: confirm,
     }).event_sink(reference);
-    // An old lease has no opt-in. Skip unsupported work before a durable item or waiter exists.
     expect(await sink.start_agent_turn!('Old home')).toBeNull();
     expect(confirm).not.toHaveBeenCalled();
     expect(store.pending_count()).toBe(0);
@@ -187,9 +245,11 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       method: 'agent_turn_started',
       arguments: { reason: 'Sub-agent finished' },
     });
-    // An actual cancel followed by send-now replacement cannot overtake activation.
+    const report_failure = vi.fn();
     const dependencies = {
       incarnation: 'inc',
+      journal: { async finish() {} },
+      report_failure,
       state,
       native_children: { get: () => child, is_retiring: () => false },
     } as unknown as MachineCommandDependencies;
@@ -200,13 +260,12 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       operation: 'cancel_running_turn',
       arguments: { kind: 'cancel_running_turn' },
     } as const;
-    // A steer for an ended prior turn must refuse without waiting for its replacement.
-    const stale_steer = await dispatch_command(
-      dependencies,
-      {
-        command_id: 'old-steer',
+    const commands = new MachineCommandService(dependencies);
+    const send_steer = (turn_number: number) =>
+      commands.run({
+        command_id: `steer-${turn_number}`,
         child: reference,
-        turn: { conversation_id: 'one', turn_number: 1 },
+        turn: { conversation_id: 'one', turn_number },
         operation: 'steer',
         arguments: {
           kind: 'steer',
@@ -214,15 +273,18 @@ test('agent turn start waits for its durable receipt and installs the allocated 
           sender_content: [{ text: 'Old turn' }],
           sender_label: 'Owner',
         },
-      },
-      new Map(),
-      {} as MachineCommandWork,
-      () => {},
-    );
+      });
+    const stale_steer = await send_steer(1);
     expect(stale_steer.result).toMatchObject({
       kind: 'steer_refused',
       refusal_reason: 'no_running_turn_to_steer_into',
     });
+    expect(steer).toHaveBeenCalledWith(
+      expect.anything(),
+      [{ text: 'Fresh checkout\n\nOld turn' }],
+      expect.objectContaining({ sender_content: [{ text: 'Old turn' }] }),
+    );
+    expect(fresh_copy_delivered).not.toHaveBeenCalled();
     expect(settled).toBe(false);
     const cancellation = dispatch_command(
       dependencies,
@@ -274,20 +336,31 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     );
     expect(await started).toEqual(token);
     await replacement;
-    expect(cancelled_tokens).toEqual([token]);
-    const stale_cancel = await dispatch_command(
-      dependencies,
-      { ...cancel_command, command_id: 'late-cancel' },
-      new Map(),
-      {} as MachineCommandWork,
-      () => {},
+    expect(write_prompt).toHaveBeenCalledWith(
+      expect.anything(),
+      [{ text: 'Fresh checkout\n\nSend now' }],
+      expect.objectContaining({ sender_content: [{ text: 'Send now' }] }),
     );
+    expect(fresh_copy_delivered).toHaveBeenCalledOnce();
+    expect(cancelled_tokens).toEqual([token]);
+    const stale_cancel = await commands.run({ ...cancel_command, command_id: 'late-cancel' });
+    expect(report_failure).not.toHaveBeenCalled();
     expect(stale_cancel).toMatchObject({
       disposition: 'refused',
       result: { reason: 'cancel_turn_no_longer_active' },
     });
     expect(cancelled_tokens).toEqual([token]);
     expect(child.active_turn).toEqual({ conversation_id: 'one', turn_number: 3 });
+    const delivered = vi.fn();
+    child.notice = { text: 'New checkout', delivered };
+    steer.mockResolvedValueOnce(new BackendSteerAccepted());
+    expect((await send_steer(3)).result).toMatchObject({ kind: 'steer_accepted' });
+    expect(steer).toHaveBeenLastCalledWith(
+      expect.anything(),
+      [{ text: 'New checkout\n\nOld turn' }],
+      expect.anything(),
+    );
+    expect(delivered).toHaveBeenCalledOnce();
     await sink.report(child.active_turn!, new TurnEnded({ ending: 'completed' }));
     expect(child.active_turn).toBeNull();
     expect(store.pending().map((row) => row_envelope(store.sender_id, row).payload.method)).toEqual(
@@ -300,7 +373,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     presence.failed('Connection lost');
     expect(await sink.start_agent_turn!('Offline home')).toBeNull();
     expect(confirm).toHaveBeenCalledTimes(1);
-    // Existing traffic still crosses the same publication path after the skipped start.
     await sink.report(
       token,
       new AgentMessageCompleted({ content: text_message_content('ordinary turn') }),
@@ -310,6 +382,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       new BackgroundTaskStarted({
         task_id: 'archive',
         task_description: 'Check archive',
+        parent_task_id: 'study',
         tool_call_id: 'call-1',
         run_id: 'run-1',
       }),
@@ -318,8 +391,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       decode_event_arguments(
         row_envelope(store.sender_id, store.pending().at(-1)!).payload as BackendEvent,
       ),
-    ).toMatchObject({ tool_call_id: 'call-1', run_id: 'run-1' });
-    // A home that cannot decode timer reports never receives one, and keeps its idle policy.
+    ).toMatchObject({ parent_task_id: 'study', tool_call_id: 'call-1', run_id: 'run-1' });
     await sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
     expect(sink.admits_native_timers!()).toBe(false);
     presence.accepted(true, true);
@@ -333,7 +405,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
         'native_timers_reported',
       ],
     );
-    // The timer mark crosses the wire, so home applies the Ticket rule to the machine's timer.
     const timer_abort = new AbortController();
     const timer_start = sink.start_agent_turn!('A timer fired', timer_abort.signal, {
       native_timer: true,
@@ -345,7 +416,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     );
     timer_abort.abort();
     expect(await timer_start).toBeNull();
-    // A pending network receipt releases source custody when native shutdown aborts it.
     presence.accepted(true);
     const shutdown = new AbortController();
     const offline = sink.start_agent_turn!('During shutdown', shutdown.signal);
@@ -435,7 +505,7 @@ test('regenerated synthetic prompt failure keeps its identity across outbox rest
       deliveries++;
       return { applied: true };
     };
-    const receipt = inbox.accept(original, write, 1, { identity, check_files: false });
+    const receipt = inbox.accept(original, write, 1, { identity });
     await store.acknowledge(
       first.submission_id,
       store.sender_id,
@@ -452,7 +522,7 @@ test('regenerated synthetic prompt failure keeps its identity across outbox rest
     expect(envelope.submission_id).toBe(first.submission_id);
     expect(envelope.sequence).toBeGreaterThan(original.sequence);
     expect(envelope.payload.arguments).toMatchObject({ synthetic_prompt_failure: 'refused' });
-    expect(inbox.accept(envelope, write, 2, { identity, check_files: false })).toEqual(receipt);
+    expect(inbox.accept(envelope, write, 2, { identity })).toEqual(receipt);
     expect(deliveries).toBe(1);
     const legacy = owed_outputs(command, {
       ...outcome,

@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
+const { writeFileSync } = require('node:fs');
+const { createHash } = require('node:crypto');
 const { desktopRelease, newestDesktopRelease } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/logic.js'));
 const { windowlessInstall } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/lifecycle.js'));
 
@@ -79,17 +81,22 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   const candidates = [];
   const requests = [];
   const prompts = [];
+  /** What each app.quit() met: false lets the app close. */
+  const quits = [];
   let restartCount = 0;
   let active = false;
   let confirming = false;
+  let settingUp = false;
   let floor = 1;
   let release = initialRelease;
   let failFeed = false;
   let failVerification = false;
+  let feedAddress = null;
+  let handoff = null;
   Module._load = function(request, parent, ...rest) {
     if (parent?.filename === indexPath) {
       if (request === 'electron') return {
-        app: { quit: () => {} },
+        app: { quit: () => { quits.push(updater.interceptQuit()); }, getPath: () => '' },
         BrowserWindow: { getAllWindows: () => [{}] },
         autoUpdater: { quitAndInstall: () => restartCount++ },
         dialog: { showMessageBox: () => new Promise(resolve => prompts.push(resolve)) },
@@ -100,9 +107,12 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
       if (request === '../server_meta') return {
         fetchDesktopCompatibility: async () => ({ minimum_bridge_version: floor }),
       };
+      if (request === './old_downloads') return { removeOldDownloads: async () => {} };
       if (request === './package') return {
         DesktopReleaseSource: class {
           async latest() {
+            if (feedAddress) await new Promise((resolve, reject) =>
+              require('node:http').get(feedAddress, answer => { answer.resume(); resolve(); }).on('error', reject));
             if (failFeed) throw new Error('Feed unavailable');
             return release;
           }
@@ -112,7 +122,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
             return release;
           }
         },
-        prepareNativeInstall: async (candidate) => { requests.push(candidate); },
+        prepareNativeInstall: async (candidate) => { requests.push(candidate); await handoff; },
       };
     }
     return originalLoad.call(this, request, parent, ...rest);
@@ -121,18 +131,22 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   try {
     delete require.cache[indexPath];
     const { startShellUpdates } = require(indexPath);
-    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming);
+    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming, () => settingUp);
   } finally {
     Module._load = originalLoad;
   }
   return {
-    updater, candidates, requests, prompts,
+    updater, candidates, requests, prompts, quits,
     releases(version, bridgeVersion, fails = false) {
       release = { version, bridgeVersion };
       failVerification = fails;
     },
     feedFails: (fails) => { failFeed = fails; },
+    withdraw: () => { release = null; },
+    feedAt: (address) => { feedAddress = address; },
+    handoffWaits: (promise) => { handoff = promise; },
     openConfirmation: () => { confirming = true; },
+    setUp: (running) => { settingUp = running; },
     activate: () => { active = true; },
     floor: (version) => { floor = version; return updater.requireBridgeVersion(version); },
     restarts: () => restartCount,
@@ -157,6 +171,104 @@ test('a confirmed Mac install checks again and hands macOS only the verified rep
     await harness.updater.installForUpdate();
     assert.strictEqual(harness.requests[0], harness.candidates[1]);
     assert.equal(harness.requests[0].version, '0.0.3');
+    assert.equal(harness.restarts(), 1);
+  } finally {
+    harness.updater.stop();
+  }
+});
+
+test('a quit whose last check fails or finds no release closes the app and installs nothing', async () => {
+  for (const change of [
+    (harness) => harness.feedFails(true),
+    (harness) => harness.releases('0.0.3', 1, true),
+    (harness) => harness.withdraw(),
+  ]) {
+    const harness = nativeHarness();
+    try {
+      await settle();
+      change(harness);
+      assert.equal(harness.updater.interceptQuit(), true, 'a ready update is checked again first');
+      assert.equal(harness.updater.interceptQuit(), true, 'a second press waits for the same check');
+      await settle();
+      assert.deepEqual(harness.quits, [false]);
+      assert.deepEqual(harness.requests, []);
+    } finally {
+      harness.updater.stop();
+    }
+  }
+});
+
+test('a quit waits 15 seconds for a server that never answers, and never cuts a handoff to macOS', async (t) => {
+  let answer;
+  const asked = new Promise(resolve => { answer = resolve; });
+  const server = require('node:http').createServer((request, response) => answer(response));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const silent = nativeHarness();
+  t.after(() => silent.updater.stop());
+  await settle();
+  silent.feedAt(`http://127.0.0.1:${server.address().port}/`);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  assert.equal(silent.updater.interceptQuit(), true);
+  const response = await asked;
+  t.mock.timers.tick(14_999);
+  assert.equal(silent.updater.interceptQuit(), true, 'a second press does not start the time again');
+  assert.deepEqual(silent.quits, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(silent.quits, [false]);
+  // The answer comes while the app closes.
+  response.end();
+  while (!silent.updater.available()) await new Promise(setImmediate);
+  assert.deepEqual(silent.requests, []);
+  assert.deepEqual(silent.quits, [false]);
+
+  const staging = nativeHarness();
+  t.after(() => staging.updater.stop());
+  await settle();
+  let staged;
+  staging.handoffWaits(new Promise(resolve => { staged = resolve; }));
+  assert.equal(staging.updater.interceptQuit(), true);
+  await settle();
+  assert.equal(staging.requests.length, 1);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(staging.quits, []);
+  staged();
+  await settle();
+  assert.deepEqual(staging.quits, [false]);
+});
+
+test('the start deletes only the download folders that an earlier run left', async () => {
+  const { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
+  const { removeOldDownloads } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/old_downloads.js'));
+  const folder = mkdtempSync(join(require('node:os').tmpdir(), 'panels-old-downloads-'));
+  try {
+    for (const name of ['desktop-update-a1B2c3', 'screens']) {
+      mkdirSync(join(folder, name));
+      writeFileSync(join(folder, name, 'update.zip'), 'fictional');
+    }
+    writeFileSync(join(folder, 'desktop-update-notes.json'), '{}');
+    await removeOldDownloads(folder);
+    assert.deepEqual(readdirSync(folder).sort(), ['desktop-update-notes.json', 'screens']);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('setup or sharing on this Mac holds every restart until it ends', async () => {
+  const harness = nativeHarness();
+  try {
+    await settle();
+    harness.setUp(true);
+    assert.equal(harness.updater.interceptQuit(), false, 'a quit installs nothing');
+    assert.equal(await harness.floor(2), false);
+    assert.equal(harness.prompts.length, 0, 'no prompt offers a restart');
+    harness.activate();
+    await assert.rejects(harness.updater.installForUpdate(), /Setup is still running/);
+    assert.deepEqual(harness.requests, []);
+    assert.equal(harness.restarts(), 0);
+    harness.setUp(false);
+    harness.releases('0.0.3', 2);
+    await harness.updater.installForUpdate();
     assert.equal(harness.restarts(), 1);
   } finally {
     harness.updater.stop();
@@ -429,7 +541,8 @@ function diskStore(t) {
   try {
     delete require.cache[json];
     delete require.cache[store];
-    return require(store).updateStore;
+    const { updateStore, forgetOtherUpdates } = require(store);
+    return { ...updateStore, forgetOtherUpdates, folder };
   } finally {
     Module._load = load;
   }
@@ -642,6 +755,32 @@ test('a missing reply cannot trap the user and a previous attempt cannot satisfy
   assert.match(run.view().detail, /different update attempt/);
   assert.equal(run.dismiss(), true);
   assert.equal(store.load(home), null);
+});
+
+test('ten minutes without contact inside the server limit is not a failure, and the limit is', async t => {
+  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const store = diskStore(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const record = savedRun();
+  record.server.deadline = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  store.save(record);
+  const polls = [];
+  const run = testRun({
+    store, address: () => home, changed: () => {},
+    delay: () => new Promise(resolve => polls.push(resolve)),
+    server: () => ({ status: async () => { throw new UpdateConnectionError('offline'); } }),
+  });
+  run.restore('0.0.1');
+  run.resume();
+  await settle();
+  for (const phase of ['running', 'failed']) {
+    t.mock.timers.tick(10 * 60 * 1000);
+    polls.shift()();
+    await settle();
+    assert.equal(run.view().phase, phase);
+  }
+  assert.equal(run.view().retry, true);
+  assert.equal(run.dismiss(), true);
 });
 
 test('a lost receipt that already expired clears without a Mac install', async t => {
@@ -890,6 +1029,9 @@ test('iPhone confirmation updates an open Mac with an unsaved draft', async t =>
       assert.ok(Number.isFinite(run.result().completedAt));
       assert.equal(run.result().attemptId, 'from-iphone');
       assert.equal(await run.adopt(harness.status, harness.protect()), 'ignored');
+      // The app changes to another server and comes back while the confirmation is still open.
+      for (const address of ['https://another.example', home]) harness.store.forgetOtherUpdates(address);
+      assert.equal(await run.adopt(harness.status, harness.protect()), 'ignored');
       assert.equal(harness.native.restarts(), 1);
       assert.deepEqual(harness.saves, [true]);
     });
@@ -1091,4 +1233,72 @@ test('a signed restart after commit still requires the selected machine and its 
   assert.equal(native.restarts(), 1, 'a machine retry cannot restart the app twice');
   assert.equal(store.load(home), null);
   run.stop();
+});
+
+test('an update that desktop 0.0.4638 started ends once in the new app', async t => {
+  // These files are what 0.0.4638 wrote before its restart. The next release reads them first.
+  const written = {
+    version: 1, savedAt: 1797977222525, address: home, retryStep: null, step: 'mac', macTarget: '0.0.9999', failure: null,
+    server: { from: 'old', to: 'next', priorAttempt: null, receipt: 'receipt', deadline: '2026-12-22T22:22:02.519Z',
+      machines: [{ machine_id: 'desk', target_build_id: 'new' }], minimumBridge: 3, expiresAt: '2026-12-23T22:07:02.524Z' },
+  };
+  for (const [press, record] of [['Mac', { ...written, awaitMachines: true }], ['iPhone', written]]) {
+    await t.test(`from the ${press}`, async t => {
+      const store = diskStore(t);
+      t.mock.timers.enable({ apis: ['Date'], now: written.savedAt + 60_000 });
+      store.save(record);
+      writeFileSync(join(store.folder, `handled-update-${createHash('sha256').update(home).digest('hex')}.json`),
+        JSON.stringify({ address: home, attemptId: 'receipt' }));
+      const machine = { attempt_id: 'receipt', machine_id: 'desk', name: 'Desk', state: 'updating', build_id: 'old' };
+      const status = { app_sha: 'next', writes_admitted: true, machines: [machine], attempt: {
+        attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'done', deadline_at: written.server.deadline,
+        confirmation: { mac: true, expires_at: written.server.expiresAt, minimum_bridge_version: 3, machines: written.server.machines } } };
+      const polls = [];
+      const run = testRun({
+        address: () => home, store, changed: () => {}, checkMac: async () => true,
+        installMac: () => assert.fail('a second Mac install'),
+        server: () => ({ status: async () => status, install: () => assert.fail('a second server install') }),
+        delay: () => new Promise(resolve => polls.push(resolve)),
+      });
+      run.restore('0.0.9999');
+      run.resume();
+      await settle();
+      if (press === 'Mac') assert.equal(run.view().step, 'machines');
+      Object.assign(machine, { state: 'current', build_id: 'new' });
+      polls.shift()?.();
+      await settle();
+      assert.deepEqual(run.result(), { attemptId: 'receipt', completedAt: Date.now() });
+      assert.equal(store.load(home), null);
+      assert.equal(await run.adopt(status, () => assert.fail('the finished update started again')), 'ignored');
+    });
+  }
+});
+
+test('the update feed refuses a desktop release whose link is outside the official repository', async () => {
+  const Module = require('node:module');
+  const feedPath = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/feed.js');
+  const originalLoad = Module._load;
+  let repository = 'khushal-jagota/panels';
+  Module._load = function(request, parent, ...rest) {
+    if (parent?.filename === feedPath) {
+      if (request === 'electron') return {
+        app: { getAppPath: () => '/fictional' },
+        net: { fetch: async (url) => {
+          assert.equal(url, 'https://api.github.com/repositories/1308911820/releases?per_page=100&page=1');
+          return Response.json([{ tag_name: 'desktop-v1.2.3', draft: false, prerelease: false,
+            html_url: `https://github.com/${repository}/releases/tag/desktop-v1.2.3` }]);
+        } },
+      };
+      if (request === 'node:fs/promises') return { readFile: async () => '{}' };
+    }
+    return originalLoad.call(this, request, parent, ...rest);
+  };
+  try {
+    const { updateFeed } = require(feedPath);
+    assert.equal(await updateFeed(), 'https://github.com/khushal-jagota/panels/releases/download/desktop-v1.2.3/');
+    for (repository of ['khushal-jagota/headroom', 'someone/panels'])
+      await assert.rejects(updateFeed(), /differs from the official repository/);
+  } finally {
+    Module._load = originalLoad;
+  }
 });

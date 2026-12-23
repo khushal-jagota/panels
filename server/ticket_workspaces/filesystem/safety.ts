@@ -10,6 +10,7 @@ import {
   ticket_worktree,
 } from '../../files/logic/ticket_folder.ts';
 import type {
+  CheckoutHeads,
   WorkspaceMarker,
   WorkspaceOptions,
   WorkspaceState,
@@ -69,10 +70,7 @@ export async function workspace_ticket_owners(
   }
   return [...owners].sort();
 }
-/** `discard` is for a deleted Ticket: its own work goes without proof that origin holds it.
- * Only the checks that protect other Tickets' work remain: mixed ownership, a live Ticket's
- * checkout, and a worktree outside the folder. */
-export type OwnWork = 'protect' | 'discard';
+export type OwnWork = 'protect' | 'discard' | 'cache';
 export async function reason_to_keep(
   root: string,
   states?: ReadonlyMap<string, WorkspaceState>,
@@ -84,7 +82,6 @@ export async function reason_to_keep(
     .reason;
 }
 
-/** Keep the remote evidence from the same safety check for a move's branch proof. */
 export async function inspect_workspace_safety(
   root: string,
   states?: ReadonlyMap<string, WorkspaceState>,
@@ -129,6 +126,9 @@ async function workspace_safety_problem(
   } catch (error) {
     return `cannot inspect workspace: ${String(error)}`;
   }
+  // During backlog even a clean repository can hold unpublished side branches.
+  // checkouts() already excludes generated package copies inside DerivedData.
+  if (own_work === 'cache' && found.length) return 'build cache contains a checkout';
   const owner_root = basename(root) === BUILD_CACHE_DIRECTORY ? dirname(root) : root;
   const match = ticket_match.exec(basename(owner_root));
   // A checkout that names another Ticket can be that Ticket's work, live on another machine.
@@ -215,24 +215,21 @@ async function workspace_safety_problem(
   return null;
 }
 
-/** Fetch advertised revisions and return those that are commits, or the reason the proof failed. */
-async function remote_commits(
+export async function remote_commits(
   checkout: string,
   revisions: readonly string[],
   options: WorkspaceOptions,
 ): Promise<Set<string> | string> {
   const hashes = new Set<string>();
   if (!revisions.length) return hashes;
-  // Single-branch partial clones lack unrelated advertised commits. Fetch them together
-  // before object inspection, so cat-file does not lazily fetch each missing ref.
-  // This proof uses the current advertisement, never stale remote-tracking refs.
+  // In a single-branch partial clone, fetch the advertised commits together before object
+  // inspection, so cat-file does not lazily fetch each missing ref.
   const fetched = await git(
     checkout,
     ['fetch', '--filter=blob:none', '--no-tags', 'origin', ...revisions],
     options,
   );
   if (fetched.returncode) return `remote object verification failed for ${checkout}`;
-  // Peeling tags and excluding unavailable objects retains the same ancestry proof.
   const checked = await git(
     checkout,
     ['cat-file', '--batch-check=%(objectname) %(objecttype)'],
@@ -247,16 +244,32 @@ async function remote_commits(
   return hashes;
 }
 
-/**
- * Why an ended Ticket's checkout still holds commits that origin lacks, or null when origin
- * has them all. A commit counts as on origin when an origin branch or tag holds it, or a pull
- * request: GitHub keeps `refs/pull/<n>/head` after it deletes a merged branch. Any doubt is a
- * reason too. The caller keeps only the code and its history, and only until day seven.
- */
-export async function unpublished_work(
+// Read the current branch and every local tip together. A side branch can
+// change between the remote proof and the final check under the start lock.
+export async function checkout_heads(
+  checkout: string,
+  options: WorkspaceOptions,
+): Promise<CheckoutHeads | null> {
+  const refs = await git(
+    checkout,
+    ['for-each-ref', '--format=%(HEAD)%(objectname) %(refname)', 'refs/heads'],
+    options,
+  );
+  if (refs.returncode) return null;
+  const lines = refs.stdout.split('\n').filter(Boolean);
+  const current = lines.find((line) => line.startsWith('*'));
+  if (!current) return null;
+  const [revision, ref] = current.slice(1).split(' ');
+  if (!revision || !ref?.startsWith('refs/heads/')) return null;
+  const tips = [...new Set(lines.map((line) => line.slice(1).split(' ')[0]!))];
+  return { branch: ref.slice('refs/heads/'.length), revision, tips };
+}
+
+/** GitHub keeps refs/pull/<n>/head after it deletes a merged branch. */
+export async function published_checkout(
   root: string,
   options: WorkspaceOptions = {},
-): Promise<string | null> {
+): Promise<string | CheckoutHeads> {
   root = admit(root, options);
   const recorded = await recorded_checkout_problem(root, options);
   if (recorded) return recorded;
@@ -282,21 +295,13 @@ export async function unpublished_work(
       if (!revision || !ref) continue;
       (ref.startsWith('refs/pull/') ? pull_requests : branches_and_tags).add(revision);
     }
-    // HEAD and every local branch. A commit on any of them that origin lacks is unpushed work.
-    const head = await git(checkout, ['rev-parse', '--verify', 'HEAD^{commit}'], options);
-    const branches = await git(
-      checkout,
-      ['for-each-ref', '--format=%(objectname)', 'refs/heads'],
-      options,
-    );
-    if (head.returncode || branches.returncode) return `Git cannot read the commits in ${checkout}`;
-    const tips = [
-      ...new Set([head.stdout.trim(), ...branches.stdout.trim().split('\n')].filter(Boolean)),
-    ];
+    const published = await checkout_heads(checkout, options);
+    if (!published) return `Git cannot identify the current branch in ${checkout}`;
+    const { tips } = published;
     // A tip that origin advertises is published with all of its history. A pull request head
     // is checked only this way, so the check never downloads every pull request.
     const remaining = tips.filter((tip) => !pull_requests.has(tip) && !branches_and_tags.has(tip));
-    if (!remaining.length) return null;
+    if (!remaining.length) return published;
     const hashes = await remote_commits(checkout, [...branches_and_tags], options);
     if (typeof hashes === 'string') return hashes;
     if (!hashes.size) return `no remote copy can be verified for ${checkout}`;
@@ -306,13 +311,12 @@ export async function unpublished_work(
       options,
     );
     if (unpublished.returncode) return `Git cannot compare remote work for ${checkout}`;
-    return unpublished.stdout.trim() ? `unpushed work in ${checkout}` : null;
+    return unpublished.stdout.trim() ? `unpushed work in ${checkout}` : published;
   } catch (error) {
     return `Git inspection failed for ${checkout}: ${String(error)}`;
   }
 }
 
-/** Delete every untracked and ignored file: build output, dependencies, caches and scratch. */
 export async function remove_throwaway_files(
   checkout: string,
   options: WorkspaceOptions = {},
@@ -320,10 +324,6 @@ export async function remove_throwaway_files(
   await git(admit(checkout, options), ['clean', '-ffdxq'], options);
 }
 
-/**
- * A folder without a workspace marker holds only files that this machine serves, such as the
- * home's copy of another machine's Ticket artifacts. Remove everything in it except `logs/`.
- */
 export async function clear_served_files(
   root: string,
   options: WorkspaceOptions = {},
@@ -342,16 +342,12 @@ export async function clear_served_files(
     const path = join(root, name);
     await remove_anchored(path, options.signal, await lstat(path), root_identity);
   }
-  // A folder with no logs goes too, so it is not reported again on every pass.
   if (!names.includes(LOGS_DIRECTORY))
     await remove_anchored(root, options.signal, root_identity, await lstat(dirname(root)));
   return null;
 }
 
-/** Linux procfs supplies fd-relative names without another native binding.
- * Every directory is opened without following its final component. Descendant
- * names resolve through that held descriptor even if an ancestor is replaced.
- */
+/** Linux procfs supplies fd-relative names without another native binding. */
 export async function remove_anchored(
   root: string,
   signal?: AbortSignal,
@@ -484,8 +480,7 @@ export async function cleanup_ticket_folder(
       if (!admin_identity.isDirectory() || resolve(backlink.trim()) !== resolve(checkout, '.git'))
         return `Git cannot verify worktree metadata for ${checkout}`;
       const checkout_identity = await lstat(checkout);
-      // Git's own worktree remove recursively deletes by pathname. Delete the
-      // checkout and its exact validated registration through held descriptors.
+      // Git's own worktree remove recursively deletes by pathname.
       await remove_anchored(checkout, options.signal, checkout_identity, undefined, custody);
       await remove_anchored(admin, options.signal, admin_identity);
     }

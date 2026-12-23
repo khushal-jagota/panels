@@ -13,8 +13,6 @@ import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { StallSource, TrackedWait } from '../stalls/contracts.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import {
-  NEEDS_UPDATE,
-  ORIGINAL_MAC_MACHINE_ID,
   ProtocolRefused,
   refusal_reason_for_versions,
   supports_executor_versions,
@@ -31,6 +29,8 @@ import type {
   UpdateCheck,
   WireValue,
 } from './contracts.ts';
+import { MACHINE_REMOVED_CODE } from '../machines/contracts.ts';
+import { machine_is_removed } from '../machines/data.ts';
 import { now_ms } from './clock.ts';
 import {
   CONTACT_FLUSH_INTERVAL_SECONDS,
@@ -64,7 +64,6 @@ function empty_record(): PresenceRecord {
     last_contact_at_ms: null,
     last_lease_at_ms: null,
     continuous_since_ms: null,
-    going_to_sleep_at_ms: null,
     lease: null,
     refusal: null,
   };
@@ -77,6 +76,7 @@ export class MachinePresenceService {
   server_move_notice: () => ServerMoveNotice | null = () => null;
   incarnation_replaced: IncarnationReplaced | null = null;
   returned: (() => void) | null = null;
+  leased: (() => void) | null = null;
   private loaded_record: PresenceRecord | null = null;
   private record_loaded = false;
   private flushed_contact_ms: number | null = null;
@@ -97,6 +97,8 @@ export class MachinePresenceService {
   private readonly failures = new Set<unknown>();
   private readonly clock: () => number;
   private closed = false;
+  /** The records in the last log line, so an unchanged report is not logged at each lease. */
+  private logged_foreign_cleanup = '[]';
   private readonly resource_join: Promise<void>;
   private resolve_join!: () => void;
   private reject_join!: (error: unknown) => void;
@@ -108,7 +110,7 @@ export class MachinePresenceService {
     this.database = database;
     this.mailbox = mailbox;
     this.options = options;
-    this.machine_id = options.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
+    this.machine_id = options.machine_id;
     this.clock = options.clock ?? now_ms;
     this.resource_join = new Promise((resolve, reject) => {
       this.resolve_join = resolve;
@@ -149,6 +151,16 @@ export class MachinePresenceService {
       reject(error);
     }
     return result;
+  }
+  /** The removal deleted the stored record. */
+  machine_removed(): void {
+    clearTimeout(this.presence_timer);
+    clearTimeout(this.contact_flush);
+    this.presence_timer = this.contact_flush = undefined;
+    this.loaded_record = null;
+    this.record_loaded = true;
+    this.working_turns.clear();
+    this.wake_drains();
   }
   server_identity(): ExecutorIdentity {
     return {
@@ -245,6 +257,7 @@ export class MachinePresenceService {
       }
     }
     if (!this.closed && returned && this.returned !== null) this.returned();
+    if (!this.closed) this.leased?.();
     const server_move = this.closed ? null : this.server_move_notice();
     let reply: WireValue<'LeaseReply'> = {
       agent_started_turns: true,
@@ -270,6 +283,9 @@ export class MachinePresenceService {
     return this.database.write(
       (tx) => {
         const now = this.clock();
+        // The removal can commit after this request passed the check of its credential.
+        if (machine_is_removed(tx, this.machine_id))
+          throw new PlannerError(MACHINE_REMOVED_CODE, 'This machine was removed.');
         request = this.validated_lease(tx, request);
         const accepted = accept_lease_in_transaction(tx, request, now, this.machine_id);
         const settled =
@@ -279,6 +295,7 @@ export class MachinePresenceService {
                 replaced: accepted.replaced_incarnation,
                 current: request.identity.executor_incarnation,
                 now_ms: now,
+                command_runs: request.command_runs === true,
               });
         const previous_lease = accepted.previous?.lease;
         const cleanup_changed =
@@ -300,8 +317,8 @@ export class MachinePresenceService {
     sql: ReadSql,
     request: WireValue<'LeaseRequest'>,
   ): WireValue<'LeaseRequest'> {
-    const owner = (conversation_id: string): string | null => {
-      const row =
+    const machine_of = (conversation_id: string): string | null =>
+      (
         sql.get<{ machine_id: string }>(
           'SELECT machine_id FROM machine_runs WHERE conversation_id=?',
           [conversation_id],
@@ -311,10 +328,13 @@ export class MachinePresenceService {
             'JOIN executor_incarnations i USING(executor_incarnation) ' +
             'WHERE a.conversation_id=? LIMIT 1',
           [conversation_id],
-        );
-      if (row !== undefined && row.machine_id !== this.machine_id)
+        )
+      )?.machine_id ?? null;
+    const owner = (conversation_id: string): string | null => {
+      const machine_id = machine_of(conversation_id);
+      if (machine_id !== null && machine_id !== this.machine_id)
         throw new PlannerError('agent_forbidden', "lease references another machine's work");
-      return row?.machine_id ?? null;
+      return machine_id;
     };
     const waiting_conversations = request.waiting_conversations.filter(
       (waiting) => owner(waiting.conversation_id) !== null,
@@ -346,15 +366,28 @@ export class MachinePresenceService {
         ) !== undefined
       );
     });
-    for (const uncertainty of request.cleanup_uncertainties ?? []) {
-      owner(uncertainty.conversation_id);
-      const ticket = sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [
-        uncertainty.ticket_id,
-      ]);
-      if (ticket !== undefined && ticket.machine_id !== this.machine_id)
-        throw new PlannerError('agent_forbidden', 'cleanup evidence belongs to another machine');
-    }
+    // A cleanup record can outlive the Ticket's time on this machine. It stays in the stored
+    // lease, where it can only withhold a proof of cleanup. See `other_machines_with_cleanup_record`.
+    this.log_foreign_cleanup(
+      (request.cleanup_uncertainties ?? []).filter((record) =>
+        [
+          machine_of(record.conversation_id),
+          sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [
+            record.ticket_id,
+          ])?.machine_id ?? null,
+        ].some((machine_id) => machine_id !== null && machine_id !== this.machine_id),
+      ),
+    );
     return { ...request, waiting_conversations, working_turns };
+  }
+  private log_foreign_cleanup(records: readonly WireValue<'WorkerCleanupUncertainty'>[]): void {
+    const current = JSON.stringify(records);
+    if (current === this.logged_foreign_cleanup) return;
+    this.logged_foreign_cleanup = current;
+    for (const { ticket_id, conversation_id, reason } of records)
+      console.warn(
+        `An old process may still run on machine ${this.machine_id}, but its work now belongs to another machine: ticket=${ticket_id} conversation=${conversation_id} reason=${reason}`,
+      );
   }
   private async check_update(): Promise<WireValue<'MacUpdateCheck'>> {
     if (this.closed) return no_update_check();
@@ -385,17 +418,6 @@ export class MachinePresenceService {
         },
         Math.max(at - this.clock(), 0),
       );
-  }
-  refuse_old_websocket(): Promise<void> {
-    this.admit();
-    return this.own(() =>
-      this.keep_refusal({
-        reason: NEEDS_UPDATE,
-        peer_identity: null,
-        server_identity: this.server_identity(),
-        refused_at_ms: this.clock(),
-      }),
-    );
   }
   private async keep_refusal(refusal: ExecutorRefusal): Promise<void> {
     const stored = this.get_record()?.refusal ?? null;
@@ -493,11 +515,23 @@ export class MachinePresenceService {
     return (
       record?.lease?.backend_controls === true &&
       (operation !== 'update_backend' || (record.identity?.protocol_version ?? 0) >= 27) &&
-      (operation !== 'read_usage_summary' || record.lease.recorded_usage === true)
+      (operation !== 'install_backend' || record.lease.backend_installs === true) &&
+      (operation !== 'read_usage_summary' || record.lease.recorded_usage === true) &&
+      (!operation?.startsWith('github_') || record.lease.github === true)
     );
   }
   supports_ticket_previews(): boolean {
     return this.get_record()?.lease?.ticket_previews === true;
+  }
+  /** Machine code from before command runs leaves this out of its lease. */
+  supports_command_runs(): boolean {
+    return this.get_record()?.lease?.command_runs === true;
+  }
+  brings_ticket_files(): boolean {
+    return this.get_record()?.lease?.brings_ticket_files === true;
+  }
+  brings_homes(): boolean {
+    return this.get_record()?.lease?.brings_homes === true;
   }
   current_identity(): ExecutorIdentity | null {
     const record = this.get_record();

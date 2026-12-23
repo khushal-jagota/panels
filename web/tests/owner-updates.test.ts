@@ -1,3 +1,4 @@
+import { sidebarQueue, type SidebarCard } from "../src/lib/sidebarCards";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
 import { performUpdateAction, settleUpdateStarting, updateAccepted, updateStarting, updateActionRoute } from "../src/lib/updates/api";
@@ -12,7 +13,6 @@ import { noteServerTime } from "../src/lib/serverClock";
 
 const attempt = { attempt_id: "a1", from_sha: "1".repeat(40), to_sha: "2".repeat(40),
   state: "failed" as const, completed_at: new Date(0).toISOString(), detail: null, deadline_at: null, interruption: null };
-// The server builds the card from the rest of the status, so every fixture carries the server's card.
 const withCard = (value: Omit<UpdateStatus, "card">): UpdateStatus => ({ ...value, card: update_card(value) });
 const status: UpdateStatus = withCard({ state: "available", allowed_actions: ["update"], writes_admitted: true, write_pause_reason: null,
   client_versions: [], machines: [], available_machines: [], interruption: { stops_agents: false, agents: [], machine_ids: [] },
@@ -34,26 +34,79 @@ afterEach(() => {
   updateAccepted.set(null);
 });
 
+function setupRequests(press: () => void) {
+  const iphone: SidebarCard = { id: "phone", picture: "add-iphone", kind: "step", size: "medium", otherDevice: true,
+    title: "Regular Staff on iPhone", line: "Know when agents need you.", action: "Add iPhone", press,
+    running: "Finish on your iPhone", done: { title: "iPhone added", line: "Mira's iPhone is connected.", picture: "iphone-added" } };
+  const notifications: SidebarCard = { id: "notify", picture: "notifications", kind: "step", size: "slim",
+    title: "Turn on notifications", action: "Turn on", press, running: "Allow it in the prompt", done: { title: "Notifications on" } };
+  const computer: SidebarCard = { id: "mac", picture: "another-computer", kind: "step", size: "medium", otherDevice: true,
+    title: "Add another computer", line: "Run agents on a Mac or Linux box.", action: "Add computer", press,
+    running: "Waiting for Studio Mac", done: { title: "Studio Mac added" } };
+  const old: SidebarCard = { id: "old", picture: "old-iphone", kind: "cleanup", size: "slim",
+    title: "Remove Old iPhone", action: "Remove", press, running: "Removing…",
+    done: { title: "Old iPhone removed", line: "Regular Staff is off it." } };
+  return { iphone, notifications, computer, old };
+}
+
 describe("the update cover and sidebar", () => {
-  it("shows a single offer or retry in the sidebar and keeps ordinary reachability copy", () => {
+  it("shows one sidebar card through an outage, an update, dismissal and completion on another device", () => {
     const failed = at("failed", { attempt, allowed_actions: ["retry"] });
     expect(updatePresentation({ ...base, status: undefined }).state).toBeNull();
     expect(updatePresentation({ ...base, status: at("not_checked") }).state).toBeNull();
     expect(updatePresentation({ ...base, pageIsBehind: true }).state).toBe("refresh_needed");
     expect(updatePresentation({ ...base, covered: true }).state).toBeNull();
+    // An app too old for its home needs the update card, even with no server update and newer screens waiting.
+    expect(updatePresentation({ ...base, status: at("up_to_date"), pageIsBehind: true, appTooOld: true }).state).toBe("app_too_old");
+    expect(updateCard("app_too_old", undefined)).toMatchObject({ title: "Update Regular Staff", action: "Update", statusAction: "install" });
     expect(updatePresentation({ ...base, connection: "unreachable" })).toEqual({ state: "unreachable" });
-    expect(updateCard("offline", undefined).word).toBe("This device is offline");
-    expect(updateCard("available", status)).toMatchObject({ word: "Update Regular Staff", tone: "update", action: { does: "install" } });
-    expect(updateCard("failed", failed)).toMatchObject({ word: "Update didn't install", tone: "plain", mark: "problem", action: { does: "retry" } });
+    const press = vi.fn();
+    const { iphone, notifications, computer, old } = setupRequests(press);
+    const storage = new Map<string, string>();
+    const open = () => sidebarQueue({ getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) });
+    const first = open();
+    const waiting = [old, iphone, computer, notifications];
+    first.show(waiting);
+    expect(get(first)).toBe(notifications);
+    const version = updateCard("available", status);
+    const problem = updateCard("offline", undefined);
+    first.show([...waiting, version, problem]);
+    expect(get(first)?.title).toBe("This device is offline");
+    first.show([...waiting, version]);
+    expect(get(first)).toMatchObject({ title: "Update Regular Staff", size: "medium", statusAction: "install" });
+    expect(updateCard("failed", failed)).toMatchObject({ title: "Update didn't install", size: "large", kind: "problem", statusAction: "retry" });
     expect(updateCard("failed", withCard({ ...failed, allowed_actions: [] })).action).toBeUndefined();
+    // No Retry, and the server also refused the newest release: the card must say so.
+    expect(updateCard("failed", withCard({ ...failed, allowed_actions: [], detail: "Refused." })).line).toBe("The newest release cannot be trusted.");
+    expect(updateCard("failed", failed).line).toBeUndefined();
+    expect(updateCard("check_unavailable", at("check_unavailable", { detail: "Refused." })).line).toBe("The newest release cannot be trusted.");
     const { card: _card, ...older } = status;
-    expect(updateCard("available", older)).toMatchObject({ word: "Refresh to the new version", action: { does: "refresh" } });
+    expect(updateCard("available", older)).toMatchObject({ title: "Refresh Regular Staff", statusAction: "refresh" });
+    first.show(waiting);
+    expect(get(first)).toBe(notifications);
+    first.dismiss(notifications);
+    expect(get(first)).toBeNull();
+
+    vi.useFakeTimers();
+    const second = open();
+    second.show(waiting);
+    expect(get(second)).toBe(iphone);
+    const completed = [old, { ...iphone, phase: "done" as const }, computer];
+    second.show(completed);
+    vi.advanceTimersByTime(7999);
+    second.show(completed);
+    expect(get(second)?.done?.title).toBe("iPhone added");
+    vi.advanceTimersByTime(1);
+    expect(get(second)).toBeNull();
+    expect(press).not.toHaveBeenCalled();
+    const third = open();
+    third.show([old, computer]);
+    expect(get(third)).toBe(computer);
   });
 
   it("keeps a known restart covered after connection loss, an expired deadline, and screen replacement", () => {
     expect(desktopUpdateCover({ phase: "running", step: "machines", status: null, startedAt: 1, serverAnswers: true }, null))
       .toMatchObject({ phase: "updating", step: "machines", startedAt: 1 });
-    // A relaunch waits for the server. A restart it saw begin says so while the server is away.
     const away = { phase: "running", step: "server", startedAt: 1, serverAnswers: false } as const;
     expect(desktopUpdateCover({ ...away, status: null }, null)?.step).toBe("waiting");
     const stopping = at("updating", { attempt: { ...attempt, state: "installing", step: "pausing" } });
@@ -70,8 +123,6 @@ describe("the update cover and sidebar", () => {
     expect(updateCoverView({ ...lost, status: active, now: 4999 })?.phase).toBe("updating");
     const late = updateCoverView({ ...lost, status: active, now: 5000 });
     expect(late).toMatchObject({ phase: "late", lead: "Taking longer than usual.", step: "waiting" });
-    // The time counts on this device's clock: from the press here, or from the server's start
-    // corrected by the server's own time. A device a minute behind still counts from the start.
     const restarting = at("updating", { attempt: { ...attempt, state: "installing", step: "restarting", started_at: new Date(100_000).toISOString() } });
     expect(updateCoverView({ ...cover, status: restarting, pressedAt: 7 })?.startedAt).toBe(7);
     noteServerTime(160_000, "heartbeat", 100_000);
@@ -86,7 +137,6 @@ describe("the update cover and sidebar", () => {
     expect(updateCoverView({ ...lost, session: handoff, status: undefined, now: 5000 })).toEqual(late);
     expect(updateCoverView({ ...cover, session: handoff, status: undefined, now: 4999 })?.phase).toBe("updating");
     expect(updateCoverView({ ...cover, session: handoff, status: recovered, behind: true })?.phase).toBe("updating");
-    // A server receipt alone cannot finish the handoff. Release the page for a machine retry.
     const desk = { ...machine("Desk", "updating"), attempt_id: attempt.attempt_id };
     const current = { ...desk, state: "current" as const, changed: false, build_id: "new" };
     const returned = (row: MachineUpdateState) => at("up_to_date", { ...recovered, machines: [
@@ -105,7 +155,6 @@ describe("the update cover and sidebar", () => {
     expect(updateCoverView({ ...cover, session: handoff, status: ready })?.phase).toBe("done");
     expect(updateCoverView({ ...cover, session: { ...handoff, observedAttempt: "previous" }, status: ready })).toBeNull();
     expect(updateCoverView({ ...cover, session: handoff, status: returned({ ...current, target_build_id: null }) })?.phase).toBe("done");
-    // Back on the new version, the take-over says Updated, holds it, then hands back.
     const done = updateCoverView({ ...cover, session: handoff, status: recovered });
     expect(done).toMatchObject({ phase: "done", title: "Updated.", lead: "Opening Regular Staff." });
     const holding = { ...handoff, progress: { ...handoff.progress, view: done!, doneAt: 1000 } };
@@ -157,8 +206,8 @@ describe("the update cover and sidebar", () => {
     const expires = 61_000 + UPDATE_CONFIRMATION_MS;
     expect(updatePresentation({ ...base, status: matched, success: nextRead, now: expires - 1 }).state).toBe("done");
     expect(updatePresentation({ ...base, status: matched, success: nextRead, now: expires }).state).toBeNull();
-    expect(updateCard("done", complete)).toMatchObject({ word: "Updated", version: undefined });
-    expect(updateCard("done", complete, "0.0.4120").version).toBe("0.0.4120");
+    expect(updateCard("done", complete)).toMatchObject({ done: { title: "Updated", line: undefined } });
+    expect(updateCard("done", complete, "0.0.4120").done?.line).toBe("Now on 0.0.4120.");
   });
 
   it("only gives failed machines a card and groups their names for the rail", () => {
@@ -167,9 +216,10 @@ describe("the update cover and sidebar", () => {
     const unavailable = machine("Away", "waiting");
     const mixed = at("up_to_date", { machines: [working, unavailable, failed] });
     expect(updatePresentation({ ...base, status: mixed }).state).toBe("machine_failed");
-    expect(updateCard("machine_failed", mixed)).toMatchObject({ word: "Desk didn't update", action: { does: "retry_machines" } });
+    expect(updateCard("machine_failed", mixed)).toMatchObject({ title: "Desk didn't update", statusAction: "retry_machines" });
+    expect(updatePresentation({ ...base, status: at("available", { machines: [failed] }) }).state).toBe("machine_failed");
     const multiple = at("up_to_date", { machines: [failed, machine("Office", "failed")] });
-    expect(updateCard("machine_failed", multiple).word).toBe("2 machines didn't update");
+    expect(updateCard("machine_failed", multiple).title).toBe("2 machines didn't update");
     expect(updatePresentation({ ...base, status: at("up_to_date", { machines: [working, unavailable] }) }).state).toBeNull();
   });
 });
@@ -212,11 +262,9 @@ describe("owner update actions", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { answer = resolve; })));
     const pressed = performUpdateAction(status, { action: "install" });
     expect(get(updateStarting)).not.toBeNull();
-    // A second press while the first is in flight sends nothing.
     await performUpdateAction(status, { action: "install" });
     answer(new Response("{}"));
     await pressed;
-    // The attempt can land just after the route answers. The old answer keeps the press.
     settleUpdateStarting(status);
     expect(get(updateStarting)).not.toBeNull();
     settleUpdateStarting(at("updating", { attempt }));

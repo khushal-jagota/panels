@@ -1,4 +1,3 @@
-/** The existing fictional workspace, built by current TS domain writers. */
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -22,6 +21,7 @@ import { createNavigationRegistry } from '../navigation/data/registry.ts';
 import { with_worker_runtime_definitions } from '../worker_types/configuration.ts';
 import { write_skill_home } from '../skills/sources.ts';
 import { bootstrap_application } from './bootstrap.ts';
+import { seed_shipped_worker_types } from '../worker_types/shipped.ts';
 import type { FakeFixtureReport } from './fixture_contracts.ts';
 import { FAKE_FIXTURE_VERSION } from './registry/store.ts';
 
@@ -32,6 +32,7 @@ export function build_fake_environment_database(path: string, now: number): Fake
   ) as ApplicationSchemaSeed;
   const fresh = createDatabaseFromSeed(path, seed, (tx) => {
     bootstrap_application(tx, Math.floor(Date.now() / 1000));
+    seed_shipped_worker_types(tx);
     seed_machine_lease(tx, HOME_MACHINE_ID, 0);
   });
   fresh.close();

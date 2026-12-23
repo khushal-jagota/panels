@@ -2,11 +2,12 @@ import { mediaSizeOf } from "./mediaFrame";
 import type { LinkedMedia } from "./conversation/view/contracts";
 import { clientFetch } from "./clientIdentity";
 import { isManagedFile, targetFromHref } from "./filePreview";
+import { REQUEST_LIMIT_MS } from "./requestLimit/config";
+import { signalWithLimit } from "./requestLimit/limit";
 
 export const messageMedia = Symbol("message media");
 export type MessageMedia = () => LinkedMedia | undefined;
 
-/** Use the same file addresses as the viewer, including the desktop app's custom scheme. */
 export function chatMediaPreviewHref(href: string): string | null {
   const target = targetFromHref(href);
   if (target.kind === "external-link") return null;
@@ -16,7 +17,6 @@ export function chatMediaPreviewHref(href: string): string | null {
     : path + "/chat-preview";
 }
 
-/** A pasted conversation address carries an opaque ID, without the attachment's file name. */
 export async function readLinkedMedia(href: string, signal: AbortSignal): Promise<LinkedMedia[string]> {
   const response = await clientFetch(href, { method: "HEAD", redirect: "error", signal });
   if (!response.ok) return null;
@@ -46,7 +46,7 @@ export async function readChatMediaPreview(href: string, signal: AbortSignal, vi
   let wait = 500;
   while (!signal.aborted) {
     if (visible()) {
-      const response = await fetch(href, { signal, redirect: "error" });
+      const response = await fetch(href, { signal: signalWithLimit(REQUEST_LIMIT_MS, signal), redirect: "error" });
       const preview = response.headers.get("x-panels-chat-preview");
       if (response.ok && preview === "ready") {
         const duration = Number(response.headers.get("x-panels-video-duration"));

@@ -1,10 +1,12 @@
-/** Local metadata remains in the spool wrapper and never enters the submitted event. */
 import type { ItemRow, OutboxDeliveryState } from './contracts.ts';
 
 interface StoredPayload {
   payload: unknown;
-  files: { owner_id: string; relative_path: string; sha256: string }[];
   delivery?: OutboxDeliveryState;
+  /** Beside `delivery`, because an older runtime reads `delivery` and must survive a rollback. */
+  delivery_contact_ms?: number;
+  /** Only a relayed command has it: when the agent gave it, by the wall clock. */
+  relayed_at_ms?: number;
 }
 export function stored_payload(row: Pick<ItemRow, 'payload_json'>): StoredPayload {
   return JSON.parse(row.payload_json.toString('utf8')) as StoredPayload;
@@ -12,7 +14,6 @@ export function stored_payload(row: Pick<ItemRow, 'payload_json'>): StoredPayloa
 export function delivery_state(row: Pick<ItemRow, 'payload_json'>): OutboxDeliveryState {
   return (
     stored_payload(row).delivery ?? {
-      started_at_ms: null,
       file_refusals: [],
       failure: null,
     }

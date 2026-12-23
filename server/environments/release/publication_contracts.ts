@@ -1,4 +1,4 @@
-/** Build evidence is not an eligible publication or a production-start verdict. */
+import type { CheckedAgents } from './admission.ts';
 import type { AppManifest } from './contracts.ts';
 import type { PackageLicenseInventory } from './package_license_contracts.ts';
 
@@ -23,7 +23,6 @@ export interface LinuxPublicationBuild {
   readonly manifest: AppManifest;
   readonly archive: { readonly filename: string; readonly sha256: string; readonly size: number };
   readonly schema_frontier: readonly string[];
-  readonly schema_floor: string;
   readonly runtime_inventory_sha256: string;
   readonly licenses: {
     readonly filename: string;
@@ -31,7 +30,11 @@ export interface LinuxPublicationBuild {
     readonly package_count: number;
     readonly missing_own_licenses: PackageLicenseInventory['missing_own_licenses'];
   };
-  readonly admission: { readonly status: 'passed'; readonly seconds: number };
+  readonly admission: {
+    readonly status: 'passed';
+    readonly seconds: number;
+    readonly agents: CheckedAgents;
+  };
   readonly producer_node: string;
   readonly phases_seconds: Readonly<Record<string, number>>;
   readonly unproven: readonly string[];

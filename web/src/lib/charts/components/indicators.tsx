@@ -11,11 +11,10 @@ import { motionTokens } from '../lib/motion-tokens';
 import { readingSuffix, formatReading, allocationData, seriesKey } from '../presentation';
 
 export const LINE_PALETTE = ['blue', 'orange', 'teal', 'plum', 'ochre', 'violet', 'green', 'red', 'sky', 'magenta'] as const;
-export const seriesColor = (series: ChartSeries | undefined, index: number, _palette = 'allocation', _active = false) => {
+export const seriesColor = (series: ChartSeries | undefined, index: number) => {
   const name = series?.color === 'blue-muted' ? 'orange' : series?.color === 'blue-dark' ? 'teal' : series?.color ?? LINE_PALETTE[index % LINE_PALETTE.length];
   return `var(--chart-series-${name})`;
 };
-export const lineColor = seriesColor;
 
 function useTransition() {
   return useReducedMotion() ? { duration: 0 } : motionTokens.spring.smooth;
@@ -38,7 +37,6 @@ export function ProgressCard({ block, value, summary }: { block: ChartBlock; val
 }
 
 export function TimeBudgetCard({ block, value, summary }: { block: ChartBlock; value: number | undefined; summary?: CategoryChartSummary; coverage_status?: MeasureValue['coverage_status'] }) {
-  // A segment tap persists. A legend tap follows focus and clears on blur.
   const [inspection, setInspection] = useState<{ source: 'mouse' | 'keyboard' | 'touch-legend' | 'touch-segment'; key: number } | null>(null);
   const pointerOrigin = useRef<{ type: string; target: EventTarget } | null>(null);
   const active = inspection?.key ?? null;
@@ -117,7 +115,7 @@ export function AllocationCard({ block, data, series, range, activeKey = null }:
         const start = offset; offset += fraction;
         return <g key={key}>
           <motion.circle cx="100" cy="100" r="80" fill="none" transform="rotate(-90 100 100)" initial={false}
-            animate={{ strokeDasharray: `${Math.max(0, fraction * circumference)} ${circumference}`, strokeDashoffset: -start * circumference, strokeWidth: active === key ? 16 : 12, stroke: active === key ? seriesColor(item, index, 'allocation', true) : color, opacity: active === null || active === key ? 1 : .5 }} transition={transition} style={{ pointerEvents: 'none' }} />
+            animate={{ strokeDasharray: `${Math.max(0, fraction * circumference)} ${circumference}`, strokeDashoffset: -start * circumference, strokeWidth: active === key ? 16 : 12, stroke: color, opacity: active === null || active === key ? 1 : .5 }} transition={transition} style={{ pointerEvents: 'none' }} />
           {fraction > 0 && <circle data-segment={key} cx="100" cy="100" r="80" fill="none" stroke="transparent" strokeWidth="28" transform="rotate(-90 100 100)"
             strokeDasharray={`${fraction * circumference} ${circumference}`} strokeDashoffset={-start * circumference} style={{ pointerEvents: 'stroke' }} onPointerEnter={event => { if (event.pointerType === 'mouse') inspectMouse(key); else setInspection({ source: 'touch-segment', key }); }}
               onPointerMove={event => { if (event.pointerType === 'mouse') inspectMouse(key); }}

@@ -1,10 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// A separate scene window covers sheets as well as the navigation stack, without
-/// dismissing either. The app's stream and durable outbox remain mounted beneath it.
+/// A separate scene window covers sheets as well as the navigation stack, without dismissing
+/// either.
 @MainActor struct ServerConnectionCoverPresenter: UIViewRepresentable {
     let store: AppStore
+    let savedWork: ReviewSavedWork
     let updateRequired: Bool
     let update: PanelsUpdateCover?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,7 +24,7 @@ import UIKit
     }
 
     func updateUIView(_ view: WindowAnchor, context: Context) {
-        context.coordinator.update(store: store, updateRequired: updateRequired, update: update,
+        context.coordinator.update(store: store, savedWork: savedWork, updateRequired: updateRequired, update: update,
                                    reduceMotion: reduceMotion, shown: shown)
         context.coordinator.attach(to: view.window)
     }
@@ -48,15 +49,17 @@ import UIKit
         private var hosting: UIHostingController<ServerConnectionCoverRoot>?
         private var hiddenWindows: [(window: UIWindow, wasHidden: Bool)] = []
         private var store: AppStore?
+        private var savedWork: ReviewSavedWork?
         private var updateRequired = false
         private var update: PanelsUpdateCover?
         private var reduceMotion = false
         private var shown = false
         private var fade: UIViewPropertyAnimator?
 
-        func update(store: AppStore, updateRequired: Bool, update: PanelsUpdateCover?, reduceMotion: Bool, shown: Bool) {
+        func update(store: AppStore, savedWork: ReviewSavedWork, updateRequired: Bool, update: PanelsUpdateCover?, reduceMotion: Bool, shown: Bool) {
             let fadeOut = self.update != nil && !updateRequired && !reduceMotion
             self.store = store
+            self.savedWork = savedWork
             self.updateRequired = updateRequired
             self.update = update
             self.reduceMotion = reduceMotion
@@ -76,11 +79,11 @@ import UIKit
         }
 
         private func presentIfNeeded() {
-            guard shown, let store, let scene = anchorWindow?.windowScene else {
+            guard shown, let store, let savedWork, let scene = anchorWindow?.windowScene else {
                 hide()
                 return
             }
-            let root = ServerConnectionCoverRoot(store: store, updateRequired: updateRequired, update: update)
+            let root = ServerConnectionCoverRoot(store: store, savedWork: savedWork, updateRequired: updateRequired, update: update)
             if let hosting {
                 if let fade, let window = coverWindow {
                     if reduceMotion || updateRequired {
@@ -97,12 +100,13 @@ import UIKit
             previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
             // End editing before another window becomes key. Draft owners keep the text.
             anchorWindow?.endEditing(true)
-            hiddenWindows = scene.windows.map { ($0, $0.accessibilityElementsHidden) }
+            // A connect question above the cover stays reachable with VoiceOver.
+            hiddenWindows = scene.windows.filter { $0.windowLevel < ConnectionWindowLevel.cover }.map { ($0, $0.accessibilityElementsHidden) }
             for (window, _) in hiddenWindows { window.accessibilityElementsHidden = true }
             let hosting = UIHostingController(rootView: root)
             hosting.view.accessibilityViewIsModal = true
             let window = UIWindow(windowScene: scene)
-            window.windowLevel = .alert + 1
+            window.windowLevel = ConnectionWindowLevel.cover
             window.rootViewController = hosting
             window.accessibilityViewIsModal = true
             self.hosting = hosting
@@ -151,6 +155,7 @@ import UIKit
 private struct ServerConnectionCoverRoot: View {
     @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
     let store: AppStore
+    let savedWork: ReviewSavedWork
     let updateRequired: Bool
     let update: PanelsUpdateCover?
 
@@ -175,7 +180,7 @@ private struct ServerConnectionCoverRoot: View {
                     } else if store.homeCompatibility.requiresUpdate {
                         HomeCompatibilityCover(store: store)
                     } else {
-                        ServerUnreachableView(retry: { await store.pull() }, continueOffline: store.serverConnection.continueOffline)
+                        TailscaleOffView(saved: savedWork.waiting.saved(.tailscale), continueOffline: store.serverConnection.continueOffline)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
@@ -219,51 +224,134 @@ private struct HomeCompatibilityCover: View {
         }
         .accessibilityIdentifier("home-update-required")
         .sheet(isPresented: $editingAddress) {
-            ServerAddressSheet(initialAddress: store.baseURL.absoluteString) { store.configure(baseURL: $0) }
+            ServerAddressSheet(initialAddress: store.baseURL.absoluteString, save: store.changeTypedHome)
         }
     }
 }
 
-private struct ServerUnreachableView: View {
-    let retry: () async -> Void
+private struct TailscaleOffView: View {
+    let saved: String?
     let continueOffline: () -> Void
-    @State private var retrying = false
 
     var body: some View {
         ContentUnavailableView {
             Label {
-                MoreUnavailableText(text: "Regular Staff can’t reach the server.")
+                MoreUnavailableText(text: "Tailscale is off")
             } icon: { Image(systemName: "network.slash") }
         } description: {
-            MoreUnavailableText(text: "Check that Tailscale is connected.", secondary: true)
+            MoreUnavailableText(text: "This iPhone reaches your Regular Staff through Tailscale. Turn it on to carry on.", secondary: true)
+            if let saved {
+                Text(saved).fontWeight(.medium).foregroundStyle(PanelsTheme.text).padding(.top, 12)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("tailscale-off.saved")
+            }
         } actions: {
             VStack(spacing: 12) {
-                Button {
-                    guard !retrying else { return }
-                    retrying = true
-                    Task {
-                        await retry()
-                        retrying = false
-                    }
-                } label: {
-                    Text(retrying ? "Retrying…" : "Try again").frame(minHeight: 32)
+                Button(action: TailscaleApp.open) {
+                    Text("Open Tailscale").frame(minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
-                .disabled(retrying)
-                .accessibilityIdentifier("server-unreachable.retry")
-                Button("Open Tailscale") {
-                    let app = URL(string: "tailscale://")!
-                    let store = URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!
-                    UIApplication.shared.open(UIApplication.shared.canOpenURL(app) ? app : store)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("server-unreachable.tailscale")
+                .accessibilityIdentifier("tailscale-off.open")
                 Button("Continue offline", action: continueOffline)
                     .buttonStyle(.plain)
                     .foregroundStyle(PanelsTheme.muted)
                     .frame(minHeight: 44)
-                    .accessibilityIdentifier("server-unreachable.offline")
+                    .accessibilityIdentifier("tailscale-off.offline")
             }
         }
+    }
+}
+
+struct ServerConnectionBannerInset: ViewModifier {
+    @Environment(AppStore.self) private var store: AppStore?
+    @Environment(ReviewSavedWork.self) private var savedWork: ReviewSavedWork?
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            if let store { ServerConnectionBanner(connection: store.serverConnection, server: store.baseURL, waiting: savedWork?.waiting) }
+        }
+    }
+}
+
+/// Opens Tailscale when iOS reports a handler for its undocumented scheme, otherwise its App
+/// Store page.
+@MainActor enum TailscaleApp {
+    static func open() {
+        let app = URL(string: "tailscale://")!
+        let store = URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!
+        UIApplication.shared.open(UIApplication.shared.canOpenURL(app) ? app : store)
+    }
+}
+
+struct ServerConnectionBanner: View {
+    let connection: ServerConnection
+    let server: URL
+    let waiting: WaitingDecisions?
+    private var decisions: String? {
+        guard let waiting, !waiting.messagesWait else { return nil }
+        return ConnectionWait(connection.banner).flatMap(waiting.goes)
+    }
+
+    static func serverName(_ server: URL) -> String {
+        guard let host = server.host, !host.isEmpty else { return "the server" }
+        guard let first = host.split(separator: ".").first, first.contains(where: \.isLetter) else { return host }
+        return String(first)
+    }
+    private var serverName: String { Self.serverName(server) }
+
+    var body: some View {
+        Group {
+            switch connection.banner {
+            case .offline:
+                row("wifi.slash", "You’re offline. \(decisions ?? "Messages will send when you’re back.")", id: "connection-banner.offline")
+            case .tailscaleOff:
+                Button(action: TailscaleApp.open) {
+                    row("network.slash", "Tailscale is off. \(decisions ?? "Messages will send when it’s back on.")", id: "connection-banner.tailscale")
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens Tailscale")
+                .accessibilityIdentifier("connection-banner.tailscale")
+            case .homeUnreachable:
+                row("moon.zzz", "Can’t reach \(serverName). It may be asleep, or its internet is down. \(decisions ?? "Work waits until it’s back.")",
+                    id: "connection-banner.unreachable") {
+                    if connection.tellWhenBack {
+                        Text("We’ll tell you when it’s back.").foregroundStyle(PanelsTheme.faint).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Button { connection.tellWhenBack = true } label: {
+                            Text("Tell me when it’s back").fixedSize(horizontal: false, vertical: true)
+                        }
+                            .buttonStyle(.bordered).foregroundStyle(PanelsTheme.strong)
+                            .accessibilityIdentifier("connection-banner.tell-me")
+                    }
+                }
+            case .liveStopped:
+                row("arrow.triangle.2.circlepath", "Live updates do not arrive. What you see can be out of date. The app tries again.",
+                    id: "connection-banner.live")
+            case .backOnline:
+                row("checkmark.circle", "Back online.", id: "connection-banner.back", good: true)
+            case .homeBack:
+                row("checkmark.circle", "\(serverName) is back.", id: "connection-banner.back", good: true)
+            case nil:
+                EmptyView()
+            }
+        }
+        .animation(.default, value: connection.banner)
+    }
+
+    private func row(_ icon: String, _ text: String, id: String, good: Bool = false,
+                     @ViewBuilder action: () -> some View = { EmptyView() }) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(good ? PanelsTheme.success : PanelsTheme.muted)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(text).foregroundStyle(PanelsTheme.strong).fixedSize(horizontal: false, vertical: true)
+                action()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.subheadline)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .panelsCard(PanelsTheme.raised, radius: 14)
+        .padding(.horizontal, 12).padding(.bottom, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(id)
     }
 }

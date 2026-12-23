@@ -1,4 +1,3 @@
-/** One pure proof of native wire meanings, schema admission, and frame custody. */
 import assert from 'node:assert/strict';
 import {
   ExecutorValidationError,
@@ -123,7 +122,6 @@ const permission_answer = {
     },
   },
 } satisfies WireTypes['ChildCommand'];
-// An omitted optional user-input field cannot invalidate a permission answer.
 assert.doesNotThrow(() => decode_value(permission_answer, 'ChildCommand'));
 const conflicting_answer = {
   ...permission_answer,

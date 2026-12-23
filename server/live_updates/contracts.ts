@@ -15,6 +15,8 @@ export const LIVE_CLOSE_CODES = {
   update_needed: 4001,
   server_restarting: 4002,
   bad_first_frame: 4003,
+  /** The owner removed this device. Its app erases itself. */
+  device_removed: 4004,
 } as const;
 /** A socket that falls too far behind is closed as a drop, and its client reconnects. */
 export const LIVE_BACKPRESSURE_CLOSE_CODE = 1013;
@@ -28,7 +30,7 @@ export const LIVE_FIRST_FRAME_MS = 10_000;
 export const LIVE_MAX_CLIENT_FRAME_BYTES = 192 * 1024;
 export const LIVE_MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
 
-export type LiveSubscriptionKind = 'navigation' | 'conversation_view' | 'conversation_events';
+export type LiveSubscriptionKind = 'navigation' | 'conversation_view';
 
 /** Client to server. `params` holds the query parameters that the old stream URL took. */
 export type LiveClientFrame =
@@ -76,6 +78,7 @@ export interface LiveSubscribeRequest {
   id: string;
   conversation_id: string | null;
   params: Record<string, string>;
+  client: ClientIdentity;
 }
 export interface LiveSubscriptionHandle {
   close(): void;
@@ -117,7 +120,7 @@ export function live_method(path: string): 'GET' | 'POST' | null {
     return 'GET';
   if (
     /^\/api\/conversation\/conversations\/[\w-]+\/owner-read$/.test(path) ||
-    /^\/api\/(?:chief|(?:tickets|managers)\/[\w-]+)\/conversation\/send$/.test(path)
+    /^\/api\/(?:tickets|managers)\/[\w-]+\/conversation\/send$/.test(path)
   )
     return 'POST';
   return null;

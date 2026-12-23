@@ -1,4 +1,3 @@
-/** First installation keeps its request separate from native service effects. */
 import type { AppManifest, ReleaseExecution } from '../environments/release/contracts.ts';
 import type { ReleaseCommandResult } from '../environments/release/process.ts';
 
@@ -16,9 +15,10 @@ export interface HomeInstallRequest extends HomeInstall {
   readonly archive_sha256: string;
   readonly revision: string;
 }
-/** The installer's stdin request. Only the update token file receives the credential; services see the request without it. */
+/** The installer's stdin request. */
 export interface HomeInstallSubmission extends HomeInstallRequest {
-  readonly update_token?: string;
+  /** Remove the marked root that an interrupted setup left, before this one starts. */
+  readonly remove_unfinished?: boolean;
 }
 export interface HomeInstallationFile {
   readonly path: string;
@@ -49,7 +49,6 @@ export interface HomeServicePlan {
   finish_cleanup?(execution: ReleaseExecution): Promise<void>;
 }
 export interface HomeInstallHost {
-  /** Canonical Node of the process that performs installation. */
   readonly node_executable: string;
   readonly system: 'linux' | 'darwin';
   readonly architecture: string;
@@ -94,6 +93,8 @@ export interface HomeInstallDependencies extends HomeInstallHost {
     request: HomeInstallRequest,
     host: HomeInstallHost,
   ) => Promise<HomeServicePlan>;
+  /** One plain line as each step starts. The Mac app shows the latest line as its progress. */
+  readonly report_step?: (text: string) => void;
 }
 /** Stop and remove the home services of `root`, refusing any service that names another root. */
 export type HomeServiceRemoval = (
@@ -111,9 +112,7 @@ export interface HomeMoveDependencies extends HomeInstallHost {
   readonly extract: HomeInstallDependencies['extract'];
   readonly admit: HomeInstallDependencies['admit'];
   readonly healthy: HomeInstallDependencies['healthy'];
-  /** The home's service plan without its machine code service. */
   readonly service: HomeInstallDependencies['service'];
-  /** Integrity test and schema admission, run by the installed app. */
   readonly check_database: (
     app: string,
     path: string,

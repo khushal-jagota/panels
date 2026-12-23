@@ -1,17 +1,30 @@
-/** Keep complete cards readable while independent backend probes and updates run. */
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
+import {
+  local_action,
+  model_read_facts,
+  pending_advisory,
+  cancelled_catalog,
+} from './contracts.ts';
+import { updates_beside_active_files } from './advisory.ts';
 import { FifoLock } from '../runtime/state.ts';
 import type {
   BackendCardSource,
+  BackendInstaller,
+  CommandOutcome,
   BackendProbeEnvironment,
   BackendSnapshot,
   BackendSnapshotServiceContract,
   BackendSnapshotServiceOptions,
   BackendUpdateResult,
+  CatalogAnswer,
+  ModelReadFacts,
   SnapshotOptions,
 } from './contracts.ts';
-import { cancellable_environment } from './cancellation.ts';
-import { with_previous_catalog } from './logic/catalog.ts';
+import { cancellable, cancellable_environment } from './cancellation.ts';
+import { AccountInstallStopped, DISK_FULL, disk_is_full } from './checked_download.ts';
+import { BackendCliIncompatible } from '../backends/cli_compatibility.ts';
+import { with_finished_models, with_known_models, merge_card } from './logic/catalog.ts';
+import { catalog_models } from './probe.ts';
 import { parse_version } from './logic/versions.ts';
 import {
   MACHINE_CATALOG_BACKSTOP_SECONDS,
@@ -19,16 +32,44 @@ import {
   UPDATE_OUTPUT_TAIL_MAXIMUM_CHARACTERS,
   VERSION_PROBE_TIMEOUT_SECONDS,
 } from './configuration.ts';
-export class BackendSnapshotService implements BackendSnapshotServiceContract {
+function output_tail_of(result: CommandOutcome): string {
+  return [...[result.standard_output, result.standard_error].filter(Boolean).join('\n')]
+    .slice(-UPDATE_OUTPUT_TAIL_MAXIMUM_CHARACTERS)
+    .join('');
+}
+/** Why the engine made no new copy, for an install and an update alike. */
+export function stopped_because(backend_key: string, error: unknown): string {
+  if (error instanceof AccountInstallStopped) return error.message;
+  if (error instanceof BackendCliIncompatible) return error.without_path;
+  if (disk_is_full(error)) return DISK_FULL;
+  console.error(`agent install failed backend=${backend_key}`, error);
+  return 'It could not finish on this machine. Try again.';
+}
+export function installer_failure(result: CommandOutcome): string {
+  return /ENOSPC|EDQUOT|no space left on device/i.test(
+    result.standard_output + result.standard_error,
+  )
+    ? DISK_FULL
+    : `Its installer stopped with code ${result.exit_code}. Try again.`;
+}
+function finished_card(card: BackendSnapshot, answer: CatalogAnswer): BackendSnapshot {
+  return with_finished_models(card, catalog_models(answer), answer.diagnoses);
+}
+export class BackendSnapshotService implements BackendSnapshotServiceContract, BackendInstaller {
   private readonly options: BackendSnapshotServiceOptions;
   private readonly now: () => Date;
   private readonly sources: ReadonlyMap<BackendInstanceId, BackendCardSource>;
   private readonly kept = new Map<BackendInstanceId, BackendSnapshot>();
   private readonly probed_at = new Map<BackendInstanceId, Date>();
-  /** The freshness key each kept card was probed against, recorded only when it had one. */
   private readonly probed_against = new Map<BackendInstanceId, string>();
-  /** The executable identity (real_path and mtimeMs) each kept card was probed against on home reads. */
   private readonly probed_executable = new Map<BackendInstanceId, string>();
+  /** How many reads replaced the kept card. The rest of a model read is not a new read. */
+  private readonly reads = new Map<BackendInstanceId, number>();
+  /** The rest of a model read whose names are already in the kept card. */
+  private readonly model_reads = new Map<
+    BackendInstanceId,
+    { readonly stop: () => void; readonly finished: Promise<void> }
+  >();
   private readonly snapshot_locks: ReadonlyMap<BackendInstanceId, FifoLock>;
   private readonly update_locks: ReadonlyMap<BackendInstanceId, FifoLock>;
   constructor(options: BackendSnapshotServiceOptions) {
@@ -55,6 +96,23 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
     if (source === undefined) throw new Error(`No backend card source for ${backend_key}`);
     return source;
   }
+  async version_changed(backend_key: BackendInstanceId, signal?: AbortSignal): Promise<boolean> {
+    const source = this.source(backend_key);
+    const previous = this.kept.get(backend_key);
+    if (!previous) return false;
+    const environment = cancellable_environment(this.options.environment, signal);
+    if (source.status.read_version)
+      return (await source.status.read_version(environment)) !== previous.version;
+    if (!source.status.version_detects_upgrade) return false;
+    const executable = environment.executable_path(source.executable_name);
+    if (executable === null) return previous.installed;
+    if (executable !== previous.executable_path) return true;
+    const outcome = await environment.run([executable, '--version'], {
+      timeout_seconds: VERSION_PROBE_TIMEOUT_SECONDS,
+      home: source.home,
+    });
+    return parse_version(outcome.standard_output + outcome.standard_error) !== previous.version;
+  }
   async snapshot(
     backend_key: BackendInstanceId,
     options: SnapshotOptions = {},
@@ -73,33 +131,30 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
           (this.now().getTime() - this.probed_at.get(backend_key)!.getTime()) / 1000 >=
           MACHINE_CATALOG_BACKSTOP_SECONDS;
         stale = stale || backstop_expired;
-        if (!stale && source.status.version_detects_upgrade) {
-          const executable = environment.executable_path(source.executable_name);
-          let version: string | null = null;
-          if (executable !== null) {
-            const outcome = await environment.run([executable, '--version'], {
-              timeout_seconds: VERSION_PROBE_TIMEOUT_SECONDS,
-              home: source.home,
-            });
-            version = parse_version(outcome.standard_output + outcome.standard_error);
-          }
-          stale = stale || version !== previous.version;
-        }
+        if (!stale) stale = await this.version_changed(backend_key, options.signal);
       }
     }
-    if (!refresh && !stale) {
-      const kept = this.kept.get(backend_key);
-      if (kept) return kept;
+    if (!refresh && !stale && this.kept.has(backend_key)) {
+      // The home asks once more after a card with names only. The same agent answers it.
+      const reading = this.options.machine_catalog && this.model_reads.get(backend_key);
+      if (reading) await cancellable(reading.finished, options.signal);
+      return this.kept.get(backend_key)!;
     }
     const lock = this.snapshot_locks.get(backend_key)!;
-    const waiting = lock.locked;
+    const reads_before = this.reads.get(backend_key);
     return lock.run(async () => {
       options.signal?.throwIfAborted();
       const freshness_moved_now = this.freshness_has_moved(source);
       const executable_moved_now = this.executable_has_moved(source, environment);
-      if (waiting && !freshness_moved_now && !executable_moved_now) {
+      if (
+        !options.after_change &&
+        !(refresh && options.deadline_ms) &&
+        !freshness_moved_now &&
+        !executable_moved_now
+      ) {
+        // Share only a card that was read during the wait. A read that failed leaves the old one.
         const shared = this.kept.get(backend_key);
-        if (shared) return shared;
+        if (shared && this.reads.get(backend_key) !== reads_before) return shared;
       }
       const stale_now = stale || freshness_moved_now || executable_moved_now;
       const kept = refresh || stale_now ? undefined : this.kept.get(backend_key);
@@ -107,22 +162,57 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
       const reading_at = this.now();
       const probed_against = source.status.freshness_key?.(reading_at) ?? null;
       const probed_executable = this.executable_stamp(source, environment);
-      const draft = await source.status.probe({
-        environment,
-        refresh,
-        discover_update_advisory: refresh && (options.discover_update_advisory ?? true),
-        signal: options.signal,
-        now: reading_at,
-      });
-      let probed: BackendSnapshot = { backend_key, ...draft };
-      options.signal?.throwIfAborted();
-      if (
-        probed_against !== null &&
-        (source.status.freshness_key?.(this.now()) ?? null) !== probed_against
-      ) {
+      let probed: BackendSnapshot;
+      let later: ModelReadFacts['later'];
+      // The next read gets the lock only after this agent stopped, so two never run together.
+      const stop_later = async () => {
+        later?.stop();
+        await later?.finished.catch(() => {});
+      };
+      try {
+        const running = this.model_reads.get(backend_key);
+        running?.stop();
+        await running?.finished;
+        options.signal?.throwIfAborted();
+        const draft = await source.status.probe({
+          environment,
+          refresh,
+          discover_update_advisory: refresh && (options.discover_update_advisory ?? true),
+          signal: options.signal,
+          deadline_ms: options.deadline_ms,
+          now: reading_at,
+        });
+        probed = {
+          backend_key,
+          ...(source.profile_key ? { profile_key: source.profile_key } : {}),
+          ...draft,
+        };
+        later = probed[model_read_facts]?.later;
+        // An update or a sign-in needs the whole answer, and no agent may run beside it.
+        if (later && options.after_change)
+          probed = finished_card(probed, await cancellable(later.finished, options.signal));
+        options.signal?.throwIfAborted();
+      } catch (error) {
+        await stop_later();
+        // The kept card stands, but this read did not check it. The next read asks again.
+        if (this.kept.has(backend_key)) this.probed_at.set(backend_key, new Date(0));
+        throw error;
+      }
+      const replaced = this.executable_stamp(source, environment) !== probed_executable;
+      if ((source.status.freshness_key?.(this.now()) ?? null) !== probed_against || replaced) {
         // What the card read moved during the probe. Never keep that card.
+        const {
+          model_read: _,
+          [model_read_facts]: __,
+          advisory_pending: ___,
+          [pending_advisory]: ____,
+          ...moved
+        } = probed;
+        await stop_later();
         return {
-          ...probed,
+          ...moved,
+          discard_previous: true,
+          update_advisory: replaced ? null : moved.update_advisory,
           identity: null,
           available_models: [],
           reasoning_effort_options: [],
@@ -132,6 +222,11 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
         };
       }
       const previous = this.kept.get(backend_key);
+      if (probed[cancelled_catalog]) {
+        if (!options.after_change && !freshness_moved_now && !executable_moved_now && previous)
+          return previous;
+        return { ...probed, discard_previous: true };
+      }
       if (
         stale_now &&
         !refresh &&
@@ -142,10 +237,31 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
         const advisory = previous.update_advisory;
         if (advisory != null) probed = { ...probed, update_advisory: advisory };
       }
-      if (!freshness_moved_now) probed = with_previous_catalog(probed, previous);
+      // After a sign-in, the old facts can belong to another account.
+      if (
+        !freshness_moved_now &&
+        !executable_moved_now &&
+        (!options.after_change || options.same_login)
+      )
+        probed = with_known_models(probed, previous);
+      const fresh = probed;
+      if (
+        freshness_moved_now ||
+        executable_moved_now ||
+        (options.after_change && !options.same_login)
+      )
+        probed = { ...probed, discard_previous: true };
+      probed = merge_card(probed, previous, reading_at);
       this.kept.set(backend_key, probed);
+      this.reads.set(backend_key, (this.reads.get(backend_key) ?? 0) + 1);
+      this.follow_model_read(source, probed);
+      this.options.observed?.(source, probed);
       this.probed_at.set(backend_key, reading_at);
-      if (probed.models_complete && this.options.keep_complete_model_list) {
+      if (
+        probed.models_complete &&
+        !probed.models_failed &&
+        this.options.keep_complete_model_list
+      ) {
         try {
           await this.options.keep_complete_model_list(probed);
         } catch (error) {
@@ -154,8 +270,44 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
       }
       if (probed_against !== null) this.probed_against.set(backend_key, probed_against);
       if (probed_executable !== null) this.probed_executable.set(backend_key, probed_executable);
-      return probed;
+      // An older list says nothing about the change that this caller checks, such as a sign-in.
+      return options.after_change ? fresh : probed;
     });
+  }
+  /** Completes the kept card, unless a newer read, login or program replaced what it describes. */
+  private follow_model_read(source: BackendCardSource, card: BackendSnapshot): void {
+    const key = source.instance_id;
+    const later = card[model_read_facts]?.later;
+    const update = card[pending_advisory];
+    if (!later && !update) return;
+    const finished = Promise.all([later?.finished, update])
+      .then(([answer, advisory]) => {
+        if (
+          this.kept.get(key) !== card ||
+          this.freshness_has_moved(source) ||
+          this.executable_has_moved(source, this.options.environment)
+        )
+          return;
+        const complete = answer ? finished_card(card, answer) : card;
+        if (!advisory) this.kept.set(key, complete);
+        else {
+          const { advisory_pending: _, [pending_advisory]: __, ...rest } = complete;
+          this.kept.set(key, {
+            ...rest,
+            ...advisory,
+            update_advisory:
+              advisory.advisory_failed && rest.update_advisory
+                ? rest.update_advisory
+                : advisory.update_advisory,
+          });
+        }
+      })
+      .catch(() => console.warn(`the rest of the ${key} model list was not read`))
+      .finally(() => {
+        if (this.model_reads.get(key) === reading) this.model_reads.delete(key);
+      });
+    const reading = { stop: () => later?.stop(), finished };
+    this.model_reads.set(key, reading);
   }
   /** After a kept card had a key, an absent key ('null') still differs from it. */
   private freshness_has_moved(source: BackendCardSource): boolean {
@@ -168,7 +320,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
     source: BackendCardSource,
     environment: BackendProbeEnvironment,
   ): string | null {
-    if (this.options.machine_catalog || !source.status.version_detects_upgrade) return null;
+    if (!source.status.version_detects_upgrade) return null;
     const executable = environment.executable_path(source.executable_name);
     if (executable === null) return 'missing';
     const resolved = environment.real_path(executable);
@@ -183,14 +335,77 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
     if (previous === undefined) return false;
     return this.executable_stamp(source, environment) !== previous;
   }
+  async install_backend(
+    backend_key: BackendInstanceId,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<BackendUpdateResult> {
+    const source = this.source(backend_key);
+    const failed = (detail: string, output_tail = ''): BackendUpdateResult => ({
+      outcome: 'failed',
+      detail,
+      output_tail,
+    });
+    return this.update_locks.get(backend_key)!.run(async () => {
+      options.signal?.throwIfAborted();
+      const { environment } = this.options;
+      const read = () =>
+        this.snapshot(backend_key, {
+          refresh: true,
+          after_change: true,
+          same_login: true,
+          ...options,
+        });
+      const before = await read();
+      // Whoever put it there, an agent on the machine stays as it is.
+      if (before.installed)
+        return { outcome: 'unchanged', detail: 'It is on this machine already.', output_tail: '' };
+      if (source.account_install === undefined || !environment.install_bundled)
+        return failed('Regular Staff cannot install this agent on this machine.');
+      const setting = environment.broken_override?.(source.executable_name) ?? null;
+      if (setting !== null)
+        return failed(
+          `${setting} names a program that is missing or is not this agent. Correct or remove that setting on this machine, then try again.`,
+        );
+      let result: CommandOutcome;
+      try {
+        result = await environment.install_bundled(
+          source.executable_name,
+          source.account_install,
+          null,
+          {
+            timeout_seconds: UPDATE_COMMAND_TIMEOUT_SECONDS,
+            home: source.home,
+            signal: options.signal,
+          },
+        );
+      } catch (error) {
+        options.signal?.throwIfAborted();
+        return failed(stopped_because(backend_key, error));
+      }
+      if (result.exit_code !== 0) return failed(installer_failure(result), output_tail_of(result));
+      const after = await read();
+      if (!after.installed)
+        return failed('The install finished, but this machine does not find the agent.');
+      return {
+        outcome: 'succeeded',
+        detail: `Installed ${after.version ?? 'the current version'}.`,
+        output_tail: '',
+      };
+    });
+  }
   async update_backend(
     backend_key: BackendInstanceId,
     options: { signal?: AbortSignal } = {},
   ): Promise<BackendUpdateResult> {
-    this.source(backend_key);
+    const source = this.source(backend_key);
     return this.update_locks.get(backend_key)!.run(async () => {
       options.signal?.throwIfAborted();
-      const before = await this.snapshot(backend_key, { refresh: true, ...options });
+      const before = await this.snapshot(backend_key, {
+        refresh: true,
+        after_change: true,
+        same_login: true,
+        ...options,
+      });
       const advisory = before.update_advisory;
       const unavailable = 'There is no update Regular Staff can run for this backend.';
       if (!before.installed)
@@ -198,24 +413,72 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
       if (advisory === null) return { outcome: 'failed', detail: unavailable, output_tail: '' };
       if (advisory.update_command === null)
         return { outcome: 'failed', detail: advisory.detail, output_tail: '' };
-      const result = await this.options.environment.run(advisory.update_command, {
+      const environment = this.options.environment;
+      const action = advisory[local_action];
+      const local = action && 'command' in action ? action.command : undefined;
+      const run_options = {
         timeout_seconds: UPDATE_COMMAND_TIMEOUT_SECONDS,
-        home: this.source(backend_key).home,
+        home: source.home,
         signal: options.signal,
+      };
+      const command = local ?? advisory.update_command;
+      const run = () => environment.run(command, run_options);
+      let result: CommandOutcome;
+      try {
+        if (action && 'source' in action) {
+          if (!environment.install_bundled)
+            return { outcome: 'failed', detail: unavailable, output_tail: '' };
+          result = await environment.install_bundled(
+            source.executable_name,
+            action.source,
+            before,
+            run_options,
+          );
+        } else if (this.options.write_when_idle && !updates_beside_active_files(advisory)) {
+          result = await this.options.write_when_idle(
+            backend_key,
+            options.signal ?? new AbortController().signal,
+            run,
+          );
+        } else result = await run();
+      } catch (error) {
+        options.signal?.throwIfAborted();
+        if (action && 'source' in action)
+          return {
+            outcome: 'failed',
+            detail: stopped_because(backend_key, error),
+            output_tail: '',
+          };
+        result = {
+          exit_code: -1,
+          standard_output: '',
+          standard_error: 'The update could not finish on this machine.',
+        };
+      }
+      // Never pass an administrator's command output across the machine boundary.
+      const output_tail = local ? '' : output_tail_of(result);
+      const after = await this.snapshot(backend_key, {
+        refresh: true,
+        after_change: true,
+        same_login: true,
+        ...options,
       });
-      const output_tail = [
-        ...[result.standard_output, result.standard_error].filter(Boolean).join('\n'),
-      ]
-        .slice(-UPDATE_OUTPUT_TAIL_MAXIMUM_CHARACTERS)
-        .join('');
-      const after = await this.snapshot(backend_key, { refresh: true, ...options });
       if (result.exit_code !== 0)
         return {
           outcome: 'failed',
-          detail: `The update command exited with code ${result.exit_code}.`,
+          detail:
+            action && 'source' in action
+              ? installer_failure(result)
+              : `The update command exited with code ${result.exit_code}.`,
           output_tail,
         };
-      if (after.version !== null && after.version !== before.version)
+      if (!after.installed || after.version === null)
+        return {
+          outcome: 'failed',
+          detail: 'The installed version could not be checked after the update.',
+          output_tail,
+        };
+      if (after.version !== before.version)
         return { outcome: 'succeeded', detail: `Updated to ${after.version}.`, output_tail };
       return {
         outcome: 'unchanged',

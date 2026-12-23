@@ -1,4 +1,3 @@
-/** Durable knowledge, never a restored process or callback. */
 import type { TransactionSql } from '../../core/database/contracts.ts';
 
 export const LIFECYCLE_CONTRACT_VERSION = 1;
@@ -44,14 +43,13 @@ export interface LifecycleFact {
 }
 export interface LifecycleTransition {
   readonly conversation_id: string;
-  readonly facts: readonly LifecycleFact[];
   readonly receipt_sequences: readonly number[];
   readonly contract_version: typeof LIFECYCLE_CONTRACT_VERSION;
 }
-export function recovery_refusal(reason: string, detail: string | null): string {
-  const summary = `The recovery prompt was refused (${reason}).`;
-  return detail === null ? summary : `${summary} ${detail}`;
+export function recovery_refusal(reason: string): string {
+  return `The recovery prompt was refused (${reason}).`;
 }
+export const RECOVERY_UNCERTAIN = 'Recovery delivery is uncertain.';
 
 /** Shares the caller's transaction. Never commits, awaits, or calls providers. */
 export type ConversationTransactionParticipant = (

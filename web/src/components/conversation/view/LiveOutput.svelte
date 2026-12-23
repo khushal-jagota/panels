@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
+  import type { ThreadOutput } from '../../../lib/conversation/threadOutput';
   import { DiagnosticExpiredError, DIAGNOSTIC_EXPIRED_MESSAGE } from "../../../lib/conversation/diagnosticExpiry";
   import MarkdownBlock from '../../MarkdownBlock.svelte';
   import { setContext, untrack } from 'svelte';
@@ -17,89 +18,63 @@
           if (!(path in media)) media[path] = await readLinkedMedia(href, signal).catch(() => null);
       }
   }
-  let { reader }: {
+  // The transcript keys this component by generation. Only appended bytes
+  // change in place. Retiring the row also cancels all reads for that reply.
+  let { reader, output }: {
       reader: ConversationViewReader;
+      output: ThreadOutput;
   } = $props();
+  const bytes = $derived(output.reference.byte_count);
+  const controller = new AbortController();
+  const { signal } = controller;
   let text = $state('');
   let arriving = $state(false);
   let expired = $state(false);
-  /** The first text of a live reply is still on its way. The open waits for it. */
-  let firstTextPending = $state(false);
+  let firstTextPending = $state(true);
   let loading = false;
-  let dirty = false;
-  let generation = 0;
-  let abort: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let lastReference = '';
   async function update(): Promise<void> {
-      if (loading) {
-          dirty = true;
-          return;
-      }
-      const reference = reader.status?.live_output?.reference;
-      if (!reference) {
-          text = '';
-          firstTextPending = false;
-          return;
-      }
-      const key = JSON.stringify(reference);
-      if (key === lastReference)
-          return;
-      const current = ++generation;
+      const { generation, reference } = output;
+      // Reads are serial. A shorter prefix still belongs to this append-only
+      // generation, even if another chunk arrived while HTTP was in flight.
+      const current = () => !signal.aborted && generation === output.generation && reference.byte_count <= bytes;
       loading = true;
-      dirty = false;
-      abort = new AbortController();
       try {
-          const value = await reader.body(reference, abort.signal);
-          if (value.includes("/api/conversation/conversations/")) await prepareMedia(value, abort.signal);
-          if (generation === current) {
-              expired = false;
-              arriving = reader.liveOutputIsArrival(reference, lastReference !== "");
-              text = value;
-              lastReference = key;
-          }
+          const value = await reader.body(reference, signal);
+          if (!current()) return;
+          if (value.includes("/api/conversation/conversations/")) await prepareMedia(value, signal);
+          if (!current()) return;
+          expired = false;
+          arriving = reader.liveOutputIsArrival(reference, text !== "");
+          text = value;
       }
       catch (reason) {
-          if (generation === current && reason instanceof DiagnosticExpiredError) {
+          if (current() && reason instanceof DiagnosticExpiredError) {
               text = "";
               expired = true;
           }
       }
       finally {
-          if (generation === current) {
-              loading = false;
-              firstTextPending = false;
-              if (dirty)
-                  timer = setTimeout(() => { timer = null; void update(); }, 100);
-          }
+          loading = false;
+          if (current()) firstTextPending = false;
+          if (!signal.aborted && reference.byte_count !== bytes) schedule();
       }
   }
-  $effect(() => {
-      const output = reader.status?.live_output;
-      if (output === null || output === undefined) {
-          generation++;
-          abort?.abort();
-          loading = false;
-          dirty = false;
-          text = '';
-          expired = false;
-          lastReference = '';
-          firstTextPending = false;
-          return;
-      }
-      void output.version;
-      if (timer !== null)
-          return;
-      // The first text is read at once. Only later versions wait, so a fast stream coalesces.
-      if (lastReference === '' && !loading) {
-          firstTextPending = true;
-          untrack(() => void update());
-          return;
-      }
+  function schedule(): void {
+      if (loading || timer !== null) return;
       timer = setTimeout(() => { timer = null; void update(); }, 100);
+  }
+  $effect(() => {
+      void bytes;
+      untrack(() => {
+          if (firstTextPending && !loading && timer === null) void update();
+          else schedule();
+      });
   });
-  $effect(() => () => { generation++; abort?.abort(); if (timer !== null)
-      clearTimeout(timer); text = ''; });
+  $effect(() => () => {
+      controller.abort();
+      if (timer !== null) clearTimeout(timer);
+  });
 </script>
 {#if expired}<p class="c2-live-expired" role="status">{DIAGNOSTIC_EXPIRED_MESSAGE}</p>{/if}
 {#if firstTextPending && !text}<span class="c2-live-pending" aria-busy="true" data-conversation-live-output-pending></span>{/if}

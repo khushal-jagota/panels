@@ -1,4 +1,3 @@
-/** Lazy managed-Linux x64 ABI. Foreground entrypoints never import this module. */
 import koffi from 'koffi';
 import { closeSync } from 'node:fs';
 import { ManagedStopError } from './contracts.ts';
@@ -7,7 +6,9 @@ import { monotonic_seconds } from './configuration.ts';
 
 export function managed_process_support(): { pin(pid: number): PinnedSupervisor } {
   if (process.platform !== 'linux' || process.arch !== 'x64')
-    throw new ManagedStopError('Managed Panels stopping requires the admitted Linux x64 runtime');
+    throw new ManagedStopError(
+      'Managed Regular Staff stopping requires the admitted Linux x64 runtime',
+    );
   let open: (pid: number, flags: number) => number;
   let send: (fd: number, signal: number, info: null, flags: number) => number;
   let poll: (entry: Buffer, count: number, timeout: number) => number;
@@ -58,7 +59,7 @@ export function managed_process_support(): { pin(pid: number): PinnedSupervisor 
           const remaining = deadline - monotonic_seconds();
           if (remaining <= 0)
             throw new ManagedStopError(
-              'Panels supervisor did not exit before the stop command deadline',
+              'Regular Staff supervisor did not exit before the stop command deadline',
             );
           await new Promise((resolve) => setTimeout(resolve, Math.min(25, remaining * 1000)));
         }
@@ -71,7 +72,6 @@ export function managed_process_support(): { pin(pid: number): PinnedSupervisor 
       },
     };
   };
-  // Admission is harmless but exercises all three ABIs before any state publication.
   const fd = open(process.pid, 0);
   if (fd < 0) throw failure('Linux process-handle admission');
   try {
@@ -101,8 +101,8 @@ export function linux_worker_process_support(): LinuxWorkerProcessSupport {
   if (process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch))
     throw new Error('Worker pidfd support requires the Linux x64 or arm64 ABI');
   const library = koffi.load('libc.so.6');
-  // These kernel syscall numbers agree on Linux x64 and arm64. Older glibc
-  // versions expose syscall() without the later pidfd wrapper symbols.
+  // These kernel syscall numbers agree on Linux x64 and arm64; older glibc lacks the pidfd
+  // wrapper symbols.
   const syscall = library.func('long syscall(long number, ...)');
   const open = (pid: number) => syscall(434, 'long', pid, 'unsigned long', 0);
   const send = (descriptor: number, signum: number) =>

@@ -1,28 +1,72 @@
 import { createHash } from 'node:crypto';
 import { frontmatter_bounds } from '../skills/logic.ts';
 import type {
+  StageDefinition,
   StageOwnershipMode,
   WorkflowDefinition,
   GuidanceConversionReport,
   GuidanceFragment,
 } from './contracts.ts';
 export function stage_owner_label(mode: StageOwnershipMode | null): string {
-  // Workers need the saved value because the display name also names a distinct mode.
-  if (mode === 'worker') return 'worker (display name Staff owned)';
+  if (mode === 'worker') return 'worker (display name Worker owned)';
   if (mode === 'user') return 'user (display name Paired)';
-  if (mode === 'paired') return 'paired (saved mode)';
   return mode ?? 'terminal';
 }
-export function render_workflow_guide(definition: WorkflowDefinition): string {
-  const sections = [`# ${definition.label}`];
-  if (definition.guidance) sections.push(definition.guidance);
-  for (const stage of definition.stages) {
+export function worker_stage({
+  id,
+  label,
+  gating_field,
+  is_terminal,
+  ownership_mode,
+  instructions,
+  command,
+  structure,
+}: StageDefinition): Pick<
+  StageDefinition,
+  | 'id'
+  | 'label'
+  | 'gating_field'
+  | 'is_terminal'
+  | 'ownership_mode'
+  | 'instructions'
+  | 'command'
+  | 'structure'
+> {
+  return {
+    id,
+    label,
+    gating_field,
+    is_terminal,
+    ownership_mode,
+    instructions,
+    ...(command === undefined ? {} : { command }),
+    ...(structure ? { structure } : {}),
+  };
+}
+
+export function render_stage(stage: ReturnType<typeof worker_stage>): string[] {
+  const sections = [
+    `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage_owner_label(stage.ownership_mode)}. Result: \`${stage.gating_field || 'none'}\`.`,
+  ];
+  if (stage.command)
     sections.push(
-      `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage_owner_label(stage.ownership_mode)}. Result: \`${stage.gating_field || 'none'}\`.`,
+      `Regular Staff runs this command in the worktree, and its output is the proposal. Do not change the checkout while it runs.\n\n\`\`\`sh\n${stage.command.text}\n\`\`\``,
     );
-    if (stage.instructions) sections.push(stage.instructions);
-  }
-  return sections.join('\n\n') + '\n';
+  if (stage.instructions) sections.push(stage.instructions);
+  if (stage.structure)
+    sections.push(
+      `This result has parts: ${stage.structure.map((part) => (part as { id: string }).id).join(', ')}. The rules for each part come with the step.`,
+    );
+  return sections;
+}
+export function render_workflow_guide(definition: WorkflowDefinition): string {
+  return (
+    [
+      `# ${definition.label}`,
+      ...(definition.guidance ? [definition.guidance] : []),
+      ...definition.stages.map(worker_stage).flatMap(render_stage),
+    ].join('\n\n') + '\n'
+  );
 }
 export function guidance_conversion_report(
   definition: WorkflowDefinition,
@@ -128,8 +172,16 @@ export function convert_existing_skill<T extends WorkflowDefinition>(
   };
 }
 
+// Blank lines and the display name of a Stage owner carry no instruction, and older skills differ in both.
+function guide_meaning(guide: string): string {
+  return guide
+    .replace(/^(Stage: `[^`]+`\. Owner: \w+) \([^)]*\)(?=\. Result: `[^`]+`\.$)/gm, '$1')
+    .split(/\r?\n/)
+    .filter((line) => line.trim())
+    .join('\n');
+}
 // A specialist can be the source of the saved instructions or a later, different version.
-// Keep its complete text. Only omit a second copy if every saved stage matches exactly.
+// Keep its complete text. Only omit a second copy if every saved stage matches.
 export function render_worker_guide(workflow: WorkflowDefinition, specialist: string): string {
   const guide = render_workflow_guide(workflow);
   let saved = guide;
@@ -142,7 +194,7 @@ export function render_worker_guide(workflow: WorkflowDefinition, specialist: st
     };
     const converted = convert_existing_skill(structure, specialist);
     if (
-      body === guide ||
+      guide_meaning(body) === guide_meaning(guide) ||
       (converted.guidance === workflow.guidance &&
         converted.stages.every(
           (stage, i) => stage.instructions === workflow.stages[i].instructions,

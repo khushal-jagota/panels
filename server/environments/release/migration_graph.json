@@ -282,6 +282,72 @@
     "ts_20270102_stage_reviewers": [
       "ts_20270101_chief_label"
     ],
+    "ts_20270103_device_records": [
+      "ts_20270102_stage_reviewers"
+    ],
+    "ts_20270104_device_notifications": [
+      "ts_20270103_device_records"
+    ],
+    "ts_20270105_manager_archive": [
+      "ts_20270104_device_notifications"
+    ],
+    "ts_20270106_one_attention": [
+      "ts_20270105_manager_archive"
+    ],
+    "ts_20270108_manager_schedules": [
+      "ts_20270106_one_attention"
+    ],
+    "ts_20270109_ticket_list_index": [
+      "ts_20270108_manager_schedules"
+    ],
+    "ts_20270110_agent_revocation": [
+      "ts_20270109_ticket_list_index"
+    ],
+    "ts_20270111_structured_proposals": [
+      "ts_20270110_agent_revocation"
+    ],
+    "ts_20270112_command_runs": [
+      "ts_20270111_structured_proposals"
+    ],
+    "ts_20270113_manager_packages": [
+      "ts_20270112_command_runs"
+    ],
+    "ts_20270114_ticket_text_search": [
+      "ts_20270113_manager_packages"
+    ],
+    "ts_20270120_ticket_files_await_machine": [
+      "ts_20270114_ticket_text_search"
+    ],
+    "ts_20270131_old_queued_messages": [
+      "ts_20270120_ticket_files_await_machine"
+    ],
+    "ts_20270201_ticket_own_project": [
+      "ts_20270131_old_queued_messages"
+    ],
+    "ts_20270202_homes_await_machine": [
+      "ts_20270201_ticket_own_project"
+    ],
+    "ts_20270203_ticket_known_stages": [
+      "ts_20270202_homes_await_machine"
+    ],
+    "ts_20270204_proposal_messages": [
+      "ts_20270203_ticket_known_stages"
+    ],
+    "ts_20270204_worker_type_names": [
+      "ts_20270205_messages"
+    ],
+    "ts_20270205_messages": [
+      "ts_20270204_proposal_messages"
+    ],
+    "ts_20270206_chief_manager": [
+      "ts_20270204_worker_type_names"
+    ],
+    "ts_20270207_machine_removal": [
+      "ts_20270206_chief_manager"
+    ],
+    "ts_20270208_retire_paired": [
+      "ts_20270207_machine_removal"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

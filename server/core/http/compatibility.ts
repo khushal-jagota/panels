@@ -57,7 +57,7 @@ export function installCompatibility(app: FastifyInstance): void {
     return true;
   };
   app.addHook('preParsing', async (request, reply, payload) => {
-    if (!rejectUnmatched(request, reply)) return payload;
+    return rejectUnmatched(request, reply) ? reply : payload;
   });
   app.setNotFoundHandler(async (request, reply) => {
     if (!rejectUnmatched(request, reply)) reply.code(404).send({ detail: 'Not Found' });
@@ -135,7 +135,6 @@ export function installCompatibility(app: FastifyInstance): void {
       .header('content-type', 'text/plain; charset=utf-8')
       .send('Internal Server Error');
   });
-  // FastAPI accepts absent Content-Type and application/*+json as JSON.
   app.removeContentTypeParser('application/json');
   const jsonParser = (
     _request: FastifyRequest,

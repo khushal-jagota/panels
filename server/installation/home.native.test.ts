@@ -255,7 +255,6 @@ test.skipIf(!admitted)(
           archive: mini_builds?.a.archive ?? join(base, 'mini-app-fixture'),
           archive_sha256: mini_builds?.a.archive_sha256 ?? 'b'.repeat(64),
           revision: mini_builds?.a.manifest.app_sha ?? revision,
-          update_token: 'native-proof-update-token',
         };
         Object.assign(record, { root, service: service_name, port: request.port });
         const inspector = process_inspector();
@@ -334,7 +333,9 @@ test.skipIf(!admitted)(
                 scope,
                 deps.node_executable,
               );
-            // The Linux mini app has no SQLite use. Its database initialization is injected.
+            // The Linux mini app has no SQLite use. Its database initialization is injected, and
+            // leaves the file that the installer records and renames.
+            else await writeFile(path, 'injected database', { flag: 'wx', mode: 0o600 });
             record.database_initialization =
               system === 'darwin' ? 'real candidate child' : 'injected mini-app boundary';
           },
@@ -451,6 +452,10 @@ test.skipIf(!admitted)(
                   births,
                   record,
                 });
+                // The updates replaced the home job and returned an equal one. The stop below
+                // still compares its content with the plan.
+                retained.delete(plan!.files[0]!.path);
+                await capture();
                 await expect(lstat(incompatible_node_log)).rejects.toMatchObject({
                   code: 'ENOENT',
                 });
@@ -583,7 +588,6 @@ test.skipIf(!admitted)(
       } finally {
         hostile_path?.mockRestore();
         save_report();
-        // Failed proofs also leave their retired inputs accessible after children settle.
         if (system === 'darwin' && case_children_settled && !report.build_cleanup_error)
           for (const name of [
             'retired-build-A',
@@ -594,7 +598,6 @@ test.skipIf(!admitted)(
             await chmod(join(base, name), 0o700).catch((error: NodeJS.ErrnoException) => {
               if (error.code !== 'ENOENT') throw error;
             });
-        // Failed cleanup retains fixture paths. The report records their exact root.
         await rmdir(base).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== 'ENOTEMPTY') throw error;
         });

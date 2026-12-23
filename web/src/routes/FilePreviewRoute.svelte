@@ -1,17 +1,17 @@
 <script lang="ts">
+  import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
   import { untrack } from "svelte";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { ownerSendPath, postOwnerSend } from "../lib/conversation/ownerSend";
-  /** A managed file outside an existing conversation pane belongs beside its owner's
-   * current conversation. Opening the file leaves that conversation at rest. */
   import { createQuery } from "@tanstack/svelte-query";
   import ManagerFrame from "../components/ManagerFrame.svelte";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
   import { shownReadError } from "../lib/connectionSign";
   import { queries } from "../lib/queryCatalogue";
-  import type { ManagedFileTarget, ViewerTarget } from "../lib/filePreview";
+  import type { ViewerFile, ViewerTarget } from "../lib/filePreview";
+  import FileDocument from "../components/FileDocument.svelte";
   import { targetFromPreviewQuery, previewHashHref } from "../lib/filePreview";
   import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
@@ -19,10 +19,10 @@
   import { type BackendSnapshot, type DeliveredMessage, type OwnerSendBody } from "../lib/conversation/wire";
 
   let { target: suppliedTarget = null, onClose }: {
-    target?: ManagedFileTarget | null;
+    target?: ViewerFile | null;
     onClose?: () => void;
   } = $props();
-  function parseTarget(): ManagedFileTarget | null {
+  function parseTarget(): ViewerFile | null {
     const queryIndex = window.location.hash.indexOf("?");
     return targetFromPreviewQuery(new URLSearchParams(queryIndex >= 0 ? window.location.hash.slice(queryIndex + 1) : ""));
   }
@@ -31,7 +31,7 @@
   let managerId = $derived(target?.kind === "manager-file" ? target.managerId : "");
   let chiefOwned = $derived(target?.kind === "chief-file");
   const chief = createQuery(() => ({ ...queries.chiefConversation(), enabled: chiefOwned }));
-  const ticket = createQuery(() => ({ ...queries.ticket(ticketId), enabled: Boolean(ticketId), retry: false }));
+  const ticket = createQuery(() => ({ ...queries.workspaceTicket(ticketId), enabled: Boolean(ticketId), retry: false }));
   const manager = createQuery(() => ({ ...queries.managerWorkspace(managerId), enabled: Boolean(managerId), retry: false }));
   const currentManager = $derived(manager.data?.id === managerId || manager.data?.previous_manager_id === managerId
     ? manager.data : undefined);
@@ -40,7 +40,7 @@
   const chiefStart = createQuery(() => ({ ...queries.chiefConversationStartValues(), enabled: chiefOwned }));
   let owner = $derived(ticketId && ticket.data?.id === ticketId ? { kind: "ticket" as const, id: ticketId, title: ticket.data.title, conversationId: ticket.data.conversation_id, locale: ticket.data.locale }
     : currentManager ? { kind: "manager" as const, id: currentManager.id, title: currentManager.title, conversationId: currentManager.manager.conversation_id }
-    : chiefOwned && chief.data ? { kind: "chief" as const, id: "chief", title: "The Boss", conversationId: chief.data.conversation_id }
+    : chiefOwned && chief.data ? { kind: "chief" as const, id: "chief", title: CHIEF_LABEL, conversationId: chief.data.conversation_id }
     : null);
   let ownerError = $derived(ticketId ? ticket.error : managerId ? manager.error : chief.error);
   let ownerLoaded = $derived(ticketId ? ticket.isSuccess : managerId ? manager.isSuccess : chief.isSuccess);
@@ -48,7 +48,6 @@
   let shownFile = $state<ViewerTarget | null>(null);
   let conversationState = $state<ConversationState>("rest");
   const backendCards = createQuery(() => queries.backends());
-  // Starts from the cache, so a composer whose backends are known names its model in its first frame.
   let backends = $state<readonly BackendSnapshot[]>(untrack(() => backendCards.data ?? []));
   // A send can assign the first conversation before its owner query catches up.
   // Subsequent canonical pointer changes still replace that transient assignment.
@@ -61,7 +60,6 @@
   });
   let identity = $derived(target ? previewHashHref(target) : "");
   $effect(() => { identity; shownFile = target; conversationState = "rest"; });
-  // The cards follow the change signal, so a usage refresh in progress ends on screen too.
   $effect(() => { if (backendCards.data) backends = backendCards.data; });
 
   function close(): void {
@@ -79,7 +77,9 @@
 </script>
 
 <section class="file-preview-route" data-file-preview-route>
-  {#if target}
+  {#if target?.kind === "conversation-file"}
+    <FileDocument {target} />
+  {:else if target}
     <ManagerFrame openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
       <p>{linkLabels(owner?.title ?? "Artifact")}</p>
       {#snippet conversation()}

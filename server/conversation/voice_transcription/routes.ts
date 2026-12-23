@@ -1,4 +1,4 @@
-/** Voice input has no conversation dependency and never stores the audio. */
+import { valid_base64 } from '../../core/base64.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { body_fields } from '../http/intake.ts';
@@ -9,6 +9,7 @@ import {
   VoiceTranscriptionFailed,
 } from './index.ts';
 import type { VoiceTranscriptionAdapters } from './index.ts';
+import { VOICE_ANSWER_LIMIT_SECONDS } from './configuration.ts';
 import type { ConversationHttpWriteScope } from '../http/writes.ts';
 export function createVoiceRoutes(options: {
   adapters?: VoiceTranscriptionAdapters;
@@ -17,6 +18,7 @@ export function createVoiceRoutes(options: {
 }): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     app.post('/voice-transcriptions', async (request, reply) => {
+      const time_ended = AbortSignal.timeout(VOICE_ANSWER_LIMIT_SECONDS * 1000);
       return options.writes.run(async () => {
         const fields = body_fields(request.body);
         const audio = fields.text('audio');
@@ -32,8 +34,7 @@ export function createVoiceRoutes(options: {
         const maximum = 25 * 1024 * 1024;
         if (audio!.length > 4 * Math.ceil(maximum / 3))
           throw new HttpError(422, 'a voice clip is too large');
-        if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(audio!))
-          throw new HttpError(422, "a piece's data is not base64");
+        if (!valid_base64(audio!)) throw new HttpError(422, "a piece's data is not base64");
         const bytes = Buffer.from(audio!, 'base64');
         if (bytes.length > maximum) throw new HttpError(422, 'a voice clip is too large');
         const controller = new AbortController();
@@ -43,9 +44,11 @@ export function createVoiceRoutes(options: {
         };
         request.raw.once('aborted', abort);
         reply.raw.once('close', closed);
-        const signal = options.signal
-          ? AbortSignal.any([options.signal, controller.signal])
-          : controller.signal;
+        const signal = AbortSignal.any([
+          controller.signal,
+          time_ended,
+          ...(options.signal ? [options.signal] : []),
+        ]);
         try {
           return {
             transcript: await transcribe_conversation_audio(
@@ -60,8 +63,11 @@ export function createVoiceRoutes(options: {
             ),
           };
         } catch (error) {
+          if (error === time_ended.reason)
+            throw new HttpError(504, 'The transcription took too long. Try again.');
           if (error instanceof VoiceTranscriptionUnconfigured)
-            throw new HttpError(503, error.message);
+            // 503 also means "try again soon". Without a key, a second try cannot work.
+            throw new HttpError(501, error.message);
           if (error instanceof VoiceTranscriptionFailed) throw new HttpError(502, error.message);
           throw error;
         } finally {

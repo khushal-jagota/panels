@@ -1,5 +1,5 @@
 [Unit]
-Description=Panels GitHub deployment runner (labels: self-hosted, linux, production, panels-deploy)
+Description=Regular Staff GitHub deployment runner (labels: self-hosted, linux, production, panels-deploy)
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=%h/Deployments/Panels/deployment-runner/.runner

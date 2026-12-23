@@ -1,4 +1,3 @@
-/** The registry build rules copied from T3 buildEntry, and the slug grammar they rest on. */
 import { describe, expect, it } from 'vitest';
 import { PlannerError } from '../../core/contracts.ts';
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
@@ -88,24 +87,42 @@ function refusal(run: () => unknown): PlannerError {
 }
 
 describe('slug grammar', () => {
-  it.each(['codex', 'a', 'Claude_2-x', 'a'.repeat(DRIVER_SLUG_MAX_CHARS)])('accepts %s', (slug) => {
-    expect(parse_driver_kind(slug)).toBe(slug);
-    expect(parse_backend_instance_id(slug)).toBe(slug);
+  const outcome = (parse: (value: unknown) => string, value: unknown) => {
+    try {
+      return parse(value);
+    } catch (error) {
+      return error instanceof PlannerError ? `refused: ${error.code}` : String(error);
+    }
+  };
+  const outcomes = (values: readonly unknown[]) =>
+    values.map((value) => ({
+      value,
+      driver_kind: outcome(parse_driver_kind, value),
+      backend_instance_id: outcome(parse_backend_instance_id, value),
+    }));
+  it('accepts names that start with a letter, up to the length limit', () => {
+    const slugs = ['codex', 'a', 'Claude_2-x', 'a'.repeat(DRIVER_SLUG_MAX_CHARS)];
+    expect(outcomes(slugs)).toEqual(
+      slugs.map((value) => ({ value, driver_kind: value, backend_instance_id: value })),
+    );
   });
-  it.each([
-    '',
-    '2codex',
-    '-codex',
-    '_codex',
-    'co dex',
-    ' codex',
-    'co.dex',
-    'a'.repeat(65),
-    null,
-    7,
-  ])('refuses %j', (value) => {
-    expect(refusal(() => parse_driver_kind(value)).code).toBe('validation');
-    expect(refusal(() => parse_backend_instance_id(value)).code).toBe('validation');
+  it('refuses empty, badly started, spaced, dotted, too long and non-text names', () => {
+    const values = [
+      '',
+      '2codex',
+      '-codex',
+      '_codex',
+      'co dex',
+      ' codex',
+      'co.dex',
+      'a'.repeat(65),
+      null,
+      7,
+    ];
+    const refused = 'refused: validation';
+    expect(outcomes(values)).toEqual(
+      values.map((value) => ({ value, driver_kind: refused, backend_instance_id: refused })),
+    );
   });
 });
 
@@ -254,7 +271,6 @@ describe('registry build', () => {
     expect(events).toEqual(['dispose antigravity', 'dispose codex', 'dispose claude']);
   });
 
-  // Gap: Codex's cleanup waits on Claude's catalog retry, so a serial dispose would hang.
   it('disposes every instance at once, so one dispose can wait on another', async () => {
     const claude_disposed = Promise.withResolvers<void>();
     const with_dispose = (kind: string, dispose: () => Promise<void>): AnyAgentDriver => {

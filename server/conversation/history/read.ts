@@ -1,4 +1,4 @@
-/** Bounded prior-conversation metadata in one read-only database snapshot. */
+import { ORDINARY_MANAGERS } from '../../managers/supervisors.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { PAGE_MAX_BYTES, PAGE_SIZE } from '../../files/catalog/config.ts';
@@ -12,6 +12,15 @@ interface HistoryRow {
   conversation_id: string;
   created_at: number;
 }
+// The workspace includes the current conversation. The history picker excludes it.
+export function manager_conversation_history(sql: ReadSql, id: string): HistoryRow[] {
+  return sql.all<HistoryRow>(
+    `SELECT conversation_id,created_at FROM conversation_history_catalog
+     WHERE owner_kind='manager' AND owner_id=? ORDER BY created_at,conversation_id`,
+    [id],
+  );
+}
+
 export function read_history_page(sql: ReadSql, input: HistoryPageInput): ConversationHistoryPage {
   const { kind, owner_id, limit, selected, prefix, after, locale, timezone } = input;
   let { offset } = input;
@@ -31,7 +40,7 @@ export function read_history_page(sql: ReadSql, input: HistoryPageInput): Conver
           [owner_id],
         )
       : sql.get<{ conversation_id: string | null }>(
-          "SELECT agents.conversation_id FROM managers LEFT JOIN agents ON agent_key='manager_' || managers.id WHERE managers.id=?",
+          `SELECT agents.conversation_id FROM ${ORDINARY_MANAGERS} m LEFT JOIN agents ON agent_key='manager_' || m.id WHERE m.id=?`,
           [owner_id],
         );
   if (!current) throw new PlannerError('not_found', `${kind} not found`);
@@ -71,8 +80,6 @@ export function read_history_page(sql: ReadSql, input: HistoryPageInput): Conver
         let continuation: HistoryRow | null = null;
         for (let begin = first; begin < end;) {
           const batch_size = Math.min(PAGE_SIZE, end - begin);
-          // Pay the initial rank offset once per range. Later batches seek from
-          // the last indexed tuple instead of revisiting every earlier row.
           const rows: HistoryRow[] =
             continuation === null
               ? sql.all<HistoryRow>(

@@ -1,4 +1,3 @@
-/** Application identity and the pure database frontier. */
 import { AppManifestValidationFailure } from '../command_contracts.ts';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import type { AppManifest } from '../updates/contracts.ts';
@@ -35,11 +34,6 @@ export const MAC_HOME: RuntimeTarget = Object.freeze({
   architecture: 'arm64',
   role: 'home',
 });
-export const MAC_EXECUTOR: RuntimeTarget = Object.freeze({
-  system: 'darwin',
-  architecture: 'arm64',
-  role: 'executor',
-});
 export interface AppValidationOptions {
   expected_sha?: string;
   require_runtime?: boolean;
@@ -55,7 +49,6 @@ export interface AppBuildOptions {
 export interface ReleaseBuildDependencies {
   readonly public_cli_entrypoint: string;
 }
-/** Null deadline is explicit standalone build policy, never a server default. */
 export interface ReleaseExecution {
   readonly child_processes: OwnedChildProcesses;
   readonly signal: AbortSignal;
@@ -143,7 +136,10 @@ export interface ElfObject {
   readonly path: string;
   readonly dynamic: ElfDynamic;
 }
-/** These two kinds alone enter the Mac service's deliberate conflict boundary. */
+/** The system that a machine package is for, as a person reads it. */
+export function package_system(platform: string | undefined): 'Linux' | 'Mac' {
+  return platform === 'linux' ? 'Linux' : 'Mac';
+}
 export class MacArchiveInspectionError extends Error {
   readonly kind: 'archive' | 'refusal';
   constructor(kind: 'archive' | 'refusal', message: string) {

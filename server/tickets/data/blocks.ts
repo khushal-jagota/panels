@@ -3,7 +3,6 @@ import { PlannerError } from '../../core/contracts.ts';
 import { record_changed_ticket } from './changed_tickets.ts';
 import * as rules from '../logic/rules/blockers.ts';
 export const LIVE_BLOCKER_PREDICATE = "blocker.stage != 'done'";
-/** A write to one Ticket that changes whether another is blocked. */
 export function touch_blocked_ticket(tx: TransactionSql, id: string, now: number): void {
   record_changed_ticket(id);
   tx.run('UPDATE tickets SET updated_at = ? WHERE id = ?', [now, id]);
@@ -89,7 +88,6 @@ export function remove_ticket_block(
     });
   touch_blocked_ticket(tx, blocked, now);
 }
-/** Only live outgoing links lose a block. Incoming links do not release work. */
 export function deletion_blocks(sql: ReadSql, id: string) {
   return sql.all<{ id: string; title: string }>(
     `SELECT child.id,child.title FROM ticket_blocks b
@@ -97,6 +95,17 @@ export function deletion_blocks(sql: ReadSql, id: string) {
      JOIN tickets child ON child.id=b.blocked_ticket_id
      WHERE blocker.id=? AND ${LIVE_BLOCKER_PREDICATE} ORDER BY child.id`,
     [id],
+  );
+}
+/** Open Tickets outside a Manager that lose their last live blocker when all its Tickets go. */
+export function manager_deletion_blocks(sql: ReadSql, manager_id: string) {
+  return sql.all<{ id: string; title: string }>(
+    `SELECT child.id,child.title FROM ticket_blocks b
+     JOIN tickets blocker ON blocker.id=b.blocking_ticket_id
+     JOIN tickets child ON child.id=b.blocked_ticket_id
+     WHERE child.stage != 'done' AND child.manager_id IS NOT ? AND ${LIVE_BLOCKER_PREDICATE}
+     GROUP BY child.id HAVING min(blocker.manager_id IS ?) = 1 ORDER BY child.id`,
+    [manager_id, manager_id],
   );
 }
 export function blocked_ticket_ids(sql: ReadSql): Set<string> {
@@ -110,7 +119,6 @@ export function blocked_ticket_ids(sql: ReadSql): Set<string> {
       .map((r) => r.blocked_ticket_id),
   );
 }
-/** An unfinished Ticket blocks this one. */
 export function is_blocked(sql: ReadSql, id: string): boolean {
   return (
     sql.get(

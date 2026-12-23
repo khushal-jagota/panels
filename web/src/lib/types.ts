@@ -8,7 +8,8 @@ export type AnyRecord = Record<string, any>;
 import type { WorkerTypeManifest } from "./lifecycle";
 export type { WorkerTypesResponse } from "./lifecycle";
 
-export type AgentState = "working" | "setting_up" | "idle" | "errored";
+import type { AgentState } from "../../../server/tickets/logic/status_presentation";
+export type { AgentState };
 
 // `awaiting_approval` is a proposal the owner holds; `awaiting_agent_approval` is one
 // parked on a manager or another Ticket. The server splits them, so the same word
@@ -35,10 +36,13 @@ export type ListPageFacts = {
 
 export type ManagerSummary = WorkAttention & {
   settled?: boolean;
+  /** Unix seconds, while the Manager is archived. */
+  archived_at?: number | null;
+  ticket_needs?: Record<string, number>;
   id: string;
   title: string;
-  project_id: string;
-  project: string;
+  project_id: string | null;
+  project: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -75,16 +79,17 @@ export type TicketFieldValues = Record<string, string>;
 export type PendingTicketProposal = {
   field: string;
   body: string;
+  /** Present when the proposal has parts. `body` is then the same proposal as plain text. */
+  card?: import("../../../server/tickets/logic/proposal_parts/contracts.ts").ProposalCard;
   proposed_by: string;
   created_at: number;
   proposal_id: number;
+  /** A command stage's proposal: its run record in the Ticket artifacts. */
+  command_run?: { run_record: string; checkout_changed: boolean };
 };
 
-export type Principal = {
-  // The server's full caller set. It never stores or returns "unidentified".
-  kind: "owner" | "chief" | "manager" | "ticket" | "unidentified";
-  id: string;
-};
+import type { Principal } from '../../../server/shared/identity.ts';
+export type { Principal };
 
 export type ManagerPrincipal = Principal & { kind: "chief" | "manager" };
 export type ManagerChildFilter = "active" | "backlogged" | "done";
@@ -100,35 +105,7 @@ export type BlockerSummary = {
   blocked_by: BlockedByTicket[];
 };
 
-export type StageOwnershipMode = "worker" | "user";
-
-// The stored Worker type record, exactly as GET /api/worker-types/{type} returns it
-// and POST /api/worker-types takes it back. The write door replaces the whole record
-// and refuses unknown keys, so an edit reads this, changes one value, and posts it
-// back unchanged otherwise.
-export type WorkerTypeRecordStage = {
-  id: string;
-  label: string;
-  gating_field: string | null;
-  is_terminal: boolean;
-  ownership_mode: StageOwnershipMode | null;
-  instructions?: string;
-};
-
-export type WorkerTypeRecord = {
-  guidance?: string;
-  worker_type: string;
-  label: string;
-  stages: WorkerTypeRecordStage[];
-  fields: Array<{ id: string; label: string }>;
-  profile: {
-    specialist_skill: string;
-    default_model: string;
-    default_reasoning_effort: string | null;
-    toolset_profile: string;
-    default_backend: string;
-  };
-};
+export type { StageOwnershipMode, CommandStageDeclaration, WorkerTypeRecordStage, WorkerTypeRecord } from "../../../server/shared/workflow";
 
 export type ManagedSkill = {
   name: string;
@@ -201,6 +178,7 @@ export type TicketFieldApproval = {
 export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, string | null> & {
   /** Missing in an older decoded body means unobserved, never compatible. */
   machine_id?: string;
+  machine_name?: string | null;
   locale?: import("./ticketMachines").TicketLocale;
   conversation_signal?: ConversationSignal;
   is_backlogged?: boolean;
@@ -234,6 +212,8 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   field_approvals?: Record<string, TicketFieldApproval>;
   pending_proposal: PendingTicketProposal | null;
   unresolved_decision_feedback?: UnresolvedDecisionFeedback[];
+  worker_error_reason?: string;
+  worker_error_detail?: string;
   awaiting_reply?: boolean;
   awaiting_answer?: boolean;
   awaiting_approval?: boolean;
@@ -257,6 +237,7 @@ export type ManagerWorkspaceTicket = WorkAttention & {
   /** Where the server placed the Ticket. */
   group: import("../../../server/tickets/logic/status_presentation").TicketGroup;
   machine_id?: string;
+  machine_name?: string | null;
   locale?: import("./ticketMachines").TicketLocale;
   conversation_signal?: ConversationSignal;
   is_backlogged: boolean;
@@ -311,8 +292,10 @@ export type BoardManager = {
   updated_at: number;
   conversation_signal?: ConversationSignal;
   settled?: boolean;
-  project_id?: string;
-  project?: string;
+  /** Unix seconds, while the Manager is archived. */
+  archived_at?: number | null;
+  project_id?: string | null;
+  project?: string | null;
   id: string;
   title: string;
   recap: string;
@@ -331,6 +314,7 @@ export type BoardManager = {
 export type BoardCard = WorkAttention & {
   group: import("../../../server/tickets/logic/status_presentation").TicketGroup;
   machine_id?: string;
+  machine_name?: string | null;
   locale?: import("./ticketMachines").TicketLocale;
   is_backlogged?: boolean;
   conversation_signal?: ConversationSignal;
@@ -381,6 +365,7 @@ export type NotificationSettingsResponse = {
 // One row names one durable unread conversation, independent of settlement.
 export type WorkspaceMessageConversation = {
   machine_id?: string;
+  machine_name?: string | null;
   locale?: import("./ticketMachines").TicketLocale;
   conversationSignal?: Partial<ConversationSignal>;
   kind: "chief" | "manager" | "ticket";

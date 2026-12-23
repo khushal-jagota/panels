@@ -1,7 +1,7 @@
-/** The keys the Ticket create and edit routes accept. The routes and `panels ticket schema` read these lists. */
 export const TICKET_CREATE_KEYS = [
   'worker_type',
   'workflow',
+  'stage_review_questions',
   'employee_backend',
   'employee_launch_model',
   'employee_launch_reasoning_effort',
@@ -28,10 +28,15 @@ export const TICKET_EDIT_KEYS = [
   'recap',
   'field_values',
   'replaced_field_values',
+  'filed_texts',
+  'replaced_filed_texts',
+  'add_stages',
+  'remove_stages',
   'expected_stage_reviewers',
   'stage_reviewers',
   'ceiling',
   'ceiling_holder',
+  'review_note',
 ] as const;
 export type TicketCreateKey = (typeof TICKET_CREATE_KEYS)[number];
 export type TicketEditKey = (typeof TICKET_EDIT_KEYS)[number];

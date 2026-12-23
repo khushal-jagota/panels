@@ -1,3 +1,5 @@
+import type { CleanupCommandEvidence, CleanupQuery } from '../cleanup_contracts.ts';
+import { CleanupIndex } from './cleanup_index.ts';
 import { counter } from '../../logic/counters.ts';
 /** Synchronous journal rules run only in the owned SQLite worker. */
 import { isMainThread } from 'node:worker_threads';
@@ -35,12 +37,15 @@ export interface EncodedJournalRow {
   result?: Buffer;
 }
 export class JournalEngine {
+  private cleanup_index?: CleanupIndex;
   private database: Database | undefined;
   private failed_cleanup: DatabaseCloseHandle | undefined;
   private readonly protocol: JournalProtocol;
   private readonly policy: JournalOutputPolicy;
   private readonly health: () => void;
   private readonly held = new Map<string, undefined>();
+  /** A failed stop proves nothing, so the next one of the same process replaces it. */
+  private readonly failed_stops = new Map<string, string>();
   private singleton = false;
   private report_sequence = 0;
   private report: { selection: number; command_ids: string[] } | undefined;
@@ -135,14 +140,13 @@ export class JournalEngine {
           model_list: null,
         };
         const own = row.executor_incarnation === this.incarnation;
+        // A command run that an earlier process took still owes its result: "interrupted".
+        const owed =
+          (own || command.command_run_request != null) &&
+          this.policy.command_owes_outputs(command, result);
         tx.run(
           "UPDATE commands SET phase='finished',result_json=?,result_reported=?,outputs_published=? WHERE command_id=?",
-          [
-            this.encode(result, 'CommandResult'),
-            own ? 0 : 1,
-            own && this.policy.command_owes_outputs(command, result) ? 0 : 1,
-            row.command_id,
-          ],
+          [this.encode(result, 'CommandResult'), own ? 0 : 1, owed ? 0 : 1, row.command_id],
         );
       }
     });
@@ -172,6 +176,7 @@ export class JournalEngine {
     recorded_at: number,
   ): { rows: EncodedJournalRow[]; command_count: number; warm_repository: string | undefined } {
     const reply = this.protocol.decode_json(raw, 'MailboxPollReply');
+    const recorded: MailboxCommand[] = [];
     const rows = this.write((tx) => {
       const cursor = tx.get<{ value: number }>(
         'SELECT COALESCE(MAX(command_sequence),0) AS value FROM commands',
@@ -190,6 +195,7 @@ export class JournalEngine {
             "INSERT INTO commands(command_id,command_sequence,executor_incarnation,mailbox_command_json,phase,recorded_at_ms) VALUES(?,?,?,?,'recorded',?)",
             [command.command_id, command.command_sequence, incarnation, encoded, recorded_at],
           );
+          recorded.push(command);
           fresh.push({ command_id: command.command_id, command: encoded });
           continue;
         }
@@ -199,6 +205,7 @@ export class JournalEngine {
         ]);
         if (row.phase === 'finished') {
           const owed = this.policy.command_owes_outputs(command, this.result(row.result_json));
+          if (owed) recorded.push(command);
           tx.run(
             'UPDATE commands SET result_reported=0,outputs_published=CASE WHEN ? THEN 0 ELSE outputs_published END,mailbox_command_json=CASE WHEN ? THEN ? ELSE mailbox_command_json END WHERE command_id=?',
             [
@@ -212,6 +219,8 @@ export class JournalEngine {
       }
       return fresh;
     });
+    if (this.cleanup_index)
+      for (const command of recorded) this.cleanup_index.add(command.command_id, command);
     return { rows, command_count: reply.commands.length, warm_repository: reply.warm_repository };
   }
   result_of(id: string): Buffer | null {
@@ -237,22 +246,28 @@ export class JournalEngine {
       tx.run('UPDATE commands SET outputs_published=1 WHERE command_id=?', [id]);
     });
   }
-  cleanup_evidence(): EncodedJournalRow[] {
-    return this.db().read((sql) =>
-      sql
-        .all<{
-          command_id: string;
-          mailbox_command_json: Buffer | string;
-          result_json: Buffer | string | null;
-        }>(
-          'SELECT command_id,mailbox_command_json,result_json FROM commands WHERE length(mailbox_command_json)>0',
-        )
-        .map((row) => ({
-          command_id: row.command_id,
-          command: Buffer.from(row.mailbox_command_json),
-          ...(row.result_json === null ? {} : { result: Buffer.from(row.result_json) }),
-        })),
-    );
+  cleanup_evidence(query: CleanupQuery = {}): CleanupCommandEvidence {
+    // The first machine refresh builds the index. Keep unreadable rows as evidence and finish the other batches.
+    if (!this.cleanup_index) {
+      const index = new CleanupIndex();
+      let after = 0;
+      for (;;) {
+        const batch = this.db().read((sql) =>
+          sql.all<{ rowid: number; command_id: string; body: Buffer }>(
+            'SELECT rowid, command_id, mailbox_command_json AS body FROM commands WHERE rowid>? AND length(mailbox_command_json)>0 ORDER BY rowid LIMIT 32',
+            [after],
+          ),
+        );
+        if (!batch.length) break;
+        for (const row of batch) {
+          index.add(row.command_id, row.body);
+          after = row.rowid;
+        }
+      }
+      this.cleanup_index = index;
+    }
+    const index = this.cleanup_index;
+    return this.db().read((sql) => index.evidence(sql, query));
   }
   unpublished(): EncodedJournalRow[] {
     const rows = this.db().read((sql) =>
@@ -399,8 +414,17 @@ export class JournalEngine {
     );
     if (row === undefined) return;
     const command = this.command(row.mailbox_command_json).child_command;
-    if (command?.operation === 'start' || command?.operation === 'stop') return;
+    if (command?.operation === 'start') return;
     const result = this.result(row.result_json);
+    if (command?.operation === 'stop') {
+      if (result.child_outcome?.disposition === 'succeeded') return;
+      const { child_id } = command.child;
+      const previous = this.failed_stops.get(child_id);
+      if (previous !== undefined && previous !== id)
+        tx.run('DELETE FROM commands WHERE command_id=?', [previous]);
+      this.failed_stops.set(child_id, id);
+      return;
+    }
     const kept: CommandResult = {
       command_id: result.command_id,
       child_outcome: result.child_outcome ?? null,

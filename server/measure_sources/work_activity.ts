@@ -6,6 +6,9 @@ import { WORK_ACTIVITY_MAX_DAYS } from './configuration.ts';
 import type { WorkActivityCounts, WorkActivityDay, WorkActivityJob } from './contracts.ts';
 
 const DAY = 86400;
+type DayProject = { day: number; project_id: string | null };
+type ActivityCounts = Pick<WorkActivityCounts, 'tickets_worked_on' | 'agent_runs'>;
+type TicketCounts = Pick<WorkActivityCounts, 'tickets_created' | 'tickets_finished'>;
 
 export function work_activity_window(first: unknown, last: unknown, now: number) {
   const start = calendar_date(first).getTime() / 1000;
@@ -16,7 +19,6 @@ export function work_activity_window(first: unknown, last: unknown, now: number)
 }
 
 // SQLite otherwise prefers the recipient index and reads prompts from every date.
-// Resolve each conversation once, even when it has starts on several days.
 const COUNTS = `
   WITH starts AS MATERIALIZED (
     SELECT e.conversation_id, CAST(e.created_at / ${DAY} AS INTEGER) AS day, count(*) AS runs
@@ -30,22 +32,42 @@ const COUNTS = `
   FROM starts s JOIN tracked c USING(conversation_id)
   GROUP BY s.day, c.project_id`;
 
+// A reopened Ticket has no done_at until it reaches Done again.
+const TICKET_COUNTS = `
+  WITH dates AS (
+    SELECT id, created_at AS at, 1 AS created, 0 AS finished FROM tickets
+    UNION ALL
+    SELECT id, done_at, 0, 1 FROM tickets WHERE done_at IS NOT NULL
+  )
+  SELECT CAST(d.at / ${DAY} AS INTEGER) AS day, t.project_id,
+    sum(d.created) AS tickets_created, sum(d.finished) AS tickets_finished
+  FROM dates d JOIN tickets t ON t.id=d.id
+  WHERE d.at>=? AND d.at<? AND d.at<=?
+  GROUP BY 1, 2`;
+
+function by_day<Counts>(rows: (Counts & DayProject)[]) {
+  const days = new Map<number, Map<string | null, Counts>>();
+  for (const { day, project_id, ...counts } of rows) {
+    if (!days.has(day)) days.set(day, new Map());
+    days.get(day)!.set(project_id, counts as Counts);
+  }
+  return days;
+}
+
 export function read_work_activity(
   sql: ReadSql,
   { start, end, now }: Omit<WorkActivityJob, 'path'>,
 ) {
-  const rows = sql.all<WorkActivityCounts & { day: number; project_id: string | null }>(COUNTS, [
-    start,
-    end,
-    now,
-    AUTOMATIC_COMPACTION_PROMPT,
-    now,
-  ]);
-  const counts = new Map<number, Map<string | null, WorkActivityCounts>>();
-  for (const { day, project_id, tickets_worked_on, agent_runs } of rows) {
-    if (!counts.has(day)) counts.set(day, new Map());
-    counts.get(day)!.set(project_id, { tickets_worked_on, agent_runs });
-  }
+  const activity = by_day(
+    sql.all<ActivityCounts & DayProject>(COUNTS, [
+      start,
+      end,
+      now,
+      AUTOMATIC_COMPACTION_PROMPT,
+      now,
+    ]),
+  );
+  const tickets = by_day(sql.all<TicketCounts & DayProject>(TICKET_COUNTS, [start, end, now]));
   const projects = sql.all<{ project_id: string | null; project: string }>(
     'SELECT id AS project_id, name AS project FROM projects ORDER BY name',
   );
@@ -61,7 +83,7 @@ export function read_work_activity(
   const known_from = Math.max(history.earliest ?? Infinity, history.expired ?? -Infinity);
   const days: WorkActivityDay[] = [];
   for (let at = start; at < end; at += DAY) {
-    const daily = counts.get(at / DAY);
+    const daily = activity.get(at / DAY);
     const unavailable = !daily && at + DAY <= known_from;
     const limitations: string[] = [];
     if (at < known_from)
@@ -78,6 +100,10 @@ export function read_work_activity(
         : projects.map((project) => ({
             ...project,
             ...(daily?.get(project.project_id) ?? { tickets_worked_on: 0, agent_runs: 0 }),
+            ...(tickets.get(at / DAY)?.get(project.project_id) ?? {
+              tickets_created: 0,
+              tickets_finished: 0,
+            }),
           })),
     });
   }

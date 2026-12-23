@@ -1,4 +1,3 @@
-/** Indexed, bounded selected-view reads and source-versioned body access. */
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import type { ReadSql } from '../../../core/database/contracts.ts';
 import { PlannerError } from '../../../core/contracts.ts';
@@ -36,13 +35,14 @@ import type {
 } from '../logic/layout.ts';
 import { event_has_rest_text } from '../logic/rest.ts';
 import { row_body } from '../logic/bodies.ts';
-import {
-  countToolRun,
-  type ToolRunSample,
-} from '../../../../web/src/lib/conversation/toolRunKind.ts';
+import { countToolRun, type ToolRunSample } from '../../../shared/toolRunKind.ts';
 import { sequence_expired } from '../omissions.ts';
 
 export class ViewBodyChanged extends Error {}
+/** The page of the caller is old: its cursor or scope no longer fits this view. */
+export class ViewPageStale extends Error {}
+/** The caller asked for a body, or a part of one, that no page ever names. */
+export class ViewBodyRequestInvalid extends Error {}
 
 function* wire_fragments(value: unknown): Generator<string> {
   if (value === null || typeof value !== 'object') {
@@ -106,11 +106,11 @@ export function _row_record(sql: ReadSql, conversation_id: string, sequence: num
   const row = new Selection(sql, conversation_id).at(sequence)?.rows.get(sequence);
   if (!row) {
     raise_if_expired(sql, conversation_id, sequence);
-    throw new Error('View row is absent');
+    // A resend folds the refused message away, so an open page can still name its row.
+    throw new ViewBodyChanged('View row is absent');
   }
   return row;
 }
-/** The conversation's backend, or null when the conversation row is absent. */
 export function conversation_backend(
   sql: ReadSql,
   conversation_id: string,
@@ -166,7 +166,6 @@ export function _body(
     );
     dead = ending !== undefined ? 'turn_ended' : options.stopped ? 'no_ending_recorded' : null;
   }
-  // The range query omits result text. A finish without a start draws its own body.
   const source =
     row.payload.kind === 'tool_call_finished'
       ? _payload(sql, conversation_id, row.sequence)
@@ -231,6 +230,7 @@ export function read_row(
     created_at: row.created_at,
     turn_key: row.turn_key,
     work_group_key: row.work_group_key,
+    ...(row.parent_task_key && { parent_task_key: row.parent_task_key }),
     fold_rule,
     body: { kind: 'inline', value },
   };
@@ -250,7 +250,6 @@ export function read_turn(
   options: { stopped?: boolean } = {},
 ): ConversationViewTurn {
   const { key } = row;
-  // Focus and Team draw a turn the same way: only Full folds its working messages.
   const narrow = lens !== 'full';
   const is_stopped = !!options.stopped && row.ending_sequence === null;
   const ended = row.ending_sequence !== null;
@@ -269,8 +268,6 @@ export function read_turn(
     started_at_unix_milliseconds: row.started_at_milliseconds,
     ending: row.ending,
     duration_seconds: ended ? Math.max(0, row.ended_at! - row.created_at) : null,
-    // Tool activity stays visible in every lens. Focus does not draw it inline, but its
-    // turn head counts it and opens onto it.
     tool_call_count: row.tool_call_count,
     folded_message_count:
       !narrow && (ended || is_stopped)
@@ -298,7 +295,6 @@ function read_group(
     latest_entry_key: `e${row.entries.at(-1)!.sequence}`,
     settled: row.ending_sequence !== null || (!!options.stopped && row.turn_key !== null),
   };
-  // Full draws a run of more than one call closed, as one line that says what it did.
   if (options.lens === 'full' && row.entry_count > 1) {
     const counts = read_call_summary(sql, conversation_id, row, options);
     group.call_summary = { kinds: counts.kinds, failed_count: counts.failedCount };
@@ -316,8 +312,6 @@ function read_call_summary(
   const calls: ToolRunSample[] = [];
   for (const [index, row] of group.entries.entries()) {
     if (row.skipped_calls && index) {
-      // Only a failed command needs its output. Count identical inputs together
-      // and leave classification and the order of the glyphs to the shared rule.
       const samples = sql.all<{
         sequence: number;
         title: string | null;
@@ -361,8 +355,6 @@ function read_call_summary(
     if (!omit_last || index < group.entries.length - 1) add(row);
   }
   function add(row: RowRecord) {
-    // Successful calls need no output to classify the run. Failures need
-    // the detail to distinguish an empty search from a fault.
     if (row.payload.kind === 'tool_call_started' && row.tool_status === 'completed') {
       calls.push({
         title: row.payload.title,
@@ -389,8 +381,6 @@ function read_call_summary(
   return countToolRun(calls, group.prefix);
 }
 
-// Keep only the status witnesses, unfinished requests and the tip of a
-// tool run. A later result for any other call takes the full query path.
 export function open_turn(view: Selection, lens: ConversationViewLens): OpenTurn | undefined {
   const segment = view.newest();
   if (!segment?.turn || segment.turn.ending_sequence || segment.pending_send) return;
@@ -398,8 +388,8 @@ export function open_turn(view: Selection, lens: ConversationViewLens): OpenTurn
   const all = [...segment.rows.values()];
   const tool = all.findLast((row) => row.row_kind === 'tool_call' && row.turn_key === turn.key);
   const last_key = all.findLast((row) => row.row_kind !== 'token_usage')?.work_group_key;
-  // The dock can pass its complete turn to the transcript. Only mutate
-  // this subscription's copies when the next event extends the turn.
+  // The dock can pass its complete turn to the transcript, so only mutate this subscription's
+  // copies when the next event extends the turn.
   const current = last_key ? segment.groups.get(last_key) : undefined;
   const group = current ? { ...current, entries: current.entries.slice(-1) } : undefined;
   if (group && current && current.entries.length > 1 && lens === 'full') {
@@ -465,7 +455,7 @@ export function read_page(
   const cursor = options.cursor ?? null;
   const stopped = options.stopped ?? false;
   if ((scope.kind === 'timeline') !== (scope.key === null)) {
-    throw new Error('History scope key does not match its kind');
+    throw new ViewPageStale('History scope key does not match its kind');
   }
   if (
     cursor !== null &&
@@ -474,7 +464,7 @@ export function read_page(
       cursor.scope.kind !== scope.kind ||
       cursor.scope.key !== scope.key)
   ) {
-    throw new Error('History cursor does not match the requested view');
+    throw new ViewPageStale('History cursor does not match the requested view');
   }
   const descending = (options.direction ?? 'older') === 'older';
   let latest: string | null | undefined;
@@ -544,7 +534,7 @@ function reference_source(
 ): ['row' | 'detail' | 'plan', string, number] {
   const match = /^(row|detail|plan):([0-9]+)$/.exec(reference.body_id);
   if (match === null) {
-    throw new Error('Unsupported body reference');
+    throw new ViewBodyRequestInvalid('Unsupported body reference');
   }
   return [match[1] as 'row' | 'detail' | 'plan', match[2], Number(match[2])];
 }
@@ -571,7 +561,7 @@ export function read_body_chunk(
   if (kind === 'plan') {
     const source = _payload(sql, conversation_id, sequence);
     if (source.kind !== 'plan_updated') {
-      throw new Error('Source is not a plan');
+      throw new ViewBodyRequestInvalid('Source is not a plan');
     }
     encoded = Buffer.from(encode_wire({ entries: source.entries }));
     current = {
@@ -593,7 +583,7 @@ export function read_body_chunk(
     throw new ViewBodyChanged('Body source version changed');
   }
   if (offset < 0 || offset > encoded.byteLength) {
-    throw new Error('Body offset is outside the source');
+    throw new ViewBodyRequestInvalid('Body offset is outside the source');
   }
   let end = Math.min(offset + BODY_CHUNK_BYTES, encoded.byteLength);
   while (end < encoded.byteLength && (encoded[end] & 0xc0) === 0x80) {
@@ -605,7 +595,7 @@ export function read_body_chunk(
       encoded.subarray(offset, end),
     );
   } catch (error) {
-    throw new Error('Body offset is not a UTF-8 boundary', { cause: error });
+    throw new ViewBodyRequestInvalid('Body offset is not a UTF-8 boundary', { cause: error });
   }
   return { reference: current, offset, text, next_offset: end < encoded.byteLength ? end : null };
 }
@@ -622,7 +612,7 @@ export function body_content(
   if (kind === 'plan') {
     const source = _payload(sql, conversation_id, sequence);
     if (source.kind !== 'plan_updated') {
-      throw new Error('Source is not a plan');
+      throw new ViewBodyRequestInvalid('Source is not a plan');
     }
     value = { entries: source.entries };
     version = String(sequence);

@@ -1,9 +1,3 @@
-/* The single token file. The app's entire personality is tunable here — no other
- * file hardcodes a colour, radius, duration, spacing step, border width, size, or
- * font. Near black values: restrained neutral-dark surfaces, one deliberate slate-blue
- * brand accent meaning "needs the human", a shared sans type scale. No new
- * categories without evidence of need (PRINCIPLES.md, SPEC §10). */
-
 /* Inter, self-hosted (OFL; see THIRD_PARTY_NOTICES.md). Macs keep the system face
  * through the stack's first entries; every other platform renders Inter. */
 @font-face {
@@ -52,26 +46,22 @@
 }
 
 :root {
+  /* The office behind the setup steps. Its words stand on the wall of the picture. */
+  --office-layer: 60;
+  --office-wall: #08090d;
+  --office-strong: #ececec;
+  --office-secondary: #a7a7a7;
+  --office-tertiary: #8c8c8c;
+  --office-card-secondary: #a7a7a7;
+  --office-error: #c97c77;
+  --office-dark: rgb(5 6 10 / 64%);
   --setup-column-width: 560px;
-  --setup-bar-height: 76px;
   --setup-top-max: 72px;
   --setup-button-min-width: 96px;
-  --setup-icon-size: var(--desktop-icon-size);
-  --setup-icon-radius: var(--desktop-icon-radius);
-  --setup-icon-shadow: var(--desktop-icon-ring), var(--desktop-icon-shadow);
   --setup-tile-height: 156px;
-  --setup-glyph-size: 28px;
   --setup-tick-size: 18px;
-  --setup-tick-glyph-size: 11px;
-  --setup-problem-height: 20px;
-  --setup-field-focus-width: 1.5px;
-  --setup-command-pad: 84px;
-  --setup-copy-inset: 6px;
-  --setup-guide-height: 340px;
   --setup-inset-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
-  --setup-flash-duration: 1.6s;
 
-  /* Desktop assistant and shell update page, from the approved desktop design. */
   --desktop-icon-size: 64px;
   --desktop-icon-radius: 14px;
   --desktop-icon-ring: inset 0 0 0 1px rgb(255 255 255 / 8%);
@@ -85,12 +75,9 @@
   --desktop-status-dot-size: 7px;
   --desktop-status-dot-ring: 2px;
 
-  /* The Felt 2 avatars' pupils and sparkle. They are painted on the felt, not on the page, so
-   * they are the same in both themes. */
   --felt-ink: #090909;
   --felt-ivory: #ececec;
 
-  /* Machine identity colors stay separate from action and attention. */
   --machine-jade: #83b7a7;
   --machine-orchid: #bd99bf;
   --machine-sand: #b8ad97;
@@ -100,39 +87,31 @@
   --machine-lime: #b9c77c;
   --machine-stone: #c6c6c6;
 
-  /* Surfaces — two general neutral planes and one deliberately recessed plane.
-   * Ink remains for knockout marks and the retired Day card. */
   --surface-1: #121212;
   --surface-2: #1a1a1a;
   --surface-recessed: #0e0e0e;
-  /* The workspace rail: one close step above the page; the step alone divides them. */
+  /* A small quiet fill that stands on a card: a pill, a chip, an attachment. */
+  --surface-chip: var(--surface-2);
   --surface-rail: #1b1b1b;
-  /* The secondary action's fill (Direction v2: 13% white, no border). Older callers that
-   * paint a secondary action with it land on the shared button's secondary fill. */
   --fill-secondary: var(--button-secondary-fill);
-  /* Inline code: a translucent lift that reads on every surface it lands on. */
   --surface-code: rgb(255 255 255 / 3%); /* round 17: quieter, so code in prose does not break its texture */
-  /* Popovers, menus, tooltips and hover previews: the one raised plane. It carries a 1px
-   * ring (--border-raised) and --shadow-float. */
+  /* The one raised plane, for the command menu, the shortcut sheet and the phone layout's menus. It
+   * carries a 1px ring (--border-raised) and a shadow. Desktop popovers and tooltips have their
+   * own fill (--popover-fill). */
   --surface-raised: #242424;
   /* The scale (owner's colour pass), solid steps, never a white layer over whatever is beneath:
    *   #0e0e0e recessed · #121212 page · #1b1b1b sidebar bubbles · #202020 hover previews ·
-   *   #242424 raised (tooltips, a preview's band) · #272727 hover · #2a2a2a input (composer,
+   *   #242424 raised (the command menu, the phone layout's menus) · #272727 hover · #2a2a2a input (composer,
    *   secondary buttons, the selected segment) · #303030 selected (and a secondary button's hover).
    * Hover and selection stand clearly off the bubble (+12 and +21) and apart from each other. */
   --surface-hover: #272727;
   --surface-input-hover: #303030;
   --surface-selected: #353535; /* round 16: one step clearer of hover, so the two never read alike */
   --border-raised: rgb(255 255 255 / 10%);
-  /* The composer field: one clear step above the page, its fill alone (no edge: on the dark
-   * page the fill separates it; the focus ring stays). */
   --surface-input: #2a2a2a;
   --border-input: transparent;
   --surface-ink: #111318;
 
-  /* Relative effects. Hover is an image layer over an element's own surface;
-   * scrim dims everything behind an open layer. They are intentionally not a
-   * symmetric light/dark pair. */
   --interaction-hover: linear-gradient(
     rgb(255 255 255 / 6%),
     rgb(255 255 255 / 6%)
@@ -166,52 +145,31 @@
   --media-viewer-chrome-height: 140px;
   --media-viewer-layer: 1000;
 
-  /* Text tokens, older names. Each lands on one of the five Direction v2 tones (the
-   * "Direction v2 roles" block below), so every existing use speaks the same ladder:
-   * strong 92 -> primary 84 -> secondary 62 -> tertiary 45 -> faint 32. */
   --text-strong: var(--tone-strong);
   --text-default: var(--tone-primary);
   --text-muted: var(--tone-secondary);
   --text-faint: var(--tone-secondary);
   --text-faintest: var(--tone-tertiary);
 
-  /* Accent — THE one brand accent (Soft Steel slate blue). Means "needs the human". */
   --accent-bright: #9aadd2;
   --accent-surface: #222a38;
-  /* The rail's needs-you count (the icon bar's review badge): the accent itself at low alpha
-   * behind the accent's text, so the badge is the accent on the rail, not a separate navy.
-   * A page list's needs-you count is --count-needs-you-fill below. */
   --accent-badge: rgb(154 173 210 / 16%);
   --error-surface: #382226;
-  /* The fill of small marked things — a chip, a pill, the primary button. Dark enough
-   * that it barely lifts off the page, which is what makes it right for them. */
   --accent-text: #dce6f8;
-  --accent-attention: #d4ab6c; /* at risk, or due today */
-  /* A chart's reading numeral stands on the page-title role: no seventh size. */
+  --accent-attention: #d4ab6c;
   --type-chart-reading: var(--type-page-title);
-  /* A yes-or-no reading ('Not done', 'Done') is a reading like a chart's number: the
-   * same 22px, never the page title's size. */
   --type-chart-completion: var(--page-reading);
-  /* Approved chart-sheet surfaces and category palettes. These remain separate
-   * from the shell so the production renderer preserves the approved examples. */
-  /* A standalone chart card's fill: the page card's (4.5% white over the page), opaque. */
   --chart-surface: #1d1d1d;
-  /* A trend line says its status as staging did: green where it meets its target, red
-   * where it is below, amber where it is due. */
   --chart-line-good: var(--chart-good);
   --chart-line-bad: var(--chart-bad);
   --chart-line-attention: var(--chart-attention);
   --chart-surface-raised: #252525;
   --chart-surface-muted: #1b1b1b;
   --chart-card-border: transparent;
-  /* Gridlines a step firmer (10%) so the plot has an edge; axis labels 11px in the tertiary tone,
-   * quieter than the card's text (round 17). */
   --chart-grid: #ffffff1a;
-  /* An empty plot's frame: the grid a step fainter, so it reads as room kept, not as a chart. */
   --chart-grid-faint: #ffffff10;
   --chart-axis-size: 11px;
   --chart-border-strong: #ffffff24;
-  /* Chart text: labels, captions, legends and axes are Small text in the tertiary tone. */
   --chart-secondary: var(--tone-secondary);
   --chart-muted: var(--tone-tertiary);
   --chart-legend: var(--tone-tertiary);
@@ -220,7 +178,6 @@
   --chart-meter-track: #242424;
   --chart-budget-track: #424242;
   --chart-budget-remaining: #676767;
-  /* Shared chart mark palette. Named series retain their hue. */
   --chart-series-blue: #0064bb;
   --chart-series-orange: #c66828;
   --chart-series-teal: #1c9987;
@@ -232,6 +189,7 @@
   --chart-series-sky: #438cbf;
   --chart-series-magenta: #872c8a;
   --chart-primary: var(--chart-series-blue);
+  --usage-near-white: #e6e6e6; /* Codex's own colour in usage charts */
   --chart-good: #248346;
   --chart-bad: #ad2d27;
   --chart-attention: #af7402;
@@ -240,22 +198,19 @@
   --chart-ring-swatch-radius: 2px;
   --chart-progress-radius: 4px;
   --chart-inactive-opacity: .45;
-  --accent-done: #7fa564;  /* the green done marks */
-  --accent-error: #c97c77; /* red marks for errored ticket stages */
-  /* The one pure white in the palette: the row dot for a worker waiting on a permission
-   * ask. Nothing else is this bright, so "only you can answer this" reads at a glance. */
+  --accent-done: #7fa564;
+  --accent-error: #c97c77;
+  /* Good and bad words on a wash of their own colour, as in a metric's change. */
+  --accent-done-on-wash: var(--accent-done);
+  --accent-error-on-wash: var(--accent-error);
   --accent-needs-me: #fff;
 
-  /* Radius scale — the preview card adds the approved 24px step. */
   --radius-sm: 4px;
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 24px;
   --radius-pill: 999px;
 
-  /* Motion. Every move takes one of three timings (web/src/lib/motion/timings.ts): state, move
-   * and colour, each a duration on one plain ease-out curve. Script moves run on the motion
-   * engine; CSS moves take the same timings from the tokens below. Nothing overshoots. */
   /* timings: begin (written by web/scripts/write-timing-tokens.ts) */
   --timing-state-duration: 150ms;
   --timing-move-duration: 250ms;
@@ -264,8 +219,6 @@
   --motion-focus-exit: 110ms;
   --timing-ease: cubic-bezier(0, 0, 0.58, 1);
   /* timings: end */
-  /* CSS's names for the timings. A hover or a press answers at once (--motion-fast); a small
-   * change of state takes the state timing; a move or a change of size takes the move timing. */
   --motion-fast: 90ms;
   --motion-base: var(--timing-state-duration);
   --motion-slow: var(--timing-move-duration);
@@ -278,9 +231,6 @@
   --motion-loop-spin: 900ms;
   --motion-loop-bounce: 1.3s;
 
-  /* Character (DESIGN.md, "Character in the frame"). The one pulse: every colour moment comes in
-   * over --pulse-in, holds for --pulse-hold, and goes over --pulse-out. Review's seams, Review's
-   * count and the Focus switch all read these three, and nothing writes its own timing. */
   --pulse-in: 160ms;
   --pulse-hold: 80ms;
   --pulse-out: 600ms;
@@ -290,105 +240,100 @@
    * card pulses, up to its colour's rest step. A sidebar name's mark is its colour's rest step,
    * and its lit step when the name is lit. */
   --seam-crossfade: var(--timing-colour-duration);
-  /* Colour steps (DESIGN.md, "Colour steps"). Every colour has five steps, darkest first: deep (the
-   * gutter), rest (a small mark at rest), lit (a mark pointed at or open), fill
-   * (the swatch; a sidebar mark that needs you) and light (the felt highlights; that mark on a
-   * row or header pointed at or open). Blue and crimson keep their original hex
-   * gutters. Other steps use OKLCH. Each step is --colour-<name>-<step>. A colour
-   * belongs to no one kind of thing: what takes which colour is decided where it is used.
-   *
-   * The numbered families keep their avatar indices. Violet is retired. */
-  /* pink */
-  --colour-1-deep: oklch(0.264 0.0945 0.5);
-  --colour-1-rest: oklch(0.330 0.1210 1.6);
-  --colour-1-lit: oklch(0.410 0.1542 2.8);
-  --colour-1-fill: oklch(0.520 0.2006 4.0);
-  --colour-1-light: oklch(0.710 0.2102 6.0);
-  /* crimson */
+  --colour-1-deep: oklch(0.255 0.1128 355);
+  --colour-1-rest: oklch(0.33 0.1271 355);
+  --colour-1-lit: oklch(0.41 0.1599 355);
+  --colour-1-fill: oklch(0.52 0.2050 355);
+  --colour-1-light: oklch(0.71 0.2050 355);
   --colour-2-deep: #370b12;
   --colour-2-rest: oklch(0.330 0.1084 17.7);
   --colour-2-lit: oklch(0.410 0.1465 20.0);
   --colour-2-fill: oklch(0.520 0.2010 22.3);
   --colour-2-light: oklch(0.710 0.1976 24.3);
-  /* orange */
   --colour-3-deep: oklch(0.256 0.0696 49.0);
   --colour-3-rest: oklch(0.330 0.0718 47.7);
   --colour-3-lit: oklch(0.410 0.1008 46.3);
   --colour-3-fill: oklch(0.520 0.1435 45.0);
   --colour-3-light: oklch(0.710 0.1897 47.0);
-  /* viridian */
   --colour-4-deep: oklch(0.240 0.0620 170.0);
   --colour-4-rest: oklch(0.330 0.0679 172.0);
   --colour-4-lit: oklch(0.410 0.0883 172.0);
   --colour-4-fill: oklch(0.520 0.1169 172.0);
   --colour-4-light: oklch(0.710 0.1563 174.0);
-  /* blue */
   --colour-5-deep: #072b37;
   --colour-5-rest: oklch(0.330 0.0609 226.4);
   --colour-5-lit: oklch(0.410 0.0832 228.0);
   --colour-5-fill: oklch(0.520 0.1156 229.6);
   --colour-5-light: oklch(0.710 0.1612 231.6);
-  /* cobalt */
   --colour-6-deep: oklch(0.255 0.1384 263.9);
   --colour-6-rest: oklch(0.330 0.1820 265.2);
   --colour-6-lit: oklch(0.410 0.2300 266.4);
   --colour-6-fill: oklch(0.520 0.2432 267.7);
   --colour-6-light: oklch(0.710 0.1388 269.7);
-  /* violet */
   --colour-7-deep: oklch(0.250 0.1180 282.8);
   --colour-7-rest: oklch(0.330 0.1595 283.5);
   --colour-7-lit: oklch(0.410 0.2029 284.3);
   --colour-7-fill: oklch(0.520 0.2564 285.0);
   --colour-7-light: oklch(0.710 0.1477 287.0);
-  /* leaf */
   --colour-8-deep: oklch(0.250 0.0858 128.0);
   --colour-8-rest: oklch(0.330 0.0875 132.6);
   --colour-8-lit: oklch(0.410 0.1215 137.3);
   --colour-8-fill: oklch(0.520 0.1749 141.9);
   --colour-8-light: oklch(0.710 0.2505 143.9);
-  /* magenta */
   --colour-9-deep: oklch(0.273 0.1135 311.7);
   --colour-9-rest: oklch(0.330 0.1403 313.8);
   --colour-9-lit: oklch(0.410 0.1779 315.9);
   --colour-9-fill: oklch(0.520 0.2303 318.0);
   --colour-9-light: oklch(0.710 0.2316 320.0);
-  /* rose */
   --colour-10-deep: oklch(0.238 0.0745 338.0);
   --colour-10-rest: oklch(0.330 0.1132 340.7);
   --colour-10-lit: oklch(0.410 0.1528 343.3);
   --colour-10-fill: oklch(0.520 0.2092 346.0);
   --colour-10-light: oklch(0.710 0.2486 348.0);
-  /* azure */
   --colour-11-deep: oklch(0.248 0.0708 247.9);
   --colour-11-rest: oklch(0.330 0.0807 248.2);
   --colour-11-lit: oklch(0.410 0.1118 248.4);
   --colour-11-fill: oklch(0.520 0.1567 248.7);
   --colour-11-light: oklch(0.710 0.1443 250.7);
-  /* chocolate */
   --colour-12-deep: oklch(0.230 0.0343 55.0);
   --colour-12-rest: oklch(0.330 0.0390 55.0);
   --colour-12-lit: oklch(0.410 0.0503 55.0);
   --colour-12-fill: oklch(0.520 0.0661 55.0);
   --colour-12-light: oklch(0.710 0.0882 57.0);
-  /* purple */
   --colour-13-deep: oklch(0.242 0.0835 300.8);
   --colour-13-rest: oklch(0.330 0.1274 301.2);
   --colour-13-lit: oklch(0.410 0.1752 301.6);
   --colour-13-fill: oklch(0.520 0.2438 302.0);
   --colour-13-light: oklch(0.710 0.1741 304.0);
-  /* The Chief can also choose gold and steel. */
+  /* bubblegum */
+  --colour-14-deep: oklch(0.27 0.0765 352);
+  --colour-14-rest: oklch(0.42 0.119 352);
+  --colour-14-lit: oklch(0.54 0.1445 352);
+  --colour-14-fill: oklch(0.67 0.17 352);
+  --colour-14-light: oklch(0.78 0.1275 352);
+  /* lime */
+  --colour-15-deep: oklch(0.27 0.0765 125);
+  --colour-15-rest: oklch(0.42 0.1105 125);
+  --colour-15-lit: oklch(0.54 0.1394 125);
+  --colour-15-fill: oklch(0.66 0.17 125);
+  --colour-15-light: oklch(0.8 0.17 125);
+  /* lavender */
+  --colour-16-deep: oklch(0.27 0.063 300);
+  --colour-16-rest: oklch(0.42 0.098 300);
+  --colour-16-lit: oklch(0.54 0.119 300);
+  --colour-16-fill: oklch(0.67 0.14 300);
+  --colour-16-light: oklch(0.8 0.112 300);
+  /* gold */
   --colour-gold-deep: oklch(0.300 0.0499 86.0);
   --colour-gold-rest: oklch(0.330 0.0586 86.7);
   --colour-gold-lit: oklch(0.410 0.0775 87.3);
   --colour-gold-fill: oklch(0.520 0.1044 88.0);
   --colour-gold-light: oklch(0.710 0.1425 90.0);
-  /* Steel is the Chief’s default and the update screen’s fixed colour. */
   --colour-steel-deep: oklch(0.264 0.0523 259.0);
   --colour-steel-rest: oklch(0.330 0.0614 257.7);
   --colour-steel-lit: oklch(0.410 0.0724 256.3);
   --colour-steel-fill: oklch(0.520 0.0877 255.0);
   --colour-steel-light: oklch(0.710 0.0662 257.0);
-  /* The bottom card's places: a deep tile on hover, one colour each, the glyph in its partner. */
   --place-tile-review: #1f46e0;
   --place-tile-review-glyph: #f2b600;
   --place-tile-review-ink: #fbf3e1;
@@ -398,14 +343,12 @@
   --place-tile-usage-glyph: #1c2a8a;
   --place-tile-settings: #f5cc00;
   --place-tile-settings-glyph: #0d5c33;
-  /* The Focus switch's pulse: Focus is cobalt with a gold knob, Managers only green with pink. */
   --focus-pulse-1-track: #1f46e0;
   --focus-pulse-1-knob: #f2b600;
   --focus-pulse-1-stop: rgb(242 182 0 / 60%);
   --focus-pulse-2-track: #0c7a44;
   --focus-pulse-2-knob: #f0418a;
   --focus-pulse-2-stop: rgb(240 65 138 / 62%);
-  /* Inline links in text: rose at rest, a cobalt block with white words on hover. */
   --link-ink: #de90ab;
   --link-underline: color-mix(in srgb, #de90ab 60%, transparent);
   --link-hover-block: #1c48ff;
@@ -415,23 +358,31 @@
    * At rest each control keeps its own look. */
   --control-send-fill-hover: #1f46e0; /* cobalt: a ready send arrow under the pointer */
   --control-stop-fill-hover: #e0266f; /* pink: Stop */
-  --control-open-fill-hover: #e0266f; /* pink: the dock's Open and Close */
-  --control-sidebar-fill-hover: #6b2bd9; /* violet: show or hide the sidebar */
-  --control-decision-fill-hover: #1f46e0; /* cobalt: Approve and Send it back */
-  --control-approver-fill-hover: #1f46e0; /* cobalt: the approver key on a Ticket page's proposal stage */
+  --control-open-fill-hover: #e0266f;
+  --control-sidebar-fill-hover: #6b2bd9;
+  --control-decision-fill-hover: #1f46e0;
+  --control-approver-fill-hover: #1f46e0;
   --control-lit-ink: #fff;
-  /* The cut-out square on Review's final page: five designed spots, one colour each. */
-  --final-square-1: #e3186a; /* pink, halfway up the left */
-  --final-square-2: #1f3fd0; /* cobalt, high on the right */
-  --final-square-3: #f2b705; /* gold, resting on the composer */
-  --final-square-4: #0f6b3a; /* green, cut by the right edge */
-  --final-square-5: #d8401c; /* vermilion, the bottom-right corner */
+  --final-square-1: #e3186a;
+  --final-square-2: #1f3fd0;
+  --final-square-3: #f2b705;
+  --final-square-4: #0f6b3a;
+  --final-square-5: #d8401c;
+  /* The sidebar cards' felt room. Its pictures carry their own light, so both themes share these. */
+  --sidebar-card-day-wall: #d2af93;
+  --sidebar-card-day-ink: #221d17;
+  --sidebar-card-day-soft-ink: #4a4036;
+  --sidebar-card-day-tick: #0b6b3a;
+  --sidebar-card-night-wall: #14161f;
+  --sidebar-card-night-soft-ink: #aeb3c4;
+  --sidebar-card-light-ink: #f4ece2;
+  --sidebar-card-problem-action-ink: #fbf3e1;
+  --sidebar-card-radius: 14px;
   /* The halftone dots in the bottom-right corner of the update cover. They
    * sit on a 45° diamond lattice --final-dots-pitch px apart. A dot's radius is
    * --final-dots-radius px × f, and a dot under --final-dots-least px is not drawn.
    * f = max(0, 1 − d / R): d is the distance from the page's bottom-right corner, and
    * R = --final-dots-reach × min(width, --final-dots-reach-height × height). */
-  /* The update screen keeps the accent. Review supplies the Chief’s Light step. */
   --final-dots-colour: var(--accent-bright);
   --final-dots-alpha: .16;
   --final-dots-pitch: 7;
@@ -440,10 +391,8 @@
   --final-dots-reach: .62;
   --final-dots-reach-height: 1.4;
 
-  /* The hidden rail grip starts at this vertical scale before its reveal. */
   --rail-grip-rest-scale: 0.6;
 
-  /* Skeleton fills and the shared swap duration. */
   --skeleton-line:rgba(255,255,255,.045);
   --skeleton-block:rgba(255,255,255,.028);
   --skeleton-fade:var(--timing-state-duration);
@@ -452,8 +401,9 @@
      the same second. One that draws stays for --skeleton-hold, so it never flashes. */
   --skeleton-delay:1000ms;
   --skeleton-hold:400ms;
+  /* The ring that stands where a file will show (components/FileWait.svelte). */
+  --file-ring-size: 20px;
 
-  /* Spacing scale */
   --credential-request-width: 380px;
   --space-1: 4px;
   --space-2: 8px;
@@ -462,11 +412,8 @@
   --space-5: 24px;
   --space-6: 32px;
   --space-7: 48px;
-  /* The frame gutter and the single inset a surface owns. Both use existing spacing
-     steps so the responsive system adds no new category. */
   --page-gutter: var(--space-5);
   --surface-pad: var(--space-5);
-  /* Reading measures + the read's generous bottom tail (layout, not the space grid) */
   --measure-index: 760px;
   --space-page-tail: 128px;
   --file-preview-markdown-max-height: 24rem;
@@ -475,24 +422,15 @@
      number written twice. */
   --shell-nav-height: 50px;
 
-  /* Borders — widths plus the hairline seam colour */
   --border-hairline: 1px;
   --border-strong: 2px;
   --border-color: rgba(255, 255, 255, 0.08);
   --border-hover: rgba(255, 255, 255, 0.13);
-  /* THE focus ring, drawn the same way on every focusable control: staging's 2px line in
-   * the accent, 2px off the control. An outline follows the control's own
-   * radius, so at a 2px offset its radius is the control's radius + 2. It is a line, never a
-   * fill, so it cannot read as "needs you". */
   --focus-ring: var(--accent-bright);
   --focus-width: 2px;
   --focus-offset: 2px;
-  /* The floating plane's shadow: one soft drop, no dark ring (the ring is --border-raised). */
   --shadow-float: 0 4px 12px rgb(0 0 0 / 24%);
 
-  /* Type — two font stacks and the older size names. Each older name lands on one of the
-   * six Direction v2 roles (page title, section head, body, rail title, row, small), so
-   * no screen can reach a seventh size through them. */
   --font-ui: -apple-system, BlinkMacSystemFont, Inter, "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
   --type-xs: var(--type-small);
@@ -501,7 +439,6 @@
   --type-md: var(--type-body);
   --type-lg: var(--type-page-section);
   --type-prose-lg: var(--type-body);
-  /* The page title: the page system's title size, --type-page-title. */
   --type-display: var(--type-page-title);
   --type-review-hero: 44px;
   --type-review-hero-compact: 31px;
@@ -511,23 +448,16 @@
    * larger than the sans text around it. */
   --type-code: var(--type-small);
 
-  /* Focusable chat controls (the composer's textarea and pickers). Separate from
-   * the ladder because touch screens must raise them: iOS Safari zooms the whole
-   * page into any focused field smaller than 16px. */
+  /* iOS Safari zooms the whole page into any focused field smaller than 16px. */
   --type-input: var(--type-body);
   --type-input-compact: var(--type-small);
 
-  /* Letter-spacing — tight on titles, open on uppercase labels, a hair on mono. */
   --tracking-title: -0.01em;
   --tracking-label: 0.12em;
   --tracking-mono: 0.03em;
 }
 
-/* The shared controls (Direction v2, Outcome 5): one button, one segmented control. Every
- * step is white over the control's own surface; a hover adds one step (6%). */
 :root {
-  /* Never shorter than staging's: a page's own actions were 27-29px there, its main
-   * actions (Mark done, Approve, Send it back) 37-39px. */
   --button-height: 30px;
   --button-main-height: 40px;
   --button-radius: var(--radius-md);
@@ -537,32 +467,29 @@
   --type-button: var(--type-row);
   --weight-button: var(--weight-small);
   --state-step: rgb(255 255 255 / 6%);
-  /* Primary: inverse. */
   --button-primary-fill: rgb(255 255 255 / 88%);
   --button-primary-fill-hover: rgb(255 255 255 / 94%);
   --button-primary-ink: #121212;
-  /* Secondary: the input step's fill (#2a2a2a), no border, a secondary-tone label. */
   --button-secondary-fill: var(--surface-input);
   --button-secondary-fill-hover: var(--surface-input-hover);
-  /* Ghost: no fill until hovered. */
   --button-ghost-fill-hover: var(--state-step);
-  /* Segmented control: no track; the selected segment carries the selected fill. */
   --segment-height: var(--button-height);
   --segment-radius: var(--button-radius);
   --segment-selected-fill: var(--surface-input);
   --segment-hover-fill: var(--state-step);
-  /* Inline code in text: Small mono on a 7% lift, 4px radius, 1px 2px padding. */
+  /* On a popover, whose own plane is close to a control's fill: the chosen side of a sliding
+   * two-way choice, and a button. */
+  --popover-choice-fill: var(--surface-selected);
+  --popover-choice-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  --popover-button-fill: var(--surface-selected);
   --code-pad-y: 1px;
   --code-pad-x: 2px;
 }
 
-/* Only the gutter and Review count use these softer deep shades. */
 [data-stage-seams], [data-review-count] {
-  --colour-1-deep: oklch(0.264 0.0650 0.5);
+  --colour-1-deep: oklch(0.255 0.0650 355);
   --colour-4-deep: oklch(0.240 0.0400 170.0);
   --colour-6-deep: oklch(0.255 0.0850 263.9);
-  --colour-9-deep: oklch(0.273 0.0760 311.7);
-  --colour-11-deep: oklch(0.248 0.0440 247.9);
   --colour-13-deep: oklch(0.242 0.0550 300.8);
 }
 
@@ -588,21 +515,72 @@
   }
 }
 
-/* Workspace selection tiers and travel. */
+/* The key: the one desktop hover, press and held look (the end of app.css). A hover is a small step
+ * on the surface below, so it looks the same on a page, in a card and in the sidebar. The popovers
+ * use the same values. Each list has its layers in the same order, so one eases into the next. */
 :root {
-  /* Fills, no lines, solid steps of the scale. The open row rests on the selected step (#303030),
-   * the pointer's row on the hover step (#272727): both clearly visible on a bubble, and apart
-   * (owner: the first pass, #242424 and #202020, was too faint; the white layers before it,
-   * #3b3b3b and #262626, too loud). The Manager you are inside gets no mark of its own (owner):
-   * only the open item is lit. The faintest fill (3%) is a page table's column wash. */
+  --key-step: rgb(255 255 255 / 6%);
+  --key-step-press: rgb(255 255 255 / 3.5%);
+  /* On a raised surface or over a fill of its own, a smaller step looks the same. */
+  --key-step-raised: rgb(255 255 255 / 3.5%);
+  --key-step-raised-press: rgb(255 255 255 / 1%);
+  --key-press-fill: transparent;
+  --key-lift: -1px;
+  --key-sink: 1px;
+  /* How far above a pressed key the pointer still holds it: up to where the raised key held it. */
+  --key-press-reach: calc(-1px + var(--key-lift) - var(--key-sink));
+  --key-shadow: inset 0 1px 0 rgb(255 255 255 / 7%), inset 0 0 0 1px rgb(255 255 255 / 2%), 0 0 0 1px rgb(0 0 0 / 18%), 0 1px 2px rgb(0 0 0 / 28%), 0 5px 10px -5px rgb(0 0 0 / 40%);
+  --key-press-shadow: inset 0 1px 2px rgb(0 0 0 / 34%), inset 0 0 0 1px rgb(255 255 255 / 2%), 0 0 0 1px rgb(0 0 0 / 35%), 0 0 1px rgb(0 0 0 / 30%), 0 1px 2px -1px rgb(0 0 0 / 30%);
+  /* Selected, or its menu is open: held down, and quieter than a hover. */
+  --key-held: rgb(255 255 255 / 3.5%);
+  /* The same fill for a key that is a whole card on the frame. One plain color, so that it can ease. */
+  --key-held-card: var(--key-held);
+  --key-held-shadow: inset 0 1px 2px rgb(0 0 0 / 38%);
+  /* A thing with a bright color of its own keeps that color under a full shadow. */
+  --key-bright-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 0 rgb(255 255 255 / 24%), inset 0 0 0 1px rgb(255 255 255 / 6%), 0 0 0 1px rgb(0 0 0 / 35%), 0 2px 3px rgb(0 0 0 / 45%), 0 10px 18px -6px rgb(0 0 0 / 70%);
+  --key-bright-press-shadow: inset 0 0 0 99px rgb(0 0 0 / 16%), inset 0 1px 2px rgb(0 0 0 / 30%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(0 0 0 / 35%), 0 0 1px rgb(0 0 0 / 30%), 0 1px 2px -1px rgb(0 0 0 / 30%);
+  /* A Manager's picture card: the fill under the picture, and the edge drawn on the picture. */
+  --key-card-fill: #353535;
+  --key-card-shadow: inset 0 1px 0 rgb(255 255 255 / 13%), inset 0 0 0 1px rgb(255 255 255 / 5%), 0 0 0 1px rgb(0 0 0 / 35%), 0 2px 3px rgb(0 0 0 / 45%), 0 10px 18px -6px rgb(0 0 0 / 70%);
+  --key-card-press-shadow: inset 0 0 0 99px rgb(0 0 0 / 10%), inset 0 1px 3px rgb(0 0 0 / 45%), inset 0 0 0 1px rgb(0 0 0 / 15%), 0 0 0 1px rgb(0 0 0 / 35%), 0 0 1px rgb(0 0 0 / 30%), 0 1px 2px -1px rgb(0 0 0 / 30%);
+  --key-card-held-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 3px rgb(0 0 0 / 55%), inset 0 0 0 1px rgb(0 0 0 / 22%), 0 0 0 1px rgb(0 0 0 / 0%), 0 0 0 rgb(0 0 0 / 0%), 0 0 0 rgb(0 0 0 / 0%);
+  --key-motion: background-color var(--timing-state-duration) var(--timing-ease), color var(--timing-state-duration) var(--timing-ease), box-shadow var(--timing-state-duration) var(--timing-ease), translate var(--timing-state-duration) var(--timing-ease), opacity var(--motion-fast) var(--motion-ease);
+}
+@media (min-resolution: 1.5dppx) { :root { --key-lift: -1.5px; } }
+@media (prefers-reduced-motion: reduce) { :root { --key-lift: 0px; --key-sink: 0px; --key-motion: none; } }
+
+/* Popovers and tooltips on desktop: the sidebar's card, lifted off the page (app.css, "Popovers").
+ * There is no border. The first layer of the shadow is the edge. */
+:root {
+  --popover-fill: var(--surface-rail);
+  --popover-radius: var(--radius-lg);
+  --popover-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 10px 28px -4px rgb(0 0 0 / 60%);
+  --popover-line: rgb(var(--lift-rgb) / 8%);
+  --popover-pad: var(--space-1);
+  --popover-gap: 6px;                    /* TRIGGER_GAP in lib/floatingPanel.ts */
+  --popover-row-radius: var(--radius-md); /* the outside corner less the space around the rows */
+  --popover-row-inset: 10px;
+  --popover-well: var(--surface-1);      /* a recap in a preview, a field, a shortcut in a tooltip */
+  /* The small object that a link preview draws (web/src/lib/linkPreview/objects.ts). */
+  --link-object-face: #484848;
+  --link-object-face-hover: #7c7c7c;
+  --link-object-fold: #7c7c7c;
+  --link-object-rule: rgb(255 255 255 / 34%);
+  --link-object-soft: rgb(255 255 255 / 13%);
+  --link-object-shadow: drop-shadow(0 1px 0 rgb(0 0 0 / 35%)) drop-shadow(0 2px 3px rgb(0 0 0 / 35%));
+  --link-picture-edge: inset 0 0 0 1px rgb(255 255 255 / 8%);
+  --tooltip-radius: var(--radius-md);
+  --tooltip-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 11%), 0 6px 16px -2px rgb(0 0 0 / 60%);
+  --tooltip-width: 260px;                /* WIDEST in lib/tooltip.ts */
+}
+
+:root {
+  /* The phone layout's fills, and the Focus switch's: solid steps of the scale, the open row on
+   * the selected step and the pointer's row on the hover step. On desktop both are the key (above).
+   * The faintest fill (3%) is a page table's column wash. */
   --wash-selected: var(--surface-selected);
   --wash-hover: var(--surface-hover);
   --wash-context: rgb(255 255 255 / 3%);
-  /* Rail geometry, measured from the references (notes/ref-spec.md section 4). Every fill
-   * (a Manager's header, a Ticket, Settled) sits --rail-edge in from the column on
-   * both sides; every text stands --rail-pad inside its fill, so all of it shares one left
-   * edge 18px in. Tickets are the one indent. */
-  /* Fills stand 12px in from the column: the 6px frame inset plus 6px inside the frame. */
   --rail-edge: 12px;
   --rail-pad: 10px;
   /* The rail stands on a 4px grid: every block, fill and line box below is a multiple of 4,
@@ -636,12 +614,8 @@
   --rail-bubble-gap: 8px;
   --rail-bubble-pad: 4px;
   --rail-bubble-radius: 12px;
-  /* The page list's rows (ManagerChildren) still stand 2px apart. */
   --rail-row-gap: 2px;
-  /* The unread dot's column, kept on every row whether or not a dot is in it, so every
-   * title ends at one edge and every dot stands in one column. */
   --rail-mark-column: 16px;
-  /* The rail's label voice, for the status tag in a Manager's hover card: 12/500, quiet. */
   --rail-label-size: var(--type-small);
   --rail-label-weight: 500;
   /* A heading in capitals (Usage, Settings) is a label to read, not a whisper: as staging (owner), 11/500
@@ -651,15 +625,7 @@
   --rail-heading-tracking: 0.06em;
   /* Round 16: headings sit just under the dim rows (#8c8c8c, 5.1:1), so they recede beneath the work. */
   --rail-tone-heading: var(--rail-tone-label);
-  /* The list's two ends are one rule: at rest the end bubble stands one bubble gap (8px) from
-   * its card, and the list dissolves this deep into the card only while more of it is scrolled
-   * out of sight past that end. */
   --rail-edge-fade: 24px;
-  /* Rail text, as white over the page. Brightness has exactly two levels, shared by Manager
-   * names and rows alike: 92% for anything that needs the person, 50% for anything that does
-   * not (white at 92% and 50% over the rail). Size and weight make a Manager lead its block
-   * (18/600 against a row's 13.5/400). Group headings are labels to read (12/600, 64%, above);
-   * the project eyebrow, the headline tag and small counts stay quiet (12px at 54%). */
   --rail-tone-bright: #ececec;
   --rail-tone-rest: #949494; /* round 16: a shade lighter, so a dim Manager name reads as calm, not disabled */
   --rail-tone-title-bright: var(--rail-tone-bright);
@@ -670,7 +636,6 @@
    * mark says so). A Manager that needs you, and any hovered or open
    * item, is full white. */
   --rail-tone-title: #c2c2c2;
-  /* A Manager's name: the largest words in the rail. */
   --type-rail-title: 18px;
   /* 5.1:1 on a bubble: no rail text reads under 4.5:1 at rest. */
   --rail-tone-label: #8c8c8c;
@@ -678,9 +643,6 @@
    * raised plane (#242424, one step under the old #2a2a2a, owner) and a soft shadow, no ring.
    * The fill's step over the bubbles and the page is its edge. */
   --rail-float-surface: var(--surface-raised);
-  /* A hover preview floats over cards of nearly its own tone: a hairline of light defines its edge
-   * and a short, soft shadow lifts it, instead of a broad dark one (round 16). */
-  /* A sidebar mark names itself after the pointer rests this long on it (WorkerRow). */
   --rail-mark-name-delay: 300ms;
   --rail-preview-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 4px 12px rgb(0 0 0 / 22%);
   /* The hover previews (a Manager's, a Ticket's): the icon bar's tooltips stay on the raised
@@ -699,43 +661,25 @@
  * screen they are gone, and it takes their place. */
 :root[data-desktop-window]:not([data-window-full-screen]) { --stage-toggle-left: var(--window-lights-toggle-left); }
 
-/* The main pane's page system: one column, one type ladder, one end at the composer.
- * Every page (Chief, Manager, Ticket, review) draws from these. */
 :root {
-  /* The page column. Every page and its composer share this width, centred in the pane. */
   --page-measure: 760px;
-  /* Prose (recaps, page text) never runs wider than this inside the column:
-   * about 85 characters of body text, the reference apps' reading measure. */
   --page-prose-measure: 580px;
-  /* Every page header starts this far down the pane, clear of the window's top edge. */
   --page-top: 12px;
-  /* The page's top band: the one line above the title (where it lives) on the left and the
-   * page's own utilities on the right. One height on every page. */
   --page-band-height: 48px;
-  /* The Stage, the frame every page stands in (web/src/lib/stage/frame.svelte.ts). A ground
-   * darker than the page holds three surfaces, each --stage-gap from the window's edges and
-   * from each other: the sidebar's top card (the window's own controls), the list and its
-   * bottom card, and the page, one inset panel with rounded corners. */
   --stage-ground: #090909;
   --stage-gap: 8px;
+  /* The Mac app's page swipe: the dark over the page beneath, and the edge of the page in front. */
+  --page-swipe-shade: rgb(0 0 0 / 45%);
+  --page-swipe-shadow: 0 0 0 1px rgb(255 255 255 / 14%), 0 0 36px rgb(0 0 0 / 70%);
   --stage-radius: 12px;
-  /* The top card's height, and the page's top line's: their words share one centre line. */
   --stage-card-height: 44px;
-  /* The page's top line: its place 20px in, its last action 14px from the panel's edge, and a
-   * fade into the page under it. */
   --stage-line-pad-start: 20px;
   --stage-line-pad-end: 14px;
   --stage-line-fade: 16px;
-  /* Under every page's title (32px), a line (a recap, tabs, a note) 10px down and at least
-   * 50px tall, a recap's line and its meta line. The page's body starts 28px further, so it
-   * starts at one height on every page; only a longer recap pushes it down. */
   --page-sub-gap: 10px;
   --page-head-height: 92px;
   --page-body-gap: 28px;
-  /* The sidebar button's place in the top card: 6px in, as the bottom card's places stand, or
-   * after the window buttons in the desktop app. */
   --stage-toggle-left: 6px;
-  /* What is left of the top card while the sidebar is away: the sidebar button and its room. */
   --stage-chip-width: calc(var(--stage-toggle-left) + var(--window-control-size) + var(--space-2));
   /* The desktop window's drag region: the ground's edge and the top line (52px). Its window
    * buttons sit centred in the top card. */
@@ -744,67 +688,45 @@
    * they start on the cards' text edge. A native toolbar's first control starts 14px after
    * them (x 96, measured on macOS 27 in Finder, Safari and System Settings). */
   --window-lights-toggle-left: 88px;
-  /* A sidebar button: a 32px control with an 18x14 glyph, the staging's icon square. */
   --window-control-size: 32px;
   --window-control-glyph-width: 18px;
   --window-control-glyph-height: 14px;
-  /* The space before a section head (from the header, or the section above), and from a head
-   * to its content. A page of blocks without heads keeps 32px between them. */
   --page-section-gap: 40px;
   --page-block-gap: 32px;
   --page-head-gap: 14px;
-  /* Page type: the page-title role and the section-head role. */
   --type-page-title: 26px;
   --weight-page-title: 600;
   --tracking-page-title: -0.01em;
   --type-page-section: 15px;
   --weight-page-section: 600;
-  /* A card's lead paragraph: the section-head size, one step lighter than its title. */
   --weight-page-lead: 500;
-  /* Every button on a page: one height, one radius, one label size. */
   --page-control-height: 28px;
-  /* A chart's reading: clearly under the page title, never level with it. */
   --page-reading: 22px;
-  /* One card: a fill alone, 4.5% white over the page (no edge: the fill separates it), radius
-   * 12, padding 20. Nothing inside a card draws a surface of its own. */
   --page-card-wash: rgb(255 255 255 / 4.5%);
   --page-card-fill: var(--page-card-wash);
   --page-card-edge: transparent;
+  /* What lifts a card off the page. The dark page needs nothing: the fill separates it. */
+  --page-card-lift: none;
   --page-card-radius: 12px;
   --page-card-pad: 20px;
-  /* A page list row: the rail's row at body size. Its fill reaches this far past the
-   * column on both sides, so the words stay on the column's edge. */
-  --page-row-outset: 8px;
-  /* A checklist's progress is staging's ring: 40px, a 3px stroke in staging's strong tone
-   * (#f2f2f2) on staging's 10% track. Its checks are 14px circles. */
   --page-ring-size: 40px;
   --page-ring-fill: #f2f2f2;
   --page-ring-track: rgb(255 255 255 / 10%);
-  /* A checklist's check is staging's: a 22px circle on a 40px target (never smaller). */
   --page-check-size: 22px;
   --page-check-target: 40px;
-  /* A disclosure's chevron, drawn the same at the right end of every fold. */
   --page-chevron: 14px;
-  /* Above the composer the page fades out over 20px, as staging's document edge does: one
-   * fixed CSS gradient, never measured. The page keeps this much room under its last block
-   * (and above anything scrolled into view) to stand clear of the zone. */
   --composer-fade: var(--space-5);
   --composer-clear: calc(var(--composer-zone) + var(--composer-preview-room) + var(--composer-fade));
-  /* The page's last line scrolls this far clear of the composer zone. */
   --page-end-clear: 24px;
-  /* The dock's status line: a 40px row and the 8px stack gap under it (ConversationRestBar). */
   --composer-status-height: 48px;
   /* The composer zone's fallback height for the conversation composer at rest. Only the zone reads it;
    * the dock measures itself (--conversation-layer-height) once it is on the screen. */
   --conversation-composer-rest-height: 86px;
   --composer-preview-room: 70px;
-  /* The run chips (model, delivery) are small print: 12.5px, secondary tone; the provider mark
-   * is drawn at the same size in the same tone. */
   --composer-mark: 12.5px;
   /* The run chip's quieter word (the effort) on the composer's #2a2a2a: 4.85:1. */
   --composer-quiet-tone: #969696;
   --composer-zone: calc(var(--composer-status-height) + var(--conversation-composer-rest-height) + var(--space-4));
-  /* Counts are plain small numerals after their label, in the label's own tone. */
   --count-needs-you-fill: transparent;
 }
 
@@ -813,16 +735,17 @@
    not from many sizes and weights. Tones are solid greys computed as white at the
    stated alpha over a #181818 page; the page is now #121212 (owner: darker, all backgrounds evenly), so text reads a step crisper. Change these only through the Manager. */
 :root {
-  --tone-strong: #ececec;    /* 92%: titles, needs-you items, hovered/selected text */
-  --tone-primary: #dadada;   /* 84%: body prose, recaps, card content, section heads */
-  --tone-secondary: #a7a7a7; /* 62%: dimmed sidebar titles and rows at rest */
+  --tone-strong: #ececec;
+  --tone-primary: #dadada;
+  --tone-secondary: #a7a7a7;
   /* Small text: headings, eyebrows, meta, dates, axes. At least 4.5:1 on every surface it
    * sits on: 5.6 on the page, 5.1 on a card, 4.6 on the raised plane. */
   --tone-tertiary: #8c8c8c;
-  --tone-faint: #626262;     /* 32%: placeholders and disabled only */
-  --type-body: 14px;         /* 400, line-height 1.55 */
-  --type-row: 13.5px;        /* 400; 500 when the item needs the person */
-  --type-small: 12.5px;      /* 450, tabular numerals */
+  --tone-faint: #626262;     /* 32%: disabled only */
+  --tone-faint-words: var(--tone-faint); /* faint words that must still be read: placeholders, steps to come */
+  --type-body: 14px;
+  --type-row: 13.5px;
+  --type-small: 12.5px;
   --weight-body: 400;
   --weight-small: 450;
   --weight-needs-you: 500;
@@ -843,13 +766,14 @@
      outside the conversation pane (the Review decisions) read the same two values. */
   --cv-surface-radius: 20px;
   --cv-composer-rest-height: 42px;
-  /* Surfaces: four levels plus one floating plane. A container never sits on its own level. */
-  --cv-canvas: #121212;  /* page, transcript, header, dock; the command well inside an ask */
-  --cv-well: #191919;    /* block shell: code, chart, tool detail, callout, task pill, segment track */
-  --cv-raised: #212121;  /* what the person must act on: the drop face over the composer */
-  --cv-control: #2a2a2a; /* secondary button, selected segment/option */
+  --cv-canvas: #121212;
+  --cv-well: #191919;
+  --cv-raised: #212121;
+  --cv-control: #2a2a2a;
   --cv-control-hover: #333333;
-  --cv-float: #262626;   /* popovers, menus, tooltips: the only planes with a shadow */
+  --cv-list-card: var(--cv-well); /* an open group in a page list, an open key request */
+  --cv-field: var(--cv-canvas); /* a field on that card */
+  --cv-float: #262626;
   --cv-line: rgb(255 255 255 / 7%);
   --cv-line-strong: rgb(255 255 255 / 12%);
   --cv-shadow-float: 0 12px 32px rgb(0 0 0 / 50%);
@@ -860,21 +784,17 @@
   --cv-t3: #a3a3a3; /*  7.4  7.0  6.4  5.7  6.0 meta, targets, descriptions, headers, disabled */
   --cv-placeholder: #8c8c8c;
 
-  /* One accent ("needs you"), two status colours. Working has no colour. */
   --cv-accent: #a9bbe3;
   --cv-accent-wash: rgb(169 187 227 / 12%);
   --cv-accent-line: rgb(169 187 227 / 45%);
   --cv-danger: #ec8a83;
   --cv-caution: #dcb069;
 
-  /* Primary button: the one action that commits in a decision area. */
   --cv-primary-fill: #ededed;
   --cv-primary-ink: #141414;
 
-  /* Links: t1 with a soft underline. */
   --cv-link-underline: rgb(255 255 255 / 35%);
 
-  /* Charts: the grid under the plot. */
   --cv-chart-grid: rgb(255 255 255 / 6%);
 
   /* Syntax: code only, all at least 5.2:1 on the well. */
@@ -885,9 +805,6 @@
   --cv-syntax-type: #92bbd8;
   --cv-syntax-comment: #8c8c8c;
 
-  /* Type: Inter for everything; JetBrains Mono only for code, commands, paths, URLs, output.
-     Body 14, headings 15, code and controls 12.5, the system line 13. Leadings sit on the 4px
-     grid. */
   --cv-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --cv-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --cv-type-prose: 14px;     --cv-leading-prose: 24px;
@@ -902,7 +819,6 @@
   --cv-weight-label: 500;
   --cv-weight-title: 600;
 
-  /* Spacing scale: 4 8 12 16 24 32 48. */
   --cv-s1: 4px;
   --cv-s2: 8px;
   --cv-s3: 12px;
@@ -911,22 +827,8 @@
   --cv-s6: 32px;
   --cv-s7: 48px;
 
-  /* THE TRANSCRIPT GRID. One grid for every element in the thread.
-   *  Horizontal: every line stays inside the column. A leading mark (a spinner, a dot,
-   *    a tool's glyph, a list marker) starts its line, followed by the words.
-   *    User bubbles and their captions keep the right edge.
-   *  Vertical: every gap is a margin on the item below it, in steps of 4 8 12 16 24 32 only.
-   *    turn     32  the end of one turn to the next message, between waiting messages, and
-   *                 under every message (room for its hover row, below)
-   *    meta      8  a system line ("Worked for") to the content under it
-   *    block    16  blocks inside one turn: paragraph groups, tables, code, tool rows, the
-   *                 end-of-turn system line
-   *    row       0  tool rows stack with no gap; each is its own 32px line
-   *    hover   4 + 24  the hover row (time, copy) is 24 tall and always sits 4 under its
-   *                 message, as in chat apps. So whatever follows a message stands at least a
-   *                 turn's gap (32) below it, and the row never covers anything.
-   *  The thread pads 28 over its first line (room for that line's hover row) and 32 under its
-   *  newest (NEWEST_LINE_BOTTOM_GAP_PIXELS in viewport/viewportConfiguration.ts is that value). */
+  /* The thread's 32px bottom padding is also NEWEST_LINE_BOTTOM_GAP_PIXELS in
+   * viewport/viewportConfiguration.ts. */
   --cv-gap-turn: 32px;
   --cv-gap-meta: 8px;
   --cv-gap-block: 16px;
@@ -940,42 +842,36 @@
   --cv-mark-slot: 16px;
   --cv-transcript-pad-top: 28px;
   --cv-transcript-pad-bottom: 32px;
-  /* The system line: Inter 13/20, its ink, its actions, and the one failure red. */
-  /* The colour a surface lifts towards: white on the dark ground, warm ink on paper. Lifts,
-     tracks and hairlines over any surface are this colour at an alpha. */
   --lift-rgb: 255 255 255;
-  /* The send and Stop round buttons, a key's own-answer well and its edges, a disabled icon. */
   --cv-send-fill: #f2f2f2;
   --cv-send-fill-hover: #ffffff;
   --cv-send-ink: #121212;
   --cv-ask-well: #141414;
   --cv-ask-edge: #333333;
   --cv-disabled-ink: #7a7a7a;
-  /* The bright band that sweeps across a waiting line, and the placeholder shimmer. */
+  /* The edge of an answer that is chosen or has the keyboard. */
+  --cv-ask-selected-edge: rgb(188 203 240 / 55%);
+  --cv-ask-row: var(--cv-control);
+  --cv-ask-row-selected: var(--surface-input-hover);
   --cv-shimmer-peak: #fafafa;
   --shimmer-base: #1d1d1d;
   --shimmer-peak: #393939;
-  /* A dialog's shadow: the command menu and the shortcut sheet. */
   --shadow-dialog: 0 24px 64px rgb(0 0 0 / 50%);
   --cv-system-ink: #8f8f8f;
   --cv-system-action-ink: #d0d0d0;
   --cv-failure-ink: #ff8f85;
 
-  /* Layout: the opened transcript, header, composer, and asks share this reading column. */
   --cv-col: 760px;
 
-  /* Radii */
   --cv-r-sm: 6px;
   --cv-r-md: 8px;
   --cv-r-lg: 12px;
   --cv-r-xl: 16px;
   --cv-r-pill: 999px;
 
-  /* Focus: 2px accent ring, offset 2. */
   --cv-focus-width: 2px;
   --cv-focus-offset: 2px;
 
-  /* Motion */
   --cv-dur-fast: var(--motion-fast);
   --cv-dur-base: var(--timing-state-duration);
   --cv-dur-expand: var(--timing-move-duration);
@@ -983,20 +879,19 @@
   --cv-shimmer: 2s;
 }
 
-/* The pane, Review replies, a key request in Review and every composer share the same
+/* The pane, Review replies, a key request and a proposal header in Review and every composer share the same
    conversation controls and surfaces, so they look the same on whatever page they stand. */
-.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-composer] {
+.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-proposal-header], [data-composer] {
   --cv-accent: #bccbf0;
   --cv-accent-wash: rgb(188 203 240 / 12%);
   --cv-accent-line: rgb(188 203 240 / 45%);
-  --cv-danger: #f08a7e;       /* failure only */
-  --cv-t3: #b0b0b0;          /* also status details and descriptions */
+  --cv-danger: #f08a7e;
+  --cv-t3: #b0b0b0;
   --cv-placeholder: #9e9e9e;
 
-  /* Ink */
-  --cv-ink: #ececec;          /* headings, bold and table heads in messages, status labels, secondary ink */
+  --cv-ink: #ececec;
   --cv-hover-ink: #ffffff;
-  --cv-quiet-ink: #bdbdbd;    /* quiet buttons, icons */
+  --cv-quiet-ink: #bdbdbd;
   --cv-narration-ink: #c4c4c4;
   --cv-narration-code-ink: #dcdcdc;
   --cv-narration-compact-ink: #b4b4b4;
@@ -1005,8 +900,6 @@
   --cv-inline-code-surface: #232323;
   --cv-inline-code-ink: #e0e0e0;
 
-  /* Surfaces: the composer, an ask, the newest error, attachment cards and charts are one
-     Surface; code blocks sit on their own. */
   --cv-surface: #1c1c1c;
   --cv-bubble: #242424;
   --cv-bubble-own: #2a55c9;
@@ -1018,7 +911,6 @@
   --cv-media-edge: rgb(255 255 255 / 16%);
   --cv-spinner-track: #4a4a4a;
 
-  /* Charts draw their two series in the accent and a warm amber. */
   --cv-data-1: #bccbf0;
   --cv-data-2: #e0b36b;
 
@@ -1026,45 +918,61 @@
 }
 
 /* === Light =================================================================================
-   The one light theme (owner, 19 Dec: "sort of like how Claude's light mode is", warm and soft,
-   no variants; 21 Dec: a little softer and more beige, to sit with the landing page). Every
-   neutral moved by one rule: hue towards the landing beige, a little more colour, the page a
-   touch darker. Text, accent and status colours kept at least their earlier contrast on the
-   page, cards and sidebar. lib/appearance.svelte.ts sets data-theme on <html>: System follows the device,
-   Light and Dark hold. Each token below takes its light value here; every token not named keeps
-   its dark value, because it reads the same on both grounds (the bright set, chart series,
-   media overlays, spacing, type and motion). */
+   The one light theme (owner, 22 Dec: "it needs to feel as good as most light modes", close to
+   Claude's, with a little of its warmth). One rule: nearer is lighter. The ground is the darkest,
+   the page stands on it, a card stands on the page, and a well goes back down. Each level that
+   goes down is also a little warmer, so the page stays quiet and the paper shows in its shadows.
+   The levels are written once, below. Every surface token takes one of them.
+   lib/appearance.svelte.ts sets data-theme on <html>: System follows the device, Light and Dark
+   hold. Each token below takes its light value here; every token not named keeps its dark value,
+   because it reads the same on both grounds (the bright set, chart series, media overlays,
+   spacing, type and motion). */
 :root { color-scheme: dark; }
 :root[data-theme="light"] {
   color-scheme: light;
 
-  /* Surfaces: a warm beige paper page on a slightly darker warm ground. Menus and the composer
-     are near-white cream, the one raised plane. */
-  --stage-ground: #eadcca;
-  --surface-1: #faefe3;
-  --surface-2: #f2e6d7;
-  --surface-recessed: #f1e4d4;
-  --surface-rail: #f3e7d8;
-  --surface-code: rgb(40 32 20 / 5%);
-  --surface-raised: #fefaf5;
-  --surface-hover: #ecdecd;
-  --surface-input-hover: #e4d5c2;
-  --surface-selected: #e3d4c1;
-  --border-raised: rgb(40 32 20 / 10%);
-  --surface-input: #eee0cf;
+  /* The levels, nearest first, and the warm ink that every line, lift and shadow is made of. */
+  --paper-card: #fffefd;
+  --paper-page: #fbf8f3;     /* desktop/src/main.ts opens its window on this same value */
+  --paper-hover: #f2eee6;
+  --paper-well: #f4f0e9;
+  --paper-control: #ece7de;
+  --paper-selected: #e6e1d7;
+  --paper-control-hover: #e2ddd2;
+  --paper-ground: #e5e0d6;
+  --paper-edge: #d7d1c5;
+  --lift-rgb: 42 35 24;
+
+  /* Surfaces. A menu, a tooltip and a preview are the sidebar's own paper, lifted by a shadow,
+     so the row under the pointer still has white to rise to. */
+  --stage-ground: var(--paper-ground);
+  --surface-1: var(--paper-page);
+  --surface-2: var(--paper-card);
+  --surface-recessed: var(--paper-well);
+  --surface-rail: var(--paper-page);
+  --surface-chip: var(--paper-well);
+  --surface-code: rgb(var(--lift-rgb) / 6%);
+  --surface-raised: var(--paper-page);
+  --surface-hover: var(--paper-hover);
+  --popover-choice-fill: var(--paper-card);
+  --popover-button-fill: var(--paper-control);
+  --surface-input-hover: var(--paper-control-hover);
+  --surface-selected: var(--paper-selected);
+  --border-raised: rgb(var(--lift-rgb) / 10%);
+  --surface-input: var(--paper-control);
   --surface-ink: #1a1611;
-  --interaction-hover: linear-gradient(rgb(40 32 20 / 5%), rgb(40 32 20 / 5%));
-  --scrim: rgb(40 34 26 / 28%);
+  --interaction-hover: linear-gradient(rgb(var(--lift-rgb) / 4%), rgb(var(--lift-rgb) / 4%));
+  --scrim: rgb(34 30 24 / 24%);
   --link-artifact: #385598;
 
   /* Text: warm near-black down to a warm grey. Tertiary keeps 4.5:1 on the page and cards. */
-  --tone-strong: #1a1611;
-  --tone-primary: #312c25;
-  --tone-secondary: #61584d;
-  --tone-tertiary: #6f6559;
-  --tone-faint: #a19585;
+  --tone-strong: #1b1812;
+  --tone-primary: #302c24;
+  --tone-secondary: #5f594d;
+  --tone-tertiary: #6a6457;
+  --tone-faint: #a49d8e;
+  --tone-faint-words: var(--tone-tertiary);
 
-  /* The accent ("needs you") and the status marks, deep enough to read on paper. */
   --accent-bright: #4761a0;
   --accent-surface: #e3e8f3;
   --accent-badge: rgb(71 97 160 / 14%);
@@ -1073,201 +981,257 @@
   --accent-attention: #945e03;
   --accent-done: #49772e;
   --accent-error: #ac423a;
+  --accent-done-on-wash: #406428;
+  --accent-error-on-wash: #963c34;
   --accent-needs-me: #1a1611;
 
-  /* Charts: cards, grid and tracks on paper. The series keep their dark-theme hues. */
-  --chart-surface: #f2e6d7;
-  --chart-surface-raised: #ecdecd;
-  --chart-surface-muted: #f3e7d8;
-  --chart-grid: rgb(40 32 20 / 10%);
-  --chart-grid-faint: rgb(40 32 20 / 6%);
-  --chart-border-strong: rgb(40 32 20 / 16%);
+  --chart-surface: var(--paper-card);
+  --chart-surface-raised: var(--paper-well);
+  --chart-surface-muted: var(--paper-page);
+  --chart-grid: rgb(var(--lift-rgb) / 9%);
+  --chart-grid-faint: rgb(var(--lift-rgb) / 6%);
+  --chart-border-strong: rgb(var(--lift-rgb) / 16%);
   --chart-reference: #8a7e6f;
-  --chart-sample-control: #e7d9c7;
-  --chart-meter-track: #e7d9c7;
-  --chart-budget-track: #d6c7b3;
+  --chart-sample-control: var(--paper-control);
+  --chart-meter-track: var(--paper-control);
+  --chart-budget-track: var(--paper-edge);
   --chart-budget-remaining: #aea08e;
+  --usage-near-white: #1f1e1c;
 
-  /* Links in text: a deeper rose at rest. The cobalt hover block keeps white words. */
   --link-ink: #aa3463;
   --link-underline: color-mix(in srgb, #aa3463 45%, transparent);
 
-  --skeleton-line: rgb(40 32 20 / 6%);
-  --skeleton-block: rgb(40 32 20 / 4%);
-  --border-color: rgb(40 32 20 / 10%);
-  --border-hover: rgb(40 32 20 / 16%);
-  --shadow-float: 0 4px 16px rgb(40 32 20 / 10%), 0 1px 2px rgb(40 32 20 / 6%);
-  --setup-inset-shadow: inset 0 1px 3px rgb(40 32 20 / 14%);
-  --desktop-icon-ring: inset 0 0 0 1px rgb(40 32 20 / 8%);
-  --desktop-icon-shadow: 0 8px 24px rgb(40 32 20 / 14%);
+  --skeleton-line: rgb(var(--lift-rgb) / 6%);
+  --skeleton-block: rgb(var(--lift-rgb) / 4%);
+  --border-color: rgb(var(--lift-rgb) / 10%);
+  --border-hover: rgb(var(--lift-rgb) / 18%);
+  --shadow-float: 0 0 0 1px rgb(var(--lift-rgb) / 5%), 0 10px 28px -4px rgb(var(--lift-rgb) / 20%), 0 2px 4px rgb(var(--lift-rgb) / 6%);
+  --page-swipe-shade: rgb(var(--lift-rgb) / 12%);
+  --page-swipe-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 10%), 0 0 32px rgb(var(--lift-rgb) / 16%);
+  --setup-inset-shadow: inset 0 1px 3px rgb(var(--lift-rgb) / 14%);
+  --office-wall: #cca38a;
+  --office-strong: #201a13;
+  --office-secondary: #45331f;
+  --office-tertiary: #4a3826;
+  --office-card-secondary: #61584d;
+  --office-error: #6b170c;
+  --office-dark: rgb(34 22 14 / 60%);
+  --desktop-icon-ring: inset 0 0 0 1px rgb(var(--lift-rgb) / 8%);
+  --desktop-icon-shadow: 0 8px 24px rgb(var(--lift-rgb) / 14%);
 
-  /* Controls: primary is still inverse, now dark on paper; a hover still adds one step. */
-  --state-step: rgb(40 32 20 / 6%);
+  --state-step: rgb(var(--lift-rgb) / 5%);
   --button-primary-fill: rgb(26 22 17 / 92%);
   --button-primary-fill-hover: rgb(26 22 17 / 100%);
-  --button-primary-ink: #faefe3;
+  --button-primary-ink: var(--paper-page);
 
-  /* The sidebar and the page system. */
-  --wash-context: rgb(40 32 20 / 3%);
-  --rail-tone-bright: #1a1611;
-  --rail-tone-rest: #6d6357;
-  --rail-tone-title: #443c33;
-  --rail-tone-label: #6f6559;
-  --rail-preview-shadow: 0 0 0 1px rgb(40 32 20 / 8%), 0 6px 16px rgb(40 32 20 / 10%);
-  --rail-preview-surface: #fefaf5;
-  --rail-preview-well: var(--surface-2);
-  --page-card-wash: rgb(40 32 20 / 4%);
-  --page-ring-fill: #27211b;
-  --page-ring-track: rgb(40 32 20 / 12%);
-  --composer-quiet-tone: #6f6559;
+  /* Popovers and tooltips on paper. */
+  --popover-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 12%), 0 10px 28px -4px rgb(var(--lift-rgb) / 24%);
+  --popover-line: rgb(var(--lift-rgb) / 10%);
+  --popover-well: var(--surface-recessed);
+  --link-object-face: #fbf4ea;
+  --link-object-face-hover: #fffdf9;
+  --link-object-fold: #dccdb8;
+  --link-object-rule: rgb(40 32 20 / 26%);
+  --link-object-soft: rgb(40 32 20 / 12%);
+  --link-object-shadow: drop-shadow(0 0 .5px rgb(40 32 20 / 45%)) drop-shadow(0 1.5px 2px rgb(40 32 20 / 18%));
+  --link-picture-edge: inset 0 0 0 1px rgb(40 32 20 / 12%);
+  --tooltip-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 14%), 0 6px 16px -2px rgb(var(--lift-rgb) / 24%);
+
+  /* The key on paper: a cream step, a warm press and softer shadows. */
+  --key-step: rgb(255 254 251 / 88%);
+  --key-step-press: rgb(255 255 255 / 0%);
+  --key-step-raised: rgb(255 254 251 / 72%);
+  --key-step-raised-press: rgb(255 255 255 / 0%);
+  --key-press-fill: var(--paper-well);
+  --key-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 7%), 0 1px 2px rgb(var(--lift-rgb) / 8%), 0 5px 10px -5px rgb(var(--lift-rgb) / 16%);
+  --key-press-shadow: inset 0 1px 2px rgb(var(--lift-rgb) / 14%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 0 1px rgb(var(--lift-rgb) / 10%), 0 1px 2px -1px rgb(var(--lift-rgb) / 12%);
+  --key-held: rgb(var(--lift-rgb) / 6%);
+  --key-held-card: color-mix(in srgb, rgb(var(--lift-rgb)) 6%, var(--paper-page));
+  --key-held-shadow: inset 0 1px 2px rgb(var(--lift-rgb) / 13%);
+  --key-bright-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 0 rgb(255 255 255 / 24%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 14%), 0 2px 3px rgb(var(--lift-rgb) / 18%), 0 10px 18px -6px rgb(var(--lift-rgb) / 38%);
+  --key-bright-press-shadow: inset 0 0 0 99px rgb(0 0 0 / 14%), inset 0 1px 2px rgb(0 0 0 / 26%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 14%), 0 0 1px rgb(var(--lift-rgb) / 12%), 0 1px 2px -1px rgb(var(--lift-rgb) / 16%);
+  --key-card-fill: var(--paper-card);
+  --key-card-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 2px 3px rgb(var(--lift-rgb) / 12%), 0 10px 18px -6px rgb(var(--lift-rgb) / 28%);
+  --key-card-press-shadow: inset 0 0 0 99px rgb(var(--lift-rgb) / 3%), inset 0 1px 3px rgb(var(--lift-rgb) / 30%), inset 0 0 0 1px rgb(var(--lift-rgb) / 6%), 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 0 1px rgb(var(--lift-rgb) / 10%), 0 1px 2px -1px rgb(var(--lift-rgb) / 12%);
+  --key-card-held-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 3px rgb(var(--lift-rgb) / 38%), inset 0 0 0 1px rgb(var(--lift-rgb) / 10%), 0 0 0 1px rgb(0 0 0 / 0%), 0 0 0 rgb(0 0 0 / 0%), 0 0 0 rgb(0 0 0 / 0%);
+
+  --wash-context: rgb(var(--lift-rgb) / 3%);
+  --rail-tone-bright: var(--tone-strong);
+  --rail-tone-rest: #655f52;
+  --rail-tone-title: #38332a;
+  --rail-tone-label: var(--tone-tertiary);
+  --rail-preview-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 12px 32px -6px rgb(var(--lift-rgb) / 24%), 0 2px 5px rgb(var(--lift-rgb) / 7%);
+  --rail-preview-surface: var(--paper-card);
+  --rail-preview-well: var(--paper-well);
+  --page-card-wash: var(--paper-card);
+  /* Every card wears the same thin edge, whatever draws it. */
+  --page-card-lift: 0 0 0 1px rgb(var(--lift-rgb) / 8%), 0 1px 2px rgb(var(--lift-rgb) / 5%);
+  --page-ring-fill: #28231a;
+  --page-ring-track: rgb(var(--lift-rgb) / 12%);
+  --composer-quiet-tone: var(--tone-tertiary);
+
+  /* The picture on a sidebar card at rest (WorkspaceRailCard): paper and soft grey ink. Pointed at
+     or open, the picture takes the Manager's colour instead. */
+  --scene-paper-depth: #d0c8bb;
+  --scene-paper-ink: #d5cdc0;
+  --scene-paper-mid: #e0d9cd;
+  --scene-paper-aqua: #e5ded3;
+  --scene-paper-dusk: #e7e0d5;
+  --scene-paper-gleam: #ada394;
+  --scene-paper-cream: #bbb1a3;
 
   /* Colour steps on paper. The page takes a step through colourStep (lib/stage/seams.ts), which
-     reads --light-theme-<colour>-<step> here before the dark step. The order turns round: deep
-     (the frame) is a pale wash of the fill, rest and lit come up towards it, and light, the step
+     reads --light-theme-<colour>-<step> here before the dark step. Each step has one lightness for
+     every colour and a set share of the colour's own strength, up to a limit, so no Manager is
+     louder than another. The order turns round: deep (the frame) is the palest, and light, the step
      that stands out most, goes darker than the fill. The fill is shared by both themes. The Felt 2
      avatars read the dark steps in both themes: the felt is an object, the same on any ground. */
-  --light-step-paper: #fbefe1;
-  --light-step-shade: #0b0602;
-  --light-step-deep: 22%;
-  --light-step-rest: 46%;
-  --light-step-lit: 70%;
-  --light-step-light: 78%;
-  --light-theme-colour-1-deep: color-mix(in oklab, var(--colour-1-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-1-rest: color-mix(in oklab, var(--colour-1-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-1-lit: color-mix(in oklab, var(--colour-1-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-1-light: color-mix(in oklab, var(--colour-1-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-2-deep: color-mix(in oklab, var(--colour-2-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-2-rest: color-mix(in oklab, var(--colour-2-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-2-lit: color-mix(in oklab, var(--colour-2-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-2-light: color-mix(in oklab, var(--colour-2-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-3-deep: color-mix(in oklab, var(--colour-3-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-3-rest: color-mix(in oklab, var(--colour-3-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-3-lit: color-mix(in oklab, var(--colour-3-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-3-light: color-mix(in oklab, var(--colour-3-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-4-deep: color-mix(in oklab, var(--colour-4-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-4-rest: color-mix(in oklab, var(--colour-4-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-4-lit: color-mix(in oklab, var(--colour-4-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-4-light: color-mix(in oklab, var(--colour-4-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-5-deep: color-mix(in oklab, var(--colour-5-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-5-rest: color-mix(in oklab, var(--colour-5-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-5-lit: color-mix(in oklab, var(--colour-5-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-5-light: color-mix(in oklab, var(--colour-5-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-6-deep: color-mix(in oklab, var(--colour-6-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-6-rest: color-mix(in oklab, var(--colour-6-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-6-lit: color-mix(in oklab, var(--colour-6-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-6-light: color-mix(in oklab, var(--colour-6-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-7-deep: color-mix(in oklab, var(--colour-7-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-7-rest: color-mix(in oklab, var(--colour-7-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-7-lit: color-mix(in oklab, var(--colour-7-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-7-light: color-mix(in oklab, var(--colour-7-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-8-deep: color-mix(in oklab, var(--colour-8-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-8-rest: color-mix(in oklab, var(--colour-8-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-8-lit: color-mix(in oklab, var(--colour-8-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-8-light: color-mix(in oklab, var(--colour-8-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-9-deep: color-mix(in oklab, var(--colour-9-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-9-rest: color-mix(in oklab, var(--colour-9-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-9-lit: color-mix(in oklab, var(--colour-9-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-9-light: color-mix(in oklab, var(--colour-9-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-10-deep: color-mix(in oklab, var(--colour-10-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-10-rest: color-mix(in oklab, var(--colour-10-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-10-lit: color-mix(in oklab, var(--colour-10-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-10-light: color-mix(in oklab, var(--colour-10-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-11-deep: color-mix(in oklab, var(--colour-11-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-11-rest: color-mix(in oklab, var(--colour-11-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-11-lit: color-mix(in oklab, var(--colour-11-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-11-light: color-mix(in oklab, var(--colour-11-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-12-deep: color-mix(in oklab, var(--colour-12-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-12-rest: color-mix(in oklab, var(--colour-12-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-12-lit: color-mix(in oklab, var(--colour-12-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-12-light: color-mix(in oklab, var(--colour-12-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-13-deep: color-mix(in oklab, var(--colour-13-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-13-rest: color-mix(in oklab, var(--colour-13-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-13-lit: color-mix(in oklab, var(--colour-13-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-13-light: color-mix(in oklab, var(--colour-13-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-gold-deep: color-mix(in oklab, var(--colour-gold-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-gold-rest: color-mix(in oklab, var(--colour-gold-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-gold-lit: color-mix(in oklab, var(--colour-gold-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-gold-light: color-mix(in oklab, var(--colour-gold-fill) var(--light-step-light), var(--light-step-shade));
-  --light-theme-colour-steel-deep: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-steel-rest: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-rest), var(--light-step-paper));
-  --light-theme-colour-steel-lit: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-lit), var(--light-step-paper));
-  --light-theme-colour-steel-light: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-light), var(--light-step-shade));
+  --light-theme-colour-1-deep: oklch(from var(--colour-1-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-2-deep: oklch(from var(--colour-2-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-3-deep: oklch(from var(--colour-3-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-4-deep: oklch(from var(--colour-4-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-5-deep: oklch(from var(--colour-5-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-6-deep: oklch(from var(--colour-6-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-7-deep: oklch(from var(--colour-7-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-8-deep: oklch(from var(--colour-8-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-9-deep: oklch(from var(--colour-9-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-10-deep: oklch(from var(--colour-10-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-11-deep: oklch(from var(--colour-11-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-12-deep: oklch(from var(--colour-12-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-13-deep: oklch(from var(--colour-13-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-gold-deep: oklch(from var(--colour-gold-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-steel-deep: oklch(from var(--colour-steel-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-14-deep: oklch(from var(--colour-14-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-15-deep: oklch(from var(--colour-15-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-16-deep: oklch(from var(--colour-16-fill) .885 min(c * .34, .055) h);
+  --light-theme-colour-1-rest: oklch(from var(--colour-1-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-2-rest: oklch(from var(--colour-2-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-3-rest: oklch(from var(--colour-3-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-4-rest: oklch(from var(--colour-4-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-5-rest: oklch(from var(--colour-5-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-6-rest: oklch(from var(--colour-6-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-7-rest: oklch(from var(--colour-7-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-8-rest: oklch(from var(--colour-8-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-9-rest: oklch(from var(--colour-9-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-10-rest: oklch(from var(--colour-10-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-11-rest: oklch(from var(--colour-11-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-12-rest: oklch(from var(--colour-12-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-13-rest: oklch(from var(--colour-13-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-gold-rest: oklch(from var(--colour-gold-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-steel-rest: oklch(from var(--colour-steel-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-14-rest: oklch(from var(--colour-14-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-15-rest: oklch(from var(--colour-15-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-16-rest: oklch(from var(--colour-16-fill) .82 min(c * .50, .085) h);
+  --light-theme-colour-1-lit: oklch(from var(--colour-1-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-2-lit: oklch(from var(--colour-2-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-3-lit: oklch(from var(--colour-3-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-4-lit: oklch(from var(--colour-4-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-5-lit: oklch(from var(--colour-5-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-6-lit: oklch(from var(--colour-6-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-7-lit: oklch(from var(--colour-7-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-8-lit: oklch(from var(--colour-8-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-9-lit: oklch(from var(--colour-9-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-10-lit: oklch(from var(--colour-10-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-11-lit: oklch(from var(--colour-11-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-12-lit: oklch(from var(--colour-12-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-13-lit: oklch(from var(--colour-13-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-gold-lit: oklch(from var(--colour-gold-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-steel-lit: oklch(from var(--colour-steel-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-14-lit: oklch(from var(--colour-14-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-15-lit: oklch(from var(--colour-15-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-16-lit: oklch(from var(--colour-16-fill) .835 min(c * .44, .075) h);
+  --light-theme-colour-1-light: oklch(from var(--colour-1-fill) .42 c h);
+  --light-theme-colour-2-light: oklch(from var(--colour-2-fill) .42 c h);
+  --light-theme-colour-3-light: oklch(from var(--colour-3-fill) .42 c h);
+  --light-theme-colour-4-light: oklch(from var(--colour-4-fill) .42 c h);
+  --light-theme-colour-5-light: oklch(from var(--colour-5-fill) .42 c h);
+  --light-theme-colour-6-light: oklch(from var(--colour-6-fill) .42 c h);
+  --light-theme-colour-7-light: oklch(from var(--colour-7-fill) .42 c h);
+  --light-theme-colour-8-light: oklch(from var(--colour-8-fill) .42 c h);
+  --light-theme-colour-9-light: oklch(from var(--colour-9-fill) .42 c h);
+  --light-theme-colour-10-light: oklch(from var(--colour-10-fill) .42 c h);
+  --light-theme-colour-11-light: oklch(from var(--colour-11-fill) .42 c h);
+  --light-theme-colour-12-light: oklch(from var(--colour-12-fill) .42 c h);
+  --light-theme-colour-13-light: oklch(from var(--colour-13-fill) .42 c h);
+  --light-theme-colour-gold-light: oklch(from var(--colour-gold-fill) .42 c h);
+  --light-theme-colour-steel-light: oklch(from var(--colour-steel-fill) .42 c h);
+  --light-theme-colour-14-light: oklch(from var(--colour-14-fill) .42 c h);
+  --light-theme-colour-15-light: oklch(from var(--colour-15-fill) .42 c h);
+  --light-theme-colour-16-light: oklch(from var(--colour-16-fill) .42 c h);
 
-  /* The conversation system. */
-  --cv-canvas: #faefe3;
-  --cv-well: #f2e6d7;
-  --cv-raised: #fefaf5;
-  --cv-control: #ecdecd;
-  --cv-control-hover: #e4d5c2;
-  --cv-float: #fefaf5;
-  --cv-line: rgb(40 32 20 / 9%);
-  --cv-line-strong: rgb(40 32 20 / 15%);
-  --cv-shadow-float: 0 12px 32px rgb(40 32 20 / 12%), 0 1px 3px rgb(40 32 20 / 8%);
-  --cv-t1: #1a1611;
-  --cv-t2: #312c25;
-  --cv-t3: #61584d;
-  --cv-placeholder: #8a7e6f;
+  --cv-canvas: var(--paper-page);
+  --cv-well: var(--paper-well);
+  --cv-raised: var(--paper-card);
+  --cv-control: var(--paper-control);
+  --cv-control-hover: var(--paper-control-hover);
+  --cv-list-card: var(--paper-card);
+  --cv-field: var(--paper-well);
+  --cv-float: var(--paper-page);
+  --cv-line: rgb(var(--lift-rgb) / 9%);
+  --cv-line-strong: rgb(var(--lift-rgb) / 15%);
+  --cv-shadow-float: 0 12px 32px rgb(var(--lift-rgb) / 12%), 0 1px 3px rgb(var(--lift-rgb) / 8%);
+  --cv-t1: var(--tone-strong);
+  --cv-t2: var(--tone-primary);
+  --cv-t3: var(--tone-secondary);
+  --cv-placeholder: #736c5e;
   --cv-accent: #385598;
   --cv-accent-wash: rgb(56 85 152 / 10%);
   --cv-accent-line: rgb(56 85 152 / 40%);
   --cv-danger: #ac423a;
   --cv-caution: #8f5d07;
   --cv-primary-fill: #1a1611;
-  --cv-primary-ink: #faefe3;
-  --cv-link-underline: rgb(40 32 20 / 30%);
-  --cv-chart-grid: rgb(40 32 20 / 8%);
+  --cv-primary-ink: var(--paper-page);
+  --cv-link-underline: rgb(var(--lift-rgb) / 30%);
+  --cv-chart-grid: rgb(var(--lift-rgb) / 8%);
   --cv-code-ink: #2c261f;
   --cv-syntax-keyword: #7444b8;
-  --cv-syntax-string: #44772b;
-  --cv-syntax-number: #a4560c;
+  --cv-syntax-string: #3d7026;
+  --cv-syntax-number: #984e08;
   --cv-syntax-type: #2a6a96;
-  --cv-syntax-comment: #837869;
-  --cv-system-ink: #6f6559;
-  --cv-system-action-ink: #312c25;
+  --cv-syntax-comment: #6d6658;
+  --cv-system-ink: var(--tone-tertiary);
+  --cv-system-action-ink: var(--tone-primary);
   --cv-failure-ink: #b13126;
-  --lift-rgb: 40 32 20;
   --cv-send-fill: #1a1611;
   --cv-send-fill-hover: #000000;
-  --cv-send-ink: #faefe3;
-  --cv-ask-well: #fefaf5;
-  --cv-ask-edge: #d6c7b3;
-  --cv-disabled-ink: #a19585;
+  --cv-send-ink: var(--paper-page);
+  --cv-ask-well: var(--paper-card);
+  --cv-ask-edge: var(--paper-edge);
+  --cv-ask-selected-edge: rgb(56 85 152 / 70%);
+  --cv-ask-row: var(--paper-well);
+  --cv-ask-row-selected: #e9ecf4;
+  --cv-disabled-ink: var(--tone-faint);
   --cv-shimmer-peak: #b4a898;
-  --shimmer-base: #efe2d2;
-  --shimmer-peak: #e1d2bf;
-  --shadow-dialog: 0 24px 64px rgb(40 32 20 / 18%), 0 0 0 1px rgb(40 32 20 / 6%);
+  --shimmer-base: var(--paper-well);
+  --shimmer-peak: var(--paper-control-hover);
+  --shadow-dialog: 0 24px 64px rgb(var(--lift-rgb) / 18%), 0 0 0 1px rgb(var(--lift-rgb) / 6%);
 }
-/* The softer cobalt and magenta of the gutter belong to the dark ground. */
-:root[data-theme="light"] :is([data-stage-seams], [data-review-count]) {
-  --light-theme-colour-6-deep: color-mix(in oklab, var(--colour-6-fill) var(--light-step-deep), var(--light-step-paper));
-  --light-theme-colour-9-deep: color-mix(in oklab, var(--colour-9-fill) var(--light-step-deep), var(--light-step-paper));
-}
-:root[data-theme="light"] :is(.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-composer]) {
+:root[data-theme="light"] :is(.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-proposal-header], [data-composer]) {
   --cv-accent: #385598;
   --cv-accent-wash: rgb(56 85 152 / 10%);
   --cv-accent-line: rgb(56 85 152 / 40%);
   --cv-danger: #ac423a;
-  --cv-t3: #61584d;
-  --cv-placeholder: #8a7e6f;
-  --cv-ink: #1a1611;
+  --cv-t3: var(--tone-secondary);
+  --cv-placeholder: #736c5e;
+  --cv-ink: var(--tone-strong);
   --cv-hover-ink: #000000;
   --cv-quiet-ink: #564d42;
   --cv-narration-ink: #534b40;
   --cv-narration-code-ink: #38312a;
   --cv-narration-compact-ink: #5b5246;
-  --cv-list-marker: #8a7e6f;
-  --cv-inline-code-surface: #ecdecd;
+  --cv-list-marker: #857d6d;
+  --cv-inline-code-surface: var(--paper-well);
   --cv-inline-code-ink: #2c261f;
-  --cv-surface: #fefaf5;
-  --cv-bubble: #eee0cf;
+  --cv-surface: var(--paper-card);
+  --cv-bubble: var(--paper-card);
   --cv-bubble-own: #254fc3;
-  --cv-bubble-own-ink: #fefaf5;
+  --cv-bubble-own-ink: #fff;
   --cv-queued-ink: #254fc3;
-  --cv-surface-edge: #e3d4c1;
-  --cv-code-surface: #f2e6d7;
-  --cv-control-edge: #d6c7b3;
-  --cv-media-edge: rgb(40 32 20 / 14%);
-  --cv-spinner-track: #d6c7b3;
+  --cv-surface-edge: rgb(var(--lift-rgb) / 13%);
+  --cv-code-surface: var(--paper-well);
+  --cv-control-edge: var(--paper-edge);
+  --cv-media-edge: rgb(var(--lift-rgb) / 14%);
+  --cv-spinner-track: var(--paper-edge);
   --cv-data-1: #385598;
   --cv-data-2: #b07a1f;
 }

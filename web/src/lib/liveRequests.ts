@@ -1,10 +1,11 @@
 import { LIVE_MAX_CLIENT_FRAME_BYTES, live_method, live_report, type LiveRequest, type LiveResponse } from "../../../server/live_updates/contracts";
+import { utf8ByteLength } from "./encoding";
 import { SEND_SOCKET_WAIT_MS } from "./requestLimit/config";
 
 let transport: WebSocket | null = null;
 let nextId = 0;
-// A socket drop discards the last answer for each report. A request
-// keeps its own base, since another answer can overtake it.
+// A socket drop discards the last answer for each report, but a request keeps its own base, since
+// another answer can overtake it.
 const reports = new Map<string, { path: string; digest: string; body: string }>();
 const pending = new Map<number, (answer?: LiveResponse) => void>();
 
@@ -22,8 +23,10 @@ export function answerLiveRequest(answer: LiveResponse): void {
   pending.get(answer.id)?.(answer);
 }
 
-/** Only an owner send with a durable message ID can switch transports after dispatch.
- * Both paths submit the same body against the same receipt and share one deadline. */
+/**
+ * Only an owner send with a durable message ID can switch transports after dispatch, reusing the
+ * same body and deadline.
+ */
 export function liveRequest(path: string, init: RequestInit, signal: AbortSignal,
   sendOverHttp?: () => Promise<Response>): Promise<Response> | null {
   const socket = transport;
@@ -42,7 +45,7 @@ export function liveRequest(path: string, init: RequestInit, signal: AbortSignal
   };
   if (body && body.length > LIVE_MAX_CLIENT_FRAME_BYTES) return null;
   const frame = JSON.stringify(request);
-  if (new TextEncoder().encode(frame).length > LIVE_MAX_CLIENT_FRAME_BYTES) return null;
+  if (utf8ByteLength(frame) > LIVE_MAX_CLIENT_FRAME_BYTES) return null;
 
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();

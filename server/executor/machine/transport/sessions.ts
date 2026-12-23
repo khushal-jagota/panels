@@ -1,4 +1,3 @@
-/** One native agent per loop. Request ownership includes producer and response settlement. */
 import http from 'node:http';
 import WebSocket from 'ws';
 import {
@@ -25,12 +24,10 @@ import type {
 import { HttpTimeout, http_error } from './errors.ts';
 import { ExecutorLinkAgent } from './executor_link.ts';
 import { close_preview_channel } from '../../../previews/relay.ts';
-/** Requests to the local link name `localhost`; the agent connects to the socket. */
 function request_origin(address: string): string {
   return local_server_address(address) === null ? new URL(address).origin : 'http://localhost';
 }
 interface Session {
-  /** The server address this session's agent connects to. */
   readonly address: string;
   readonly agent: http.Agent;
   readonly sockets: Map<Socket, Promise<void>>;
@@ -57,11 +54,8 @@ export async function read_bounded(
   return Buffer.concat(chunks, count);
 }
 /**
- * A JSON answer that the machine asked for with `Accept-Encoding: gzip`. An answer without an
- * encoding reads as before. A gzip answer is decoded as it streams, and the limit counts the
- * decoded bytes, so it bounds the same JSON text as an uncompressed answer and stops an
- * oversized one while decoding. `Content-Length` is the compressed size and is not used. Any
- * other encoding is refused. File transfers keep `Accept-Encoding: identity` and never come here.
+ * A gzip answer's limit must count decoded bytes, not Content-Length, which is the compressed
+ * size, or an oversized answer is read in full.
  */
 export async function read_bounded_json(response: IncomingMessage, limit: number): Promise<Buffer> {
   const coding = String(response.headers['content-encoding'] ?? '')
@@ -81,7 +75,6 @@ export async function read_bounded_json(response: IncomingMessage, limit: number
     response.unpipe(decoded);
     response.resume();
     decoded.destroy();
-    // A broken gzip stream is a bad answer. Transport failures keep their own error.
     if (String((error as NodeJS.ErrnoException).code ?? '').startsWith('Z_'))
       throw new ExecutorValidationError('executor response is not valid gzip');
     throw error;
@@ -107,7 +100,6 @@ export class HttpSessions {
   private readonly closing = new Set<Promise<void>>();
   private closed = false;
   private readonly initial_address: string;
-  /** The current server address: an HTTPS origin, or the local link's socket path. */
   get address(): string {
     return this.options.server_link?.current_url ?? this.initial_address;
   }
@@ -122,8 +114,8 @@ export class HttpSessions {
     this.options = options;
   }
   /**
-   * A preview channel owns its connection. A pooled socket can carry the pool's idle timer,
-   * which an upgrade does not clear, and that timer would destroy the live channel.
+   * A Node upgrade does not clear the pooled socket's idle timer, which would destroy a live
+   * preview channel.
    */
   async websocket(path: string, headers: Readonly<Record<string, string>>): Promise<WebSocket> {
     const session = this.session('reads');
@@ -198,7 +190,6 @@ export class HttpSessions {
       closing: false,
     };
     const retained = session;
-    // Python's keepalive timeout measures idle time, not a socket's total lifetime.
     retained.agent.on('free', (socket: Socket) => {
       if (retained.closing) socket.destroy();
       else if (settings.keepalive_timeout !== null) {
@@ -227,7 +218,6 @@ export class HttpSessions {
     );
     return operation;
   }
-  /** File work shares the captured session's settlement without an HTTP deadline. */
   async own<T>(loop: MachineLoop, work: (require_open: () => void) => Promise<T>): Promise<T> {
     const session = this.session(loop);
     const require_open = () => {
@@ -261,7 +251,13 @@ export class HttpSessions {
     });
     let failure_marked = false;
     const note_failure = () => {
-      if (!failure_marked && !this.closed && !session.closing && !request.signal?.aborted) {
+      if (
+        request.loop !== 'failures' &&
+        !failure_marked &&
+        !this.closed &&
+        !session.closing &&
+        !request.signal?.aborted
+      ) {
         failure_marked = true;
         this.options.server_link?.request_failed();
       }
@@ -305,6 +301,8 @@ export class HttpSessions {
       }
     };
     const link = this.options.server_link;
+    if (input.loop === 'failures' && link?.needs_probe())
+      throw new ServerLifecycleError('Waiting for the machine link.');
     const accepted = link?.needs_probe() ? await link.prepare(probe) : link?.current();
     const current = link?.current();
     if (
@@ -319,8 +317,10 @@ export class HttpSessions {
       throw new ServerLifecycleError('Machine HTTP session is stopped.');
     const origin = accepted?.server_url ?? this.address;
     if (local_server_address(origin) !== local_server_address(session.address)) {
-      // The address moved between the local link and HTTPS. Fresh sessions get the right agent.
-      void this.reset('The machine changed its home address.');
+      if (input.loop === 'failures') {
+        this.sessions.delete(input.loop);
+        void this.retire([session], 'The failure report address changed.');
+      } else void this.reset('The machine changed its home address.');
       throw new ServerLifecycleError('The server address changed; the HTTP sessions restart.');
     }
     const target = new URL(input.path, request_origin(origin));
@@ -402,7 +402,9 @@ export class HttpSessions {
         socket.once('timeout', read_timeout);
       }
     });
-    request.once('error', (error) => {
+    // A request can report a second error: Node hands a queued request that already failed to a
+    // later socket. An error that nobody hears ends machine code.
+    request.on('error', (error) => {
       note_failure();
       reject(error);
     });
@@ -421,7 +423,8 @@ export class HttpSessions {
           )
             throw http_error(incoming.statusCode!, await read_bounded(incoming, 16384));
           if (link) {
-            await link.accept(incoming.headers[SERVER_LOCATION_HEADER], origin, probe);
+            if (input.loop !== 'failures')
+              await link.accept(incoming.headers[SERVER_LOCATION_HEADER], origin, probe);
             link.verify(incoming.headers[SERVER_LOCATION_HEADER], origin);
           }
           return consume(incoming);
@@ -462,8 +465,6 @@ export class HttpSessions {
       resolve(value);
       return value;
     } catch (error) {
-      // A route timeout ends its waiter. Actual producers/readers remain owned
-      // below, so a host shutdown cannot mistake cancellation for cleanup.
       reject(error);
       throw error;
     } finally {
@@ -480,10 +481,12 @@ export class HttpSessions {
       session.requests.delete(request);
     }
   }
-  /** End every session. Preview channels still open get `reason` in their close frame. */
   reset(reason = 'The machine reset its connection to the home.'): Promise<void> {
     const sessions = [...this.sessions.values()];
     this.sessions.clear();
+    return this.retire(sessions, reason);
+  }
+  private retire(sessions: Session[], reason: string) {
     const actual = (async () => {
       for (const session of sessions) {
         session.closing = true;
@@ -491,7 +494,6 @@ export class HttpSessions {
         session.idle.clear();
         for (const request of session.requests)
           request.destroy(new DOMException('HTTP sessions reset', 'AbortError'));
-        // A channel already closing keeps its owner's reason and deadline.
         for (const socket of session.websockets) close_preview_channel(socket, reason);
         session.agent.destroy();
       }

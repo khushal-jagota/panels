@@ -1,22 +1,24 @@
-/** Destination writes preserve the canonical work record and its review gates. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_manager } from '../managers/data.ts';
-import { read_chief_settings, CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import {
+  ORDINARY_MANAGERS,
+  supervisor_agent_key,
+  supervisor_id,
+  ticket_manager_fields,
+} from '../managers/supervisors.ts';
+import { read_chief_settings } from '../worker_settings/service.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { ticket_locale } from '../machines/data.ts';
+import { read_present_machine, ticket_locale } from '../machines/data.ts';
 import { read_server_location } from '../server_link/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
+import { read_awaited_home, write_awaited_home } from './homes_data.ts';
+import type { AwaitedHome } from './homes_data.ts';
 import type { WorkMoveOwner, WorkMoveProof, WorkMoveStatus } from './contracts.ts';
 
-export function work_agent_key(owner: WorkMoveOwner): string {
-  return owner.kind === 'chief'
-    ? CHIEF_SETTINGS_KEY
-    : `manager_${owner.kind === 'manager' ? owner.id : ''}`;
-}
 export function read_work(sql: ReadSql, owner: WorkMoveOwner) {
   if (owner.kind === 'ticket') {
     const ticket = read_ticket(sql, owner.id);
@@ -30,10 +32,13 @@ export function read_work(sql: ReadSql, owner: WorkMoveOwner) {
       conversation_id: ticket.conversation_id,
       backend: parse_backend_instance_id(ticket.employee_backend),
       model: ticket.employee_launch_model ?? defaults?.default_model ?? null,
-      record: ticket,
+      home_move_id: null,
+      record: { ...ticket, ...ticket_manager_fields(ticket.manager_id) },
     };
   }
-  const agent_key = work_agent_key(owner);
+  const agent_key = supervisor_agent_key(owner);
+  /** Set until the home of an earlier move arrived. */
+  const home_move_id = read_awaited_home(sql, supervisor_id(owner))?.move_id ?? null;
   const conversation_id =
     sql.get<{ conversation_id: string | null }>(
       'SELECT conversation_id FROM agents WHERE agent_key=?',
@@ -47,6 +52,7 @@ export function read_work(sql: ReadSql, owner: WorkMoveOwner) {
       conversation_id,
       backend: manager.manager_launch_configuration.employee_backend,
       model: manager.manager_launch_configuration.employee_launch_model,
+      home_move_id,
       record: manager,
     };
   }
@@ -57,21 +63,28 @@ export function read_work(sql: ReadSql, owner: WorkMoveOwner) {
     conversation_id,
     backend: parse_backend_instance_id(chief.launch_defaults.employee_backend),
     model: chief.launch_defaults.employee_launch_model,
+    home_move_id,
     record: { label: chief.label, recap: chief.recap, launch_defaults: chief.launch_defaults },
   };
 }
 export function write_work_destination(
   tx: TransactionSql,
   owner: WorkMoveOwner,
-  expected: { machine_id: string; conversation_id: string | null },
+  expected: Pick<ReturnType<typeof read_work>, 'machine_id' | 'conversation_id' | 'home_move_id'>,
   machine_id: string,
   proof: WorkMoveProof,
   now: number,
+  note?: string,
+  /** The home that the new machine must bring first. */
+  home: AwaitedHome | null = null,
 ): void {
+  // The machine can be removed while the source proves its stop.
+  read_present_machine(tx, machine_id);
   const current = read_work(tx, owner);
   if (
     current.machine_id !== expected.machine_id ||
-    current.conversation_id !== expected.conversation_id
+    current.conversation_id !== expected.conversation_id ||
+    current.home_move_id !== expected.home_move_id
   )
     throw new PlannerError(
       'validation',
@@ -80,12 +93,13 @@ export function write_work_destination(
   if (current.conversation_id !== null)
     tx.run('DELETE FROM agent_launch_tokens WHERE conversation_id=?', [current.conversation_id]);
   if (owner.kind === 'ticket') {
-    apply(tx, 'move', owner.id, { machine_id, proof, now });
+    apply(tx, 'move', owner.id, { machine_id, proof, now, note });
   } else {
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id,machine_id) VALUES (?,NULL,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=NULL,machine_id=excluded.machine_id',
-      [work_agent_key(owner), machine_id],
+      [supervisor_agent_key(owner), machine_id],
     );
+    write_awaited_home(tx, supervisor_id(owner), home);
   }
 }
 export function work_move_status(sql: ReadSql): WorkMoveStatus {
@@ -104,7 +118,7 @@ export function unfinished_work(sql: ReadSql): WorkMoveOwner[] {
       )
       .map(({ id }) => ({ kind: 'ticket' as const, id })),
     ...sql
-      .all<{ id: string }>('SELECT id FROM managers WHERE settled=0 ORDER BY id')
+      .all<{ id: string }>(`SELECT id FROM ${ORDINARY_MANAGERS} WHERE settled=0 ORDER BY id`)
       .map(({ id }) => ({ kind: 'manager' as const, id })),
     { kind: 'chief' as const },
   ];

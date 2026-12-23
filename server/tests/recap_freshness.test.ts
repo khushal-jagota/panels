@@ -7,7 +7,9 @@ import { read_chief_settings, update_chief_recap } from '../worker_settings/serv
 import { ChiefResources } from '../worker_settings/resource_versions.ts';
 import { manager_workspace_document } from '../managers/views.ts';
 import { workspace_ticket } from '../tickets/workspace/views.ts';
-import { validate_recap } from '../tickets/logic/recap.ts';
+import { recap_preview, validate_recap } from '../tickets/logic/recap.ts';
+import { VIEW_CONFIG } from '../navigation/views/configuration.ts';
+import { projectRecap } from '../navigation/views/logic.ts';
 import { update_manager } from '../managers/data.ts';
 import { request_recap, RECAP_REQUEST_MESSAGE } from '../message_delivery/recap_request.ts';
 import { send_message } from '../message_delivery/service.ts';
@@ -20,8 +22,6 @@ const clock: Clock = {
   isoformat: () => new Date(now * 1000).toISOString(),
 };
 
-// Existing Ticket writes do not distinguish recap age from record age, or two
-// transitions in one second. Reuse the same database and canonical write doors.
 test('recap age survives unrelated edits and same-second stage decisions until its next write', () => {
   const db = fixture();
   let ticket = create(db, { settle_kickoff: false });
@@ -40,7 +40,6 @@ test('recap age survives unrelated edits and same-second stage decisions until i
   update({ recap: 'Manager scope' }, now);
   expect(update({ title: 'Changed title' }, now + 10).recap_updated_at).toBe(now);
   expect(update({ recap: '' }, now + 20).recap_updated_at).toBeNull();
-  // Gap: transport tests cannot prove all three canonical writers refuse atomically.
   for (const recap of [
     '🧭'.repeat(81),
     'Review t_01234567',
@@ -67,7 +66,7 @@ test('recap age survives unrelated edits and same-second stage decisions until i
     db.read(
       (sql) =>
         sql.get<{ revision: number }>(
-          "SELECT revision FROM resource_source_versions WHERE source_kind='chief-settings' AND source_id='chief_of_staff'",
+          "SELECT revision FROM resource_source_versions WHERE source_kind='workspace-manager' AND source_id='chief'",
         )!.revision,
     );
   const previousRevision = chiefRevision();
@@ -79,10 +78,17 @@ test('recap age survives unrelated edits and same-second stage decisions until i
     recap: '',
     recap_updated_at: null,
   });
+  // A recap saved before the 80-character limit is cut, so live data stays small.
+  const long = 'Legacy recap detail. '.repeat(200);
+  const cut = projectRecap({
+    recap: long,
+    recap_preview: recap_preview(long),
+  });
+  expect(Buffer.byteLength(long)).toBeGreaterThan(VIEW_CONFIG.inline_recap_bytes);
+  expect(Buffer.byteLength(cut)).toBeLessThanOrEqual(VIEW_CONFIG.inline_recap_bytes);
+  expect(cut).toBe(recap_preview(long));
 });
 
-// HTTP parity proves delivered prompt content. This direct seam also proves that
-// non-HTTP callers cannot bypass admission, and refusal cannot clear the recap.
 test('recap admission precedes clearing and sends the requester through the ordinary door', async () => {
   const db = fixture();
   const own = manager(db, 'Own scope'),
@@ -126,16 +132,13 @@ test('recap admission precedes clearing and sends the requester through the ordi
   ]);
 });
 
-// The recap tests above prove that an ask clears. They do not prove what a page reads to
-// say that a recap is awaited: an ask by any owner of a recap, never a clear by hand, and
-// a Chief page that hears of an ask even when its recap was already empty.
 test('an accepted ask is recorded until the next recap, and a clear by hand is not an ask', async () => {
   const db = fixture();
   const own = manager(db, 'Awaited scope');
   const ticket = edit(db, create(db, { manager_id: own }), { recap: '' });
   const asked = () =>
     db.read((sql) => [
-      (workspace_ticket(sql, ticket.id) as { recap_requested_at?: number | null })
+      (workspace_ticket(sql, ticket.id, OWNER) as { recap_requested_at?: number | null })
         .recap_requested_at,
       manager_workspace_document(sql, own).recap_requested_at,
       read_chief_settings(sql).recap_requested_at,
@@ -143,11 +146,8 @@ test('an accepted ask is recorded until the next recap, and a clear by hand is n
   const chief_revision = () =>
     db.read(
       (sql) =>
-        new ChiefResources().capture(
-          sql,
-          {} as FastifyRequest,
-          '/api/workers/chief-of-staff/settings',
-        )!.revision,
+        new ChiefResources().capture(sql, {} as FastifyRequest, '/api/managers/chief/settings')!
+          .revision,
     );
   expect(asked()).toEqual([null, null, null]);
   const before = chief_revision();
@@ -171,6 +171,14 @@ test('an accepted ask is recorded until the next recap, and a clear by hand is n
     );
   expect(asked()).toEqual([now, now, now]);
   expect(chief_revision()).not.toBe(before);
+  // A move of The Boss writes no setting, and an open settings page still has to show the machine.
+  const at_home = chief_revision();
+  db.write((tx) =>
+    tx.run(
+      "INSERT INTO agents(agent_key,machine_id) SELECT 'manager_chief',machine_id FROM machines WHERE is_home=0 LIMIT 1",
+    ),
+  );
+  expect(chief_revision()).not.toBe(at_home);
   edit(db, ticket, { recap: 'Written.' });
   db.write((tx) => update_manager(tx, own, { edits: { recap: 'Written.' }, clock }));
   expect(update_chief_recap(db, { recap: 'Written.' }, now).recap_updated_at).toBe(now);

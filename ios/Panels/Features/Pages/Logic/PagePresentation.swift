@@ -1,6 +1,27 @@
 import Foundation
 
 enum PagePresentation {
+    /// PageTable.svelte treats the whole column as text if any filled value is nonnumeric.
+    static func sortedRows(_ cells: [PageJSON], column: Int, ascending: Bool) -> [(Int, PageJSON)] {
+        let keys = cells.map { row -> (text: String, missing: Bool, number: Double?) in
+            let text = row.array.indices.contains(column) ? row.array[column].text : ""
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            var value = trimmed.filter { $0 != "$" && $0 != "," }
+            if value.last == "%" { value.removeLast() }
+            let number = value.wholeMatch(of: /-?[0-9]+(\.[0-9]+)?/) == nil ? nil : Double(value)
+            return (text, ["", "—", "–"].contains(trimmed), number)
+        }
+        let numeric = keys.allSatisfy { $0.missing || $0.number != nil }
+        let locale = Locale(identifier: "en")
+        return cells.indices.sorted { a, b in
+            let left = keys[a], right = keys[b]
+            if left.missing || right.missing { return !left.missing }
+            if numeric, let x = left.number, let y = right.number { return ascending ? x < y : x > y }
+            let order = left.text.compare(right.text, options: [.numeric, .caseInsensitive, .diacriticInsensitive], locale: locale)
+            return order == (ascending ? .orderedAscending : .orderedDescending)
+        }.map { ($0, cells[$0]) }
+    }
+
     static func deadlineTone(_ deadline: String?, completed: Bool, today: String?) -> String {
         guard let deadline, !deadline.isEmpty, let today else { return "neutral" }
         if completed { return "good" }

@@ -6,7 +6,7 @@ For a full backup on demand, set `ROOT` to the installation directory that conta
 "$ROOT/app/bin/panels" environment backup-current --current-app "$ROOT/app"
 ```
 
-The command reads `data/planner.db` online and prints the verified snapshot path under `data/backups`. It includes managed skills and worker settings. It checks the SQLite copy and records file checksums. Use the printed path for the isolated restore proof below. A custom installation can supply both paths explicitly.
+The command reads `data/planner.db` online and prints the verified snapshot path under `data/backups`. Use the printed path for the isolated restore proof below. A custom installation can supply both paths explicitly.
 
 The user timer runs a verified live backup every night at 02:30. It invokes the
 deployed application:
@@ -29,9 +29,6 @@ systemctl --user start panels-db-backup.service
 systemctl --user status panels-db-backup.service
 ```
 
-The deployment transaction enters through the same deployed-app command before
-replacing `current/app`. A failed backup leaves the live app unchanged.
-
 ## Inspect
 
 ```sh
@@ -41,12 +38,10 @@ cat "$SNAPSHOT/metadata.json"
 ```
 
 Only snapshots with verified metadata and matching checksums are eligible for restore.
-New snapshots cover the database and its adjacent `worker-settings/` and `skills/`
-roots when present. They omit the adjacent artifact `files/` tree. Metadata still uses
-`panels-backup-v2` and lists the captured roots. Legacy snapshots retain their original
-contents and restore any captured artifacts unchanged. Backup does not own unrelated
-entries in the user's provider homes. Successful backups retain the three newest
-verified snapshots.
+Successful backups keep only the three newest verified snapshots.
+New snapshots cover the database, `worker-settings/` and `skills/`. They do not
+include the `files/` tree. Legacy snapshots can include captured artifacts, and
+restore brings them back. The code is in `server/environments/backup/`.
 
 ## Verify recovery on isolated copies
 
@@ -89,15 +84,41 @@ systemctl --user start panels-live.service
 ```
 
 Check the local health endpoint and a known record. A new snapshot leaves the live
-`files/` tree untouched; a legacy snapshot that captured it restores that content.
-Restore validates the complete snapshot before changing live state and removes stale SQLite sidecars before replacing
-the database. If verification fails, keep live stopped and select another snapshot.
+`files/` tree untouched. A legacy snapshot that captured it restores that content.
+If verification fails, keep live stopped and select another snapshot.
+
+### A machine that the home refuses after a restore
+
+When a credential was replaced after the snapshot, the restored home knows only the old one and
+refuses the machine. Messages to its agents wait. The machine needs a new credential. It keeps its
+ID, its Tickets and its folders. Do not join it again: a join refuses an existing installation.
+
+1. Ask The Boss to run these commands. On a home with trusted sign-in, a terminal without an agent
+   identity is refused, also over Tailscale, and the apps have no button for it. `panels machine
+   list` shows the machine ID.
+
+   ```sh
+   umask 077
+   panels machine replace-credential MACHINE_ID --json > replacement-credential.json
+   ```
+
+   The command replaces the credential each time, and it shows the new one only once.
+   The Boss must run on a machine that the home accepts.
+2. Move the file privately to the machine and keep its mode `0600`.
+3. Save the credential and start the machine code again. On a Mac:
+
+   ```sh
+   ~/Deployments/PanelsExecutorTypeScript/bin/panels executor credential --file replacement-credential.json
+   launchctl kickstart -k "gui/$(id -u)/com.panels.executor.typescript"
+   ```
+
+   On Linux, use the commands in [Linux executor installation](../linux-executor/installation.md).
+4. Delete both copies of the file. In Settings → Machines, the machine must be connected.
 
 ## Daily local maintenance
 
 `panels-maintenance.service` and `.timer` run
-`environment cleanup --apply` as the `vps` user at 03:15. The command collects and
-re-proves a fresh inventory at execution time; an earlier dry run is not authority to
-remove anything.
+`environment cleanup --apply` as the `vps` user at 03:15. Without `--apply`, the
+command is a dry run.
 
-See [docs/backups.md](../../docs/backups.md) for the backup correctness model.
+See [docs/backups.md](../../docs/backups.md) for how backups work.

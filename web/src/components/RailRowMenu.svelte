@@ -1,5 +1,4 @@
 <script lang="ts" module>
-  /** The sidebar row a right-click menu belongs to, read off the row's own link. */
   export type RailRowMenuTarget =
     | { kind: "ticket"; id: string; href: string; terminal: boolean; machineId?: string; locale?: import("../lib/ticketMachines").TicketLocale }
     | { kind: "manager"; id: string; href: string; settled: boolean }
@@ -7,12 +6,11 @@
 </script>
 
 <script lang="ts">
-  /* The right-click menu on a sidebar row. Its actions are the row's own page menu, the same
-   * component the page's ••• button uses (TicketLifecycleControls, HolderActions), led by the
-   * row's link rows. It stays mounted after the menu closes, so a machine move it started
-   * keeps its dialog and what became of an action stays shown until the next row's menu. */
+  /* The menu stays mounted after it closes, so a machine move it started keeps its dialog and the
+   * action's outcome stays shown. */
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
+  import { copyToClipboard } from "../lib/clipboard";
   import { panelsOrigin } from "../lib/appPreview";
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
   import TicketLifecycleControls from "./TicketLifecycleControls.svelte";
@@ -28,25 +26,23 @@
   let error = $state<unknown>(null);
   let note = $state<string | null>(null);
 
-  const ticket = createQuery(() => ({ ...queries.ticket(target.kind === "ticket" ? target.id : ""), enabled: target.kind === "ticket" }));
+  const ticket = createQuery(() => ({ ...queries.workspaceTicket(target.kind === "ticket" ? target.id : ""), enabled: target.kind === "ticket" }));
   const manager = createQuery(() => ({ ...queries.managerWorkspaceContent(target.kind === "manager" ? target.id : ""), enabled: target.kind === "manager" }));
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: target.kind === "chief" }));
   $effect(() => { if (ticket.error || manager.error || chief.error) { error = ticket.error ?? manager.error ?? chief.error; onclose(false); } });
 
   async function copyLink(href: string): Promise<void> {
     error = null;
-    try { await navigator.clipboard.writeText(new URL(href, `${panelsOrigin()}/`).href); }
-    catch { error = new Error("The link could not be copied."); }
+    if (!await copyToClipboard(new URL(href, `${panelsOrigin()}/`).href)) {
+      error = new Error("The link could not be copied.");
+    }
   }
-  // The desktop app has one window, and it opens its own pages there, so it offers no new tab.
   const lead = $derived<PageMenuEntry[]>([
     ...(location.protocol === "panels:" ? [] : [{ id: "open-new-tab", label: "Open in new tab", run: () => void window.open(target.href, "_blank", "noopener") }]),
     { id: "copy-link", label: "Copy link", run: () => void copyLink(target.href) }
   ]);
 </script>
 
-<!-- The menu and the move dialog draw in the top layer. The move status button that each
-     page shows on its own top line stays out of the sidebar. -->
 <div class="rail-row-menu-actions">
 {#if target.kind === "ticket" && ticket.data}
   <TicketLifecycleControls ticket={ticket.data} terminal={target.terminal} machineId={target.machineId} locale={target.locale}

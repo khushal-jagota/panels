@@ -20,16 +20,42 @@ export const maki_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_MAKI_EXECUTABLE'],
     reserved_environment_prefixes: ['MAKI_'],
+    account_install: {
+      kind: 'archive',
+      version: {
+        address: 'https://github.com/tontinton/maki/releases/latest/download/sha256sums.txt',
+        pattern: / maki-(v[\d.]+)-/,
+      },
+      platforms: {
+        'linux-x64': 'x86_64-unknown-linux-musl',
+        'darwin-arm64': 'aarch64-apple-darwin',
+      },
+      archive:
+        'https://github.com/tontinton/maki/releases/download/{version}/maki-{version}-{platform}.tar.gz',
+      checksum: 'https://github.com/tontinton/maki/releases/download/{version}/sha256sums.txt',
+      program: 'maki',
+    },
     status_recipe: {
       executable_name: 'maki',
       missing_binary_diagnosis: 'Install Maki and put `maki` on PATH.',
       identity_arguments: null,
       login_command: 'maki auth login',
       registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      homebrew_packages: ['maki'],
+      native_path_marker: '/.local/bin/maki',
+      native_update_command: ['maki', 'update', '--yes'],
       manual_only_detail: 'Update Maki on the machine that runs it.',
     },
+    // Maki refuses to sign in without a terminal. Its OpenAI menu offers a device code.
+    sign_in: {
+      kind: 'command',
+      arguments: ['auth', 'login', 'openai'],
+      terminal: true,
+      answers: [{ prompt: /(\d+)\. Device code login[\s\S]*?Select \[/, send: '$1' }],
+      link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
+      code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
+    sign_out: { kind: 'command', arguments: ['auth', 'logout', 'openai'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

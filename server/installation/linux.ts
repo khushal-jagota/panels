@@ -1,4 +1,3 @@
-/** User systemd units for one new home, with loaded-fragment checks before cleanup. */
 import { lstat, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolved_path } from '../environments/paths.ts';
@@ -7,10 +6,19 @@ import { assert_release_execution } from '../environments/release/process.ts';
 import { first_machine_arguments } from './machine.ts';
 import { home_service_environment, machine_service_environment } from './environment.ts';
 import {
-  HOME_SCHEDULE_SUFFIXES,
   HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
   HOME_SERVICE_OBSERVATION_TIMEOUT_SECONDS,
+  HOME_SERVICE_STOP_TIMEOUT_SECONDS,
 } from './configuration.ts';
+import {
+  environment_lines,
+  home_machine_unit,
+  home_units,
+  MACHINE_SUFFIX,
+  SCHEDULED_SUFFIXES,
+  unit_directory,
+  unit_works_in,
+} from './service_definition.ts';
 import type {
   HomeInstallRequest,
   HomeInstallHost,
@@ -18,11 +26,6 @@ import type {
   HomeServiceRemoval,
 } from './contracts.ts';
 
-function unit_argument(value: string): string {
-  if (/[\x00-\x1f\x7f]/.test(value))
-    throw new Error('Unit values cannot contain control characters');
-  return JSON.stringify(value.replaceAll('%', '%%'));
-}
 /** A null machine environment leaves out the machine code unit: the machine already runs it. */
 export function linux_home_units(
   request: HomeInstallRequest,
@@ -30,104 +33,23 @@ export function linux_home_units(
   machine_environment: Readonly<Record<string, string>> | null,
   host: HomeInstallHost,
 ): Record<string, string> {
-  const root = request.root,
-    panels = join(root, 'app/bin/panels');
-  unit_argument(root);
-  const shared =
-    `WorkingDirectory=${root.replaceAll('%', '%%')}\n` +
-    Object.entries(environment)
-      .map(([key, value]) => `Environment=${unit_argument(key + '=' + value)}\n`)
-      .join('');
-  const oneshot = (description: string, command: readonly string[], extra = '') =>
-    `[Unit]\nDescription=${description}\n[Service]\nType=oneshot\n` +
-    shared +
-    'ExecStart=' +
-    command.map(unit_argument).join(' ') +
-    '\nKillMode=control-group\n' +
-    extra;
-  const timer = (description: string, service: string, schedule: string) =>
-    `[Unit]\nDescription=${description}\n[Timer]\n` +
-    schedule +
-    `Unit=${service}\n` +
-    '[Install]\nWantedBy=timers.target\n';
-  const scheduled: Record<
-    (typeof HOME_SCHEDULE_SUFFIXES)[number],
-    { service: string; timer: string; schedule: string }
-  > = {
-    '.maintenance': {
-      service: oneshot('Panels home maintenance', [panels, 'environment', 'cleanup', '--apply']),
-      timer: 'Daily Panels home maintenance',
-      schedule: 'OnCalendar=*-*-* 03:15:00\nPersistent=true\n',
-    },
-    '.stall-watchdog': {
-      service: oneshot(
-        'Panels home stall watchdog',
-        [
-          panels,
-          'stalls',
-          'watchdog',
-          '--db',
-          join(root, 'data/planner.db'),
-          '--state-dir',
-          join(root, 'data/stall-watchdog'),
-        ],
-        'TimeoutStartSec=300\n',
-      ),
-      timer: 'Run the Panels home stall watchdog every 30 seconds',
-      schedule: 'OnBootSec=60s\nOnUnitActiveSec=30s\nAccuracySec=5s\n',
-    },
-  };
-  const units: Record<string, string> = {
-    [request.service + '.service']:
-      '[Unit]\nDescription=Panels home\nAfter=network-online.target\n' +
-      '[Service]\nType=simple\n' +
-      shared +
-      `ExecStart=${unit_argument(join(root, 'app/bin/panels-launcher'))} serve\n` +
-      'Restart=always\nRestartSec=5\nKillMode=control-group\nTimeoutStopSec=30\nDelegate=yes\n' +
-      '[Install]\nWantedBy=default.target\n',
+  const { root, service } = request;
+  return {
+    ...home_units(root, service, environment_lines(environment)),
     ...(machine_environment && {
-      [request.service + '.machine.service']:
-        '[Unit]\nDescription=Panels machine code\n[Service]\nType=simple\n' +
-        `WorkingDirectory=${root.replaceAll('%', '%%')}/machine\n` +
-        Object.entries(machine_environment)
-          .map(([key, value]) => `Environment=${unit_argument(key + '=' + value)}\n`)
-          .join('') +
-        'ExecStart=' +
-        first_machine_arguments(request, host)
-          .map((value) => unit_argument(value.replaceAll('$', '$$')))
-          .join(' ') +
-        '\n' +
-        'Restart=always\nRestartSec=5\nKillMode=control-group\nTimeoutStopSec=90\nDelegate=yes\n' +
-        'UnsetEnvironment=NODE_OPTIONS NODE_PATH LD_PRELOAD LD_LIBRARY_PATH\n' +
-        '[Install]\nWantedBy=default.target\n',
+      [service + MACHINE_SUFFIX + '.service']: home_machine_unit(
+        root,
+        first_machine_arguments(request, host),
+        environment_lines(machine_environment),
+      ),
     }),
-    [request.service + '.backup.service']: oneshot('Panels home backup', [
-      panels,
-      'environment',
-      'backup-current',
-      '--source-db',
-      join(root, 'data/planner.db'),
-      '--backup-dir',
-      join(root, 'data/backups'),
-      '--current-app',
-      join(root, 'app'),
-    ]),
-    [request.service + '.backup.timer']: timer(
-      'Daily Panels home backup',
-      request.service + '.backup.service',
-      'OnCalendar=*-*-* 02:30:00\nPersistent=true\n',
-    ),
   };
-  for (const suffix of HOME_SCHEDULE_SUFFIXES) {
-    const name = request.service + suffix;
-    units[name + '.service'] = scheduled[suffix].service;
-    units[name + '.timer'] = timer(
-      scheduled[suffix].timer,
-      name + '.service',
-      scheduled[suffix].schedule,
-    );
-  }
-  return units;
+}
+function systemctl_seconds(args: readonly string[], observation: boolean): number {
+  if (observation) return HOME_SERVICE_OBSERVATION_TIMEOUT_SECONDS;
+  return args[0] === 'stop'
+    ? HOME_SERVICE_STOP_TIMEOUT_SECONDS
+    : HOME_SERVICE_COMMAND_TIMEOUT_SECONDS;
 }
 async function require_absent(path: string): Promise<void> {
   try {
@@ -138,7 +60,6 @@ async function require_absent(path: string): Promise<void> {
   }
   throw new Error(`The service file already exists: ${path}`);
 }
-/** `machine: false` plans the home without machine code, for a machine that already runs it. */
 export async function create_linux_home_service(
   request: HomeInstallRequest,
   host: HomeInstallHost,
@@ -151,7 +72,7 @@ export async function create_linux_home_service(
     host,
   );
   const files = Object.entries(units).map(([name, content]) => ({
-    path: join(host.account_home, '.config/systemd/user', name),
+    path: join(unit_directory(host.account_home), name),
     content,
     mode: 0o600,
   }));
@@ -166,7 +87,7 @@ export async function create_linux_home_service(
     host.command(
       ['systemctl', '--user', ...args],
       execution,
-      observation ? HOME_SERVICE_OBSERVATION_TIMEOUT_SECONDS : HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
+      systemctl_seconds(args, observation),
       allow_nonzero,
     );
   const bound_fragment = async (
@@ -222,13 +143,13 @@ export async function create_linux_home_service(
       await command(['enable', '--now', name], execution);
     },
     async start_machine(execution) {
-      const name = request.service + '.machine.service';
+      const name = request.service + MACHINE_SUFFIX + '.service';
       if (!names.includes(name)) throw new Error('This home plan has no machine code service');
       attempted.push(name);
       await command(['enable', '--now', name], execution);
     },
     async start_auxiliaries(execution) {
-      for (const suffix of ['.backup', ...HOME_SCHEDULE_SUFFIXES]) {
+      for (const suffix of SCHEDULED_SUFFIXES) {
         const name = request.service + suffix + '.timer';
         attempted.push(name);
         await command(['enable', '--now', name], execution);
@@ -239,7 +160,7 @@ export async function create_linux_home_service(
     },
     async stop(execution, assert_owned) {
       if (!attempted.length) return;
-      const machine_name = request.service + '.machine.service';
+      const machine_name = request.service + MACHINE_SUFFIX + '.service';
       for (const name of [
         ...names.filter((name) => name === machine_name),
         ...[...names].reverse().filter((name) => name !== machine_name),
@@ -270,20 +191,18 @@ export const remove_linux_home_service: HomeServiceRemoval = async (
   host,
   execution,
 ) => {
-  const directory = join(host.account_home, '.config/systemd/user');
-  const working = `WorkingDirectory=${root.replaceAll('%', '%%')}`;
-  const suffixes = ['.backup', ...HOME_SCHEDULE_SUFFIXES];
+  const directory = unit_directory(host.account_home);
   // Timers first, so a service file never leaves before the timer that starts it.
   const names = [
-    ...suffixes.map((suffix) => service + suffix + '.timer'),
-    ...suffixes.map((suffix) => service + suffix + '.service'),
+    ...SCHEDULED_SUFFIXES.map((suffix) => service + suffix + '.timer'),
+    ...SCHEDULED_SUFFIXES.map((suffix) => service + suffix + '.service'),
     service + '.service',
   ];
   const command = (args: readonly string[], observation = false, allow_nonzero = false) =>
     host.command(
       ['systemctl', '--user', ...args],
       execution,
-      observation ? HOME_SERVICE_OBSERVATION_TIMEOUT_SECONDS : HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
+      systemctl_seconds(args, observation),
       allow_nonzero,
     );
   const read = async (name: string): Promise<string | null> => {
@@ -301,7 +220,7 @@ export const remove_linux_home_service: HomeServiceRemoval = async (
   const owned = (name: string): boolean => {
     const content = contents.get(name);
     if (content == null) return false;
-    if (name.endsWith('.service')) return content.split('\n').includes(working);
+    if (name.endsWith('.service')) return unit_works_in(content, root, host.account_home);
     return (
       content.split('\n').includes(`Unit=${name.replace(/\.timer$/, '.service')}`) &&
       owned(name.replace(/\.timer$/, '.service'))

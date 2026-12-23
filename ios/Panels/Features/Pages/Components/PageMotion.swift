@@ -1,8 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// A reading that changes with the system's numeric transition: the digits that change roll
-/// the way the number moved. A held column's number moves the same way, with the state timing.
 struct PageCounter: View {
     let block: PageJSON
     let value: Double?
@@ -18,14 +16,11 @@ struct PageCounter: View {
             .foregroundStyle(PanelsTheme.strong)
             .accessibilityHidden(true)
             .overlay {
-                // Keep the animated glyphs while the native text view owns selection.
                 PanelsSelectableText(formatted, font: .monospacedDigitSystemFont(ofSize: font, weight: .medium), color: .clear, lineLimit: 1)
             }
     }
 }
 
-/// The web's range control: one highlight that slides between equal segments on the
-/// state timing, with no press dimming.
 struct PageRangeSwitch: View {
     let choices: [(String, String)]
     @Binding var selection: String
@@ -35,7 +30,7 @@ struct PageRangeSwitch: View {
         HStack(spacing: 2) {
             ForEach(choices, id: \.0) { id, label in
                 Button { if selection != id { selection = id; Haptics.play(.selection) } } label: {
-                    Text(InlineMarkdown.label(label)).panelsScaledFont(size: 12, weight: .regular).frame(maxWidth: .infinity).frame(minHeight: 36).contentShape(Rectangle())
+                    Text(InlineMarkdown.label(label)).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .regular).frame(maxWidth: .infinity).frame(minHeight: 36).contentShape(Rectangle())
                 }.buttonStyle(PagePlainPress()).foregroundStyle(selection == id ? PanelsTheme.strong : PanelsTheme.faint)
                     .accessibilityAddTraits(selection == id ? .isSelected : [])
             }
@@ -45,7 +40,7 @@ struct PageRangeSwitch: View {
                 let width = (geometry.size.width - CGFloat(max(0, choices.count - 1)) * 2) / CGFloat(max(1, choices.count))
                 RoundedRectangle(cornerRadius: 12).fill(PanelsTheme.PageKit.selectedRange)
                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PanelsTheme.PageKit.grid))
-                    .shadow(color: .black.opacity(0.2), radius: 1.5, y: 1)
+                    .shadow(color: PanelsTheme.PageKit.choiceShadow, radius: 1.5, y: 1)
                     .frame(width: width, height: geometry.size.height)
                     .offset(x: CGFloat(index) * (width + 2))
                     .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: index)
@@ -57,7 +52,6 @@ struct PageRangeSwitch: View {
     }
 }
 
-/// A button that shows no pressed state, like the web's plain buttons.
 struct PagePlainPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
@@ -76,7 +70,6 @@ struct PageSaveFailure: View {
                 }.font(.footnote).accessibilityIdentifier("page-save-error")
             }
         }
-        // Only the owner's own page writes fail here, so each new reason plays once.
         .onChange(of: session.saveError) { _, error in if error != nil { Haptics.play(.error) } }
     }
     /// A retry that fails for the same reason leaves the reason unchanged, so it plays here.
@@ -94,13 +87,10 @@ struct PagePanel: ViewModifier {
     var radius: CGFloat = PanelsTheme.PageKit.cardRadius
     func body(content: Content) -> some View {
         content.padding(padding).frame(maxWidth: .infinity, alignment: .leading)
-            .background(PanelsTheme.PageKit.surface, in: RoundedRectangle(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(PanelsTheme.PageKit.border))
+            .panelsCard(PanelsTheme.PageKit.surface, radius: radius, edge: PanelsTheme.PageKit.border)
     }
 }
 
-/// The web clears retained touch inspection when the next tap lands outside the
-/// chart. Observe that tap without cancelling the destination control's action.
 struct PageInspectionDismissal: UIViewRepresentable {
     let clear: () -> Void
     func makeCoordinator() -> Coordinator { Coordinator(clear: clear) }

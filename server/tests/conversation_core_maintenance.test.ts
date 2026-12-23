@@ -1,4 +1,3 @@
-/** Internal compaction and shutdown barriers that HTTP request lists cannot select. */
 import { expect, test, vi } from 'vitest';
 import { performance } from 'node:perf_hooks';
 import { setup } from './conversation_core_fixture.ts';
@@ -76,7 +75,6 @@ test('duplicate waits for idle compaction and runs once', async () => {
   const idle = f.store.read_conversation('core')!;
   expect(idle.automatically_compacted_through_sequence).toBeGreaterThan(0);
   expect(idle.working_turn_compacted_through_sequence).toBe(0);
-  // A vendor compaction inside the resumed work advances the working boundary.
   await child.emit(new ContextCompacted());
   await child.finish();
   await f.core.wait_until_quiescent();
@@ -99,7 +97,6 @@ test('duplicate waits for idle compaction and runs once', async () => {
       (row) => row.payload.kind === 'prompt' && row.payload.sender_message_id === 'same-id',
     ),
   ).toHaveLength(1);
-  // Send-now and queue inside the compaction window go straight in; only the idle sweep compacts.
   f.advance(50 * 60);
   expect(await f.send('straight in')).toBeInstanceOf(PromptDeliveryStarted);
   await child.finish();
@@ -216,17 +213,15 @@ test('shutdown detaches retiring children concurrently and retains an unconfirme
     .spyOn(unconfirmed, 'detach')
     .mockRejectedValue(new Error('termination remains unconfirmed'));
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  const discarding = f.core.discard_child(state, retiring);
+  f.core.discard_child(state, retiring);
   try {
     await stop_entered.promise;
-    expect(state.child).toBeNull();
     const shutdown = f.core.shutdown({ deadline: performance.now() / 1000 + 0.05 });
     reject_business(new ConversationStartAborted());
     const expired = expect(shutdown).rejects.toBeInstanceOf(ShutdownDeadlineExceeded);
     await detach_entered.promise;
     expect(first_detach).toHaveBeenCalledOnce();
     expect(failed_detach).toHaveBeenCalledOnce();
-    expect(await discarding).toBe(false);
     await expired;
     let quiescent = false;
     const actual = f.core.settled().finally(() => {
@@ -262,8 +257,6 @@ test('shutdown detaches retiring children concurrently and retains an unconfirme
     detach_release.resolve();
     raw_stop.resolve();
     reject_business(new ConversationStartAborted());
-    await discarding;
-    // The existing core fixture terminates its exact scripted children in afterEach.
   }
   console.info(
     `shutdown retiring-child connected proof: ${Math.round(performance.now() - began)} ms`,

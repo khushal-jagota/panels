@@ -1,9 +1,16 @@
 import { is_record as object } from '../../core/records.ts';
-import type { ViewRequest, ViewWindowRequest } from '../../../web/src/lib/navigation/contracts.ts';
+import type { ViewRequest, ViewWindowRequest } from '../../shared/navigation.ts';
 import { compact, digest } from './json.ts';
 import { VIEW_CONFIG } from '../views/configuration.ts';
 import { binaryCompare } from '../views/ordering.ts';
-const sections = ['rail_parents', 'rail_tickets', 'children', 'settled', 'unread'];
+const sections = [
+  'rail_parents',
+  'rail_tickets',
+  'active_tickets',
+  'children',
+  'settled',
+  'unread',
+];
 const groups = [
   'all',
   'awaiting_approval',
@@ -116,8 +123,13 @@ export function parseView(input: unknown): ViewRequest {
         !['chief', 'manager'].includes(window.owner.kind))
     )
       fail('window requires a parent');
-    if (['rail_parents', 'settled'].includes(window.section) && window.owner !== null)
+    if (
+      ['rail_parents', 'active_tickets', 'settled'].includes(window.section) &&
+      window.owner !== null
+    )
       fail('global window has no parent');
+    if (window.section === 'active_tickets' && (window.anchor !== null || window.limit !== 0))
+      fail('active Tickets have no pages');
     if (
       (!['children', 'rail_tickets'].includes(window.section) && window.group !== 'all') ||
       (window.section !== 'children' && window.child_filter !== 'all')

@@ -23,14 +23,17 @@ export function register_device(
     device_token: string;
     bundle_id: string;
     environment: APNsDevice['environment'];
+    /** The iPhone app that registered, so Remove can delete its token. */
+    client_device_id?: string | null;
     now: number;
   },
 ): number {
   sql.run(
     `INSERT INTO notification_apns_devices
-    (device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at)
-    VALUES (?,?,?,?,?,1,?,?) ON CONFLICT(owner_id,device_token,bundle_id,environment)
-    DO UPDATE SET updated_at=excluded.updated_at,registration_version=registration_version+1`,
+    (device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at,client_device_id)
+    VALUES (?,?,?,?,?,1,?,?,?) ON CONFLICT(owner_id,device_token,bundle_id,environment)
+    DO UPDATE SET updated_at=excluded.updated_at,registration_version=registration_version+1,
+    client_device_id=COALESCE(excluded.client_device_id,client_device_id)`,
     [
       randomUUID().replaceAll('-', ''),
       'owner',
@@ -39,6 +42,7 @@ export function register_device(
       options.environment,
       options.now,
       options.now,
+      options.client_device_id ?? null,
     ],
   );
   return sql.get<{ registration_version: number }>(
@@ -106,8 +110,7 @@ export function pending_deliveries(sql: TransactionSql, now: number): PendingAPN
      FROM notification_apns_deliveries d JOIN notification_apns_devices s USING(device_id)
      WHERE d.status IN ('pending','retry') AND d.next_attempt_at<=?
        AND ((d.subject_kind='ticket' AND EXISTS (SELECT 1 FROM tickets WHERE id=d.subject_id))
-         OR (d.subject_kind='manager' AND EXISTS (SELECT 1 FROM managers WHERE id=d.subject_id))
-         OR (d.subject_kind='agent' AND EXISTS (SELECT 1 FROM agents WHERE agent_key=d.subject_id)))
+         OR (d.subject_kind='manager' AND EXISTS (SELECT 1 FROM managers WHERE id=d.subject_id)))
        AND ${TASK_ALERT_IS_CURRENT}
      ORDER BY d.next_attempt_at,d.device_id LIMIT ?`,
       [now, APNS_BATCH_SIZE],

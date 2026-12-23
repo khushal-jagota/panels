@@ -1,6 +1,6 @@
 import type { NumericJSON } from '../core/http/numeric_json.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
-import type { SourceHealthSummary } from '../../web/src/lib/pageKit/contracts.ts';
+import type { SourceHealthSummary } from '../shared/pages.ts';
 import type { Dataset, DatasetResult } from '../datasets/contracts.ts';
 export type { ChartBlock as ChartInput, PageDocument as PageInput } from './contracts.ts';
 export interface DatasetReading {
@@ -15,7 +15,6 @@ export interface DatasetReading {
   matching_rows: number;
   truncated: boolean;
 }
-/** Project retained numeric markers for arithmetic without changing the authored document. */
 export function numeric_projection<T>(value: NumericJSON<T>): T {
   if (value instanceof JsonNumber) return value.value as T;
   if (Array.isArray(value)) return value.map((item) => numeric_projection(item)) as T;

@@ -10,27 +10,22 @@ import { GaugeVisual } from "./gauge-visual";
 import { ChartInspectionContent } from "./chart-inspection-content";
 
 type GaugeTone = "neutral" | "accent" | "success" | "warning" | "danger";
-/** A band that starts at `from`: the highest band the value reaches sets the tone and names the state, so it never rests on color alone. */
 export interface GaugeThreshold { from: number; tone: GaugeTone; label: string; }
-export interface GaugeProps { formatValue?: (value:number)=>string; unit?: string; value: number; min?: number; max?: number; label: string; detail?: string; tone?: GaugeTone; thresholds?: GaugeThreshold[]; target?: { value: number; label: string }; }
+export interface GaugeProps { formatValue?: (value:number)=>string; unit?: string; value: number; min?: number; max?: number; label: string; tone?: GaugeTone; thresholds?: GaugeThreshold[]; target?: { value: number; label: string }; }
 
-/** Copy enters from the side the value moved toward: a rise comes up from below, a fall drops from above. */
 const rise: Variants = { hidden: (direction: number) => ({ opacity: 0, y: `${.3 * direction}em`, filter: `blur(${motionTokens.blur.soft}px)` }), shown: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] } }, gone: (direction: number) => ({ opacity: 0, y: `${-.3 * direction}em`, filter: `blur(${motionTokens.blur.subtle}px)`, transition: { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.standard] } }) };
 // Same keys as `rise` so the settled style is identical whichever branch renders on the server.
 const fade: Variants = { hidden: { opacity: 0, y: 0, filter: "blur(0px)" }, shown: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: motionTokens.duration.instant } }, gone: { opacity: 0, y: 0, filter: "blur(0px)", transition: { duration: motionTokens.duration.instant } } };
-/** The first fill is slower and never overshoots, like a ring closing when the view opens. */
 const reveal = { ...motionTokens.spring.smooth, visualDuration: motionTokens.duration.gaugeReveal };
 
-/** New copy rises in while the old copy leaves, popped out of flow so the line never holds both. */
 function Swap({ text, direction = 1 }: { text: string; direction?: number }) {
   const reduceMotion = !!useReducedMotion();
   return <span className={styles.swap}><AnimatePresence mode="popLayout" initial={false} custom={direction}><motion.span key={text} className={styles.text} custom={direction} variants={reduceMotion ? fade : rise} initial="hidden" animate="shown" exit="gone">{text}</motion.span></AnimatePresence></span>;
 }
 
-/** A 270 degree ring open at the bottom, drawn clockwise from its lower left end. Redrawn from the sweep every frame so the round cap stays exact. */
 const arcFor = (sweep: number) => gaugeArc(sweep, 3);
 
-export function Gauge({ formatValue = value => `${Math.round(value)}%`, unit = '%', value, min = 0, max = 100, label, detail, tone = "accent", thresholds, target }: GaugeProps) {
+export function Gauge({ formatValue = value => `${Math.round(value)}%`, unit = '%', value, min = 0, max = 100, label, tone = "accent", thresholds, target }: GaugeProps) {
   const safeMax = max > min ? max : min + 1;
   const percentage = Math.min(1, Math.max(0, (value - min) / (safeMax - min)));
   const displayValue = value;
@@ -39,7 +34,6 @@ export function Gauge({ formatValue = value => `${Math.round(value)}%`, unit = '
     const text = formatValue(number);
     return displayUnit && text.endsWith(displayUnit) ? text.slice(0, -displayUnit.length) : text;
   };
-  // A target occupies its actual position on the same scale as the reading.
   const targetFraction = target ? (target.value - min) / (safeMax - min) : null;
   const showTarget = targetFraction !== null && targetFraction >= 0 && targetFraction <= 1;
   const targetInner = gaugePoint(targetFraction ?? 0, 35), targetOuter = gaugePoint(targetFraction ?? 0, 49);
@@ -79,15 +73,14 @@ export function Gauge({ formatValue = value => `${Math.round(value)}%`, unit = '
   const [filled, setFilled] = useState(false);
   const [live, setLive] = useState({ thresholdsKey, band });
   const path = useTransform(sweep, arcFor);
-  // The cap fades in over the first sliver instead of popping in as a dot.
   const arcOpacity = useTransform(sweep, current => Math.min(1, Math.max(0, current / .02)));
   const digits = useTransform(count, current => formatDigits(current));
   const [moved, setMoved] = useState({ value: displayValue, direction: 1 });
   if (moved.value !== displayValue) setMoved({ value: displayValue, direction: displayValue < moved.value ? -1 : 1 });
 
-  // The ring fills once it is seen, then springs to each new value with a little life; the count follows without overshooting.
   useEffect(() => {
-    // Reduced motion lands on the value at once; the state appears a frame later, after hydration has matched the server.
+    // Under reduced motion, the state appears a frame later, after hydration has matched the
+    // server.
     if (reduceMotion) { sweep.jump(percentage); count.jump(value); const frame = requestAnimationFrame(() => setFilled(true)); return () => cancelAnimationFrame(frame); }
     if (!inView) return;
     const arc = animate(sweep, percentage, filled ? motionTokens.spring.morph : reveal);
@@ -95,7 +88,6 @@ export function Gauge({ formatValue = value => `${Math.round(value)}%`, unit = '
     return () => { arc.stop(); number.stop(); };
   }, [count, filled, inView, percentage, value, reduceMotion, sweep]);
 
-  // The state arrives as the first fill lands. After that it follows the number on screen, so the color and label change exactly as the count crosses a threshold.
   useMotionValueEvent(count, "change", current => {
     const next = bandAt(current);
     const changed = thresholdsKey !== live.thresholdsKey || next?.from !== live.band?.from || next?.label !== live.band?.label || next?.tone !== live.band?.tone;
@@ -106,7 +98,6 @@ export function Gauge({ formatValue = value => `${Math.round(value)}%`, unit = '
   const shown = reduceMotion || !filled || thresholdsKey !== live.thresholdsKey ? band : live.band;
   const activeTone = shown?.tone ?? tone;
 
-  // Digits are right aligned in a box sized to the target number, so the ones column never jumps while counting and the group recentres on a spring.
   useEffect(() => {
     const node = sizer.current;
     if (!node || typeof ResizeObserver === "undefined") return;
@@ -140,13 +131,13 @@ export function Gauge({ formatValue = value => `${Math.round(value)}%`, unit = '
         <span className={styles.number}><motion.span className={styles.digits} style={{ width: digitsWidth }}>{digits}</motion.span>{displayUnit && <span className={styles.unit}>{displayUnit}</span>}<span ref={sizer} className={styles.sizer}>{formatDigits(displayValue)}</span></span>
         {thresholds && <span className={styles.status}><Swap text={filled ? shown?.label ?? "" : ""} direction={moved.direction} /></span>}
     </GaugeVisual>
-    <motion.div ref={tipRef} id={tooltipId} role="tooltip" className={[chartStyles.tooltip,styles.inspectionTooltip].join(' ')} style={{x:tipX,y:tipY}} data-open={inspecting||undefined} aria-hidden={!inspecting}>
+    <motion.div ref={tipRef} id={tooltipId} role="tooltip" className={[chartStyles.tooltip,styles.inspectionTooltip,'popover-panel'].join(' ')} style={{x:tipX,y:tipY}} data-open={inspecting||undefined} aria-hidden={!inspecting}>
       <ChartInspectionContent label={label} rows={[
         { key: 'actual', label: 'Current', value: formatValue(displayValue), color: 'var(--gauge-color)' },
         ...(target ? [{ key: 'target', label: 'Target', value: formatValue(target.value), color: 'var(--chart-reference)', dashed: true }] : []),
       ]} />
     </motion.div>
-    <figcaption><strong><Swap text={label} /></strong>{detail && <span className={styles.detail}><Swap text={detail} direction={moved.direction} /></span>}</figcaption>
+    <figcaption><strong><Swap text={label} /></strong></figcaption>
   </figure>;
 }
 

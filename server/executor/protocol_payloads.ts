@@ -1,14 +1,13 @@
-/** Known contents of open wire dictionaries. Generic envelopes never validate these eagerly. */
 import type { Principal } from '../core/contracts.ts';
 import type { TicketEdit } from '../tickets/contracts.ts';
 import type * as Wire from './wire.generated.ts';
-import { decode_value } from './protocol_values.ts';
 
 export interface EnvelopePayloads {
   backend_event: Wire.BackendEvent;
   cli_write: Wire.CliWrite;
   child_stopped: Wire.CommandOutcome;
   answer_application: Wire.AnswerApplication;
+  command_run_ended: Wire.CommandRunEnded;
 }
 export interface EventArgumentPayloads {
   agent_message_delta: Wire.AgentMessageDelta;
@@ -34,7 +33,7 @@ export interface EventArgumentPayloads {
   native_timers_reported: Wire.NativeTimersReported;
   backend_stream_ended: Wire.BackendStreamEnded;
 }
-/** Python accepts additional keys and extensible error/reason text in these dictionaries. */
+/** These dictionaries can carry additional keys and other error texts. */
 export type OpenPayload<T> = T & Wire.JsonObject;
 export interface CommandResultPayloads {
   prompt_accepted: {
@@ -60,7 +59,7 @@ export interface ReceiptResultPayloads {
     refusal_reason?: string;
   };
   blockers: { collection: 'blockers'; container_id: string; member_id: string; ok: boolean };
-  ticket: Wire.JsonObject; // The canonical Ticket view belongs to the Ticket writer.
+  ticket: Wire.JsonObject;
 }
 export interface CliArgumentPayloads {
   'ticket.create': { body: Wire.JsonObject };
@@ -72,16 +71,3 @@ export interface CliArgumentPayloads {
   'message.send': { body: { target: Principal; message: string; mode?: Wire.PromptDeliveryMode } };
 }
 export type ModelListPayload = Wire.BackendSnapshot;
-const envelope_roots = {
-  backend_event: 'BackendEvent',
-  cli_write: 'CliWrite',
-  child_stopped: 'CommandOutcome',
-  answer_application: 'AnswerApplication',
-} as const;
-/** Invoke at the item's original consumer boundary, after generic batch admission. */
-export function decode_envelope_payload<K extends Wire.EnvelopeKind>(
-  kind: K,
-  payload: unknown,
-): EnvelopePayloads[K] {
-  return decode_value(payload, envelope_roots[kind]) as EnvelopePayloads[K];
-}

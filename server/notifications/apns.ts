@@ -1,4 +1,3 @@
-/** The sole boundary to APNs HTTP/2, JWTs, and response reasons. */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:http2';
@@ -21,27 +20,29 @@ import {
   APNS_PAYLOAD_MAX_BYTES,
   APNS_TIMEOUT_SECONDS,
 } from './config.ts';
-/** One payload assembly point for the native text-reply contract. */
+import { is_failed_reply_tag } from './logic/failed_reply.ts';
 export function notification_payload(intent: NotificationIntent, origin: string): Buffer {
+  const failed_reply = is_failed_reply_tag(intent.tag);
+  const reply = failed_reply ? null : intent.reply;
   return Buffer.from(
     JSON.stringify({
       aps: {
         alert: { title: intent.title, body: intent.body },
         sound: 'default',
         'thread-id': intent.tag,
-        ...(intent.reply === null ? {} : { category: MESSAGE_REPLY_CATEGORY }),
+        ...(reply === null ? {} : { category: MESSAGE_REPLY_CATEGORY }),
       },
       server_url: origin,
       // iPhone build 21 understands only the older Manager route spelling.
       route: intent.route.replace(/^\/#\/workspace\/manager\//, '/#/workspace/item/'),
-      ...(intent.reply === null ? {} : { reply: intent.reply }),
+      ...(reply === null ? {} : { reply }),
+      ...(failed_reply ? { failed_reply_conversation: intent.reply?.conversation_id } : {}),
     }),
   );
 }
 export function canonical_server_origin(raw: string | null | undefined): string | null {
   if (!raw) return null;
-  // Preserve the spelling of the authority, including an explicit default port.
-  // URL.origin normalizes it, while Python returns the parsed netloc unchanged.
+  // Keep an explicit default port. URL.origin would drop it.
   const match = /^https:\/\/([^/?#]+)(\/?)(?:\?([^#]*))?(?:#(.*))?$/i.exec(raw);
   if (!match || match[1].includes('@') || match[3] || match[4]) return null;
   try {
@@ -98,13 +99,15 @@ export class TokenAPNsAdapter implements APNsAdapter {
         push_type: 'alert',
         priority: '10',
         expiration: delivery.created_at + APNS_DELIVERY_TTL_SECONDS,
-        collapse_id: createHash('sha256').update(intent.tag).digest('hex'),
+        // iOS uses this as the identifier of the notification.
+        collapse_id: is_failed_reply_tag(intent.tag)
+          ? intent.tag
+          : createHash('sha256').update(intent.tag).digest('hex'),
       },
       payload,
       options.now,
     );
   }
-  /** A Live Activity push goes to the app's own topic with the live activity push type. */
   async send_live_activity(push: LiveActivityPush, options: { now: number }): Promise<APNsResult> {
     if (!this.config.bundle_ids.includes(push.bundle_id))
       return { delivered: false, error: 'Native delivery configuration does not match' };
@@ -199,9 +202,7 @@ export class TokenAPNsAdapter implements APNsAdapter {
       const value: unknown = JSON.parse(response.body);
       if (value !== null && typeof value === 'object' && !Array.isArray(value))
         detail = value as Record<string, unknown>;
-    } catch {
-      /* malformed provider detail carries no reason */
-    }
+    } catch {}
     const reason = typeof detail.reason === 'string' ? detail.reason : null;
     const dead =
       (response.status === 410 && ['Unregistered', 'ExpiredToken'].includes(reason ?? '')) ||

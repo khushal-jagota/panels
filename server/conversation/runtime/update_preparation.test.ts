@@ -1,4 +1,3 @@
-/** An unchanged destination must not enter the update's interruption warning. */
 import { expect, test } from 'vitest';
 import type { ConversationRecord } from '../record/contracts.ts';
 import { ConversationState } from './state.ts';
@@ -6,9 +5,18 @@ import type { SqliteProcessConversationSystem } from '../system.ts';
 import { update_interrupted_work } from './update_preparation.ts';
 
 test('interruption filters active and background work by the stored destination', () => {
-  const changed = new ConversationState({ backend_key: 'codex' } as ConversationRecord);
-  const unchanged = new ConversationState({ backend_key: 'codex' } as ConversationRecord);
-  const background = new ConversationState({ backend_key: 'codex' } as ConversationRecord);
+  const changed = new ConversationState({ backend_key: 'codex' } as ConversationRecord, {
+    queue: () => [],
+    awaits_steer_answer: () => false,
+  });
+  const unchanged = new ConversationState({ backend_key: 'codex' } as ConversationRecord, {
+    queue: () => [],
+    awaits_steer_answer: () => false,
+  });
+  const background = new ConversationState({ backend_key: 'codex' } as ConversationRecord, {
+    queue: () => [],
+    awaits_steer_answer: () => false,
+  });
   changed.phase = 'starting';
   unchanged.phase = 'starting';
   const conversations = new Map([

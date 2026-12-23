@@ -1,11 +1,14 @@
-/** `panels --help` for an agent: the commands of its role, grouped by job. */
+import { CHIEF_LABEL } from '../shared/identity.ts';
 import { find_command, type CliCommand } from './declarations.ts';
 
 type Card = readonly (readonly [job: string, paths: readonly string[]])[];
 const WORKER_CARD: Card = [
-  ['Your Ticket', ['ticket show', 'ticket propose', 'conversation search', 'recap']],
+  [
+    'Your Ticket',
+    ['ticket show', 'ticket propose', 'ticket rerun', 'conversation search', 'recap'],
+  ],
   ['Create a Ticket', ['ticket schema', 'ticket create']],
-  ['Talk', ['send-message', 'message status']],
+  ['Talk', ['send-message', 'message status', 'file get']],
   ['Look around', ['agent list', 'ticket list', 'ticket history', 'manager list', 'manager show']],
 ];
 const READS: Card[number] = [
@@ -15,6 +18,7 @@ const READS: Card[number] = [
     'agent list',
     'ticket list',
     'ticket show',
+    'ticket preview',
     'ticket history',
     'conversation search',
     'manager list',
@@ -22,11 +26,16 @@ const READS: Card[number] = [
   ],
 ];
 const DECIDE: Card[number] = ['Decide', ['ticket approve', 'ticket send-back']];
+const STRUCTURES: Card[number] = [
+  'Proposals with parts',
+  ['structure schema', 'structure preview', 'structure save', 'structure show', 'structure answer'],
+];
 const STEER = [
   'ticket schema',
   'ticket create',
   'ticket assign',
   'machine move-work',
+  'machine follow-move',
   'ticket edit',
   'ticket block',
   'ticket unblock',
@@ -34,18 +43,19 @@ const STEER = [
   'ticket resume',
   'ticket delete',
   'ticket restart-worker',
+  'ticket rerun',
   'ticket request-recap',
 ];
-/** A Manager acts on its own record and on the Tickets assigned to it. */
 const MANAGER_CARD: Card = [
   ['Diagnostics', ['conversation cancellations']],
   READS,
   DECIDE,
   ['Create and steer', STEER],
+  STRUCTURES,
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
-  ['Talk', ['send-message', 'message status']],
+  ['Turn yourself into a package', ['package guide', 'package draft']],
+  ['Talk', ['send-message', 'message status', 'file get']],
 ];
-/** The Chief also creates, asks, and deletes Managers. */
 const CHIEF_CARD: Card = [
   READS,
   ['Diagnostics', ['conversation cancellations']],
@@ -61,15 +71,19 @@ const CHIEF_CARD: Card = [
       'manager request-recap',
       'manager reset',
       'chief reset',
+      'manager settle',
+      'manager archive',
+      'manager restore',
       'manager delete',
     ],
   ],
+  STRUCTURES,
   ['Your own record', ['recap', 'page show', 'page edit']],
   [
     'Publish a Ticket preview',
     ['preview prepare', 'preview register', 'preview show', 'preview stop'],
   ],
-  ['Talk', ['send-message', 'message status']],
+  ['Talk', ['send-message', 'message status', 'file get']],
 ];
 export const ROLE_CARDS: Record<'worker' | 'manager' | 'chief', Card> = {
   worker: WORKER_CARD,
@@ -102,7 +116,7 @@ export function role_card(root: CliCommand, role: keyof typeof ROLE_CARDS): stri
   const rows = card.flatMap(([, paths]) => paths).map((path) => `panels ${path}`);
   const width = Math.max(...rows.map((row) => row.length)) + 2;
   const lines = [
-    `Regular Staff commands for ${role === 'worker' ? 'a Worker' : role === 'chief' ? 'The Boss' : 'a Manager'}.`,
+    `Regular Staff commands for ${role === 'worker' ? 'a Worker' : role === 'chief' ? CHIEF_LABEL : 'a Manager'}.`,
   ];
   for (const [job, paths] of card) {
     lines.push('', `${job}:`);

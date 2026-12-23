@@ -44,18 +44,12 @@ INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
 TABLE_SCROLL_SMOKE = os.environ.get("PANELS_TABLE_SCROLL_SMOKE") == "1"
 PAGES_SMOKE = os.environ.get("PANELS_PAGES_SMOKE") == "1" or TABLE_SCROLL_SMOKE
 REPLACEMENT_SMOKE = os.environ.get("PANELS_REPLACEMENT_SMOKE") == "1"
-# Review's other card kinds beside the message fixture: a worker question, a permission
-# ask, a refused decision and a reviewer move, for the one-off Review screen walk.
 REVIEW_QUEUE = os.environ.get("PANELS_REVIEW_QUEUE") == "1"
-# A long queue, for the walk over many skipped cards:
-# 35 Tickets beside the message fixture, the history message later than 19 of them.
+ASK_DECLINE = os.environ.get("PANELS_ASK_DECLINE") == "1"
 REVIEW_LONG = os.environ.get("PANELS_REVIEW_LONG") == "1"
-# The docks under an opened artifact, and the one Markdown display, for the one-off walk:
-# a proposal and a message that link artifacts, and a long conversation with block Markdown.
 ARTIFACT_DOCK_SMOKE = APPROVAL_FEEDBACK or os.environ.get("PANELS_ARTIFACT_DOCK_SMOKE") == "1"
 FADE_REVIEW = os.environ.get("PANELS_FADE_REVIEW") == "1"
-# The permanent split-cards walk changes its fixture, so it runs alone on a fresh stub.
-# Selecting it alone turns on its split gate and the Review message fixture.
+# The split walk changes its fixture, so it runs alone on a fresh stub.
 REVIEW_SPLIT = (
     os.environ.get("PANELS_REVIEW_SPLIT") == "1"
     or os.environ.get("PANELS_OFFLINE_TEST") == "ReviewMessagesTests/testSplitCardsSkipAndReturn"
@@ -233,7 +227,6 @@ def main() -> int:
                 ),
             )
 
-    # Holder pages reuse this host and the exact authored chart catalogue from the web.
     catalogue_source = (ROOT / "ios/scripts/page-component-examples.ts").read_text()
     catalogue = (
         json.loads(
@@ -363,7 +356,6 @@ def main() -> int:
             series=[dict(name="Current", points=[dict(label="Today", value=8)])],
         ),
     ]
-    # Holder pages by holder: "chief" or a Manager id. Each carries its headline's status.
     pages: dict[str, dict[str, Any]] = (
         {"chief": holder_page([copy.deepcopy(words_chart)] + kit_blocks, "words", "attention")}
         if PAGES_SMOKE
@@ -402,25 +394,21 @@ def main() -> int:
     state: dict[str, Any] = {
         "review_skips": {},
         "offline": False,
-        # Set by /proof/artifact-revision: the dock artifact's file changes on the server.
         "artifact_revision": False,
-        # The Origin header of each write from the proof page.
         "page_posts": [],
         "slow": (
             not REVIEW_COMPLETION and not PAGES_SMOKE
             and not REACHABILITY_SMOKE and not DESIGN_REVIEW and not MACHINE_NAMES_SMOKE
             and not USAGE_CARDS_SMOKE
         ),
-        # Machines that USAGE_CARDS_SMOKE's Usage refresh asked, in order.
         "usage_refreshed": [],
         "writes": [],
         "messages": [],
         "recording": None,
         "chief_conversation": "stub",
         "tail_requests": [],
-        # Delivery faults for OfflineOperationTests, armed per kind (message, decision,
-        # read) by /proof/drop/<kinds> and /proof/lose/<kinds>. A drop closes the
-        # connection before the write; a lost response closes it after a first commit.
+        # A drop closes the connection before the write; a lost response closes it after a first
+        # commit.
         "drop": set(),
         "lose": set(),
         "dropped": [],
@@ -441,7 +429,6 @@ def main() -> int:
         refused=False,
         review_owner="chief",
         refuse_decisions=False,
-        # Conversations whose running turn waits on an ask, and the asks' own words.
         asks={},
         ask_answers=[],
     )
@@ -452,7 +439,6 @@ def main() -> int:
         state.update(slow=False, update_phase="offer", update_retry_count=0, update_reads=0)
 
     def with_card(value: dict[str, Any]) -> dict[str, Any]:
-        # The server's own card builder supplies the words, as the real home does.
         card = subprocess.run(
             ["node", "--input-type=module", "-e",
              "import { update_card } from " + json.dumps((ROOT / "server/environments/updates/logic/card.ts").as_uri()) + ";"
@@ -462,7 +448,6 @@ def main() -> int:
         return dict(value, card=json.loads(card))
 
     def update_status() -> dict[str, Any]:
-        # One-off native review data only. These are the existing update API fields.
         phase = state.get("update_phase", "offer")
         offer = phase in ("offer", "behind", "refused")
         updating = phase in ("updating", "restart")
@@ -485,7 +470,6 @@ def main() -> int:
             machine("machine-unavailable", "Workshop", "unavailable"),
         ]
         if phase == "complete":
-            # Nothing offered and every machine current: the review's "no offer" screenshot.
             for row in machines:
                 row.update(present=True, changed=False, state="current", attempt_id=None,
                            request_id=None, detail=None, can_retry=False)
@@ -509,7 +493,6 @@ def main() -> int:
             writes_admitted=not updating, write_pause_reason="update" if updating else None,
             deadline_at=attempt["deadline_at"],
             machines=machines, available_machines=available if offer else [],
-            # Progress must use the retained press snapshot, not a later candidate.
             interruption=snapshot if offer else dict(stops_agents=False, agents=[], machine_ids=[]),
             client_versions=[dict(kind="ios", device_id="review-phone", version="0.1", build=9),
                 dict(kind="desktop", device_id="review-desktop", version="1", bridge_version=2),
@@ -527,8 +510,8 @@ def main() -> int:
                         dict(label="Build 15", description="Has the paywall fix and the new icon."),
                         dict(label="Build 16", description="Adds the widget, still under test."),
                     ],
-                    multi_select=False, allow_other=True,
-                )]),
+                    multi_select=False, allow_other=True, text_only=ASK_DECLINE,
+                )], can_decline=ASK_DECLINE),
                 pending_permission_ask=None,
             ),
             "ask-permission": dict(
@@ -551,7 +534,6 @@ def main() -> int:
             tickets = {"offline-1": tickets["offline-1"]}
         tickets["offline-1"]["pending_proposal"]["created_at"] = 2
     if REVIEW_QUEUE:
-        # The Ticket page shows the waiting proposal for its stage's gating field.
         manifest["worker_types"][0]["stages"][0]["gating_field"] = "wireframe"
         tickets["offline-1"].update(
             title="Rebuild the iPhone Review queue",
@@ -568,13 +550,11 @@ def main() -> int:
                      recap="The release build is ready for its test run.", pending_proposal=None)
         tickets["ask-ticket"] = asker
     if ARTIFACT_DOCK_SMOKE:
-        # The Ticket page shows the waiting proposal and its note, as in the queue walk.
         manifest["worker_types"][0]["stages"][0]["gating_field"] = "wireframe"
         tickets["offline-1"]["pending_proposal"]["body"] = (
             "The proof is in the [dock evidence](/files/tickets/offline-1/dock-proof.md)."
         )
     if FADE_REVIEW:
-        # One-off appearance evidence, reused for the before and after captures.
         tickets["offline-1"]["pending_proposal"]["body"] += "\n\n" + "\n\n".join(
             f"Fade boundary paragraph {index}. Read the proposal, add a note, then review and merge. "
             "This repeated text must disappear smoothly above the pinned note bar."
@@ -616,8 +596,8 @@ def main() -> int:
                 ticket["proof_revision"] = approval_revision
                 proposal.update(proposal_id=approval_revision, created_at=approval_revision, body="Replacement proposal.")
         if gate["replace_proposal"]:
-            # Publish through the existing one-second navigation stream. The fixture owns
-            # this hold because the approval spinner can block XCTest's tap from returning.
+            # The fixture owns this hold because the approval spinner can block XCTest's tap from
+            # returning.
             time.sleep(2)
             status = 200
         elif gate["release"].wait(42):
@@ -699,7 +679,6 @@ def main() -> int:
             state["recording"] = None
 
     def select_workspace_fixture() -> None:
-        # Explicit selection leaves all other DESIGN_REVIEW journeys unchanged.
         if not state.get("workspace_fixture"):
             state["workspace_baseline"] = (copy.deepcopy(tickets), copy.deepcopy(pages))
         state.update(
@@ -736,7 +715,10 @@ def main() -> int:
             )
             tickets[identity] = ticket
         pages.update(
-            wren=holder_page([copy.deepcopy(checklist)], checklist["id"], "bad"),
+            wren=holder_page([
+                copy.deepcopy(checklist),
+                dict(type="text", id="evidence", text="[Release evidence](/files/tickets/offline-1/kit-proof.md)"),
+            ], checklist["id"], "bad"),
             science=holder_page([copy.deepcopy(words_chart)], "words", "good"),
         )
 
@@ -818,7 +800,6 @@ def main() -> int:
             )
             if status == "assigned":
                 value["ticket_status"] = "empty"
-            # The server sends each Ticket with its decision. This stub states it per proof status.
             value.update(
                 group={"approval": "awaiting_approval", "agent_approval": "status_awaiting_approval",
                        "assigned": "assigned"}.get(status, "agent"),
@@ -842,7 +823,6 @@ def main() -> int:
         backlogged = ticket.get("is_backlogged", False) if DESIGN_REVIEW else False
         owner = holder == {"kind": "owner", "id": "owner"}
         parked = proposal is not None and not backlogged
-        # The server sends each Ticket with its decision. This stub states it for its few shapes.
         decision = {
             "group": "backlog" if backlogged else "awaiting_approval" if parked and owner
             else "status_awaiting_approval" if parked else "agent",
@@ -882,7 +862,7 @@ def main() -> int:
                     ticket["ceiling_holder"] if DESIGN_REVIEW or REVIEW_QUEUE
                     else {"kind": "owner", "id": "owner"}
                 ),
-                "gating_field": stage.get("gating_field") if DESIGN_REVIEW else "wireframe",
+                "gating_field": stage.get("gating_field") if DESIGN_REVIEW or state.get("copy_walk") else "wireframe",
                 "proposal_field": proposal["field"] if proposal else None,
                 "proposal_id": proposal["proposal_id"] if proposal else 0,
                 "proposal_created_at": proposal["created_at"] if proposal else None,
@@ -901,7 +881,6 @@ def main() -> int:
             "value": {
                 "first_unread_owner_message_at": unread_at,
                 "owner_read_through_sequence": read,
-                "error_acknowledged_through_sequence": 0,
                 "attention": {
                     "current": {
                         "signal": {"working": False, "message_for_owner": unread},
@@ -948,14 +927,9 @@ def main() -> int:
 
         owner = state["review_owner"] if REVIEW_MESSAGES else None
         for ticket in tickets.values():
-            # A Ticket that owns the unread conversation is a message-only card here,
-            # so its conversation link opens first, as the connected case expects.
-            # "ticket-split" keeps its proposal: one card with a proposal and a message.
             message_owner = owner == "ticket" and ticket["id"] == "offline-1"
             proposal = None if message_owner else ticket["pending_proposal"]
             records[("ticket", ticket["id"])] = ticket_record(ticket, proposal)
-            # The pages smoke reaches Review for its message card only. A proposal that
-            # moved to another reviewer leaves the window.
             if (proposal and (not PAGES_SMOKE or TABLE_SCROLL_SMOKE)
                     and ticket.get("ceiling_holder", {}).get("kind", "owner") == "owner"):
                 cards[("ticket", ticket["id"])] = proposal["created_at"]
@@ -1033,7 +1007,6 @@ def main() -> int:
         for identity, read, unread_at in conversations:
             records[("conversation", identity)] = conversation_record(identity, read, unread_at)
             if REVIEW_MESSAGES:
-                # The newest message to the owner, as the server's record carries it.
                 records[("conversation", identity)]["value"]["latest_owner_message_sequence"] = (
                     8 if identity == "history" else 4 if state["new_message"] else 3
                 )
@@ -1041,7 +1014,6 @@ def main() -> int:
             conversation = conversation_record(identity, 0, None)
             waiting = bool(ask["pending_user_input"] or ask["pending_permission_ask"])
             conversation["value"]["latest_ask_at"] = ask["at"]
-            # The waiting ask in the conversation route's shape, as the server's record carries it.
             conversation["value"]["pending_ask"] = (
                 dict(kind="permission", **ask["pending_permission_ask"])
                 if ask["pending_permission_ask"]
@@ -1352,7 +1324,6 @@ def main() -> int:
             value["coverage"]["through_sequence"] = 8
             value["status"]["rest"]["latest_happened"] = {"kind": "agent_message", "excerpt": text}
         if not REVIEW_MESSAGES and not REPLACEMENT_SMOKE:
-            # Agent messages the owner has not read: an open conversation marks them read.
             for index in range(1, state["agent_messages"] + 1):
                 value["page"]["items"].append(
                     {
@@ -1373,7 +1344,6 @@ def main() -> int:
                     len(state["messages"]), 1 + state["agent_messages"]
                 )
         if ARTIFACT_DOCK_SMOKE and "/conversations/history/" not in path:
-            # A long transcript whose rows carry block Markdown, for the scroll check.
             for index in range(1, 61):
                 text = (
                     f"Rich update {index}\n\n" + DOCK_MARKDOWN
@@ -1546,8 +1516,6 @@ def main() -> int:
                     self.respond({"name": "Studio"})
                     return
                 if REVIEW_MESSAGES and name in ("review-open-chief", "review-open-summary"):
-                    # Reuse this host for the retained Review path walk. Synthetic pushes
-                    # select a different destination without popping the artifact first.
                     if not native_control_allowed():
                         self.respond({"error": "An owned device and active turn are required"}, 409)
                         return
@@ -1626,7 +1594,6 @@ def main() -> int:
                         elif action == "new":
                             state["chief_conversation"] = "replacement"
                         elif action == "saved":
-                            # Read only: the walk waits for the app's own save before it ends the app.
                             try:
                                 saved_replacement_reference()
                             except (ValueError, OSError, sqlite3.Error) as error:
@@ -1711,7 +1678,6 @@ def main() -> int:
                         if mode == "refused":
                             ticket["pending_proposal"]["proposal_id"] += 1
                         if mode == "settings":
-                            # Rare Ticket settings need a Ticket with no proposal waiting.
                             ticket["pending_proposal"] = None
                             ticket["ticket_status"] = "agent"
                             ticket["proof_revision"] = ticket.get("proof_revision", 1) + 1
@@ -1720,7 +1686,6 @@ def main() -> int:
                     self.respond({})
                     return
                 if REVIEW_MESSAGES and name == "arm-review-read":
-                    # Let the next reply land normally while the unread fetch waits.
                     state["refused"] = True
                     review_read_armed.set()
                 elif REVIEW_MESSAGES and name == "review-read-status":
@@ -1728,11 +1693,21 @@ def main() -> int:
                     return
                 elif REVIEW_MESSAGES and name == "release-review-read":
                     review_read_release.set()
+                elif name == "copy-walk":
+                    state.update(review_owner="ticket-split", copy_walk=True)
+                    ticket = tickets["offline-1"]
+                    workflow = copy.deepcopy(manifest["worker_types"][0])
+                    workflow["stages"][0]["gating_field"] = "brief"
+                    workflow["stages"].insert(0, dict(
+                        id="research", label="Research", gating_field="research", is_terminal=False,
+                    ))
+                    workflow["advance"]["research"] = ticket["stage"]
+                    workflow["fields"] = [dict(id="research", label="Research"), dict(id="brief", label="Brief")]
+                    ticket.update(workflow=workflow, employee_configuration_editable=True, field_values={"research": "Draft."})
+                    ticket["pending_proposal"].update(field="brief")
                 elif name.startswith("review-owner/"):
                     state["review_owner"] = name.split("/")[-1]
                 elif name == "review-final":
-                    # A local fixture transition clears the queue after Revisit.
-                    # It does not issue any product mutation or real conversation send.
                     with lock:
                         state["read_through"] = 4
                         state["historical_read"] = True
@@ -1741,7 +1716,6 @@ def main() -> int:
                         for ask in state["asks"].values():
                             ask.update(pending_user_input=None, pending_permission_ask=None)
                 elif REVIEW_QUEUE and name == "review-new-proposal":
-                    # Another proposal arrives while Review shows its summary.
                     with lock:
                         arrival = copy.deepcopy(tickets["offline-1"])
                         arrival.update(id="offline-new", title="Add the summary screen",
@@ -1751,14 +1725,12 @@ def main() -> int:
                             body="Show what waits, in two tones, with one quiet return button.")
                         tickets["offline-new"] = arrival
                 elif REVIEW_QUEUE and name.startswith("review-move/"):
-                    # The proposal now waits on Chief: it leaves the owner's window.
                     with lock:
                         ticket = tickets[name.split("/", 1)[1]]
                         ticket["ceiling_holder"] = {"kind": "chief", "id": "chief"}
+                        ticket["pending_proposal"]["proposal_id"] += 1
                         ticket["proof_revision"] = ticket.get("proof_revision", 1) + 1
                 elif REVIEW_LONG and name == "review-long-older":
-                    # Fifteen proposals older than every card arrive, so the skipped cards no
-                    # longer fit the first window from the top.
                     with lock:
                         for index in range(1, 16):
                             older = copy.deepcopy(tickets["offline-4"])
@@ -1766,7 +1738,6 @@ def main() -> int:
                             older["pending_proposal"].update(created_at=index / 100, proposal_id=1)
                             tickets[older["id"]] = older
                 elif REVIEW_LONG and name.startswith("review-long-change/"):
-                    # A newer proposal id on a skipped proposal: it is new again.
                     with lock:
                         ticket = tickets[name.split("/", 1)[1]]
                         ticket["pending_proposal"]["proposal_id"] += 1
@@ -1790,8 +1761,6 @@ def main() -> int:
                 elif name == "offline":
                     state["offline"] = True
                 elif name == "card-reads-offline":
-                    # Every read of a Review card's conversation fails as offline, while the
-                    # view still arrives: the phone never reads these cards.
                     state["card_reads_offline"] = True
                 elif name == "online":
                     state["offline"] = False
@@ -1844,7 +1813,6 @@ def main() -> int:
                 elif name == "stop":
                     stop_clip()
                 elif (REVIEW_QUEUE or FADE_REVIEW) and name.startswith("screenshot/"):
-                    # The one-off Review walk names each screen; simctl captures the device.
                     if not native_control_allowed():
                         self.respond({"error": "An owned device and active turn are required"}, 409)
                         return
@@ -1857,11 +1825,9 @@ def main() -> int:
                 return
             if state.get("card_reads_offline") and path.startswith(
                 "/api/conversation/conversations/"
-            ) and (path.endswith("/events") or path.count("/") == 4):
+            ) and (path.endswith("/unread-messages") or path.count("/") == 4):
                 self.drop_connection()
                 return
-            # The store's refresh reads the update status. Held here, the refresh after a
-            # reviewer change stalls as on a slow connection, until the proof releases it.
             while path == "/api/updates" and state.get("stall_refresh"):
                 time.sleep(0.1)
             if state.get("request_failed"):
@@ -1870,10 +1836,7 @@ def main() -> int:
             if path == "/api/live":
                 if state["offline"]:
                     return
-                # The navigation view and conversation tail send a fresh snapshot frame each
-                # second, so the app follows fixture changes without a change-driven read.
                 def frames(subscription):
-                    # A cold slow load holds the view's first frame as it held the snapshot read.
                     if subscription["kind"] == "navigation":
                         if state["slow"]:
                             return []
@@ -1919,13 +1882,13 @@ def main() -> int:
                     headlines=[], status_date="2026-11-04", next_refresh_at=time.time() + 3600
                 ))
                 return
-            if TABLE_SCROLL_SMOKE and path == "/api/chief/page":
+            if TABLE_SCROLL_SMOKE and path == "/api/managers/chief/page":
                 self.respond(dict(
                     page=dict(kind="headroom.page", version=1, blocks=[table_proof]),
                     page_revision=1,
                 ))
                 return
-            if TABLE_SCROLL_SMOKE and path == "/api/chief/page/readings":
+            if TABLE_SCROLL_SMOKE and path == "/api/managers/chief/page/readings":
                 self.respond(dict(
                     page_id="chief", revision=1, status="good", status_date="2026-11-04",
                     next_refresh_at=time.time() + 3600, values=[], sources=[], charts={},
@@ -1946,7 +1909,6 @@ def main() -> int:
                 self.wfile.write(content)
                 return
             if ARTIFACT_DOCK_SMOKE and path == "/api/artifact-catalog/ticket/offline-1":
-                # The Ticket page keeps its three files behind the collapsed Artifacts row.
                 self.respond(dict(revision="dock", directory="", offset=0, total=3, entries=[
                     dict(key=f"managed:{name}", path=name, label=name, kind="2",
                          href=f"/files/tickets/offline-1/{name}", directory=None, child_count=0)
@@ -1983,7 +1945,7 @@ def main() -> int:
                 )
                 return
             holder = (
-                "chief" if path.startswith("/api/chief/") else
+                "chief" if path.startswith("/api/managers/chief/") else
                 path.split("/")[3] if path.startswith("/api/managers/") else None
             )
             if (PAGES_SMOKE or state.get("workspace_fixture")) and holder in pages and (
@@ -2029,7 +1991,7 @@ def main() -> int:
                 response["date"] = query.get("date", [manual["date"]])[0]
                 self.respond(response)
                 return
-            if PAGES_SMOKE and path == "/files/tickets/offline-1/kit-proof.md":
+            if (PAGES_SMOKE or state.get("workspace_fixture")) and path == "/files/tickets/offline-1/kit-proof.md":
                 content = b"# Release evidence\nNative page artifact."
                 self.send_response(200)
                 self.send_header("Content-Type", "text/markdown")
@@ -2063,7 +2025,7 @@ def main() -> int:
                     reasoning_effort_options=["medium"], default_model_id="sol",
                     default_reasoning_effort="medium")]))
                 return
-            if state.get("workspace_fixture") and path.startswith("/api/managers/"):
+            if state.get("workspace_fixture") and path.startswith("/api/managers/") and not path.startswith("/api/managers/chief/"):
                 identity = path.split("/")[3]
                 record = workspace_records().get(("manager", identity))
                 if record and path.endswith("/conversation"):
@@ -2093,7 +2055,7 @@ def main() -> int:
                 "/files/tickets/t_8rmd1ebk/artifacts/merge-preview.html"
             ):
                 # Only the web view's own loads count; the app also reads the page once more
-                # to save its offline copy, through URLSession.
+                # through URLSession to save its offline copy.
                 with lock:
                     if "AppleWebKit" in (self.headers.get("User-Agent") or ""):
                         state["artifact_reads"]["html"] += 1
@@ -2102,7 +2064,6 @@ def main() -> int:
                     "<!doctype html><html><head><meta name='viewport' "
                     "content='width=device-width, initial-scale=1'>"
                     "</head><body><h1>Merged HTML preview " + str(read) + "</h1>"
-                    # The viewer's browser links: an image, a new window and an outside page.
                     "<p><a href='review-photo.png'>Open screenshot</a></p>"
                     "<p><a href='review-photo.png' target='_blank'>Screenshot in a new window</a></p>"
                     "<p><a href='https://example.com/outside'>Outside page</a></p>"
@@ -2117,7 +2078,6 @@ def main() -> int:
                 self.wfile.write(content)
                 return
             if ARTIFACT_LINKS_PROOF and path == "/files/tickets/t_8rmd1ebk/artifacts/ticket-notes.md":
-                # A Panels screen written as agents write it, relative to the artifact.
                 content = (b"# Ticket notes\n\n[Open the ticket](#/workspace/offline-1)\n\n"
                            b"[Review this ticket](#/review?ticket=offline-1)\n")
                 self.send_response(200)
@@ -2164,6 +2124,8 @@ def main() -> int:
                 )
             elif path == "/api/managers":
                 value = {"managers": [], "page": page}
+            elif state.get("copy_walk") and path == "/api/tickets/offline-1/workspace/fields/research":
+                value = dict(ticket_id="offline-1", field="research", value="Draft.", revision="1")
             elif path == "/api/tickets":
                 value = tickets[query["id"][0]] if "id" in query else {"tickets": [], "page": page}
             elif (
@@ -2171,18 +2133,13 @@ def main() -> int:
                 and path.endswith("/workspace")
                 and path.split("/")[3] in tickets
             ):
-                # TicketResources uses the selected workspace document, not the CLI detail read.
-                # Both decode the same Ticket controls from this fixture's retained state.
                 value = tickets[path.split("/")[3]]
             elif path == "/files/tickets/offline-1/proof.html" and REVIEW_MESSAGES:
-                # The sibling screenshot writes its line only when it loads, so the walk can
-                # tell a page with its images from a page alone.
                 content = (
                     b"<!doctype html><html><body><h1>Inline artifact proof</h1>"
                     b"<img src='shots/proof-shot.png' width='120' alt='' "
                     b"onload=\"document.getElementById('shot').textContent='Screenshot loaded'\">"
                     b"<p id='shot'></p><p id='post'></p>"
-                    # A link on the server whose connection drops, so its load fails in place.
                     b"<p><a href='broken-link'>Broken link</a></p>"
                     b"<script>fetch('page-post', {method: 'POST', body: 'proof'}).then(r => { if (r.ok) "
                     b"document.getElementById('post').textContent = 'Page post landed' })</script></body></html>"
@@ -2196,7 +2153,15 @@ def main() -> int:
             elif path == "/files/tickets/offline-1/broken-link" and REVIEW_MESSAGES:
                 self.close_connection = True
                 return
-            elif path == "/files/tickets/offline-1/shots/proof-shot.png" and REVIEW_MESSAGES:
+            elif state.get("copy_walk") and path == "/api/conversation/conversations/stub/files/missing":
+                self.respond({}, 404)
+                return
+            elif state.get("copy_walk") and path == "/api/conversation/conversations/stub/files/notes":
+                self.respond({"status": "Ready"})
+                return
+            elif (path == "/files/tickets/offline-1/shots/proof-shot.png" and REVIEW_MESSAGES) or (
+                state.get("copy_walk") and path == "/api/conversation/conversations/stub/files/photo"
+            ):
                 content = (ROOT / "ios/Panels/Assets.xcassets/AppIcon.appiconset/AppIcon.png").read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
@@ -2204,7 +2169,7 @@ def main() -> int:
                 self.end_headers()
                 self.wfile.write(content)
                 return
-            elif path.endswith("/events") and REVIEW_MESSAGES:
+            elif path.endswith("/unread-messages") and REVIEW_MESSAGES:
                 history = "/conversations/history/" in path
                 with lock:
                     hold = not history and review_read_armed.is_set()
@@ -2228,15 +2193,24 @@ def main() -> int:
                 )
                 if state["new_message"] and not history:
                     entries.append((4, "Arrived after display"))
-                value = {
-                    "events": [
-                        {"kind": "message_to_owner", "sequence": seq, "payload": {"text": text}}
-                        for seq, text in entries
-                    ]
-                }
+                mark = (8 if state["historical_read"] else 0) if history else state["read_through"]
+                value = {"owner_read_through_sequence": mark, "messages": []}
+                for seq, text in entries:
+                    if seq <= mark:
+                        continue
+                    message = dict(sequence=seq, text=text)
+                    value["messages"].append(message)
+                    if state.get("copy_walk") and seq == 3:
+                        del message["text"]
+                        message["content"] = [
+                            dict(piece="text", text=text),
+                            dict(piece="image", stored_file_id="missing", file_name="missing.png"),
+                            dict(piece="file", stored_file_id="notes", file_name="notes.json"),
+                            dict(piece="image", stored_file_id="photo", file_name="photo.png"),
+                        ]
             elif path == "/api/navigation/view/snapshot":
                 value = view_snapshot(json.loads(query["view"][0]))
-            elif path == "/api/workers/chief-of-staff/settings":
+            elif path == "/api/managers/chief/settings":
                 value = {
                     "employee_id": "chief",
                     "label": "Chief of Staff",
@@ -2257,8 +2231,6 @@ def main() -> int:
                     }
                 }
             elif path == "/api/skills":
-                # Settings' Config section reads the managed skills, as the server's
-                # read_skills_home returns them.
                 value = {
                     "skills": [
                         {"name": "panels-manager", "description": "Supervise one Manager.", "markdown_body": ""},
@@ -2274,7 +2246,7 @@ def main() -> int:
                     id="review-manager", title="Review orchestrator", tickets=[], artifacts=[]
                 )
                 value["manager"]["conversation_id"] = "stub"
-            elif path == "/api/chief/conversation":
+            elif path == "/api/managers/chief/conversation":
                 value = {"conversation_id": state["chief_conversation"]}
             elif UPDATES_SMOKE and path == "/api/updates":
                 with lock:
@@ -2343,7 +2315,10 @@ def main() -> int:
         def do_PATCH(self) -> None:
             path = urlparse(self.path).path
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or "{}")
-            if state.get("workspace_fixture") and path.startswith("/api/managers/"):
+            if state.get("copy_walk") and path == "/api/tickets/offline-1":
+                self.respond({"error": "The result changed."}, 409)
+                return
+            if state.get("workspace_fixture") and path.startswith("/api/managers/") and not path.startswith("/api/managers/chief/"):
                 identity = path.split("/")[3]
                 if identity in ("settled-one", "settled-two") and body == {"settled": False}:
                     state["workspace_reopened"].append(identity)
@@ -2362,7 +2337,7 @@ def main() -> int:
                     self.respond(ticket)
                 return
             holder = (
-                "chief" if path == "/api/chief/page" else
+                "chief" if path == "/api/managers/chief/page" else
                 path.split("/")[3]
                 if path.startswith("/api/managers/") and path.endswith("/page") else None
             )
@@ -2394,13 +2369,7 @@ def main() -> int:
                     state["usage_refreshed"].append(parse_qs(urlparse(self.path).query).get("machine_id", [""])[0])
                 self.respond({"backends": [], "usage_outcomes": []})
                 return
-            if USAGE_CARDS_SMOKE and path == "/api/conversation/usage/rates/refresh":
-                self.rfile.read(int(self.headers.get("Content-Length", "0")))
-                self.respond({"sources": []})
-                return
             if path == "/files/tickets/offline-1/page-post" and REVIEW_MESSAGES:
-                # The proof page's own write. Like the server's trusted ingress, a write
-                # whose Origin is not the server's own address is refused.
                 self.rfile.read(int(self.headers.get("Content-Length", "0")))
                 origin = self.headers.get("Origin")
                 allowed = origin is None or origin == f"http://127.0.0.1:{self.server.server_port}"
@@ -2441,7 +2410,6 @@ def main() -> int:
                 path == "/api/recap-requests"
                 or (path.startswith("/api/tickets/") and path.endswith(("/backlog", "/resume")))
             ):
-                # Rare Ticket settings wait in their sheet: answer slowly enough to see it.
                 time.sleep(3)
                 with lock:
                     state.setdefault("settings_writes", []).append(dict(path=path, body=body))
@@ -2535,8 +2503,6 @@ def main() -> int:
                     and path.endswith("/send")
                     and "owner_read_through_sequence" not in body
                 ):
-                    # Final-page Chief messages use the ordinary conversation path,
-                    # without the unread-run boundary that belongs to a Review reply.
                     state["writes"].append(body)
                     state["messages"].append(body)
                     value = {
@@ -2568,7 +2534,6 @@ def main() -> int:
                             committed = True
                         value = {"conversation_id": "stub", "fate": "started"}
                 elif path.endswith("/owner-read"):
-                    # A read only moves forward; a repeat at the same point has no effect.
                     if body["through_sequence"] > state["read_through"]:
                         state["read_through"] = body["through_sequence"]
                         state["reads"].append(body["through_sequence"])
@@ -2630,7 +2595,7 @@ def main() -> int:
                             "approve" if body["decision"] == "approve" else "sendBack"
                         )
                     value = {"receipt_contract": 1, "receipt": receipt}
-                elif path.endswith(("/permission-answers", "/user-input-answers")):
+                elif path.endswith(("/permission-answers", "/user-input-answers", "/user-input-declines")):
                     ask = state["asks"][path.split("/")[-2]]
                     ask.update(pending_user_input=None, pending_permission_ask=None)
                     state["ask_answers"].append(dict(path=path, body=body))
@@ -2644,7 +2609,6 @@ def main() -> int:
                     return
                 (output / "operations.json").write_text(json.dumps(state["writes"]))
                 if committed and kind in state["lose"]:
-                    # The write is done; the reply never reaches the phone.
                     state["lose"].discard(kind)
                     state["lost"].append({"kind": kind, "id": identity_of[kind]()})
                     (output / "delivery.json").write_text(json.dumps(self.delivery()))
@@ -2664,8 +2628,6 @@ def main() -> int:
     env["TEST_RUNNER_PANELS_REVIEW_QUEUE"] = "1" if REVIEW_QUEUE else "0"
     env["TEST_RUNNER_PANELS_REVIEW_LONG"] = "1" if REVIEW_LONG else "0"
     control = None
-    # The update review drops the listener during an expected restart, as the reachability
-    # review does, so PANELS_UPDATES_SMOKE=1 starts the same connection control.
     if REACHABILITY_SMOKE or UPDATES_SMOKE:
         port = server.server_port
 
@@ -2699,8 +2661,6 @@ def main() -> int:
         )
     try:
         if server_only:
-            # The caller owns build, test, device and deadline. This mode starts
-            # only the existing loopback fixture, with no native preflight.
             ready = {"PANELS_OFFLINE_STUB_URL": url}
             if control:
                 ready["PANELS_REACHABILITY_CONTROL_URL"] = f"http://127.0.0.1:{control.server_port}"

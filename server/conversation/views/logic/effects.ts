@@ -1,13 +1,8 @@
-/** Classify a source event without storage or framework dependencies. */
+import { MESSAGE_OUTCOMES, opensTurn } from '../../../shared/conversation.ts';
 import type { ConversationEventPayload } from '../../events.ts';
 import { in_focus, in_team } from './bodies.ts';
 import type { EventEffect } from '../projection_contracts.ts';
-export function event_effect(
-  payload: ConversationEventPayload,
-  /** Whether this tool call or background task starts a subagent (recognized_tool_calls.ts). */
-  subagent = false,
-): EventEffect {
-  // A kind that names its visibility below is shown or hidden the same in Focus and Team.
+export function event_effect(payload: ConversationEventPayload, subagent = false): EventEffect {
   const effect = (
     row_kind: EventEffect['row_kind'],
     visible?: boolean,
@@ -32,33 +27,31 @@ export function event_effect(
         settlement: true,
       });
     case 'agent_turn_started':
-      return effect('agent_turn_started', true, { opens_turn: true });
+      return effect('agent_turn_started', undefined, { opens_turn: opensTurn(payload.kind) });
     case 'background_task_started':
     case 'background_task_ended':
-      // A task is one row: its ending settles the row its start drew. An ending whose
-      // start is not in the record draws its own row.
       return effect(payload.kind, undefined, {
         lookup_kind: 'background_task',
         lookup_id: JSON.stringify([payload.task_id, payload.run_id ?? null]),
         settlement: payload.kind === 'background_task_ended',
       });
     case 'prompt':
-      return effect('prompt', undefined, {
-        opens_turn: payload.mode !== 'steer',
+      return effect(MESSAGE_OUTCOMES[payload.kind].row, undefined, {
+        opens_turn: opensTurn(payload.kind, payload.mode),
         sender_message_id: payload.sender_message_id,
         reconciles_sequence: payload.reconciles_sequence,
       });
     case 'prompt_delivery_refused':
-      return effect('prompt_refused', undefined, { sender_message_id: payload.sender_message_id });
+      return effect(MESSAGE_OUTCOMES[payload.kind].row, undefined, {
+        sender_message_id: payload.sender_message_id,
+      });
     case 'prompt_delivery_uncertain':
-      return effect('prompt_uncertain', undefined, {
+      return effect(MESSAGE_OUTCOMES[payload.kind].row, undefined, {
         sender_message_id: payload.sender_message_id,
       });
     case 'prompt_discarded':
-      // A message taken back to be edited is not a discarded message: its words are in the
-      // composer, so it leaves the transcript with no row, in either lens.
       if (payload.withdrawn_for_edit) return effect(null, false);
-      return effect('prompt_discarded', undefined, {
+      return effect(MESSAGE_OUTCOMES[payload.kind].row, undefined, {
         sender_message_id: payload.sender_message_id,
       });
     case 'agent_message':
@@ -122,6 +115,8 @@ export function event_effect(
       return effect('system_notice');
     case 'ticket_created':
       return effect('ticket_created', true);
+    case 'package_drafted':
+      return effect('package_drafted', true);
     case 'proposal_filed':
     case 'proposal_decided':
       return effect(payload.kind);

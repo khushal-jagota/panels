@@ -3,11 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createDatabaseFromSeed, createReadAccess } from '../core/database/index.ts';
 import { application_schema_seed } from '../core/database/admission.ts';
 import { loadConfig } from '../core/config.ts';
-import { buildClock } from '../core/clock.ts';
+import { TestClock } from '../core/clock.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import { registerCoreRoutes } from '../core/routes.ts';
 import {
@@ -20,8 +20,8 @@ import { client_version_meta } from './meta.ts';
 import { list_client_versions } from './data.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 
-// Distinct risk: a native forward without Origin bypasses compatibility, or a rejected
-// declaration disappears from diagnostics. Reuse Fastify inject and the schema seed.
+// Risk: a native forward without Origin bypasses compatibility, or a rejected declaration
+// disappears from diagnostics.
 test('declared versions gate incompatible reads and writes and accepted device versions survive a database reopen', async () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-client-versions-'));
   const path = join(root, 'test.sqlite');
@@ -32,9 +32,19 @@ test('declared versions gate incompatible reads and writes and accepted device v
     PLAN_TEST_MODE: '1',
     PLAN_APP_SHA: 'a'.repeat(40),
   });
-  const clock = buildClock(config);
+  const clock = new TestClock('2026-12-22T12:00:00Z');
+  const before_write = vi.fn();
   const admission = new WriteAdmission(join(root, 'barrier'));
-  installMiddleware(app, config, admission, undefined, { database, clock });
+  installMiddleware(app, config, admission, undefined, {
+    database: {
+      ...database,
+      write(work, options) {
+        before_write();
+        return database.write(work, options);
+      },
+    },
+    clock,
+  });
   await registerCoreRoutes(app, config, clock, root, database);
   let writes = 0;
   app.post('/api/write', async () => {
@@ -43,8 +53,7 @@ test('declared versions gate incompatible reads and writes and accepted device v
   });
   let close_during_content = false;
   let escaped_start: (() => boolean) | null = null;
-  app.post('/api/chief/conversation/send', async () => {
-    // Cross the real boundary: admission closes after the handler accepts the send.
+  app.post('/api/managers/chief/conversation/send', async () => {
     if (close_during_content) {
       await Promise.resolve();
       admission.close('update', 'sends_closed');
@@ -99,7 +108,7 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(meta.headers['cache-control']).toBe('no-store');
     expect(meta.json()).toEqual({
       test_mode: true,
-      ios_home_compatibility_level: 1,
+      ios_home_compatibility_level: 2,
       app_sha: 'a'.repeat(40),
       compatibility: CLIENT_COMPATIBILITY,
       screens: null,
@@ -114,12 +123,41 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(
       (await app.inject({ method: 'POST', url: '/api/write', headers: headers(newer) })).statusCode,
     ).toBe(200);
-    // The record describes the last version sent, even when the endpoint does not exist.
     const latest = { ...newer, version: '0.0.3' };
     expect((await app.inject({ url: '/api/missing', headers: headers(latest) })).statusCode).toBe(
       404,
     );
     expect(saved()).toEqual([latest]);
+    // Risk: each read waits for a disk write again, "last used" stops, or a failed save fails the
+    // read that it follows.
+    const last_used = () =>
+      database.read((sql) =>
+        sql.get<{ at: number }>(
+          "SELECT last_seen_at AS at FROM client_versions WHERE kind='desktop'",
+        ),
+      )!.at;
+    const read_page = async () =>
+      (await app.inject({ url: '/api/meta', headers: headers(latest) })).statusCode;
+    const first_used = last_used();
+    before_write.mockClear();
+    clock.set('2026-12-22T12:00:59Z');
+    expect(await read_page()).toBe(200);
+    expect(before_write).not.toHaveBeenCalled();
+    clock.set('2026-12-22T12:01:00Z');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    before_write.mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    expect(await read_page()).toBe(200);
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+    expect(last_used()).toBe(first_used);
+    expect(await read_page()).toBe(200);
+    expect(last_used()).toBe(first_used + 60);
+    // The clock was wrong and goes back.
+    clock.set('2026-12-22T11:00:00Z');
+    expect(await read_page()).toBe(200);
+    expect(last_used()).toBe(first_used - 3600);
     config.trusted_ingress_provider = 'tailscale';
     config.trusted_ingress_allowed_login = 'owner@example.test';
     config.trusted_ingress_canonical_origin = 'https://panels.example';
@@ -142,10 +180,8 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(
       (await app.inject({ url: '/api/meta', headers: { 'x-panels-client': '{bad' } })).statusCode,
     ).toBe(400);
-    // Old native clients decode strings but misclassify the renamed status (builds 9-10), read a
-    // send accepted for delivery as final and lose Try Again for a later refusal (builds 11-12),
-    // or follow live updates over the retired event streams (builds 13-15, desktop bridge 2).
-    // Refuse ordinary reads and actions while the old shell can follow its current update.
+    // Native builds 9-15 misread a renamed status, treat accepted sends as final, or follow
+    // retired event streams.
     const before_old_clients = writes;
     const old_desktop = headers({ ...identity, bridge_version: 2 });
     expect((await app.inject({ url: '/api/ticket-status', headers: old_desktop })).statusCode).toBe(
@@ -211,17 +247,22 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(old_page.statusCode).toBe(409);
     expect(old_page.headers['x-panels-write-admitted']).toBe('false');
     expect(old_page.json().error.code).toBe('screens_outdated');
-    // Only explicit pre-admission refusals permit the client to retain and retry a write.
     const before_refusals = writes;
     admission.close('update', 'sends_closed');
-    const draining = await app.inject({ method: 'POST', url: '/api/chief/conversation/send' });
+    const draining = await app.inject({
+      method: 'POST',
+      url: '/api/managers/chief/conversation/send',
+    });
     expect(draining.statusCode).toBe(503);
     expect(draining.headers['x-panels-write-admitted']).toBe('false');
     expect(draining.json().error.code).toBe('update_in_progress');
     expect(writes).toBe(before_refusals);
     admission.reopen('update');
     close_during_content = true;
-    const accepted = await app.inject({ method: 'POST', url: '/api/chief/conversation/send' });
+    const accepted = await app.inject({
+      method: 'POST',
+      url: '/api/managers/chief/conversation/send',
+    });
     expect(accepted.statusCode).toBe(200);
     expect(writes).toBe(before_refusals + 1);
     // An inherited async scope must not authorize a start after the handler settles.
@@ -255,8 +296,8 @@ test('declared versions gate incompatible reads and writes and accepted device v
   }
 });
 
-// Distinct risk: metadata advertises a downloaded release or disagrees with the machine
-// admission boundaries. File fixtures and the shared policy prove this without a server.
+// Risk: metadata advertises a downloaded release or disagrees with the machine admission
+// boundaries.
 test('metadata describes optional installed release facts and the actual compatibility boundaries', () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-version-meta-'));
   try {
@@ -288,7 +329,6 @@ test('metadata describes optional installed release facts and the actual compati
     expect(supported_machine_versions(min - 1, CLIENT_COMPATIBILITY.outbox_format)).toBe(false);
     expect(supported_machine_versions(max + 1, CLIENT_COMPATIBILITY.outbox_format)).toBe(false);
     expect(supported_machine_versions(min, CLIENT_COMPATIBILITY.outbox_format + 1)).toBe(false);
-    // The update offer warns only about a device this release still serves.
     const minimum_build = CLIENT_COMPATIBILITY.ios.minimum_build;
     const device = { device_id: 'one', version: '1' };
     expect(client_supported_now({ ...device, kind: 'ios', build: minimum_build })).toBe(true);

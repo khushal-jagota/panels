@@ -1,9 +1,8 @@
 import XCTest
 import UIKit
 
-/// The edit menu decides whether an image-only clipboard can paste, so only the real
-/// SwiftUI host proves it. Reuses the conversation loopback stub, whose send waits three
-/// seconds, to see the pending message's previews.
+/// The edit menu decides whether an image-only clipboard can paste, so only the real SwiftUI host
+/// proves it.
 final class ComposerAttachmentTests: XCTestCase {
     @MainActor func testPasteRemoveAndSendPreview() async throws {
         continueAfterFailure = false
@@ -28,9 +27,7 @@ final class ComposerAttachmentTests: XCTestCase {
             XCTAssertTrue(item.waitForExistence(timeout: 3), "Paste is missing from the edit menu")
             item.tap()
         }
-        // A picture is copied in another app, as the owner does: the app learns of a clipboard
-        // change from another process when it becomes active again. Changed while the app
-        // stays in front, the menu offers no Paste for a picture until a key is pressed.
+        // A clipboard change from another app reaches this app only when it becomes active again.
         func copyFromAnotherApp(_ copy: () -> Void) async throws {
             XCUIDevice.shared.press(.home)
             copy()
@@ -59,8 +56,7 @@ final class ComposerAttachmentTests: XCTestCase {
         XCTAssertEqual(tiles.count, 1)
 
         app.buttons["Send message"].tap()
-        let thread = app.scrollViews["conversation-thread"]
-        // The saved message shows at once with its preview; there is no sending note.
+        let thread = app.collectionViews["conversation-thread"]
         XCTAssertTrue(thread.descendants(matching: .any).matching(identifier: "conversation-attachment").firstMatch.waitForExistence(timeout: 3))
         XCTAssertEqual(tiles.count, 0)
         capture("sending-with-preview")

@@ -2,7 +2,6 @@
 import { createInterface } from 'node:readline';
 import { dangerous_mode_policy } from './dangerous_mode_policy.ts';
 const [entry, resource, choice, saved, access] = process.argv.slice(2);
-// Dangerous mode: MastraCode's own full access. Otherwise it denies every tool that asks.
 const dangerous_mode = access === 'dangerous_mode';
 function emit(value: object) {
   process.stdout.write(JSON.stringify(value) + '\n');
@@ -11,7 +10,16 @@ async function main() {
   console.log = console.error;
   process.env.MASTRACODE_DISABLE_TITLE_GENERATION = '1';
   const { createMastraCode, runMC, denyPolicy, autoApprovePolicy } = await import(entry);
-  const policy = dangerous_mode ? dangerous_mode_policy(autoApprovePolicy, denyPolicy) : denyPolicy;
+  const policy = dangerous_mode
+    ? dangerous_mode_policy(autoApprovePolicy, denyPolicy)
+    : {
+        onToolApproval: denyPolicy.onToolApproval,
+        onSuspension: (event: { toolName: string; suspendPayload?: { kind?: string } }) =>
+          event.toolName === 'request_access' &&
+          event.suspendPayload?.kind === 'sandbox_access_request'
+            ? { resumeData: 'No' }
+            : denyPolicy.onSuspension(event),
+      };
   const boot = await createMastraCode({
     cwd: process.cwd(),
     createInitialThread: false,

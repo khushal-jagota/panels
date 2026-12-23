@@ -1,4 +1,3 @@
-/** Verified online snapshots in the existing backup-v2 format. */
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
@@ -23,19 +22,20 @@ import {
   expand_path,
   resolved_path,
   is_symlink,
-  is_directory,
   is_file,
   relative_manifest,
   managed_files_valid,
   sha256_file,
   SNAPSHOT_FORMAT,
-  is_verified_snapshot,
-  verified_snapshot_retention_plan,
+  check_snapshot,
+  apply_retention,
+  file_version,
+  snapshot_version,
+  type CheckedSnapshot,
   verified_snapshots,
   missing,
 } from './evidence.ts';
 
-/** Tells the owner that a copy failed SQLite's integrity check. Never throws. */
 export type IntegrityAlarm = (sourceDatabase: string) => Promise<void>;
 
 const TEMPORARY_PREFIX = '.backup-';
@@ -55,7 +55,6 @@ export async function managed_file_roots(
   };
 }
 
-/** Follow only the source root. Preserve every descendant link. */
 export async function copy_managed_tree(source: string, destination: string): Promise<void> {
   await fs.cp(await fs.realpath(source), destination, {
     recursive: true,
@@ -100,10 +99,6 @@ async function capture_managed_files(
   };
 }
 
-/**
- * While the home still serves: a provisional online copy, in a temporary
- * folder of the backup directory. The update's stopped capture publishes it.
- */
 export async function stage_database_copy(
   sourceDatabase: string,
   backupDirectory: string,
@@ -124,8 +119,8 @@ export async function stage_database_copy(
 }
 
 /**
- * One update prepares at a time, so a staged copy that is already here belongs to an earlier
- * attempt that ended without its installer. The update removes it before it measures space.
+ * One update prepares at a time, so an existing staged copy is from an ended attempt; remove it
+ * before measuring space.
  */
 export async function remove_staged_copies(backupDirectory: string): Promise<void> {
   let names: string[];
@@ -139,7 +134,6 @@ export async function remove_staged_copies(backupDirectory: string): Promise<voi
     if (name.startsWith(STAGED_PREFIX)) await remove_temporary(join(backupDirectory, name));
 }
 
-/** A staged copy is a temporary folder of the backup directory, under its own prefix. */
 export async function is_staged_copy(path: string, backupDirectory: string): Promise<boolean> {
   const resolved = await resolved_path(path);
   return (
@@ -174,8 +168,7 @@ function stopped_reader(source: string, job: 'integrity' | 'digest'): Promise<st
   });
 }
 
-/** All three readers must finish under the same checkpoint and empty-WAL guard.
- * Alert only once the read transaction closes. The alarm itself can write. */
+/** Alert only once the read transaction closes; the alarm itself can write. */
 async function catch_up_staged_image(
   source: string,
   image: string,
@@ -249,9 +242,8 @@ async function remove_temporary(temporary: string): Promise<void> {
 }
 
 /**
- * Without a staged copy: an online copy, its full integrity check and sha256, then retention.
- * With one, the source must be stopped: the staged copy catches up to it, and retention waits
- * for `verify_update_snapshot` after the home serves again.
+ * With a staged copy the source must be stopped, and retention waits for verify_update_snapshot
+ * after the home serves again.
  */
 export async function create_database_backup(
   sourceDatabase: string,
@@ -278,6 +270,7 @@ export async function create_database_backup(
   try {
     const image = join(temporary, 'database.sqlite');
     let sha256: string;
+    let imageVersion: string | undefined;
     if (stagedCopy === undefined) {
       await onlineBackup(source, image);
       try {
@@ -286,6 +279,7 @@ export async function create_database_backup(
         await (options.integrity_alarm ?? alarm_backup_integrity_failure)(source);
         throw error;
       }
+      imageVersion = await file_version(image);
       sha256 = await sha256_file(image);
     } else {
       if (
@@ -309,13 +303,19 @@ export async function create_database_backup(
       verified: true,
     };
     const managed = await capture_managed_files(source, join(temporary, 'files'));
-    if (managed !== undefined && !(await managed_files_valid(join(temporary, 'files'), managed)))
-      throw new Error('managed file capture failed verification');
     await fs.writeFile(
       join(temporary, 'metadata.json'),
       JSON.stringify({ ...metadata, ...(managed ? { managed_files: managed } : {}) }, null, 2) +
         '\n',
     );
+    const version =
+      stagedCopy === undefined
+        ? await snapshot_version(temporary, managed !== undefined)
+        : undefined;
+    if (imageVersion !== undefined && imageVersion !== (await file_version(image)))
+      throw new Error('backup image changed during capture');
+    if (managed !== undefined && !(await managed_files_valid(join(temporary, 'files'), managed)))
+      throw new Error('managed file capture failed verification');
     const timestamp = new Date()
       .toISOString()
       .replace(/[-:]/g, '')
@@ -325,8 +325,10 @@ export async function create_database_backup(
       `snapshot-${timestamp}-${randomUUID().replaceAll('-', '').slice(0, 8)}`,
     );
     await fs.rename(temporary, snapshot);
-    if (stagedCopy === undefined)
-      await apply_verified_snapshot_retention(root, await verified_snapshot_retention_plan(root));
+    if (version !== undefined) {
+      const current = { path: snapshot, created: metadata.created_at, managed, version };
+      await apply_retention(root, await verified_snapshots(root, { current }));
+    }
     return snapshot;
   } catch (error) {
     await remove_temporary(temporary);
@@ -334,7 +336,6 @@ export async function create_database_backup(
   }
 }
 
-/** The update snapshot's image failed its late check. */
 export class UpdateSnapshotCheckFailure extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -342,15 +343,10 @@ export class UpdateSnapshotCheckFailure extends Error {
   }
 }
 
-/**
- * After health, compare the image with the stopped digest from the installer journal. A damaged image loses its verified mark, so
- * retention and restore no longer count it.
- */
 export async function verify_update_snapshot(
   snapshot: string,
   backupDirectory: string,
   options: {
-    /** The live database, which holds the owner's push devices. */
     readonly database: string;
     readonly expected_sha256: string;
     readonly timed?: (part: 'late_check' | 'retention', seconds: number) => void;
@@ -361,6 +357,7 @@ export async function verify_update_snapshot(
   const started = performance.now();
   const path = expand_path(snapshot);
   const root = expand_path(backupDirectory);
+  let current: CheckedSnapshot | undefined;
   try {
     if (
       !basename(path).startsWith('snapshot-') ||
@@ -369,7 +366,8 @@ export async function verify_update_snapshot(
       (await resolved_path(dirname(path))) !== (await resolved_path(root))
     )
       throw new UpdateSnapshotCheckFailure('unexpected update snapshot path');
-    if (!(await is_verified_snapshot(path, options.expected_sha256))) {
+    current = await check_snapshot(path, options.expected_sha256);
+    if (!current) {
       // A replacement can carry its own consistent metadata. Do not select it for restore.
       const metadata_path = join(path, 'metadata.json');
       if ((await is_file(metadata_path)) && !(await is_symlink(metadata_path))) {
@@ -387,11 +385,13 @@ export async function verify_update_snapshot(
       );
     }
   } catch (error) {
-    const points = await verified_snapshots(root).catch((cause: unknown) => {
-      console.warn('Could not identify an earlier restore point', cause);
-      return [];
-    });
-    const restore_point = points.find((item) => basename(item) !== basename(path));
+    const points = await verified_snapshots(root, { exclude: basename(path) }).catch(
+      (cause: unknown) => {
+        console.warn('Could not identify an earlier restore point', cause);
+        return [];
+      },
+    );
+    const restore_point = points[0]?.path;
     await (options.integrity_alarm ?? alarm_update_snapshot_failure)(
       options.database,
       restore_point === undefined ? null : basename(restore_point),
@@ -403,32 +403,6 @@ export async function verify_update_snapshot(
     timed('late_check', (performance.now() - started) / 1000);
   }
   const retention = performance.now();
-  await apply_verified_snapshot_retention(root, await verified_snapshot_retention_plan(root));
+  await apply_retention(root, await verified_snapshots(root, { current }));
   timed('retention', (performance.now() - retention) / 1000);
-}
-
-export async function apply_verified_snapshot_retention(
-  backupDirectory: string,
-  candidates: readonly string[],
-): Promise<void> {
-  const configured = expand_path(backupDirectory);
-  if ((await is_symlink(configured)) || !(await is_directory(configured)))
-    throw new Error('backup retention root is no longer a regular directory');
-  const root = await resolved_path(configured);
-  const plan = new Set(
-    await Promise.all(
-      (await verified_snapshot_retention_plan(configured)).map((path) => resolved_path(path)),
-    ),
-  );
-  for (const candidate of candidates) {
-    const path = await resolved_path(candidate);
-    if (
-      (await is_symlink(candidate)) ||
-      dirname(path) !== root ||
-      !plan.has(path) ||
-      !(await is_verified_snapshot(path))
-    )
-      throw new Error('backup retention target is no longer verified');
-    await fs.rm(path, { recursive: true });
-  }
 }

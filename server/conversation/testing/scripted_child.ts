@@ -1,9 +1,6 @@
-/** Thin seam adapter to the shared scripted process. Test hosts alone import this. */
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { local_process_identity } from '../../worker_supervision/identity.ts';
-import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
 import * as backend from '../backends/contracts.ts';
 import type {
   BackendChild,
@@ -35,8 +32,10 @@ const error_classes = {
   NeedsRebind: backend.NeedsRebind,
 };
 
+/** The process does not check the cursor on resume, so one fixed value is enough. */
+export const SCRIPTED_SESSION_CURSOR = 'scripted-session';
+
 export class ScriptedChild implements BackendChild {
-  readonly stop_outside_lock = false;
   readonly #child = spawn(
     process.execPath,
     [fileURLToPath(new URL('./scripted_process.ts', import.meta.url))],
@@ -54,11 +53,11 @@ export class ScriptedChild implements BackendChild {
   last_observation: ScriptedSnapshot | null = null;
   #stderr = '';
   readonly #sink: BackendEventSink;
-  readonly #supervision: WorkerSupervisionRuntime | undefined;
+  readonly #binds_session_cursor: boolean;
 
-  constructor(sink: BackendEventSink, supervision?: WorkerSupervisionRuntime) {
+  constructor(sink: BackendEventSink, options: { binds_session_cursor?: boolean } = {}) {
     this.#sink = sink;
-    this.#supervision = supervision;
+    this.#binds_session_cursor = options.binds_session_cursor ?? false;
     this.#child.stdin.on('error', (error) => this.#fail(error));
     this.#child.stderr.setEncoding('utf8');
     this.#child.stderr.on('data', (data: string) => {
@@ -69,7 +68,6 @@ export class ScriptedChild implements BackendChild {
       try {
         const frame = JSON.parse(line) as ScriptedFrame;
         if ('event' in frame) {
-          // Invoke immediately, but keep parsing replies while a report awaits a receipt.
           const task = Promise.resolve(sink.report(frame.turn, decode_scripted_event(frame.event)));
           this.#event_reports.add(task);
           void task.then(
@@ -143,17 +141,13 @@ export class ScriptedChild implements BackendChild {
     resolved_start: ResolvedConversationStart,
     options: { vendor_session_cursor: string | null },
   ): Promise<void> {
-    if (this.#sink.record_local_child_custody !== undefined) {
-      const pid = this.#child.pid;
-      const identity =
-        pid === undefined || this.#supervision === undefined
-          ? null
-          : await local_process_identity(pid, this.#supervision);
-      if (identity === null)
-        throw new Error('Cannot establish the scripted child process identity');
-      await this.#sink.record_local_child_custody(identity);
-    }
     await this.#request('start', { resolved_start, ...options });
+    // Each real driver reports its session identifier on a fresh start, before any prompt.
+    if (this.#binds_session_cursor && options.vendor_session_cursor === null)
+      await this.#sink.report(
+        null,
+        new backend.VendorSessionCursorRebound({ vendor_session_cursor: SCRIPTED_SESSION_CURSOR }),
+      );
   }
 
   async write_prompt(
@@ -220,11 +214,22 @@ export class ScriptedChild implements BackendChild {
     return await this.#request('answer_user_input', { request_id, answers, ...options });
   }
 
+  async decline_user_input(
+    request_id: string,
+    options: Parameters<BackendChild['decline_user_input']>[1] = {},
+  ): Promise<AnswerFate> {
+    return await this.#request('decline_user_input', { request_id, ...options });
+  }
+
   async withdraw_delivery(): Promise<boolean> {
     return await this.#request('withdraw_delivery');
   }
 
   async detach(): Promise<void> {
+    if (this.#closed) {
+      await this.#exit;
+      return;
+    }
     await this.#request('detach');
     await this.inspect().catch(() => {});
     await this.#close();
@@ -294,7 +299,6 @@ export class ScriptedChild implements BackendChild {
     }
   }
 
-  /** Simulate process loss and clean up only this adapter's exact child process. */
   async terminate(signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
     this.#child.kill(signal);
     await this.#exit;

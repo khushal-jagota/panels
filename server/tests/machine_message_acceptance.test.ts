@@ -40,6 +40,7 @@ import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import type { JsonObject } from '../executor/wire.generated.ts';
 import { live_frames } from '../live_updates/testing/client.ts';
+import { SCRIPTED_SESSION_CURSOR } from '../conversation/testing/scripted_child.ts';
 
 const CLI = fileURLToPath(new URL('../cli/main.ts', import.meta.url));
 const PNG =
@@ -119,6 +120,25 @@ async function http(path: string, init?: RequestInit): Promise<any> {
   if (response.status !== 200)
     throw new Error(`${path} ${response.status}: ${JSON.stringify(body)}`);
   return body;
+}
+async function upload_picture(kind: 'chief' | 'ticket', id: string, filename: string) {
+  const bytes = Buffer.from(PNG, 'base64');
+  const path = '/api/conversation/attachment-uploads';
+  const { upload_id } = await http(path, {
+    method: 'POST',
+    body: JSON.stringify({
+      destination: { kind, id, expected_conversation_id: null },
+      filename,
+      byte_count: bytes.length,
+    }),
+  });
+  const response = await fetch(server!.address + path + '/' + upload_id + '/bytes', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: bytes,
+  });
+  expect(response.status).toBe(200);
+  return { piece: 'attachment_upload', upload_id };
 }
 /** Pending rows the conversation read shows: the queue, and accepted messages not yet placed. */
 async function pending_rows(
@@ -259,7 +279,6 @@ beforeAll(async () => {
     PLAN_DB_PATH: database,
     PLAN_PORT: '0',
     PLAN_TEST_MODE: '1',
-    PLAN_EXECUTOR_ID: 'test-executor',
     PLAN_DISPATCH_ENABLED: 'false',
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
@@ -284,7 +303,7 @@ beforeAll(async () => {
   server.context.database.write((tx) =>
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id) VALUES (?,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
-      ['chief_of_staff', chief_conversation],
+      ['manager_chief', chief_conversation],
     ),
   );
 }, 90_000);
@@ -357,7 +376,7 @@ test('an owner message to an absent machine is accepted, shown waiting, and deli
       ])!.name,
   );
   expect(
-    await http('/api/chief/conversation/send', {
+    await http('/api/managers/chief/conversation/send', {
       method: 'POST',
       body: JSON.stringify({
         conversation_id: chief_conversation,
@@ -365,9 +384,13 @@ test('an owner message to an absent machine is accepted, shown waiting, and deli
         sender_label: 'You',
         mode: 'queue',
         sender_message_id: message_id,
+        proposal_stage: { worker_type: 'coding', stage: 'needs_implementation' },
       }),
     }),
   ).toEqual({ conversation_id: chief_conversation, fate: 'accepted', message_id });
+  // The proposal editor sends through this route too, so its message also waits for The Boss.
+  const asked = async () => (await http('/api/worker-types/coding/proposal-messages')).messages[0];
+  expect(await asked()).toMatchObject({ message_id, words: '[CASE:plain]', state: 'waiting' });
   expect(await outcome()).toMatchObject({ outcome: 'pending' });
   const waiting = await http(`/api/conversation/conversations/${chief_conversation}`);
   expect(waiting.machine_waiting_reason).toBe(`Waiting for ${mac}`);
@@ -377,6 +400,13 @@ test('an owner message to an absent machine is accepted, shown waiting, and deli
   await until(calls, (value) => value.prompts === 1);
   await until(outcome, (value) => value?.outcome === 'delivered');
   expect(events_for(chief_conversation, message_id)).toEqual([{ kind: 'prompt', mode: 'queue' }]);
+  const prompt = server!.context.database.read((sql) =>
+    sql.get<{ payload: string }>(
+      "SELECT payload FROM conversation_events WHERE kind='prompt' AND json_extract(payload,'$.sender_message_id')=?",
+      [message_id],
+    ),
+  )!.payload;
+  expect(prompt).toContain(`Answer with: panels structure answer ${message_id}`);
   expect(
     (await http(`/api/conversation/conversations/${chief_conversation}`)).machine_waiting_reason,
   ).toBeNull();
@@ -498,8 +528,10 @@ test('an owner message to a machine that can never join is refused and names why
     conversation_id,
     outcome: 'refused',
     refusal_reason: 'machine_unavailable',
+    refusal_code: null,
+    conversation_removed: false,
     reason:
-      'Old Mac can no longer join: it has no machine credential. Replace its credential and run the join command to use it again.',
+      'Old Mac can no longer join: it has no machine credential. Ask The Boss for a new credential, and save it on the machine with "panels executor credential --file FILE".',
   });
   expect(await pending_ids(conversation_id)).toEqual([]);
 }, 30_000);
@@ -611,12 +643,12 @@ test('a Worker message is accepted, shown and answered around a stalled owner PN
   );
   await command('configure', { hold_download: true, fail_download: true });
   const owner_id = randomUUID();
-  const owner_answer = await http('/api/chief/conversation/send', {
+  const owner_answer = await http('/api/managers/chief/conversation/send', {
     method: 'POST',
     body: JSON.stringify({
       content: [
         { piece: 'text', text: 'What does this screenshot show?' },
-        { piece: 'image', data: PNG, media_type: 'image/png', file_name: 'shot.png' },
+        await upload_picture('chief', 'chief', 'shot.png'),
       ],
       sender_label: 'owner',
       sender_message_id: owner_id,
@@ -797,14 +829,12 @@ test('active steers prepare verified files before native delivery and preserve o
 
     await command('configure', { uncertain_steer: true });
     const message_id = randomUUID();
+    const upload = await upload_picture('ticket', worker.ticket_id, picture);
     const send_uncertain = () =>
       http(`/api/tickets/${worker.ticket_id}/conversation/send`, {
         method: 'POST',
         body: JSON.stringify({
-          content: [
-            { piece: 'text', text: 'Uncertain file steer' },
-            { piece: 'image', data: PNG, media_type: 'image/png', file_name: picture },
-          ],
+          content: [{ piece: 'text', text: 'Uncertain file steer' }, upload],
           mode: 'steer',
           sender_label: 'You',
           sender_message_id: message_id,
@@ -837,7 +867,10 @@ test('active steers prepare verified files before native delivery and preserve o
   });
 }, 90_000);
 
-// A real process exit and the executor's ordered outbox must not deadlock a rebind.
+// A real process exit and the executor's ordered outbox must not deadlock a rebind. A healthy rebind
+// resumes the saved session. One that lost its identifier refuses the message, and must not retire
+// the stopped child a second time, because that throws and records no refusal. The first
+// New conversation after that refusal must start one, not keep the conversation nothing can resume.
 test.each(['SIGTERM', 'SIGKILL'] as const)(
   'a stopped Manager child recovers its conversation after %s',
   async (signal) => {
@@ -904,6 +937,111 @@ test.each(['SIGTERM', 'SIGKILL'] as const)(
     expect(
       events_for(conversation_id, 'later-' + signal).filter((event) => event.kind === 'prompt'),
     ).toHaveLength(1);
+    const started_cursors = async () =>
+      ((await command('state')).real_child_starts as JsonObject[])
+        .filter((start) => start.conversation_id === conversation_id)
+        .map((start) => start.vendor_session_cursor);
+    const cursors = await started_cursors();
+    expect(cursors.length).toBeGreaterThan(1);
+    expect(cursors).toEqual([null, ...cursors.slice(1).map(() => SCRIPTED_SESSION_CURSOR)]);
+    if (signal === 'SIGKILL') {
+      await command('real_child_finish', { conversation_id });
+      await until(
+        () => server!.core.is_running(conversation_id),
+        (running) => !running,
+      );
+      // The saved identifier is gone, as a restarted home that adopted this child would read it.
+      server!.context.database.write((tx) =>
+        tx.run('UPDATE conversations SET vendor_session_cursor=NULL WHERE conversation_id=?', [
+          conversation_id,
+        ]),
+      );
+      const state = server!.core.conversations.get(conversation_id)!;
+      state.record = server!.context.record.store.read_conversation(conversation_id)!;
+      expect(state.record.vendor_session_cursor).toBeNull();
+      await command('real_child_stop', { conversation_id, signal });
+      const retire = vi.spyOn(server!.core, 'retire_child_for_rebind');
+      const discard = vi.spyOn(server!.core, 'discard_child');
+      const id = 'lost-' + signal;
+      try {
+        await http(`/api/managers/${manager.id}/conversation/send`, {
+          method: 'POST',
+          body: JSON.stringify({
+            conversation_id,
+            content: [{ piece: 'text', text: 'lost identifier' }],
+            sender_label: 'You',
+            mode: 'queue',
+            sender_message_id: id,
+          }),
+        });
+        const { outcome } = await until(
+          () =>
+            http(`/api/conversation/owner-sends/${id}?owner_kind=manager&owner_id=${manager.id}`),
+          (value) => value.outcome && value.outcome.outcome !== 'pending',
+        );
+        expect(outcome).toMatchObject({ outcome: 'refused', saved_session_missing: true });
+        await until(
+          () => state.phase,
+          (phase) => phase === 'idle',
+        );
+        expect(retire).toHaveBeenCalledTimes(1);
+        expect(discard).not.toHaveBeenCalled();
+      } finally {
+        retire.mockRestore();
+        discard.mockRestore();
+      }
+      expect(events_for(conversation_id, id).map((event) => event.kind)).toEqual([
+        'prompt_delivery_refused',
+      ]);
+      expect(await pending_ids(conversation_id)).toEqual([]);
+      expect(
+        server!.context.database.read((sql) =>
+          sql.get<{ state: string }>('SELECT state FROM messages WHERE message_id=?', [id]),
+        ),
+      ).toEqual({ state: 'refused' });
+      expect(await started_cursors()).toEqual(cursors);
+      expect([state.child, state.retained_child_reference]).toEqual([null, null]);
+
+      expect(
+        await http(`/api/managers/${manager.id}/conversation/reset`, { method: 'POST' }),
+      ).toEqual({ conversation_id: null });
+      const fresh = 'fresh-' + signal;
+      await http(`/api/managers/${manager.id}/conversation/send`, {
+        method: 'POST',
+        body: JSON.stringify({
+          content: [{ piece: 'text', text: 'fresh start' }],
+          sender_label: 'You',
+          mode: 'queue',
+          sender_message_id: fresh,
+          backend_key: 'codex',
+          model: NATIVE_CODEX_MODEL,
+        }),
+      });
+      const linked = await until(
+        () =>
+          server!.context.database.read(
+            (sql) =>
+              sql.get<{ conversation_id: string | null }>(
+                'SELECT conversation_id FROM agents WHERE agent_key=?',
+                ['manager_' + manager.id],
+              )?.conversation_id ?? '',
+          ),
+        (value) => value !== '',
+      );
+      expect(linked).not.toBe(conversation_id);
+      await until(
+        () => events_for(linked, fresh),
+        (events) => events.some((event) => event.kind === 'prompt'),
+      );
+      expect(
+        server!.context.record.store
+          .read_events_after(linked, 0)
+          .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : [])),
+      ).toEqual([fresh]);
+      expect(events_for(conversation_id, id).map((event) => event.kind)).toEqual([
+        'prompt_delivery_refused',
+      ]);
+    }
     if (signal === 'SIGTERM') {
       await command('real_child_finish', { conversation_id });
       await until(

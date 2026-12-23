@@ -31,9 +31,6 @@ export function load_worker_runtime_definitions(sql: ReadSql): ConfiguredWorkerR
   );
   return configured;
 }
-export function configured_worker_runtime_definitions(): ConfiguredWorkerRuntimeDefinitions {
-  return configured;
-}
 export function configured_worker_type_registry(): WorkerTypeRegistry {
   return configured.worker_type_registry;
 }

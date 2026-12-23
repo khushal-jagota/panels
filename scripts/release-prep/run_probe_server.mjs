@@ -7,6 +7,7 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writ
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { finish_home_setup } from '../../server/environments/release/testing/finish_home_setup.ts';
 
 const [checkout, probe, out, seed] = process.argv.slice(2).map((p) => resolve(p));
 const root = mkdtempSync(join(tmpdir(), 'panels-ios-probe-'));
@@ -48,6 +49,20 @@ if (created.status !== 0) {
   rmSync(root, { recursive: true });
   throw new Error(`database_main.ts failed: ${created.stderr}`);
 }
+// The probes create Tickets of the shipped types. A new home has none, but an older checkout still brings them.
+const typed = spawnSync(process.execPath, ['--input-type=module', '-e', `
+  const [checkout, dbPath] = process.argv.slice(1);
+  const { createDatabase } = await import(checkout + '/server/core/database/index.ts');
+  const { seed_shipped_worker_types } = await import(checkout + '/server/worker_types/shipped.ts');
+  const db = createDatabase(dbPath);
+  try {
+    db.write((tx) => { if (!tx.get('SELECT 1 FROM worker_types LIMIT 1')) seed_shipped_worker_types(tx); });
+  } finally { db.close(); }
+`, resolve(checkout), dbPath], { cwd: checkout, env, encoding: 'utf8' });
+if (typed.status !== 0) {
+  rmSync(root, { recursive: true });
+  throw new Error(`the shipped types failed: ${typed.stderr}`);
+}
 if (seed) {
   const seeded = spawnSync(process.execPath, [seed, checkout, dbPath], { cwd: checkout, env, encoding: 'utf8' });
   if (seeded.status !== 0) {
@@ -82,6 +97,7 @@ try {
   const meta = await fetch(`${base}/api/meta`, { signal: AbortSignal.timeout(15000) });
   const body = await meta.json();
   if (meta.status !== 200 || body.test_mode !== true) throw new Error('The server is not in test mode');
+  await finish_home_setup(base);
   const run = spawnSync(process.execPath, [probe, base, out], { encoding: 'utf8' });
   process.stdout.write(run.stdout);
   process.stderr.write(run.stderr);

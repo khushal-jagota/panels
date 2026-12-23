@@ -1,15 +1,16 @@
-// The link rule of the desktop window. No Electron process or Mac window starts.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
 
 const { routeLink, userJustActed, USER_ACTION_WINDOW_MS } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'link_routing.js'));
 
+const { pageMayUse } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'page_permissions.js'));
+
 const clicked = { serverAddress: 'https://panels.test', screensUrl: 'panels://app/', userJustActed: true };
 const scripted = { ...clicked, userJustActed: false };
 
 test('an app link opens its app after a click, and does nothing for a page script', () => {
-  for (const link of ['slack://channel?id=1', 'zoommtg://zoom.us/join?confno=1', 'vscode://file/a.ts']) {
+  for (const link of ['slack://channel?id=1', 'zoommtg://zoom.us/join?confno=1', 'vscode://file/a.ts', 'macappstore://apps.apple.com/app/id1475387142']) {
     assert.deepEqual(routeLink(link, clicked), { kind: 'app', url: new URL(link).href });
     assert.deepEqual(routeLink(link, scripted), { kind: 'ignore' });
   }
@@ -62,4 +63,25 @@ test('a click counts for one second, and no click at all never counts', () => {
   assert.equal(userJustActed(0, 5_000), false);
   assert.equal(userJustActed(5_000, 5_000 + USER_ACTION_WINDOW_MS), true);
   assert.equal(userJustActed(5_000, 5_001 + USER_ACTION_WINDOW_MS), false);
+});
+
+test('the app page gets the microphone and Copy, and an artifact gets only Copy after a click and full screen', () => {
+  const app = { mainFrame: true, url: 'panels://app/#/review', mediaTypes: [], userJustActed: false };
+  const artifact = { ...app, mainFrame: false, url: 'panels://app/files/tickets/t_1/a.html' };
+  const voice = { permission: 'media', mediaTypes: ['audio'] };
+  assert.equal(pageMayUse({ ...app, ...voice }), true);
+  assert.equal(pageMayUse({ ...app, permission: 'media', mediaTypes: ['audio', 'video'] }), false);
+  assert.equal(pageMayUse({ ...app, permission: 'clipboard-sanitized-write' }), true);
+  assert.equal(pageMayUse({ ...app, url: 'panels://setup/', permission: 'clipboard-sanitized-write' }), true);
+  assert.equal(pageMayUse({ ...app, permission: 'clipboard-read' }), false);
+
+  assert.equal(pageMayUse({ ...artifact, ...voice, userJustActed: true }), false);
+  assert.equal(pageMayUse({ ...artifact, permission: 'clipboard-sanitized-write' }), false);
+  assert.equal(pageMayUse({ ...artifact, permission: 'clipboard-sanitized-write', userJustActed: true }), true);
+  assert.equal(pageMayUse({ ...artifact, permission: 'fullscreen' }), true);
+  for (const permission of ['clipboard-read', 'geolocation', 'notifications', 'screen-wake-lock', 'local-network-access'])
+    assert.equal(pageMayUse({ ...artifact, permission, userJustActed: true }), false, permission);
+
+  for (const url of ['https://example.com/', 'about:srcdoc', undefined])
+    assert.equal(pageMayUse({ ...app, url, permission: 'fullscreen' }), false);
 });

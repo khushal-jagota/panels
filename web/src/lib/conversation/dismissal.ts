@@ -1,5 +1,6 @@
 import type { RegisterManagedArtifactFrame } from "../managedArtifactPress";
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
+import { watchFrameDocuments } from "../framePage";
 import { visualViewportClientRect } from "../keyboardViewport";
 
 /** Dismiss on the press origin so a selection may finish outside the card. On a wide
@@ -14,7 +15,6 @@ export function isPrimaryPressOutsideConversation(event: PointerEvent): boolean 
   return event.target.closest(inside) === null;
 }
 
-/** Reject frames outside the current visible, unclipped part of this surface. */
 function visibleArtifactFrame(frame: HTMLIFrameElement, host: HTMLElement): boolean {
   if (document.visibilityState === "hidden" || !frame.isConnected || !host.contains(frame) || frame.closest("[inert], [data-conversation-pane]")) return false;
   if (!frame.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
@@ -32,7 +32,6 @@ function visibleArtifactFrame(frame: HTMLIFrameElement, host: HTMLElement): bool
   return right > left && bottom > top;
 }
 
-/** One surface owns both outside pointer origins and its explicitly registered artifact. */
 export function createConversationDismissal(dismiss: () => void) {
   let host: HTMLElement | null = null;
   const registrations = new Set<() => void>();
@@ -47,10 +46,9 @@ export function createConversationDismissal(dismiss: () => void) {
       current = frame.contentDocument;
       current?.addEventListener("pointerdown", press, { capture: true });
     }
-    frame.addEventListener("load", attach);
-    attach();
+    const stopWatching = watchFrameDocuments(frame, attach);
     function unregister() {
-      frame.removeEventListener("load", attach);
+      stopWatching();
       current?.removeEventListener("pointerdown", press, { capture: true });
       current = null;
       registrations.delete(unregister);

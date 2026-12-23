@@ -7,6 +7,7 @@ export const factory_droid_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('factory_droid'),
   client: {
     label: 'Factory Droid',
+    account_name: 'Factory',
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#ef732b',
   },
@@ -20,17 +21,30 @@ export const factory_droid_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_DROID_EXECUTABLE'],
     reserved_environment_prefixes: ['DROID_', 'FACTORY_'],
+    account_install: { kind: 'npm', package: 'droid' },
     status_recipe: {
       executable_name: 'droid',
       missing_binary_diagnosis:
         'Install Factory Droid and put `droid` on PATH or set PLAN_DROID_EXECUTABLE.',
       identity_arguments: null,
       login_command: 'droid',
-      registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      registry_package_name: 'droid',
+      homebrew_packages: ['droid'],
+      native_path_marker: '/.local/bin/droid',
+      native_update_command: ['droid', 'update'],
       manual_only_detail: 'Update Factory Droid on the machine that runs it.',
     },
+    // droid signs in from its terminal app, then goes on to its main screen.
+    sign_in: {
+      kind: 'command',
+      arguments: [],
+      terminal: true,
+      answers: [{ prompt: />\s*Login/, send: '' }],
+      link: /https:\/\/auth\.factory\.ai\/device\S*/,
+      code: /enter code\s+([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+      keeps_running: true,
+    },
+    sign_out: { kind: 'acp', arguments: ['exec', '--output-format', 'acp-daemon'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

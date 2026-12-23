@@ -8,7 +8,6 @@
   import type { SentMessage } from "../../../lib/conversation/sentMessages/fate";
 
   let { messages, actions, ownSenderLabel }: {
-    /** The messages waiting for the agent, in the order it will take them. */
     messages: readonly SentMessage[];
     actions: TranscriptSendActions;
     ownSenderLabel: string;
@@ -16,9 +15,10 @@
   const machineWaitingReason = getContext<MachineWaitingReason | undefined>(MACHINE_WAITING_REASON);
   const waitingReason = $derived(machineWaitingReason?.() ?? null);
 
+  const isHeldAfterStop = (message: SentMessage) =>
+    message.fate.kind === "held" && message.fate.queueReason === "stop_unconfirmed";
+
   let actionInFlight = $state<string | null>(null);
-  /** The line whose actions are out. A pointer shows them on hover; a touch, or a narrow
-   *  composer, shows them for the line that was pressed. */
   let openLine = $state<string | null>(null);
 
   async function act(key: string, action: () => Promise<unknown> | void): Promise<void> {
@@ -29,14 +29,16 @@
   }
 </script>
 
-<!-- The messages waiting for the agent: one quiet tray on the composer's top edge, one line
-     each, with what can be done to it. A message leaves the tray when the agent takes it,
-     and then it is in the conversation. -->
 <div class="chat-queue-slot" use:conversationHeight><div>
 {#if messages.length > 0}
   <ol class="chat-queue" aria-label={messages.length === 1 ? "1 queued message" : `${messages.length} queued messages`} data-conversation-held-stack>
     {#if waitingReason}
       <li class="chat-qwait" role="status" data-conversation-machine-waiting>{waitingReason}</li>
+    {/if}
+    {#if messages.some(isHeldAfterStop)}
+      <li class="chat-qwait" role="status" data-conversation-held-after-stop>
+        On hold: the agent did not confirm Stop before the move. Choose Send now for each message to send.
+      </li>
     {/if}
     {#each messages as message (message.messageId)}
       {@const heldPromptId = message.fate.kind === "held" ? message.fate.heldPromptId : null}
@@ -45,7 +47,7 @@
       {@const idle = actionInFlight === null}
       {@const actionable = heldPromptId !== null}
       <li class="chat-qrow" data-conversation-held-row={message.messageId} data-open={openLine === message.messageId || undefined}>
-        {#snippet words()}{#if from}<span class="chat-qrow-from">{from}{" · "}</span>{/if}{queuedMessageLabel(message.content)}{/snippet}
+        {#snippet words()}{#if from}<span class="chat-qrow-from">{from}{" · "}</span>{/if}{queuedMessageLabel(message.content)}{#if isHeldAfterStop(message)}<span class="chat-qrow-state">{" · On hold"}</span>{/if}{/snippet}
         {#if actionable}
           <button type="button" class="chat-qrow-txt" aria-expanded={openLine === message.messageId}
             onclick={() => (openLine = openLine === message.messageId ? null : message.messageId)}>{@render words()}</button>
@@ -88,8 +90,6 @@
 
 <style>
   .chat-queue-slot { min-width: 0; }
-  /* An inset tray that sits on the composer's top edge: a step darker than the composer,
-     its own edge open at the bottom where the composer's begins. */
   .chat-queue {
     margin: 0 var(--cv-s4);
     padding: var(--cv-s1) var(--cv-s1) var(--cv-s1) var(--cv-s3);
@@ -132,11 +132,9 @@
   button.chat-qrow-txt:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 2px; border-radius: var(--cv-r-sm); }
   .chat-qrow-from, .chat-qrow-state { color: var(--cv-t3); }
   .chat-qrow-acts { flex: none; display: flex; align-items: center; gap: 2px; transition: opacity var(--cv-dur-fast) var(--cv-ease-out); }
-  /* With a pointer, a line's actions come up when the pointer or the keyboard is on it. */
   @media (hover: hover) {
     .chat-qrow:not(:hover, :focus-within, [data-open]) .chat-qrow-acts { opacity: 0; }
   }
-  /* A narrow composer gives the words the line; a pressed line opens under its words. */
   @container (max-width: 520px) {
     .chat-qrow { flex-wrap: wrap; }
     .chat-qrow:not([data-open]) .chat-qrow-acts { display: none; }
@@ -165,7 +163,7 @@
   }
   .chat-qrow-x { display: inline-grid; place-items: center; width: 28px; padding: 0; }
   .chat-qrow-x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-  .chat-qrow-act:hover:not(:disabled), .chat-qrow-x:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-ink); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-qrow-act:hover:not(:disabled), .chat-qrow-x:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-ink); } }
   .chat-qrow-act:focus-visible, .chat-qrow-x:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: -2px; }
   .chat-qrow-act:disabled, .chat-qrow-x:disabled { color: var(--cv-t3); opacity: .55; cursor: default; }
 </style>

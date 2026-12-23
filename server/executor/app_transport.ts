@@ -1,10 +1,12 @@
+import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { workspace_from_wire, workspace_to_wire } from './workspace_wire.ts';
 import {
   ATTACHMENT_CHILD_HEADER,
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
 } from '../message_delivery/attachment_transport.ts';
 import { receive_message_attachment } from '../message_delivery/message_attachments.ts';
-import type { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 /** Machine credentials select an executor owner before work-incarnation admission. */
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -30,8 +32,6 @@ import { UpdateConflict } from '../environments/updates/attempts.ts';
 import {
   authenticate_executor,
   verify_enrolled_executor,
-  close_original_handover,
-  issue_original_credential,
 } from '../machines/executor_credentials.ts';
 import type { HomeExecutorRegistry } from './registry.ts';
 import {
@@ -39,12 +39,12 @@ import {
   decode_json,
   encode_bounded,
   ExecutorValidationError,
-  parse_identity,
 } from './protocol.ts';
 import type { WireInput, WireRootName, WireTypes } from './protocol.ts';
 import type { InputFile } from './contracts.ts';
 import {
   FILE_TRANSFER_STALL_SECONDS,
+  TICKET_FILE_LIST_SIGN_SECONDS,
   TRANSFER_CHUNK_BYTES,
   MAX_ENVELOPE_BYTES,
   MAX_WORKSPACE_STATES_BYTES,
@@ -52,7 +52,6 @@ import {
   MAX_ITEM_BATCH_BYTES,
   MAX_MAILBOX_POLL_BYTES,
   MAX_MACHINE_UPDATE_RESPONSE_BYTES,
-  EXECUTOR_HANDOVER_CLOSE_PATH,
 } from './configuration.ts';
 
 const EXECUTOR_ID = 'x-panels-executor-id';
@@ -69,11 +68,10 @@ const SINGLETON = new Set([
   PROTOCOL,
   CREDENTIAL,
 ]);
-import {
-  HOME_MACHINE_ID,
-  ORIGINAL_MAC_MACHINE_ID,
-  validate_identity,
-} from '../execution_identity.ts';
+import { validate_identity } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
+import { MACHINE_REMOVED_CODE } from '../machines/contracts.ts';
+import { record_kept_work } from '../machines/removal.ts';
 import type { HomeUpdateTrial } from '../environments/updates/home_trial.ts';
 
 export interface ExecutorHttpServices {
@@ -82,7 +80,7 @@ export interface ExecutorHttpServices {
   readonly database: Database;
   readonly registry: HomeExecutorRegistry | null;
   readonly previews?: PreparedPreviewRoutes;
-  readonly uploads?: VideoUploadService;
+  readonly uploads?: AttachmentUploadService;
 }
 function header_map(request: IncomingMessage): Map<string, string[]> {
   const headers = new Map<string, string[]>();
@@ -115,21 +113,11 @@ export function executor_ingress_claim(raw: IncomingMessage, trusted_login: stri
     throw new ExecutorValidationError('executor identity is required');
   return claimed_id;
 }
-/** Only the original configured executor can ask for its bootstrap credential. */
-export function require_executor_ingress(
-  raw: IncomingMessage,
-  executor_id: string | null,
-  trusted_login: string | null,
-): string {
-  const claimed_id = executor_ingress_claim(raw, trusted_login);
-  if (!executor_id || claimed_id !== executor_id)
-    throw new ExecutorValidationError('executor identity does not match configuration');
-  return claimed_id;
-}
 function authenticated_machine(
   raw: IncomingMessage,
   trusted_login: string | null,
   services: Pick<ExecutorHttpServices, 'config' | 'database'>,
+  also_removed = false,
 ): string {
   let claimed_id: string;
   try {
@@ -139,15 +127,12 @@ function authenticated_machine(
     throw new PlannerError('agent_forbidden', error.message);
   }
   const headers = header_map(raw);
-  return services.database.write((tx) =>
-    authenticate_executor(
-      tx,
-      claimed_id,
-      headers.get(CREDENTIAL)?.[0] ?? null,
-      services.config.executor_id,
-      headers.get(INCARNATION)?.[0] ?? null,
-      { authenticated_platform: headers.get(PLATFORM)?.[0] ?? null },
-    ),
+  return authenticate_executor(
+    services.database,
+    claimed_id,
+    headers.get(CREDENTIAL)?.[0] ?? null,
+    headers.get(PLATFORM)?.[0] ?? null,
+    also_removed,
   );
 }
 /** The update routes' admission: the machine credential, without a work incarnation. */
@@ -162,7 +147,7 @@ export function authenticate_machine_request(
       services,
     );
   } catch (error) {
-    if (!(error instanceof PlannerError)) throw error;
+    if (!(error instanceof PlannerError) || error.code === MACHINE_REMOVED_CODE) throw error;
     throw new HttpError(403, error.message);
   }
 }
@@ -181,6 +166,7 @@ function error_reply(reply: FastifyReply, error: PlannerError): FastifyReply {
             executor_incarnation_not_current: 409,
             agent_forbidden: 403,
             not_found: 404,
+            machine_removed: 410,
             retry_later: 503,
           } as Record<string, number>
         )[error.code] ?? 400);
@@ -295,13 +281,44 @@ async function send_chunk(response: ServerResponse, chunk: Uint8Array | null): P
     }
   });
 }
+/** A streamed answer keeps the reply's own headers. A machine refuses one without the server's
+ * identity. */
+function open_stream(reply: FastifyReply, headers: Record<string, string>): ServerResponse {
+  const response = reply.raw;
+  for (const [name, value] of Object.entries(reply.getHeaders()))
+    if (value !== undefined) response.setHeader(name, value);
+  response.writeHead(200, headers);
+  return response;
+}
+/** A list that breaks off is never complete at the machine. */
+async function file_list_response(
+  reply: FastifyReply,
+  files: AsyncIterable<WireInput<'TicketFileListLine'>> | Iterable<WireInput<'TicketFileListLine'>>,
+): Promise<FastifyReply> {
+  reply.hijack();
+  const line = (value: WireInput<'TicketFileListLine'>) =>
+    Buffer.concat([encode_bounded(value, 'TicketFileListLine'), Buffer.from('\n')]);
+  let sign: ReturnType<typeof setInterval> | undefined;
+  try {
+    const response = open_stream(reply, { 'content-type': 'application/x-ndjson' });
+    sign = setInterval(() => {
+      if (!response.destroyed) response.write(line({}));
+    }, TICKET_FILE_LIST_SIGN_SECONDS * 1000);
+    for await (const file of files) await send_chunk(response, line(file));
+    clearInterval(sign);
+    await send_chunk(response, null);
+  } catch (error) {
+    reply.raw.destroy(error instanceof Error ? error : new Error(String(error)));
+  } finally {
+    clearInterval(sign);
+  }
+  return reply;
+}
 async function input_response(reply: FastifyReply, file: InputFile): Promise<void> {
   reply.hijack();
   const response = reply.raw;
   try {
-    for (const [name, value] of Object.entries(reply.getHeaders()))
-      if (value !== undefined) response.setHeader(name, value);
-    response.writeHead(200, {
+    open_stream(reply, {
       'content-type': 'application/octet-stream',
       'content-length': String(file.byte_count),
       'x-panels-file-sha256': file.sha256,
@@ -368,7 +385,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       try {
         machine_id = authenticate(request);
       } catch (error) {
-        if (!(error instanceof PlannerError)) throw error;
+        if (!(error instanceof PlannerError) || error.code === MACHINE_REMOVED_CODE) throw error;
         throw new HttpError(403, error.message);
       }
       if (services.registry === null)
@@ -389,6 +406,21 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           throw error;
         }
       };
+    // A notice carries no models or commands. Fetch the authoritative card on the same relay.
+    app.post(
+      '/api/executor/backends/:backend_key/changed',
+      work(async (request, reply) => {
+        const { endpoint } = await current_for(request);
+        const key = parse_backend_instance_id(
+          (request.params as { backend_key: string }).backend_key,
+        );
+        if (!built_in_driver_of(key)) throw new HttpError(404, 'Unknown backend.');
+        void endpoint.catalog
+          .snapshot(key, { refresh: true, after_change: true })
+          .catch(() => console.warn('Could not read the changed backend', key));
+        return reply.code(202).send({});
+      }),
+    );
     app.get<{ Params: { secret_id: string } }>(
       '/api/executor/backend-secrets/:secret_id',
       work(async (request, reply) => {
@@ -399,47 +431,16 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         });
       }),
     );
+    /* A removed machine sends the work that it kept. Everything else of it is refused. */
     app.post(
-      '/api/executor/credential',
+      '/api/executor/kept-work',
       work(async (request, reply) => {
-        try {
-          require_executor_ingress(
-            request.raw,
-            services.config.executor_id,
-            (request as FastifyRequest & { trustedLogin?: string }).trustedLogin ?? null,
-          );
-          if (header_map(request.raw).has(CREDENTIAL))
-            throw new PlannerError('agent_forbidden', 'Credential handover is already closed');
-          const raw = decode(
-            await body(request, MAX_ENVELOPE_BYTES),
-            'JsonObject',
-            MAX_ENVELOPE_BYTES,
-          );
-          const identity = parse_identity(raw);
-          const grant = issue_original_credential(services.database, identity.executor_incarnation);
-          return reply.send(grant);
-        } catch (error) {
-          if (error instanceof ExecutorValidationError)
-            throw new PlannerError('agent_forbidden', error.message);
-          throw error;
-        }
-      }),
-    );
-    app.post(
-      EXECUTOR_HANDOVER_CLOSE_PATH,
-      work(async (request, reply) => {
-        const headers = header_map(request.raw);
-        const credential = headers.get(CREDENTIAL)?.[0];
-        if (credential === undefined)
-          throw new PlannerError('agent_forbidden', 'Executor credential is required');
-        const machine_id = authenticate(request);
-        close_original_handover(
-          services.database,
-          machine_id,
-          credential,
-          headers.get(INCARNATION)?.[0] ?? null,
-        );
-        return reply.send({ closed: true });
+        const login = (request as FastifyRequest & { trustedLogin?: string }).trustedLogin ?? null;
+        const machine_id = authenticated_machine(request.raw, login, services, true);
+        const bytes = await body(request, MAX_ENVELOPE_BYTES);
+        const kept = decode(bytes, 'KeptWork', MAX_ENVELOPE_BYTES);
+        services.database.write((tx) => record_kept_work(tx, machine_id, kept));
+        return reply.code(204).send();
       }),
     );
     app.post(
@@ -448,12 +449,13 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         const trial = services.trial;
         if (trial?.active) {
           const trustedLogin = (request as FastifyRequest & { trustedLogin?: string }).trustedLogin;
-          const claimed = executor_ingress_claim(request.raw, trustedLogin ?? null);
-          const machine =
-            claimed === services.config.executor_id ? ORIGINAL_MAC_MACHINE_ID : claimed;
+          const machine = executor_ingress_claim(request.raw, trustedLogin ?? null);
           const credential = header_map(request.raw).get(CREDENTIAL)?.[0];
           if (!credential) throw new PlannerError('agent_forbidden', 'Machine credential required');
-          services.database.read((sql) => verify_enrolled_executor(sql, machine, credential));
+          const home = services.database.read((sql) => {
+            verify_enrolled_executor(sql, machine, credential);
+            return home_machine_id(sql);
+          });
           const lease = decode(
             await body(request, MAX_ENVELOPE_BYTES),
             'LeaseRequest',
@@ -461,7 +463,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           );
           validate_identity(lease.identity);
           const incarnation = lease.identity.executor_incarnation;
-          if (machine === HOME_MACHINE_ID && is_executor_link_connection(request.raw.socket)) {
+          if (machine === home && is_executor_link_connection(request.raw.socket)) {
             trial.observed(incarnation);
             reply.raw.once('finish', () => trial.replied(incarnation));
           }
@@ -638,29 +640,6 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       );
     }
     app.put(
-      '/api/executor/uploads/:sha256',
-      work(async (request, reply) => {
-        const { endpoint, identity } = await current_for(request),
-          { sha256 } = request.params as { sha256: string };
-        if (request.headers['content-encoding'] || !/^[0-9a-f]{64}$/.test(sha256))
-          throw new PlannerError('validation', 'an upload is raw bytes named by digest');
-        const upload = decode(
-          description(String(request.headers[DESCRIPTION] ?? '')),
-          'FileUploadRequest',
-          MAX_ENVELOPE_BYTES,
-        );
-        const length = request.headers['content-length'];
-        const count = typeof length === 'string' && /^[0-9]+$/.test(length) ? Number(length) : null;
-        try {
-          await endpoint.upload(identity, sha256, upload, count, source(request));
-        } catch (error) {
-          if (request.raw.aborted) return reply.code(400).send();
-          throw error;
-        }
-        return reply.code(204).send();
-      }),
-    );
-    app.put(
       '/api/executor/ticket-files/:sha256',
       work(async (request, reply) => {
         const { endpoint, identity } = await current_for(request),
@@ -698,6 +677,72 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         return reply.code(204).send();
       }),
     );
+    // One JSON line for each file. An empty line says that the home still reads a large one.
+    app.get(
+      '/api/executor/tickets/:ticket_id/files',
+      { config: { uncompressed: true } },
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request),
+          { ticket_id } = request.params as { ticket_id: string };
+        return file_list_response(reply, endpoint.ticket_files(identity, ticket_id));
+      }),
+    );
+    app.get(
+      '/api/executor/homes/:owner_id/served-artifacts',
+      { config: { uncompressed: true } },
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request),
+          { owner_id } = request.params as { owner_id: string };
+        return file_list_response(reply, endpoint.manager_files(identity, owner_id));
+      }),
+    );
+    app.get(
+      '/api/executor/homes/:owner_id/missing/:list_sha256',
+      { config: { uncompressed: true } },
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request),
+          { owner_id, list_sha256 } = request.params as { owner_id: string; list_sha256: string };
+        const missing = await endpoint.missing_home_files(identity, owner_id, list_sha256);
+        return file_list_response(
+          reply,
+          missing.map((file) => ({ file })),
+        );
+      }),
+    );
+    app.post(
+      '/api/executor/homes/:owner_id/arrived/:move_id',
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request),
+          { owner_id, move_id } = request.params as { owner_id: string; move_id: string };
+        await endpoint.home_arrived(identity, owner_id, move_id);
+        return reply.code(204).send();
+      }),
+    );
+    app.post(
+      '/api/executor/tickets/:ticket_id/files/arrived',
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request);
+        await endpoint.ticket_files_arrived(
+          identity,
+          (request.params as { ticket_id: string }).ticket_id,
+        );
+        return reply.code(204).send();
+      }),
+    );
+    app.get(
+      '/api/executor/ticket-files/:sha256',
+      { config: { uncompressed: true } },
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request);
+        const manifest = decode(
+          description(String(request.headers[DESCRIPTION] ?? '')),
+          'FileManifest',
+          MAX_ENVELOPE_BYTES,
+        );
+        await input_response(reply, await endpoint.ticket_file(identity, manifest));
+        return reply;
+      }),
+    );
     app.get(
       '/api/executor/commands/:command_id/files/:stored_file_id',
       { config: { uncompressed: true } },
@@ -712,6 +757,22 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       }),
     );
     app.post(
+      '/api/executor/command-runs/credential',
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request);
+        const value = await endpoint.command_run_credential(
+          identity,
+          decode(
+            await body(request, MAX_ENVELOPE_BYTES),
+            'CommandRunCredentialRead',
+            MAX_ENVELOPE_BYTES,
+          ),
+          services.config.credential_key_path,
+        );
+        return typed_reply(reply, value, 'CommandRunCredentialValue');
+      }),
+    );
+    app.post(
       '/api/executor/reads',
       work(async (request, reply) => {
         const { endpoint, identity } = await current_for(request);
@@ -720,19 +781,6 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           decode(await body(request, MAX_ENVELOPE_BYTES), 'LiveReadRequest', MAX_ENVELOPE_BYTES),
         );
         return reply.type('application/json').send(JSON.stringify(value));
-      }),
-    );
-    app.post(
-      '/api/executor/conversations/:conversation_id/live',
-      work(async (request, reply) => {
-        const { endpoint, identity } = await current_for(request),
-          { conversation_id } = request.params as { conversation_id: string };
-        await endpoint.live(
-          identity,
-          conversation_id,
-          decode(await body(request, MAX_ENVELOPE_BYTES), 'LiveEventBatch', MAX_ENVELOPE_BYTES),
-        );
-        return reply.code(204).send();
       }),
     );
     app.get('/api/executor/update', { config: { uncompressed: true } }, async (request, reply) => {
@@ -798,59 +846,9 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       }
       return reply.send({ confirmed: report.phase === 'current' });
     });
-    install_old_websocket_refusal(app, services);
     if (services.previews) install_preview_websocket(app, services);
   };
 }
-function close_before_accept(socket: Duplex, refusal: { code: 1008; reason?: string }): void {
-  void refusal;
-  socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-}
-function install_old_websocket_refusal(app: FastifyInstance, services: ExecutorHttpServices): void {
-  const upgrade = (request: IncomingMessage, socket: Duplex): void => {
-    if ((request.url ?? '').split('?')[0] !== '/api/executor/connect') return;
-    const operation = async () => {
-      const headers = header_map(request),
-        config = services.config;
-      let trusted_login: string | null = null;
-      try {
-        if (!is_executor_link_connection(request.socket))
-          trusted_login = trusted_ingress_login(config, headers, 'websocket');
-      } catch (error) {
-        if (!(error instanceof PlannerError)) throw error;
-        return close_before_accept(socket, { code: 1008, reason: error.message });
-      }
-      let machine_id: string;
-      try {
-        machine_id = authenticated_machine(request, trusted_login, services);
-      } catch (error) {
-        if (!(error instanceof PlannerError)) throw error;
-        return close_before_accept(socket, { code: 1008 });
-      }
-      try {
-        if (services.registry !== null) {
-          const owner = await services.registry.ensure(machine_id);
-          await owner.refuse_old_websocket();
-        }
-      } finally {
-        close_before_accept(socket, { code: 1008 });
-      }
-    };
-    void (
-      app.request_lifetime
-        ? app.request_lifetime.run('/api/executor/connect', 'upgrade refusal', operation)
-        : operation()
-    ).catch((error: unknown) => {
-      console.error('Executor websocket upgrade failed:', error);
-      socket.destroy();
-    });
-  };
-  app.server.on('upgrade', upgrade);
-  app.addHook('onClose', async () => {
-    app.server.off('upgrade', upgrade);
-  });
-}
-
 function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpServices): void {
   const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
     const match = /^\/api\/executor\/previews\/([0-9a-f]{32})\/connect$/.exec(

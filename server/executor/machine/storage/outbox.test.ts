@@ -1,5 +1,4 @@
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
-/** Unique storage risks; populated parity and process-crash checks live in the direct driver. */
 import {
   mkdirSync,
   mkdtempSync,
@@ -23,6 +22,8 @@ import {
   encode_bounded,
 } from '../../protocol.ts';
 import { MachinePresence } from '../transport/presence.ts';
+import { MachineOutboxSender } from '../transport/outbox.ts';
+import type { ItemBatch } from '../../wire.generated.ts';
 import { MAX_ENVELOPE_BYTES } from '../configuration.ts';
 import { acquire_process_lock } from '../platform.ts';
 import { DATABASE_NAME } from './schema.ts';
@@ -176,21 +177,18 @@ test('the full-item limit rolls back row allocation even with a no-op validator'
   expect(store.append(columns('accepted'), payload, () => {}).sequence).toBe(1);
 });
 
-test('a restart retains the delivery deadline and a failed backend event after child cleanup', async () => {
+test('a restart retains the used contact time and a failed backend event after child cleanup', async () => {
   const { spool, store } = await fixture();
-  const wall = vi.spyOn(clock, 'now_ns').mockReturnValue(1_700_000_000_000_000_000n);
   store.append(
     { ...columns('failed'), kind: 'backend_event' },
     Buffer.from(JSON.stringify({ payload: { message: 'preserve this agent message' }, files: [] })),
     () => {},
   );
-  expect(store.delivery_started('failed')).toBe(1_700_000_000_000);
-  wall.mockReturnValue(1_700_000_120_000_000_000n);
-  expect(store.delivery_started('failed')).toBe(1_700_000_000_000);
+  expect(store.spend_delivery_contact('failed', 120_000)).toBe(120_000);
   await store.stop(deadline());
   const resumed = await OutboxStore.open(spool, clock, deadline(), () => {});
   stores.push(resumed);
-  expect(resumed.delivery_started('failed')).toBe(1_700_000_000_000);
+  expect(resumed.spend_delivery_contact('failed', 30_000)).toBe(150_000);
   const receipt = Buffer.from('{"local_delivery_failure":true}');
   const confirmed = vi.fn(() => {
     expect(resumed.lookup('failed')?.receipt_json).toEqual(receipt);
@@ -208,7 +206,6 @@ test('a restart retains the delivery deadline and a failed backend event after c
     message: 'preserve this agent message',
   });
   expect(delivery_state(retained)).toEqual({
-    started_at_ms: 1_700_000_000_000,
     file_refusals: [],
     failure: 'HTTP 503 remained unavailable',
   });
@@ -260,7 +257,6 @@ test('an old waiting item hands its files to the file sync, and old file copies 
   store.record_home_file('ticket', { ...held, ...waiting });
   store.record_home_file('ticket', { ...held, ...delivered });
   await store.stop(deadline());
-  // An older runtime leaves this state: the item still owns a file that never reached the home.
   const old = new BetterSqlite3(join(spool, DATABASE_NAME));
   old
     .prepare('INSERT INTO item_files VALUES(?,?,?,?)')
@@ -272,7 +268,38 @@ test('an old waiting item hands its files to the file sync, and old file copies 
   const reopened = await OutboxStore.open(spool, clock, deadline(), () => {});
   stores.push(reopened);
   expect(reopened.home_files('ticket', 'ticket')).toEqual([{ ...held, ...delivered }]);
-  expect(row_envelope(reopened.sender_id, reopened.pending()[0]!).file_dependencies).toEqual([]);
+  // Risk: an old item that lists a file waits forever, as on 17 November. The queue must empty.
+  const sent: ItemBatch[] = [];
+  const sender = new MachineOutboxSender({
+    store: reopened,
+    client: {
+      async post_items(_conversation_id, batch) {
+        sent.push(batch);
+        return {
+          receipts: batch.items.map(({ envelope }) => ({
+            sender_id: envelope.sender_id,
+            submission_id: envelope.submission_id,
+            disposition: 'accepted',
+            result: {},
+            accepted_at_vps_ms: 1,
+          })),
+          stop: null,
+        };
+      },
+    },
+    contact_ms: () => 0,
+    notify_confirmed() {},
+    warn() {},
+    on_failure(error) {
+      throw error;
+    },
+  });
+  sender.start();
+  await vi.waitFor(() => expect(reopened.pending_count()).toBe(0));
+  await sender.stop(deadline());
+  expect(sent.map((batch) => batch.items.map((item) => item.envelope.file_dependencies))).toEqual([
+    [[]],
+  ]);
   expect(readdirSync(join(spool, 'blobs'))).toEqual([]);
   reopened.forget_home_file('ticket', 'ticket', delivered.relative_path);
   expect(reopened.home_files('ticket', 'ticket')).toEqual([]);
@@ -293,7 +320,7 @@ test('real file-worker loss seals writes and a failed database close retains the
   store.append(columns('before_loss'), payload, () => {});
   expect(worker).toBeDefined();
   const exited = new Promise<void>((resolve) => worker!.once('exit', () => resolve()));
-  worker!.postMessage({ operation: 'stop' }); // Unexpected real exit, with the worker's own descriptor cleanup.
+  worker!.postMessage({ operation: 'stop' });
   await exited;
   expect(() => store.append(columns('after_loss'), payload, () => {})).toThrow();
   expect(on_failure).toHaveBeenCalledTimes(1);

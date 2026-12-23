@@ -1,4 +1,3 @@
-/** Bind native Mac evidence on the receipt runner without executing the Mac payload. */
 import { stat } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';

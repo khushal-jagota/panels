@@ -1,7 +1,4 @@
-import { senderName } from "../../../../server/conversation/logic/sender_name";
-/** What a transcript row says in one line: the words the conversation status, the dock and
- *  the opened pane use when they name the newest thing that happened, and a tool call's one
- *  sentence. */
+import { senderName } from "../../../../server/shared/identity";
 
 import {
   messageNotDelivered,
@@ -17,17 +14,10 @@ import { messageContentText } from "./wire";
 
 export { presentTense };
 
-/** How long a line may be before it is cut. A message can be a paragraph its sender never
- *  broke; the line keeps its first line and no more than this. */
 const LINE_MAXIMUM_CHARACTERS = 120;
 
-/** A thing that happened, and who did it. */
 type Happened = { who: string | null; text: string };
 
-/** Whether the last turn to end ended failed, read from the complete record rather than
- *  from what a lens draws. A failure is the last thing that happened to a turn: look back to
- *  whichever comes first, a turn that ended or a message that started one. A message sent
- *  after a failure is the person moving on. */
 export function lastTurnFailedFrom(rows: readonly TranscriptRow[]): boolean {
   for (let at = rows.length - 1; at >= 0; at -= 1) {
     const row = rows[at];
@@ -37,14 +27,6 @@ export function lastTurnFailedFrom(rows: readonly TranscriptRow[]): boolean {
   return false;
 }
 
-/** What one row would put on the line, or nothing when it is not a thing that happened.
- *
- * The kinds that say nothing are the record's bookkeeping — what a turn cost, what it is
- * running on, where the backend cut the thread, and the plan, which is read as progress
- * beside the line rather than as the line. A permission ask or a question says nothing here
- * either: one that waits is drawn as the ask itself, and one that was answered or died with
- * its turn is a decision that is over.
- */
 export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Happened | null {
   switch (row.kind) {
     case 'credential_request':
@@ -57,8 +39,6 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
     case "prompt":
       return { who: senderOf(row.senderLabel, ownSenderLabel), text: oneLine(messageContentText(row.content)) };
     case "prompt_refused":
-      // Your message did not reach anything. With the conversation closed this line is
-      // the only place that could ever say so.
       return {
         who: senderOf(row.senderLabel, ownSenderLabel),
         text: oneLine(messageNotDelivered(refusalSentence(row.reason)))
@@ -79,10 +59,6 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
     case "tool_call":
       return { who: null, text: toolCallSentence(row) };
     case "turn_ended":
-      // A turn that finished or was interrupted is not news — what it said before is, and
-      // the transcript already says an interrupted turn stopped. A turn that failed is the
-      // news. At rest it is said as the plain reason; the backend's own words stay with
-      // the failure in the opened transcript.
       return row.ending === "failed"
         ? { who: null, text: turnFailureSentence(row.errorSummary) }
         : null;
@@ -98,6 +74,7 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
     case "command_reply":
     case "system_notice":
     case "ticket_created":
+    case "package_drafted":
     case "proposal_filed":
     case "proposal_decided":
       return null;
@@ -108,15 +85,11 @@ export function senderOf(senderLabel: string, ownSenderLabel: string): string {
   return senderName(promptLabelFor(senderLabel, ownSenderLabel) ?? "User");
 }
 
-/** A tool call as the one string this line has room for — the same sentence the row in
- *  the transcript reads as. A call still running is said as it happens ("Running npm
- *  test"), beside the live mark; the past tense is for a call that has ended. */
 export function toolCallSentence(row: ToolCallRow): string {
   const sentence = presentToolCall(row).sentence;
   return oneLine(sentence);
 }
 
-/** Text as one line's worth of it: the first line, and no more of that than fits. */
 function oneLine(text: string): string {
   const at = text.indexOf("\n");
   const first = (at === -1 ? text : text.slice(0, at)).trim();

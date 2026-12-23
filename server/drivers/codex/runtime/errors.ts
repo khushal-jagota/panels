@@ -1,4 +1,5 @@
-/** Failures of the Codex app-server wire. */
+import { OUTPUT_LINE_LIMIT_REASON } from '../../../conversation/backends/safe_failures.ts';
+
 export class CodexAppServerError extends Error {}
 export class CodexChildWouldNotStart extends CodexAppServerError {}
 export class CodexLoginIsDuplicated extends CodexChildWouldNotStart {}
@@ -7,6 +8,11 @@ export class CodexWireFailed extends CodexAppServerError {
   constructor(message: string, options: { request_may_have_been_written?: boolean } = {}) {
     super(message);
     this.request_may_have_been_written = options.request_may_have_been_written ?? false;
+  }
+}
+export class CodexOutputLineLimitExceeded extends CodexWireFailed {
+  constructor(options: { request_may_have_been_written?: boolean } = {}) {
+    super(OUTPUT_LINE_LIMIT_REASON, options);
   }
 }
 export class CodexRequestRejected extends CodexAppServerError {

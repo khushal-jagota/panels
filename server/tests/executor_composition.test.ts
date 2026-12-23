@@ -9,7 +9,6 @@ import {
   unread_driver_host,
 } from '../drivers/testing/registry.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
-/** Actual startup preserves retained turns and keeps away/unconfigured Mac work remote. */
 import { dirname, join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { fixture, fixture_path, create } from './ticket_fixture.ts';
@@ -53,9 +52,7 @@ function retained_fixture() {
     path = fixture_path(database),
     root = dirname(path);
   database.write((tx) => {
-    // Reuse the staged lifecycle host's prepared navigation frontier.
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'old-view',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
     accept_lease_in_transaction(
       tx,
@@ -103,7 +100,7 @@ function retained_fixture() {
       now: 100,
     });
   });
-  new ExecutorStore(database).register_child(
+  new ExecutorStore(database, ORIGINAL_MAC_MACHINE_ID).register_child(
     { executor_incarnation: incarnation, child_id: 'retained', conversation_id: 'kept' },
     'ticket',
     ticket.id,
@@ -114,7 +111,6 @@ function retained_fixture() {
     PLAN_DB_PATH: path,
     PLAN_PORT: '0',
     PLAN_TEST_MODE: '1',
-    PLAN_EXECUTOR_ID: 'synthetic-executor',
     PLAN_DISPATCH_ENABLED: 'false',
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
@@ -152,7 +148,6 @@ test('configured restart adopts before reconciliation and Mac locality never sel
           db_path: path,
           changes: current.changes,
           media_signal: current.media_signal,
-          original_enabled: true,
         });
         return registry;
       },
@@ -209,7 +204,10 @@ test('configured restart adopts before reconciliation and Mac locality never sel
     expect(check).toHaveBeenCalledTimes(1);
     const named_machine = '66666666-6666-4666-8666-666666666666';
     context.database.write((tx) => {
-      tx.run("INSERT INTO machines VALUES (?,'Named','server','cyan',0)", [named_machine]);
+      tx.run(
+        "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES(?,'Named','server','cyan',0)",
+        [named_machine],
+      );
       tx.run('INSERT INTO machine_executor_credentials(machine_id) VALUES (?)', [named_machine]);
     });
     const [named, same_named] = await Promise.all([
@@ -247,7 +245,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
       }),
     ).toBeInstanceOf(MachineRemoteChild);
     const unconfigured = compose_production_backends(
-      { ...context, config: { ...context.config, executor_id: null }, executor: null },
+      { ...context, executor: null },
       {
         registry: registry_of_factories(for_every_built_in_backend(() => local)),
       },
@@ -359,7 +357,8 @@ async function prompt_acknowledgement_shutdown(
     closing = server.close({ deadline: performance.now() / 1000 + 1 });
     void closing.catch(() => {});
     expect(core.shutting_down).toBe(true);
-    // Shutdown clears earlier barriers. This hold belongs to the acknowledgement admitted later.
+    // Shutdown clears earlier barriers, so this hold belongs to the acknowledgement admitted
+    // later.
     state.steer_settlements.add(confirmation_release);
     void server.shutdown_settled.then(
       () => {
@@ -432,8 +431,6 @@ async function prompt_acknowledgement_shutdown(
   }
 }
 
-// The earlier composed-host case supplied its own executor constructor and could
-// not catch missing production revision or inventory handoff.
 test('production constructs its real executor and reconciles that executor inventory', async () => {
   const { root } = retained_fixture();
   const revision = 'a'.repeat(40);
@@ -490,7 +487,6 @@ test('production constructs its real executor and reconciles that executor inven
   }
 });
 
-// Launch coverage alone missed creation accepting an enabled model without provider support.
 test('Ticket creation and launch require the provider in the latest machine report', () => {
   const database = fixture();
   try {
@@ -564,13 +560,11 @@ test('Ticket creation and launch require the provider in the latest machine repo
     expect(() => start_remote('codex')).toThrow(BackendSpawnFailed);
     expect(remote).not.toHaveBeenCalled();
     store_lease(['hermes', 'codex']);
-    // A machine that still advertises a driver this build lacks cannot run it.
     expect(() => start_remote('hermes')).toThrow(
       "The conversation's machine cannot run the hermes backend",
     );
     start_remote('codex');
     expect(remote).toHaveBeenCalledTimes(1);
-    // A lease that lists no driver kinds runs no backend.
     store_lease();
     expect(() => start_remote('claude')).toThrow(BackendSpawnFailed);
     expect(remote).toHaveBeenCalledTimes(1);
@@ -579,8 +573,6 @@ test('Ticket creation and launch require the provider in the latest machine repo
   }
 });
 
-// Gap: only a Ticket's child crossed to machine code. The Chief, a Manager and a generic
-// conversation took a local child, and a new Chief conversation had no machine to keep.
 test("a non-Ticket conversation's child runs on its recorded machine, which its successor keeps", () => {
   const database = fixture();
   try {
@@ -603,7 +595,7 @@ test("a non-Ticket conversation's child runs on its recorded machine, which its 
     store.create_conversation(chief, ORIGINAL_MAC_MACHINE_ID);
     store.create_conversation(generic, ORIGINAL_MAC_MACHINE_ID);
     database.write((tx) => {
-      tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES ('chief_of_staff',?)", [
+      tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES ('manager_chief',?)", [
         chief.conversation_id,
       ]);
       accept_lease_in_transaction(
@@ -640,7 +632,7 @@ test("a non-Ticket conversation's child runs on its recorded machine, which its 
       });
     expect(remote).toHaveBeenCalledTimes(2);
     database.write((tx) =>
-      tx.run("UPDATE agents SET conversation_id=NULL WHERE agent_key='chief_of_staff'"),
+      tx.run("UPDATE agents SET conversation_id=NULL WHERE agent_key='manager_chief'"),
     );
     database.read((sql) => {
       expect(agent_machine_id(sql, { kind: 'chief' })).toBe(ORIGINAL_MAC_MACHINE_ID);

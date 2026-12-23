@@ -1,36 +1,21 @@
-/**
- * Browser proof that open screens follow the server, and that composing survives it.
- *
- * The server says only "something changed"; the browser answers by refetching what it is
- * showing. These two tests hold that behaviour to what a person actually experiences: a
- * change made elsewhere lands on the open screen without a reload, and a change that lands
- * while someone is typing leaves the typing — the caret, the text, and the place on the
- * page — exactly where it was.
- *
- * Waits are on the browser's own counters (`window.__plannerDebug`) plus the resulting
- * DOM, never on a sleep.
- */
 import { update_card } from '../../server/environments/updates/logic/card.ts';
 import type { MachineUpdateState, UpdateCardFacts } from '../../server/environments/updates/view_contracts.d.ts';
 import type { Page, WebSocketRoute } from '@playwright/test';
 import { keepHttpRequests } from './support/live_socket.ts';
-import { WAIT_MS, api, captureSuccess, cli, expect, openPage, test, type ServerHandle } from './support/fixtures.ts';
+import {
+  WAIT_MS, api, captureSuccess, cli, decide, expect, openPage, openReviewPass, proposeAsWorker, test, type ServerHandle,
+} from './support/fixtures.ts';
 
 const RECAP_SEED = 'Recap as it stood before anyone started typing.';
 const FIRST_HALF = ' Composed the first half,';
 const SECOND_HALF = ' and the second half after the change.';
 
-/** Page-side state these tests keep on `window`. */
 type TestWindow = Window & {
   __composer: { editor: HTMLElement; scroller: Element };
   __plannerDebug: { flushes: number };
   __documentMark?: string;
 };
 
-// Find the surface the composer scrolls inside, bring the composer to its top, and keep
-// both for later: the same editor node must still hold the caret at the end, and its
-// surface must still be sitting at the same place. The page header sits tight above the
-// recap, so centring the recap would not scroll; bringing it to the top always does.
 const CAPTURE_COMPOSER = (selector: string): number => {
   const editor = document.querySelector(selector) as HTMLElement;
   editor.scrollIntoView({ block: 'start' });
@@ -46,8 +31,6 @@ const CAPTURE_COMPOSER = (selector: string): number => {
   return scroller.scrollTop;
 };
 
-// Focus without scrolling (focus() would otherwise move the page), then put the caret at
-// the end of what is already written — where a person would carry on.
 const FOCUS_AT_END = (): void => {
   const editor = (window as unknown as TestWindow).__composer.editor;
   editor.focus({ preventScroll: true });
@@ -75,7 +58,6 @@ async function waitForFlush(page: Page, previous: number): Promise<void> {
   );
 }
 
-/** A value that only survives while this document does — a reload wipes it. */
 async function markPage(page: Page): Promise<void> {
   await page.evaluate(() => {
     (window as unknown as TestWindow).__documentMark = 'same document';
@@ -106,8 +88,6 @@ test('test_composing_survives_a_change_to_the_same_ticket', async ({ server, new
     `#/workspace/${ticketId}`,
     `section[data-screen="ticket"][data-ticket-id="${ticketId}"]`,
   );
-  // A short window makes the ticket's own column scroll, so "the page did not jump"
-  // is a claim with something behind it.
   await page.setViewportSize({ width: 1280, height: 400 });
 
   const composer = '[data-recap] [data-markdown-inline-edit]';
@@ -127,8 +107,6 @@ test('test_composing_survives_a_change_to_the_same_ticket', async ({ server, new
   await markPage(page);
   await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Composer ticket after the change' });
 
-  // The change reaches this very screen mid-composition: the title on the page behind
-  // the composer is rewritten from the server's answer.
   await waitForFlush(page, before);
   await page
     .locator('.ticket-title', { hasText: 'Composer ticket after the change' })
@@ -152,20 +130,23 @@ test('test_composing_survives_a_change_to_the_same_ticket', async ({ server, new
   await assertSameDocument(page);
 });
 
-// The timer test covers short drops. Only a real reconnect proves that the open
-// Ticket clears the warning and receives later changes without a reload.
-test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_again', async ({ server, newContext }) => {
-  const ticketId = (
-    await cli(server, ['ticket', 'create', '--input-json', '-'], {
-      stdin: JSON.stringify({
-        worker_type: 'coding',
-        title: 'Socket drop before',
-        brief: 'Agreed brief.',
-        manager: { kind: 'chief', id: 'chief' },
-      }),
-      settleBrief: true,
-    })
-  ).id as string;
+// The timer test covers short drops, and web/tests/review-decision.test.ts covers the sending.
+// Only a real reconnect proves that the app sends the decisions made in the drop, each one
+// once, and that the open page clears the warning and follows later changes without a reload.
+test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_again', async ({ railServer: server, newContext }) => {
+  const tickets: string[] = [];
+  for (const title of ['Socket drop one', 'Socket drop two', 'Socket drop three']) {
+    const id = (
+      await cli(server, ['ticket', 'create', '--input-json', '-'], {
+        stdin: JSON.stringify({ worker_type: 'coding', title, brief: 'Agreed brief.', manager: { kind: 'chief', id: 'chief' } }),
+      })
+    ).id as string;
+    await decide(server, id, `brief-${id}`, {
+      decision: 'approve', field: 'brief', next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' },
+    });
+    await proposeAsWorker(server, id, `${title}: a proposal to decide.`);
+    tickets.push(id);
+  }
   const context = await newContext();
   const sockets: WebSocketRoute[] = [];
   const reconnect = Promise.withResolvers<void>();
@@ -175,26 +156,48 @@ test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_ag
     if (sockets.length > 1) await reconnect.promise;
     socket.connectToServer();
   });
-  const page = await openPage(
-    context,
-    server,
-    `#/workspace/${ticketId}`,
-    `section[data-screen="ticket"][data-ticket-id="${ticketId}"]`,
-  );
+  const sent: string[] = [];
+  context.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().includes('/decision-operations/')) sent.push(request.url());
+  });
+  const page = await openReviewPass(context, server, '[data-review-ticket-card] [data-accept]');
   expect(sockets).toHaveLength(1);
   await markPage(page);
   const card = page.locator('.status-card[data-connection-status]:visible').first();
+  const review = page.locator('[data-deck-item]:not([data-deck-leaving])');
+  const decided: string[] = [];
   try {
     await sockets[0]!.close({ code: 1012, reason: 'cut by the test' });
     await expect(card).toHaveAttribute('data-status-state', 'unreachable', { timeout: WAIT_MS });
     await expect(card).toContainText("Can't reach Regular Staff");
     await expect(page.locator('[data-navigation-health]')).toHaveCount(0);
+    for (const note of ['Measure it first.', 'Ask for a second price.']) {
+      const title = (await review.locator('.review-ticket-title').innerText()).trim();
+      await review.locator('[data-review-revision-input]').fill(note);
+      await review.locator('[data-send-back]').click();
+      // The card leaves with no answer, and the next one can be decided too.
+      await expect(review.locator('.review-ticket-title')).not.toHaveText(title, { timeout: WAIT_MS });
+      decided.push(title);
+    }
+    await expect(card).toContainText("2 decisions go when you're back.");
+    await expect(page.locator('.ticket-row [data-rail-mark="waiting"]')).toHaveCount(2);
+    expect(sent, 'nothing is sent while the connection is down').toEqual([]);
     await captureSuccess(page, 'live-socket-unreachable.png');
   } finally {
     reconnect.resolve();
   }
+  await expect(card).toContainText('2 decisions went through.', { timeout: WAIT_MS });
   await expect(card).toBeHidden({ timeout: WAIT_MS });
   expect(sockets).toHaveLength(2);
+  expect(sent).toHaveLength(2);
+  let ticketId = '';
+  for (const id of tickets) {
+    const ticket = await api.get(server, `/api/tickets?detail=full&id=${id}`);
+    expect(ticket.pending_proposal === null, ticket.title).toBe(decided.includes(ticket.title));
+    if (ticket.pending_proposal) ticketId = id;
+  }
+  await page.evaluate((id) => { window.location.hash = `#/workspace/${id}`; }, ticketId);
+  await page.locator(`section[data-screen="ticket"][data-ticket-id="${ticketId}"]`).waitFor({ timeout: WAIT_MS });
   await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Socket drop after' });
   await page.locator('.ticket-title', { hasText: 'Socket drop after' }).waitFor({ state: 'visible', timeout: WAIT_MS });
   await assertSameDocument(page);
@@ -202,7 +205,6 @@ test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_ag
   await test.step('the recovered sidebar takes over a late machine after reload', () => checkMachineRetry(page));
 });
 
-// Use the same live connection and sidebar. Only the update responses are fictional.
 async function checkMachineRetry(page: Page): Promise<void> {
   // Later status polls otherwise travel over the socket and bypass the HTTP fixture.
   await keepHttpRequests(page.context());
@@ -248,7 +250,7 @@ async function checkMachineRetry(page: Page): Promise<void> {
   desk.state = 'failed';
   desk.present = desk.can_retry = true;
   const retry = page.locator('[data-status-action="retry_machines"]:visible').first();
-  await expect(retry).toHaveText("Desk didn't update", { timeout: WAIT_MS });
+  await expect(retry).toHaveAccessibleName("Desk didn't update", { timeout: WAIT_MS });
   await captureSuccess(page, 'machine-retry.png');
   const retryPath = '**/api/updates/attempts/install/machines/desk/retry';
   await page.route(retryPath, async route => {
@@ -264,6 +266,6 @@ async function checkMachineRetry(page: Page): Promise<void> {
   desk.state = 'current';
   desk.changed = false;
   desk.build_id = desk.target_build_id;
-  await expect(page.locator('[data-status-state="done"]:visible').first()).toHaveText('Updated', { timeout: WAIT_MS });
+  await expect(page.locator('[data-status-state="done"]:visible').first().locator(".title")).toHaveText('Updated', { timeout: WAIT_MS });
   await captureSuccess(page, 'machine-updated.png');
 }

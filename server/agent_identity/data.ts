@@ -1,12 +1,14 @@
+import { CHIEF_LABEL } from '../shared/identity.ts';
+import { supervisor_with_id } from '../managers/supervisors.ts';
 import { createHash, randomBytes } from 'node:crypto';
-import { CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
+import { current_manager_id } from '../managers/id_replacements.ts';
 import type { AgentIdentity } from './contracts.ts';
 
-/** Display name in a decision or a recap request. */
 export function actor_name(sql: ReadSql, principal: Principal): string {
   if (principal.kind === 'owner') return 'User';
-  if (principal.kind === 'chief') return 'Chief';
+  if (principal.kind === 'chief') return CHIEF_LABEL;
   if (principal.kind === 'manager') {
     const row = sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [principal.id]);
     return row ? `Manager ${row.title}` : 'Manager';
@@ -20,17 +22,34 @@ export function canonical_principal(sql: ReadSql, conversation_id: string): Prin
     conversation_id,
   ]);
   if (ticket) return { kind: 'ticket', id: ticket.id };
-  if (
-    sql.get("SELECT 1 FROM agents WHERE agent_key='chief_of_staff' AND conversation_id=?", [
-      conversation_id,
-    ])
-  )
-    return CHIEF;
-  const manager = sql.get<{ id: string }>(
+  const supervisor = sql.get<{ id: string }>(
     "SELECT managers.id FROM managers JOIN agents ON agents.agent_key='manager_' || managers.id WHERE agents.conversation_id=?",
     [conversation_id],
   );
-  return manager ? { kind: 'manager', id: manager.id } : null;
+  return supervisor ? supervisor_with_id(supervisor.id) : null;
+}
+/**
+ * Whether the Ticket or the Manager that this conversation was made for is deleted. The answer
+ * comes from the saved rows, so it stays true after a restart. The Boss and a conversation that
+ * was made for nobody are never gone.
+ */
+export function conversation_owner_is_gone(sql: ReadSql, conversation_id: string): boolean {
+  const row = sql.get<{ identity: string }>(
+    'SELECT identity_environment_variables AS identity FROM conversations WHERE conversation_id=?',
+    [conversation_id],
+  );
+  if (row === undefined) return false;
+  const identity = new Map(JSON.parse(row.identity) as [string, string][]);
+  const ticket_id = identity.get('PLAN_TICKET_ID');
+  const manager_id = identity.get('PLAN_MANAGER_ID');
+  if (identity.get('PLAN_ACTOR') === 'worker' && ticket_id !== undefined)
+    return sql.get('SELECT 1 FROM tickets WHERE id=?', [ticket_id]) === undefined;
+  if (identity.get('PLAN_ACTOR') === 'manager' && manager_id !== undefined)
+    return (
+      sql.get('SELECT 1 FROM managers WHERE id=?', [current_manager_id(sql, manager_id)]) ===
+      undefined
+    );
+  return false;
 }
 function token_hash(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');

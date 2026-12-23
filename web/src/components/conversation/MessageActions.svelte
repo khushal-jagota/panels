@@ -1,12 +1,9 @@
 <script lang="ts">
-  /** What a message offers when the reader points at it: when it was said, and a copy of
-   *  its words. Focus keeps the actions beside the bubble. Team and Full keep
-   *  them in the gap under the message. The pointer shows them from
-   *  the message or from the row's own area; keyboard focus on the copy button shows it too. */
   import { messageCopyText, messageTimeLabel } from "../../lib/conversation/transcript";
+  import { copyToClipboard } from "../../lib/clipboard";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   let { content, createdAt = null }: {
     content: readonly { piece: string; text?: string }[];
-    /** Unix seconds, as the record keeps them. Null for a message not yet recorded. */
     createdAt?: number | null;
   } = $props();
   const copyText = $derived(messageCopyText(content));
@@ -14,21 +11,14 @@
   let copied = $state<"idle" | "copied" | "failed">("idle");
   let timer: ReturnType<typeof setTimeout> | null = null;
   async function copy(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(copyText);
-      copied = "copied";
-    } catch {
-      copied = "failed";
-    }
+    copied = await copyToClipboard(copyText) ? "copied" : "failed";
     if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; copied = "idle"; }, 1600);
+    timer = setTimeout(() => { timer = null; copied = "idle"; }, COPIED_MARK_MS);
   }
   $effect(() => () => { if (timer !== null) clearTimeout(timer); });
 
   let actions = $state<HTMLDivElement | null>(null);
   let pointed = $state(false);
-  // The row's own area is inside the message, so the pointer finds it from below or the
-  // side as well as through the message.
   $effect(() => {
     const message = actions?.parentElement;
     if (!message) return;
@@ -41,8 +31,6 @@
       message.removeEventListener("pointerleave", leave);
     };
   });
-  // While shown, the message's hover area reaches down over the 4 px gap to the row, so the
-  // pointer never leaves it on the way to the copy button.
   $effect(() => {
     const message = actions?.parentElement;
     if (!message) return;
@@ -50,8 +38,6 @@
     else message.removeAttribute("data-message-actions-reach");
   });
 
-  // A touch screen has no hover: a tap on the message shows its actions, and a tap
-  // anywhere else puts them away, so they never sit on every message at once.
   let tapped = $state(false);
   $effect(() => {
     const message = actions?.parentElement;
@@ -85,7 +71,6 @@
 {/if}
 
 <style>
-  /* The 24 px row, 4 px under its message, inside the turn gap that follows it. */
   .message-actions {
     position: absolute;
     inset-block-start: calc(100% + var(--cv-hover-row-offset));
@@ -107,14 +92,10 @@
     pointer-events: none;
     transition: opacity var(--cv-dur-fast) var(--cv-ease-out);
   }
-  /* Under the person's bubble the actions keep the bubble's right edge. */
   :global(.chat-u) > .message-actions {
     inset-inline-start: auto;
     inset-inline-end: 0;
   }
-  /* The row's place is empty room kept for it, so where a pointer exists the row's own area
-     answers it even while hidden: the pointer finds the time and Copy from below or the side.
-     A touch screen keeps it inert until a tap shows it. */
   @media (hover: hover) {
     .message-actions { pointer-events: auto; }
   }
@@ -124,7 +105,6 @@
     opacity: 1;
     pointer-events: auto;
   }
-  /* While shown, the message's hover area covers the gap down to the row's foot. */
   :global([data-message-actions-reach])::after {
     content: "";
     position: absolute;
@@ -132,7 +112,6 @@
     inset-block-start: 100%;
     block-size: calc(var(--cv-hover-row-offset) + var(--cv-hover-row-height));
   }
-  /* A ghost icon button: the quiet glyph, the first tone on the control step when pointed at. */
   .message-action {
     display: inline-grid;
     place-items: center;
@@ -146,7 +125,7 @@
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .message-action:hover { background: var(--cv-control); color: var(--cv-t1); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .message-action:hover { background: var(--cv-control); color: var(--cv-t1); } }
   .message-action:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
   .message-action-glyph {
     flex: none;
@@ -158,9 +137,7 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  /* "Copied" is said, not only shown: read by a screen reader, seen beside the check. */
   .message-action-status:empty { display: none; }
-  /* The time is text at the column's edge (x = 0); the copy glyph sits 4 into its button. */
   .message-time { padding-inline: 0; }
   @media (prefers-reduced-motion: reduce) { .message-actions, .message-action { transition: none; } }
 </style>

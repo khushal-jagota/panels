@@ -1,7 +1,8 @@
 import type { NavigationPublication } from './publication';
 import type { ConversationActivity } from '../../../../server/conversation/activity.ts';
 
-export type DurableFact = 'message_for_owner' | 'last_turn_failed';
+/** The fact that a read receipt can settle before the next publication. */
+export type DurableFact = 'message_for_owner';
 export type FactProvenance = {
   readonly conversationId: string;
   readonly publicationId: number;
@@ -28,7 +29,6 @@ export type EffectiveNavigationView = {
 };
 const unknown: KnownFact<never> = Object.freeze({ state: 'unknown' });
 
-/** Shared knowledge bookkeeping: never modifies canonical records or invents a value. */
 export function createNavigationKnowledge() {
   let view: EffectiveNavigationView | undefined;
   const invalidated = new Map<string, Partial<Record<DurableFact, number>>>();
@@ -67,7 +67,7 @@ export function createNavigationKnowledge() {
           const required = invalidated.get(record.id)?.[fact];
           const observed = known(attention.durable[fact], boundary);
           if (required !== undefined && boundary < required) {
-            return fact === 'message_for_owner' ? afterRead(record.value.latest_owner_message_sequence, required, observed) : unknown;
+            return afterRead(record.value.latest_owner_message_sequence, required, observed);
           }
           if (required !== undefined) delete invalidated.get(record.id)![fact];
           return observed;
@@ -78,7 +78,7 @@ export function createNavigationKnowledge() {
           awaiting_answer: attention.current === null ? unknown : known(attention.current.awaiting_answer, ('latest_sequence' in record.value ? record.value.latest_sequence : publication.publicationId)),
           latestOwnerMessageSequence: record.value.latest_owner_message_sequence,
           message_for_owner: durable('message_for_owner', record.value.owner_read_through_sequence),
-          last_turn_failed: durable('last_turn_failed', record.value.error_acknowledged_through_sequence),
+          last_turn_failed: known(attention.durable.last_turn_failed, ('latest_sequence' in record.value ? record.value.latest_sequence : publication.publicationId)),
         }));
       }
       for (const id of invalidated.keys()) if (!conversations.has(id)) invalidated.delete(id);
@@ -103,8 +103,7 @@ export function createNavigationKnowledge() {
       if (!view) return;
       if (!current) return view;
       const conversations = new Map(view.conversations);
-      const updated = fact === 'message_for_owner'
-        ? afterRead(current.latestOwnerMessageSequence, requirements[fact]!, current[fact]) : unknown;
+      const updated = afterRead(current.latestOwnerMessageSequence, requirements[fact]!, current[fact]);
       conversations.set(conversationId, Object.freeze({...current,[fact]:updated}));
       view = Object.freeze({...view,conversations});
       return view;

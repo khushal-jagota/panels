@@ -54,7 +54,6 @@ test('protocol increase never permits update-channel or lease-offer restrictions
   expect(() => check_machine_wire(before, before, 2)).toThrow('version 1');
 });
 
-// A new event stays behind peer capability negotiation. Widening its enum keeps every old message valid.
 test('a gated event enum can widen at the same protocol but cannot lose old values', () => {
   const before = schema(),
     candidate = schema();
@@ -67,7 +66,6 @@ test('a gated event enum can widen at the same protocol but cannot lose old valu
   expect(() => check_machine_wire(before, candidate, 1)).toThrow('protocol increase');
 });
 
-// A peer opts into the new command. The gate still rejects ambiguous or removed variants.
 test('a discriminated command union can add a distinct tagged branch at the same protocol', () => {
   const command = (kind: string) => ({
     type: 'object',

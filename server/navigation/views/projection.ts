@@ -1,12 +1,7 @@
-/** Incremental memberships and aggregates, inside the canonical source transaction. */
 import { notice_after_commit } from '../../core/database/index.ts';
 import { ATTENTION_CHANGED } from '../../core/changes/index.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import type {
-  NavigationRecord,
-  RecordKey,
-  RecordKind,
-} from '../../../web/src/lib/navigation/contracts.ts';
+import type { NavigationRecord, RecordKey, RecordKind } from '../../shared/navigation.ts';
 import { compact, digest, ORDERING_GENERATION } from '../logic/json.ts';
 import { SCHEMA_VERSION } from '../contracts.ts';
 import type { Fact, Key, Membership, ProjectionMetadata } from './contracts.ts';
@@ -34,10 +29,6 @@ const keyString = (key: Key): string => compact(key);
 function attention(sql: ReadSql, conversation: string | null | undefined): Fact | null {
   return conversation ? (record(sql, ['conversation', conversation])?.attention ?? null) : null;
 }
-/**
- * When the owner's running turn began to wait on an ask, or null if it is not waiting. Only an
- * owner's current conversation can ask, even when a block defers its messages.
- */
 export function askWaitingSince(
   sql: ReadSql,
   kind: string,
@@ -52,12 +43,10 @@ export function askWaitingSince(
     return null;
   const conversation = record(sql, ['conversation', conversationId]);
   if (!conversation?.attention?.current?.awaiting_answer) return null;
-  // An ask raised before the record held its time waits last, because nothing says how long it has.
   return typeof conversation.latest_ask_at === 'number'
     ? conversation.latest_ask_at
     : Number.MAX_SAFE_INTEGER;
 }
-/** One index row per Ticket or conversation, one badge count per web card. */
 function reviewCardTimes(sql: ReadSql, [kind, id]: Key, value: Fact): number[] {
   if (kind === 'ticket') {
     const message = ticketReviewMessage(sql, id, value);
@@ -116,8 +105,19 @@ function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): Fr
         !!knowledge?.durable.message_for_owner &&
         record(sql, [value.owner_kind, value.owner_id]) !== null,
     ),
-    settled: Number(!!value.settled),
+    settled: Number(listed_as_settled(value)),
   };
+}
+function listed_as_settled(value: Fact): boolean {
+  return !!value.settled && value.archived_at == null;
+}
+function listed_as_done(
+  metadata: Pick<ProjectionMetadata, 'parent_kind' | 'parent_id'>,
+  rows: ReadonlyMap<string, Membership>,
+): boolean {
+  const parent: Key = [String(metadata.parent_kind), String(metadata.parent_id)];
+  const section = sectionKey('children', parent, 'all', 'done');
+  return [...rows.values()].some((row) => row.section_key === section);
 }
 function members(sql: ReadSql, key: Key, value: Fact, metadata: FreshMetadata): Membership[] {
   const [kind, id] = key;
@@ -154,6 +154,7 @@ function members(sql: ReadSql, key: Key, value: Fact, metadata: FreshMetadata): 
       result.set(memberIdentity(row), row);
     }
     if (kind === 'manager') {
+      if (value.archived_at != null) continue;
       add(
         value.settled ? 'settled' : 'rail_parents',
         null,
@@ -305,7 +306,7 @@ export function updateProjection(
       'SELECT content_hash,settled FROM navigation_view_index WHERE kind=? AND id=?',
       [item.kind, item.id],
     );
-    if (item.kind === 'manager' && old?.settled === Number(item.value.settled))
+    if (item.kind === 'manager' && old?.settled === Number(listed_as_settled(item.value)))
       sameSettlement.add(item.id);
     if (!old || old.content_hash !== digest(project(item, false, true)))
       changed.set(keyString([item.kind, item.id]), [item.kind, item.id]);
@@ -463,6 +464,14 @@ export function updateProjection(
       globalDelta(tx, name, difference);
       globalsChanged ||= difference !== 0;
     }
+    // Every sidebar lists the blocked Tickets at work too, but no section that it reads holds them.
+    if (
+      old?.working &&
+      fresh?.kind === 'ticket' &&
+      (old.parent_id !== fresh.parent_id ||
+        listed_as_done(old, oldMembers) !== listed_as_done(fresh, newMembers))
+    )
+      globalsChanged = true;
     if (fresh)
       tx.run('INSERT OR REPLACE INTO navigation_view_index VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [
         fresh.kind,

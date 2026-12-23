@@ -1,4 +1,3 @@
-/** Decodes the Mac runtime manifest as strict UTF-8 JSON. */
 import { AppValidationError, MacArchiveJsonError } from '../../release/contracts.ts';
 export function decode_mac_manifest(bytes: Buffer): unknown {
   let text: string;

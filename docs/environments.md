@@ -6,7 +6,7 @@ A Regular Staff home can run on Linux x86_64 or Apple Silicon. Each platform sup
 
 Live, staging, and Ticket servers on this VPS run as the existing `vps` account. Each has its own directories and launch environment. Provider logins stay in that user's Codex, Claude, and Antigravity homes.
 
-The [Apple review demo](../ops/panels-demo/README.md) runs as a `vps` user service that sees none of the home folder except its own read-only copy, and has no network beyond the socket it is handed. It serves fictional work from a database that resets nightly. The demo has no executor and refuses machine enrollment.
+The [Apple review demo](../ops/panels-demo/README.md) runs as a `vps` user service that sees none of the home folder except its own read-only copy, and has no network beyond the socket it is handed. It serves fictional work from a database that resets nightly. The demo has no executor and refuses machine enrollment. Review can read unread message text. Chat can read the recorded output of a finished tool call. Both reads refuse POST, and file downloads stay blocked.
 
 ```text
 ~/Deployments/Panels/current/{app,data,logs}   live: the installed release, no Git
@@ -54,26 +54,26 @@ A failed health trial returns to the previous app and snapshot record. This roll
 
 Mac home publication requires a hosted Apple Silicon build and proof of the sealed archive. The proof admits its native dependencies, starts the real home, checks readiness, and confirms a clean stop. Publication binds the uploaded archive and proof to the same source revision and workflow attempt. The home archive contains the server, provider packages, web assets, and installation recipe. The archive supplies Node. The Mac executor archive has a separate identity and cannot substitute for it. It leaves out the Claude Agent SDK's bundled Claude program, because machine code always names the Claude it runs. The home archive keeps it.
 
-Process supervision covers every local conversation on the home, Chief, Manager and generic conversations as well as Workers, and the Workers on executors. It uses exact identities and durable custody for bounded shutdown and scoped cleanup proof. Unknown cleanup retains a fence. On Linux, delegated cgroup v2 child groups keep each supervised process and its descendants inside a separate cleanup boundary; hosts without delegation retain a cleanup fence. Everything shares the home service resource domain, and only Workers lower their priority and give up the protected OOM score before the backend starts. Separate Worker units and slices do not apply. [Conversations](conversations.md#worker-processes) owns the details.
+Process supervision covers every conversation that a machine's code runs: Chief, Manager and generic conversations as well as Workers. It uses exact identities and durable custody for bounded shutdown and scoped cleanup proof. Unknown cleanup retains a fence. On Linux, delegated cgroup v2 child groups keep each supervised process and its descendants inside a separate cleanup boundary; hosts without delegation retain a cleanup fence. Everything shares the home service resource domain, and only Workers lower their priority and give up the protected OOM score before the backend starts. Separate Worker units and slices do not apply. [Conversations](conversations.md#worker-processes) owns the details. Each supervised process has a record in `run/worker-processes`. When machine code starts, it deletes a record and its lock seven days after the process ended, but only when the command journal proves that this exact agent stopped or was refused. Without that proof, the record stays, because the Ticket cannot start again without it.
 
 The contracts and OS adapters live in `platform_runtime/`. Domain policy stays in lifecycle, preview, conversation, and environment code.
 
 ## How a server is configured
 
-Defaults live in `config.yaml`. Every value there can be overridden by the matching `PLAN_*` environment variable. Test-only switches are environment-only on purpose. Stream heartbeats, database lock waits, and shutdown grace periods use fixed values in code. The background poll interval remains adjustable. Startup does not create an empty logs folder. Status and cleanup can inspect existing logs. A server with dispatch enabled owns the readiness, measure-source schedule, and manager-wake loops behind one machine lock, so a second server on the same lock never becomes a second scheduler.
+Defaults live in `config.yaml`. An installed home keeps its own values in `data/config.yaml`, which updates leave alone. Every value there can be overridden by the matching `PLAN_*` environment variable. A change takes effect after a restart of the server. For example, `"read_threads_lists": false` moves the reads of `GET /api/tickets` [back to the main loop](product.md#where-it-runs). Test-only switches are environment-only on purpose. Stream heartbeats, database lock waits, and shutdown grace periods use fixed values in code. The background poll interval remains adjustable. Startup does not create an empty logs folder. Status and cleanup can inspect existing logs. A server with dispatch enabled owns the readiness, measure-source schedule, and manager-wake loops behind one machine lock, so a second server on the same lock never becomes a second scheduler.
 
 A server can record a default workspace path for new conversations. Machine code checks that path on the execution machine. How a conversation picks its folder is in [Conversations](conversations.md).
 
-Agent backends need their CLIs installed and logged in outside Regular Staff. On the VPS, the sealed release carries the Claude Code and Codex CLIs; Antigravity runs the host's own `agy`.
+Regular Staff can [install a missing agent](conversations.md#install-an-agent) in the machine account when the User signs in to it. No release carries an agent. An update from an older release [keeps the agents that it carried](conversations.md#agents-from-an-older-release).
 
 Live and staging launches rebuild the process environment from a fixed allowlist instead of inheriting the caller's. Each backend driver's manifest contributes its own variables, home folder, and skills folder to that list. Live passes only named settings and provider keys from its service environment. Staging keeps the user's home, locale, terminal, and path, drops stray `PLAN_*` values, adds validated credentials from its own file, and sets the paths it owns. Credentials are never written into a manifest or printed.
 
 ## Host automation
 
-The user units in `ops/panels-environments/` cover the live service and two daily timers:
+The live service comes from the description in `server/installation/service_definition.ts`, and each update corrects it. The user units in `ops/panels-environments/` cover two daily timers:
 
 - **Backup.** Takes a verified snapshot of live data with the installed app. See [Backups](backups.md).
-- **Cleanup.** Runs `panels environment cleanup --apply`: rotates oversized Linux logs, truncates live Mac logs in place, removes expired backup temporaries, prunes old verified backups, and runs the [Ticket file clock](#ticket-scratch). It re-proves every target when it runs and never stops a process or removes an environment or the installed app.
+- **Cleanup.** Runs `panels environment cleanup --apply`: rotates oversized Linux logs, truncates live Mac logs in place, removes expired backup temporaries, and prunes old verified backups. Machine code cleans [Ticket files](#ticket-scratch). It re-proves every target when it runs and never stops a process or removes an environment or the installed app.
 
 ## TypeScript test server
 
@@ -98,11 +98,60 @@ env -i PATH="$PATH" HOME="$TEST_SERVER_ROOT/home" TMPDIR="$TMPDIR" \
   PLAN_NOTIFICATIONS_ENABLED=false npm run test-server
 ```
 
+A fresh database opens in [the setup of a new home](home-setup.md). To open the app instead, delete `unfinished_setup.json` beside the database, or send `POST /api/home-setup/finish` with the body `{}`. It has no Worker types until you add the Coding package.
+
 The command runs the normal server in test mode with an empty environment apart from these values. Stop it when the work ends. The Worker runtime owns the temporary directory and removes it when the backend process ends. The production smoke uses a populated fixture, the production server and private home machine code connected through its local socket; this test server uses a fresh database and the test-mode composition.
+
+## Offline adapter checks
+
+A local adapter check must reach nothing beyond loopback. A pointed environment variable cannot ensure that: Panels strips it from the agent environment, and an agent can route to its own hosted provider from its saved login. So the test-only helper `server/drivers/testing/network_isolation.ts` denies the network itself. It runs the private loopback fixture, the agent and every descendant inside one bubblewrap sandbox — the same `bwrap` sandbox the demo uses (`ops/panels-demo`) — with user, network, pid, ipc and uts namespaces, a loopback-only network, a filesystem whitelist, a minimal explicit environment and every capability dropped. It verifies the boundary before it starts the fixture or the agent, and it refuses to launch when the boundary does not hold. The pid namespace and `--die-with-parent` reap every descendant when the sandbox ends.
+
+The verified boundary is: only the `lo` interface (read through `ip`, and a failed read is a refusal, not a pass), no non-loopback route for IPv4 or IPv6, `CAP_NET_ADMIN` dropped, a minimal environment with only allowed base names and specific listed synthetic inputs, and every sentinel proven absent. Each reserved documentation address must fail closed with positive no-route evidence (`ENETUNREACH` or `EHOSTUNREACH`) before the agent starts; a connection, a refusal or a timeout keeps the launch closed. A sentinel socket is proven absent by its missing pathname (`ENOENT`), with no connection attempted; a present pathname, a timeout or an unexpected error fails closed. Host homes and host sockets are absent because the sandbox mounts only the needed system paths, a curated set of individual `/etc` runtime files, and the exact source files it runs — not the rest of `/etc` or this whole folder. The agent's supervision root (`PLAN_WORKER_PROCESS_ROOT`) is set internally to a private, writable directory inside the sandbox tmpfs (`/run/panels`), and a caller cannot override it. Loopback stays usable, so the fixture works. The outer `bwrap` launcher runs with a minimal explicit environment and a trusted absolute `bwrap` path, because `--clearenv` cleans only the environment inside the sandbox.
+
+This is a synthetic verification tool, not a real-adapter runner. The launch is constrained to the bundled synthetic probe: the probe's argv is built internally, and a request that asks for any other command or argument is refused at the launch point before anything runs. What is enforced, tested and not available, precisely: the confinement is the network namespace, which gives the sandboxed payload and its descendants only a loopback interface with no route off it; the mount namespace hides host homes and sockets; all capabilities are dropped. The proof covers exactly this traffic: loopback connections to the private fixture succeed, and synthetic IPv4 and IPv6 connects to reserved documentation addresses fail with no-route errors; the private sentinel socket is absent and the supervision root is private and writable — no real remote destination and no real credential. What is **not** available is an explicit per-socket-family filter: a seccomp program would be a bespoke low-level sandbox, which is out of scope, and route and interface reads do not exercise every socket family. So the helper runs the synthetic probe only and is **not** certified to run a real adapter (`REAL_ADAPTER_ISOLATION_READY` is `false`). Running a real adapter needs an enforced address-family restriction through a supported mechanism, or verified equivalent host confinement, before it is enabled.
+
+Run the standalone proof directly: `node server/drivers/testing/network_isolation.proof.ts`. It proves the gate with synthetic inputs and, where the sandbox is available, runs the synthetic probe as a three-generation tree. It prints each skipped check on its own `skip` line, separate from the `ok` passes, ends with the pass and skip counts, and prints the enforced/tested/unavailable assurance summary. A caller invokes the synthetic check without naming a command — the probe argv is internal — and reads the outcome:
+
+```ts
+import { run_in_loopback_namespace } from './network_isolation.ts';
+import { NetworkBoundaryNotIsolated } from './network_isolation_boundary.ts';
+
+try {
+  // No payload command: the bundled synthetic probe runs. An arbitrary command would be refused.
+  const outcome = await run_in_loopback_namespace({ payload_env: { PANELS_PROBE_SENTINEL: 'ok' } });
+  if (outcome.timed_out) throw new Error('the check did not finish inside the bounded wait');
+  if (outcome.payload_exit !== 0) throw new Error(`the probe exited with ${outcome.payload_exit}`);
+  // outcome.boundary holds the verified loopback-only evidence the probe ran behind.
+} catch (error) {
+  if (error instanceof NetworkBoundaryNotIsolated) {
+    // Isolation did not hold, so the probe never started. error.violations lists each reason.
+  }
+  throw error;
+}
+```
+
+The limits are real. The helper needs Linux with `bwrap` and rootless user namespaces. Where those are unavailable the proof prints a skip for each sandbox check and the review stays a source read. The wait is bounded; a timeout kills the sandbox and reaps the whole tree. The helper is test-only. It does not change the production launch path, the production provider probes, or user traffic.
+
+The private record root above belongs to this helper's own probe. A separate script that passes no root to supervision gets the root of its own process, and in a Worker shell that is the running executor's. Use the command below for such a script. Record-only means that the script creates a record, cancels it with `cancel_unspawned()` and starts no process. Save the script at the path in the first line.
+
+```sh
+CHECK_SCRIPT="$TMPDIR/record-check.mjs"
+(
+  : "${TMPDIR:?}" &&
+    test -f "$CHECK_SCRIPT" &&
+    CHECK_ROOT=$(mktemp -d "$TMPDIR/record-check.XXXXXX") &&
+    mkdir -m 700 "$CHECK_ROOT/home" "$CHECK_ROOT/records" &&
+    env -i PATH="$PATH" HOME="$CHECK_ROOT/home" TMPDIR="$CHECK_ROOT" \
+      PLAN_WORKER_PROCESS_ROOT="$CHECK_ROOT/records" \
+      node "$CHECK_SCRIPT"
+)
+```
+
+Keep the `&&` chain: a failed step must stop the command before the script starts. Set the private root here, on the process that calls supervision. A driver can filter it out of its child environment, and supervision then uses the root of the calling process. An inherited root wins over the database fallback. Without any root, supervision refuses only if the environment passed to it has no `PLAN_DB_PATH` either. This command separates records only. It does not isolate the network, and it does not permit an agent launch.
 
 ## Ticket scratch
 
-Regular Staff owns each Ticket's workspace. A Project can store a Git repository URL and optional default branch. A Ticket without a Project, or in a Project with no repository URL, gets a plain work folder. Before repository work starts, it creates the branch and the `worktree/` folder inside that machine's Ticket files folder. The sibling `artifacts/` folder holds documents and evidence. One module, `server/files/logic/ticket_folder.ts`, names these paths for the server, the executor and the Worker. The Worker's role text gives the artifacts folder and its served link form, and `PLAN_TICKET_ARTIFACTS_DIR` names the same folder for scripts. The shared home setup also gives the Ticket folder a `logs/` folder, where the Worker notes problems, and a CLAUDE.md and an AGENTS.md that explain it. Managers and the Chief get the same home setup (`server/agent_homes/`), each with their own short router file and a `rules/` folder. Regular Staff creates each of these only when it is missing, so the agent's own edits last across restarts. TypeScript Workers start in the Ticket folder on the home and on other machines. Their checkout stays inside `worktree/`. Workers use the same workspace on later turns. They install dependencies, commit, push, open pull requests, and perform approved merges. They do not create worktrees or remove Ticket files.
+Regular Staff owns each Ticket's workspace. A Project can store a Git repository URL and optional default branch. A Ticket without a Project, or in a Project with no repository URL, gets a plain work folder. Before repository work starts, it creates the branch and the `worktree/` folder inside that machine's Ticket files folder. The sibling `artifacts/` folder holds documents and evidence. One module, `server/files/logic/ticket_folder.ts`, names these paths for the server, the executor and the Worker. The Worker's role text gives the artifacts folder and its served link form, and `PLAN_TICKET_ARTIFACTS_DIR` names the same folder for scripts. The shared home setup also gives the Ticket folder a `logs/` folder, where the Worker notes problems, and a CLAUDE.md and an AGENTS.md that explain it. Managers and the Chief get the same home setup (`server/agent_homes/`), each with their own short router file and a `rules/` folder. Regular Staff creates each of these only when it is missing, so the agent's own edits last across restarts. TypeScript Workers start in the Ticket folder on the home and on other machines. Their checkout stays inside `worktree/`. Later turns reuse the workspace or [restore a missing checkout](projects.md#what-the-folder-and-repository-do). They install dependencies, commit, push, open pull requests, and perform approved merges. They do not create worktrees or remove Ticket files.
 
 New Ticket checkouts on every machine are independent partial clones of the Project's stored repository URL and default branch (or the remote's HEAD branch when none is set). Preparation stops if the remote cannot be cloned. Each machine keeps one bare mirror per Project repository in its machine cache folder (`<executor root>/cache/git-mirrors`). The home's server folder keeps none. A [Project](projects.md) can start the first fetch early. The Ticket refreshes the mirror under a lock and clones with `--reference <mirror>`. Cold and existing mirrors both receive the ordinary 30-minute fetch allowance at launch. It packs any loose objects, hard-links the packs into the checkout and removes the borrowing link. The checkout stands alone and shares the history on disk. Each linked pack is marked kept, so Git's tidy-up in the checkout leaves it alone. With Git 2.48 and later, each linked pack is also marked as from the remote, so a later fetch does not copy the history again. If the mirror cannot be made, or a link fails, for example across disks, the clone uses the remote alone. A mirror refresh, rebuild or removal never breaks a checkout: a removed mirror's disk comes back when the last checkout that links it ends. The cleanup report counts only the disk that a removal frees. Workspace cleanup removes mirrors unused for 30 days and orphaned partial mirrors, and skips any mirror that is locked. Older linked worktrees stay attached to their original repository until their Tickets end and cleanup removes them.
 
@@ -110,9 +159,11 @@ On Linux, Codex can initialize in the Ticket home while Git prepares a new check
 
 On macOS, managed Ticket Workers receive an Xcode configuration that enables a shared compilation cache beneath the executor root. The cache survives Ticket removal. Each checkout keeps its own DerivedData and build products, so concurrent builds share cached compilation results without sharing writable build directories. The configuration preserves the native account's existing Xcode configuration. Hosted Xcode 26.6 checks prove reuse of SDK compilation results across checkouts. Project-source cache keys still contain private build paths, so this does not prove project-source reuse or Wren's Xcode 27.1 build times.
 
-Mac Workers use `panels simulator clone <SOURCE_UDID>` for private, disposable simulators. The executor signs the new device ID, Ticket and Mac outside the Ticket folder. Its private key exists only in memory. The home keeps the public key for that executor and checks the Ticket assignment after a restart.
+Workers remove disposable build output after its last use and check that origin holds their commits before Done.
 
-After Ticket completion or deletion, each attempt needs fresh approval from the home. Cleanup stops idle Workers and waits for active work. The Mac can request a normal shutdown of a booted clone. It deletes a clone only when a separate inventory check shows it shut down. Shared devices and devices known only by name stay untouched. Retries survive restarts and folder removal. After 14 days from Ticket end or clone creation, whichever came last, cleanup archives the record as `.expired`. It lists the Ticket and device ID in the cleanup report for manual review, even if the home has lost the key or the root machine marker is gone. Expiry never acts on a device. For a deleted Ticket without an end date, the clock starts at clone creation.
+Mac Workers shut down and delete simulators they create by exact UDID after last use. For a Manager handoff, the Worker passes the UDID and deletion duty to the next Worker. For a clone from `panels simulator clone <SOURCE_UDID>`, the Worker first runs `panels simulator handoff <UDID>` to cancel automatic cleanup.
+
+After Done or deletion, the Mac can recover abandoned clones through signed records and fresh home approval. It waits for idle work and checks for shutdown before deletion. Shared devices and devices known only by name stay untouched. Unresolved records expire after 14 days for manual review.
 
 Codex and Claude use real disk scratch at `~/.pw/<ticket-id>-<six hex characters>` on Linux and macOS. This short path leaves room for Unix sockets. `TMPDIR`, `TMP`, and `TEMP` point there, and the launcher removes it when the backend process ends, including failed startup. A fresh backend folder replaces other scratch folders for the same Ticket. If another process keeps writing into a folder, removal gives up after 1.5 seconds and logs a warning that names what remained. That folder stays until the next start or retirement of its Ticket. It never fails a stop or a start. Retirement removes the scratch recorded before that workspace detached, so a later retry preserves fresh backend scratch.
 
@@ -122,13 +173,13 @@ Tools that follow the temporary environment use this scratch. Commands that name
 
 The checkout stays private. File access and artifact transfers exclude it, and backups already exclude the files tree. Development checks admit only the managed checkout while they continue to reject storage shared with the installed app. Projects without a repository use an ordinary Ticket workspace.
 
-Regular Staff checks Ticket folders to reclaim disk space. The date when a Ticket reaches Done sets both its list order and the seven-day wait for its files. Later messages and tasks leave that date alone. A reopened Ticket loses its Done date. Live and backlogged Tickets keep their folders.
+Regular Staff checks Ticket folders to reclaim disk space. The date when a Ticket reaches Done sets both its list order and the seven-day wait for its files. Later messages and tasks leave that date alone. A reopened Ticket loses its Done date. Backlog permits removal of only the private, rebuildable `build-cache/`. Resume or reopen cancels pending cleanup. The Worker rebuilds missing output as needed.
 
 The home and the machine check ownership and active work before removal. Cleanup waits for Worker setup, turns, open requests and background tasks. The same rule protects the home copy of another machine’s artifacts. If work runs past day seven, the next safe pass can clear the files after that work ends.
 
 - On the first safe pass after Done, Regular Staff clears the private `build-cache/` and untracked and ignored checkout files. Shared caches keep their own schedules.
-- Regular Staff removes the checkout once origin holds its commits. A branch, tag or pull request counts. If Git cannot confirm that, only the code and its history wait until day seven.
-- At day seven, Regular Staff clears everything except `logs/`, even unpublished work. This includes the artifacts. Stage text and proposals survive, but links to removed files expire.
+- Regular Staff records the branch and commit in `logs/` before checkout removal. A branch, tag or pull request on origin proves publication. If Git cannot confirm that, only the code and its history wait until day seven.
+- At day seven, Regular Staff clears everything except `logs/`, even unpublished work. This includes the artifacts. Stage text and proposals survive, but links to removed files expire. `panels file get` says when that is the reason.
 - Deletion skips the wait and the Git check. A deletion marker tells cleanup that a folder belongs to a deleted Ticket. Unknown folders stay in place.
 
 Cleanup protects other Tickets’ checkouts and external worktrees. It checks the folder identity under the same lock that protects Worker starts. Retries remove only the detached copy. The server and CLI share exclusive access to each pass.
@@ -159,6 +210,6 @@ A move of the server to another machine is one owner action ([Moving the server]
 - `server/installation/` and `server/environments/release/mac_home*.ts`: native first-home installation and sealed Mac home publication.
 - `ops/panels-environments/`: user units, timers, and the host wrapper.
 
-Named execution destinations and physical workspace identity are separate. A Ticket’s `machine_id` selects home execution or the original executor. `WorkspaceIdentity.machine_id` identifies one local physical data tree. Workspace registration binds its folder to the conversation on that destination. A display edit never rotates either identity.
+Named execution destinations and physical workspace identity are separate. A Ticket’s `machine_id` names the machine that runs its Worker. `WorkspaceIdentity.machine_id` identifies one local physical data tree. Workspace registration binds its folder to the conversation on that destination. A display edit never rotates either identity.
 
 _Last verified: 2026-11-22._

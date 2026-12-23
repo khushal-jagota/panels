@@ -1,4 +1,3 @@
-/** Fresh-Python direct proofs. No production module imports this driver. */
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { loadConfig, testModeFromEnvironment } from '../core/config.ts';
@@ -41,7 +40,6 @@ if (mode === 'guards') {
   assert.throws(() => door.prefix_is_owned_and_writable('/synthetic'), refusal);
   await assert.rejects(door.run(['nonexistent-cross-area'], { timeout_seconds: 1 }), refusal);
   await assert.rejects(door.latest_released_version('synthetic', { timeout_seconds: 1 }), refusal);
-  // A host that claims production still gets test instances: no sign-in or usage reads.
   const host = {
     test_mode: false,
     environment: {},

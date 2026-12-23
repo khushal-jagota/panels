@@ -2,11 +2,13 @@
 import { createHash } from 'node:crypto';
 import { is_record as is_json_object } from '../../../../core/records.ts';
 import {
+  AgentNotInstalled,
   BackendPromptRejected,
   BackendSpawnFailed,
   SessionContinuityFailed,
   SessionLoadFailed,
   NeedsRebind,
+  PromptAttachmentUnsupported,
   PromptWriteRefused,
   TurnEnded,
 } from '../../../../conversation/backends/contracts.ts';
@@ -24,6 +26,7 @@ import type {
 } from '../../../wire.generated.ts';
 import { MAX_TOOL_DETAIL_CHARACTERS } from '../../configuration.ts';
 import { MachineChildAdmissionRefused } from '../contracts.ts';
+import { without_known_keys } from '../../../../conversation/backends/known_keys.ts';
 import type { OwedOutput } from '../command_contracts.ts';
 
 export const CHILD_START_FAILED = 'child_start_failed';
@@ -34,8 +37,13 @@ const refusals = [
   [SessionContinuityFailed, 'SessionContinuityFailed'],
   [SessionLoadFailed, 'SessionLoadFailed'],
   [NeedsRebind, 'NeedsRebind'],
+  // The attachment subtype rides the PromptWriteRefused tag, with a narrow discriminator added
+  // below, so every home treats it as a refusal to write. A newer home reads the discriminator
+  // and maps it to the attachment reason; an older home ignores it and refuses to write plainly.
   [PromptWriteRefused, 'PromptWriteRefused'],
 ] as const;
+/** Narrow discriminator on the shared write-refusal tag for the one driver-declared attachment case. */
+const ATTACHMENT_REFUSAL_SUBTYPE = 'attachment_not_supported';
 
 /** Compare decoded native values, independently of JSON property order. */
 export function same_wire<K extends WireRootName>(
@@ -86,7 +94,11 @@ export function error_outcome(command: ChildCommand, error: unknown): CommandOut
       : 'Error';
   return outcome(command, refusal ? 'refused' : 'uncertain', {
     error_type: refusal?.[1] ?? name,
-    error_message: bounded_detail(error_message(error)),
+    error_message: bounded_detail(without_known_keys(error_message(error))),
+    ...(error instanceof AgentNotInstalled ? { refusal_code: error.refusal_code } : {}),
+    ...(error instanceof PromptAttachmentUnsupported
+      ? { refusal_subtype: ATTACHMENT_REFUSAL_SUBTYPE }
+      : {}),
     ...(error instanceof NeedsRebind ? { failed_child_recovery: error.failed_child_recovery } : {}),
   });
 }
@@ -171,6 +183,8 @@ export function owed_outputs(command: ChildCommand, value: CommandOutcome): read
 }
 /** Imported by the journal worker, using the same policy as live settlement. */
 export function command_owes_outputs(command: MailboxCommand, result: CommandResult): boolean {
+  // Every command run owes one result through the outbox, however its process ended.
+  if (command.command_run_request != null) return true;
   return (
     command.child_command != null &&
     result.child_outcome != null &&

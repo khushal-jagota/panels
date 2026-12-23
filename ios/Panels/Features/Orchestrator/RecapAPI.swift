@@ -1,28 +1,20 @@
 import Foundation
 
-struct RecapDelivery: Decodable, Sendable {
-    let fate: String
-    let refusalReason: String?
-    var accepted: Bool { ["started", "queued", "injected"].contains(fate) }
-    var note: String? {
-        switch fate {
-        case "refused": "Not delivered · \(refusalReason?.replacingOccurrences(of: "_", with: " ") ?? "request refused")"
-        default: nil
-        }
-    }
+extension ConversationDelivery {
+    var recapNote: String? { fate == "refused" ? "Not delivered · " + Self.refusalText(refusalReason) : nil }
 }
 
 extension APIClient {
-    func requestRecap(target: Principal) async throws -> RecapDelivery {
+    func requestRecap(target: Principal) async throws -> ConversationDelivery {
         struct Body: Encodable { let target: Principal }
         var request = try self.request(try url("/api/recap-requests"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Body(target: target))
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
-        return try Self.decoder().decode(RecapDelivery.self, from: data)
+        return try Self.decoder().decode(ConversationDelivery.self, from: data)
     }
 }
 
@@ -33,7 +25,7 @@ extension APIClient {
     }
     private func writeAgentFields<Body: Encodable>(_ path: String, method: String, body: Body) async throws {
         var request = try self.request(try url(path))
-        request.httpMethod = method; request.timeoutInterval = 25
+        request.httpMethod = method; request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
         let (data, response) = try await self.data(for: request)
@@ -42,7 +34,6 @@ extension APIClient {
 }
 
 enum ManagerResources {
-    // The broader workspace has no provider. Its active fallback stays explicit.
     static func detail(_ id: String) -> ResourceRegistration<ManagerDetail> {
         ResourceRegistration(key: "/api/managers/\(id)/workspace", versioned: false)
     }
@@ -51,9 +42,19 @@ enum ManagerResources {
 struct ManagerDocumentContent: Decodable, Sendable {
     let goal: String
     let recap: String
+    var recapRequestedAt: Double? = nil
+    var machineId: String? = nil
 }
 extension ManagerResources {
     static func content(_ id: String) -> ResourceRegistration<ManagerDocumentContent> {
         ResourceRegistration(key: "/api/managers/\(id)/workspace-content")
+    }
+}
+
+enum RecapWait {
+    static let limit: TimeInterval = 600
+    static func label(requestedAt: Double?, now: Date) -> String? {
+        guard let requestedAt, now.timeIntervalSince1970 < requestedAt + limit else { return nil }
+        return "Writing a new recap"
     }
 }

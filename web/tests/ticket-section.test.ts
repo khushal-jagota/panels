@@ -1,17 +1,16 @@
+import { render } from 'svelte/server';
+import { createRawSnippet } from 'svelte';
 import { describe, expect, it } from 'vitest';
+import TicketStageSection from '../src/components/TicketStageSection.svelte';
+import PaneWithQueryClient from './fixtures/PaneWithQueryClient.svelte';
 import type { TicketDetail } from '../src/lib/types';
 import { finalApprovalFor, type WorkerTypeManifest } from '../src/lib/lifecycle';
-import type { TicketRecord } from '../src/lib/navigation/contracts';
-import { createNavigationCollection } from './support/navigation/collection';
-import { createNavigationKnowledge } from '../src/lib/navigation/knowledge';
-import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState, ticketSectionRunLabel } from '../src/lib/ticketSection';
-import { currentSnapshot, continuity, conversation } from './support/navigation/fixtures';
+import type { TicketValue } from '../src/lib/navigation/contracts';
+import type { TicketState, ValidWorkspaceTicket } from '../src/lib/ticketWorkspace/contracts';
+import { rowAheadOfRead, settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from '../src/lib/ticketSection';
 
-const record:(TicketRecord & {value:import('../src/lib/navigation/contracts').TicketValue})={kind:'ticket',id:'ticket',value:{title:'Ticket',recap:'',recap_preview:'',recap_updated_at:null,recap_stage_changed:false,worker_type:'coding',stage_label:'Plan',workflow_label:'Coding',stage:'needs_plan',
-  gating_field:'plan',stage_ownership:'worker',terminal:false,ticket_status:'awaiting_approval',blocked:false,created_at:1,updated_at:2,
-  worker_step_claim_out:false,deadline:null,project_id:null,manager_kind:'chief',manager_id:null,
-  conversation_id:'conversation',is_backlogged:false,ceiling:'needs_plan',ceiling_holder:{kind:'chief',id:'chief'},
-  proposal_field:'plan',proposal_created_at:1,proposal_id:2,machine_id:'75a49e78-97de-4e28-8dc5-79646761c46f',locale:'en'}};
+const state:TicketState={group:'status_awaiting_approval',awaiting_approval:false,awaiting_agent_approval:true,assigned:false,
+  agent_state:'idle',awaiting_reply:false,awaiting_answer:false,worker_setup:null};
 const configuration:WorkerTypeManifest={worker_type:'coding',label:'Coding',stages:[
   {id:'needs_plan',label:'Plan',gating_field:'plan',ownership_mode:'worker',is_terminal:false},
   {id:'done',label:'Done',gating_field:null,ownership_mode:null,is_terminal:true}],
@@ -30,7 +29,7 @@ describe('Ticket section presentation',()=>{
     expect(pending.lifecycle.advance.needs_plan).toBe('done');
     const completed=ticketSection({...detail,stage:'done',ceiling:'done',ticket_status:'empty',pending_proposal:null,field_values:{plan:'Exact body'}},configuration)!;
     expect(completed.record.value).toMatchObject({stage:'done',terminal:true,gating_field:null,proposal_field:null});
-    expect(ticketSectionFieldState(completed,null,'plan')).toBe('completed');
+    expect(ticketSectionFieldState(completed,{group:'done'},'plan')).toBe('completed');
   });
   it('uses the loaded detail without a matching navigation or configuration tuple',()=>{
     const changed={...detail,stage:'done',pending_proposal:null};
@@ -40,61 +39,45 @@ describe('Ticket section presentation',()=>{
     const changedConfiguration={...configuration,stages:configuration.stages.map(stage=>({...stage,gating_field:null}))};
     expect(ticketSection(detail,changedConfiguration)?.record.value.gating_field).toBeNull();
   });
-  it('reprojects held section knowledge after same-publication runtime loss without erasing durable facts',()=>{
-    const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
-    try {
-      const unread=conversation('conversation',0,true,false);
-      unread.value.attention.current!.awaiting_answer=false;
-      adapter.publishSnapshot(currentSnapshot({...continuity,records:[record,unread]}),'section');
-      const view=knowledge.accept(adapter.getPublication()!),section=ticketSection(detail,configuration)!;
-      expect(ticketSectionRunLabel(section,view)).toBe('Needs Manager review');
-      expect(ticketSectionFieldState(section,view,'plan')).toBe('current-awaiting-approval');
-      const lost=knowledge.loseRuntime()!;
-      expect(lost.publication).toBe(view.publication);
-      // Runtime loss does not remove the loaded section.
-      expect(ticketSection(detail,configuration)).toBeDefined();
-      expect(ticketSectionRunLabel(section,lost)).toBe('Needs Manager review');
-      expect(ticketSectionFieldState(section,lost,'plan')).toBe('current-awaiting-approval');
-      // The server's last decision stays; only the conversation facts become unknown.
-      expect(ticketSectionFacts(section,lost)).toMatchObject({group:'status_awaiting_approval',awaiting_reply:true,awaiting_answer:null,
-        conversation_signal:{message_for_owner:true}});
-      expect(ticketSectionFacts(section,{...lost,conversations:new Map()}).conversation_signal).toEqual({});
-    } finally {adapter.destroy();}
+  // Risk: the page keeps an old state or decides on an old proposal after the sidebar moved on.
+  it('reads again only when the sidebar row has facts that the read does not have',()=>{
+    const read={...detail,...state,recap:'Recap',updated_at:2} as unknown as ValidWorkspaceTicket;
+    const row={title:'Ticket',recap:'Recap',stage:'needs_plan',ticket_status:'awaiting_approval',ceiling:'needs_plan',ceiling_holder:{kind:'chief',id:'chief'},proposal_field:'plan',proposal_id:2,conversation_id:'conversation',updated_at:2,
+      ...state} as unknown as TicketValue & TicketState;
+    expect(rowAheadOfRead(row,read)).toBeNull();
+    // The number of the last proposal stays on a row that has none.
+    expect(rowAheadOfRead({...row,proposal_field:null},{...read,pending_proposal:null})).toBeNull();
+    for(const newer of [{title:'Renamed'},{recap:'New recap'},{agent_state:'working' as const},{proposal_id:3},{conversation_id:null},{awaiting_reply:true}])
+      expect(rowAheadOfRead({...row,...newer},read)).not.toBeNull();
   });
-  it('shows when a busy Worker needs an answer and when work resumes',()=>{
-    const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
-    try {
-      const section=ticketSection({...detail,ticket_status:'agent_owned',pending_proposal:null},configuration)!;
-      const held={...record,value:{...record.value,ticket_status:'agent_owned',proposal_field:null,proposal_created_at:null,proposal_id:0}};
-      const idle=conversation('conversation',0,false,false);
-      idle.value.attention.current!.activity='idle';
-      idle.value.attention.current!.signal.working=false;
-      idle.value.attention.current!.awaiting_answer=false;
-      adapter.publishSnapshot(currentSnapshot({...continuity,records:[held,idle]}),'held-idle');
-      expect(ticketSectionRunLabel(section,knowledge.accept(adapter.getPublication()!))).toBe('Waiting');
-      const ask=conversation('conversation',0,false,false);
-      adapter.publishSnapshot(currentSnapshot({...continuity,revision:'1',records:[held,ask]}),'held-ask');
-      expect(ticketSectionRunLabel(section,knowledge.accept(adapter.getPublication()!))).toBe('Needs User answer');
-      const resumed=conversation('conversation',0,false,false);
-      resumed.value.attention.current!.activity='working';
-      resumed.value.attention.current!.awaiting_answer=false;
-      adapter.publishSnapshot(currentSnapshot({...continuity,revision:'2',records:[held,resumed]}),'held-working');
-      expect(ticketSectionRunLabel(section,knowledge.accept(adapter.getPublication()!))).toBe('Working');
-      // Until the live view holds the Ticket, the page shows it as resting.
-      expect(ticketSectionRunLabel(section,null)).toBe('Waiting');
-    } finally {adapter.destroy();}
+  it('shows the state of the read with the live marks of the conversation',()=>{
+    const section=ticketSection(detail,configuration)!;
+    expect(ticketSectionFieldState(section,state,'plan')).toBe('current-awaiting-approval');
+    expect(ticketSectionFacts(section,state,{message_for_owner:true})).toMatchObject({group:'status_awaiting_approval',
+      ticket_status:'awaiting_approval',conversation_signal:{message_for_owner:true}});
+    // A live mark and an older proposal cannot overrule the server's status or group.
+    const blocked=ticketSection({...detail,ticket_status:'blocked'},configuration)!;
+    expect(ticketSectionFacts(blocked,{...state,group:'blocked'},{working:true})).toMatchObject({
+      ticket_status:'blocked',group:'blocked',conversation_signal:{working:true}
+    });
+    expect(ticketSectionFacts(section,state,{}).conversation_signal).toEqual({});
   });
-  it('names a blocked Ticket with a parked proposal as blocked in the heading and the stage marker',()=>{
-    const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
-    try {
-      // A live blocker outranks the proposal: the server's status is blocked.
-      const blocked={...record,value:{...record.value,ticket_status:'blocked',blocked:true,ceiling_holder:{kind:'owner',id:'owner'}}};
-      adapter.publishSnapshot(currentSnapshot({...continuity,records:[blocked]}),'blocked');
-      const view=knowledge.accept(adapter.getPublication()!);
-      const section=ticketSection({...detail,ticket_status:'blocked',blocked:true,ceiling_holder:{kind:'owner',id:'owner'}},configuration)!;
-      expect(ticketSectionRunLabel(section,view)).toBe('Blocked');
-      expect(ticketSectionFieldState(section,view,'plan')).toBe('current-waiting');
-    } finally {adapter.destroy();}
+  it('shows a running command on the current stage and in the dock, while the Worker is idle',()=>{
+    const command={...configuration,stages:configuration.stages.map(stage=>stage.id==='needs_plan' ? {...stage,ownership_mode:'command' as const} : stage)};
+    const section=ticketSection({...detail,ticket_status:'agent_owned',pending_proposal:null},command)!;
+    const facts=ticketSectionFacts(section,{...state,group:'agent',awaiting_agent_approval:false,agent_state:'running_command'},{working:false});
+    const empty=createRawSnippet(()=>({render:()=>'<i></i>'}));
+    const stage=render(TicketStageSection,{props:{name:'plan',ticketStage:'needs_plan',lifecycle:section.lifecycle,
+      reviewer:empty,work:empty,live:{...facts,id:'ticket',title:'Ticket',stage:'needs_plan',conversation_id:'conversation'}}}).body;
+    expect(stage).toContain('data-conversation-signal="running_command"');
+    const dock=render(PaneWithQueryClient,{props:{conversationId:'conversation',draftKey:'command',onSend:async()=>'accepted' as const,
+      conversationState:'rest',runningCommand:facts.agent_state==='running_command'}}).body;
+    expect(dock).toContain('data-conversation-rest-state="running-command"');
+    expect(dock).toContain('Running command');
+  });
+  it('marks the stage of a blocked Ticket with a parked proposal as waiting',()=>{
+    const section=ticketSection({...detail,ticket_status:'blocked',blocked:true,ceiling_holder:{kind:'owner',id:'owner'}},configuration)!;
+    expect(ticketSectionFieldState(section,{group:'blocked'},'plan')).toBe('current-waiting');
   });
   it('sends a settled-field edit with the exact text it replaces',()=>{
     expect(settledFieldEdit('plan','New plan','Exact body\n')).toEqual({

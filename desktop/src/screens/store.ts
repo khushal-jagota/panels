@@ -49,9 +49,10 @@ export function verifyPayload(value: unknown, digest: string): { manifest: Scree
   return { manifest: checked, files };
 }
 
-/** One selected server owns the pointers. Other servers never inherit its screens. */
 export class ScreenStore {
   private state: ScreenState;
+  /** The copies whose files this run has read and found good. */
+  private readonly checked = new Set<string>();
   constructor(readonly folder: string, readonly baseline: string) {
     try { this.state = JSON.parse(readFileSync(join(folder, 'state.json'), 'utf8')) as ScreenState; }
     catch { this.state = empty(null); }
@@ -66,11 +67,7 @@ export class ScreenStore {
   select(server: string | null, recoverTrial = true): void {
     if (this.state.server !== server) this.state = empty(server);
     if (recoverTrial && this.state.pending) this.rollback();
-    if (this.state.current && !this.verify(this.state.current.digest)) {
-      this.state.rejected = this.state.current.digest;
-      this.state.current = this.state.previous && this.verify(this.state.previous.digest) ? this.state.previous : null;
-      this.state.previous = null;
-    }
+    this.dropDamaged();
     this.save();
     this.cleanup();
   }
@@ -84,7 +81,18 @@ export class ScreenStore {
   get pending(): boolean { return this.state.pending; }
   get rejected(): string | null { return this.state.rejected; }
   get root(): string { return this.state.current ? join(this.folder, this.state.current.digest) : this.baseline; }
+  /** Whether a good copy is here. It reads the files once in a run, so a repeated check costs nothing. */
+  holds(digest: string): boolean {
+    return (this.checked.has(digest) && existsSync(join(this.folder, digest))) || this.verify(digest);
+  }
+  /** Read and check each file of a copy. */
   verify(digest: string): boolean {
+    const good = this.filesAreGood(digest);
+    if (good) this.checked.add(digest);
+    else this.checked.delete(digest);
+    return good;
+  }
+  private filesAreGood(digest: string): boolean {
     if (!isDigest(digest)) return false;
     try {
       const root = join(this.folder, digest);
@@ -126,6 +134,7 @@ export class ScreenStore {
       if (existsSync(destination)) rmSync(destination, { recursive: true, force: true });
       renameSync(staging, destination);
     } catch (error) { rmSync(staging, { recursive: true, force: true }); throw error; }
+    if (!this.verify(digest)) throw new Error('Screens were not stored correctly');
   }
   activate(copy: ScreenCopy): void {
     if (!this.verify(copy.digest)) throw new Error('Screens are not verified');
@@ -138,10 +147,19 @@ export class ScreenStore {
   ready(): void { this.state.pending = false; this.save(); this.cleanup(); }
   rollback(): void {
     if (this.state.current) this.state.rejected = this.state.current.digest;
-    this.state.current = this.state.previous && this.verify(this.state.previous.digest) ? this.state.previous : null;
-    this.state.previous = null;
+    this.usePrevious();
     this.state.pending = false;
     this.save();
+  }
+  /** A copy that changed on the disk is not rejected, so the next check downloads it again. */
+  dropDamaged(): void {
+    if (!this.state.current || this.verify(this.state.current.digest)) return;
+    this.usePrevious();
+    this.save();
+  }
+  private usePrevious(): void {
+    this.state.current = this.state.previous && this.verify(this.state.previous.digest) ? this.state.previous : null;
+    this.state.previous = null;
   }
   cleanup(retain: string[] = []): void {
     if (!existsSync(this.folder)) return;

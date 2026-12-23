@@ -1,4 +1,3 @@
-/** Manager and Chief document commands use the existing holder-page routes. */
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, json, send } from '../../cli/http.ts';
 import { read_json_input } from '../../cli/input.ts';
@@ -12,11 +11,11 @@ function route(invocation: Invocation): string {
       recovery: 'panels page --help',
     });
   }
-  const manager = encodeURIComponent(values.manager_id ?? '').replace(
+  const manager = encodeURIComponent(values.chief ? 'chief' : (values.manager_id ?? '')).replace(
     /[!'()*]/g,
     (character) => '%' + character.charCodeAt(0).toString(16).toUpperCase(),
   );
-  return values.chief ? '/api/chief/page' : `/api/managers/${manager}/page`;
+  return `/api/managers/${manager}/page`;
 }
 
 export async function run_page_command(invocation: Invocation): Promise<CommandResult> {

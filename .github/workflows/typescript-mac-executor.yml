@@ -5,6 +5,11 @@ on:
     inputs:
       machine_artifact_id: {required: true, type: string}
   workflow_dispatch:
+    inputs:
+      app_join:
+        description: Run only this case of the join by the Mac app
+        type: choice
+        options: ["", join, stopped_join, question]
 
 permissions:
   actions: read
@@ -16,13 +21,14 @@ concurrency:
 
 jobs:
   rehearsal:
-    name: ${{ matrix.script == 'native_join_rehearsal.ts' && 'Join a clean Apple Silicon machine with the join command' || 'Packaged Mac executor against a local TypeScript server' }}
+    name: ${{ matrix.case && format('Join a clean Apple Silicon machine with the Mac app ({0})', matrix.case) || matrix.script == 'native_join_rehearsal.ts' && 'Join a clean Apple Silicon machine with the join command' || 'Packaged Mac executor against a local TypeScript server' }}
     runs-on: macos-15
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        script: ${{ fromJSON(inputs.machine_artifact_id && '["native_join_rehearsal.ts"]' || '["native_join_rehearsal.ts","native_rehearsal.ts"]') }}
+        script: ${{ fromJSON(inputs.app_join && '["native_app_join_rehearsal.ts"]' || inputs.machine_artifact_id && '["native_join_rehearsal.ts"]' || '["native_join_rehearsal.ts","native_rehearsal.ts"]') }}
+        case: ["${{ inputs.app_join }}"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -64,6 +70,11 @@ jobs:
             git archive --format=tar HEAD | tar -xf - -C "$root/$dir"
             npm ci --prefix "$root/$dir/server" --omit=dev
           done
+      - name: Compile the code of the Mac app
+        if: matrix.case
+        run: |
+          npm ci --prefix desktop --ignore-scripts
+          desktop/node_modules/.bin/tsc -p desktop --outDir "$RUNNER_TEMP/mac-executor-rehearsal/desktop"
       - name: Use the release machine package
         if: inputs.machine_artifact_id
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -90,7 +101,6 @@ jobs:
       - name: Rehearse the sealed package without real provider credentials
         shell: bash
         env:
-          # The join command fetches the bootstrap script at this revision with the GitHub CLI.
           GH_TOKEN: ${{ matrix.script == 'native_join_rehearsal.ts' && github.token || '' }}
         run: |
           set -euo pipefail
@@ -100,6 +110,7 @@ jobs:
             HOME="$native_root/home" TMPDIR="$RUNNER_TEMP/" \
             MAC_REHEARSAL_ROOT="$native_root" MAC_REHEARSAL_EVIDENCE="$native_root/evidence" \
             MAC_REHEARSAL_INPUTS="$native_root/source" MAC_REHEARSAL_REPEAT_INPUTS="$native_root/source-repeat" MAC_REHEARSAL_REVISION="$native_revision" \
+            MAC_REHEARSAL_DESKTOP="$native_root/desktop" \
             MAC_REHEARSAL_PACKAGE_ID="${{ inputs.machine_artifact_id }}" \
             MAC_REHEARSAL_RUN_ID="$GITHUB_RUN_ID" MAC_REHEARSAL_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
             PLAN_TEST_MODE=1 PLAN_DISPATCH_ENABLED=false PLAN_PORT=0 PLAN_SERVER_URL=http://127.0.0.1:0 \
@@ -112,12 +123,12 @@ jobs:
             PLAN_SERVER_CONTROL_SOCKET="$native_root/run/control.sock" \
             PLAN_SERVER_LIFECYCLE_LEASE_PATH="$native_root/run/lifecycle.lock" \
             GITHUB_ACTIONS="$GITHUB_ACTIONS" GH_TOKEN="$GH_TOKEN" \
-            node "server/executor/machine/testing/${{ matrix.script }}"
+            node "server/executor/machine/testing/${{ matrix.script }}" ${{ matrix.case }}
       - name: Preserve native execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ${{ matrix.script == 'native_join_rehearsal.ts' && 'typescript-mac-join-rehearsal' || 'typescript-mac-executor-rehearsal' }}-${{ github.run_attempt }}
+          name: ${{ matrix.case && format('typescript-mac-app-join-{0}', matrix.case) || matrix.script == 'native_join_rehearsal.ts' && 'typescript-mac-join-rehearsal' || 'typescript-mac-executor-rehearsal' }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/mac-executor-rehearsal/evidence/
           if-no-files-found: error
           retention-days: 14

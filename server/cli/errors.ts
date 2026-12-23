@@ -9,12 +9,17 @@ export class MissingResponseValue extends Error {
 
 export class CliFailure extends Error {
   readonly result: CommandResult;
-  constructor(result: CommandResult, options?: { cause?: unknown }) {
+  /** The server's error, when the server refused the request. */
+  readonly refusal: { code: string; message?: string; detail?: unknown } | undefined;
+  constructor(
+    result: CommandResult,
+    options?: { cause?: unknown; refusal?: { code: string; message?: string; detail?: unknown } },
+  ) {
     super(result.stderr, options);
     this.result = result;
+    this.refusal = options?.refusal;
   }
 }
-/** Command shapes that the generated shape cannot say, such as text on stdin. */
 const recovery: Record<string, string> = {
   'send-message':
     'panels send-message --owner|--chief|--ticket TICKET_ID|--manager MANAGER_ID < MESSAGE_FILE',
@@ -27,13 +32,18 @@ const recovery: Record<string, string> = {
   'ticket assign': 'panels ticket assign TICKET_ID --manager MANAGER_ID|--chief',
   'ticket show': 'panels ticket show [TICKET_ID] [PART_NAMES...]',
   'manager create': 'panels manager create --title TEXT --project-id PROJECT_ID',
-  'manager delete': 'panels manager delete MANAGER_ID --yes',
+  'manager archive': 'panels manager archive MANAGER_ID --tickets-to chief|MANAGER_ID',
+  'manager delete':
+    'panels manager delete MANAGER_ID --yes [--tickets-to chief|MANAGER_ID | --delete-tickets]',
   'manager set': 'panels manager set MANAGER_ID FIELD < VALUE_FILE',
   'manager show': 'panels manager show [MANAGER_ID] [PART_NAMES...]',
   'project set': 'panels project set PROJECT_ID FIELD < VALUE_FILE',
   'page edit': 'panels page schema',
   'page show': 'panels page show --manager MANAGER_ID|--chief',
   'skill edit': 'panels skill edit NAME --description TEXT < SKILL_FILE',
+  'structure preview': 'panels structure schema',
+  'structure save': 'panels structure schema',
+  'structure answer': 'panels structure show MESSAGE_ID --out DIR',
   'worker-type save': 'panels worker-type save < RECORD_FILE',
   'worker-type skill': 'panels worker-type skill WORKER_TYPE --description TEXT < SKILL_FILE',
 };
@@ -83,11 +93,4 @@ export function human_error(
     if (shape !== undefined) stderr += 'Use: ' + shape + '\n';
   }
   return { exit_code, stdout: '', stderr };
-}
-export function usage_error(
-  command: CommandDefinition,
-  message: string,
-  options: { recovery?: string | null; no_route?: string } = {},
-): never {
-  throw new CliFailure(human_error(command, message, 2, options));
 }

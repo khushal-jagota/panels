@@ -1,4 +1,3 @@
-/** A failed native close retains its capability until a later cleanup attempt. */
 export function close_retained<T>(handles: Map<number, T>, close: (value: T) => void): unknown {
   const failures: unknown[] = [];
   for (const [handle, value] of handles) {

@@ -10,7 +10,6 @@ type Card =
   | { kind: 'message'; part: ReviewQueueMessage }
   | { kind: 'ask'; part: ReviewQueueAsk };
 
-/** Web, desktop and CLI keep a Ticket together. A conversation's two cards can be far apart. */
 export function orderedReviewCards(entries: readonly ReviewQueueEntry[]): Card[] {
   const cards: Card[] = [];
   for (const entry of entries) {

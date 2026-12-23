@@ -1,12 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { selectThreadOutput } from '../src/lib/conversation/threadOutput';
 import { ConversationViewReader } from '../src/lib/conversation/view/reader.svelte';
 import { forgetKeptConversations } from '../src/lib/conversation/view/keptConversations';
 import { viewSnapshot, viewChanges } from './support/conversation/view-fixture';
 import type { FixtureEvent } from './support/conversation/view-fixture';
 import type { ViewBodyReference } from '../src/lib/conversation/view/contracts';
 
-// The live socket is replaced by a fake that hands out one `Source` for each subscription. The
-// socket's own frames, sequence and closes are proved in live-socket.test.ts.
 class Source {
   static all: Source[] = [];
   closed = false;
@@ -17,9 +16,7 @@ class Source {
   }
   close() { this.closed = true; }
   send(name: string, value: unknown) { this.subscriber.frame(name, value); }
-  /** The server ended this feed without a status. */
   onerror = () => this.subscriber.lost('ended');
-  /** The socket dropped. */
   drop() { this.subscriber.lost('dropped'); }
   refuse(status: number, detail: unknown) { this.subscriber.lost({ status, detail }); }
 }
@@ -36,21 +33,17 @@ const readers: ConversationViewReader[] = [];
 afterEach(() => { for (const reader of readers) reader.close(); readers.length = 0; forgetKeptConversations(); Source.all = []; vi.useRealTimers(); });
 async function start(initial = snapshot()) {
   vi.useFakeTimers();
-  const reader = new ConversationViewReader('c', 'focus', true); readers.push(reader);
+  const reader = new ConversationViewReader('c', initial.page.lens, true); readers.push(reader);
   const ready = reader.connect(); Source.all.at(-1)!.send('snapshot', initial); await ready;
   return reader;
 }
 
-// A reader made at the bottom (a switch from Full to Focus, say) used to skip entry, so it
-// was drawn before it was placed. It must enter hidden like a first open, and following the
-// bottom asks for no restoration history.
 it('keeps a reader made at the bottom hidden until its snapshot is placed, without a history read', async () => {
   vi.useFakeTimers();
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
   const reader = new ConversationViewReader('c', 'focus', true, () => {}, { key: 'e1', order: { sequence: 1, slot: 0 }, offset: 0, following: true });
   readers.push(reader);
   expect(reader.entryPhase).toBe('loading');
-  // A message between ordinary turns leaves a sequence gap. It must not cost a Full page.
   const initial = snapshot();
   const turn = (sequence: number) => ({
     kind: 'turn' as const, key: 'turn:e' + sequence, order: { sequence, slot: 1 },
@@ -71,8 +64,6 @@ it('keeps a reader made at the bottom hidden until its snapshot is placed, witho
   expect(fetch).not.toHaveBeenCalled();
 });
 
-// The next open of a conversation must draw what the screen already read, at once, and the
-// tail must resume after it instead of reading the newest page again.
 it('hands a closed reader\'s newest window to the next reader, which resumes after it', async () => {
   const first = await start();
   const held = first.pages;
@@ -87,16 +78,12 @@ it('hands a closed reader\'s newest window to the next reader, which resumes aft
   tail.send('changes', viewChanges(update, 1));
   await ready;
   expect(next.pages[0].items.map(item => item.key)).toEqual(update.page.items.map(item => item.key));
-  // What the first frame brought was written while the conversation was away.
   expect(next.caughtUpThroughSequence).toBe(update.coverage.through_sequence);
-  // Another lens, or a reader that only shows status, starts from nothing.
   const full = new ConversationViewReader('c', 'full', true); readers.push(full);
   expect(full.pages).toEqual([]);
   expect(full.entryPhase).toBe('loading');
 });
 
-// A kept window the tail cannot bring up to date (too much happened while it was away)
-// must not stay on screen as if it were placed: it is forgotten and its owner starts over.
 it('forgets a kept window that the tail resets and asks its owner for a fresh reader', async () => {
   const first = await start();
   first.close();
@@ -115,17 +102,34 @@ it('forgets a kept window that the tail resets and asks its owner for a fresh re
 });
 
 it('does not replay existing live output when its first body read races a newer version', async () => {
-  const initial = snapshot();
-  const reference: ViewBodyReference = { body_id: 'live:turn', version: '1', byte_count: 100, media_type: 'text/markdown' };
-  initial.status.live_output = { runtime_epoch: 'epoch', turn_key: 'turn:1', version: 1, byte_count: 100, reference };
+  const initial = viewSnapshot('c', 'full', rows);
+  const reference: ViewBodyReference = { body_id: 'live', version: 'fixture:turn:1:0', byte_count: 100, media_type: 'text/markdown' };
+  const output = { runtime_epoch: 'fixture', turn_key: 'turn:1', version: 1, byte_count: 100, reference };
+  initial.status.live_output = output;
   const reader = await start(initial);
+  const first = selectThreadOutput(reader)!;
   expect(reader.liveOutputIsArrival(reference, false)).toBe(false);
-  const next = { ...reference, version: '2', byte_count: 200 };
-  // A version that overtakes the initial body read is still restoration until
-  // some text actually appears. Replacing painted text is a genuine arrival.
+  // A version that overtakes the initial read is restoration until some text actually appears.
+  const next = { ...reference, byte_count: 200 };
+  reader.status = { ...initial.status, live_output: { ...output, version: 2, byte_count: 200, reference: next } };
+  expect(selectThreadOutput(reader)?.generation).toBe(first.generation);
   expect(reader.liveOutputIsArrival(next, false)).toBe(false);
   expect(reader.liveOutputIsArrival(next, true)).toBe(true);
-  reader.status = { ...initial.status, live_output: { ...initial.status.live_output!, turn_key: 'turn:2', reference: next } };
+
+  const saved = viewSnapshot('c', 'full', [...rows, { ...rows[0], sequence: 2, kind: 'agent_message' }]);
+  const recorded = saved.page.items.at(-1)!;
+  if (recorded.kind === 'row') recorded.turn_key = output.turn_key;
+  expect(selectThreadOutput({id:'c', lens:'full', pages:[saved.page], coverage:1, status:initial.status})).toBeNull();
+  const later = { ...reference, version: 'fixture:turn:1:1' };
+  saved.status.live_output = { ...output, version: 3, byte_count: 0, reference: { ...later, byte_count: 0 } };
+  Source.all.at(-1)!.send('changes', viewChanges(saved, 1));
+  expect(reader.pages[0].items.at(-1)?.key).toBe('row:2');
+  expect(selectThreadOutput(reader)).toBeNull();
+
+  reader.status = { ...saved.status, live_output: { ...output, version: 4, reference: later } };
+  expect(selectThreadOutput(reader)!.generation).not.toBe(first.generation);
+  expect(reader.liveOutputIsArrival(later, false)).toBe(true);
+  reader.status = { ...initial.status, live_output: { ...output, turn_key: 'turn:2', reference: next } };
   expect(reader.liveOutputIsArrival(next, false)).toBe(true);
 });
 
@@ -143,7 +147,7 @@ it('replays the unchanged coverage after a deferred history read and ignores the
   expect(reader.coverage).toBe(1);
   complete(new Response(JSON.stringify(snapshot().page))); await loading;
   await vi.advanceTimersByTimeAsync(0);
-  expect(Source.all).toHaveLength(1); // The second queued read still owns demand.
+  expect(Source.all).toHaveLength(1);
   complete(new Response(JSON.stringify({ ...snapshot().page, scope, items: [] }))); await second;
   await vi.advanceTimersByTimeAsync(0);
   const tail = Source.all.at(-1)!;
@@ -169,7 +173,6 @@ it('does not restore a collapsed scope from a delayed response and resumes after
   await reader.load(); await vi.advanceTimersByTimeAsync(0);
   expect(Source.all.at(-1)!.closed).toBe(false);
   Source.all.at(-1)!.send('reset', {});
-  // A reset asks for everything again. It does not take the conversation away first.
   expect(reader.pages).toHaveLength(1);
   expect(reader.coverage).toBe(0);
   expect(reader.safeReadThroughSequence).toBe(1);
@@ -220,11 +223,11 @@ it('publishes unknown runtime status when an established stream fails', async ()
   expect(reader.pages).toHaveLength(1);
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(snapshot().page)));
   expect(await reader.load()).toBe(true);
-  expect(reader.trouble).toBe(true); // A successful page does not repair the tail.
+  expect(reader.trouble).toBe(true);
 });
 
-// Distinct risk: a dropped socket is the connection card's to report. The tail must not raise its
-// own trouble, and it must subscribe again at once from where it got to, with no timer.
+// Risk: A dropped socket must not make the tail raise its own trouble, and it must subscribe
+// again at once, with no timer.
 it('subscribes again at once after a drop, from its coverage, without trouble', async () => {
   const reader = await start();
   const { status, ...rows } = viewChanges(snapshot(), 1);
@@ -235,7 +238,6 @@ it('subscribes again at once after a drop, from its coverage, without trouble', 
   expect(reader.status?.authority).toBe('unknown');
   expect(Source.all).toHaveLength(2);
   expect(new URL(Source.all[1].url, 'https://panels.test').searchParams.get('after')).toBe('1');
-  // A resume starts from the server's full status, not the pre-drop turn.
   Source.all[1].send('changes', viewChanges(snapshot(), 1));
   expect(reader.status).toEqual(status);
   // A drop before the first snapshot keeps the first connect waiting for the next socket.
@@ -249,9 +251,6 @@ it('subscribes again at once after a drop, from its coverage, without trouble', 
 });
 
 it('keeps every held scope when a reconnect brings a snapshot of the same conversation', async () => {
-  // The stream is torn down once per page of scroll-back, so its snapshot is an
-  // ordinary reconnect, not a new conversation. Discarding history here took the
-  // reader's place away every time they scrolled back.
   const reader = await start();
   const scope = { kind: 'turn' as const, key: 'turn:e1' };
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ...snapshot().page, scope }))));
@@ -267,7 +266,6 @@ it('keeps every held scope when a reconnect brings a snapshot of the same conver
 
 it('cancels queued page demand on reset and admits fresh demand after the replacement snapshot', async () => {
   const reader = await start();
-  // Keep a page queued while a stream reset remains authoritative.
   let complete!: (response: Response) => void;
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { complete = resolve; })));
   const loading = reader.load();
@@ -287,7 +285,6 @@ it('re-reads everything at a runtime epoch boundary without emptying the convers
   const reader = await start();
   const change = viewChanges(snapshot(), 1); change.status.runtime_epoch = 'replacement';
   Source.all[0].send('changes', change);
-  // Suspect, so read it all again - and keep showing it while that happens.
   expect(reader.pages).toHaveLength(1);
   expect(reader.coverage).toBe(0);
   expect(reader.safeReadThroughSequence).toBe(1);
@@ -306,8 +303,6 @@ it('distinguishes a canonical expired body from an unrelated HTTP 410 failure', 
   await expect(reader.body(reference, new AbortController().signal)).rejects.toThrow('Conversation body: 410');
 });
 
-// These reader proofs cover admission and ownership. Visible placement belongs to
-// the browser destination proof, which checks actual newest admission and placement.
 const timeline = { kind: 'timeline' as const, key: null };
 const cursor = (sequence: number) => ({ projection_version: snapshot().page.projection_version, lens: 'focus' as const, scope: { ...timeline }, order: { sequence, slot: 0 } });
 function holdPages() {
@@ -341,7 +336,6 @@ it('distinguishes replacement intent and keeps the successor owned after obsolet
   const { fetch, pending } = holdPages();
   const history = reader.load(timeline, cursor(10), 'older');
   await flushDemand();
-  // Even an otherwise identical request has different semantics when it replaces.
   const replacement = reader.load(timeline, cursor(10), 'older', true);
   expect(pending[0].signal.aborted).toBe(true);
   const oldPage = snapshot().page;
@@ -351,7 +345,6 @@ it('distinguishes replacement intent and keeps the successor owned after obsolet
   await flushDemand();
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(reader.pages.flatMap(page => page.items).some(item => item.key === 'obsolete')).toBe(false);
-  // The obsolete finally must not delete the successor's scope reservation.
   expect(await reader.load(timeline, cursor(11), 'older')).toBe(false);
   const equivalent = reader.load({ ...timeline }, cursor(10), 'older', true);
   pending[1].complete(Response.json(snapshot().page));
@@ -483,7 +476,6 @@ it('releases placement when the newer half fails and retries the original contex
   await flushDemand();
   pending[0].complete(Response.json(anchorPage));
   await vi.waitFor(() => expect(pending).toHaveLength(2));
-  // The anchor's older page exists, but the context below it is still incomplete.
   expect(reader.restoring).toBe(true);
   pending[1].complete(Response.json({ error: 'offline' }, { status: 503 }));
   await ready;
@@ -737,7 +729,7 @@ it('keeps genuine newest-page failure through target retirement, reconnect, and 
   expect(reader.trouble).toBe(true);
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(snapshot().page)));
   expect(await reader.load(timeline, cursor(11), 'older')).toBe(true);
-  expect(reader.trouble).toBe(true); // Historical success does not retry newest admission.
+  expect(reader.trouble).toBe(true);
   expect(await reader.load(timeline,null,'older',true)).toBe(true);
   expect(reader.trouble).toBe(false);
 });
@@ -785,7 +777,6 @@ it('credits newest acquisition only through the checkpoint captured when queued 
   await readHistory(reader);
   const { pending } = holdPages();
   const newest = reader.load(timeline, null, 'older', true);
-  // Enqueued demand has not paused the tail yet. A refused row arrives first.
   sendReadChanges(101, 100);
   await flushDemand();
   pending[0].complete(Response.json(readSnapshot(101, 102).page));
@@ -842,8 +833,8 @@ it('keeps newest evidence when older rows leave retention and freezes it when ex
   sendReadChanges(301, 300);
   expect(reader.pages.flatMap(page => page.items)).toHaveLength(300);
   expect(reader.safeReadThroughSequence).toBe(301);
-  // A changed old row and a new edge arrive together. Retention evicts the
-  // changed row, so checking membership before trim would grant false credit.
+  // Retention evicts the changed row, so checking membership before trim would grant false read
+  // credit.
   const changedOld = { ...readSnapshot(2).page.items[0], changed_through_sequence: 302 };
   const update = viewChanges(readSnapshot(302), 301);
   update.upserts.unshift(changedOld);
@@ -913,7 +904,6 @@ it.each(['abort', 'stale', 'fetch-failure'] as const)('grants no read credit to 
   expect(await recovery).toBe(false);
   expect(reader.pages).toBe(pages);
   expect(reader.safeReadThroughSequence).toBe(100);
-  // A status frame after reconnect cannot turn the rejected page into delivery.
   await vi.advanceTimersByTimeAsync(0);
   sendReadChanges(102, 101, false);
   expect(reader.coverage).toBe(102);
@@ -945,9 +935,6 @@ it('retires an expired saved target without credit and credits only valid newest
   expect(reader.pages.flatMap(page=>page.items).length).toBeLessThanOrEqual(300);
 });
 
-// A quiet turn (a hidden prompt that says nothing to the owner) leaves the Focus timeline
-// as a membership removal with no new item. It was the newest read witness, so the reader
-// must read the newest page again instead of freezing read credit until a reload.
 function quietTurnLeaves(sequence: number, edge: number) {
   const change = viewChanges(readSnapshot(sequence), sequence - 1);
   change.upserts = []; change.removed_keys = [];

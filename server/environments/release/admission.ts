@@ -1,7 +1,7 @@
-/** Candidate package, worker, and tool admission belongs to the invocation child owner. */
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { constants } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { path_is_within } from '../../core/path_containment.ts';
@@ -23,7 +23,10 @@ import {
   require_minimum_node,
   verify_runtime_host_facts,
 } from './logic/host.ts';
-import { RUNTIME_ADMISSION_TIMEOUT_SECONDS } from './process_configuration.ts';
+import {
+  AGENT_PROOF_TIMEOUT_SECONDS,
+  RUNTIME_ADMISSION_TIMEOUT_SECONDS,
+} from './process_configuration.ts';
 import { find_release_executable } from './process.ts';
 import {
   PROBE_HOME_DIRECTORIES,
@@ -129,26 +132,6 @@ async function verify_host(
     current(deadline);
   }
 }
-/** Each driver's admission commands for this system, drivers in manifest order. */
-export function native_tool_commands(
-  root: string,
-  contract: RuntimeContract,
-  node = 'node',
-): string[][] {
-  return BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.admission_commands ?? [])
-    .filter(
-      (command) =>
-        command.systems.includes(contract.system) &&
-        (contract.system !== 'linux' ||
-          command.runtime_contracts === undefined ||
-          command.runtime_contracts.includes(contract.version)),
-    )
-    .map((command) =>
-      command.runner === 'node'
-        ? [node, join(root, command.path), ...command.arguments]
-        : [join(root, command.path), ...command.arguments],
-    );
-}
 export async function validate_node_probe_report(
   root: string,
   contract: NodeRuntimeContract,
@@ -195,36 +178,37 @@ export async function validate_node_probe_report(
     if (typeof value !== 'string' || !path_is_within(root, await resolved_path(value)))
       throw new AppValidationError("runtime probe packages differ from the candidate's own");
 }
-/**
- * Install-time admission. The release must match its own receipt and contract, and this host
- * must meet the requirements that the release declares. Candidate code does not run here: the
- * installer's health check after the swap, with rollback, proves that the release runs.
- */
 export function admit_runtime(
   root: string,
   manifest: AppManifest,
   child_processes: OwnedChildProcesses,
   expected_target?: RuntimeTarget,
 ): Promise<void> {
-  return admit(root, manifest, child_processes, expected_target, false);
+  return admit(root, manifest, child_processes, expected_target);
 }
+/** The version of each agent that a release check installed and started, by command name. */
+export type CheckedAgents = Readonly<Record<string, string>>;
 /**
- * Build-time proof for a release this same code built. It also runs the candidate's packages,
- * usage worker and driver tools, so it never runs against another version's release.
+ * This proof runs the candidate's packages, its usage worker and the agents that it installs, so
+ * never run it against another version's release.
  */
-export function prove_built_runtime(
+export async function prove_built_runtime(
   root: string,
   manifest: AppManifest,
   child_processes: OwnedChildProcesses,
-): Promise<void> {
-  return admit(root, manifest, child_processes, undefined, true);
+): Promise<CheckedAgents> {
+  let agents: CheckedAgents = {};
+  await admit(root, manifest, child_processes, undefined, (checked) => {
+    agents = checked;
+  });
+  return agents;
 }
 async function admit(
   root: string,
   manifest: AppManifest,
   child_processes: OwnedChildProcesses,
   expected_target: RuntimeTarget | undefined,
-  prove: boolean,
+  proved?: (agents: CheckedAgents) => void,
 ): Promise<void> {
   if (manifest.runtime_contract === null)
     throw new AppValidationError('candidate lacks a runtime contract; republish the app');
@@ -269,7 +253,7 @@ async function admit(
         contract,
       );
     current(deadline);
-    if (!prove) return;
+    if (!proved) return;
     require_host_node(
       await run_runtime_probe([node, '--version'], state, deadline, child_processes),
       contract,
@@ -291,15 +275,20 @@ async function admit(
     );
     await validate_node_probe_report(root, contract, report);
     current(deadline);
-    for (const command of native_tool_commands(root, contract, node)) {
-      for (const [index, value] of command.entries()) {
-        if (index === 0 && value === node) continue;
-        if (isAbsolute(value)) command[index] = await candidate_tool_path(root, value, index === 0);
-      }
-      current(deadline);
-      await run_runtime_probe(command, state, deadline, child_processes);
-      current(deadline);
-    }
+    const agents = await run_runtime_json_probe(
+      [node, fileURLToPath(new URL('./agent_proof_main.ts', import.meta.url)), root],
+      state,
+      performance.now() / 1000 + AGENT_PROOF_TIMEOUT_SECONDS,
+      child_processes,
+      AGENT_PROOF_TIMEOUT_SECONDS,
+    );
+    const expected = BUILT_IN_MANIFESTS.filter(({ manifest }) => manifest.install?.release_check);
+    if (
+      !is_record(agents) ||
+      !expected.every(({ manifest }) => typeof agents[manifest.executable.name] === 'string')
+    )
+      throw new AppValidationError('the release check did not report the version of each agent');
+    proved(agents as CheckedAgents);
   } catch (error) {
     if (error instanceof RuntimeProbeUnsettled) {
       deferred_cleanup = true;

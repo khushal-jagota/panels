@@ -19,26 +19,25 @@
   import { onMount, tick, type Snippet } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
-  import { videoUploadAdapter } from "../../lib/conversation/videoUploads/adapter";
-  import { editKey, pendingEdit, secureEdit } from "../../lib/conversation/sentMessages/heldEdit";
+  import { attachmentUploadAdapter } from "../../lib/conversation/attachmentUploads/adapter";
+  import { finishEarlierEdit, savedEdit, saveDraft, flushDrafts } from "../../lib/outbox/drafts";
+  import { secureEdit, withdrawEdit, type HeldEdit } from "../../lib/conversation/sentMessages/heldEdit";
   import { messageUploads } from "../../lib/conversation/sentMessages/parts";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
   import type { SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import type { SentMessage } from "../../lib/conversation/sentMessages/fate";
   import { SELECT_THE_FILE_AGAIN_NOTE } from "../../lib/conversation/sentMessages/ledger.svelte";
-  import { AttachmentTransfers, pendingUploadsAsPieces, releaseLocalPreview, restoredPendingUploads } from "../../lib/conversation/videoUploads/uploads";
+  import { attachmentTransfersFor, pendingUploadsAsPieces, liveAttachmentDrafts, openAttachmentDraft, publishAttachmentDraft, removeDraftUploads, restoredPendingUploads, sameUpload, withMissingUploads } from "../../lib/conversation/attachmentUploads/uploads";
   import { rememberSentAttachments } from "../../lib/conversation/localSentMedia";
-  import type { PendingVideo, UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
-  import { recallDraftVideo, rememberDraftVideo } from "../../lib/conversation/videoUploads/localSends";
+  import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
+  import { editUploads, importMessageFiles, resumeDraftUploads } from "../../lib/conversation/attachmentUploads/messageDraft";
+  import { recallDraftUploads } from "../../lib/conversation/attachmentUploads/localSends";
 
   import { catalogEntriesForTrigger, catalogEntriesMatching } from "./composer/catalog";
   import Composer from "./Composer.svelte";
   import ComposerCatalogMenu from "./ComposerCatalogMenu.svelte";
   import SystemLine from "./SystemLine.svelte";
-  import {
-    orderedComposerAttachments, attachmentByteLabel,
-    type ComposerAttachmentReference
-  } from "./composer/attachments";
+  import { byteSizeText } from "../../lib/byteSize";
   import ComposerRunControls from "./composer/ComposerRunControls.svelte";
   import PermissionAskCard from "./PermissionAskCard.svelte";
   import UserInputQuestionPanel from "./UserInputQuestionPanel.svelte";
@@ -49,7 +48,7 @@
     type ComposerSendAttempt
   } from "./composer/draftTransaction";
   import { untrack } from "svelte";
-  import { textDraft, writeComposerDraft } from "../../lib/conversation/composerDraft";
+  import { textDraft } from "../../lib/conversation/composerDraft";
   import {
     applyComposerRunSelectionIntent,
     composerPlaceholderFor,
@@ -63,24 +62,9 @@
   } from "../../lib/conversation/runControls/contracts";
   import type { ConversationSendOutcome, RunSelection, RunValues } from "../../lib/conversation/composer";
   import { askShape } from "../../lib/conversation/composer";
-  import { answeredUploadIds, pendingAnswerAttachments, userInputUploadDraftKey } from "../../lib/conversation/userInput";
+  import { userInputUploadDraftKey } from "../../lib/conversation/userInput";
   import { catalogTokenAtMessageStart } from "../../lib/conversation/composerCatalog";
-  import {
-    createVoiceCapture,
-    voiceCaptureAvailable,
-    voiceCaptureSupported,
-    type VoiceCapture,
-    type VoiceCaptureState
-  } from "../../lib/conversation/voiceCapture";
-  import {
-    releasePendingImages,
-    restoredPendingImages,
-    type PendingConversationImage
-  } from "../../lib/conversation/pendingImages";
-  import {
-    restoredPendingFiles,
-    type PendingConversationFile
-  } from "../../lib/conversation/pendingFiles";
+  import { voiceNoteInBox } from "../../lib/conversation/voiceNotes.svelte";
   import type {
     ComposerCatalogEntry,
     BackendModel,
@@ -99,7 +83,7 @@
     draftKey,
     uploadDestination = null,
     sentMessages = null,
-    onMessageComposed,
+    preparePlacement,
     backendKey = null,
     conversationExists = false,
     running = false,
@@ -133,6 +117,7 @@
     onStop,
     onAnswer,
     onSubmitUserInput,
+    onDeclineUserInput,
     onCancelTurn,
     onDiscardHeldPrompt,
     onPromoteHeldPrompt,
@@ -140,7 +125,6 @@
     onSendHeldPromptAgain,
     onFieldChosen
   }: {
-    /** The current conversation, or none before the first message creates it. */
     conversationId?: string | null;
     draftKey: string;
     uploadDestination?: UploadDestination | null;
@@ -148,15 +132,12 @@
      *  in this tab, waits there and goes in order. */
     sentMessages?: SentMessageLedger | null;
     /** A valid message left the draft. Opens a closed conversation before any upload settles. */
-    onMessageComposed?: () => void;
-    /** The backend this conversation runs on — or, before there is one, the backend a
-     *  message sent from here would create it on. */
+    preparePlacement?: (messageId: string) => () => void;
     backendKey?: ConversationBackendKey | null;
     /** Whether there is a conversation yet. It is what fixes the backend: one that exists
      *  has a live process behind it and cannot be moved to another. */
     conversationExists?: boolean;
     running?: boolean;
-    /** Only an ask that arrives live in the visible pane earns an entrance. */
     animateAskEntrance?: boolean;
     ask?: {
       askId: string;
@@ -166,6 +147,7 @@
     } | null;
     userInput?: {
       requestId: string;
+      canDecline?: boolean;
       questions: readonly UserInputQuestion[];
     } | null;
     askNote?: string | null;
@@ -173,17 +155,12 @@
     permissionAvailable?: boolean;
     userInputAvailable?: boolean;
     current?: RunValues;
-    /** What this conversation's own backend offers. */
     readError?: string | null;
     onRetryModelChoices?: () => Promise<void>;
     onPreviewRunSelection?: (selection: RunSelection | null) => void;
     models?: readonly BackendModel[];
-    /** Every backend this machine reported, each with its own catalog. What the rail
-     *  chooses from before a conversation exists; empty is a caller that has not read
-     *  them, and then there is nothing to switch to. */
     backends?: readonly BackendSnapshot[];
     effortOptions?: readonly string[];
-    /** The typed text shortcuts this conversation offers in the composer. */
     composerCatalog?: readonly ComposerCatalogEntry[];
     /** What a conversation started from here would run on, before there is one: the
      *  owner's own values, resolved by the same code that will create it. They are what
@@ -196,14 +173,11 @@
     supportsSteer?: boolean;
     fateNote?: string | null;
     errorNote?: string | null;
-    /** Why the words in the field were not delivered: one system line under the box. */
     undeliveredReason?: string | null;
     placeholder?: string;
     disabled?: boolean;
     sendAvailable?: boolean;
-    /** False when an empty-state form owns the same start values on this screen. */
     showRunPicker?: boolean;
-    /** The messages waiting for the agent, drawn as a tray on the box's top edge. */
     queue?: Snippet;
     onSend: (
       content: SentMessagePiece[],
@@ -214,8 +188,9 @@
     onStop?: () => void;
     onAnswer?: (optionId: string) => void;
     onSubmitUserInput?: (answers: UserInputAnswers) => Promise<boolean> | boolean | void;
+    onDeclineUserInput?: () => Promise<boolean> | boolean | void;
     onCancelTurn?: () => void;
-    onDiscardHeldPrompt?: (heldPromptId: string, operationId?: string) => Promise<boolean | void> | void;
+    onDiscardHeldPrompt?: (heldPromptId: string, operationId?: string, origin?: string) => Promise<boolean | void> | void;
     onPromoteHeldPrompt?: (
       heldPromptId: string,
       mode: "send_now" | "steer"
@@ -255,6 +230,7 @@
   });
   let inputElement = $state<HTMLTextAreaElement | null>(null);
   let saving = $state(false);
+  let savingText = false;
   let lastSubmitted: string | null = null;
   /** Where the cursor is in the box, read back from it after anything that can have moved
    *  it. Which command is being written is a question about where the cursor is, and the
@@ -264,63 +240,43 @@
    *  here, so a person who has gone to read the thread is not writing a command and the
    *  menu is not floating over what they went to read. */
   let theCursorIsInTheBox = $state(false);
-  /** Escape, on a catalog token still being written. Forgotten after the cursor leaves. */
   let menuWasDismissed = $state(false);
   let activeCatalogEntryIndex = $state(0);
-  let pendingImages = $state<PendingConversationImage[]>([]);
-  let pendingFiles = $state<PendingConversationFile[]>([]);
-  let pendingVideos = $state.raw<PendingVideo[]>(untrack(() => recallDraftVideo(draftKey)));
   let restoredSendContext: ComposerSendContext | null = null;
-  let nextVideoId = untrack(() => Math.max(1, ...pendingVideos.map((attachment) => attachment.id + 1)));
-  let localStorageKey = untrack(() => draftKey);
-  const transfers = new AttachmentTransfers(videoUploadAdapter, videoChanged);
-  function rememberCurrentUploadDraft(): void {
-    const asking = userInput !== null && activeQuestionId !== null && answeredRequestId !== userInput.requestId;
-    // Under a question with listed answers only, the box's files are the held follow-up's.
-    if (asking && followUp?.requestId === userInput!.requestId && listedAnswersOnly(userInput!.questions, activeQuestionId)) {
-      followUp.uploads = pendingVideos;
-      saveFollowUp(followUp);
-    }
-    const key = asking ? userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", userInput!.requestId, activeQuestionId!) : localStorageKey;
-    rememberDraftVideo(key, pendingVideos);
+  let destination = $derived(uploadDestination ?? { kind: "conversation" as const, id: conversationId ?? "", expected_conversation_id: conversationId });
+  let answerKey = $state<string | null>(null);
+  let fileKey = $derived(typingAnswer && answer?.requestId === userInput?.requestId && answerKey ? answerKey : draftKey);
+  let pendingUploads = $derived(liveAttachmentDrafts.get(fileKey) ?? untrack(() => openAttachmentDraft(fileKey)));
+  let transfers = $derived.by(() => {
+    const key = fileKey;
+    return untrack(() => attachmentTransfersFor(key, attachmentUploadAdapter));
+  });
+  function nextUploadId() {
+    return Math.max(0, ...pendingUploads.map(upload => upload.id)) + 1;
   }
-  function videoChanged(): void {
-    if (destroyed) return;
-    pendingVideos = [...pendingVideos];
-    rememberCurrentUploadDraft();
-    sentMessages?.touch();
-  }
-  async function restoreLocalState(): Promise<void> {
-    const restoringKey = localStorageKey;
-    if (userInput === null) pendingVideos = recallDraftVideo(localStorageKey);
-    nextVideoId = Math.max(1, ...pendingVideos.map(video => video.id + 1));
-    attachmentOrder = [...attachmentOrder.filter(item => item.kind !== "video"), ...pendingVideos.map(video => ({kind: "video" as const, id: video.id}))];
-    await sentMessages?.importLegacy({ composerKey: restoringKey });
-    if (destroyed || restoringKey !== localStorageKey) return;
-    // A sent message's files belong to the ledger, which keeps them going. Only the draft's are here.
-    transfers.restore(pendingVideos);
-    for (const video of pendingVideos)
-      if (video.uploadId && video.phase === "validating") void transfers.validate(video);
-    videoChanged();
-  }
-
-  let attachmentOrder = $state<ComposerAttachmentReference[]>([]);
-  let attachments = $derived(orderedComposerAttachments(attachmentOrder, pendingImages, pendingFiles, pendingVideos));
+  let attachments = $derived(pendingUploads);
   $effect(() => {
     const key = draftKey;
-    if (key === untrack(() => localStorageKey)) return;
+    const target = destination;
+    const id = key === "owner:chief" ? key : conversationId;
     untrack(() => {
-      rememberDraftVideo(localStorageKey, pendingVideos);
-      transfers.dispose();
-      releasePendingImages(pendingImages);
-      pendingImages = []; pendingFiles = []; pendingVideos = []; attachmentOrder = [];
-      restoredSendContext = null;
-      localStorageKey = key;
-      void restoreLocalState();
+      if (id) void importMessageFiles(key, target, id).catch(error => {
+        if (!destroyed && key === draftKey) intakeError = error.message;
+      });
     });
   });
-  let nextImageId = 1;
-  let nextFileId = 1;
+  $effect.pre(() => {
+    draftKey;
+    restoredSendContext = null;
+  });
+  $effect(() => {
+    const files = pendingUploads;
+    const owner = transfers;
+    untrack(() => {
+      owner.restore(files);
+      for (const file of files) if (file.phase === "validating") void owner.validate(file);
+    });
+  });
   let intakeError = $state<string | null>(null);
   let intakeTail: Promise<void> = Promise.resolve();
   let attachmentIntakesInFlight = $state(0);
@@ -329,128 +285,77 @@
   let compositionRevision = 0;
   let destroyed = false;
 
-  // --- speaking instead of typing ----------------------------------------------------------
-  let voiceSupported = $state(false);
-  let voiceState = $state<VoiceCaptureState>({ phase: "idle" });
-  let voice: VoiceCapture | null = null;
+  const voice = voiceNoteInBox(() => draftKey, {
+    get text() { return text; },
+    set text(words) { void landSpokenWords(words); }
+  });
 
   let takenOver = $derived(ask !== null || userInput !== null);
-  /** The asks that bring their own actions, so the box draws none of its own under them. */
-  // Every ask draws its own answers in its shell's footer, so the box's own foot gives way to it.
   let panelTakesTheBox = $derived(userInput !== null || ask !== null);
-  // v6: no waiting line above an ask: the ask card's own label is the one waiting label.
-  /** The question on screen, when it takes an own answer: the composer is then the one place
-   *  to write it, right under the question, and its send answers. */
   let questionPanel = $state<{ answerWith: (words: string, attached?: UserInputAttachment[]) => boolean; commit: () => void } | null>(null);
   /** v10 (4): asks have no confirm pill: each option row is the action. The free-text well
    *  keeps its own round send. Only a question that takes several answers waits for that
    *  send to go on once something is chosen (questionCommitReady). */
   let questionCommitReady = $state(false);
   let questionTakesOwnAnswer = $state(false);
-  $effect(() => { userInput?.requestId; activeQuestionId; pendingVideos; untrack(() => { if (userInput && activeQuestionId) rememberCurrentUploadDraft(); }); });
-  let questionAttachments = $derived(pendingAnswerAttachments(pendingImages, pendingFiles, pendingVideos));
+  let questionAttachments = $derived(pendingUploadsAsPieces(pendingUploads));
   // Only an answer waits for its files. A follow-up's file still on its way holds no listed answer.
-  let questionUploadBusy = $derived(userInput !== null && questionTakesOwnAnswer && pendingVideos.some((attachment) => attachment.phase !== "ready"));
+  let questionUploadBusy = $derived(userInput !== null && questionTakesOwnAnswer && pendingUploads.some((attachment) => attachment.phase !== "ready"));
   let questionForbidsAttachments = $derived(userInput !== null && !questionTakesOwnAnswer);
 
-  /** Keep the follow-up files while a question borrows the composer. */
-  type HeldFollowUp = { requestId: string; uploads: PendingVideo[] };
-  let followUp: HeldFollowUp | null = null;
-  const followUpKey = (requestId: string) => `${localStorageKey}:follow-up:${requestId}`;
-  function saveFollowUp(held: HeldFollowUp): void {
-    rememberDraftVideo(followUpKey(held.requestId), held.uploads);
-  }
-  function forgetFollowUp(requestId: string): void {
-    rememberDraftVideo(followUpKey(requestId), []);
-  }
-  /** Files recalled from storage are checked again before they can go. */
-  function checkRecalled(uploads: PendingVideo[]): PendingVideo[] {
-    nextVideoId = Math.max(nextVideoId, ...uploads.map((attachment) => attachment.id + 1));
-    for (const attachment of uploads) if (attachment.uploadId && attachment.phase === "validating") void transfers.validate(attachment);
-    return uploads;
-  }
-  function followUpFor(requestId: string): HeldFollowUp | null {
-    if (followUp?.requestId === requestId) return followUp;
-    const saved = recallDraftVideo(followUpKey(requestId));
-    if (saved.length) {
-      followUp = { requestId, uploads: checkRecalled(saved) };
-      return followUp;
-    }
-    if (userInput?.requestId !== requestId || answeredRequestId === requestId) return null;
-    // The box's own saved files, when this box has not drawn them yet (it opened under the question).
-    const unseen = recallDraftVideo(localStorageKey).filter((stored) => !pendingVideos.some((live) => live.id === stored.id || (live.uploadId !== undefined && live.uploadId === stored.uploadId)));
-    followUp = { requestId, uploads: [...pendingVideos, ...checkRecalled(unseen)] };
-    saveFollowUp(followUp);
-    return followUp;
-  }
-  function heldFollowUp(): HeldFollowUp | null {
-    return userInput === null ? null : followUpFor(userInput.requestId);
-  }
-  $effect(() => { userInput?.requestId; untrack(heldFollowUp); });
   function listedAnswersOnly(questions: readonly UserInputQuestion[], questionId: string | null): boolean {
-    return questions.find((each) => each.question_id === questionId)?.allow_other === false;
-  }
-  /** Under a question with listed answers only, the box is the follow-up: keep what it holds. */
-  function keepFollowUpOnScreen(held: HeldFollowUp | null, questions: readonly UserInputQuestion[]): void {
-    if (!held || !listedAnswersOnly(questions, activeQuestionId)) return;
-    held.uploads = pendingVideos;
-    saveFollowUp(held);
-  }
-  function videoOrder(videos: readonly PendingVideo[]): ComposerAttachmentReference[] {
-    return videos.map((attachment) => ({ kind: "video" as const, id: attachment.id }));
+    return questions.find(each => each.question_id === questionId)?.allow_other === false;
   }
 
-  function clearQuestionDraft(requestId: string, questions: readonly UserInputQuestion[], answers: UserInputAnswers): void {
-    if (userInput !== null && userInput.requestId !== requestId) return;
-    const ours = followUpFor(requestId);
-    keepFollowUpOnScreen(ours, questions);
+  // An accepted answer clears these keys. Stop or an answer elsewhere leaves our files here.
+  let previousRequest: { messageKey: string; requestId: string; keys: string[] } | null = null;
+  $effect.pre(() => {
+    const key = draftKey;
+    const request = userInput;
+    const previous = previousRequest;
+    if (previous?.messageKey === key && previous.requestId !== request?.requestId) {
+      untrack(() => {
+        const files = previous.keys.flatMap(name => openAttachmentDraft(name));
+        if (!files.length) return;
+        const combined = withMissingUploads(openAttachmentDraft(key), files);
+        if (publishAttachmentDraft(key, combined))
+          for (const name of previous.keys) publishAttachmentDraft(name, []);
+      });
+    }
+    const conversation = destination.expected_conversation_id ?? destination.id;
+    previousRequest = request && {
+      messageKey: key, requestId: request.requestId,
+      keys: request.questions.map(question => userInputUploadDraftKey(key, conversation, request.requestId, question.question_id))
+    };
+  });
+
+  function clearQuestionDraft(requestId: string): void {
+    if (destroyed || userInput?.requestId !== requestId) return;
     answeredRequestId = requestId;
-    forgetFollowUp(requestId);
-    followUp = null;
-    const sentUploads = answeredUploadIds(answers);
     answer = null;
-    const backUploads = ours ? ours.uploads.filter((attachment) => !(attachment.uploadId && sentUploads.has(attachment.uploadId))) : [];
-    releasePendingImages(pendingImages);
-    for (const attachment of pendingVideos) if (!backUploads.includes(attachment)) releaseLocalPreview(attachment);
-    pendingImages = []; pendingFiles = []; pendingVideos = backUploads; attachmentOrder = videoOrder(backUploads);
-    rememberDraftVideo(localStorageKey, backUploads);
-    for (const question of questions) rememberDraftVideo(userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", requestId, question.question_id), []);
     cursorAt = messageDraft.text.length;
     recordDraftChange();
   }
 
-  function restoreQuestionDraft(questionId: string, words: string, attached: UserInputAttachment[], preservePendingUploads = false): void {
-    const held = heldFollowUp();
-    keepFollowUpOnScreen(held, userInput?.questions ?? []);
+  function restoreQuestionDraft(questionId: string, words: string, attached: UserInputAttachment[], mode?: "fresh" | "saved" | "choice"): void {
+    if (!userInput) return;
     activeQuestionId = questionId;
-    const heldUploads = held?.uploads ?? [];
-    releasePendingImages(pendingImages);
-    if (!preservePendingUploads) for (const attachment of pendingVideos) if (!heldUploads.includes(attachment)) releaseLocalPreview(attachment);
-    if (held && listedAnswersOnly(userInput?.questions ?? [], questionId)) {
-      pendingImages = []; pendingFiles = [];
-      cursorAt = messageDraft.text.length;
-      pendingVideos = held.uploads; attachmentOrder = videoOrder(held.uploads);
-      videoChanged();
-      recordDraftChange();
-      return;
+    const question = userInput.questions.find(each => each.question_id === questionId);
+    if (!question?.allow_other) return;
+    const key = userInputUploadDraftKey(draftKey, destination.expected_conversation_id ?? destination.id, userInput.requestId, questionId);
+    if (mode === "choice") publishAttachmentDraft(key, []);
+    else if (!liveAttachmentDrafts.has(key)) {
+      const message = openAttachmentDraft(draftKey);
+      const saved = recallDraftUploads(key);
+      const initial = mode === "fresh" && !question.text_only ? [...message]
+        : restoredPendingUploads(attached, destination, saved).map(file => message.find(other => sameUpload(other, file)) ?? file);
+      publishAttachmentDraft(key, initial);
     }
-    const images = restoredPendingImages(attached, nextImageId);
-    const files = restoredPendingFiles(attached, nextFileId);
-    nextImageId = images.nextId; nextFileId = files.nextId;
-    pendingImages = images.images; pendingFiles = files.files;
-    const destination = uploadDestination ?? { kind: "conversation" as const, id: conversationId ?? "", expected_conversation_id: conversationId };
-    const interrupted = preservePendingUploads && userInput ? recallDraftVideo(userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", userInput.requestId, questionId)).filter((attachment) => attachment.destination.kind === destination.kind && attachment.destination.id === destination.id && attachment.destination.expected_conversation_id === destination.expected_conversation_id) : [];
-    pendingVideos = restoredPendingUploads(attached, destination, interrupted);
-    // The held follow-up's files keep their ids, so a new one never takes them.
-    nextVideoId = Math.max(1, ...[...pendingVideos, ...heldUploads].map((attachment) => attachment.id + 1));
-    attachmentOrder = [...pendingImages.map((image) => ({ kind: "image" as const, id: image.id })), ...pendingFiles.map((file) => ({ kind: "file" as const, id: file.id })), ...videoOrder(pendingVideos)];
-    for (const attachment of pendingVideos) if (attachment.phase === "validating") void transfers.validate(attachment);
-    videoChanged();
-    setText(words); cursorAt = words.length;
+    answerKey = key;
+    answer = { requestId: userInput.requestId, text: words };
+    cursorAt = words.length;
     recordDraftChange();
   }
-  /** A free-text question uses this draft, including files, as its answer. Other asks keep
-   *  their own actions. */
   let askWaiting = $derived<"answers" | "holds" | null>(
     !panelTakesTheBox
       ? null
@@ -458,12 +363,16 @@
         ? "answers"
         : "holds"
   );
+  /** A decline is on its way. If it is refused, the person finds the answer as they left it, so the
+   *  box takes no change until then. */
+  let declining = $state(false);
   // The composer stays usable under a waiting ask (owner): the ask is answered in its own
   // shell, and a message still goes as the delivery chip says.
-  let inputDisabled = $derived(disabled || attachmentIntakesInFlight > 0 || saving);
-  /** Browser recording capability controls availability. The question panel and
-   *  permission ask always outrank voice. */
-  let voiceAvailable = $derived(voiceCaptureAvailable(voiceSupported, true));
+  let inputDisabled = $derived(disabled || attachmentIntakesInFlight > 0 || saving || declining);
+  async function declineQuestion(): Promise<boolean> {
+    declining = true;
+    try { return await onDeclineUserInput?.() === true; } finally { declining = false; }
+  }
   const drivers = createQuery(() => queries.drivers());
   let runControlsInput = $derived<ComposerRunControlsInput>({
     selection: runSelection,
@@ -479,19 +388,18 @@
     startsOnModel,
     startsOnReasoningEffort,
     inputDisabled: inputDisabled || questionUploadBusy,
-    hasSendableContent: sendAvailable && (text.trim() !== "" || pendingImages.length > 0 || pendingFiles.length > 0 || pendingVideos.length > 0),
+    hasSendableContent: sendAvailable && (text.trim() !== "" || pendingUploads.length > 0),
     sendsInFlight: saving ? 1 : 0,
     deliveryMode,
     supportsSteer,
     askWaiting
   });
   let runControlsView = $derived(resolveComposerRunControls(runControlsInput));
-  let shownPlaceholder = $derived(composerPlaceholderFor({ askWaiting, mode: runControlsView.deliveryMode, running, base: placeholder }));
+  let shownPlaceholder = $derived(composerPlaceholderFor(askWaiting));
   $effect(() => {
     const selection = runControlsView.carriedRunSelection;
     if (onPreviewRunSelection) untrack(() => onPreviewRunSelection?.(selection));
   });
-  // --- the catalog token being written ----------------------------------------------------
   let catalogTokenUnderway = $derived(catalogTokenAtMessageStart(text, cursorAt));
   let typedCatalogText = $derived(catalogTokenUnderway?.typedSoFar ?? null);
   let catalogMenuIsOpen = $derived(
@@ -511,7 +419,6 @@
     )
   );
 
-  // A dismissal belongs to the active token. Leaving the token clears it.
   $effect(() => {
     if (typedCatalogText === null) menuWasDismissed = false;
   });
@@ -533,7 +440,6 @@
     return () => document.removeEventListener("mousemove", trackPointer, true);
   });
 
-  // A different list is a different highlight, and it starts at the top.
   $effect(() => {
     matchingCatalogEntries;
     activeCatalogEntryIndex = 0;
@@ -573,22 +479,21 @@
   function currentComposerDraft(): ComposerDraft {
     return {
       text,
-      pendingImages,
-      pendingFiles,
-      pendingVideos,
-      attachmentOrder,
+      pendingUploads,
       runSelection,
       compositionRevision
     };
   }
 
-  function applyComposerDraft(draft: ComposerDraft): void {
+  function restoreUploads(files: PendingAttachment[]): void {
+    publishAttachmentDraft(draftKey, files);
+    resumeDraftUploads(draftKey, files);
+  }
+
+  function applyComposerDraft(draft: ComposerDraft, pieces: readonly SentMessagePiece[]): void {
     setText(draft.text);
-    attachmentOrder = [...(draft.attachmentOrder ?? [])];
-    pendingImages = [...draft.pendingImages];
-    pendingFiles = [...draft.pendingFiles];
-    pendingVideos = [...(draft.pendingVideos ?? [])];
-    rememberDraftVideo(localStorageKey, pendingVideos);
+    const files = editUploads(draftKey, destination, pieces, [...(draft.pendingUploads ?? [])]);
+    restoreUploads(files);
     // A send stored in this tab before picks were whole has no run selection.
     runSelection = draft.runSelection ?? null;
     compositionRevision = draft.compositionRevision;
@@ -613,15 +518,14 @@
         return;
       }
       if (questionCommitReady) { questionPanel.commit(); return; }
-      // A pending question keeps this send on the answer path.
       return;
     }
-    if (!sendAvailable) return;
+    if (!sendAvailable || savingText) return;
     const trimmed = text.trim();
-    if ((!trimmed && pendingImages.length === 0 && pendingFiles.length === 0 && pendingVideos.length === 0) || inputDisabled) return;
+    if ((!trimmed && pendingUploads.length === 0) || inputDisabled) return;
     const mode = runControlsView.deliveryMode;
     const attempt = beginComposerSend(currentComposerDraft(), runControlsView.carriedRunSelection);
-    const uploads = [...(attempt.draftBeforeSend.pendingVideos ?? [])];
+    const uploads = [...(attempt.draftBeforeSend.pendingUploads ?? [])];
     const sentAtUnixMilliseconds = Date.now();
     const context: ComposerSendContext = {
       messageId: mintSentMessageId(sentAtUnixMilliseconds), expectedConversationId: conversationId,
@@ -631,38 +535,30 @@
     };
     const key = draftKey;
     const submitted = text;
-    saving = true;
+    const place = preparePlacement?.(context.messageId);
+    // Disabling the focused input lays out the whole thread before the browser
+    // can commit a text send. Keep focus during this short write.
+    const field = inputElement;
+    if (uploads.length || !field) saving = true;
+    else { savingText = true; field.readOnly = true; }
     try {
       // Only local custody releases this draft. The ledger posts in order and hears the answer.
       const result = await onSend([...attempt.content], mode, attempt.carriedRunSelection, context);
       if (result !== "accepted") return;
       rememberSentAttachments(context.messageId, uploads);
-      if (destroyed || key !== draftKey) {
-        textDraft(key).clearSubmitted(submitted);
-        const ids = new Set(uploads.map(upload => upload.fileKey ?? upload.id));
-        rememberDraftVideo(key, recallDraftVideo(key).filter(upload => !ids.has(upload.fileKey ?? upload.id)));
-        return;
-      }
+      removeDraftUploads(uploads);
+      textDraft(key).clearSubmitted(submitted);
+      if (destroyed || key !== draftKey) return;
       lastSubmitted = context.messageId;
       restoredSendContext = null;
-      if (userInput) {
-        // A question can arrive during the save. Only the earlier follow-up left the box.
-        messageDraft.clearSubmitted(submitted);
-        const sent = (file: PendingVideo) => uploads.some(item => item === file || (item.fileKey && item.fileKey === file.fileKey));
-        if (followUp) {
-          followUp.uploads = followUp.uploads.filter(file => !sent(file));
-          saveFollowUp(followUp);
-        }
-        pendingVideos = pendingVideos.filter(file => !sent(file));
-        rememberDraftVideo(key, followUp?.uploads ?? []);
-      } else if (compositionRevision === attempt.draftBeforeSend.compositionRevision && text === submitted) {
-        applyComposerDraft(attempt.draftAfterSend);
-        releasePendingImages(attempt.draftBeforeSend.pendingImages);
+      if (!userInput && compositionRevision === attempt.draftBeforeSend.compositionRevision && !text) {
+        runSelection = null;
         cursorAt = 0;
       }
       intakeError = null;
-      onMessageComposed?.();
+      place?.();
     } finally {
+      if (savingText && field) { field.readOnly = false; savingText = false; }
       if (!destroyed && key === draftKey) {
         saving = false;
         await tick();
@@ -672,7 +568,6 @@
     }
   }
 
-  // An immediate refusal can give back its own draft. A later one remains editable on its row.
   $effect(() => {
     const ledger = sentMessages;
     return ledger?.onFateMoved((message, before) => {
@@ -684,7 +579,8 @@
       void restoreRefusedAttempt(attempt).then(restored => {
         if (!restored) return;
         intakeError = reason;
-        void ledger.apply({kind: "remove", messageId: message.messageId});
+        void flushDrafts().then(() => ledger.apply({kind: "remove", messageId: message.messageId}))
+          .catch(error => { intakeError = String(error); });
       });
     });
   });
@@ -709,14 +605,10 @@
     const restoration = restoreRefusedComposerSend(
       currentComposerDraft(),
       attempt,
-      nextImageId,
-      nextFileId,
       attachmentIntakesInFlight
     );
     if (!restoration.restored) return false;
-    applyComposerDraft(restoration.draft);
-    nextImageId = restoration.nextImageId;
-    nextFileId = restoration.nextFileId;
+    applyComposerDraft(restoration.draft, attempt.content);
     const restoredText = restoration.draft.text;
     const restoredRevision = restoration.draft.compositionRevision;
     await tick();
@@ -735,16 +627,15 @@
   function intakeFiles(
     files: Iterable<File> | ArrayLike<File> | null | undefined
   ): Promise<void> {
-    if (disabled || saving) return Promise.resolve();
+    if (disabled || saving || declining) return Promise.resolve();
     intakeError = null;
     const destination = uploadDestination ?? (conversationId ? { kind: "conversation" as const, id: conversationId, expected_conversation_id: conversationId } : null);
     if (!destination) { intakeError = "File upload is unavailable until this conversation has a destination."; return Promise.resolve(); }
     for (const file of Array.from(files ?? [])) {
       try {
-        for (const previous of pendingVideos.filter((entry) => entry.fileName === file.name && (entry.phase === "interrupted" || (entry.phase === "failed" && !entry.file)))) removeVideo(previous);
-        const attachment = transfers.create(file, nextVideoId++, destination);
-        pendingVideos = [...pendingVideos, attachment];
-        attachmentOrder = [...attachmentOrder, { kind: "video", id: attachment.id }];
+        for (const previous of pendingUploads.filter((entry) => entry.fileName === file.name && (entry.phase === "interrupted" || (entry.phase === "failed" && !entry.file)))) removeUpload(previous);
+        const attachment = transfers.create(file, nextUploadId(), destination);
+        publishAttachmentDraft(fileKey, [...pendingUploads, attachment]);
         recordDraftChange();
         void transfers.start(attachment);
         void transfers.measure(attachment);
@@ -753,19 +644,11 @@
     return Promise.resolve();
   }
 
-  function removeVideo(video: PendingVideo): void {
-    transfers.remove(video);
-    // A file taken out of the box is taken out of the held follow-up too.
-    if (followUp) {
-      const held = followUp;
-      held.uploads = held.uploads.filter((each) => each !== video && !(video.uploadId !== undefined && each.uploadId === video.uploadId));
-      saveFollowUp(held);
-    }
-    pendingVideos = pendingVideos.filter(item => item !== video);
-    attachmentOrder = attachmentOrder.filter(item => item.kind !== "video" || item.id !== video.id);
-    recordDraftChange(); videoChanged();
+  function removeUpload(upload: PendingAttachment): void {
+    transfers.remove(upload);
+    removeDraftUploads([upload]);
+    recordDraftChange();
   }
-  /** A send still in the tab and not on its way, from this composer or Review, which the person can act on. */
   function queuedSend(messageId: string): SentMessage | null {
     const message = sentMessages?.find(messageId);
     return message && !message.fromServer
@@ -791,80 +674,53 @@
     return restorePendingSend(message);
   }
 
-  function restorePendingSend(message: SentMessage): boolean {
+  async function restorePendingSend(message: SentMessage): Promise<boolean> {
     const attempt = message.composerAttempt;
     if (!sentMessages) return false;
-    const empty = text === "" && !attachments.length && voiceState.phase === "idle";
+    const empty = text === "" && !attachments.length && voice.state.phase === "idle";
     if (!empty || inputDisabled || takenOver) {
       if (message.fate.kind === "refused" && !message.fate.local) return false;
       void sentMessages.apply({ kind: "update", messageId: message.messageId, changes: {},
         fate: { kind: "waiting", paused: "The newer draft is kept. Finish it before editing this message." } });
       return false;
     }
-    if (!attempt) return takeBackSentPieces(message);
-    const restored = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, nextImageId, nextFileId, attachmentIntakesInFlight);
-    if (!restored.restored) return false;
-    // The files come back to this box: a ready one is checked, one still on its way starts
-    // again here, so this box hears its progress.
-    for (const video of restored.draft.pendingVideos ?? []) {
-      if (video.uploadId && video.phase === "ready") {
-        video.phase = "validating";
-        void transfers.validate(video);
-      } else if (video.phase !== "ready" && video.file) void transfers.start(video);
-    }
-    // Edit starts a new send and keeps the original destination for the retained upload tokens.
-    const messageId = mintSentMessageId();
-    const expectedConversationId = message.request?.conversation_id ?? message.conversationId;
-    const original = messageUploads(message)[0]?.destination ?? uploadDestination;
-    restoredSendContext = {messageId, expectedConversationId, destination: original ? {...original} : undefined};
-    deliveryMode = message.mode;
-    applyComposerDraft(restored.draft);
-    nextImageId = restored.nextImageId;
-    nextFileId = restored.nextFileId;
-    nextVideoId = Math.max(nextVideoId, ...(restored.draft.pendingVideos ?? []).map(video => video.id + 1));
-    if (restored.draft.pendingVideos?.some(video => !video.file && (video.phase === "interrupted" || video.phase === "failed")))
-      intakeError = "Select the missing attachments again before sending.";
-    void sentMessages.apply({ kind: "remove", messageId: message.messageId });
-    void tick().then(() => returnFocusToTheField());
-    return true;
+    const restored = attempt && restoreRefusedComposerSend(attempt.draftAfterSend, attempt, attachmentIntakesInFlight);
+    if (restored && !restored.restored) return false;
+    const pieces = attempt?.content ?? message.content.filter(part => !part.transfer) as SentMessagePiece[];
+    const words = restored?.draft.text ?? pieces.flatMap(piece => piece.piece === "text" ? [piece.text] : []).join("\n\n");
+    const files = editUploads(draftKey, destination, pieces, [...(restored?.draft.pendingUploads ?? messageUploads(message))]);
+    const key = draftKey;
+    saving = true;
+    try {
+      if (!await sentMessages.takeForEdit(message, key, words, files)) return false;
+      if (destroyed || key !== draftKey) return true;
+      for (const upload of files) if (upload.uploadId && upload.phase === "ready") upload.phase = "validating";
+      if (restored) {
+        const original = messageUploads(message)[0]?.destination ?? uploadDestination;
+        restoredSendContext = {messageId: mintSentMessageId(), expectedConversationId: message.request?.conversation_id ?? message.conversationId,
+          destination: original ? {...original} : undefined};
+        deliveryMode = message.mode;
+        runSelection = restored.draft.runSelection ?? null;
+        compositionRevision = restored.draft.compositionRevision;
+      } else {
+        deliveryMode = "queue";
+        recordDraftChange();
+      }
+      const missing = files.filter(upload => !upload.file && (upload.phase === "interrupted" || upload.phase === "failed"));
+      restoreUploads(restored ? files : files.filter(file => !missing.includes(file)));
+      if (missing.length) intakeError = restored ? "Select the missing attachments again before sending."
+        : `Select ${missing.map(upload => upload.fileName).join(", ")} again before sending.`;
+      void tick().then(() => returnFocusToTheField());
+      return true;
+    } catch (error) {
+      if (key === draftKey) intakeError = String(error);
+      return false;
+    } finally { if (key === draftKey) saving = false; }
   }
-  /** A message from another box, such as a Review reply, comes back here as its words and files.
-   *  A file whose bytes are gone stays behind, and the box says which to select again. */
-  function takeBackSentPieces(message: SentMessage): boolean {
-    if (!sentMessages || !takeBackUnsentMessage(message.content.filter(part => !part.transfer) as SentMessagePiece[])) return false;
-    const uploads = messageUploads(message);
-    const kept = uploads.filter(video => (video.phase === "ready" && video.uploadId) || video.file);
-    const missing = uploads.filter(video => !kept.includes(video));
-    // It leaves the ledger first, so this box hears its files from now on.
-    void sentMessages.apply({ kind: "remove", messageId: message.messageId });
-    for (const video of kept) {
-      video.id = nextVideoId++;
-      pendingVideos = [...pendingVideos, video];
-      attachmentOrder = [...attachmentOrder, { kind: "video", id: video.id }];
-      if (video.phase === "ready") { video.phase = "validating"; void transfers.validate(video); }
-      else void transfers.start(video);
-    }
-    if (missing.length) intakeError = `Select ${missing.map(video => video.fileName).join(", ")} again before sending.`;
-    recordDraftChange(); videoChanged();
-    return true;
-  }
-  function videoProgress(video: PendingVideo): string {
-    return video.phase === "uploading" ? `Uploading ${Math.floor(video.receivedBytes / Math.max(1, video.byteCount) * 100)}%`
-      : video.phase === "validating" ? "Checking file…" : video.phase === "ready" ? attachmentByteLabel(video.byteCount)
-      : video.error || "Select the file again.";
-  }
-
-  function removeImage(image: PendingConversationImage): void {
-    recordDraftChange();
-    pendingImages = pendingImages.filter((candidate) => candidate.id !== image.id);
-    attachmentOrder = attachmentOrder.filter((reference) => reference.kind !== "image" || reference.id !== image.id);
-    releasePendingImages([image]);
-  }
-
-  function removeFile(file: PendingConversationFile): void {
-    recordDraftChange();
-    pendingFiles = pendingFiles.filter((candidate) => candidate.id !== file.id);
-    attachmentOrder = attachmentOrder.filter((reference) => reference.kind !== "file" || reference.id !== file.id);
+  function uploadProgress(upload: PendingAttachment): string {
+    return upload.phase === "uploading" ? `Uploading ${Math.floor(upload.receivedBytes / Math.max(1, upload.byteCount) * 100)}%`
+      : upload.phase === "validating" ? "Checking file…" : upload.phase === "ready" ? byteSizeText(upload.byteCount)
+      : upload.error || "Select the file again.";
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -911,7 +767,6 @@
     readWhereTheCursorIs();
   }
 
-  /** Replace the active token with the entry's exact insertion text. */
   async function takeTheCatalogEntry(entry: ComposerCatalogEntry): Promise<void> {
     const underway = catalogTokenUnderway;
     if (underway === null) return;
@@ -952,13 +807,11 @@
     cursorAt = 1;
   }
 
-  /** A transcription landed. The words join the draft the way typing them would have, and
-   *  the composer settles with the cursor at the end. An empty transcript is a no-op. */
-  async function landTranscript(transcript: string): Promise<void> {
-    if (transcript === "") return;
+  /** A transcription landed. The words are in the draft the way typing them would have, and
+   *  the composer settles with the cursor at the end. */
+  async function landSpokenWords(joined: string): Promise<void> {
     recordDraftChange();
-    const settled = text.trim();
-    setText(settled === "" ? transcript : `${settled}\n\n${transcript}`);
+    setText(joined);
     await tick();
     const input = inputElement;
     if (input === null) return;
@@ -985,71 +838,59 @@
       if (!destroyed && !inputDisabled && (active === null || active === document.body)) returnFocusToTheField();
     });
   });
-  export function takeBackUnsentMessage(content: readonly SentMessagePiece[]): boolean {
-    if (saving || text !== "" || attachmentIntakesInFlight > 0 || attachments.length > 0 || voiceState.phase !== "idle") return false;
-    if (content.some(piece => piece.piece === "video_upload" || piece.piece === "attachment_upload")) return false;
-    const images = restoredPendingImages(content, nextImageId);
-    const files = restoredPendingFiles(content, nextFileId);
-    let imageIndex = 0;
-    let fileIndex = 0;
-    const order: ComposerAttachmentReference[] = [];
-    for (const piece of content) {
-      if (piece.piece === "image") order.push({kind: "image", id: images.images[imageIndex++]!.id});
-      if (piece.piece === "file") order.push({kind: "file", id: files.files[fileIndex++]!.id});
-    }
-    pendingImages = images.images;
-    pendingFiles = files.files;
-    nextImageId = images.nextId;
-    nextFileId = files.nextId;
-    attachmentOrder = order;
+  export function takeBackUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[] = []): boolean {
+    if (saving || declining || text !== "" || attachmentIntakesInFlight > 0 || attachments.length > 0 || voice.state.phase !== "idle") return false;
+    if (content.some(piece => piece.piece === "attachment_upload")) return false;
+    const files = editUploads(draftKey, destination, content, [...uploads]);
+    restoreUploads(files);
     takeBackQueuedWords(content.flatMap(piece => piece.piece === "text" ? [piece.text] : []).join("\n\n"));
     return true;
   }
 
   let editing = false;
 
-  /** Resume only the operation this tab saved for this destination and conversation. */
   export async function editHeld(message?: SentMessage): Promise<void> {
     if (!conversationId || !onDiscardHeldPrompt || editing || saving || takenOver || disabled) return;
     const origin = conversationId;
-    const key = editKey(draftKey, origin);
+    const key = draftKey;
     const destination = uploadDestination ?? {kind: "conversation" as const, id: origin, expected_conversation_id: origin};
-    const current = () => !destroyed && origin === conversationId && key === editKey(draftKey, origin);
-    editing = true;
-    try {
-      const previous = pendingEdit(key);
-      if (!previous && (!message || message.conversationId !== origin)) return;
-      const edit = previous ?? await secureEdit(key, message!, destination, transfers, () => nextVideoId++);
-      if (!current()) return;
-      let withdrawn;
-      try {
-        withdrawn = await onDiscardHeldPrompt(edit.heldPromptId, edit.operationId);
-      } catch {
-        if (!current()) return;
-        withdrawn = await onDiscardHeldPrompt(edit.heldPromptId, edit.operationId);
-      }
-      if (!current()) return;
+    const current = () => !destroyed && origin === conversationId && key === draftKey;
+    async function finish(edit: HeldEdit): Promise<boolean> {
+      const withdrawn = await withdrawEdit(edit, (id, operation) => onDiscardHeldPrompt?.(id, operation, edit.conversationId));
+      if (!current()) return false;
       if (withdrawn === false) {
         for (const file of edit.files) transfers.remove(file);
-        sessionStorage.removeItem(key);
-        return;
+        await saveDraft(key, { edit: undefined });
+        return true;
       }
-      if (withdrawn !== true || takenOver || saving) return;
+      if (withdrawn !== true || takenOver || saving) return false;
+      if (edit.conversationId !== origin) {
+        await finishEarlierEdit(key, edit);
+        await sentMessages?.apply({kind: "remove", messageId: edit.messageId});
+        return true;
+      }
       // Release the saved edit only after the destination draft can survive another reload.
-      for (const file of edit.files) file.id = nextVideoId++;
-      const combined = [...pendingVideos, ...edit.files];
-      if (!rememberDraftVideo(localStorageKey, combined) || !writeComposerDraft(draftKey, queuedWords(edit.words))) {
-        rememberDraftVideo(localStorageKey, pendingVideos);
-        throw new Error("The edit is saved. Free browser storage and reopen this conversation to restore it.");
-      }
+      const combined = withMissingUploads(pendingUploads, edit.files);
+      await saveDraft(key, { words: queuedWords(edit.words), files: combined, edit: undefined });
+      if (!current()) return false;
       runSelection ??= edit.runSelection ?? null;
       restoredSendContext = {messageId: mintSentMessageId(), expectedConversationId: origin, destination};
-      pendingVideos = combined;
-      attachmentOrder = [...attachmentOrder, ...videoOrder(edit.files)];
+      publishAttachmentDraft(draftKey, combined);
       takeBackQueuedWords(edit.words);
-      sessionStorage.removeItem(key);
       intakeError = null;
       await sentMessages?.apply({kind: "remove", messageId: edit.messageId});
+      return true;
+    }
+
+    editing = true;
+    try {
+      const previous = await savedEdit(key);
+      if (!current() || (!message && previous?.conversationId !== origin)) return;
+      if (previous && !await finish(previous)) return;
+      if (!current() || !message || message.conversationId !== origin || previous?.messageId === message.messageId) return;
+      let id = nextUploadId();
+      const edit = await secureEdit(key, message, destination, transfers, () => id++);
+      if (current()) await finish(edit);
     } catch (error) {
       if (current()) intakeError = error instanceof Error ? error.message : "Edit could not restore the message.";
     } finally { editing = false; }
@@ -1091,19 +932,9 @@
     // A write the app update replaced came back: ask home about every send still unknown.
     const recoveredWrite = (): void => { void sentMessages?.check(); };
     window.addEventListener("panels:update-write-recovered", recoveredWrite);
-    void restoreLocalState();
-    voiceSupported = voiceCaptureSupported();
-    voice = createVoiceCapture({
-      onState: (state) => (voiceState = state),
-      onTranscript: (transcript) => void landTranscript(transcript)
-    });
     return () => {
       destroyed = true;
       window.removeEventListener("panels:update-write-recovered", recoveredWrite);
-      transfers.dispose();
-      releasePendingImages(pendingImages);
-      voice?.dispose();
-      voice = null;
     };
   });
 </script>
@@ -1122,20 +953,13 @@
       boxAttributes={{ "data-conversation-box": "", "aria-label": "Conversation composer" }}
       disabled={inputDisabled}
       {attachments}
-      attachmentProgress={videoProgress}
+      attachmentProgress={uploadProgress}
       attachmentsDisabled={questionForbidsAttachments}
       addHidden={questionForbidsAttachments}
       onFiles={(chosen) => void intakeFiles(chosen)}
-      onRemoveAttachment={(attachment) => attachment.kind === "image" ? removeImage(attachment.value) : attachment.kind === "video" ? removeVideo(attachment.value) : removeFile(attachment.value)}
-      onRetryAttachment={(video) => void transfers.start(video)}
-      voice={{
-        state: voiceState,
-        available: voiceAvailable,
-        start: () => void voice?.startRecording(),
-        cancel: () => voice?.cancel(),
-        stop: () => voice?.stopRecording(),
-        retry: () => voice?.retry()
-      }}
+      onRemoveAttachment={removeUpload}
+      onRetryAttachment={(upload) => void transfers.start(upload)}
+      {voice}
       onCommand={() => void startWritingACommand()}
       onsubmit={() => void send()}
       onkeydown={onKeydown}
@@ -1149,8 +973,6 @@
       askKey={userInput?.requestId ?? ask?.askId ?? null}
       animateAsk={animateAskEntrance}
     >
-      <!-- A waiting ask is the composer while it waits: the same frame takes the ask's title,
-           body and answers. Questions and permission asks keep a reply line. -->
       {#snippet askPanel()}
         {#if userInput}
           <UserInputQuestionPanel
@@ -1167,6 +989,10 @@
             onWriteOwnAnswer={() => inputElement?.focus()}
             request={userInput}
             onStop={undefined}
+            canDecline={userInput.canDecline === true}
+            onDecline={onDeclineUserInput ? declineQuestion : undefined}
+            declineReady={voice.state.phase === "idle"}
+            borrowedFiles={() => openAttachmentDraft(draftKey)}
             busy={inputDisabled || questionUploadBusy}
             uploadDestination={uploadDestination ?? { kind: "conversation", id: conversationId ?? "", expected_conversation_id: conversationId }}
             answerAvailable={userInputAvailable}
@@ -1229,7 +1055,6 @@
 </section>
 
 <style>
-  /* --- the stack ----------------------------------------------------------------------------- */
   .c2-composer { display: grid; gap: var(--cv-s2); }
 
   .c2-fate {

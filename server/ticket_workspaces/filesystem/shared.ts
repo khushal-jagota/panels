@@ -15,6 +15,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { flock } from '../../core/locks/flock.ts';
 import { git as shared_git } from '../../environments/ticket_scratch/collect.ts';
 import { OWNERSHIP_FILE, TICKET_ID_PATTERN } from '../contracts.ts';
+import { GIT_MISSING } from '../start_failures.ts';
 import { workspace_machine_marker } from '../../files/logic/ticket_folder.ts';
 import type { WorkspaceOptions, WorkspaceIdentity, WorkspaceMarker } from '../contracts.ts';
 export const ticket_match = new RegExp(`^(${TICKET_ID_PATTERN})(?:-|$)`);
@@ -86,8 +87,8 @@ export async function git(
     GIT_OPTIONAL_LOCKS: '0',
     GIT_TERMINAL_PROMPT: '0',
   };
-  // Shared child owner strips inherited Git overrides. Explicit flags survive that filter.
-  return shared_git(
+  // The shared child owner strips inherited Git overrides; explicit flags survive that filter.
+  const result = await shared_git(
     path,
     ['-c', 'core.askPass=', ...args],
     {
@@ -96,7 +97,17 @@ export async function git(
       git_execution: options.git_execution ? { ...options.git_execution, environment } : undefined,
     },
     input,
-  );
+  ).catch((error: unknown) => {
+    // The folder goes in as an argument, so only the program itself can be the missing file.
+    throw missing(error) ? new Error(GIT_MISSING, { cause: error }) : error;
+  });
+  // A Mac without Apple's tools has a `git` that only offers to install them.
+  if (
+    result.returncode &&
+    /^(?:xcode-select|xcrun): .*(?:developer tools|developer path)/im.test(result.stderr)
+  )
+    throw new Error(GIT_MISSING);
+  return result;
 }
 export function read_workspace_machine(tickets_root: string): string {
   const marker = workspace_machine_marker(tickets_root);
@@ -172,10 +183,8 @@ export function workspace_identity(
     closeSync(descriptor);
   }
 }
-// Build caches hold copies of other repositories, not work. Xcode's DerivedData and SwiftPM's
-// .build keep package clones whose objects and origin are absolute paths to a sibling copy, so
-// Git cannot read them once their folder moves. A build can name its own DerivedData folder,
-// such as DerivedData-optimised.
+// Xcode DerivedData and SwiftPM .build keep package clones with absolute paths, so Git cannot
+// read them after their folder moves.
 const BUILD_CACHE_DIRECTORIES = ['.venv', 'node_modules', '.build'];
 const build_cache = (name: string) =>
   BUILD_CACHE_DIRECTORIES.includes(name) || name.startsWith('DerivedData');

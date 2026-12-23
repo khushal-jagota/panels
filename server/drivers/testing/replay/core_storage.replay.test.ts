@@ -7,11 +7,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import * as B from '../../../conversation/backends/contracts.ts';
-import type {
-  BackendChildFactory,
-  BackendEventValue,
-} from '../../../conversation/backends/contracts.ts';
-import { LocalChildCustody } from '../../../conversation/child_custody.ts';
+import type { BackendEventValue } from '../../../conversation/backends/contracts.ts';
 import {
   ConversationAccess,
   ConversationStartRequest,
@@ -20,6 +16,7 @@ import {
 import { text_message_content } from '../../../conversation/message_content.ts';
 import { ConversationStore } from '../../../conversation/record/data/store.ts';
 import { ConversationMessageFiles } from '../../../conversation/record/message_files.ts';
+import { ScriptedMachine } from '../../../conversation/testing/scripted_machine.ts';
 import { SqliteProcessConversationSystem } from '../../../conversation/system.ts';
 import { monotonic_seconds } from '../../../lifecycle/configuration.ts';
 import { fixture } from '../../../tests/ticket_fixture.ts';
@@ -32,7 +29,6 @@ import { transcript_paths } from './transcript.ts';
 
 const CONVERSATION_ID = 'replay';
 const WAIT_MS = 15_000;
-/** The stored row kind each fact class writes. */
 const FACT_ROW_KINDS: Readonly<Record<string, string>> = {
   AgentMessageCompleted: 'agent_message',
   CommandReplyReported: 'command_reply',
@@ -70,17 +66,11 @@ test(
     database.write((tx) =>
       tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['replay-runtime']),
     );
-    const store = new ConversationStore(database, {
-      local_child_custody: new LocalChildCustody({
-        runtime: owned.worker_supervision,
-        child_processes: owned.child_processes,
-        one_shot_children: owned.one_shot_children,
-      }),
-    });
+    const store = new ConversationStore(database);
     const reported: BackendEventValue[] = [];
     const codex = driver_factory('codex', prepared.executable, prepared.folders, owned);
-    // The core's own sink, with each report also kept here.
-    const factory: BackendChildFactory = (values) =>
+    const machine = new ScriptedMachine();
+    const factory = machine.factory((values) =>
       codex({
         ...values,
         event_sink: Object.assign(Object.create(values.event_sink) as B.BackendEventSink, {
@@ -89,7 +79,8 @@ test(
             return values.event_sink.report(turn, event);
           },
         }),
-      });
+      }),
+    );
     const live_frames: string[] = [];
     const core = new SqliteProcessConversationSystem({
       store,
@@ -101,6 +92,7 @@ test(
       ),
       publish_frame: (_conversation_id, frame) => live_frames.push(frame.constructor.name),
     });
+    machine.attach(core);
     try {
       await core.start_conversation(
         new ConversationStartRequest({
@@ -123,7 +115,6 @@ test(
           (event): event is B.PermissionAskRaised => event instanceof B.PermissionAskRaised,
         ),
       );
-      // The core keeps the ask under its own id once it takes it from its event queue.
       const [ask_id] = await until('pending ask', async () => {
         const pending = [...(await core.pending_permission_ask_ids(CONVERSATION_ID))];
         return pending.length ? pending : undefined;
@@ -148,7 +139,6 @@ test(
 
     const reported_classes = reported.map((event) => event.constructor.name);
     const rows = store.read_events_after(CONVERSATION_ID, 0).map((row) => row.kind as string);
-    // Each delta class this replay carries reached the live tail as a frame.
     const deltas = LIVE_DELTA_CLASSES.filter((name) => reported_classes.includes(name));
     expect(deltas).toEqual(expect.arrayContaining(['AgentMessageDelta', 'ModelThinkingHappened']));
     for (const name of deltas)
@@ -159,10 +149,8 @@ test(
           ToolCallProgress: 'ToolCallProgressFrame',
         }[name],
       );
-    // No row besides the facts and the core's own record of the prompt and the answer.
     const fact_kinds = new Set(Object.values(FACT_ROW_KINDS));
     expect(rows.filter((kind) => !fact_kinds.has(kind))).toEqual(['prompt', 'permission_answered']);
-    // Each fact the driver reported is one row of its kind.
     for (const [name, kind] of Object.entries(FACT_ROW_KINDS))
       expect(
         rows.filter((row) => row === kind).length,

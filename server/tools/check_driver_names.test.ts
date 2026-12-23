@@ -1,4 +1,3 @@
-/** The driver-name lint's own rules, over in-memory files. */
 import { describe, expect, it } from 'vitest';
 import type { AnyAgentDriver } from '../drivers/core/driver.ts';
 import { parse_driver_kind } from '../drivers/core/identity.ts';
@@ -56,7 +55,7 @@ describe('names', () => {
     expect(name_parts('CLAUDECODE')).toEqual(['claudecode']);
   });
 
-  it('scans tsx, mts and cts sources', () => {
+  it('scans tsx, mts and cts sources, and skips tests, the built-in list and other folders', () => {
     expect(
       names(
         ['web/src/Chart.tsx', 'server/a.mts', 'server/b.cts', 'web/src/Chart.test.tsx'].map(
@@ -64,40 +63,6 @@ describe('names', () => {
         ),
       ),
     ).toEqual(['web/src/Chart.tsx:1:claude', 'server/a.mts:1:claude', 'server/b.cts:1:claude']);
-  });
-
-  it('finds names in identifiers, strings, templates and regular expressions, not comments', () => {
-    const text = [
-      '// codex in a comment',
-      '/* claude in a block */',
-      "const key = 'codex';",
-      'function read_claude_card() {}',
-      'const t = `${x} PLAN_CLAUDE_EXECUTABLE`;',
-      'const version = /^codex-cli (\\S+)$/;',
-      'const codecs = "codexes";',
-    ].join('\n');
-    expect(names([{ path: 'server/a.ts', text }])).toEqual([
-      'server/a.ts:3:codex',
-      'server/a.ts:4:claude',
-      'server/a.ts:5:claude',
-      'server/a.ts:6:codex',
-    ]);
-  });
-
-  it('lets a driver package name its own kind and no other', () => {
-    const text = "export const codex = 'claude';";
-    expect(names([{ path: 'server/drivers/codex/runtime/x.ts', text }])).toEqual([
-      'server/drivers/codex/runtime/x.ts:1:claude',
-    ]);
-  });
-
-  it('bans a fourth driver by its listing alone', () => {
-    expect(names([{ path: 'server/b.ts', text: 'const scripted_card = 1;' }])).toEqual([
-      'server/b.ts:1:scripted',
-    ]);
-  });
-
-  it('skips tests, the built-in list and files outside the scanned trees', () => {
     const text = "const x = 'codex';";
     expect(
       names(
@@ -112,6 +77,33 @@ describe('names', () => {
         ].map((path) => ({ path, text })),
       ),
     ).toEqual([]);
+  });
+
+  it('finds the name of every listed driver in identifiers, strings, templates and regular expressions, not comments', () => {
+    const text = [
+      '// codex in a comment',
+      '/* claude in a block */',
+      "const key = 'codex';",
+      'function read_claude_card() {}',
+      'const t = `${x} PLAN_CLAUDE_EXECUTABLE`;',
+      'const version = /^codex-cli (\\S+)$/;',
+      'const codecs = "codexes";',
+      'const scripted_card = 1;',
+    ].join('\n');
+    expect(names([{ path: 'server/a.ts', text }])).toEqual([
+      'server/a.ts:3:codex',
+      'server/a.ts:4:claude',
+      'server/a.ts:5:claude',
+      'server/a.ts:6:codex',
+      'server/a.ts:8:scripted',
+    ]);
+  });
+
+  it('lets a driver package name its own kind and no other', () => {
+    const text = "export const codex = 'claude';";
+    expect(names([{ path: 'server/drivers/codex/runtime/x.ts', text }])).toEqual([
+      'server/drivers/codex/runtime/x.ts:1:claude',
+    ]);
   });
 
   it('reads Svelte script and markup without comments, and Swift without comments', () => {
@@ -145,7 +137,7 @@ describe('allowances', () => {
     { path: 'server/conversation/routes.ts', text: "const keys = ['codex'];" },
     { path: 'server/executor/machine/a.ts', text: "const keys = ['claude'];" },
   ];
-  it('covers a file or a directory prefix for one driver kind', () => {
+  it('covers a driver kind broadly, or one environment name when the allowance names it', () => {
     const report = check(files, [
       {
         path: 'server/conversation/routes.ts',
@@ -160,9 +152,75 @@ describe('allowances', () => {
         until: 'Core' as const,
       },
     ]);
+    // An allowance with no name still covers every name of its driver kind in the path.
     expect([report.uncovered, report.stale_names]).toEqual([[], []]);
+
+    // A name-scoped allowance covers only the exact token that equals its environment name.
+    // This mirrors Oh My Pi: it may name PI_CODING_AGENT_DIR, but must not get a free pass for
+    // the Pi executable override, a different spelling, or a reach into the Pi package.
+    const pi = [
+      driver('pi_coding_agent', {
+        executable: { name: 'pi', override_environment_name: 'PLAN_PI_EXECUTABLE' },
+        home: {
+          environment_name: 'PI_CODING_AGENT_DIR',
+          default_path: '~/.pi/agent',
+          isolated_directory_name: 'pi',
+        },
+      }),
+    ];
+    const scoped: DriverNameAllowance = {
+      path: 'server/drivers/oh_my_pi/runtime.ts',
+      driver_kind: 'pi_coding_agent',
+      name: 'PI_CODING_AGENT_DIR',
+      reason: 'r',
+      until: 'Permanent',
+    };
+    const scope = (sources: readonly SourceFile[]) =>
+      check_driver_names({
+        files: sources,
+        drivers: pi,
+        name_allowances: [scoped],
+        import_allowances: [],
+      });
+    const uncoveredText = (r: ReturnType<typeof scope>) =>
+      r.uncovered.map((finding) => (finding.rule === 'name' ? finding.text : finding.target));
+
+    // One file names both: the shared home name passes, the executable override does not.
+    const mixed = scope([
+      {
+        path: 'server/drivers/oh_my_pi/runtime.ts',
+        text: "const env = [['PI_CODING_AGENT_DIR', home], ['PLAN_PI_EXECUTABLE', bin]];",
+      },
+    ]);
+    expect(uncoveredText(mixed)).toEqual(['PLAN_PI_EXECUTABLE']);
+    expect(mixed.stale_names).toEqual([]);
+
+    // A different spelling of the name is a candidate finding but not an exact match, so it
+    // stays uncovered and leaves the allowance stale. This guards against loose normalization.
+    const nonexact = scope([
+      { path: 'server/drivers/oh_my_pi/runtime.ts', text: "const dir = 'pi_coding_agent_dir';" },
+    ]);
+    expect(uncoveredText(nonexact)).toEqual(['pi_coding_agent_dir']);
+    expect(nonexact.stale_names).toEqual([scoped]);
+
+    // The shared name outside the approved file stays uncovered: path scope is unchanged.
+    const elsewhere = scope([
+      { path: 'server/conversation/routes.ts', text: "const dir = 'PI_CODING_AGENT_DIR';" },
+    ]);
+    expect(uncoveredText(elsewhere)).toEqual(['PI_CODING_AGENT_DIR']);
+    expect(elsewhere.stale_names).toEqual([scoped]);
+
+    // A reach into the Pi package from the same file is an import finding. The name allowance
+    // does not cover imports, and the import allowance list stays empty, so it still fails.
+    const crossImport = scope([
+      {
+        path: 'server/drivers/oh_my_pi/runtime.ts',
+        text: "import { child } from '../pi_coding_agent/child.ts';",
+      },
+    ]);
+    expect(uncoveredText(crossImport)).toEqual(['server/drivers/pi_coding_agent/child.ts']);
   });
-  it('reports a site with no allowance and an allowance with no site', () => {
+  it('reports a site with no allowance, an allowance with no site, and one whose until names no stage', () => {
     const stale = {
       path: 'server/executor/machine/',
       driver_kind: 'codex',
@@ -175,8 +233,6 @@ describe('allowances', () => {
       'server/executor/machine/a.ts',
     ]);
     expect(report.stale_names).toEqual([stale]);
-  });
-  it('reports an allowance whose until names no stage', () => {
     const allowance = {
       path: 'server/conversation/routes.ts',
       driver_kind: 'codex',
@@ -203,7 +259,6 @@ describe('imports', () => {
       '2:server/drivers/codex/client.ts',
       '5:server/drivers/claude/runtime/sdk.ts',
     ]);
-    // The specifier is an import finding, not also a name finding.
     expect(names([file])).toEqual([]);
     const allowance = (driver_kind: string) => ({
       path: 'server/lifecycle/a.ts',
@@ -212,14 +267,13 @@ describe('imports', () => {
       until: 'Core' as const,
     });
     expect(check([file], [], [allowance('codex'), allowance('claude')]).uncovered).toEqual([]);
-    // An allowance covers one driver package only.
     expect(
       check([file], [], [allowance('codex')]).uncovered.map((finding) => finding.line),
     ).toEqual([5]);
     expect(check([], [], [allowance('codex')]).stale_imports).toEqual([allowance('codex')]);
   });
 
-  it('keeps drivers/core and each package out of the other packages', () => {
+  it('keeps drivers/core and each package out of the other packages, and npm packages out of drivers/core', () => {
     expect(
       imports([
         { path: 'server/drivers/core/a.ts', text: "import { x } from '../codex/runtime/a.ts';" },
@@ -229,6 +283,8 @@ describe('imports', () => {
         },
       ]),
     ).toEqual(['1:server/drivers/codex/runtime/a.ts', '1:server/drivers/codex/runtime/a.ts']);
+    const text = "import ts from 'typescript';\nimport { join } from 'node:path';";
+    expect(imports([{ path: 'server/drivers/core/a.ts', text }])).toEqual(['1:typescript']);
   });
 
   it('records require calls, import-equals and computed paths', () => {
@@ -247,7 +303,6 @@ describe('imports', () => {
       '5:server/drivers/scripted/runtime/c.ts',
       '6:(computed)',
     ]);
-    // Without createRequire, a function named require is not a module load.
     const local = 'function require(ok: boolean) {}\nrequire(x);';
     expect(imports([{ path: 'server/tickets/a.ts', text: local }])).toEqual([]);
   });
@@ -290,7 +345,6 @@ describe('imports', () => {
       ]),
     ).toEqual([
       '4:server/drivers/codex/runtime/adapter.ts',
-      // `import { type X }` still loads the module.
       '6:server/drivers/codex/runtime/adapter.ts',
       '7:@anthropic-ai/claude-agent-sdk',
       '1:server/core/config.ts',
@@ -300,10 +354,5 @@ describe('imports', () => {
       '1:server/drivers/codex/runtime/catalog.ts',
       '2:server/drivers/codex/runtime/events.ts',
     ]);
-  });
-
-  it('keeps packages out of drivers/core', () => {
-    const text = "import ts from 'typescript';\nimport { join } from 'node:path';";
-    expect(imports([{ path: 'server/drivers/core/a.ts', text }])).toEqual(['1:typescript']);
   });
 });

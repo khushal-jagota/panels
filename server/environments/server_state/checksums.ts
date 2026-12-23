@@ -1,4 +1,3 @@
-/** One file digest, relative manifest, and exact verifier for backup and server state. */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
@@ -26,6 +25,7 @@ export async function relative_manifest(
       const info = await lstat(path);
       if (info.isDirectory()) await walk(path, relative + '/');
       else if (info.isFile()) manifest[relative] = await sha256_file(path);
+      else if (options.leave_out) options.leave_out(relative);
       else if (options.strict) throw new Error(`Server state is not a regular file: ${path}`);
     }
   }
@@ -35,7 +35,6 @@ export async function relative_manifest(
   return manifest;
 }
 
-/** Compare the complete set, so additions and omissions fail alongside corrupt bytes. */
 export function manifests_equal(actual: ChecksumManifest, recorded: unknown): boolean {
   return (
     is_record(recorded) &&

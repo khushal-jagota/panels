@@ -20,12 +20,11 @@ export interface PresenceRecord {
   last_contact_at_ms: number | null;
   last_lease_at_ms: number | null;
   continuous_since_ms: number | null;
-  going_to_sleep_at_ms: number | null;
   lease: WireTypes['LeaseRequest'] | null;
   refusal: ExecutorRefusal | null;
 }
 export interface PresenceJudgement {
-  presence: 'never' | 'refused' | 'asleep' | 'present' | 'not_heard_from';
+  presence: 'never' | 'refused' | 'present' | 'not_heard_from';
   since_ms: number | null;
 }
 
@@ -49,7 +48,7 @@ export type UpdateCheck = () => WireTypes['MacUpdateCheck'] | Promise<WireTypes[
 export type IncarnationReplaced = (replaced: string, current: string) => Promise<void>;
 export interface MachinePresenceOptions {
   changes: ChangeSignal;
-  machine_id?: string;
+  machine_id: string;
   application_revision?: string;
   clock?: () => number;
 }
@@ -64,7 +63,6 @@ export interface HeldFileLocation {
 export interface FileOperationOptions {
   readonly signal?: AbortSignal;
 }
-/** A regular file held from digest through the final positional read. */
 export interface InputFileReader {
   read(
     buffer: Buffer,
@@ -81,29 +79,21 @@ export interface InputFile {
   readonly chunks: AsyncIterable<Uint8Array>;
   close(): Promise<void>;
 }
-/** An owned upload stream: destruction cancels its outstanding iterator read. */
 export interface UploadSource extends AsyncIterable<Uint8Array> {
   destroy(error?: Error): void;
 }
 export interface HomeFileInbox {
   readonly upload_staging_root: string;
-  authorize_upload(upload: WireTypes['FileUploadRequest']): void | Promise<void>;
-  /** The served path of one Ticket file, after the shared path and private-name checks. */
   ticket_file_target(manifest: WireTypes['FileManifest']): Promise<string>;
-  store_upload(
-    upload: WireTypes['FileUploadRequest'],
-    source: HeldFileLocation,
-    options?: FileOperationOptions,
-  ): Promise<void>;
   readonly runs: {
     authority(child: WireTypes['ChildReference']): Principal | Promise<Principal>;
   };
 }
 export interface HomeFilesOptions {
   readonly signal: AbortSignal;
+  readonly moving_homes: Pick<import('./moving_homes.ts').MovingHomes, 'file' | 'received'>;
 }
 
-/** Runtime values share the native executor wire types. */
 export type WireValue<K extends WireRootName> = WireTypes[K];
 export type MailboxCounter = number;
 export const MailboxCommandState = {
@@ -148,14 +138,3 @@ export interface MailboxRecordResult {
   reply: WireValue<'CommandOutcomeReply'>;
   settled: MailboxSettlements;
 }
-
-/** A rewritten prompt's exact turn and the two committed-delivery facts. */
-export type PromptWrittenAgain = readonly [
-  WireValue<'ChildReference'>,
-  MailboxCounter,
-  WireValue<'WritePrompt'>,
-  boolean,
-  boolean,
-];
-/** A prior uncertain record's exact sequence, command, and eventual delivery proof. */
-export type LateSteerAfterRestart = readonly [string, MailboxCounter, string, boolean | null];

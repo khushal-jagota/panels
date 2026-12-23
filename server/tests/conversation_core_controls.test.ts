@@ -1,5 +1,5 @@
 import { read_cancellations } from '../conversation/cancellations.ts';
-import { CHIEF, OWNER } from '../core/contracts.ts';
+import { CHIEF, OWNER, PlannerError } from '../core/contracts.ts';
 /** Ordered ownership risks that HTTP lists cannot pause at internal receipt barriers. */
 import { spawn } from 'node:child_process';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
@@ -14,11 +14,14 @@ import {
   PromptDeliveryStarted,
   PromptDeliveryUncertain,
 } from '../conversation/contracts.ts';
-import { AgentMessageDelta, TurnEnded } from '../conversation/backends/contracts.ts';
+import {
+  AgentMessageDelta,
+  TurnEnded,
+  VendorSessionCursorRebound,
+} from '../conversation/backends/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { ConversationRoleMaterials, ConversationStartRequest } from '../conversation/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
-import { save_attempt } from '../conversation/runtime/save_attempt.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import { native_wire_fixtures } from '../executor/testing/native_protocol_fixtures.ts';
@@ -71,14 +74,10 @@ test('cleanup recheck refuses absent evidence and delegates only matching histor
     );
   save(lease);
   expect((await f.core.recheck_worker_cleanup(ticket.id)).complete).toBe(true);
-  // Machine code registers its workspace, and every conversation has a custody row. Such a
-  // conversation holds no local process, so the recheck must not inspect it as one.
+  // Machine code registers its workspace.
   f.database.write((tx) => {
     tx.run(
       "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('machine-run','codex','/','full',0)",
-    );
-    tx.run(
-      "INSERT INTO conversation_child_custody(conversation_id,generation,state) VALUES('machine-run','never-started','retired')",
     );
     tx.run(
       "INSERT INTO ticket_workspace_conversations VALUES('machine-run',?,'machine-folder','workspace')",
@@ -89,38 +88,11 @@ test('cleanup recheck refuses absent evidence and delegates only matching histor
       [lease.identity.executor_incarnation, ticket.id],
     );
   });
-  // Its turn runs on the machine. Inspected as a local process, it would block the recheck
-  // or have its idle Worker stopped.
+  // Its turn runs on the machine, so an open turn does not block the recheck.
   const machine_run = f.core.conversation_state('machine-run')!;
   machine_run.running_turn = {} as typeof machine_run.running_turn;
   expect((await f.core.recheck_worker_cleanup(ticket.id)).complete).toBe(true);
   machine_run.running_turn = null;
-  // A conversation that the server ran before the switch and machine code resumed keeps its
-  // old record. The recheck must prove that record retired.
-  f.database.write((tx) => {
-    tx.run(
-      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('resumed-run','codex','/','full',0)",
-    );
-    tx.run(
-      "INSERT INTO conversation_child_custody(conversation_id,generation,state) VALUES('resumed-run','supervised-before-switch','started')",
-    );
-    tx.run(
-      "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,'resumed-child','resumed-run','ticket',?,0)",
-      [lease.identity.executor_incarnation, ticket.id],
-    );
-    tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', ['resumed-run', ticket.id]);
-  });
-  expect(await f.core.recheck_worker_cleanup(ticket.id)).toMatchObject({
-    complete: false,
-    reason: 'The server started a Worker here before the switch, and its end is not proven',
-  });
-  f.database.write((tx) => {
-    tx.run(
-      "UPDATE conversation_child_custody SET state='retired' WHERE conversation_id='resumed-run'",
-    );
-    tx.run('UPDATE tickets SET conversation_id=NULL WHERE id=?', [ticket.id]);
-  });
-  expect((await f.core.recheck_worker_cleanup(ticket.id)).complete).toBe(true);
   const { cleanup_uncertainties: _evidence, ...missing } = lease;
   save(missing);
   expect(await f.core.recheck_worker_cleanup(ticket.id)).toMatchObject({
@@ -162,15 +134,85 @@ test('cleanup recheck refuses absent evidence and delegates only matching histor
     reason: 'The Worker source changed during cleanup inspection',
   });
   expect(f.children).toHaveLength(0);
+  // The Ticket now runs on the home, whose fresh check-in holds no record. The other machine
+  // still holds one, so cleanup is not complete, also when that machine is away.
+  const place = (machine_id: string) =>
+    f.database.write((tx) =>
+      tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [machine_id, ticket.id]),
+    );
+  const elsewhere = {
+    complete: false,
+    reason: expect.stringMatching(
+      /^An old process may still run on .+, where this Ticket ran before$/,
+    ),
+  };
+  const home_incarnation = '33333333-3333-4333-8333-333333333333';
+  const home_lease = {
+    ...lease,
+    identity: { ...lease.identity, executor_incarnation: home_incarnation },
+    cleanup_uncertainties: [],
+  };
+  f.database.write((tx) =>
+    tx.run(
+      'INSERT INTO machine_presence(machine_id,executor_incarnation,lease_json,last_lease_at_ms) VALUES(?,?,?,100000) ON CONFLICT(machine_id) DO UPDATE SET executor_incarnation=excluded.executor_incarnation,lease_json=excluded.lease_json,last_lease_at_ms=excluded.last_lease_at_ms',
+      [HOME_MACHINE_ID, home_incarnation, JSON.stringify(home_lease)],
+    ),
+  );
+  expect(await f.core.recheck_worker_cleanup(ticket.id)).toMatchObject(elsewhere);
+  f.database.write((tx) =>
+    tx.run('UPDATE machine_presence SET last_lease_at_ms=1 WHERE machine_id=?', [
+      ORIGINAL_MAC_MACHINE_ID,
+    ]),
+  );
+  expect(await f.core.recheck_worker_cleanup(ticket.id)).toMatchObject(elsewhere);
+  // A restart asks only the machine where the Ticket runs now.
+  const restart = async (id: string) => {
+    await f.core.start_conversation(
+      new ConversationStartRequest({
+        conversation_id: id,
+        model: 'model',
+        workspace_folder: '/workspace',
+        role_materials: new ConversationRoleMaterials({ role_text: 'Role' }),
+      }),
+    );
+    f.database.write((tx) =>
+      tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [id, ticket.id]),
+    );
+    const finish = vi.fn(async () => {});
+    const outcome = await f.core
+      .kill_for_restart(id, ticket.id, finish, { reason: 'worker_restart', principal: OWNER })
+      .then(
+        () => 'restarted',
+        (error: Error) => error.message,
+      );
+    return [outcome, finish.mock.calls.length];
+  };
+  expect(await restart('on-the-home')).toEqual(['restarted', 1]);
+  // Back on the machine that holds the record, the record is that machine's own again.
+  place(ORIGINAL_MAC_MACHINE_ID);
+  f.database.write((tx) => tx.run('UPDATE machine_presence SET last_lease_at_ms=100000'));
+  recheck.mockImplementation(async () => ({
+    complete: false,
+    reason: 'Still alive',
+    scope: 'fixture',
+  }));
+  expect(await f.core.recheck_worker_cleanup(ticket.id)).toMatchObject({
+    complete: false,
+    reason: 'Still alive',
+  });
+  expect(await restart('back-again')).toEqual(['Still alive', 0]);
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
 // Inventory #18: kill discards its initial queue snapshot; a later admitted send is still owed a turn.
 test('a send during native kill cancellation runs after the kill', async () => {
-  const f = setup();
+  // A cursor-resuming driver bound a cursor on its first start, so the post-kill rebind resumes it
+  // rather than looking like a lost binding.
+  const f = setup({ binds_session_cursor: true });
   await f.start();
   await f.send();
   const child = await f.child;
+  await child.emit(new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }), null);
   await child.configure('cancel_running_turn', { barrier: 'cancel' });
   const turn = f.core.runtime_turn('core')!.token;
   const killed = f.core.kill('core', { reason: 'explicit_kill', principal: OWNER });
@@ -187,7 +229,7 @@ test('a send during native kill cancellation runs after the kill', async () => {
   expect(await f.send('after kill', 'later')).toBeInstanceOf(PromptDeliveryQueued);
   await child.release('cancel');
   await killed;
-  expect(records()).toEqual([expect.objectContaining({ id: intent.id, outcome: 'succeeded' })]);
+  expect(records()).toEqual([expect.objectContaining({ id: intent.id })]);
   await f.core.wait_until_quiescent();
   expect(f.children).toHaveLength(2);
   expect((await f.children[1].inspect()).delivered_text).toEqual(['after kill']);
@@ -224,7 +266,6 @@ test('two promotions of one held id have one winner', async () => {
       turn_number: original_turn.turn_number,
       reason: 'held_prompt_promotion',
       principal_kind: results[0] instanceof PromptDeliveryStarted ? 'chief' : 'owner',
-      outcome: 'succeeded',
     }),
   ]);
   expect(
@@ -258,10 +299,7 @@ test('two promotions of one held id have one winner', async () => {
       },
     });
     const before_attempt = f.database.read((sql) =>
-      sql.get<{ attempt_id: string }>(
-        'SELECT attempt_id FROM recipient_deliveries WHERE submission_id=?',
-        [`core:${id}`],
-      ),
+      sql.get<{ attempt_id: string }>('SELECT attempt_id FROM messages WHERE message_id=?', [id]),
     )!.attempt_id;
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const promoted = await f.core.promote_held_prompt('core', held.held_prompt_id, 'steer');
@@ -277,13 +315,12 @@ test('two promotions of one held id have one winner', async () => {
     if (fate === 'refused') {
       const journal = f.database.read((sql) =>
         sql.get<{ state: string; attempt_id: string }>(
-          'SELECT state,attempt_id FROM recipient_deliveries WHERE submission_id=?',
-          [`core:${id}`],
+          'SELECT state,attempt_id FROM messages WHERE message_id=?',
+          [id],
         ),
       )!;
-      expect(journal.state).toBe('held');
+      expect(journal.state).toBe('waiting');
       expect(journal.attempt_id).not.toBe(before_attempt);
-      // A refused promotion was not delivered. It keeps its place, identity and admission.
       expect(promoted).toEqual(new PromptDeliveryQueued({ queue_position: 2 }));
       expect(
         (await f.core.held_prompts('core')).map((entry) => [
@@ -300,7 +337,6 @@ test('two promotions of one held id have one winner', async () => {
       expect(
         f.store.read_events_after('core', 0).some((row) => row.kind === 'prompt_delivery_refused'),
       ).toBe(false);
-      // The refusal is not recorded, so the backend's own text reaches the log once.
       expect(logged_lines).toEqual([
         expect.stringMatching(/error_class=BackendSteerRefused error="turn is compacting"$/),
       ]);
@@ -312,7 +348,6 @@ test('two promotions of one held id have one winner', async () => {
           .read_events_after('core', 0)
           .filter((row) => row.payload.kind === 'prompt' && row.payload.sender_message_id === id),
       ).toHaveLength(1);
-      // The uncertain case needs a running turn that has already shown activity.
       await child.emit(new AgentMessageDelta({ text_delta: 'redelivered activity' }));
       await child.flush_events();
       continue;
@@ -346,7 +381,7 @@ test('two promotions of one held id have one winner', async () => {
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// Inventory #34 backend case: only the observer leaves, not the owned native exchange.
+// Only the observer leaves, not the owned native exchange.
 test('observer departure during a native write retains one owned settlement', async () => {
   const f = setup({ behavior: { barrier: 'native' } });
   await f.start();
@@ -541,51 +576,42 @@ for (const replacement of ['backend ending', 'send_now'] as const) {
   });
 }
 
-// Inventory #36: final metadata admission can fail after dequeue or promotion without losing guidance.
-for (const delivery of ['queued', 'promoted'] as const) {
-  test(`metadata retry retains ${delivery} guidance until one receipt`, async () => {
-    const f = setup();
-    await f.start();
-    await f.send();
-    await f.send('guidance', 'guidance');
-    const retrying = new Deferred<void>();
-    let available = false;
-    const original = f.store.all_sender_messages_are_manager_notices.bind(f.store);
-    vi.spyOn(f.store, 'all_sender_messages_are_manager_notices').mockImplementation((...args) => {
-      if (!available) {
-        retrying.resolve();
-        throw new Error('metadata unavailable');
-      }
-      return original(...args);
-    });
-    const child = await f.child;
-    const progressing =
-      delivery === 'queued'
-        ? child.finish()
-        : f.core.promote_held_prompt(
-            'core',
-            (await f.core.held_prompts('core'))[0].held_prompt_id,
-            'steer',
-          );
-    await retrying.promise;
-    expect((await child.inspect()).delivered_text).toHaveLength(1);
-    available = true;
-    await progressing;
-    await child.flush_events();
-    await f.core.wait_until_quiescent();
-    expect(
-      f.store
-        .read_events_after('core', 0)
-        .filter(
-          (row) => row.payload.kind === 'prompt' && row.payload.sender_message_id === 'guidance',
-        ),
-    ).toHaveLength(1);
-    expect(
-      f.store.read_events_after('core', 0).some((row) => row.kind === 'prompt_discarded'),
-    ).toBe(false);
-    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+// Inventory #36: final metadata admission can fail after dequeue without losing guidance.
+test('metadata retry retains queued guidance until one receipt', async () => {
+  const f = setup();
+  await f.start();
+  await f.send();
+  await f.send('guidance', 'guidance');
+  const retrying = new Deferred<void>();
+  let available = false;
+  const original = f.store.all_sender_messages_are_manager_notices.bind(f.store);
+  vi.spyOn(f.store, 'all_sender_messages_are_manager_notices').mockImplementation((...args) => {
+    if (!available) {
+      retrying.resolve();
+      throw new Error('metadata unavailable');
+    }
+    return original(...args);
   });
-}
+  const child = await f.child;
+  const progressing = child.finish();
+  await retrying.promise;
+  expect((await child.inspect()).delivered_text).toHaveLength(1);
+  available = true;
+  await progressing;
+  await child.flush_events();
+  await f.core.wait_until_quiescent();
+  expect(
+    f.store
+      .read_events_after('core', 0)
+      .filter(
+        (row) => row.payload.kind === 'prompt' && row.payload.sender_message_id === 'guidance',
+      ),
+  ).toHaveLength(1);
+  expect(f.store.read_events_after('core', 0).some((row) => row.kind === 'prompt_discarded')).toBe(
+    false,
+  );
+  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+});
 
 // Inventory #38 adaptation: TS SQL is synchronous. Exercise the remaining post-read/pre-recheck
 // admission interleave with a real competing send, without fabricating runtime sequence changes.
@@ -612,8 +638,7 @@ test('a post-read admission race cannot readmit one sender identity', async () =
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// New record option risk: shutdown must cancel generic backoff promptly without another
-// failed save attempt. Existing BUSY and observer cases do not reach this outer retry wait.
+// Risk: Shutdown must cancel generic backoff promptly without another failed save attempt.
 test('shutdown retains an active BUSY save and cancels generic backoff', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const failed = new Deferred<void>();
@@ -664,7 +689,7 @@ test('shutdown retains an active BUSY save and cancels generic backoff', async (
   expect(f.store.read_events_after('core', 0)).toEqual([]);
 });
 
-// Risk: the steer readers ignore the driver's capability. No other test turns it off.
+// Risk: the steer readers ignore the driver's capability.
 test('a backend that cannot steer holds a steer and refuses its promotion until it can', async () => {
   const f = setup();
   try {
@@ -685,7 +710,6 @@ test('a backend that cannot steer holds a steer and refuses its promotion until 
     ).toEqual(new PromptDeliveryQueued({ queue_position: 1 }));
     const held = (await f.core.held_prompts('core'))[0];
     expect(held).toMatchObject({ queue_reason: 'steer_refused', requested_mode: 'steer' });
-    // A running turn and a live child leave the capability as the only reason to refuse.
     expect(f.core.runtime_turn('core')).not.toBeNull();
     expect(await f.core.promote_held_prompt('core', held.held_prompt_id, 'steer')).toEqual(
       new PromptDeliveryQueued({ queue_position: 1 }),
@@ -700,76 +724,153 @@ test('a backend that cannot steer holds a steer and refuses its promotion until 
   }
 });
 
-// A deferred replacement must preserve its incumbent before either destructive control.
-// The same existing scripted child proves eventual queue drain after admission opens.
-test('unadmitted send_now and promotion preserve the running turn then drain once', async () => {
+/** The approval of the User, as the opener of a step brings it. */
+const user_decision = {
+  decision: 'approve' as const,
+  field_label: 'Plan',
+  proposal_id: 1,
+  decided_by: OWNER,
+  decided_by_label: 'User',
+  note: null,
+  attachment_count: 0,
+  worker_text: 'Go on.',
+};
+/**
+ * Held messages in six conversations, more than can ask in one retry. The last one brings a
+ * decision of the User. It asks once after each absence and gets no place, then the line opens.
+ */
+async function first_start_after(absences: number): Promise<string[]> {
+  let now = 0;
+  let away = true;
+  const f = setup({
+    core: {
+      monotonic_now: () => now,
+      execution_refusal: () => (away ? new PlannerError('retry_later', 'away') : null),
+    },
+  });
+  const starts = f.core.start_admission;
+  starts.configure_destinations(() => !away);
+  vi.spyOn(starts, 'poll_delay').mockReturnValue(0.005);
+  const request = (identity: string) => ({
+    identity,
+    work_class: 'worker' as const,
+    destination: HOME_MACHINE_ID,
+  });
+  const ids = ['worker 1', 'worker 2', 'worker 3', 'worker 4', 'worker 5', 'decision'];
+  const states = () => ids.map((id) => f.core.conversations.get(id)!);
+  try {
+    for (const id of ids) {
+      await f.core.start_conversation(
+        new ConversationStartRequest({
+          conversation_id: id,
+          model: 'model',
+          workspace_folder: '/w',
+        }),
+      );
+      starts.register_queued(request(`step ${id}`));
+      await f.core.send(id, text_message_content('Go on.'), {
+        sender_label: 'loop',
+        sender_message_id: `step ${id}`,
+        ...(id === 'decision' ? { step_decisions: [user_decision] } : {}),
+      });
+    }
+    for (let absence = 1; absence <= absences; absence++) {
+      now += 8 * 60 * 60;
+      away = false;
+      // A new decision takes the only start of this second, so each held message is refused.
+      const other = request(`other ${absence}`);
+      expect(starts.try_start(other, { waited_for_machine: false })).toBe(true);
+      starts.finish(`other ${absence}`);
+      await Promise.all(states().map((state) => f.core.drain_held_prompts(state)));
+      expect(f.children).toHaveLength(0);
+      if (absence < absences) away = true;
+    }
+    // Workers ask in the next seconds, and the pause after the other start is over.
+    now += 4;
+    const sent = () =>
+      states()
+        .filter((state) => state.held_prompts.length === 0)
+        .map((state) => state.record.conversation_id);
+    await vi.waitFor(() => expect(sent()).not.toEqual([]), 5_000);
+    const first = sent();
+    await vi.waitFor(
+      () => expect(f.core.conversations.get(first[0]!)!.phase).toBe('running'),
+      10_000,
+    );
+    return first;
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+  }
+}
+
+// Risk: on 22 December two turns that a Send now ended before their first activity kept their
+// start places, and messages to idle agents waited in the line of new agents.
+test('only the start of a program holds a place, and an unread turn that ends gives it back', async () => {
   let now = 0;
   const f = setup({ core: { monotonic_now: () => now } });
+  const starts = f.core.start_admission;
+  const ask = async (id: string) =>
+    starts.try_start(await f.core.automatic_start_request(id, 'core'));
+  const places = () => starts.snapshots().filter((entry) => entry.permit_identity !== null).length;
+  const from_the_user = (id: string, mode: 'queue' | 'send_now') =>
+    f.core.send('core', text_message_content(id), {
+      sender_label: 'owner',
+      sender: OWNER,
+      sender_message_id: id,
+      mode,
+    });
   try {
     await f.start();
-    await f.send();
+    expect(await ask('sender')).toBe(true);
+    expect(await f.send()).toBeInstanceOf(PromptDeliveryStarted);
+    expect(places()).toBe(1);
+    expect(await from_the_user('now', 'send_now')).toBeInstanceOf(PromptDeliveryStarted);
+    expect(places()).toBe(0);
+    // The line is closed for the rest of this test.
+    now = 1;
+    expect(await ask('other start')).toBe(true);
     const child = await f.child;
-    const running = f.core.runtime_turn('core');
-    expect(
-      f.core.start_admission.try_start(await f.core.automatic_start_request('other-start', 'core')),
-    ).toBe(true);
-    expect(
-      f.core.start_admission.try_start(await f.core.automatic_start_request('later', 'core')),
-    ).toBe(false);
-    expect(
-      await f.core.send('core', text_message_content('later'), {
-        sender_label: 'loop',
-        sender_message_id: 'later',
-        mode: 'send_now',
-      }),
-    ).toBeInstanceOf(PromptDeliveryQueued);
-    const held = (await f.core.held_prompts('core'))[0];
-    expect(
-      await f.core.promote_held_prompt('core', held.held_prompt_id, 'send_now'),
-    ).toBeInstanceOf(PromptDeliveryQueued);
-    expect(f.core.runtime_turn('core')).toBe(running);
-    expect(f.core.conversations.get('core')!.phase).toBe('running');
-    expect(
-      (await child.inspect()).calls.filter((call) => call.command === 'cancel_running_turn'),
-    ).toEqual([]);
-    await f.core.drain_held_prompts(f.core.conversations.get('core')!);
-    expect(
-      f.core.start_admission.snapshots().find((entry) => entry.request.identity === 'later')?.state,
-    ).toBe('queued');
     await child.finish();
     await f.core.wait_until_quiescent();
-    expect(f.core.conversations.get('core')!.phase).toBe('idle');
-    // With no running turn, a steer promotion is refused at once. The message keeps its place.
+    expect(await ask('to a running program')).toBe(false);
+    expect(await f.send('two', 'to a running program')).toBeInstanceOf(PromptDeliveryStarted);
+    await child.finish();
+    await f.core.wait_until_quiescent();
+    // The program stops after the sender saw it run. The automatic message must wait after all,
+    // also when a restart lost its entry. What the User writes takes it along.
+    const state = f.core.conversations.get('core')!;
+    await child.emit(new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }));
+    await child.flush_events();
+    starts.register_queued(await f.core.automatic_start_request('later', 'core'));
+    await state.lock.run(() => f.core.discard_child(state, state.child!));
+    await vi.waitFor(() => expect([state.child, state.dispatch_blocked]).toEqual([null, false]));
+    expect(await f.send('three', 'later')).toBeInstanceOf(PromptDeliveryQueued);
+    starts.finish('later');
+    await f.core.drain_held_prompts(state);
+    const held = (await f.core.held_prompts('core'))[0];
     expect(await f.core.promote_held_prompt('core', held.held_prompt_id, 'steer')).toEqual(
       new PromptDeliveryQueued({ queue_position: 1 }),
     );
-    expect(
-      (await f.core.held_prompts('core')).map((entry) => [
-        entry.held_prompt_id,
-        entry.queue_reason,
-      ]),
-    ).toEqual([[held.held_prompt_id, 'steer_refused']]);
-    expect(f.core.start_admission.has_requests(['later'])).toBe(true);
-    expect(
-      await f.core.send('core', text_message_content('manual work'), {
-        sender_label: 'owner',
-        sender_message_id: 'manual',
-        mode: 'send_now',
-      }),
-    ).toBeInstanceOf(PromptDeliveryStarted);
-    // Entering a manual turn immediately removes the deferred head's eligibility.
-    expect(
-      f.core.start_admission.snapshots().find((entry) => entry.request.identity === 'later')?.state,
-    ).toBe('queued');
-    now = 1;
-    f.core.start_admission.finish('other-start');
-    await child.finish();
-    await f.core.wait_until_quiescent();
-    expect((await child.inspect()).delivered_text.at(-1)).toBe('later');
-    expect(
-      (await child.inspect()).calls.filter((call) => call.command === 'write_prompt'),
-    ).toHaveLength(3);
+    expect((await f.core.held_prompts('core')).map((entry) => entry.queue_reason)).toEqual([
+      'steer_refused',
+    ]);
+    // A decision of the User that waited for the machine goes through the line, so it waits too.
+    starts.configure_destinations(() => false);
+    starts.register_queued(await f.core.automatic_start_request('decision', 'core'));
+    await f.core.send('core', text_message_content('Go on.'), {
+      sender_label: 'loop',
+      sender_message_id: 'decision',
+      step_decisions: [user_decision],
+    });
+    starts.configure_destinations(() => true);
+    await f.core.drain_held_prompts(state);
+    expect(await f.core.held_prompts('core')).toHaveLength(2);
+    await from_the_user('his message', 'queue');
+    await vi.waitFor(() => expect(state.phase).toBe('running'));
     expect(await f.core.held_prompts('core')).toEqual([]);
+    expect(f.children).toHaveLength(2);
+    // The program that his message started counts for both messages that it took along.
+    expect(places()).toBe(2);
     expect(
       f.store
         .read_events_after('core', 0)
@@ -792,21 +893,15 @@ test('unadmitted send_now and promotion preserve the running turn then drain onc
       turn_number: cancelled.turn_number,
       principal_kind: 'chief',
       reason: 'send_now',
-      outcome: 'succeeded',
     });
     expect(JSON.stringify(record)).not.toMatch(/private replacement prompt|Untrusted caption/);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
-  expect(f.database.read((sql) => read_cancellations(sql, 'core', 10, 0))).toContainEqual(
-    expect.objectContaining({
-      reason: 'home_shutdown',
-      subsystem: 'home_lifecycle',
-      operation: 'detach',
-      outcome: 'succeeded',
-    }),
-  );
-});
+  // The retry of held messages keeps the order of the line. If not, older Workers go first after
+  // one absence, and after two absences nothing starts at all.
+  for (const absences of [1, 2]) expect(await first_start_after(absences)).toEqual(['decision']);
+}, 40_000);
 
 // The old core stays cached after unlink. Its lock must fence a send admitted during
 // the finish callback; an HTTP restart response cannot expose this interleaving.
@@ -840,7 +935,6 @@ test('restart holds source proof through unlink and fences the old prompt queue'
     expect.objectContaining({
       principal_kind: 'chief',
       reason: 'worker_restart',
-      outcome: 'succeeded',
     }),
   ]);
   const late = f.send('must not run', 'late').then(
@@ -856,8 +950,7 @@ test('restart holds source proof through unlink and fences the old prompt queue'
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// A permanent save error used to retry forever and hold the conversation. It must give up,
-// end the turn as failed, stop the child, and refuse new work, with an alarm.
+// Risk: a permanent save error retries forever and holds the conversation.
 test('a permanent save error gives up, fails the turn, stops the child, and refuses work', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const track = vi.fn(() => ({ set_detail() {}, close() {} }));
@@ -887,7 +980,6 @@ test('a permanent save error gives up, fails the turn, stops the child, and refu
       outcome: 'succeeded',
     }),
   ]);
-  // The stopped child has closed its scripted process.
   await expect(child.inspect()).rejects.toThrow('scripted child is closed');
   expect(f.core.conversations.get('core')!.child).toBeNull();
   expect(track).toHaveBeenCalledWith('vps_save_failed', 'core', {
@@ -916,7 +1008,6 @@ test('a receipt save that gives up reports uncertain and is not resent after a r
   expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toEqual([
     'prompt_delivery_uncertain',
   ]);
-  // The stopped child's final snapshot holds the one delivery.
   await expect(child.inspect()).rejects.toThrow('scripted child is closed');
   expect(child.last_observation?.delivered_text).toEqual(['Role\n\none']);
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
@@ -928,7 +1019,6 @@ test('a receipt save that gives up reports uncertain and is not resent after a r
       .filter((fact) => fact.kind === 'attempt' && fact.operation === 'prompt')
       .map((fact) => fact.status),
   ).toEqual(['unknown']);
-  // The next ordinary send resumes eligible held messages. The uncertain one is not among them.
   expect(await restarted.core.held_prompts('core')).toEqual([]);
   expect(await restarted.send('two', 'second')).toBeInstanceOf(PromptDeliveryStarted);
   const next = await restarted.child;
@@ -997,11 +1087,8 @@ test('an unusable database fails the conversation at once and refuses new work',
   ).rejects.toMatchObject({ code: 'conversation_save_failed' });
   await f.core.wait_until_quiescent();
   expect(f.core.conversations.get('core')!.phase).toBe('idle');
-  // The child process stopped, but the unusable database cannot record that, so shutdown fails.
   await expect(child.inspect()).rejects.toThrow('scripted child is closed');
-  await expect(
-    f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS }),
-  ).rejects.toThrow('did not shut down cleanly');
+  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
 // Send now cancels the running turn, then its turn reservation save gives up. The promoted
@@ -1023,8 +1110,7 @@ test('a reservation save that gives up after a cancel holds the message and stil
   expect((await f.core.held_prompts('core')).map((entry) => entry.held_prompt_id)).toEqual([
     held.held_prompt_id,
   ]);
-  expect(state.sender_messages_being_delivered.size).toBe(0);
-  // The failed conversation stops its child. A stop then completes instead of waiting forever.
+  expect(state.sends_running.size).toBe(0);
   await f.core.wait_until_quiescent();
   await f.core.kill('core');
   expect(state.phase).toBe('idle');

@@ -1,8 +1,6 @@
-/** Runtime records use native JSON across the file-worker boundary. */
 import { is_object } from '../../../environments/updates/codec.ts';
 import { ExecutorValidationError } from '../../../executor/protocol_errors.ts';
 
-/** The invocation's existing FilesService owns these byte operations and its actual cleanup. */
 export interface RuntimeRecordIO {
   read_runtime_record(path: string): Promise<string | null>;
   atomic_runtime_record(path: string, text: string): Promise<void>;

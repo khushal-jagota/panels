@@ -1,0 +1,79 @@
+/** The sealed page that holds HTML of an agent or an author. It has no login, no storage and no
+ *  view of Panels. All that it says is a message, which the page reads with care. */
+import baseCss from "./insideFrame.css?raw";
+import script from "./insideFrame.js?raw";
+
+export const FRAME_SEAL = "allow-scripts allow-forms";
+/** HTML on a card loads only from https, and it sends no form. */
+const FRAME_POLICY = "default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss: data: blob:; form-action 'none'";
+export const FRAME_HEIGHT_LIMIT = 20_000;
+
+const TOKENS = {
+  strong: "--tone-strong", text: "--tone-primary", quiet: "--tone-tertiary", line: "--border-color",
+  fill: "--surface-input-hover", page: "--page-card-fill", accent: "--tone-strong",
+  good: "--accent-done", bad: "--accent-error",
+  "series-1": "--chart-series-sky", "series-2": "--chart-series-orange",
+  "series-3": "--chart-series-teal", "series-4": "--chart-series-violet",
+} as const;
+
+/** The colours of the page as a style rule. The names are the ones that the guide gives a writer. */
+export function frameThemeCss(theme: "light" | "dark", root: Element = document.documentElement): string {
+  const page = getComputedStyle(root);
+  const colours = Object.entries(TOKENS).map(([name, token]) => `--${name}:${page.getPropertyValue(token).trim()};`);
+  const knob = theme === "light" ? "#fff" : "var(--strong)";
+  return `@layer panels{:root{color-scheme:${theme}!important;--panels-knob:${knob};${colours.join("")}}}`;
+}
+
+export function frameDocument(html: string, themeCss: string, holds: "part" | "design"): string {
+  return `<!doctype html><html${holds === "design" ? " data-panels-design" : ""}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="viewport" content="width=device-width">` +
+    `<style id="panels-theme">${themeCss}</style><style>@layer panels{${baseCss}}</style><script>${script}</script>${html}`;
+}
+
+export type FrameMessage =
+  | { kind: "start" }
+  | { kind: "ready" }
+  | { kind: "height"; height: number };
+/** What a frame said, or null for anything else. The writer of the HTML can send any message. */
+export function readFrameMessage(data: unknown): FrameMessage | null {
+  if (typeof data !== "object" || data === null) return null;
+  const { panels, height } = data as Record<string, unknown>;
+  if (panels === "start" || panels === "ready") return { kind: panels };
+  if (panels === "height" && typeof height === "number" && height > 0)
+    return { kind: "height", height: Math.min(Math.ceil(height), FRAME_HEIGHT_LIMIT) };
+  return null;
+}
+
+/** What the page hears when a person presses in a frame. Only our own script in the frame says it. */
+export type FramePress = {
+  /** The person pressed Escape. Then nothing else is here. */
+  close?: true;
+  /** How long ago the press was, in milliseconds. */
+  age: number;
+  /** The link under the press. */
+  href?: string;
+  /** In a design: the press was in HTML of an agent, inside a part. */
+  inPart?: boolean;
+};
+
+/** What a press on a link in a frame opens. HTML of an agent leads only to other sites. An author's
+ *  design stands in place of the whole card, so it also opens the files that the card names. */
+export function frameLink(href: string, own: { origins: readonly string[]; files: ReadonlySet<string> }):
+  { kind: "outside" | "file"; href: string } | null {
+  let url: URL;
+  try { url = new URL(href, own.origins[0]); } catch { return null; }
+  // The same name on another port or scheme is still the home.
+  const host = ({ hostname }: URL) => hostname.replace(/\.$/, "");
+  if (own.origins.some((origin) => host(new URL(origin)) === host(url)))
+    return url.pathname.startsWith("/files/") && own.files.has(href) ? { kind: "file", href: url.pathname + url.search + url.hash } : null;
+  return ["http:", "https:"].includes(url.protocol) ? { kind: "outside", href: url.href } : null;
+}
+
+let interFont: Promise<ArrayBuffer | null> | null = null;
+/** Macs and iPhones have the font of the page. Elsewhere it is Inter, which a sealed page cannot
+ *  load, so it gets the bytes. */
+export function frameFont(): Promise<ArrayBuffer | null> {
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) return Promise.resolve(null);
+  return (interFont ??= fetch("/assets/fonts/InterVariable.woff2")
+    .then((answer) => (answer.ok ? answer.arrayBuffer() : null))
+    .catch(() => null));
+}

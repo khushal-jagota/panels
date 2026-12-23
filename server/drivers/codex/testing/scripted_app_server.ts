@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-/** Synthetic Codex JSONL executable shared by the Python and TS parity drivers. */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -24,7 +23,6 @@ function send(message: unknown): void {
       process.stdout.write(line);
       return;
     }
-    // One frame crosses both a JSONL chunk and a UTF-8 character boundary.
     process.stdout.write(line.subarray(0, split + 1));
     await new Promise((resolve) => setTimeout(resolve, 2));
     process.stdout.write(line.subarray(split + 1));
@@ -44,6 +42,7 @@ interface NativeState {
   nextTurn: number;
   resumes: number;
   memory: string;
+  history?: string[];
   interrupt_settled?: boolean;
 }
 const nativeState: NativeState =
@@ -80,7 +79,6 @@ function nativeEnded(status = 'completed', error?: string): void {
     },
   });
 }
-// Retained observations name these methods only. Empty params are synthetic, not native payload evidence.
 function unconsumedNotifications(...methods: string[]): void {
   for (const method of methods) send({ method, params: {} });
 }
@@ -113,10 +111,8 @@ function coreMessage(message: Record<string, unknown>): boolean {
   const answer = (result: unknown) => send({ id: message.id, result });
   if (message.method === 'initialize') {
     answer({ userAgent: 'scripted-codex' });
-    // Only the method was observed. Its payload stays synthetic and unconsumed.
     send({ method: 'remoteControl/status/changed', params: {} });
   } else if (message.method === 'initialized') {
-    /* one-way handshake */
   } else if (message.method === 'model/list' && catalogModel) {
     answer({
       data: [
@@ -141,6 +137,19 @@ function coreMessage(message: Record<string, unknown>): boolean {
   } else if (message.method === 'thread/resume') {
     nativeState.resumes += 1;
     saveNative();
+    if (process.env.UNIT17_LARGE_HISTORY === '1') {
+      if (params.excludeTurns === true) {
+        answer({ thread: { id: nativeThread, ephemeral: false }, model: 'synthetic-model' });
+      } else {
+        // Without excludeTurns, the ordinary resume reply exceeds the 50 MiB client ceiling.
+        const huge = 'x'.repeat(52_500_000);
+        answer({
+          thread: { id: nativeThread, ephemeral: false, turns: [{ id: 'old', output: huge }] },
+          model: 'synthetic-model',
+        });
+      }
+      return true;
+    }
     unconsumedNotifications('deprecationNotice', 'thread/status/changed');
     answer({
       thread: {
@@ -148,7 +157,6 @@ function coreMessage(message: Record<string, unknown>): boolean {
         ephemeral: false,
       },
     });
-    // Native resume can announce historical usage before the next turn starts.
     nativeNotification('thread/tokenUsage/updated', {
       turnId: `turn-${nativeState.nextTurn}`,
       tokenUsage: { total: { inputTokens: 11, outputTokens: 5, cachedInputTokens: 2 } },
@@ -251,6 +259,18 @@ function coreMessage(message: Record<string, unknown>): boolean {
     const content = (params.input as { type: string; text?: string }[])
       .map((piece) => piece.text ?? '')
       .join('\n');
+    if (process.env.UNIT17_LARGE_HISTORY === '1') {
+      nativeState.history = [...(nativeState.history ?? []), content];
+      saveNative();
+      answer({ turn: { id: nativeTurn, status: 'inProgress' } });
+      send({
+        method: 'turn/started',
+        params: { threadId: nativeThread, turn: { id: nativeTurn, status: 'inProgress' } },
+      });
+      nativeText(`history:${nativeState.history.join('|')}`);
+      nativeEnded();
+      return true;
+    }
     const artifact = /^Write the Worker artifact (before-update|after-rollback)\.txt\.$/m.exec(
       content,
     );
@@ -314,7 +334,6 @@ function coreMessage(message: Record<string, unknown>): boolean {
     }
     answer({ turn: { id: nativeTurn, status: 'inProgress' } });
     unconsumedNotifications('thread/settings/updated', 'thread/status/changed');
-    // Ordinary cases retain receipt-before-start ordering, alongside the early plain-case lifecycle.
     if (scenario !== 'plain') send(started);
     unconsumedNotifications('account/updated');
     if (['steer-base', 'steer-race-base', 'queue-base', 'interrupt-base'].includes(scenario))
@@ -496,7 +515,6 @@ function providerMessage(message: Record<string, unknown>): boolean {
   const answer = (result: unknown) => send({ id: message.id, result });
   if (message.method === 'initialize') answer({ userAgent: 'scripted-provider' });
   else if (message.method === 'initialized') {
-    /* one-way handshake */
   } else if (message.method === 'model/list') {
     if (params.cursor === 'second' && providerMode === 'models-partial') {
       send({ id: message.id, error: { code: 503, message: 'partial catalog unavailable' } });
@@ -546,7 +564,6 @@ function providerMessage(message: Record<string, unknown>): boolean {
   } else if (message.method === 'account/login/cancel') {
     if (providerMode === 'signin-race') {
       providerLogin();
-      // A completion delivered during cancel must survive settlement of the inbox.
       process.stdout.write(
         [
           {

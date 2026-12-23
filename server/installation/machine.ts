@@ -1,4 +1,3 @@
-/** First-machine runtime and service inputs stay independent of the server's replaceable app. */
 import { cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -15,6 +14,7 @@ import {
   run_release_command,
 } from '../environments/release/process.ts';
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
+import { HOME_MACHINE_ENTRYPOINT } from './configuration.ts';
 import type { HomeInstallHost, HomeInstallRequest } from './contracts.ts';
 import { machine_service_environment } from './environment.ts';
 
@@ -28,7 +28,7 @@ export function first_machine_arguments(
     'unset NODE_OPTIONS NODE_PATH LD_PRELOAD LD_LIBRARY_PATH DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH DYLD_FRAMEWORK_PATH; exec "$@"',
     'panels-machine',
     join(request.root, 'machine/runtime/node/bin/node'),
-    join(request.root, 'machine/runtime/server/installation/machine_main.ts'),
+    join(request.root, 'machine/runtime', HOME_MACHINE_ENTRYPOINT),
     join(request.root, 'machine/data/identity.json'),
     request.revision,
     executor_link_socket_path(join(request.root, 'data/planner.db')),

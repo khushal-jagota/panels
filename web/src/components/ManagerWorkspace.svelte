@@ -2,7 +2,6 @@
   import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
-  import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { onMount, onDestroy, untrack } from "svelte";
   import { readPage } from "../lib/pageReads";
@@ -18,19 +17,27 @@
 
 
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import {
     type BackendSnapshot,
     type DeliveredMessage,
     type OwnerSendBody
   } from "../lib/conversation/wire";
+  import { opensInPlace } from "../lib/workspaceRailInteraction";
+  import { restoreManager } from "../lib/managers/restore";
+  import { archivedDay } from "../lib/settings/statusText";
+  import Button from "./Button.svelte";
+  import ErrorLine from "./ErrorLine.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import ResourceState from "./ResourceState.svelte";
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import ArtifactsBand from "./ArtifactsBand.svelte";
+  import PackageDraft from "./packages/PackageDraft.svelte";
   import PageCardRow from "./pageKit/PageCardRow.svelte";
   import type { ManagerWorkspaceContent } from "../lib/types";
+  import { workspaceAddress, type ManagerPage } from "../lib/workspaceAddress";
   import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
   export type ManagerWorkspaceResource = {
@@ -42,10 +49,12 @@
   let {
     itemId,
     requestedConversationId = null,
+    page,
     workspaceResource = null
   }: {
     itemId: string;
     requestedConversationId?: string | null;
+    page?: ManagerPage;
     workspaceResource?: ManagerWorkspaceResource | null;
   } = $props();
 
@@ -63,16 +72,20 @@
   let displayedView=$state.raw<EffectiveNavigationView | undefined>(undefined);
   $effect(()=>{const view=navigation.selectors.effective;if(view) displayedView=view;});
   let shared=$derived(displayedView ? navigation.presentationFor(displayedView) : undefined);
-  let rawPublicItem=$derived(shared?.managersById.get(itemId));
-  const fullRecap=selectedRecap(()=>rawPublicItem?.recap_reference,()=>true);
-  let publicItem=$derived(rawPublicItem?.recap_reference && fullRecap.body===undefined?undefined:rawPublicItem?{...rawPublicItem,recap:fullRecap.body ?? rawPublicItem.recap}:undefined);
+  let publicItem=$derived(shared?.managersById.get(itemId));
+  let archivedAt=$derived(publicItem?.archived_at ?? null);
+  let restoring=$state(false);
+  let restoreError=$state<unknown>(null);
+  async function restore(): Promise<void> {
+    restoring=true; restoreError=null;
+    try { await restoreManager(itemId); }
+    catch(error) { restoreError=error; }
+    finally { restoring=false; }
+  }
   let content=$derived(workspaceResource ?? ownWorkspace);
   let workspace=$derived({data:publicItem && content.data ? {...publicItem,...content.data} : undefined,
-    error:fullRecap.error ?? content.error,isLoading:content.isLoading || !publicItem});
+    error:content.error,isLoading:content.isLoading || !publicItem});
   let headerElement=$state<HTMLElement | null>(null);
-  // The page draws its line and title at once from what the sidebar holds. The rest waits for what
-  // the page reads (lib/pageReads) and comes in one piece: at once when the reads were done before
-  // the page drew, or with a short fade when they come after it.
   const body = createPageBody(readPage({ openManagerId: untrack(() => itemId), markedTicketId: null, chiefMarked: false }, navigation), () => workspace.data !== undefined);
   const bodyComesLate = body.comesLate;
   let whole = $derived(body.whole);
@@ -84,7 +97,16 @@
   let historyOwner=$derived({kind:'manager' as const,id:itemId});
   $effect(()=>navigation.owner.setDemand('manager',{selected:historyOwner,selected_conversation_id:selectedPastConversationId,windows:[]}));
   onDestroy(()=>navigation.owner.setDemand('manager',undefined));
-  let conversationState = $state<ConversationState>("rest");
+  let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
+  // The address says what stands on the page, and the person can still open or close the conversation.
+  $effect(() => {
+    if (page) conversationState = page === "conversation" ? "opened" : "rest";
+  });
+  /** A link in the chat to the page that is under it does not change the address. */
+  function showPageBehind(event: MouseEvent): void {
+    const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+    if (page === "package" && link?.hash === window.location.hash && opensInPlace(event)) conversationState = "rest";
+  }
   let requestedConversationApplied: string | null | undefined;
   $effect(() => {
     if (!workspace.data || requestedConversationApplied === requestedConversationId) return;
@@ -93,7 +115,6 @@
     if (requestedConversationId) conversationState = "opened";
   });
   const backendCards = createQuery(() => queries.backends());
-  // Starts from the cache, so a composer whose backends are known names its model in its first frame.
   let backends = $state<readonly BackendSnapshot[]>(untrack(() => backendCards.data ?? []));
 
   let observedPointer=$state<string | null>(null);
@@ -107,7 +128,6 @@
     }
   });
 
-  // The cards follow the change signal, so a usage refresh in progress ends on screen too.
   $effect(() => { if (backendCards.data) backends = backendCards.data; });
 
   async function sendMessage(body: OwnerSendBody): Promise<DeliveredMessage> {
@@ -123,30 +143,40 @@
 
 </script>
 
+{#snippet archivedNotice()}
+  <span class="manager-archived">Archived {archivedDay(archivedAt ?? 0)}. Restore it to send a message.
+    <Button disabled={restoring} onclick={() => void restore()}>Restore</Button></span>
+  {#if restoreError}<ErrorLine error={restoreError} />{/if}
+{/snippet}
 <ManagerFrame
   class="manager-resource-workspace"
   bind:conversationState
   data-manager-workspace={itemId}
   data-manager-view={itemId}
+  data-page-body-waiting={body.waiting}
 >
     <ResourceState shape="document"
       error={workspace.error}
-      loading={!rawPublicItem}
-      hasData={rawPublicItem !== undefined}
+      loading={!publicItem}
+      hasData={publicItem !== undefined}
       loadingText="Loading manager…"
     >
-      {#if rawPublicItem}
-          {@const head = rawPublicItem}
+      {#if publicItem}
+          {@const head = publicItem}
+          {#if page === "package"}
+            <PackageDraft managerId={itemId} place={[head.project ?? "No project", { label: head.title, href: workspaceAddress({ kind: "manager", id: itemId, page: "conversation" }) }]} />
+          {:else}
           <div bind:this={headerElement}>
-          <HolderPageHeader owner={{kind:"manager",id:head.id}} name={head.title} place={head.project ?? "No project"} stateFact={head.settled ? "Settled" : null}
-            machineId={whole ? workspace.data?.machine_id : undefined} settled={head.settled ?? false} recapArrives={bodyComesLate}
+          <HolderPageHeader owner={{kind:"manager",id:head.id}} name={head.title} place={head.project ?? "No project"} stateFact={archivedAt !== null ? "Archived" : head.settled ? "Settled" : null}
+            machineId={whole ? workspace.data?.machine_id : undefined} settled={head.settled ?? false} archived={archivedAt !== null} recapArrives={bodyComesLate}
             recap={whole && workspace.data ? {text:workspace.data.recap, updatedAt:workspace.data.recap_updated_at, requestedAt:workspace.data.recap_requested_at} : undefined}>
             {#snippet title()}{linkLabels(head.title)}{/snippet}
           </HolderPageHeader>
           </div>
+          {/if}
       {/if}
-      {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading manager…" />{/if}
-      {#if whole && workspace.data}
+      {#if body.placeholder && page !== "package"}<PageBodyPlaceholder loadingText="Loading manager…" />{/if}
+      {#if whole && workspace.data && page !== "package"}
         {@const item = workspace.data}
           <div class:page-arrives={bodyComesLate}>
 
@@ -171,15 +201,18 @@
   {#snippet conversation()}
     {#if whole && content.data && (!content.data.id || content.data.id === itemId)}
       {@const persistenceKey = managerConversationKey(messageDraftKey(historyOwner), content.data.previous_manager_id)}
-      <div class="manager-conversation" class:page-arrives={bodyComesLate}>
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="manager-conversation" class:page-arrives={bodyComesLate} onclick={showPageBehind}>
       <LiveConversation {historyOwner}
         bind:conversationState
         conversationId={selectedConversationId}
         {persistenceKey}
         uploadOwner={historyOwner}
-        readOnly={selectedPastConversationId !== null}
+        readOnly={selectedPastConversationId !== null || archivedAt !== null}
+        readOnlyNotice={selectedPastConversationId === null && archivedAt !== null ? archivedNotice : undefined}
         bind:selectedPastConversationId
         label="Manager"
+        answerShowsOnPage={page === "package"}
         title={workspace.data?.title ?? null}
         composerPlaceholder={workspace.data?.title ? `Message ${linkLabels(workspace.data.title)}…` : "Message this manager…"}
         bind:backends
@@ -194,13 +227,12 @@
 </ManagerFrame>
 
 <style>
-  /* The page's own text stands above the bands, so they wait for it the same way. */
   .manager-bands.page-waiting { visibility:hidden; }
-  /* Holds the conversation in the layer's flex column, so it can fade in with the page's body. */
   .manager-conversation { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; }
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }
   .manager-goal { padding:var(--cv-s1) var(--list-pad) var(--cv-s2) var(--list-inset); font-size:var(--type-body); line-height:var(--leading-body); color:var(--tone-primary); max-width:var(--page-prose-measure); }
+  .manager-archived { display:inline-flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:var(--space-2) var(--space-3); }
   .manager-goal p { margin:0; }
   .manager-workers :global(summary:focus-visible) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
 </style>

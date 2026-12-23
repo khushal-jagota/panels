@@ -74,7 +74,6 @@ interface Turn {
 
 export class PiChild implements BackendChild {
   default_model_ids?: string[];
-  readonly stop_outside_lock = false;
   private readonly host: Host;
   private readonly options: Options;
   private readonly environment: Record<string, string>;
@@ -373,6 +372,9 @@ export class PiChild implements BackendChild {
     throw new PermissionAnswerWriteFailed(id);
   }
   async answer_user_input(id: string): Promise<never> {
+    throw new UserInputAnswerWriteFailed(id);
+  }
+  async decline_user_input(id: string): Promise<never> {
     throw new UserInputAnswerWriteFailed(id);
   }
   async withdraw_delivery() {

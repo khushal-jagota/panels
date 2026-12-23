@@ -4,6 +4,7 @@
   import MachineChoice from "../machines/MachineChoice.svelte";
   import BackendMachineSettings from "./BackendMachineSettings.svelte";
   import SettingsPage from "./SettingsPage.svelte";
+  import SettingsRead from "./SettingsRead.svelte";
   const machines = createQuery(() => queries.machines());
   let selectedMachineId = $state<string | null>(null);
   const machine = $derived(machines.data?.machines.find(item => selectedMachineId === null ? item.is_home : item.machine_id === selectedMachineId));
@@ -14,10 +15,10 @@
 {/snippet}
 {#if machine}
   {#key machine.machine_id}
-    <BackendMachineSettings machineId={machine.machine_id} isHome={machine.is_home} {machineChoice} />
+    <BackendMachineSettings machineId={machine.machine_id} {machineChoice} />
   {/key}
 {:else}
   <SettingsPage title="Backends">
-    {#if machines.error}<p role="alert">Could not read machines.</p>{:else}<p role="status">Loading machines…</p>{/if}
+    <SettingsRead error={machines.error} hasData={false} onRetry={() => machines.refetch()} loadingText="Loading machines…" failure="Could not read machines." rows={5}>{""}</SettingsRead>
   </SettingsPage>
 {/if}

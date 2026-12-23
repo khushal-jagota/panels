@@ -2,6 +2,30 @@ import XCTest
 @testable import Panels
 
 final class SystemScreenTests: XCTestCase {
+    // Risk: an age takes another rule than the web's, or rounds up at a limit.
+    func testAgesFollowTheWebsRuleAtEachLimit() {
+        let now = Date(timeIntervalSince1970: 1_783_162_800)
+        for (seconds, text) in [(-30.0, "just now"), (59, "just now"), (60, "1 min ago"), (3540, "59 min ago"), (3599, "59 min ago"), (3600, "1 h ago"),
+                                (86_340, "23 h ago"), (86_399, "23 h ago"), (86_400, "1 d ago"), (108_000, "1 d ago"), (169_200, "1 d ago"), (172_799, "1 d ago"), (172_800, "2 d ago")] {
+            XCTAssertEqual(AgeText.ago(now.addingTimeInterval(-seconds), now: now), text)
+        }
+    }
+
+    // Risk: a settings row names a stand-in where nothing is set, or a level that the model does not have.
+    func testAModelRowShowsOnlyWhatIsSet() throws {
+        let json = #"{"backend_key":"codex","installed":true,"available_models":[{"model_id":"sol","enabled":true,"display_name":"Sol","reasoning_effort_options":["medium"]},{"model_id":"mini","enabled":true,"display_name":"Mini","reasoning_effort_options":[]}],"reasoning_effort_options":["medium"]}"#
+        let card = try APIClient.decoder().decode(TicketBackend.self, from: Data(json.utf8))
+        func text(_ model: String?, _ effort: String?, in card: TicketBackend?) -> String {
+            SettingsModelWords(.init(employeeBackend: "codex", employeeLaunchModel: model, employeeLaunchReasoningEffort: effort), in: card, backendLabel: "Codex").text
+        }
+        XCTAssertEqual(text("sol", "medium", in: card), "Sol medium")
+        XCTAssertEqual(text("sol", nil, in: card), "Sol")
+        XCTAssertEqual(text("mini", "medium", in: card), "Mini", "The model has no levels")
+        XCTAssertEqual(text(nil, "", in: nil), "Codex")
+        XCTAssertTrue(SettingsModelWords.matches(" CODING sol", in: ["Coding", "Sol medium"]))
+        XCTAssertFalse(SettingsModelWords.matches("coding mini", in: ["Coding", "Sol medium"]))
+    }
+
     func testRecordedUsageKeepsUnpricedRecordsAndPartialSources() throws {
         let wire = try APIClient.decoder().decode(RecordedUsageSummary.self, from: Data(currentUsageJSON.utf8))
         let summary = UsageSummary(wire, days: 7)
@@ -15,7 +39,6 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(UsagePresentation.cost(nil), "—")
         XCTAssertNotEqual(UsagePresentation.number(0), "—")
     }
-    // Gap: the usage API test does not exercise cached resource identity or day rollover.
     @MainActor func testUsageRegistrationReusesSelectionAndRollsAtLocalMidnightAcrossDST() throws {
         let format = ISO8601DateFormatter()
         func date(_ value: String) throws -> Date { try XCTUnwrap(format.date(from: value)) }
@@ -25,7 +48,7 @@ final class SystemScreenTests: XCTestCase {
             let start = try date(start), next = try date(next)
             let registration = UsageResources.summary(days: 7, now: start, timeZone: london)
             let cached = try XCTUnwrap(UsageResources.cachedSummary)
-            XCTAssertEqual(cached.day.duration, hours * 3600)
+            XCTAssertEqual(cached.validity.duration, hours * 3600)
             for offset in [1.0, hours * 3600 - 1] {
                 XCTAssertEqual(UsageResources.summary(days: 7, now: start.addingTimeInterval(offset), timeZone: london).key, registration.key)
                 XCTAssertTrue(UsageResources.cachedSummary === cached, "Repeated view reads must reuse the prepared request")
@@ -40,7 +63,7 @@ final class SystemScreenTests: XCTestCase {
             XCTAssertEqual(query.first { $0.name == "sinceDay" }?.value, since)
             let current = try XCTUnwrap(UsageResources.cachedSummary)
             let oneDay = UsageResources.summary(days: 1, now: next, timeZone: london)
-            XCTAssertEqual(URLComponents(string: oneDay.key)?.queryItems?.first { $0.name == "sinceDay" }?.value, until)
+            XCTAssertEqual(URLComponents(string: oneDay.key)?.queryItems?.first { $0.name == "sinceDay" }?.value, hours == 23 ? "2026-03-28" : "2026-10-25")
             XCTAssertFalse(UsageResources.cachedSummary === current, "Range changes replace the single retained request")
             let changedRange = try XCTUnwrap(UsageResources.cachedSummary)
             let utc = TimeZone(secondsFromGMT: 0)!
@@ -50,21 +73,199 @@ final class SystemScreenTests: XCTestCase {
             XCTAssertEqual(URLComponents(string: changedZone.key)?.queryItems?.first { $0.name == "untilDay" }?.value, hours == 23 ? "2026-03-29" : "2026-10-26")
         }
     }
-    // New boundary: model catalogues must follow the Ticket, never the phone or VPS.
-    func testTicketCatalogueAndUsageUseCurrentServerContracts() async throws {
+    @MainActor func testRollingUsageKeepsEmptyHoursAndBothRepeatedHours() throws {
+        let now = try XCTUnwrap(UsagePresentation.date("2026-10-25T23:37:42Z"))
+        let zone = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        var window = UsageWindow(now: now, timeZone: zone)
+        let read = window.request
+        let query = try XCTUnwrap(URLComponents(string: read.key)?.queryItems)
+        XCTAssertEqual(query.first { $0.name == "resolution" }?.value, "hour")
+        XCTAssertEqual(query.first { $0.name == "sinceTime" }?.value, "2026-10-24T23:37:00.000Z")
+        XCTAssertEqual(query.first { $0.name == "untilTime" }?.value, "2026-10-25T23:37:00.000Z")
+        let json = currentUsageJSON.replacingOccurrences(of: #""day":"2026-10-26""#,
+            with: #""day":"2026-10-25","hourStart":"2026-10-25T01:37:00.000Z""#)
+        let value = try read.decode(Data(#"{"held":true,"machines":[],"summary":\#(json)}"#.utf8))
+        let later = now.addingTimeInterval(18)
+        let next = UsageResources.summary(days: 1, now: later, timeZone: zone)
+        window.take(value, server: "home")
+        let periods = try XCTUnwrap(window.summary).periods
+        XCTAssertEqual(window.request.key, read.key, "A redraw after the minute changes keeps the selection")
+        window.select(1, now: later, timeZone: zone)
+        XCTAssertNotEqual(window.request.key, read.key)
+        XCTAssertEqual(window.request.key, next.key)
+        window.take(nil, server: "home")
+        XCTAssertEqual(window.summary?.totals.totalTokens, 45)
+        var moved = window
+        moved.take(nil, server: "other")
+        XCTAssertNil(moved.summary)
+        window.select(7, now: later, timeZone: zone)
+        XCTAssertNil(window.summary, "A different period must wait for its own figures")
+        XCTAssertEqual(periods.count, 24)
+        XCTAssertNotEqual(periods[1].start, periods[2].start)
+        XCTAssertEqual(periods[0].label, "Oct 25, 00:37")
+        XCTAssertTrue(periods[1].label.hasPrefix("Oct 25, 01:37 "))
+        XCTAssertTrue(periods[2].label.hasPrefix("Oct 25, 01:37 "))
+        XCTAssertNotEqual(periods[1].label, periods[2].label)
+        XCTAssertEqual(periods[1].totalTokens, 0)
+        XCTAssertEqual(periods[2].totalTokens, 45)
+        XCTAssertEqual(periods[2].costUsd, 1.5)
+    }
+
+    func testModelNamesIncludeDisabledRowsAndWorkOffline() throws {
+        let json = currentBackendsJSON.replacingOccurrences(of: #""enabled":true"#, with: #""enabled":false"#)
+        let catalog = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(json.utf8))
+        XCTAssertTrue(catalog.pickerChoices().isEmpty)
+        let named = DriverCatalog(drivers: [DriverPresentation(machineNamed: true, driverKind: "reasoning", label: "Agent")])
+        XCTAssertEqual(catalog.backends.last?.label(in: named), "Family 4.7", "The machine's name survives a disabled model")
+        XCTAssertEqual(ModelName.display("alias", in: catalog.backends.last), "Family 4.7")
+        XCTAssertEqual(ModelName.display("plain-model", in: catalog.backends.first), "Plain")
+        XCTAssertEqual(ModelName.display("claude-opus-5-6", in: nil), "Claude Opus 5.6")
+        XCTAssertEqual(ModelName.display("vendor/next_4-2[1m]", in: catalog.backends.first), "Vendor Next 4.2 (1M)")
+        XCTAssertEqual(ModelName.format("test-model", label: "test-model"), "Test Model")
+    }
+
+    // Risk: an agent that cannot be picked disappears, loses its saved model, or can still be written.
+    func testTheHomesReadinessDecidesWhatCanBePicked() throws {
+        func card(_ key: String, installed: Bool = true, reason: String? = nil, models: String, stale: Bool = false, warning: String? = nil, read: String? = nil) -> String {
+            let quoted = { (text: String?) in text.map { "\"\($0)\"" } ?? "null" }
+            return #"{"backend_key":"\#(key)","installed":\#(installed),"identity":{"status":"unauthenticated"},"reasoning_effort_options":[],"model_read":\#(quoted(read)),"available_models":[\#(models)],"readiness":{"selectable":\#(reason == nil),"reason":\#(quoted(reason)),"login":{"state":"unknown","last_good_at":null,"stale":false,"reason":null},"models":{"last_good_at":"2026-12-20T09:05:00.000Z","stale":\#(stale),"reason":\#(quoted(warning))}}}"#
+        }
+        func list(_ cards: [String], saved: String? = nil) throws -> [TicketBackend] {
+            try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(#"{"backends":[\#(cards.joined(separator: ","))]}"#.utf8)).pickerChoices(saved: saved)
+        }
+        let opus = #"{"model_id":"opus","display_name":"Opus","enabled":true}"#
+        let all = [card("claude", models: opus, stale: true, warning: "Slow."), card("codex", reason: "Codex is not signed in.", models: opus),
+                   card("gemini", models: opus, read: "levels_missing"), card("open", models: opus, read: "something_new"),
+                   card("kilo", installed: false, reason: "Kilo is not installed.", models: "")]
+        XCTAssertEqual(try list(all).map(\.id), ["claude", "codex", "gemini", "open"])
+        XCTAssertEqual(try list(all, saved: "kilo").map(\.id), ["claude", "codex", "gemini", "open", "kilo"], "The saved agent always shows")
+        let cards = try list(all, saved: "codex")
+
+        let saved = ModelChoice(backend: "codex", model: "gpt-9", effort: "high")
+        var picks = ModelChoice()
+        picks.fill(from: saved, in: cards)
+        for _ in 0..<2 {
+            XCTAssertEqual([picks.backend, picks.model, picks.effort], ["codex", "gpt-9", "high"])
+            XCTAssertEqual(picks.rows(in: cards[1]).map(\.name), ["Gpt 9"], "Only the saved model, by name")
+            XCTAssertEqual(picks.efforts(in: cards[1]), ["high"])
+            XCTAssertFalse(picks.usable(in: cards[1]))
+            picks.selectBackend("claude", in: cards)
+            picks.model = "opus"
+            XCTAssertTrue(picks.usable(in: cards[0]))
+            picks.selectBackend("codex", in: cards)
+        }
+        var other = ModelChoice()
+        other.fill(from: ModelChoice(backend: "claude", model: "opus"), in: cards)
+        other.selectBackend("codex", in: cards)
+        XCTAssertEqual(other.rows(in: cards[1]).map(\.id), [], "Its page opens with no model")
+        XCTAssertNil(other.picked(in: cards[1]))
+
+        let read = try XCTUnwrap(PanelsUpdateStatus.timestamp("2026-12-20T09:05:00.000Z"))
+        XCTAssertEqual(cards[0].modelNote(drivers: nil, now: read), "Slow. Showing the reading from \(AgeText.moment(read, now: read)).")
+        XCTAssertNil(cards[1].modelNote(drivers: nil))
+        XCTAssertEqual(cards.prefix(2).map { $0.menuTitle(drivers: nil) }, ["Claude", "Codex · not signed in"])
+        XCTAssertEqual(cards[2].modelNote(drivers: nil), "Gemini could not read every model.")
+        XCTAssertNil(cards[3].modelNote(drivers: nil))
+        XCTAssertEqual(try list([card("claude", models: opus, warning: "No answer.")])[0].modelNote(drivers: nil), "No answer.")
+    }
+
+    private func cards(_ models: String, efforts: String = #"["low","high"]"#) throws -> [TicketBackend] {
+        let json = #"{"backends":[{"backend_key":"claude","installed":true,"default_model_id":"opus","reasoning_effort_options":EFFORTS,"available_models":[MODELS]}]}"#
+            .replacingOccurrences(of: "EFFORTS", with: efforts).replacingOccurrences(of: "MODELS", with: models)
+        return try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(json.utf8)).pickerChoices()
+    }
+
+    // Risk: a list that drops the picked level leaves it unselected, but Save still writes it.
+    func testAListChangeDropsAPickedLevelThatIsGone() throws {
+        let opus = #"{"model_id":"opus","enabled":true}"#
+        var picks = ModelChoice()
+        picks.fill(from: ModelChoice(backend: "claude", model: "opus", effort: "low"), in: try cards(opus))
+        picks.effort = "high"
+        picks.fill(from: ModelChoice(backend: "claude", model: "opus", effort: "low"), in: try cards(opus))
+        picks.dropMissingEffort(in: try cards(opus))
+        XCTAssertEqual(picks.effort, "high", "A list that still has the level leaves the pick alone")
+        picks.dropMissingEffort(in: [])
+        XCTAssertEqual(picks.effort, "high", "Without a card, nothing is known")
+        picks.dropMissingEffort(in: try cards(opus, efforts: #"["low"]"#))
+        XCTAssertEqual([picks.model, picks.effort], ["opus", ""])
+    }
+
+    // Risk: a machine that was away gives an empty list first. That clears the saved setup, and
+    // the real list does not bring it back.
+    func testAnEmptyListKeepsTheSavedSetupUntilTheCardArrives() throws {
+        let saved = ModelChoice(backend: "claude", model: "sonnet", effort: "high")
+        let sonnet = #"{"model_id":"sonnet","enabled":true}"#
+        for opened in [saved, ModelChoice()] {
+            var picks = opened
+            picks.fill(from: saved, in: try cards(""))
+            XCTAssertEqual([picks.backend, picks.model, picks.effort], ["claude", "sonnet", "high"])
+            picks.fill(from: saved, in: try cards(sonnet))
+            XCTAssertEqual([picks.backend, picks.model, picks.effort], ["claude", "sonnet", "high"])
+        }
+        var late = saved
+        late.fill(from: saved, in: try cards(#"{"model_id":"opus","enabled":true}"#, efforts: "[]"))
+        XCTAssertEqual([late.model, late.effort], ["sonnet", "high"], "The list has the card but not the saved model")
+        late.fill(from: saved, in: try cards(sonnet))
+        XCTAssertEqual([late.model, late.effort], ["sonnet", "high"])
+        let both = try cards(sonnet + #",{"model_id":"opus","enabled":true}"#)
+        var tapped = saved
+        tapped.fill(from: saved, in: [])
+        tapped.selectBackend("codex", in: [])
+        tapped.selectBackend("claude", in: both)
+        tapped.model = "opus"
+        tapped.fill(from: saved, in: both)
+        XCTAssertEqual([tapped.backend, tapped.model], ["claude", "opus"], "A later list leaves the pick alone")
+    }
+
+    // Risk: a list that omits the saved model empties it, so the sheet cannot save, or saves without the level.
+    func testASavedModelOutsideTheListSavesUnchanged() throws {
+        let saved = ModelChoice(backend: "claude", model: "claude-opus-5-5", effort: "xhigh")
+        let opus = #"{"model_id":"opus","enabled":true}"#
+        for efforts in ["[]", #"["low","high"]"#] {
+            let list = try cards(opus, efforts: efforts), card = list.first
+            var picks = ModelChoice()
+            picks.fill(from: saved, in: list)
+            picks.dropMissingEffort(in: list)
+            XCTAssertEqual([picks.model, picks.effort], ["claude-opus-5-5", "xhigh"])
+            XCTAssertEqual(picks.picked(in: card)?.name, "Claude Opus 5.5", "The button works")
+            XCTAssertEqual(picks.rows(in: card).map(\.id), ["opus", "claude-opus-5-5"])
+            XCTAssertEqual(picks.efforts(in: card).last, "xhigh")
+            picks.model = "opus"
+            picks.dropMissingEffort(in: list)
+            XCTAssertEqual(picks.effort, "", "A listed model still loses a level that it does not have")
+        }
+        let alias = try cards(#"{"model_id":"opus-old","resolved_model_id":"claude-opus-5-5","enabled":true}"#)
+        var renamed = ModelChoice()
+        renamed.fill(from: saved, in: try cards(opus))
+        renamed.fill(from: saved, in: alias)
+        XCTAssertEqual(renamed.model, "opus-old")
+        XCTAssertEqual(renamed.rows(in: alias.first).map(\.id), ["opus-old"], "One row for one model")
+        renamed.fill(from: saved, in: try cards(opus))
+        XCTAssertEqual(renamed.model, "claude-opus-5-5", "A later list that drops the row does not turn the button off")
+        var unset = ModelChoice()
+        unset.fill(from: ModelChoice(backend: "claude"), in: try cards(#"{"model_id":"sonnet","enabled":true}"#))
+        XCTAssertNil(unset.picked(in: try cards(#"{"model_id":"sonnet","enabled":true}"#).first), "Nothing saved and nothing picked")
+    }
+
+    // Model catalogues must follow the Ticket, never the phone or VPS.
+    @MainActor func testTicketCatalogueAndUsageUseCurrentServerContracts() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [MachineContractStub.self]
+        config.protocolClasses = [CurrentHomeStub.self, MachineContractStub.self]
         let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
-        let remote = try await client.conversationBackends(owner: .ticket("t_mac"))
-        let local = try await client.conversationBackends(owner: .chief)
+        let resources = ResourceOwner(api: client)
+        let remote = try await resources.read(ModelResources.catalog(.ticket("t_mac"), machineID: nil))
+        let local = try await resources.read(ModelResources.catalog(.chief, machineID: nil))
         XCTAssertEqual(remote.backends.first?.defaultModelId, "mac-model")
+        do {
+            _ = try await resources.read(ModelResources.catalog(.ticket("t_mac"), machineID: "mac-1"))
+            XCTFail("An old home's own list must not stand for another machine")
+        } catch { XCTAssertEqual(error.localizedDescription, "Update the home to list this machine's models.") }
         XCTAssertEqual(local.backends.first?.defaultModelId, "vps-model")
         // Risk: the new card fields break decoding, a backend with no effort shows one, or
         // the phone's own guess beats the server's model name. The remote card is the old shape.
         XCTAssertNil(remote.backends.first?.reportsAllowanceUsage)
         XCTAssertTrue(remote.pickerChoices().isEmpty, "Installed without any models")
         XCTAssertEqual(local.pickerChoices().map(\.id), ["plain", "reasoning"])
-        XCTAssertEqual(local.pickerChoices(lockedTo: "reasoning").map(\.id), ["reasoning"])
         let signedOut = currentBackendsJSON.replacingOccurrences(of: #""installed":true"#, with: #""installed":true,"identity":{"status":"unauthenticated"}"#)
         let unavailable = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(signedOut.utf8))
         XCTAssertTrue(unavailable.pickerChoices().isEmpty)
@@ -72,21 +273,39 @@ final class SystemScreenTests: XCTestCase {
         let plain = try XCTUnwrap(local.backends.first), reasoning = try XCTUnwrap(local.backends.last)
         XCTAssertFalse(plain.offersReasoning, "No card or model effort list: no effort")
         XCTAssertTrue(reasoning.offersReasoning)
-        XCTAssertEqual(reasoning.modelName("alias"), "Family 4.7", "The server's name beats the raw resolved id")
-        XCTAssertEqual(reasoning.modelName("unlisted"), "unlisted")
-        XCTAssertEqual(plain.modelName("plain-model"), "Plain")
+        XCTAssertEqual(reasoning.choice("alias")?.name, "Family 4.7", "The server's name beats the raw resolved id")
+        XCTAssertNil(reasoning.choice("unlisted"))
+        XCTAssertEqual(reasoning.choice("family-4-7-20260101")?.id, "alias")
+        XCTAssertEqual(plain.choice("plain-model")?.name, "Plain")
         let older = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(currentBackendsJSON.replacingOccurrences(of: #","resolved_display_name":"Family 4.7""#, with: "").utf8))
-        XCTAssertEqual(older.backends.last?.modelName("alias"), "family-4-7-20260101", "Without the server's name, the resolved id")
+        XCTAssertEqual(older.backends.last?.choice("alias")?.name, "Alias", "Use the supplied display name without a resolved label")
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-26T00:30:00Z"))
-        let usage = try await client.usage(days: 7, now: now, timeZone: TimeZone(identifier: "Europe/London")!)
-        XCTAssertEqual(usage.days, 7)
+        let london = TimeZone(identifier: "Europe/London")!
+        let recorded = try await resources.read(UsageResources.summary(days: 7, now: now, timeZone: london))
+        let usage = UsageSummary(try XCTUnwrap(recorded.summary), days: 7)
         XCTAssertEqual(usage.periods.first?.label, "2026-10-20")
         XCTAssertEqual(usage.periods.last?.label, "2026-10-26")
         XCTAssertEqual(usage.periods.count, 7)
         XCTAssertEqual(usage.periods.first?.totalTokens, 0)
+        // Risk: the Devices answer from the home does not decode, or an app that sent no name has no title.
+        // The JSON is the test home's answer to GET /api/devices, with fictional devices.
+        let devices = try APIClient.decoder().decode(DevicesList.self, from: Data(#"{"home":{"name":"Studio Mac mini","icon":"desktop"},"devices":[{"kind":"ios","device_id":"80E77E89","name":"iPhone","added_at":1783162800,"last_used_at":1783162800,"this_device":true},{"kind":"desktop","device_id":"oak-mac","name":null,"added_at":1779706800,"last_used_at":1783162800,"this_device":false}]}"#.utf8))
+        XCTAssertEqual(devices.home.name, "Studio Mac mini")
+        XCTAssertEqual(devices.devices.map(\.title), ["iPhone", "Mac app"])
+        XCTAssertEqual(devices.devices.map(\.thisDevice), [true, false])
+        XCTAssertEqual(devices.devices.map(\.canRemove), [false, true], "This iPhone has no Remove")
+        XCTAssertEqual(devices.without(devices.devices[1]).devices.map(\.deviceId), ["80E77E89"], "A removed device leaves the list at once")
+        XCTAssertEqual(devices.devices.last?.added, Date(timeIntervalSince1970: 1779706800))
     }
-    // Risk: an unknown backend draws nothing, a bundled full-colour mark is replaced or
-    // tinted by the server's icon, or an SVG the phone cannot draw leaves a blank.
+    // Risk: the Devices list shows a raw hardware identifier for a phone newer than the table.
+    func testDeviceNameFallsBackToThePlainKindForAnUnknownIdentifier() {
+        XCTAssertEqual(DeviceModelName.name("iPhone16,1"), "iPhone 15 Pro")
+        XCTAssertEqual(DeviceModelName.name("iPhone99,9"), "iPhone")
+        XCTAssertEqual(DeviceModelName.name("iPad99,9"), "iPad")
+        XCTAssertEqual(DeviceModelName.name("arm64"), "iPhone")
+    }
+    // Risk: a bundled full-colour mark is replaced or tinted by the server's icon, or an SVG the
+    // phone cannot draw leaves a blank.
     func testDriverMarksPreferBundledThenPNGThenInitials() throws {
         let server = URL(string: "https://panels.invalid")!
         let catalog = try APIClient.decoder().decode(DriverCatalog.self, from: Data(driverCatalogJSON.utf8))
@@ -109,27 +328,50 @@ final class SystemScreenTests: XCTestCase {
         let minimal = try APIClient.decoder().decode(DriverCatalog.self, from: Data(#"{"drivers":[]}"#.utf8))
         XCTAssertNil(minimal.defaultBackendInstanceId)
     }
-    // Risk: the phone keeps its own per-machine refresh, or words an account differently from
-    // the web: "% left", the reset, a failed refresh with its figures' age, and the run's progress.
-    func testLimitsReadAccountsAndStartTheOneRefresh() async throws {
+    // Risk: the phone keeps its own per-machine refresh, or words an account differently from the
+    // web.
+    func testLimitDropsExpiredPercentExactlyAtReset() throws {
+        let reset = "2026-12-22T09:00:00Z"
+        let boundary = try XCTUnwrap(UsagePresentation.date(reset))
+        func limit(_ offset: TimeInterval, at time: String?) -> UsagePresentation.Limit {
+            let window = UsageAccounts.Window(id: "week", label: "Week", usedPercent: 98,
+                                              remainingPercent: 2, resetsAt: time, modelScope: nil)
+            return UsagePresentation.limit(window, now: boundary.addingTimeInterval(offset))
+        }
+        let before = limit(-1, at: reset)
+        XCTAssertEqual(before.percentLeft, 2)
+        XCTAssertTrue(before.nearlySpent)
+        for offset in [0.0, 1.0] {
+            let expired = limit(offset, at: reset)
+            XCTAssertNil(expired.percentLeft)
+            XCTAssertFalse(expired.nearlySpent)
+            XCTAssertEqual(expired.time, "reset")
+            XCTAssertEqual(expired.fullTime, "reset")
+            XCTAssertEqual(expired.figure, "—")
+            XCTAssertEqual(expired.voiceOver, "This limit has reset. No new reading yet.")
+        }
+        XCTAssertNil(limit(1, at: nil).time)
+        XCTAssertEqual(limit(1, at: nil).percentLeft, 2)
+    }
+
+    @MainActor func testLimitsReadAccountsAndStartTheOneRefresh() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [MachineContractStub.self]
+        config.protocolClasses = [CurrentHomeStub.self, MachineContractStub.self]
         let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
         MachineContractStub.refreshed.removeAll()
         try await client.refreshUsageAccounts()
         XCTAssertEqual(MachineContractStub.refreshed, ["usage"], "One refresh for every machine, as on the web")
-        let value = try await client.usageAccounts()
+        let value = try await ResourceOwner(api: client).read(UsageResources.accounts)
         let now = try XCTUnwrap(UsagePresentation.date("2026-11-30T15:00:00Z"))
         XCTAssertEqual(value.accounts.map(\.backendKey), ["claude", "antigravity"])
         let claude = try XCTUnwrap(value.accounts.first), antigravity = try XCTUnwrap(value.accounts.last)
         XCTAssertEqual(claude.plan, "Max")
         XCTAssertEqual(claude.windows[0].remainingPercent, 54)
         XCTAssertEqual(claude.windows[0].displayedPercentLeft, 54)
-        XCTAssertEqual(UsagePresentation.resetsIn(claude.windows[0].resetsAt, now: now), "5d 8h")
+        XCTAssertEqual(UsagePresentation.limit(claude.windows[0], now: now).time, "5d 8h")
         XCTAssertNil(claude.windows[1].remainingPercent)
         XCTAssertEqual(claude.windows[1].displayedPercentLeft, 9)
         XCTAssertTrue(UsagePresentation.nearlySpent(claude.windows[1].usedPercent))
-        // The Sidebar card's model heading, and the row label without the model's name.
         let groups = UsagePresentation.windowGroups(claude.windows)
         XCTAssertEqual(groups.map(\.modelScope), [nil, "Fable"])
         XCTAssertEqual(groups.flatMap { $0.rows.map(\.label) }, ["7 days", "7 days"])
@@ -137,6 +379,20 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(UsagePresentation.failureNote(antigravity, now: now), "Couldn’t refresh · figures from 3 h ago")
         XCTAssertEqual(UsagePresentation.observedLine(value, now: now), "Checking 1 of 2 accounts…")
         XCTAssertEqual(UsagePresentation.hexColor("#d97757"), 0xd97757)
+    }
+    // Risk: an unreachable home reads as a finished refresh, so the button plays the success haptic.
+    @MainActor func testUsageRefreshSaysWhenTheHomeWasNotReached() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CurrentHomeStub.self, MachineContractStub.self]
+        let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
+        let resources = ResourceOwner(api: client)
+        MachineContractStub.offline = true
+        defer { MachineContractStub.offline = false }
+        let unreached = await UsageResources.refreshAccounts(using: client, in: resources)
+        XCTAssertEqual(unreached, [ServerActionFailure.notDone])
+        MachineContractStub.offline = false
+        let updated = await UsageResources.refreshAccounts(using: client, in: resources)
+        XCTAssertEqual(updated, [])
     }
     func testMacActivityRequiresReadyIdentityAndNeverClearsUnread() throws {
         let signal = ConversationSignal(activity: .working, messageForOwner: true)
@@ -153,17 +409,18 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertFalse(TicketMachine.signal(signal, locale: "external", health: ready, completed: true)?.working == true)
         XCTAssertTrue(TicketMachine.signal(signal, locale: "vps", health: nil)?.working == true)
         XCTAssertEqual(TicketMachine.name("external"), "Remote machine")
-        // The dock says "unknown" only for a real unknown; a status or machine not read yet stays blank.
-        func dock(_ owner: ConversationOwner = .ticket("t"), current: Bool = true, failed: Bool = false, locale: String? = "external",
+        func dock(_ owner: ConversationOwner = .ticket("t"), known: Bool = true, failed: Bool = false, lost: Bool = false, locale: String? = "external",
                   health: ExecutorHealth? = ready, waited: Bool = false) -> TicketMachine.DockActivity {
-            TicketMachine.dockActivity(owner: owner, statusCurrent: current, readFailed: failed, locale: locale, health: health, waitEnded: waited)
+            TicketMachine.dockActivity(owner: owner, statusKnown: known, readFailed: failed, connectionLost: lost, locale: locale, health: health, waitEnded: waited)
         }
         XCTAssertEqual(dock(), .known)
         XCTAssertEqual(dock(locale: nil), .notReadYet)
         XCTAssertEqual(dock(health: nil), .notReadYet)
-        XCTAssertEqual(dock(current: false), .notReadYet)
-        XCTAssertEqual(dock(.manager("m"), current: false, locale: nil), .notReadYet)
-        XCTAssertEqual(dock(current: false, waited: true), .unknown)
+        XCTAssertEqual(dock(known: false), .notReadYet)
+        XCTAssertEqual(dock(.manager("m"), known: false, locale: nil), .notReadYet)
+        XCTAssertEqual(dock(known: false, waited: true), .unknown)
+        XCTAssertEqual(dock(lost: true, waited: true), .known, "A drop keeps the last words")
+        XCTAssertEqual(dock(known: false, lost: true, waited: true), .notReadYet, "Nothing read and no connection says nothing")
         XCTAssertEqual(dock(health: disconnected), .unknown)
         XCTAssertEqual(dock(failed: true), .unknown)
         XCTAssertEqual(dock(locale: "vps", health: nil), .known)
@@ -177,17 +434,120 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(child.integrityError?.reason, summary.integrityError?.reason)
         XCTAssertEqual(WorkerGroup.classify(summary), .errored)
         XCTAssertThrowsError(try APIClient.decoder().decode(TicketRead.self, from: data)) { error in
-            XCTAssertEqual(error.localizedDescription, "Broken Ticket: Worker type is missing")
+            XCTAssertEqual(error.localizedDescription, "Broken Worker: Worker type is missing")
         }
         XCTAssertThrowsError(try APIClient.decoder().decode(TicketSummary.self, from: Data(#"{"id":"healthy-but-incomplete"}"#.utf8)))
     }
-    // Gap: GET-only tests cannot prove explicit refresh reaches the server's rates
-    // refresh door. In-memory transport. Allowance refresh is in the limits test above.
-    func testExplicitRecordedRefreshUsesPost() async throws {
+    // Risk: the server holds a window under its query, so an ask with another query fills a window
+    // that the page never reads. An older home must not show a raw HTTP answer.
+    @MainActor func testRecordedUsageAsksForTheWindowThatThePageReads() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [UsageRefreshStub.self]
-        let client = APIClient(baseURL: URL(string: "https://usage.invalid")!, session: URLSession(configuration: config))
-        try await client.refreshRecordedUsage()
+        config.protocolClasses = [CurrentHomeStub.self, RecordedUsageAskStub.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        for days in [1, 7] {
+            let key = UsageResources.summary(days: days).key
+            for ask in [RecordedUsageAsk.open, .refresh] {
+                let client = APIClient(baseURL: URL(string: "https://usage.invalid")!, session: session)
+                try await client.askForRecordedUsage(ask, key: key)
+                let sent = try XCTUnwrap(RecordedUsageAskStub.lock.withLock { RecordedUsageAskStub.sent })
+                let read = try XCTUnwrap(URLComponents(string: key))
+                XCTAssertEqual(sent.path, read.path + "/" + ask.rawValue)
+                XCTAssertEqual(sent.queryItems, read.queryItems)
+            }
+        }
+        let old = APIClient(baseURL: URL(string: "https://old.invalid")!, session: session)
+        do {
+            try await old.askForRecordedUsage(.open, key: UsageResources.summary(days: 7).key)
+            XCTFail("An older home does not know this call")
+        } catch { XCTAssertEqual(ServerReadFailure(error).note, "Usage unavailable.") }
+    }
+
+    /// One answer of a fictional server. `tokens` nil leaves the machine out of the totals.
+    private struct UsageMachine {
+        let name: String
+        var state = "included"
+        var tokens: Int? = nil
+        var reason: String? = nil
+        var notice: String? = nil
+    }
+    @MainActor private func usageAnswer(_ machines: [UsageMachine], sources: [(machine: String, host: String)]? = nil) throws -> RecordedUsage {
+        let answered = machines.compactMap { machine in machine.tokens.map { (name: machine.name, tokens: $0) } }
+        let buckets = answered.map { ["day": "2026-10-26", "provider": "claude", "model": "test", "costUsd": 1, "costSource": "modelPriced", "records": 1, "unpricedRecords": 0,
+            "totals": ["uncachedInputTokens": $0.tokens, "cachedInputTokens": 0, "cacheCreationTokens": 0, "outputTokens": 0, "reasoningTokens": 0]] as [String: Any] }
+        let folders = (sources ?? answered.map { ($0.name, $0.name) }).map { ["machineId": $0.0, "machineName": $0.0, "status": "ok", "message": NSNull(),
+            "fingerprint": ["hostId": $0.1, "provider": "claude", "resolvedHomePath": "/sample", "volumeId": ""]] as [String: Any] }
+        let summary: [String: Any] = ["contractVersion": 5, "readAt": "2026-10-26T00:30:00Z", "timeZone": "UTC", "sinceDay": "2026-10-20", "untilDay": "2026-10-26",
+            "buckets": buckets, "sources": folders, "pricing": ["status": "fresh", "source": "test", "fetchedAt": NSNull()]]
+        let body: [String: Any] = ["held": !machines.isEmpty, "summary": answered.isEmpty ? NSNull() : summary,
+            "machines": machines.map { ["machine_id": $0.name, "name": $0.name, "is_home": $0.name == "Studio", "state": $0.state, "checking": $0.state == "reading",
+                                        "reason": $0.reason ?? NSNull(), "notice": $0.notice ?? NSNull()] as [String: Any] }]
+        return try UsageResources.summary(days: 7).decode(JSONSerialization.data(withJSONObject: body))
+    }
+
+    // Risk: the phone shows one machine's use as the whole, hides who is missing, or drops a line of
+    // the source list when two machines report the same folder.
+    @MainActor func testRecordedUsageGrowsWithEachMachineAndNamesTheMissingOne() throws {
+        let waits = "Laptop is not in these totals yet. Its usage is still being read."
+        let away = "Laptop is not in these totals. The machine is offline."
+        var window = UsageWindow(days: 7)
+        window.take(try usageAnswer([.init(name: "Studio", state: "reading", notice: "Studio is still being read."), .init(name: "Laptop", state: "reading", notice: waits)]), server: "home")
+        XCTAssertNil(window.summary)
+        XCTAssertEqual(window.notices, [], "The spinner stands for machines that still read")
+        XCTAssertFalse(window.hasOnlyFailures)
+
+        // The home answers first, and the late machine then adds its use.
+        window.take(try usageAnswer([.init(name: "Studio", tokens: 100), .init(name: "Laptop", state: "reading", notice: waits)]), server: "home")
+        XCTAssertEqual(window.summary?.totals.totalTokens, 100)
+        XCTAssertEqual(window.notices, [.init(id: "Laptop", text: waits, isFailure: false)])
+        XCTAssertEqual(window.summary?.namesMachines, false)
+        window.take(try usageAnswer([.init(name: "Studio", tokens: 100), .init(name: "Laptop", tokens: 20)]), server: "home")
+        XCTAssertEqual(window.summary?.totals.totalTokens, 120)
+        XCTAssertEqual(window.notices, [])
+        XCTAssertEqual(window.summary?.namesMachines, true)
+        XCTAssertEqual(window.summary?.sources.map(\.machine), ["Studio", "Laptop"])
+
+        // One machine offline.
+        window.take(try usageAnswer([.init(name: "Studio", tokens: 100), .init(name: "Laptop", state: "missing", reason: "The machine is offline.", notice: away)]), server: "home")
+        XCTAssertEqual(window.summary?.totals.totalTokens, 100)
+        XCTAssertEqual(window.notices, [.init(id: "Laptop", text: away, isFailure: true)])
+
+        // A shared folder counts once, as the server sent it. A folder that is missing on both stays twice.
+        let both = [UsageMachine(name: "Studio", tokens: 100), .init(name: "Laptop")]
+        window.take(try usageAnswer(both, sources: [("Studio", "shared")]), server: "home")
+        XCTAssertEqual(window.summary?.totals.totalTokens, 100)
+        XCTAssertEqual(window.summary?.sources.count, 1)
+        window.take(try usageAnswer(both, sources: [("Studio", "shared"), ("Laptop", "shared")]), server: "home")
+        XCTAssertEqual(Set(try XCTUnwrap(window.summary).sources.map(\.id)).count, 2)
+    }
+
+    // Risk: good totals go, or a wrong reason shows, when the server restarts or the home fails.
+    @MainActor func testRecordedTotalsStayUntilTheHomeAnswers() throws {
+        let laptopWaits = UsageMachine(name: "Laptop", state: "reading", notice: "Laptop is not in these totals yet.")
+        let laptopFailed = UsageMachine(name: "Laptop", state: "missing", reason: "Offline.", notice: "Laptop is not in these totals. Offline.")
+        let homeWaits = UsageMachine(name: "Studio", state: "reading", notice: "Studio is not in these totals yet.")
+        let homeFailed = UsageMachine(name: "Studio", state: "missing", reason: "The scan failed.", notice: "Studio is not in these totals. The scan failed.")
+        for (name, next, notices) in [
+            ("restart", [], ["Laptop is not in these totals."]),
+            ("all read again", [homeWaits, laptopWaits], ["Laptop is not in these totals."]),
+            ("home still reads", [homeWaits, UsageMachine(name: "Laptop", tokens: 20)], ["Laptop is not in these totals."]),
+            ("home failed", [homeFailed, UsageMachine(name: "Laptop", tokens: 20)], ["Usage could not refresh. The scan failed.", "Laptop is not in these totals."]),
+        ] {
+            var window = UsageWindow(days: 7)
+            window.take(try usageAnswer([.init(name: "Studio", tokens: 100), laptopWaits]), server: "home")
+            window.take(try usageAnswer(next), server: "home")
+            XCTAssertEqual(window.summary?.totals.totalTokens, 100, name)
+            XCTAssertEqual(window.notices.map(\.text), notices, name)
+            window.take(try usageAnswer([.init(name: "Studio", tokens: 200), .init(name: "Laptop", tokens: 20)]), server: "home")
+            XCTAssertEqual(window.summary?.totals.totalTokens, 220, name)
+            XCTAssertEqual(window.notices, [], name)
+        }
+        var empty = UsageWindow(days: 7)
+        empty.take(try usageAnswer([homeFailed, laptopFailed]), server: "home")
+        XCTAssertTrue(empty.hasOnlyFailures)
+        XCTAssertEqual(empty.notices.count, 2)
+        empty.take(try usageAnswer([]), server: "home")
+        XCTAssertTrue(empty.isLost)
     }
     func testCapacityReadingsDoNotConfusePerCoreCPUOrMissingMemoryWithZero() {
         XCTAssertEqual(VPSPresentation.cpuShare(180, cores: 12), 15)
@@ -203,11 +563,9 @@ final class SystemScreenTests: XCTestCase {
         let latest = try APIClient.decoder().decode(VPSLatest.self, from: data)
         XCTAssertTrue(VPSPresentation.stale(latest, now: 0))
     }
-    // Gap: read-only settings checks do not prove preference writes or confirmed-value recovery.
-    // One in-memory transport also holds a write to prove overlapping edits cannot race.
     @MainActor func testNotificationPreferenceSaveRetainsConfirmedValueAndRetries() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [NotificationPreferenceStub.self]
+        configuration.protocolClasses = [CurrentHomeStub.self, NotificationPreferenceStub.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let client = APIClient(baseURL: URL(string: "https://preferences.invalid")!, session: session)
@@ -265,41 +623,41 @@ final class SystemScreenTests: XCTestCase {
     }
 }
 
-private final class UsageRefreshStub: URLProtocol, @unchecked Sendable {
+private final class RecordedUsageAskStub: URLProtocol, @unchecked Sendable {
+    static let lock = NSLock()
+    nonisolated(unsafe) static var sent: URLComponents?
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         XCTAssertEqual(request.httpMethod, "POST")
-        XCTAssertNil(request.url?.query)
-        let body: String
-        switch request.url!.path {
-        case "/api/conversation/usage/rates/refresh": body = #"{"sources":[]}"#
-        default: XCTFail("Unexpected refresh path"); body = "{}"
-        }
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        let old = request.url!.host == "old.invalid"
+        Self.lock.withLock { Self.sent = URLComponents(url: request.url!, resolvingAgainstBaseURL: false) }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: old ? 404 : 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data((old ? #"{"detail":"Not Found"}"# : #"{"held":true,"summary":null,"machines":[]}"#).utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
 }
 
-// Current backend cards: sign-in and usage flags, option descriptors and the server's model name.
 private let currentBackendsJSON = #"{"backends":[{"backend_key":"plain","installed":true,"can_sign_in":false,"reports_allowance_usage":false,"available_models":[{"model_id":"plain-model","display_name":"Plain","enabled":true,"reasoning_effort_options":null,"option_descriptors":[],"resolved_display_name":null}],"reasoning_effort_options":[],"default_model_id":"vps-model"},{"backend_key":"reasoning","installed":true,"can_sign_in":true,"reports_allowance_usage":true,"available_models":[{"model_id":"alias","display_name":"Alias","resolved_model_id":"family-4-7-20260101","selected_variant":"alias","enabled":true,"reasoning_effort_options":["low","high"],"option_descriptors":[{"type":"select","id":"reasoning_effort","label":"Reasoning","role":"reasoning","options":[{"id":"low","label":"low"},{"id":"high","label":"high"}]}],"resolved_display_name":"Family 4.7"}],"reasoning_effort_options":["low","high"],"default_model_id":"alias","default_reasoning_effort":"high"}]}"#
 
-// Current server-shaped data; retains unpriced and partial-source evidence.
-private let currentUsageJSON = #"{"contractVersion":5,"readAt":"2026-10-26T00:30:00Z","timeZone":"Europe/London","sinceDay":"2026-10-20","untilDay":"2026-10-26","buckets":[{"day":"2026-10-26","provider":"codex","model":"test","totals":{"uncachedInputTokens":10,"cachedInputTokens":20,"cacheCreationTokens":5,"outputTokens":10,"reasoningTokens":4},"costUsd":1.5,"costSource":"modelPriced","records":2,"unpricedRecords":1}],"sources":[{"fingerprint":{"hostId":"vps","provider":"codex","resolvedHomePath":"/example","volumeId":"one"},"status":"partial","message":"Read in progress"}],"pricing":{"status":"cached","source":"rates","fetchedAt":null},"scanDurationMs":1}"#
+private let currentUsageJSON = #"{"contractVersion":5,"readAt":"2026-10-26T00:30:00Z","timeZone":"Europe/London","sinceDay":"2026-10-20","untilDay":"2026-10-26","buckets":[{"day":"2026-10-26","provider":"codex","model":"test","totals":{"uncachedInputTokens":10,"cachedInputTokens":20,"cacheCreationTokens":5,"outputTokens":10,"reasoningTokens":4},"costUsd":1.5,"costSource":"modelPriced","records":2,"unpricedRecords":1}],"sources":[{"machineId":"home","machineName":"Studio","fingerprint":{"hostId":"vps","provider":"codex","resolvedHomePath":"/example","volumeId":"one"},"status":"partial","message":"Read in progress"}],"pricing":{"status":"cached","source":"rates","fetchedAt":null},"scanDurationMs":1}"#
 
-// The server's every-machine limits read: one card whose last read failed after an account
-// switch, one fresh card, and one backend that has no figures.
-// Two accounts: one Claude account mid-refresh, and an Antigravity account whose refresh failed.
 private let usageAccountsJSON = #"{"refresh":{"running":true,"accounts_checking":1,"accounts_in_run":2},"observed_at":"2026-11-30T14:48:00Z","accounts":[{"account_key":"claude:me","backend_key":"claude","account_label":"me@example.com","plan":"Max","observed_at":"2026-11-30T14:48:00Z","windows":[{"id":"seven_day","kind":"seven_day","label":"7 days","used_percent":46.4,"remaining_percent":54,"resets_at":"2026-12-05T23:00:00Z","model_scope":null},{"id":"seven_day_fable","kind":"seven_day","label":"7 days · Fable","used_percent":91.4,"resets_at":null,"model_scope":"Fable"}],"checking":true,"failure":null},{"account_key":"antigravity:me","backend_key":"antigravity","account_label":"me@example.com","plan":null,"observed_at":"2026-11-30T12:00:00Z","windows":[],"checking":false,"failure":{"outcome":"failed","reason":"the provider did not answer","detail":null,"failed_at":"2026-11-30T14:59:00Z"}}]}"#
 
 private final class MachineContractStub: URLProtocol, @unchecked Sendable {
     static let lock = NSLock()
     nonisolated(unsafe) static var refreshed: [String] = []
+    nonisolated(unsafe) static var offline = false
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "machine.invalid" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        if Self.offline { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
+        if ["/api/resource-body", "/api/resource-versions"].contains(request.url!.path) {
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("{}".utf8)); client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let body: String
         switch request.url!.path {
         case "/api/conversation/backends":
@@ -323,12 +681,12 @@ private final class MachineContractStub: URLProtocol, @unchecked Sendable {
             body = usageAccountsJSON
         case "/api/conversation/usage/accounts":
             body = usageAccountsJSON
-        case "/api/conversation/usage/summary":
+        case "/api/conversation/usage/recorded":
             XCTAssertEqual(request.httpMethod, "GET")
             let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
             XCTAssertEqual(Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value!) }),
                 ["sinceDay":"2026-10-20", "untilDay":"2026-10-26", "timeZone":"Europe/London", "resolution":"day"])
-            body = currentUsageJSON
+            body = #"{"held":true,"machines":[],"summary":\#(currentUsageJSON)}"#
         default: XCTFail("Unexpected contract request"); body = "{}"
         }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)

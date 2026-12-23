@@ -3,17 +3,20 @@ import SwiftUI
 private typealias Palette = PanelsTheme.Web
 
 private extension PanelsTheme.Web {
-    static let tile = Color(dark: 0x222222, light: 0xf1e4d4)
-    static let iconFill = Color(dark: 0x262626, light: 0xecdecd)
-    // Over a dark scrim on a photo in both appearances.
+    static let tile = Color(dark: 0x222222, light: Paper.well)
+    static let iconFill = Color(dark: 0x262626, light: Paper.control)
     static let ringTrack = Color(hex: 0x4a4a4a)
     static let ringHead = Color(hex: 0xd9d9d9)
+    static let scrimError = Color(hex: 0xf0c9c6)
 }
 
 struct ShareSheetView: View {
     @Bindable var model: ShareModel
     let cancel: () -> Void
     @FocusState private var noteFocused: Bool
+    @State private var reasonOpen = false
+    @ScaledMetric(relativeTo: .body) private var signSize: CGFloat = 16
+    private var undelivered: Undelivered? { if case .failed(let value) = model.phase { value } else { nil } }
 
     var body: some View {
         NavigationStack {
@@ -135,7 +138,7 @@ struct ShareSheetView: View {
             Color.black.opacity(0.45).overlay { ShareRing(track: Palette.ringTrack, head: Palette.ringHead) }
         } else if item.error != nil {
             Color.black.opacity(0.55).overlay {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: icon)).foregroundStyle(Palette.errorText)
+                Image(systemName: "exclamationmark.triangle").font(.system(size: icon)).foregroundStyle(Palette.scrimError)
             }
         }
     }
@@ -151,7 +154,7 @@ struct ShareSheetView: View {
             Text(InlineMarkdown.label(item.text ?? "")).font(.system(size: 15)).foregroundStyle(Palette.text).lineLimit(6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14).padding(.vertical, 12)
-                .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))
+                .panelsCard(Palette.surface2, radius: 12)
         case .link where item.error == nil:
             let host = Self.host(item.text)
             row(title: item.title.map(InlineMarkdown.label) ?? host, detail: item.title == nil ? nil : host, failed: false) {
@@ -176,7 +179,7 @@ struct ShareSheetView: View {
             Spacer(minLength: 0)
         }
         .padding(10).frame(minHeight: 64)
-        .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))
+        .panelsCard(Palette.surface2, radius: 12)
     }
 
     private static func host(_ link: String?) -> String {
@@ -188,20 +191,21 @@ struct ShareSheetView: View {
 
     private var destinations: some View {
         VStack(spacing: 0) {
-            destination("The Boss", .chief)
+            destination(RoleName.boss, .chief)
             ForEach(model.managers) { manager in
                 Palette.border.frame(height: 1)
                 destination(InlineMarkdown.label(manager.title), .manager(manager))
             }
         }
-        .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))
+        .panelsCard(Palette.surface2, radius: 12)
         .disabled(model.isBusy)
     }
 
     private func destination(_ title: String, _ value: ShareModel.Destination) -> some View {
         let selected = model.destination == value
+        let failed = selected ? undelivered : nil
         return Button {
-            guard !selected else { return }
+            guard !selected else { if failed != nil { reasonOpen = true }; return }
             model.destination = value
             UISelectionFeedbackGenerator().selectionChanged()
         } label: {
@@ -209,31 +213,49 @@ struct ShareSheetView: View {
                 Text(title).font(.system(size: 16)).foregroundStyle(Palette.strong).lineLimit(1)
                 Spacer()
                 Image(systemName: "checkmark").font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Palette.accent).opacity(selected ? 1 : 0)
+                    .foregroundStyle(Palette.accent).opacity(selected && failed == nil ? 1 : 0)
             }
             .padding(.horizontal, 14).frame(minHeight: 48).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .overlay(alignment: .trailing) { if let failed { sign(failed).padding(.trailing, 7) } }
+    }
+
+    /// Why the share did not go, in place of the check of its recipient.
+    private func sign(_ undelivered: Undelivered) -> some View {
+        let sign = undelivered.sign, side = max(30, signSize + 14)
+        return Button { reasonOpen = true } label: {
+            Image(systemName: sign.icon).font(.system(size: signSize, weight: .medium))
+                .foregroundStyle(sign.failure ? Palette.errorText : Palette.secondary)
+                .frame(width: side, height: side).background(Palette.iconFill, in: Circle())
+                .contentShape(Rectangle().inset(by: min(0, (side - 44) / 2)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(sign.label)
+        .accessibilityIdentifier("share.undelivered")
+        .popover(isPresented: $reasonOpen) {
+            Text(undelivered.head).font(.footnote).foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 238, alignment: .leading)
+                .padding(16)
+                .presentationCompactAdaptation(.popover)
+        }
     }
 
     // MARK: Dock
 
     private var dock: some View {
         VStack(spacing: 10) {
-            if case .failed(let reason) = model.phase {
-                Text(reason).font(.system(size: 13.5)).foregroundStyle(Palette.errorText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 13).padding(.vertical, 10)
-                    .background(Palette.errorSurface, in: RoundedRectangle(cornerRadius: 11))
-                    .overlay(RoundedRectangle(cornerRadius: 11).stroke(Palette.error.opacity(0.28), lineWidth: 1))
-            }
             note
             sendButton
         }
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
         .background(Palette.surface)
         .overlay(alignment: .top) { Palette.border.frame(height: 1) }
+        .onChange(of: undelivered) { _, failure in
+            if failure?.unconfirmed == false { UINotificationFeedbackGenerator().notificationOccurred(.error) }
+        }
     }
 
     private var note: some View {
@@ -243,13 +265,13 @@ struct ShareSheetView: View {
             .padding(12)
             .frame(minHeight: 44)
             .background(Palette.composer, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.accent.opacity(noteFocused ? 0.6 : 0), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(noteFocused ? Palette.accent.opacity(0.6) : PanelsTheme.cardEdge, lineWidth: 1))
             .disabled(model.isBusy)
     }
 
     private var sendTitle: String {
         switch model.phase {
-        case .failed: "Try again"
+        case .failed(let undelivered): undelivered.unconfirmed ? "Send again" : "Try again"
         case .sending: "Sending"
         case .waiting:
             switch model.preparingKind {
@@ -281,7 +303,6 @@ struct ShareSheetView: View {
     }
 }
 
-/// The app's ring: a light head turning on a dark track.
 private struct ShareRing: View {
     let track: Color
     let head: Color

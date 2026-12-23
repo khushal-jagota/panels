@@ -1,5 +1,4 @@
 import { LINUX_HOME } from './release/contracts.ts';
-/** Four command boundaries, private files and owned Node witnesses; no provider or executor. */
 import {
   mkdir,
   mkdtemp,
@@ -93,7 +92,6 @@ async function wait_for<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-// The witness binds before it publishes this address. No ambient address is accepted.
 async function owned_health(
   root: string,
   supervisor_pid: number,
@@ -211,14 +209,17 @@ test('app-build emits a manifest for a real exact-SHA source export', async () =
   });
 }, 20_000);
 
-// It also proves that serve starts its actual private supervised application and stops cleanly.
 test('restart replaces the application through the real private control socket', async () => {
   await fixture(async (f) => {
     const running = await supervisor(f);
     const first = await owned_health(f.root, running.child.pid!);
     const deps = await create_production_operator_dependencies('restart', undefined, f.environment);
     const result = await operator_commands.restart.handler({}, deps);
-    expect(result).toEqual({ exit_code: 0, stdout: 'Panels restart accepted.\n', stderr: '' });
+    expect(result).toEqual({
+      exit_code: 0,
+      stdout: 'Regular Staff restart accepted.\n',
+      stderr: '',
+    });
     const second = await owned_health(f.root, running.child.pid!, first.pid);
     expect(second.pid).not.toBe(first.pid);
     running.child.kill('SIGTERM');
@@ -286,8 +287,6 @@ const result=JSON.stringify({pid:process.pid,cwd:process.cwd(),db:process.env.PL
   });
 }, 15_000);
 
-// Copy the real launcher entry and relay its imports to this checkout. The small
-// sealed tree exercises the generated shell wrappers without copying dependencies.
 test('installed launcher runs nightly backup and applied maintenance on private data', async () => {
   await fixture(async (f) => {
     const app = join(f.root, 'app');
@@ -367,7 +366,6 @@ test('installed launcher runs nightly backup and applied maintenance on private 
     } finally {
       snapshot_db.close();
     }
-    // A manual backup from inside app must find its sibling data directory.
     const data = join(f.root, 'data');
     await mkdir(data);
     await copyFile(f.environment.PLAN_DB_PATH!, join(data, 'planner.db'));
@@ -383,7 +381,6 @@ test('installed launcher runs nightly backup and applied maintenance on private 
       verified: true,
       deployed_revision: revision,
     });
-    // The handler retains its warning-and-backup policy when installed files drift.
     await file('changed.txt', 'drift');
     const changed = await f.command([
       launcher,

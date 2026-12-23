@@ -1,4 +1,3 @@
-/** Private managed-stop operation. Public rendering and dispatch belong to Unit 20. */
 import { request_control } from './control.ts';
 import { read_stop_capability } from './stop_capability.ts';
 import { ServerLifecycleError } from './contracts.ts';
@@ -33,7 +32,7 @@ export async function stop_managed_supervisor(
       response.incarnation !== record.incarnation
     )
       throw new ServerLifecycleError(
-        'Panels supervisor changed incarnation during stop authorization',
+        'Regular Staff supervisor changed incarnation during stop authorization',
       );
     if (monotonic_seconds() >= context.deadline)
       throw new ServerLifecycleError('Managed stop command deadline expired');

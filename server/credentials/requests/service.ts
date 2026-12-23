@@ -1,4 +1,3 @@
-/** Retain admitted work and deliver each committed outcome through the actual core. */
 import { PlannerError } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import {
@@ -95,7 +94,7 @@ export class CredentialRequestOperations {
         let fate;
         try {
           fate = await core.send(origin, text_message_content(attempt.prompt), {
-            sender_label: 'Panels credential request result',
+            sender_label: 'Regular Staff credential request result',
             sender_message_id: attempt.sender_message_id,
             mode: PromptDeliveryMode.steer,
             record_refusal: true,

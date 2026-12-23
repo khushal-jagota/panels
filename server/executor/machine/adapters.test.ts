@@ -1,4 +1,3 @@
-/** Mac Claude launches keep the owner's default Keychain login unless a folder is configured. */
 import { expect, test, vi } from 'vitest';
 import { join } from 'node:path';
 import {
@@ -13,6 +12,7 @@ import type { ExecutorCatalogCustody } from '../../drivers/core/executor.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import type { ClaudeAgentSdkChildLaunch } from '../../drivers/claude/runtime/adapter.ts';
 import type { AntigravityLaunchOptions } from '../../drivers/antigravity/runtime/flavor.ts';
+import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import { AntigravityModelCatalog } from '../../drivers/antigravity/runtime/catalog.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
@@ -62,7 +62,7 @@ function mac_host(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform = 'd
     one_shot_children: {} as OwnedOneShotChildren,
     worker_supervision: {} as WorkerSupervisionRuntime,
     environment: { HOME: home, ...environment },
-    executable_path: () => null,
+    executable_path: (name) => '/synthetic/bin/' + name,
     platform,
   });
 }
@@ -77,9 +77,14 @@ function claude_launch(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform
   };
 }
 
-test('an unconfigured Mac Claude launch omits CLAUDE_CONFIG_DIR but publishes to ~/.claude', () => {
-  for (const environment of [{}, { CLAUDE_CONFIG_DIR: '' }]) {
-    const launch = claude_launch(environment);
+test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishes to ~/.claude', () => {
+  for (const [platform, environment] of [
+    ['darwin', {}],
+    ['darwin', { CLAUDE_CONFIG_DIR: '' }],
+    ['linux', {}],
+    ['linux', { CLAUDE_CONFIG_DIR: join(home, '.claude') }],
+  ] as const) {
+    const launch = claude_launch(environment, platform);
     expect(launch.environment.has('CLAUDE_CONFIG_DIR')).toBe(false);
     expect(launch.environment.get('PLAN_SERVER_URL')).toBe('http://127.0.0.1:9');
     expect('CLAUDE_CONFIG_DIR' in launch.host.environment).toBe(false);
@@ -90,7 +95,7 @@ test('an unconfigured Mac Claude launch omits CLAUDE_CONFIG_DIR but publishes to
   }
 });
 
-test('an explicit Mac CLAUDE_CONFIG_DIR is passed through unchanged', () => {
+test('a CLAUDE_CONFIG_DIR that is set goes to Claude unchanged, except the default folder on Linux', () => {
   const configured = '/synthetic/configured-claude';
   const launch = claude_launch({
     CLAUDE_CONFIG_DIR: configured,
@@ -103,12 +108,14 @@ test('an explicit Mac CLAUDE_CONFIG_DIR is passed through unchanged', () => {
   expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(configured);
   expect(launch.host.environment.CLAUDE_CONFIG_DIR).toBe(configured);
   expect(launch.host.native_skill_home('claude').path).toBe(configured);
-});
-
-test('the shared Linux executor host still names the resolved Claude folder', () => {
-  const launch = claude_launch({}, 'linux');
-  expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(join(home, '.claude'));
-  expect(launch.host.native_skill_home('claude').path).toBe(join(home, '.claude'));
+  for (const [platform, folder] of [
+    ['linux', configured],
+    ['darwin', join(home, '.claude')],
+  ] as const) {
+    const other = claude_launch({ CLAUDE_CONFIG_DIR: folder }, platform);
+    expect(other.environment.get('CLAUDE_CONFIG_DIR')).toBe(folder);
+    expect(other.host.native_skill_home('claude').path).toBe(folder);
+  }
 });
 
 test('a backend this build has no driver for is refused, not launched as another', () => {
@@ -125,12 +132,34 @@ test('a backend this build has no driver for is refused, not launched as another
   expect(() => host.native_skill_home('hermes')).toThrow(
     'This machine cannot run the hermes backend.',
   );
+  let installed: string | null = null;
+  const empty = create_machine_adapter_host({
+    drivers,
+    panels_server_url: 'http://127.0.0.1:9',
+    child_processes: {} as OwnedChildProcesses,
+    one_shot_children: {} as OwnedOneShotChildren,
+    worker_supervision: {} as WorkerSupervisionRuntime,
+    environment: { HOME: home },
+    executable_path: (name) => (name === installed ? `/synthetic/bin/${name}` : null),
+  });
+  const refusal = () => {
+    try {
+      empty.factory({ backend_key: 'codex' } as ResolvedConversationStart);
+    } catch (error) {
+      return error;
+    }
+  };
+  const message = 'Codex is not installed on this machine. Install it in Settings, Backends.';
+  expect(refusal()).toMatchObject({ message, refusal_code: 'no_agent_installed' });
+  installed = 'claude';
+  expect(refusal()).toMatchObject({ message, refusal_code: 'agent_not_installed' });
 });
 
-// Risk: Antigravity on an executor omits GEMINI_HOME or leaks host Google credentials into agy acp,
-// or fails to wire catalog probes and shutdown through ExecutorCatalogCustody.
+// Risk: Antigravity on an executor omits GEMINI_HOME, leaks host Google credentials into agy acp,
+// or fails to wire catalog probes and shutdown.
 test('Antigravity runs on Mac and Linux executor hosts without leaking host Google credentials', async () => {
   antigravity_flavors.length = 0;
+  let executable = '/synthetic/bin/agy';
   const host = create_machine_adapter_host({
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
@@ -143,7 +172,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
       GEMINI_API_KEY: 'secret-gemini-key',
       GOOGLE_APPLICATION_CREDENTIALS: '/synthetic/adc.json',
     },
-    executable_path: (name) => (name === 'agy' ? '/synthetic/bin/agy' : null),
+    executable_path: (name) => (name === 'agy' ? executable : null),
   });
   expect(host.native_skill_home('antigravity')).toEqual({
     path: join(home, '.gemini'),
@@ -176,7 +205,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
   );
   expect(child_env).toMatchObject({
     HOME: home,
-    PATH: '/synthetic/bin',
+    PATH: '/synthetic/bin:/synthetic/owner/.local/share/panels/backends/gh/current/bin',
     GEMINI_HOME: join(home, '.gemini'),
     BROWSER: 'false',
     PLAN_SERVER_URL: 'http://127.0.0.1:9',
@@ -203,7 +232,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
     const probe = () =>
       source.status.probe({
         environment: {
-          executable_path: () => '/synthetic/bin/agy',
+          executable_path: host.executable_path,
           real_path: (p) => p,
           user_local_npm_prefix: () => '/synthetic/npm',
           prefix_is_owned_and_writable: () => false,
@@ -214,30 +243,30 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
         refresh: true,
         now: new Date(),
       });
-    // ACP auth_required on this executor is authoritative. A successful read in
-    // the same session restores the picker even if a different login cannot read credentials.
+    // ACP auth_required on this executor is authoritative, and a successful read in the same
+    // session restores the picker.
     const card = await probe();
     expect(card.available_models).toEqual([]);
     read.mockResolvedValue({
       signed_in: true,
-      initial: [
-        {
-          id: 'choice',
-          name: 'Model',
-          category: 'model',
-          type: 'select',
-          currentValue: 'next',
-          options: [{ value: 'next', name: 'New choice' }],
-        },
-      ],
-      after_selecting: new Map(),
+      models: answer({
+        models: [model({ model_id: 'next', display_name: 'New choice' })],
+        complete: true,
+      }),
     });
+    executable = '/synthetic/new/agy';
+    host.factory(start);
+    expect(antigravity_flavors[1]!.options.executable).toBe(executable);
+    expect(options.executable).toBe('/synthetic/bin/agy');
     const ready = await probe();
     expect(ready.identity?.status).toBe('authenticated');
     expect(ready.available_models).toMatchObject([
       { model_id: 'next', display_name: 'New choice' },
     ]);
-    expect(read).toHaveBeenCalledWith('/synthetic/bin/agy', signal);
+    expect(read).toHaveBeenCalledWith('/synthetic/bin/agy', undefined, undefined);
+    expect(read).toHaveBeenLastCalledWith(executable, undefined, undefined);
+    // The reader gets the custody that cancels it.
+    expect(read.mock.contexts[0]).toMatchObject({ custody });
     expect(card.identity?.status).toBe('unauthenticated');
     await source.shutdown?.();
     expect(shutdown).toHaveBeenCalledWith(stop_options);
