@@ -96,8 +96,7 @@ test('video adoption publishes bytes and accepted retries preserve their convers
   const admission = attachment_send_admission(
     database,
     fixture_path(database),
-    files,
-    [{ piece: 'video_upload', upload_id }],
+    [{ piece: 'attachment_upload', upload_id }],
     sender_message_id,
     { ...destination, expected_conversation_id: conversation_id },
     { kind: 'ticket', id: destination.id },
@@ -215,20 +214,10 @@ test('multiple streamed rasters keep a bounded native image and readable excess 
   // Distinct risk: the size the browser or phone measured is lost before the message is
   // recorded, so the sent picture changes size again when the stored copy loads.
   Object.assign(refs[0]!, { width: 1200, height: 800 });
-  // The phone sends its photos inline, with their size, through the same owner-send parse.
   const reply = { code: () => reply, send: () => reply } as unknown as FastifyReply;
-  const inline = parse_owner_send_body(
+  const parsed = parse_owner_send_body(
     {
-      content: [
-        {
-          piece: 'image',
-          data: bytes.toString('base64'),
-          media_type: 'image/png',
-          file_name: 'phone.png',
-          width: 3024,
-          height: 4032,
-        },
-      ],
+      content: refs,
       sender_label: 'You',
       sender_message_id: 'image-pair',
       sent_at_unix_milliseconds: 1,
@@ -239,8 +228,7 @@ test('multiple streamed rasters keep a bounded native image and readable excess 
   const admission = attachment_send_admission(
     database,
     db_path,
-    files,
-    [...inline, ...refs],
+    parsed,
     'image-pair',
     destination,
     OWNER,
@@ -250,10 +238,9 @@ test('multiple streamed rasters keep a bounded native image and readable excess 
   const content = await admission.content('image_pair');
   expect(content[0]).toBeInstanceOf(MessageImage);
   expect(content[1]).toBeInstanceOf(MessageFile);
-  expect(content[2]).toBeInstanceOf(MessageFile);
+
   const recorded = message_content_from_stored(message_content_json_entries(content));
   expect(recorded.map((piece) => ('media_size' in piece ? piece.media_size : null))).toEqual([
-    { width: 3024, height: 4032 },
     { width: 1200, height: 800 },
     null,
   ]);

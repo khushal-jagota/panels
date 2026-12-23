@@ -654,7 +654,9 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     });
     await registry.child(chief_id).finish();
     await vi.waitFor(async () => expect(await context.core!.is_running(chief_id)).toBe(false));
-    const sent = await post('work', [{ piece: 'video_upload', upload_id: 'startup-adoption' }]);
+    const sent = await post('work', [
+      { piece: 'attachment_upload', upload_id: 'startup-adoption' },
+    ]);
     expect(sent.status).toBe(200);
     const delivery = (await sent.json()) as { conversation_id: string; fate: string };
     expect(delivery.fate).toBe('accepted');

@@ -87,7 +87,7 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
         }),
       },
       {
-        prefix: '/api/conversation/video-uploads',
+        prefix: '/api/conversation/attachment-uploads',
         routes: createAttachmentUploadRoutes(service, null),
       },
     ],
@@ -136,7 +136,7 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     const response = app
       .inject({
         method: 'PUT',
-        url: `/api/conversation/video-uploads/${reserved.upload_id}/bytes`,
+        url: `/api/conversation/attachment-uploads/${reserved.upload_id}/bytes`,
         headers: { 'content-type': 'application/octet-stream', 'transfer-encoding': 'chunked' },
         payload: stream,
       })

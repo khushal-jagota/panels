@@ -195,6 +195,6 @@ test('command admission preserves integer digits and holder kinds, and refuses a
     expect(() => parse_command({ ...base, attachments: [{ ...piece, ...size }] })).not.toThrow();
     expect(() =>
       parse_command({ ...base, attachments: [{ ...piece, width: size.width }] }),
-    ).toThrow('image or file piece');
+    ).toThrow('each attachment must name an upload');
   }
 });

@@ -475,11 +475,6 @@ export class ServerServices {
           routes: createAttachmentUploadRoutes(uploads, conversation_http),
         },
         {
-          // iPhone builds that are installed now upload videos to this address.
-          prefix: '/api/conversation/video-uploads',
-          routes: createAttachmentUploadRoutes(uploads, conversation_http),
-        },
-        {
           prefix: '/api/conversation',
           routes: createVoiceRoutes({ signal: media_lifetime.signal, writes: conversationWrites }),
         },

@@ -83,6 +83,7 @@ async function commandToSend(saved: SavedDecision): Promise<DecisionCommand> {
   if (!saved.attachmentCount) return saved.command;
   const attachments = await decisionAttachments(saved);
   if (attachments.length !== saved.attachmentCount) throw new PlannerFetchError(FILES_MISSING.message, FILES_MISSING.code, { status: 400, isPlannerError: true });
+  if (attachments.some(piece => "data" in piece)) throw new PlannerFetchError("Open the saved note to upload its files.", "old_attachment", { status: 422, isPlannerError: true });
   return { ...saved.command, attachments };
 }
 /** The code for a decision on a Ticket that the server does not have any more. */

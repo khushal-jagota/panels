@@ -121,6 +121,25 @@ async function http(path: string, init?: RequestInit): Promise<any> {
     throw new Error(`${path} ${response.status}: ${JSON.stringify(body)}`);
   return body;
 }
+async function upload_picture(kind: 'chief' | 'ticket', id: string, filename: string) {
+  const bytes = Buffer.from(PNG, 'base64');
+  const path = '/api/conversation/attachment-uploads';
+  const { upload_id } = await http(path, {
+    method: 'POST',
+    body: JSON.stringify({
+      destination: { kind, id, expected_conversation_id: null },
+      filename,
+      byte_count: bytes.length,
+    }),
+  });
+  const response = await fetch(server!.address + path + '/' + upload_id + '/bytes', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: bytes,
+  });
+  expect(response.status).toBe(200);
+  return { piece: 'attachment_upload', upload_id };
+}
 /** Pending rows the conversation read shows: the queue, and accepted messages not yet placed. */
 async function pending_rows(
   conversation_id: string,
@@ -629,7 +648,7 @@ test('a Worker message is accepted, shown and answered around a stalled owner PN
     body: JSON.stringify({
       content: [
         { piece: 'text', text: 'What does this screenshot show?' },
-        { piece: 'image', data: PNG, media_type: 'image/png', file_name: 'shot.png' },
+        await upload_picture('chief', 'chief', 'shot.png'),
       ],
       sender_label: 'owner',
       sender_message_id: owner_id,
@@ -810,14 +829,12 @@ test('active steers prepare verified files before native delivery and preserve o
 
     await command('configure', { uncertain_steer: true });
     const message_id = randomUUID();
+    const upload = await upload_picture('ticket', worker.ticket_id, picture);
     const send_uncertain = () =>
       http(`/api/tickets/${worker.ticket_id}/conversation/send`, {
         method: 'POST',
         body: JSON.stringify({
-          content: [
-            { piece: 'text', text: 'Uncertain file steer' },
-            { piece: 'image', data: PNG, media_type: 'image/png', file_name: picture },
-          ],
+          content: [{ piece: 'text', text: 'Uncertain file steer' }, upload],
           mode: 'steer',
           sender_label: 'You',
           sender_message_id: message_id,

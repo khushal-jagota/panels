@@ -12,7 +12,7 @@ export type MessagePart = (MessagePiece | SentMessagePiece) & {
 export function completeMessage(message: SentMessage): SentMessage {
   const { uploads, ...rest } = message;
   if (!uploads?.length) return message;
-  const content: MessagePart[] = message.content.filter(part => part.piece !== "video_upload" && part.piece !== "attachment_upload");
+  const content: MessagePart[] = message.content.filter(part => part.piece !== "attachment_upload");
   for (const transfer of uploads) {
     content.push({ piece: "attachment_upload", upload_id: transfer.uploadId ?? "", transfer });
   }

@@ -75,7 +75,7 @@
     />
   {:else if piece.piece === "local_media"}
     <LocalMediaTile media={piece} />
-  {:else if piece.piece === "attachment_upload" || piece.piece === "video_upload"}
+  {:else if piece.piece === "attachment_upload"}
     <span class="message-attachment-reference" data-message-upload-reference>Attached file</span>
   {:else if piece.piece === "file"}
     <ConversationFileCard
