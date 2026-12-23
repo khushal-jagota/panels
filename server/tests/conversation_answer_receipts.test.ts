@@ -210,11 +210,15 @@ test('answer uploads retain readable files and their identity across retries and
     },
   );
   const uploads = new AttachmentUploadService(f.database, f.database_path);
-  const proof_file = async (text: string) => {
+  const proof_file = async (
+    text: string,
+    expected_conversation_id = 'core',
+    filename = 'proof.txt',
+  ) => {
     const bytes = Buffer.from(text);
     const { upload_id } = uploads.reserve(OWNER, {
-      destination: { kind: 'conversation', id: 'core', expected_conversation_id: 'core' },
-      filename: 'proof.txt',
+      destination: { kind: 'conversation', id: 'core', expected_conversation_id },
+      filename,
       byte_count: bytes.length,
     });
     await uploads.transfer(upload_id, Readable.from([bytes]));
@@ -279,6 +283,18 @@ test('answer uploads retain readable files and their identity across retries and
       },
     });
     expect(missing.statusCode).toBe(404);
+    const changed = await app.inject({
+      method: 'POST',
+      url: '/api/conversation/conversations/core/send',
+      payload: {
+        sender_message_id: 'stale-photo',
+        sender_label: 'User',
+        content: [await proof_file('fictional photo', 'old', 'lake.png')],
+      },
+    });
+    expect(changed.statusCode).toBe(409);
+    const message = 'The conversation changed. Remove and attach the file again.';
+    expect(changed.json()).toMatchObject({ detail: message, error: { message } });
     expect((await send()).json()).toEqual({ fate: 'applied' });
     expect((await send(original, true)).json()).toEqual({ fate: 'applied' });
     const rows = answer_rows();

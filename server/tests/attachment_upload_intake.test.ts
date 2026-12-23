@@ -103,6 +103,16 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     },
   });
   try {
+    // The existing reservation leaves only 20 bytes for unsent files.
+    const full = await app.inject({
+      method: 'POST',
+      url: '/api/conversation/attachment-uploads',
+      payload: { destination: reserved.destination, filename: 'lake.png', byte_count: 21 },
+    });
+    expect(full.statusCode).toBe(507);
+    const message = 'Attachment storage is full. Remove this attachment to continue.';
+    expect(full.json()).toMatchObject({ detail: message, error: { message } });
+
     // Voice needs no core. An absent key must reach its ordinary unconfigured answer.
     const voice = await app.inject({
       method: 'POST',

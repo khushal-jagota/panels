@@ -10,7 +10,7 @@ import {
   type MessageContent,
 } from './message_content.ts';
 import type { KeptMessageFile } from './message_files.ts';
-import { conversation_message_content, type SentPiece } from './http.ts';
+import { UploadHttpError, conversation_message_content, type SentPiece } from './http.ts';
 import { ConversationStorePrimitives } from './record/data/store.ts';
 import {
   PromptEventPayload,
@@ -83,8 +83,7 @@ export class AttachmentSendAdmission implements MessageAdmission {
       });
     } catch (error) {
       this.checked.clear();
-      if (error instanceof AttachmentUploadError)
-        throw new HttpError(error.status_code, error.message);
+      if (error instanceof AttachmentUploadError) throw new UploadHttpError(error);
       throw error;
     }
     const prior =
@@ -206,8 +205,7 @@ export function adopt_upload_piece(
     const status = service.status(checked.upload_id);
     return upload_piece(kept, status.filename, budget, media_size);
   } catch (error) {
-    if (error instanceof AttachmentUploadError)
-      throw new HttpError(error.status_code, error.message);
+    if (error instanceof AttachmentUploadError) throw new UploadHttpError(error);
     throw error;
   }
 }

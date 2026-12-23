@@ -38,6 +38,7 @@ import {
   delivery_fate_json,
   named_choice,
   parse_owner_send_body,
+  UploadHttpError,
 } from './http.ts';
 import type { OwnerSendBody } from './http.ts';
 import {
@@ -255,8 +256,7 @@ async function answer_error<T>(answer: () => Promise<T>): Promise<T> {
   try {
     return await answer();
   } catch (error) {
-    if (error instanceof AttachmentUploadError)
-      throw new HttpError(error.status_code, error.message);
+    if (error instanceof AttachmentUploadError) throw new UploadHttpError(error);
     if (error instanceof Error && error.message === 'operation_id already names a different answer')
       throw new HttpError(422, error.message);
     throw error;
