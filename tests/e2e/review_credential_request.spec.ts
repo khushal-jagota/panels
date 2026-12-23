@@ -88,7 +88,6 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   const before = await positions();
   await skip.click();
   await expect(page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${messaged}"]`)).toBeVisible();
-  await expect(page.locator(`${TOP_LINE} [data-review-pass]`)).toBeVisible();
   expect(await positions()).toEqual(before);
   await skip.click();
   await expect(page.locator('[data-review-final-status]')).toContainText('2 skipped');

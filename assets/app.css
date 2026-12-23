@@ -3188,9 +3188,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
   line-height: var(--leading-body);
 }
 
+.review-page-head { margin-bottom: var(--space-4); }
+
 @media (min-width: 721px) {
   .review-page-head { min-height: var(--page-head-height); margin-bottom: var(--page-body-gap); }
-  .review-page-head .review-recap { margin-bottom: 0; }
   .review-screen .review-page-head .review-ticket-title { margin-top: 0; }
   .manager-page .manager-column .manager-workers { margin-top: var(--page-body-gap); }
 }

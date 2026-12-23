@@ -5,9 +5,7 @@
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { createQuery } from '@tanstack/svelte-query';
   import type { ReviewMessageItem } from '../lib/types';
-  import { queries } from '../lib/queryCatalogue';
   import { queryClient } from '../lib/queryClient';
   import { reviewMessages } from '../lib/review/prepare';
   import { messageContentOf, type OwnerMessage } from '../lib/conversation/wire';
@@ -16,9 +14,6 @@
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
   import { reviewMessageHref, draftStorageKey } from '../lib/review/messages';
   import MessagePieces from './conversation/MessagePieces.svelte';
-  import MarkdownBlock from './MarkdownBlock.svelte';
-  import ClampedText from './ClampedText.svelte';
-  import RequestRecapAction from './RequestRecapAction.svelte';
   import SkeletonRegion from './SkeletonRegion.svelte';
   import ErrorLine from './ErrorLine.svelte';
 
@@ -61,8 +56,6 @@
   let intakeBusy = $derived(composer.intakeBusy);
   let ownerReadThrough = $state<number | null>(null);
   let through = $derived(replyOnly ? shownThrough ?? 0 : messages.at(-1)?.sequence ?? ownerReadThrough ?? 0);
-  const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === 'chief' }));
-  let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : item.recap);
   $effect(() => {
     const active = busy || intakeBusy || voiceActive;
     untrack(() => onBusy?.(active, conversationId));
@@ -116,11 +109,10 @@
   {/snippet}
   {#if !embedded}
   <ReviewTopLine card={{ item, href: reviewMessageHref(item), onSkip, skipDisabled: busy || intakeBusy || voiceActive, openDisabled: busy }} />
-  <div class="review-page-head">
-    <h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1>
-    {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap}/></ClampedText>{/if}
-    <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id}/></div>
-  </div>
+  <!-- The top line already names a Manager or the Chief. -->
+  {#if item.owner_kind === 'ticket'}
+    <div class="review-page-head"><h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1></div>
+  {/if}
   {/if}
 
 <!-- A discarded render takes its hold with it, even if its read never finishes. -->
@@ -157,7 +149,6 @@
   .review-message-run{font-family:var(--font-ui);font-size:var(--type-md);line-height:1.68}
   .review-message-said+.review-message-said{position:relative;margin-top:var(--space-5);padding-top:var(--space-4)}
   .review-message-said+.review-message-said::before{content:"";position:absolute;inset-block-start:0;inset-inline-start:0;inline-size:var(--space-6);border-block-start:var(--border-hairline) solid var(--text-faintest);opacity:.55}
-  .review-recap-request{display:flex;justify-content:flex-end;margin-top:var(--space-2);font-size:var(--type-sm)}
   .review-read-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-2);margin-top:var(--space-3)}
   .review-read-row :global(.review-card-main.button){height:auto;min-height:37px;line-height:1.6}
 </style>

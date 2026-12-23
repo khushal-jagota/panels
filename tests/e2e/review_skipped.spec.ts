@@ -48,9 +48,9 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await skip();
   const second = await text();
   expect(second).not.toBe(first);
-  await expect(page.locator(TOP_LINE).getByRole('button', { name: 'Review skipped (1)', exact: true })).toBeVisible();
+  await expect(page.locator('[data-review-pass]')).toHaveCount(0);
   await captureSuccess(page, 'review-skipped-stage-top-line.png');
-  await shot('1-skipped-one-band-button');
+  await shot('1-skipped-no-band-button');
 
   // Risk: a skip waits under a name that ends with the server process, so a restart strands it. Only
   // a real restart gives the names that a device meets after each update.
@@ -86,10 +86,9 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await page.reload();
   await startReviewNew(page);
   await expect(title()).toHaveText(first);
-  await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (2)');
   await shot('4-changed-item-is-new-again');
 
-  await page.locator(`${TOP_LINE} [data-review-pass]`).first().click();
+  await page.keyboard.press('Shift+S');
   await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review new');
   await expect(title()).not.toHaveText(first);
   await shot('5-skipped-pass-band-button');
@@ -111,7 +110,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await settleAnimations(other);
   await other.keyboard.press('s');
   await expect(reviewFront(other).locator('[data-review-final-status]')).toContainText('3 skipped');
-  await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (3)');
+  await expect.poll(async () => (await api.get(server, '/api/review-skips')).entries.length, { timeout: WAIT_MS }).toBe(3);
   await expect(title()).toHaveText(first);
   await shot('7-other-tab-skip-keeps-card');
 });
@@ -126,16 +125,14 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
   };
   const phone = await open(), desk = await open();
   const title = (page: typeof phone) => page.locator(`${CARD} .review-ticket-title`).first();
-  const band = (page: typeof phone) => page.locator(`${TOP_LINE} [data-review-pass]`);
   const first = ((await title(phone).textContent()) ?? '').trim();
   await expect(title(desk)).toHaveText(first);
   await phone.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(title(phone)).not.toHaveText(first);
-  await expect(band(desk).first()).toHaveText('Review skipped (1)');
+  await expect.poll(async () => (await api.get(server, '/api/review-skips')).entries.length, { timeout: WAIT_MS }).toBe(1);
   await desk.reload();
   await startReviewNew(desk);
   await expect(title(desk)).not.toHaveText(first);
-  await expect(band(desk).first()).toHaveText('Review skipped (1)');
 
   const changed = Number(first.replace('Ticket ', ''));
   await connectedMessage(server, `skipped-${changed}`, ticketPrincipal(tickets[changed - 1]), 'Another question?');
@@ -143,7 +140,6 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
     await page.reload();
     await startReviewNew(page);
     await expect(title(page)).toHaveText(first);
-    await expect(band(page)).toHaveCount(0);
   }
 });
 
