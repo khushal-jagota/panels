@@ -38,6 +38,8 @@ export type SavedDecision = CountedEntry & {
   attachmentCount?: number;
   /** The uploads of the note. An older version kept them in the draft store of one tab. */
   attachments?: SentMessagePiece[];
+  /** Local keys by upload ID. They never enter the command. */
+  fileKeys?: Record<string, string>;
 };
 /** A decision that did not count. It waits, with its reason, until the owner decides again. */
 export type ReturnedDecision = Returned<SavedDecision>;

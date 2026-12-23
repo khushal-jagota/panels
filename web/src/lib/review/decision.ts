@@ -1,3 +1,4 @@
+import { releaseSubmittedFiles, uploadFileKeys } from "../outbox/files";
 import { fetchJson, PlannerFetchError } from "../api";
 import { CountedOutbox, type Outcome } from "../outbox/countedOutbox";
 import { readReviewDraft } from "./messages";
@@ -111,7 +112,9 @@ export const decisions = new CountedOutbox<SavedDecision>({
     const options = { cache: "no-store", ...limits } as const;
     const receipt = validateDecisionResponse(await fetchJson(path, options), saved, true)
       ?? validateDecisionResponse(await fetchJson(path, { ...options, method: "POST", body: await commandToSend(saved) }), saved, false)!;
-    return receipt.outcome === "refused" ? receipt.error : null;
+    if (receipt.outcome === "refused") return receipt.error;
+    if (saved.fileKeys) releaseSubmittedFiles(Object.values(saved.fileKeys), { decision: saved.operationId });
+    return null;
   },
   reason: error => saysDeleted(error) ? DELETED : null,
 });
@@ -143,8 +146,10 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
   const { attachments = [], ...body } = decision.body;
   const command = JSON.parse(JSON.stringify({ decision: decision.action, field, ...body })) as SavedDecision["command"];
   const identity = decisionIdentity(ticketId, command.proposal_id);
+  const uploads = attachments.flatMap(piece => "upload_id" in piece ? [piece.upload_id] : []);
+  const fileKeys = uploads.length ? uploadFileKeys(new Set(uploads)) : undefined;
   // The new decision replaces an earlier one that came back.
   return decisions.submit(identity, { version: 1, ticketId, operationId: crypto.randomUUID(), command,
-    ...(attachments.length ? { attachmentCount: attachments.length, attachments } : {}) },
+    ...(attachments.length ? { attachmentCount: attachments.length, attachments, fileKeys } : {}) },
     () => forgetReturnedDecisions(entry => entry.ticketId === ticketId));
 }

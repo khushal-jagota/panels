@@ -332,7 +332,18 @@ it("restores File bytes after screen replacement and resumes only proven refused
   rememberDraftUploads("update-test", [attachment, reserved]);
   await flushFiles();
   original.dispose();
+  // Earlier versions left bytes with no draft. Keep a waiting send with the same name.
+  const { put, read, nameOf } = await import("../src/lib/outbox/storage");
+  vi.stubGlobal("location", { protocol: "panels:" });
+  Object.assign(window, { localStorage: { length: 0 } });
+  const queued = { ...attachment, fileKey: "queued" };
+  await put(nameOf("file", "orphan"), { attachment: { ...attachment, fileKey: "orphan" } });
+  await put(nameOf("file", "queued"), { attachment: queued });
+  await saveSentMessages("owner:ticket:queued", [entry(queued)]);
   await restoreFiles([]);
+  await vi.waitFor(async () => expect(await read(nameOf("file", "orphan"))).toBeUndefined());
+  expect(await read(nameOf("file", "queued"))).toBeDefined();
+
   const attachments = recallDraftUploads("update-test");
   expect(await attachments[0]!.file!.text()).toBe("preserved-file-bytes");
   const owner = new AttachmentTransfers(adapter, () => undefined);
@@ -343,11 +354,21 @@ it("restores File bytes after screen replacement and resumes only proven refused
   expect(adapter.reserve).toHaveBeenCalledOnce();
   expect(adapter.transfer).toHaveBeenCalledOnce();
   expect(attachments[1]!.phase).toBe("interrupted");
+  // A ready upload still needs its bytes until the answer goes through.
+  const { finishUserInputDraft } = await import("../src/lib/conversation/userInput");
+  const answerKey = nameOf("file", attachment.fileKey!);
+  expect(await read(answerKey)).toBeDefined();
+  finishUserInputDraft("c", { requestId: "r", questions: [] },
+    { q: { answers: [], attachments: pendingUploadsAsPieces([attachments[0]!]) } }, "owner:chief");
+  await flushFiles();
+  expect(await read(answerKey)).toBeUndefined();
+  expect(await read(nameOf("file", reserved.fileKey!))).toBeDefined();
   await restoreFiles([{id:"refused-put", input:"/api/conversation/attachment-uploads/reserved-before-update/bytes", method:"PUT", body:null}]);
   await vi.waitFor(() => expect(attachments[1]!.phase).toBe("ready"));
   expect(adapter.reserve).toHaveBeenCalledOnce();
   expect(adapter.transfer).toHaveBeenLastCalledWith("reserved-before-update", expect.any(File), expect.any(AbortSignal), expect.any(Function));
   owner.dispose();
+  vi.unstubAllGlobals();
 });
 
 // An update replaces the page, so a file whose only bytes are here must be saved first. A saved
