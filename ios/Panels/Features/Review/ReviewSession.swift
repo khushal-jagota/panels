@@ -505,7 +505,7 @@ struct ReviewQueue: Equatable, Sendable {
         return decision
     }
     var all: [ReviewDecision] { Array(decisions.values) }
-    func holdsCard(_ id: String) -> Bool { decisions[id].map { $0.savingApproval || $0.choosingReviewer } ?? false }
+    func holdsCard(_ id: String) -> Bool { decisions[id].map { $0.savingDecision || $0.choosingReviewer } ?? false }
     func isMovingReviewer(_ id: String) -> Bool { decisions[id]?.movingReviewer == true }
     func dropResolved(_ id: String) { if decisions[id]?.resolved == true { decisions[id] = nil } }
     func retain(_ ids: Set<String>) { decisions = decisions.filter { ids.contains($0.key) } }

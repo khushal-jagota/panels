@@ -636,7 +636,7 @@ final class OutgoingStore {
         }
         return nil
     }
-    func enqueueApproval(_ work: PendingWork, server: String, proposal: TicketProposal) throws {
+    func enqueueDecision(_ work: PendingWork, server: String, proposal: TicketProposal) throws {
         try transaction(server) {
             guard let ticketID = work.ticketID else { throw StoreError.invalidTransition }
             let saved = try decisionSummaries(server: server, ticketID: ticketID)

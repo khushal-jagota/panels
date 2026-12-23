@@ -179,6 +179,7 @@ struct StubUploads {
         _ = try LocalStore.shared.outgoing.countUnsettledAttempt(server: server, id: "maybe-held", bound: 1, note: Outbox.droppedUploadNote)
         let model = ConversationModel()
         model.restore(owner: .ticket("ticket"), api: api)
+        model.selectConversation("conversation")
         model.composer.draft = "Already typed"
         model.composer.attachments = [both]
         let row = try XCTUnwrap(model.outgoing.first { $0.id == "edit-me" })

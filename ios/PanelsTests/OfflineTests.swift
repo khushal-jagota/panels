@@ -678,7 +678,7 @@ import UserNotifications
             try await store.writeOutgoing(server: "a", beforePublish: {
                 XCTAssertEqual(try? store.outgoing.work(server: "a", id: "approval")?.protectedDecisionBody, approval.protectedDecisionBody)
             }) {
-                try $0.enqueueApproval(approval, server: "a", proposal: proposal)
+                try $0.enqueueDecision(approval, server: "a", proposal: proposal)
             }
         }
         await Task.yield()
@@ -3106,6 +3106,7 @@ import UserNotifications
     func testChangedProposalRefusesBothDecisionKindsOnTheirItemAndKeepsGuidance() async throws {
         let outbox = Outbox(store: store)
         try outbox.enqueue(try decision("approve"), api: api)
+        OfflineProtocol.state.bumpProposalID()
         try outbox.enqueue(try decision("return", kind: .sendBack), api: api)
         OfflineProtocol.state.bumpProposalID()
         await outbox.drain(api: api)

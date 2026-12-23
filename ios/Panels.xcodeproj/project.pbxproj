@@ -183,6 +183,7 @@
 		792A6CD4EF920EE7127AEB62 /* VoiceRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35014D10267A71C022F146C /* VoiceRecorder.swift */; };
 		79AEC262F530BDC922A9A82E /* ManagerRetirement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B66F4E7B1B64E63429E2EA7 /* ManagerRetirement.swift */; };
 		7BE949B2125E41F276A6A5E1 /* ConversationThreadLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = E27647E921DD7E23641B8045 /* ConversationThreadLayout.swift */; };
+		7C1C0B28B9FAA81FC06364CF /* TicketDecisionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE41E00E29E5841DED5F851E /* TicketDecisionState.swift */; };
 		7D25249C1E3341E7A636D248 /* ConversationThread.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40FA6A80317C1522EA152C20 /* ConversationThread.swift */; };
 		7D2E075972A40B4494C44939 /* OutgoingStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCC13A90F93F673E68D167A6 /* OutgoingStorage.swift */; };
 		7D7015545977572D2E6B0654 /* SettingsPagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA80554B0BEB5779402837F9 /* SettingsPagesTests.swift */; };
@@ -684,6 +685,7 @@
 		BA3C5CFBD0D7EA7E6423717B /* ArtifactFileRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtifactFileRow.swift; sourceTree = "<group>"; };
 		BA797E3A86076D832B08F709 /* CardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardLayout.swift; sourceTree = "<group>"; };
 		BB9D7E015A76A61B2E38BEB9 /* ConversationModelSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationModelSheet.swift; sourceTree = "<group>"; };
+		BE41E00E29E5841DED5F851E /* TicketDecisionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TicketDecisionState.swift; sourceTree = "<group>"; };
 		BE53E7D7E13728218BCE4F1B /* VideoAttachmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoAttachmentTests.swift; sourceTree = "<group>"; };
 		BE8FA91B6D0D3BA101E0C180 /* VideoContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoContracts.swift; sourceTree = "<group>"; };
 		C017AE712867E2778324E856 /* PanelsShare.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PanelsShare.entitlements; sourceTree = "<group>"; };
@@ -1600,6 +1602,7 @@
 		CA37AAE34E3B9D9491291603 /* Logic */ = {
 			isa = PBXGroup;
 			children = (
+				BE41E00E29E5841DED5F851E /* TicketDecisionState.swift */,
 				5C4C3CD047D6C91BA010C488 /* TicketPresentation.swift */,
 			);
 			path = Logic;
@@ -2239,6 +2242,7 @@
 				349D47853080D149264E1E18 /* TicketAPI.swift in Sources */,
 				DAB71E6502567CEB994F52D9 /* TicketActionsSheet.swift in Sources */,
 				6809B9E10AB3BD156D43D221 /* TicketApprovalLimitSheet.swift in Sources */,
+				7C1C0B28B9FAA81FC06364CF /* TicketDecisionState.swift in Sources */,
 				345DE70A3823FDB0F0004F7F /* TicketExpandableText.swift in Sources */,
 				F3784DFC79283CDE139D6BAC /* TicketLifecycle.swift in Sources */,
 				701B0B2A9B89BAC975737D3E /* TicketModels.swift in Sources */,

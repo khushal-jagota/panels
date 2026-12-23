@@ -62,7 +62,7 @@ import UniformTypeIdentifiers
     }
 
     private func approve(_ decision: ReviewDecision, api: APIClient, ceiling: String, holder: Principal,
-                         captured: ReviewDecision.Approval? = nil) async -> Bool {
+                         captured: ReviewDecision.Snapshot? = nil) async -> Bool {
         guard let approval = captured ?? decision.captureApproval(api: api, includeNote: false) else { return false }
         return await decision.approve(approval, api: api, ceiling: ceiling, holder: holder)
     }
@@ -214,8 +214,8 @@ import UniformTypeIdentifiers
                 approval: ReviewApproval(proposalID: proposal.proposalID, nextCeiling: nil, nextHolder: nil,
                     expectedStageReviewers: carriesPlan ? [ticket.stage: ticket.ceilingHolder] : nil),
                 guidance: "Keep the wide layout", draftID: draftID, ticketTitle: ticket.title, proposalFieldLabel: "Proposal")
-            let frozen = try await Outbox.shared.prepareApproval(work, server: server, noteCapturedAt: .now, attachmentsCapturedAt: .now)
-            try await Outbox.shared.saveApproval(frozen, proposal: proposal, api: api) {}
+            let frozen = try await Outbox.shared.prepareDecision(work, server: server, noteCapturedAt: .now, attachmentsCapturedAt: .now)
+            try await Outbox.shared.saveDecision(frozen, proposal: proposal, api: api) {}
             await settle(api)
             let saved = try XCTUnwrap(LocalStore.shared.outgoing.decisionSummaries(server: server, ticketID: ticket.id).last)
             XCTAssertTrue(saved.refused)
@@ -652,13 +652,13 @@ import UniformTypeIdentifiers
                 nextHolder: .init(kind: "owner", id: "owner"), expectedStageReviewers: captured.ticket.stageReviewers),
             guidance: note, draftID: draftID)
         work.decisionAttachments = [piece]
-        let frozen = try await Outbox.shared.prepareApproval(work, server: server,
+        let frozen = try await Outbox.shared.prepareDecision(work, server: server,
             noteCapturedAt: try XCTUnwrap(captured.guidance?.capturedAt), attachmentsCapturedAt: work.created)
         XCTAssertNil(frozen.decisionDraftUpdatedAt)
         XCTAssertNotNil(frozen.decisionAttachmentVersion?.updatedAt)
         try store.put(server: server, kind: "attachments", id: draftID, data: Data("[]".utf8))
         try store.put(server: server, kind: "attachments", id: draftID, data: files)
-        try await Outbox.shared.saveApproval(frozen, proposal: proposal, api: api, didSave: {})
+        try await Outbox.shared.saveDecision(frozen, proposal: proposal, api: api, didSave: {})
         await settle(api)
         let saved = try XCTUnwrap(Outbox.shared.work(server, id: work.id))
         XCTAssertEqual(saved.state, .sent)
@@ -687,9 +687,9 @@ import UniformTypeIdentifiers
         let displayed = try XCTUnwrap(captured.guidance)
         let proposal = try XCTUnwrap(decision.proposal)
         XCTAssertNil(DecisionGuidance.capture(text: displayed.text, server: displayed.server, ticketID: displayed.ticketID,
-            proposal: proposal, loadedServer: "https://other.invalid", loadedIdentity: DecisionGuidance.draftIdentity(ticketID: displayed.ticketID, proposal: proposal)))
+            proposal: proposal, loadedServer: "https://other.invalid", loadedDraftID: displayed.draftID))
         XCTAssertNil(DecisionGuidance.capture(text: displayed.text, server: displayed.server, ticketID: displayed.ticketID,
-            proposal: proposal, loadedServer: displayed.server, loadedIdentity: "an old proposal"))
+            proposal: proposal, loadedServer: displayed.server, loadedDraftID: "an old proposal"))
         let other = APIClient(baseURL: URL(string: "https://other.invalid")!)
         let foreign = await approve(decision, api: other, ceiling: "needs_implementation", holder: .init(kind: "owner", id: "owner"), captured: captured)
         XCTAssertFalse(foreign)
@@ -748,6 +748,27 @@ import UniformTypeIdentifiers
         XCTAssertTrue(saved)
         await settle(api)
         XCTAssertEqual(ReviewStub.state.protectedWrites.count, 1)
+    }
+
+    func testTwoOpenCardsSaveOnlyTheFirstDecisionInEitherOrder() async throws {
+        for approveFirst in [true, false] {
+            let (first, api, item) = try await setupDecision()
+            let second = ReviewDecision()
+            await second.load(item: item, api: api, resources: resources)
+            XCTAssertTrue(second.ready)
+            func decide(_ card: ReviewDecision, approve: Bool) async -> Bool {
+                if approve {
+                    return await self.approve(card, api: api, ceiling: "needs_implementation", holder: Principal(kind: "owner", id: "owner"))
+                }
+                return await card.sendBack(api: api, message: "Please revise")
+            }
+            let saved = await decide(first, approve: approveFirst)
+            let duplicate = await decide(second, approve: !approveFirst)
+            XCTAssertTrue(saved)
+            XCTAssertFalse(duplicate, "Approve first = \(approveFirst)")
+            await settle(api)
+            XCTAssertEqual(ReviewStub.state.protectedWrites.count, 1)
+        }
     }
 
     func testSendBackPreservesGuidanceAndRefusalKeepsSavedDecision() async throws {
