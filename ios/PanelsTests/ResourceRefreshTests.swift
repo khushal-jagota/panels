@@ -471,6 +471,21 @@ import XCTest
 
     /// Risk: Tailscale Serve answers 502 while the home restarts. The page showed the raw HTTP
     /// text, the banner took it as contact, and a second press sent the action again.
+    func testRefusalUsesOnlyPlainDetailAfterTheErrorMessage() throws {
+        let response = try XCTUnwrap(HTTPURLResponse(url: URL(string: "https://refresh.invalid")!, statusCode: 422,
+                                                    httpVersion: nil, headerFields: nil))
+        for (body, expected) in [
+            (#"{"detail":"Attach it again."}"#, "Attach it again."),
+            (#"{"error":{"message":"File refused."},"detail":"Attach it again."}"#, "File refused."),
+            (#"{"detail":[{"msg":"invalid"}]}"#, "Server returned HTTP 422."),
+            (#"{"detail":{"msg":"invalid"}}"#, "Server returned HTTP 422.")
+        ] {
+            XCTAssertThrowsError(try APIClient.validate(response, data: Data(body.utf8))) {
+                XCTAssertEqual($0.localizedDescription, expected)
+            }
+        }
+    }
+
     @MainActor func testAnAnswerFromTheProxyIsALossAndTheHomesOwnErrorIsNot() throws {
         let url = URL(string: "https://refresh.invalid")!
         func response(_ status: Int, _ headers: [String: String] = [:]) -> HTTPURLResponse {

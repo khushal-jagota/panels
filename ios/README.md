@@ -177,7 +177,7 @@ Its attachment shows “Preparing photo…” and Send stays disabled until prep
 file from Files shows “Preparing file…”. A file belongs to its draft from the pick on: each open
 page of the draft shows it, it follows a note to a new reviewer, and no send leaves without it.
 Accepted photos reuse their prepared bytes; only a combined size above 3 MiB triggers another reduction.
-Restored raw drafts also prepare off the main actor before send. Newer draft edits cancel that send capture.
+Restored raw drafts also prepare off the main actor before send. Newer draft edits or a change of chat cancel that send capture. A change of lens keeps the send in progress.
 HEIC becomes
 an oriented JPEG. Large images are recompressed or reduced to keep all image bytes
 within the server's existing 3 MiB message limit. Supported photos that already fit
@@ -185,8 +185,8 @@ retain their bytes. File attachments keep their existing handling.
 
 The same preparation applies to restored editable drafts, Review replies and explicit
 retries of failed messages. It never changes a saved outgoing body.
-If the server still returns HTTP 422, the phone shows a photo-specific error and keeps
-the draft. An ordinary conversation restores its cleared draft only when both saved
+For a refusal, the phone shows the server’s error message first, then plain text from `detail`
+as a fallback. It never displays a list or object from `detail`. A photo refusal keeps the draft. An ordinary conversation restores its cleared draft only when both saved
 composer versions still match the cleared versions. Newer edits stay intact. An explicit
 retry gets a new message identity and clears only the exact restored draft it retries.
 The server's limits and retention policy do not change.

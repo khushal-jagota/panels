@@ -131,10 +131,11 @@ extension MessageTransport {
                http.value(forHTTPHeaderField: "X-Panels-Write-Admitted") == "false" {
                 throw APIError(status: 503, message: message ?? "Server returned HTTP 503.", beforeSend: true)
             }
-            if message == nil, http.statusCode == 503, let detail = (try? JSONDecoder().decode(PlainDetail.self, from: data))?.detail {
-                throw APIError.unavailable(detail)
+            let reason = message ?? (try? JSONDecoder().decode(PlainDetail.self, from: data))?.detail
+            if message == nil, http.statusCode == 503, let reason {
+                throw APIError.unavailable(reason)
             }
-            throw APIError(status: http.statusCode, message: message ?? "Server returned HTTP \(http.statusCode).",
+            throw APIError(status: http.statusCode, message: reason ?? "Server returned HTTP \(http.statusCode).",
                            homeDidNotAnswer: message == nil && http.homeDidNotAnswer)
         }
     }
