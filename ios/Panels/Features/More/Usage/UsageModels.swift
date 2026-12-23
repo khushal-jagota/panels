@@ -1,5 +1,29 @@
 import Foundation
 
+/// `GET /api/conversation/usage/recorded`: every machine's recorded usage for one window, merged
+/// by the server. See `server/conversation/usage/contracts.ts`.
+struct RecordedUsage: Decodable, Sendable {
+    /// False: the server holds nothing for this window, as after a restart.
+    let held: Bool
+    /// Nil until the first machine answers.
+    var summary: RecordedUsageSummary?
+    let machines: [Machine]
+    struct Machine: Decodable, Sendable {
+        let machineId: String
+        let name: String
+        let isHome: Bool
+        /// `included`, `reading`, `missing` or `saved`.
+        let state: String
+        /// The server waits for this machine's answer now.
+        let checking: Bool
+        /// Why its newest read failed.
+        let reason: String?
+        /// Why the totals leave this machine out, or hold its earlier totals.
+        let notice: String?
+    }
+    var home: Machine? { machines.first(where: \.isHome) }
+    var holdsHome: Bool { home.map { ["included", "saved"].contains($0.state) } ?? false }
+}
 struct RecordedUsageSummary: Decodable, Sendable {
     // The server omits empty hours and does not echo the request bounds.
     var hourlyStart: Date? = nil
@@ -30,6 +54,8 @@ struct RecordedUsageSummary: Decodable, Sendable {
     }
     struct Source: Decodable, Sendable {
         struct Fingerprint: Decodable, Sendable { let hostId: String; let provider: String; let resolvedHomePath: String; let volumeId: String }
+        let machineId: String
+        let machineName: String
         let fingerprint: Fingerprint
         let status: String
         let message: String?
@@ -44,6 +70,8 @@ struct UsageSummary: Sendable {
     let providers: [UsageMetrics]
     let periods: [UsagePeriod]
     let sources: [UsageSource]
+    /// More than one machine contributes, so each source names its machine.
+    let namesMachines: Bool
     let pricingNote: String?
     init(_ wire: RecordedUsageSummary, days: Int) {
         self.days = days; timezone = wire.timeZone; observedAt = wire.readAt
@@ -88,10 +116,11 @@ struct UsageSummary: Sendable {
                 })
         }
         sources = wire.sources.map { source in
-            UsageSource(id: [source.fingerprint.hostId, source.fingerprint.provider, source.fingerprint.resolvedHomePath, source.fingerprint.volumeId].joined(separator: "|"),
-                        provider: source.fingerprint.provider, host: source.fingerprint.hostId,
+            UsageSource(id: [source.machineId, source.fingerprint.hostId, source.fingerprint.provider, source.fingerprint.resolvedHomePath, source.fingerprint.volumeId].joined(separator: "|"),
+                        provider: source.fingerprint.provider, machine: source.machineName, host: source.fingerprint.hostId,
                         state: source.status, issues: source.message.map { [$0] } ?? [])
         }
+        namesMachines = Set(wire.sources.map(\.machineId)).count > 1
         pricingNote = wire.pricing.status == "fresh" ? nil
             : "Pricing \(wire.pricing.status). Unpriced records are excluded from recorded cost."
     }
@@ -135,6 +164,7 @@ struct UsagePeriod: Sendable {
 struct UsageSource: Sendable {
     let id: String
     let provider: String
+    let machine: String
     let host: String
     let state: String
     let issues: [String]
@@ -180,8 +210,12 @@ extension APIClient {
         let (data, response) = try await usageRefreshRequest("/api/conversation/usage/refresh")
         try Self.validate(response, data: data)
     }
-    func refreshRecordedUsage() async throws {
-        let (data, response) = try await usageRefreshRequest("/api/conversation/usage/rates/refresh")
+    /// Asks the machines for the window that `key` reads. It answers as their reads start.
+    func askForRecordedUsage(_ ask: RecordedUsageAsk, key: String) async throws {
+        guard let window = URLComponents(string: key) else { throw URLError(.badURL) }
+        let (data, response) = try await usageRefreshRequest(window.path + "/" + ask.rawValue, query: window.queryItems ?? [])
+        // A home from before these calls does not know the address.
+        if (response as? HTTPURLResponse)?.statusCode == 404 { throw APIError(status: 404, message: "Usage unavailable.") }
         try Self.validate(response, data: data)
     }
     private func usageRefreshRequest(_ path: String, query: [URLQueryItem] = []) async throws -> (Data, URLResponse) {
@@ -190,6 +224,13 @@ extension APIClient {
         request.timeoutInterval = RequestLimits.extended
         return try await self.data(for: request)
     }
+}
+
+enum RecordedUsageAsk: String {
+    /// A page shows the window. The server asks only machines without recent totals.
+    case open
+    /// Refresh prices and ask every machine again.
+    case refresh
 }
 
 enum UsagePresentation {
@@ -275,28 +316,74 @@ enum UsagePresentation {
 
 /// Only a selection or refresh advances the clock. A redraw reuses the same request.
 @MainActor struct UsageWindow {
+    struct Notice: Equatable {
+        let id: String
+        let text: String
+        let isFailure: Bool
+    }
     private(set) var days: Int
-    private(set) var request: ResourceRegistration<RecordedUsageSummary>
-    private var previous: (server: String, summary: UsageSummary)?
+    private(set) var request: ResourceRegistration<RecordedUsage>
+    private var server: String?
+    private var newest: RecordedUsage?
+    /// The totals on screen, with the machines of the answer that gave them.
+    private var shown: (summary: UsageSummary, answer: RecordedUsage)?
+    /// The totals on screen are from before the newest answer.
+    private var kept = false
 
     init(days: Int = 1, now: Date = .now, timeZone: TimeZone = .current) {
         self.days = days
         request = UsageResources.summary(days: days, now: now, timeZone: timeZone)
     }
 
-    func summary(_ value: RecordedUsageSummary?, server: String) -> UsageSummary? {
-        if let value { return UsageSummary(value, days: days) }
-        return previous?.server == server ? previous?.summary : nil
+    var summary: UsageSummary? { shown?.summary }
+    /// The home in the newest answer.
+    var home: RecordedUsage.Machine? { newest?.home }
+    /// The server lost this window, and the page has no totals to keep.
+    var isLost: Bool { shown == nil && newest?.held == false }
+    /// Every machine failed, so no totals can come before the next ask.
+    var hasOnlyFailures: Bool {
+        guard shown == nil, let newest, !newest.machines.isEmpty else { return false }
+        return !newest.machines.contains { $0.state == "reading" }
     }
 
-    mutating func select(_ days: Int, current: RecordedUsageSummary?, server: String,
-                         now: Date = .now, timeZone: TimeZone = .current) {
-        let next = UsageResources.summary(days: days, now: now, timeZone: timeZone)
+    /// Beside totals, the notices tell what those totals hold. With no totals yet, only the
+    /// machines that failed are named.
+    var notices: [Notice] {
+        var notices: [Notice] = []
+        if kept, let home, let reason = home.reason {
+            notices.append(Notice(id: "refresh", text: "Usage could not refresh. \(reason)", isFailure: true))
+        }
+        for machine in (shown?.answer ?? newest)?.machines ?? [] {
+            let reading = machine.state == "reading"
+            guard let notice = machine.notice, shown != nil || !reading else { continue }
+            notices.append(Notice(id: machine.machineId, text: kept && reading ? "\(machine.name) is not in these totals." : notice, isFailure: !reading))
+        }
+        return notices
+    }
+
+    /// An answer without totals, or one that would lose the home's, leaves the totals on screen.
+    mutating func take(_ answer: RecordedUsage?, server: String) {
+        if server != self.server { self.server = server; newest = nil; shown = nil; kept = false }
+        guard let answer else { return }
+        newest = answer
+        if let summary = answer.summary, answer.holdsHome || shown?.answer.holdsHome != true {
+            shown = (UsageSummary(summary, days: days), answer)
+            kept = false
+        } else { kept = shown != nil }
+    }
+
+    /// Another period waits for its own totals.
+    mutating func select(_ days: Int, now: Date = .now, timeZone: TimeZone = .current) {
+        if days != self.days { shown = nil; self.days = days }
+        follow(UsageResources.summary(days: days, now: now, timeZone: timeZone))
+    }
+
+    /// Moves to a newer request of the same period and keeps the totals until it answers.
+    mutating func follow(_ next: ResourceRegistration<RecordedUsage>) {
         guard next.key != request.key else { return }
-        if days != self.days { previous = nil }
-        else if let current { previous = (server, UsageSummary(current, days: days)) }
-        self.days = days
         request = next
+        newest = nil
+        kept = shown != nil
     }
 }
 
@@ -321,13 +408,13 @@ enum UsageResources {
         let days: Int
         let timeZone: TimeZone
         let validity: DateInterval
-        let registration: ResourceRegistration<RecordedUsageSummary>
-        init(days: Int, timeZone: TimeZone, validity: DateInterval, registration: ResourceRegistration<RecordedUsageSummary>) {
+        let registration: ResourceRegistration<RecordedUsage>
+        init(days: Int, timeZone: TimeZone, validity: DateInterval, registration: ResourceRegistration<RecordedUsage>) {
             self.days = days; self.timeZone = timeZone; self.validity = validity; self.registration = registration
         }
     }
     @MainActor private(set) static var cachedSummary: CachedSummary?
-    @MainActor static func summary(days: Int, now: Date = .now, timeZone: TimeZone = .current) -> ResourceRegistration<RecordedUsageSummary> {
+    @MainActor static func summary(days: Int, now: Date = .now, timeZone: TimeZone = .current) -> ResourceRegistration<RecordedUsage> {
         if let cached = cachedSummary, cached.days == days, cached.timeZone == timeZone,
            now >= cached.validity.start, now < cached.validity.end { return cached.registration }
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
@@ -340,7 +427,7 @@ enum UsageResources {
         let end = validity.start
         let start = hourly ? end.addingTimeInterval(-86_400) : calendar.date(byAdding: .day, value: 1 - days, to: end)!
         var parts = URLComponents()
-        parts.path = "/api/conversation/usage/summary"
+        parts.path = "/api/conversation/usage/recorded"
         parts.queryItems = [.init(name: "sinceDay", value: day(start)),
                             .init(name: "untilDay", value: day(end)),
                             .init(name: "timeZone", value: timeZone.identifier), .init(name: "resolution", value: hourly ? "hour" : "day")]
@@ -350,11 +437,11 @@ enum UsageResources {
             parts.queryItems?.append(URLQueryItem(name: "sinceTime", value: iso.string(from: start)))
             parts.queryItems?.append(URLQueryItem(name: "untilTime", value: iso.string(from: end)))
         }
-        let registration = ResourceRegistration<RecordedUsageSummary>(key: parts.string!, versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds, decode: { data in
-            var wire = try APIClient.decoder().decode(RecordedUsageSummary.self, from: data)
-            guard wire.contractVersion == 5 else { throw APIError(status: 0, message: "Usage format changed. Update the app to read it.") }
-            wire.hourlyStart = hourly ? start : nil
-            return wire
+        let registration = ResourceRegistration<RecordedUsage>(key: parts.string!, decode: { data in
+            var answer = try APIClient.decoder().decode(RecordedUsage.self, from: data)
+            if let summary = answer.summary, summary.contractVersion != 5 { throw APIError(status: 0, message: "Usage format changed. Update the app to read it.") }
+            answer.summary?.hourlyStart = hourly ? start : nil
+            return answer
         })
         cachedSummary = CachedSummary(days: days, timeZone: timeZone,
                                       validity: validity, registration: registration)
