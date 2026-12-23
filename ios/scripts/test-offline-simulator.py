@@ -2,7 +2,6 @@
 """One local HTTP stub and the existing UI test host; never operates simulator lifecycle."""
 
 import copy
-import hashlib
 import http.server
 import json
 import os
@@ -19,44 +18,36 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import live_socket_stub
+import navigation_stub
 
 ROOT = Path(__file__).resolve().parents[2]
 APPROVAL_FEEDBACK = os.environ.get("PANELS_APPROVAL_FEEDBACK") == "1"
 DESIGN_REVIEW = APPROVAL_FEEDBACK or os.environ.get("PANELS_DESIGN_REVIEW") == "1"
 ARTIFACT_LINKS_PROOF = os.environ.get("PANELS_ARTIFACT_LINKS_PROOF") == "1"
-REVIEW_COMPLETION = os.environ.get("PANELS_REVIEW_COMPLETION") == "1"
 REACHABILITY_SMOKE = os.environ.get("PANELS_REACHABILITY_SMOKE") == "1"
 UPDATES_SMOKE = os.environ.get("PANELS_UPDATES_SMOKE") == "1"
-MACHINE_NAMES_SMOKE = os.environ.get("PANELS_MACHINE_NAMES_SMOKE") == "1"
-USAGE_CARDS_SMOKE = os.environ.get("PANELS_USAGE_CARDS_SMOKE") == "1"
-DEVICE = os.environ.get("PANELS_OFFLINE_DEVICE") or (
-    "566D051B-B6BB-4046-9038-66C05CCC2B96" if REVIEW_COMPLETION else None
-)
+DEVICE = os.environ.get("PANELS_OFFLINE_DEVICE")
 if not DEVICE:
     sys.exit("Set PANELS_OFFLINE_DEVICE to your simulator UDID (xcrun simctl list devices available).")
 LANE_LOCK = (
     "/tmp/panels-"
-    + os.environ.get("PANELS_OFFLINE_LANE", "PanelsLaneB" if REVIEW_COMPLETION else "PanelsLaneA")
+    + os.environ.get("PANELS_OFFLINE_LANE", "PanelsLaneA")
     + ".lock"
 )
 BUNDLE = os.environ.get("PANELS_OFFLINE_BUNDLE", "app.panels.ios.pios-offline")
 INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
-TABLE_SCROLL_SMOKE = os.environ.get("PANELS_TABLE_SCROLL_SMOKE") == "1"
-PAGES_SMOKE = os.environ.get("PANELS_PAGES_SMOKE") == "1" or TABLE_SCROLL_SMOKE
 REPLACEMENT_SMOKE = os.environ.get("PANELS_REPLACEMENT_SMOKE") == "1"
 REVIEW_QUEUE = os.environ.get("PANELS_REVIEW_QUEUE") == "1"
 ASK_DECLINE = os.environ.get("PANELS_ASK_DECLINE") == "1"
-REVIEW_LONG = os.environ.get("PANELS_REVIEW_LONG") == "1"
 ARTIFACT_DOCK_SMOKE = APPROVAL_FEEDBACK or os.environ.get("PANELS_ARTIFACT_DOCK_SMOKE") == "1"
-FADE_REVIEW = os.environ.get("PANELS_FADE_REVIEW") == "1"
 # The split walk changes its fixture, so it runs alone on a fresh stub.
 REVIEW_SPLIT = (
     os.environ.get("PANELS_REVIEW_SPLIT") == "1"
     or os.environ.get("PANELS_OFFLINE_TEST") == "ReviewMessagesTests/testSplitCardsSkipAndReturn"
 )
 REVIEW_MESSAGES = (
-    os.environ.get("PANELS_REVIEW_MESSAGES") == "1" or PAGES_SMOKE or REPLACEMENT_SMOKE or REVIEW_QUEUE
-    or ARTIFACT_DOCK_SMOKE or REVIEW_LONG or REVIEW_SPLIT
+    os.environ.get("PANELS_REVIEW_MESSAGES") == "1" or REPLACEMENT_SMOKE or REVIEW_QUEUE
+    or ARTIFACT_DOCK_SMOKE or REVIEW_SPLIT
 )
 DOCK_MARKDOWN = (
     "## Evidence table\n\n"
@@ -68,37 +59,6 @@ DOCK_MARKDOWN = (
     '[{"label":"Week 1","value":2},{"label":"Week 2","value":3}]}]}\n'
     "```\n"
 )
-
-
-def usage_cards_limits(refreshed: bool) -> dict[str, Any]:
-    """USAGE_CARDS_SMOKE's every-machine limits: before a refresh, Mac 1's Codex card read
-    failed after an account switch; after one, Mac 1 answered with the new account."""
-    now = time.time()
-    def at(seconds_ago: float) -> str:
-        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - seconds_ago))
-    def limits(used: float, seconds_ago: float) -> dict[str, Any]:
-        return {"checkedAt": at(seconds_ago), "windows": [
-            {"id": "five_hour", "kind": "session", "label": "5 hours", "usedPercent": used, "resetsAt": at(-7200)},
-            {"id": "seven_day", "kind": "weekly", "label": "7 days", "usedPercent": used / 2, "resetsAt": at(-86400 * 3)},
-        ]}
-    mac = {
-        "machine_id": "mac-1", "machine_name": "Mac 1", "backend_key": "codex",
-        "account_label": "new@example.com", "account_detail": None,
-        "previous_account_label": None if refreshed else "old@example.com",
-        "card_read_at": at(5 if refreshed else 3600),
-        "card_refresh_failure": None if refreshed else {"failed_at": at(60), "reason": "The machine did not answer."},
-        "limits": limits(12 if refreshed else 64, 5 if refreshed else 3700),
-    }
-    home = {
-        "machine_id": "home", "machine_name": "VPS 1", "backend_key": "codex",
-        "account_label": "me@example.com", "account_detail": None, "previous_account_label": None,
-        "card_read_at": at(5 if refreshed else 90), "card_refresh_failure": None,
-        "limits": limits(30, 5 if refreshed else 90),
-    }
-    return {"readings": [home, mac], "failures": [] if refreshed else [{
-        "machine_id": "mac-1", "machine_name": "Mac 1", "backend_key": "claude",
-        "outcome": "unauthenticated", "detail": None, "failed_at": at(60),
-    }]}
 
 
 def main() -> int:
@@ -122,15 +82,12 @@ def main() -> int:
             for d in group
         )
     base_ticket = json.loads((ROOT / "ios/PanelsTests/Fixtures/ticket-full.json").read_text())
-    if MACHINE_NAMES_SMOKE:
-        base_ticket.update(locale="macos", machine_id="mac-names-proof")
     tickets = {}
-    for index in range(1, 36 if REVIEW_LONG else 4):
+    for index in range(1, 4):
         ticket = copy.deepcopy(base_ticket)
         ticket.update(
             id=f"offline-{index}",
-            title=(["Approve offline", "Send back offline", "Record offline"][index - 1]
-                   if index <= 3 else f"Long queue {index}"),
+            title=["Approve offline", "Send back offline", "Record offline"][index - 1],
             recap="Offline recovery proof",
             conversation_id="stub",
             field_values={},
@@ -227,18 +184,6 @@ def main() -> int:
                 ),
             )
 
-    catalogue_source = (ROOT / "ios/scripts/page-component-examples.ts").read_text()
-    catalogue = (
-        json.loads(
-            catalogue_source.split(
-                "export const pageComponentExamples: PageComponentExample[] = ", 1
-            )[1]
-            .strip()
-            .removesuffix(";")
-        )
-        if PAGES_SMOKE
-        else []
-    )
     words_chart = dict(
         type="chart",
         id="words",
@@ -282,103 +227,7 @@ def main() -> int:
             page["headline"] = dict(block_id=headline)
         return dict(page=page, page_revision=revision, status=status)
 
-    kit_blocks = [copy.deepcopy(item["samples"][0]["block"]) for item in catalogue]
-    kit_blocks += [
-        dict(
-            type="text", id="prose", text="Read the [release evidence](/files/tickets/offline-1/kit-proof.md)."
-        ),
-        dict(
-            type="grid",
-            id="grid",
-            blocks=[
-                dict(
-                    type="metrics",
-                    id="metric",
-                    items=[dict(label="Activation", value="35%", change="+2 pp", tone="good")],
-                ),
-                dict(
-                    type="properties", id="properties", items=[dict(label="Owner", value="Chief")]
-                ),
-            ],
-        ),
-        dict(
-            type="section",
-            id="section",
-            title="Next steps",
-            summary="Use the same page kit.",
-            blocks=[
-                dict(
-                    type="callout",
-                    id="callout",
-                    tone="attention",
-                    title="Check the evidence",
-                    text="Source history is partial.",
-                )
-            ],
-        ),
-        dict(
-            type="segmented",
-            id="views",
-            views=[
-                dict(
-                    id="plan",
-                    label="Plan",
-                    blocks=[
-                        dict(
-                            type="rows",
-                            id="rows",
-                            items=[
-                                dict(
-                                    title="Investigate",
-                                    detail="Read the report",
-                                    status="In progress",
-                                    tone="attention",
-                                    meta="Today",
-                                )
-                            ],
-                        )
-                    ],
-                ),
-                dict(
-                    id="status",
-                    label="Status",
-                    blocks=[dict(type="status", id="status", label="Ready", tone="good")],
-                ),
-            ],
-        ),
-        dict(
-            type="chart",
-            id="number",
-            kind="number",
-            placement="primary",
-            title="Reading only",
-            target=10,
-            series=[dict(name="Current", points=[dict(label="Today", value=8)])],
-        ),
-    ]
-    pages: dict[str, dict[str, Any]] = (
-        {"chief": holder_page([copy.deepcopy(words_chart)] + kit_blocks, "words", "attention")}
-        if PAGES_SMOKE
-        else {}
-    )
-    if TABLE_SCROLL_SMOKE:
-        tickets["offline-1"]["pending_proposal"]["body"] = (
-            "[Open table evidence](/files/tickets/offline-1/table-proof.md)"
-        )
-    table_proof = dict(
-        type="table", id="scroll-proof", caption="Table scroll proof",
-        columns=["Track", "Owner", "Reading", "Evidence"],
-        rows=[
-            ["First shared row", "Chief of Staff", "120",
-             "A wide evidence cell that stays in its column"],
-            ["Second shared row", "Release manager", "240",
-             "Another wide evidence cell with its original row"],
-        ],
-        cell_tones=[
-            ["neutral", "good", "good", "neutral"],
-            ["neutral", "attention", "good", "neutral"],
-        ],
-    )
+    pages: dict[str, dict[str, Any]] = {}
     manual: dict[str, Any] = dict(
         measure_id="words",
         definition_revision=1,
@@ -389,19 +238,13 @@ def main() -> int:
         observation=dict(value=400),
         latest_observation=dict(value=400),
     )
-    manual_receipts: dict[str, Any] = {}
     decision_receipts: dict[str, dict[str, Any]] = {}
     state: dict[str, Any] = {
         "review_skips": {},
         "offline": False,
         "artifact_revision": False,
         "page_posts": [],
-        "slow": (
-            not REVIEW_COMPLETION and not PAGES_SMOKE
-            and not REACHABILITY_SMOKE and not DESIGN_REVIEW and not MACHINE_NAMES_SMOKE
-            and not USAGE_CARDS_SMOKE
-        ),
-        "usage_refreshed": [],
+        "slow": not REACHABILITY_SMOKE and not DESIGN_REVIEW,
         "writes": [],
         "messages": [],
         "recording": None,
@@ -423,8 +266,8 @@ def main() -> int:
         "agent_messages": 0,
     }
     state.update(
-        read_through=3 if TABLE_SCROLL_SMOKE else 1,
-        historical_read=TABLE_SCROLL_SMOKE,
+        read_through=1,
+        historical_read=False,
         new_message=False,
         refused=False,
         review_owner="chief",
@@ -530,8 +373,7 @@ def main() -> int:
         }
     if REVIEW_MESSAGES:
         state["slow"] = False
-        if not REVIEW_LONG:
-            tickets = {"offline-1": tickets["offline-1"]}
+        tickets = {"offline-1": tickets["offline-1"]}
         tickets["offline-1"]["pending_proposal"]["created_at"] = 2
     if REVIEW_QUEUE:
         manifest["worker_types"][0]["stages"][0]["gating_field"] = "wireframe"
@@ -553,12 +395,6 @@ def main() -> int:
         manifest["worker_types"][0]["stages"][0]["gating_field"] = "wireframe"
         tickets["offline-1"]["pending_proposal"]["body"] = (
             "The proof is in the [dock evidence](/files/tickets/offline-1/dock-proof.md)."
-        )
-    if FADE_REVIEW:
-        tickets["offline-1"]["pending_proposal"]["body"] += "\n\n" + "\n\n".join(
-            f"Fade boundary paragraph {index}. Read the proposal, add a note, then review and merge. "
-            "This repeated text must disappear smoothly above the pinned note bar."
-            for index in range(1, 19)
         )
     if ARTIFACT_LINKS_PROOF:
         state["slow"] = False
@@ -930,8 +766,7 @@ def main() -> int:
             message_owner = owner == "ticket" and ticket["id"] == "offline-1"
             proposal = None if message_owner else ticket["pending_proposal"]
             records[("ticket", ticket["id"])] = ticket_record(ticket, proposal)
-            if (proposal and (not PAGES_SMOKE or TABLE_SCROLL_SMOKE)
-                    and ticket.get("ceiling_holder", {}).get("kind", "owner") == "owner"):
+            if proposal and ticket.get("ceiling_holder", {}).get("kind", "owner") == "owner":
                 cards[("ticket", ticket["id"])] = proposal["created_at"]
                 part(("ticket", ticket["id"]))["proposal"] = True
         conversations = [("stub", state["read_through"], None)]
@@ -958,7 +793,7 @@ def main() -> int:
                     "chief",
                     "history",
                     False,
-                    None if state["historical_read"] else 20 if REVIEW_LONG else 5,
+                    None if state["historical_read"] else 5,
                 ),
             ]
             conversations = [
@@ -1179,113 +1014,64 @@ def main() -> int:
                                 message=unread, ask=question))
         return dict(available=True, installation_id="fixture", counts=counts, entries=entries)
 
-    def view_snapshot(request: dict[str, Any]) -> dict[str, Any]:
-        """The server's scoped view for this fixture: owners, rail windows, counts."""
-        records, order, _ = review_fixture()
-
-        windows = []
-        for window in request["windows"]:
+    def window_contents(window):
+        members = []
+        if (
+            DESIGN_REVIEW and window["section"] == "rail_tickets"
+            and window["owner"]["kind"] == "chief"
+        ):
+            members = [("ticket", key) for key in tickets][:window["limit"]]
+        if DESIGN_REVIEW and window["section"] == "rail_parents":
+            members = [
+                ("manager", key) for key in ["design-panels", "design-wren", "design-write"]
+            ]
+        previous_anchor = next_anchor = None
+        total = len(members) if DESIGN_REVIEW else 0
+        if state.get("workspace_fixture"):
+            section = window["section"]
+            owner_id = (window.get("owner") or {}).get("id")
             members = []
-            if (
-                DESIGN_REVIEW and window["section"] == "rail_tickets"
-                and window["owner"]["kind"] == "chief"
-            ):
-                members = [("ticket", key) for key in tickets][:window["limit"]]
-            if DESIGN_REVIEW and window["section"] == "rail_parents":
+            if section == "rail_parents":
                 members = [
-                    ("manager", key) for key in ["design-panels", "design-wren", "design-write"]
+                    ("manager", key)
+                    for key in (
+                        ["science"] if state["workspace_moved"] else ["wren", "science"]
+                    )
+                    + state["workspace_reopened"]
                 ]
-            previous_anchor = next_anchor = None
-            total = len(members) if DESIGN_REVIEW else 0
-            if state.get("workspace_fixture"):
-                section = window["section"]
-                owner_id = (window.get("owner") or {}).get("id")
-                members = []
-                if section == "rail_parents":
-                    members = [
-                        ("manager", key)
-                        for key in (
-                            ["science"] if state["workspace_moved"] else ["wren", "science"]
-                        )
-                        + state["workspace_reopened"]
-                    ]
-                elif section == "rail_tickets":
-                    ids = [
-                        key
-                        for key, ticket in tickets.items()
-                        if (ticket["proof_parent"] or "chief") == owner_id and key != "page-two"
-                    ]
-                    if owner_id == "wren" and state["workspace_pages"]:
-                        if window.get("anchor") == "workspace-next":
-                            ids = ["page-two"]
-                            previous_anchor = "workspace-first"
-                        else:
-                            next_anchor = "workspace-next"
-                    members = [("ticket", key) for key in ids]
-                elif section == "settled":
-                    members = [
-                        ("manager", key)
-                        for key in ["settled-one", "settled-two"]
-                        if key not in state["workspace_reopened"]
-                    ]
-                total = len(members) + (1 if next_anchor else 4 if previous_anchor else 0)
-                state["workspace_requests"].append(copy.deepcopy(window))
-            windows.append(
-                {
-                    "window_id": json.dumps([window["section"], window["owner"]]),
-                    "request": window,
-                    "members": [{"kind": kind, "id": identity} for kind, identity in members],
-                    "total": total,
-                    "previous": previous_anchor,
-                    "next": next_anchor,
-                    "forward_overlap": None,
-                    "backward_overlap": None,
-                }
-            )
-        content = {
-            "records": list(records.values()),
-            "windows": windows,
-            "counts": {
-                "running_conversations": 7 if REVIEW_COMPLETION else 4 if REVIEW_QUEUE else 0,
-                "out_claims": 0,
-                "review": len(order),
-                "unread": 0,
-                "settled": 2 - len(state["workspace_reopened"])
-                if state.get("workspace_fixture")
-                else 0,
-            },
-        }
-        version = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
-        return {
-            "event": "snapshot",
-            "wire_version": 3,
-            "projection_version": 8,
-            "view_id": "fixture",
-            "scope_generation": request["scope_generation"],
-            "ordering_generation": "fixture",
-            "coverage": {
-                "scope": "fixture",
-                "schema_version": 11,
-                "semantics": "attention-knowledge-v11-recap-freshness",
-                "epoch": "fixture",
-                "revision": "1",
-            },
-            "content_version": version,
-            "mode": "current",
-            "authority": {
-                "delivery_session_id": "fixture",
-                "availability": {"state": "current", "generation": "1", "reason": None},
-                "permit": {
-                    "scope": "fixture",
-                    "runtime_epoch": "fixture",
-                    # One installation per run: the phone keeps its Review skips per
-                    # installation, so a run never sees an earlier run's skips.
-                    "installation_id": INSTALLATION_ID,
-                    "generation": "1",
-                },
-            },
-            "content": content,
-        }
+            elif section == "rail_tickets":
+                ids = [
+                    key
+                    for key, ticket in tickets.items()
+                    if (ticket["proof_parent"] or "chief") == owner_id and key != "page-two"
+                ]
+                if owner_id == "wren" and state["workspace_pages"]:
+                    if window.get("anchor") == "workspace-next":
+                        ids = ["page-two"]
+                        previous_anchor = "workspace-first"
+                    else:
+                        next_anchor = "workspace-next"
+                members = [("ticket", key) for key in ids]
+            elif section == "settled":
+                members = [
+                    ("manager", key)
+                    for key in ["settled-one", "settled-two"]
+                    if key not in state["workspace_reopened"]
+                ]
+            total = len(members) + (1 if next_anchor else 4 if previous_anchor else 0)
+            state["workspace_requests"].append(copy.deepcopy(window))
+        return members, total, previous_anchor, next_anchor
+
+    def view_snapshot(request: dict[str, Any]) -> dict[str, Any]:
+        records, order, _ = review_fixture()
+        return navigation_stub.snapshot(
+            request, INSTALLATION_ID,
+            records=records.values(),
+            window_contents=window_contents,
+            running_conversations=4 if REVIEW_QUEUE else 0,
+            review=len(order),
+            settled=2 - len(state["workspace_reopened"]) if state.get("workspace_fixture") else 0,
+        )
 
     def row(message: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -1441,25 +1227,6 @@ def main() -> int:
                 with lock:
                     self.respond(review_queue())
                 return
-            if MACHINE_NAMES_SMOKE and path == "/api/machines":
-                self.respond({"machines": [{"machine_id": "mac-names-proof", "name": state.get("machine_name", "Mac 1")}]})
-                return
-            if USAGE_CARDS_SMOKE and path == "/api/machines":
-                self.respond({"machines": [
-                    {"machine_id": "home", "name": "VPS 1", "available": True},
-                    {"machine_id": "mac-1", "name": "Mac 1", "available": True},
-                    {"machine_id": "mac-2", "name": "Mac 2", "available": False},
-                ]})
-                return
-            if USAGE_CARDS_SMOKE and path == "/api/conversation/usage/limits":
-                self.respond(usage_cards_limits(bool(state["usage_refreshed"])))
-                return
-            if USAGE_CARDS_SMOKE and path == "/proof/usage-cards/refreshed":
-                self.respond({"machines": state["usage_refreshed"]})
-                return
-            if MACHINE_NAMES_SMOKE and path == "/api/executor/health":
-                self.respond({"mode": "remote", "connection_state": "disconnected", "last_contact_at_ms": None})
-                return
             if path.startswith("/proof/"):
                 name = path.removeprefix("/proof/")
                 if APPROVAL_FEEDBACK and name.startswith("approval/"):
@@ -1509,11 +1276,6 @@ def main() -> int:
                             self.respond({}, 400)
                             return
                     self.respond({})
-                    return
-                if MACHINE_NAMES_SMOKE and name == "machine-name/rename":
-                    with lock:
-                        state["machine_name"] = "Studio"
-                    self.respond({"name": "Studio"})
                     return
                 if REVIEW_MESSAGES and name in ("review-open-chief", "review-open-summary"):
                     if not native_control_allowed():
@@ -1730,18 +1492,6 @@ def main() -> int:
                         ticket["ceiling_holder"] = {"kind": "chief", "id": "chief"}
                         ticket["pending_proposal"]["proposal_id"] += 1
                         ticket["proof_revision"] = ticket.get("proof_revision", 1) + 1
-                elif REVIEW_LONG and name == "review-long-older":
-                    with lock:
-                        for index in range(1, 16):
-                            older = copy.deepcopy(tickets["offline-4"])
-                            older.update(id=f"older-{index}", title=f"Older {index}")
-                            older["pending_proposal"].update(created_at=index / 100, proposal_id=1)
-                            tickets[older["id"]] = older
-                elif REVIEW_LONG and name.startswith("review-long-change/"):
-                    with lock:
-                        ticket = tickets[name.split("/", 1)[1]]
-                        ticket["pending_proposal"]["proposal_id"] += 1
-                        ticket["proof_revision"] = ticket.get("proof_revision", 1) + 1
                 elif REVIEW_QUEUE and name == "review-refuse-decisions":
                     state["refuse_decisions"] = True
                 elif REVIEW_QUEUE and name == "ask-answers":
@@ -1812,7 +1562,7 @@ def main() -> int:
                             break
                 elif name == "stop":
                     stop_clip()
-                elif (REVIEW_QUEUE or FADE_REVIEW) and name.startswith("screenshot/"):
+                elif REVIEW_QUEUE and name.startswith("screenshot/"):
                     if not native_control_allowed():
                         self.respond({"error": "An owned device and active turn are required"}, 409)
                         return
@@ -1877,37 +1627,6 @@ def main() -> int:
                     )
                 )
                 return
-            if TABLE_SCROLL_SMOKE and not state.get("workspace_fixture") and path == "/api/headlines":
-                self.respond(dict(
-                    headlines=[], status_date="2026-11-04", next_refresh_at=time.time() + 3600
-                ))
-                return
-            if TABLE_SCROLL_SMOKE and path == "/api/managers/chief/page":
-                self.respond(dict(
-                    page=dict(kind="headroom.page", version=1, blocks=[table_proof]),
-                    page_revision=1,
-                ))
-                return
-            if TABLE_SCROLL_SMOKE and path == "/api/managers/chief/page/readings":
-                self.respond(dict(
-                    page_id="chief", revision=1, status="good", status_date="2026-11-04",
-                    next_refresh_at=time.time() + 3600, values=[], sources=[], charts={},
-                ))
-                return
-            if TABLE_SCROLL_SMOKE and path in (
-                "/files/tickets/offline-1/table-proof.md",
-                "/files/tickets/offline-1/nested-proof.md",
-            ):
-                content = (
-                    b"# Table artifact proof\n\n[Next artifact](nested-proof.md)"
-                    if path.endswith("/table-proof.md") else b"# Nested artifact proof"
-                )
-                self.send_response(200)
-                self.send_header("Content-Type", "text/markdown")
-                self.send_header("Content-Length", str(len(content)))
-                self.end_headers()
-                self.wfile.write(content)
-                return
             if ARTIFACT_DOCK_SMOKE and path == "/api/artifact-catalog/ticket/offline-1":
                 self.respond(dict(revision="dock", directory="", offset=0, total=3, entries=[
                     dict(key=f"managed:{name}", path=name, label=name, kind="2",
@@ -1923,10 +1642,7 @@ def main() -> int:
                     ("# Dock artifact proof\n\n" + DOCK_MARKDOWN
                      + "\n[Nested dock artifact](nested-dock.md)\n"
                      + ("\nRevised dock evidence\n" if state["artifact_revision"] else "")
-                     + ("\n\n" + "\n\n".join(
-                         f"Artifact boundary paragraph {index}. The preview scrolls beneath its shared note dock."
-                         for index in range(1, 19)
-                     ) if FADE_REVIEW else "")).encode()
+                    ).encode()
                     if path.endswith("/dock-proof.md") else b"# Nested dock proof"
                 )
                 self.send_response(200)
@@ -1935,7 +1651,7 @@ def main() -> int:
                 self.end_headers()
                 self.wfile.write(content)
                 return
-            if (PAGES_SMOKE or state.get("workspace_fixture")) and path == "/api/headlines":
+            if state.get("workspace_fixture") and path == "/api/headlines":
                 self.respond(
                     dict(
                         headlines=headlines(),
@@ -1948,7 +1664,7 @@ def main() -> int:
                 "chief" if path.startswith("/api/managers/chief/") else
                 path.split("/")[3] if path.startswith("/api/managers/") else None
             )
-            if (PAGES_SMOKE or state.get("workspace_fixture")) and holder in pages and (
+            if state.get("workspace_fixture") and holder in pages and (
                 path.endswith("/page") or path.endswith("/page/readings")
             ):
                 saved = pages[holder]
@@ -1984,14 +1700,12 @@ def main() -> int:
                     )
                 )
                 return
-            if (
-                PAGES_SMOKE or state.get("workspace_fixture")
-            ) and path == "/api/measures/words/manual-state":
+            if state.get("workspace_fixture") and path == "/api/measures/words/manual-state":
                 response = copy.deepcopy(manual)
                 response["date"] = query.get("date", [manual["date"]])[0]
                 self.respond(response)
                 return
-            if (PAGES_SMOKE or state.get("workspace_fixture")) and path == "/files/tickets/offline-1/kit-proof.md":
+            if state.get("workspace_fixture") and path == "/files/tickets/offline-1/kit-proof.md":
                 content = b"# Release evidence\nNative page artifact."
                 self.send_response(200)
                 self.send_header("Content-Type", "text/markdown")
@@ -2298,7 +2012,6 @@ def main() -> int:
             ):
                 value = {
                     "backend_key": "codex",
-                    **({"machine_id": "mac-names-proof"} if MACHINE_NAMES_SMOKE else {}),
                     "model": "sol",
                     "held_prompts": [],
                     "owner_read_through_sequence": 0
@@ -2341,7 +2054,7 @@ def main() -> int:
                 path.split("/")[3]
                 if path.startswith("/api/managers/") and path.endswith("/page") else None
             )
-            if not (PAGES_SMOKE or state.get("workspace_fixture")) or holder not in pages:
+            if not state.get("workspace_fixture") or holder not in pages:
                 self.respond({}, 404)
                 return
             with lock:
@@ -2363,12 +2076,6 @@ def main() -> int:
             if self.disconnected():
                 return
             path = urlparse(self.path).path
-            if USAGE_CARDS_SMOKE and path == "/api/conversation/backends/refresh":
-                self.rfile.read(int(self.headers.get("Content-Length", "0")))
-                with lock:
-                    state["usage_refreshed"].append(parse_qs(urlparse(self.path).query).get("machine_id", [""])[0])
-                self.respond({"backends": [], "usage_outcomes": []})
-                return
             if path == "/files/tickets/offline-1/page-post" and REVIEW_MESSAGES:
                 self.rfile.read(int(self.headers.get("Content-Length", "0")))
                 origin = self.headers.get("Origin")
@@ -2462,35 +2169,6 @@ def main() -> int:
                     else:
                         self.respond(dict(error=dict(message="Unexpected update target")), 409)
                         return
-                elif PAGES_SMOKE and path == "/api/measures/words/manual-writes":
-                    identity = body["request_id"]
-                    if identity in manual_receipts:
-                        self.respond(manual_receipts[identity])
-                        return
-                    if (
-                        body["operation"] == "replace"
-                        and body["expected_write_revision"] != manual["write_revision"]
-                    ):
-                        self.respond(dict(error=dict(message="This reading changed.")), 409)
-                        return
-                    value_number = (
-                        body["value"]
-                        if body["operation"] == "replace"
-                        else manual["observation"]["value"] + body["delta"]
-                    )
-                    manual.update(
-                        date=body["date"],
-                        observation=dict(value=value_number),
-                        latest_observation=dict(value=value_number),
-                        write_revision=manual["write_revision"] + 1,
-                    )
-                    value = dict(
-                        receipt=dict(request_id=identity, date=body["date"]),
-                        state=copy.deepcopy(manual),
-                        replayed=False,
-                    )
-                    manual_receipts[identity] = value
-                    state["writes"].append(dict(path=path, body=body))
                 elif REVIEW_MESSAGES and path.endswith("/owner-read"):
                     state["writes"].append(body)
                     if "/history/" in path:
@@ -2623,10 +2301,8 @@ def main() -> int:
     (output / "stub-url.txt").write_text(url)
     env = os.environ.copy()
     env["TEST_RUNNER_PANELS_OFFLINE_STUB_URL"] = url
-    env["TEST_RUNNER_PANELS_REVIEW_COMPLETION"] = "1" if REVIEW_COMPLETION else "0"
     env["TEST_RUNNER_PANELS_REVIEW_SPLIT"] = "1" if REVIEW_SPLIT else "0"
     env["TEST_RUNNER_PANELS_REVIEW_QUEUE"] = "1" if REVIEW_QUEUE else "0"
-    env["TEST_RUNNER_PANELS_REVIEW_LONG"] = "1" if REVIEW_LONG else "0"
     control = None
     if REACHABILITY_SMOKE or UPDATES_SMOKE:
         port = server.server_port

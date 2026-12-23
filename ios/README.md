@@ -396,6 +396,25 @@ regression checks. Use the existing fixture harnesses with `--review` and an
 explicit method. Each method names its fixture boundary. The release scheme
 keeps the five permanent methods above.
 
+The offline simulator server (`ios/scripts/test-offline-simulator.py`) serves fictional
+data on loopback. Start a fresh server for each method. Set the mode below to `1`
+and select the method with `PANELS_OFFLINE_TEST`. Selecting `testSplitCardsSkipAndReturn`
+also sets its mode automatically.
+
+| Mode | Screen test |
+| --- | --- |
+| No mode set | `testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses` |
+| `PANELS_REACHABILITY_SMOKE` | `testConnectionReasonsCoverBannerAndRecover` |
+| `PANELS_REPLACEMENT_SMOKE` | `testOwnerReplacementAgainstLocalStub` |
+| `PANELS_ARTIFACT_LINKS_PROOF` | `testArtifactLinksOpenOnlyAfterTap` |
+| `PANELS_REVIEW_MESSAGES` | `testUnreadReplyRefusalQueueAndHistoricalNavigation`, `testFirstTapReplyWhileUnreadRefreshWaits` |
+| `PANELS_REVIEW_SPLIT` | `testSplitCardsSkipAndReturn`, `testReviewSelectionClearsRetainedArtifactPath` |
+| `PANELS_REVIEW_QUEUE` | `testCardsNeverReadActOffline` |
+| `PANELS_ARTIFACT_DOCK_SMOKE` | `testDocksOnABadConnection`, `testCopyTextWithoutLosingNavigation` |
+| `PANELS_APPROVAL_FEEDBACK` | `testFirstTapApprovalFeedback` |
+| `PANELS_DESIGN_REVIEW` | `testDestinationsBackSwipeAndOneComposer`, `testPinnedDecisionsStayReachableAtLargestText` |
+| `PANELS_UPDATES_SMOKE` | `testUpdateCardAndTargetedRetry` |
+
 Every screen method needs a native reason in [the test inventory](../scripts/test-inventory.json).
 This applies to opt-in methods and any standalone screen harness as well.
 The required pull request check verifies the inventory and the iPhone ceiling.
@@ -1315,13 +1334,8 @@ the app never retries a measurement write by itself. There is no Saved toast.
 Run `ios/scripts/test-offline.sh` for the Foundation checks. That host evaluates
 the current web chart catalogue and curve functions as an independent comparison
 for the native presentation code; it requires this worktree's web dependencies.
-The existing simulator fixture host supports `PANELS_PAGES_SMOKE=1`, which serves a
-Chief page with the chart catalogue and a manual chart. Supply an already booted assigned simulator,
-a separate task bundle ID, lane lock name and output directory through its
-`PANELS_OFFLINE_DEVICE`, `PANELS_OFFLINE_BUNDLE`, `PANELS_OFFLINE_LANE` and
-`PANELS_OFFLINE_OUTPUT` settings. It uses loopback data and no live writes.
 
-The one-off update review uses the same loopback fixture and `PanelsReview` scheme.
+The one-off update review uses the offline loopback fixture and the `PanelsReview` scheme.
 Run it with the assigned device, separate bundle, lane lock, and worktree output directory:
 
 ```sh
@@ -1483,9 +1497,8 @@ selection handles cannot skip a card. Text sizes remain unchanged.
 The one-off `TextSelectionTests/testCopyTextWithoutLosingNavigation` walk reuses the
 `PanelsReview` scheme and `PANELS_ARTIFACT_DOCK_SMOKE=1` fixture. It copies and pastes
 real titles, recaps and a Review message through system menus, copies a chat message with a
-long press, then verifies row taps, Review swipes and list text. Its second walk uses `PANELS_PAGES_SMOKE=1` to copy a
-Chief page reading and a native navigation title. These walks add no permanent release
-test or fixture host. A stationary long press on a line chart offers native Copy
+long press, then verifies row taps, Review swipes and list text.
+A stationary long press on a line chart offers native Copy
 for its inspected readout. A moving finger retains chart inspection.
 
 Each visible screen owns focus for its conversation fields and decision notes.
