@@ -2,7 +2,9 @@ import { animate, calm, face, load_characters, paint_characters, picture } from 
 import { EXAMPLES, type Example, type ExampleWorker } from "./examples";
 import { html } from "./html";
 
-const TOUR_STEP_MS = 3800, FIRST_LOCKER_MS = 1300, LOCKER_CLOSE_MS = 520;
+/** Review's own move (DEPTH_SHIFT and EASE in the app), slower, because this one plays without a press. */
+const GLIDE_MS = 520, GLIDE_EASE = "cubic-bezier(0.22, 0.61, 0.2, 1)", UNDER = "-30%";
+const TOUR_STEP_MS = 4200, FIRST_LOCKER_MS = 1300, LOCKER_CLOSE_MS = 520;
 /** The doors on `lockers.webp`, in its pixels: 1536 by 1024, at half size. */
 const DOOR_X = [256, 379, 502, 625], DOOR_Y = [63, 255], DOOR_WIDTH = 112, DOOR_HEIGHT = 181;
 
@@ -47,23 +49,40 @@ function show_lockers(): void {
 
 const on_screen = (example: Example) => {
   const column = EXAMPLES.indexOf(example);
-  return html`${picture(example, 260, 2)}<h3>${example.title}</h3><p>${example.line}</p><div class="tvc">${shown_workers(example).map((worker, row) =>
-    html`<span><i style="background-position:${column / 7 * 100}% ${row / 3 * 100}%"></i><span>${name_and_job(worker)}</span></span>`)}</div>`;
+  return html`<div class="tv-page">${picture(example, 260, 2)}<h3>${example.title}</h3><p>${example.line}</p><div class="tvc">${shown_workers(example).map((worker, row) =>
+    html`<span><i style="background-position:${column / 7 * 100}% ${row / 3 * 100}%"></i><span>${name_and_job(worker)}</span></span>`)}</div></div>`;
 };
 function show_screen(): void {
   let current = EXAMPLES[0]!;
-  stage.innerHTML = html`<div class="tv"><div class="tv-l">${EXAMPLES.map((example) =>
+  stage.innerHTML = html`<div class="tv"><div class="tv-l"><i class="tv-mark"></i>${EXAMPLES.map((example) =>
     html`<button data-tv="${example.id}" aria-pressed="${example === current}"><span class="fc" style="background:var(--${example.colour}-deep)">${face(example, 46)}</span>${example.title}</button>`)}</div><div class="tv-r">${on_screen(current)}</div></div>`.text;
   const screen = stage.querySelector<HTMLElement>(".tv")!, right = stage.querySelector<HTMLElement>(".tv-r")!;
+  const list = stage.querySelector<HTMLElement>(".tv-l")!, mark = stage.querySelector<HTMLElement>(".tv-mark")!;
+  const place_mark = () => {
+    const button = list.querySelector<HTMLElement>("[aria-pressed=true]")!;
+    mark.style.cssText = `width:${button.offsetWidth}px;height:${button.offsetHeight}px;transform:translate(${button.offsetLeft}px,${button.offsetTop}px)`;
+    if (list.scrollWidth > list.clientWidth)
+      list.scrollTo({ left: button.offsetLeft - (list.clientWidth - button.offsetWidth) / 2, behavior: calm.matches ? "auto" : "smooth" });
+  };
+  new ResizeObserver(place_mark).observe(list);
+  /** The next page comes over the last one from the right, as in Review. */
   const show = (example: Example) => {
+    if (example === current) return;
     current = example;
     for (const button of stage.querySelectorAll<HTMLElement>("[data-tv]"))
       button.setAttribute("aria-pressed", String(button.dataset.tv === example.id));
-    right.innerHTML = on_screen(example).text;
+    place_mark();
+    const last = right.lastElementChild!;
+    right.insertAdjacentHTML("beforeend", on_screen(example).text);
+    const next = right.lastElementChild!;
+    last.setAttribute("aria-hidden", "true");
     paint_characters();
-    [...right.children].forEach((part, index) => animate(part,
-      [{ opacity: 0, transform: index ? "translateY(8px)" : "none" }, { opacity: 1, transform: "none" }],
-      320, { delay: index * 35, fill: "backwards" }));
+    const options = { easing: GLIDE_EASE, fill: "both" } as const;
+    animate(last, [{ transform: getComputedStyle(last).transform }, { transform: `translateX(${UNDER})` }], GLIDE_MS, options);
+    animate(last, [{ filter: "brightness(1)" }, { filter: "brightness(.86)" }], GLIDE_MS, options);
+    void animate(next, [{ transform: "translateX(100%)" }, { transform: "none" }], GLIDE_MS, options).finished.then(() => {
+      while (right.firstElementChild !== next && next.isConnected) right.firstElementChild!.remove();
+    });
   };
   const tour = setInterval(() => {
     if (in_view && !calm.matches && !document.hidden && !screen.matches(":hover,:focus-within"))
@@ -101,10 +120,14 @@ addEventListener("DOMContentLoaded", () => {
     { avatar: { character: "centurion", eyes: "deadpan" }, colour: "colour-steel" },
     { avatar: { character: "wizard", eyes: "round" }, colour: "colour-1" },
     { avatar: { character: "toadstool", eyes: "deadpan" }, colour: "colour-2" },
+    { avatar: { character: "diver", eyes: "round" }, colour: "colour-4" },
+    { avatar: { character: "officer", eyes: "skeptic" }, colour: "colour-6" },
+    { avatar: { character: "ghost", eyes: "lizard" }, colour: "colour-5" },
+    { avatar: { character: "painter", eyes: "stern" }, colour: "colour-9" },
   ] as const;
   for (const look of faces)
-    for (const slot of document.querySelectorAll(`[data-face="${look.avatar.character}"]`))
-      slot.outerHTML = face(look, 36).text;
+    for (const slot of document.querySelectorAll<HTMLElement>(`[data-face="${look.avatar.character}"]`))
+      slot.outerHTML = face(look, Number(slot.dataset.px ?? 36)).text;
   paint_characters();
   void load_characters(faces);
 });
