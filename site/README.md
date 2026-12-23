@@ -1,8 +1,8 @@
 # Website
 
-`index.html` is the Regular Staff landing page. The font, the brand marks and the pictures of its rooms are inside it, and it makes no outside requests. The app faces and the package examples use files in `characters/` and `pictures/` on this website. The package pictures load when the section comes within one screen of the visitor. Use a static server to see them.
+`index.html` is the Regular Staff landing page. The font and the brand marks are inside it, and it makes no outside requests. The rooms, the app faces and the package examples use files in `characters/` and `pictures/` on this website. The browser loads the first picture early and each other room when the visitor comes near it. The package pictures load when the section comes within one screen of the visitor. Use a static server to see them.
 
-Each illustrated room places a transparent picture over HTML and CSS. The picture and the app share a coordinate system. The stage uses a focus box on narrow or upright screens. Keep the canvas inert and give the stage a text description. The first style block is shared with the packages page. Keep landing page scenes in the second block.
+Each illustrated room places a transparent picture over HTML and CSS. The picture and the app share a coordinate system. The stage uses a focus box on narrow or upright screens. The first screen, the agents and the Manager also have an `-upright` picture for phones, with larger holes for the app. A section has a `wide` and an `upright` stage, and CSS shows one of them. Each section sets `--wall` to the colour of the wall in its picture. The walls go from morning light to late sun, then to night. Keep the canvas inert and give the stage a text description. The first style block is shared with the packages page. Keep landing page scenes in the second block.
 
 `packages.html`, served at `/packages`, is the packages page. It is the only page with an outside request: it asks `https://packages.regularstaff.com/packages` for the list, and for one package when a person opens it. [The list](../package_list/README.md) is a separate service. If it does not answer, the page still shows our own examples.
 

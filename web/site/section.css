@@ -1,17 +1,17 @@
 /* ---- The new section on the landing page ---- */
-.room.pks{--h:max(600px,min(66.6vw,100vh));height:var(--h)}
+.room.pks{--h:max(600px,min(66.6vw,100vh));--wall:#ddb99c;height:var(--h)}
 /* The whole scene is always in view. The wall goes on to its left. */
 .scn,.ext{position:absolute;top:0;height:100%;background-image:var(--scene);background-repeat:no-repeat}
 .scn{right:0;aspect-ratio:3/2;background-size:100% 100%;container-type:size;z-index:1}
 .ext{left:0;width:calc(100% - var(--h)*1.5 + 1px);background-size:auto 100%;background-position:0 0;transform:scaleX(-1)}
 .pks.near[data-show=screen]{--scene:url(./pictures/screen.webp)}.pks.near[data-show=lockers]{--scene:url(./pictures/lockers.webp)}
 .pks .txt{max-width:max(220px,calc(100vw - var(--h)*1.02 - 96px))!important}
-.pks h2{font-size:clamp(34px,3.7vw,60px)}
 /* An open door of the first column stands before the wall. The words end before it. */
 @media (min-width:701px){.pks[data-show=lockers] .txt{max-width:max(180px,calc(100vw - var(--h)*1.133 - 84px))!important}.pks[data-show=lockers] h2{font-size:clamp(32px,3.6vw,56px)}}
 @media (min-width:701px) and (max-width:899px){
   .room.pks[data-show=screen]{--h:60vw;min-height:0}
-  .pks[data-show=screen] .txt{left:28px;max-width:calc(38vw - 56px)!important}
+  .pks[data-show=screen] h2{font-size:36px}
+  .pks[data-show=screen] .txt{max-width:calc(38vw - var(--edge) - 28px)!important}
 }
 @media (min-width:701px) and (max-width:1130px){.pks .txt p{font-size:16px}}
 .pks .btn{margin-top:28px}
