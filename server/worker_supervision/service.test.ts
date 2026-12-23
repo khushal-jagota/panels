@@ -166,6 +166,10 @@ test('journals reject nonprivate files and invalid process evidence before signa
   const bytes = await readFile(f.path, 'utf8');
   const other = await setup();
   await chmod(f.path, 0o644);
+  await expect(WorkerSupervisor.create(f.environment, f.root, other.worker)).rejects.toThrow(
+    f.path,
+  );
+  await writeFile(f.path, '{');
   other.native.table.set(20, process_record(20));
   other.native.worker_identity.mockReturnValue({ ticket_id: 'ticket' });
   await expect(WorkerSupervisor.create(f.environment, f.root, other.worker)).rejects.toThrow(
@@ -175,9 +179,22 @@ test('journals reject nonprivate files and invalid process evidence before signa
   await expect(WorkerSupervisor.create(f.environment, f.root, other.worker)).rejects.toThrow(
     'PID 20',
   );
+  for (const [actor, key] of [
+    ['manager', 'manager:m_one'],
+    ['chief', 'chief'],
+  ]) {
+    const env = { ...f.environment, PLAN_ACTOR: actor, PLAN_MANAGER_ID: 'm_one' };
+    other.native.worker_identity.mockReturnValue({ agent_key: key });
+    await expect(WorkerSupervisor.create(env, f.root, other.agent('same'))).rejects.toThrow(
+      'agent PID 20',
+    );
+    const unrelated = await WorkerSupervisor.create(f.environment, f.root, other.worker);
+    await unrelated.cancel_unspawned();
+  }
   other.native.worker_identity.mockReturnValue({ ticket_id: 'another' });
   const started = await WorkerSupervisor.create(f.environment, f.root, other.worker);
   await started.cancel_unspawned();
+  await writeFile(f.path, bytes);
   await chmod(f.path, 0o600);
   await records.read_for_cleanup(f.path, f.runtime);
   await chmod(f.path, 0o644);

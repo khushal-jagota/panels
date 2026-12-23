@@ -32,28 +32,41 @@ export function legacy_notice(
 async function inspect_receipt(
   receipt: Record<string, unknown> | null,
   dependencies: Pick<CleanupReconciliationDependencies, 'runtime' | 'inspect_legacy'>,
-  unresolved: number[],
+  live: number[],
+  scoped = false,
 ): Promise<string | null> {
   if (receipt === null) return null;
   if (receipt.version !== 1 || receipt.attempted !== true)
     return 'The legacy cleanup receipt is unreadable';
   const targets = legacy_targets(receipt.targets);
-  const deadline = dependencies.runtime.clock() + INSPECTION_SECONDS;
-
+  const unresolved: number[] = [];
+  const { runtime } = dependencies;
   for (const target of targets) {
+    const key = JSON.stringify([target.process_id, target.started]);
+    const previous = runtime.legacy_processes.get(key);
+    if (previous === 'gone') continue;
+    if (scoped && previous === 'unknown') {
+      unresolved.push(target.process_id);
+      continue;
+    }
     try {
-      if (await retry_inspection(() => dependencies.inspect_legacy(target, deadline)))
-        unresolved.push(target.process_id);
+      const alive = await retry_inspection(() =>
+        dependencies.inspect_legacy(target, runtime.clock() + INSPECTION_SECONDS),
+      );
+      runtime.legacy_processes.set(key, alive ? 'live' : 'gone');
+      if (!alive) continue;
+      live.push(target.process_id);
     } catch (error) {
+      runtime.legacy_processes.set(key, 'unknown');
       console.warn(
         `Legacy Worker process inspection failed pid=${target.process_id}:`,
         failure_detail(error),
       );
-      unresolved.push(target.process_id);
     }
+    unresolved.push(target.process_id);
   }
   return unresolved.length
-    ? `Unassigned legacy Worker processes need cleanup: PID ${unresolved.join(', ')}`
+    ? `Check legacy process identities for PID ${unresolved.join(', ')}`
     : null;
 }
 
@@ -119,7 +132,7 @@ export function snapshot_cleanup(
         observed_records.add(key);
       },
     })) {
-      if (uncertain.ticket_id !== null && uncertain.conversation_id !== null)
+      if (uncertain.ticket_id && uncertain.conversation_id !== null)
         add(uncertain.ticket_id, uncertain.conversation_id, uncertain.reason);
       else problems.push(uncertain);
     }
@@ -132,15 +145,23 @@ export function snapshot_cleanup(
         join(paths.run, LEGACY_CLEANUP_RECEIPT),
       );
       legacy_attempted = receipt?.version === 1 && receipt.attempted === true;
-      const notice = await inspect_receipt(receipt, dependencies, legacy);
-      if (notice !== null) problems.push({ ticket_id: null, reason: notice });
+      const notice = await inspect_receipt(
+        receipt,
+        dependencies,
+        legacy,
+        options.ticket_id !== undefined,
+      );
+      if (notice !== null) {
+        if (legacy_attempted) notices.push(notice);
+        else problems.push({ ticket_id: null, reason: notice });
+      }
     } catch {
       const reason = `Cannot read Worker cleanup receipt ${join(paths.run, LEGACY_CLEANUP_RECEIPT)}`;
       problems.push({ ticket_id: null, reason });
       legacy_attempted = false;
     }
     for (const problem of problems)
-      if (problem.ticket_id === null) {
+      if (!problem.ticket_id) {
         notices.push(problem.reason);
         if (!problem.record_path) console.warn(problem.reason);
       }
@@ -160,7 +181,7 @@ export function snapshot_cleanup(
             ? new Set(source_evidence.map((entry) => entry.ticket_id))
             : [options.ticket_id];
         for (const ticket of tickets) add(ticket, '', reason);
-      } else if (options.ticket_id === undefined || options.ticket_id === ticket_id)
+      } else if (ticket_id && (options.ticket_id === undefined || options.ticket_id === ticket_id))
         add(ticket_id, '', reason);
     }
     const modern_keys = new Set(modern.map(reference_key));

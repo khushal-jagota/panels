@@ -360,6 +360,10 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     await writeFile(broken, '{"ticket_id":"t_bad"}', { mode: 0o600 });
     expect((await scoped('t_bad')).uncertainties[0]?.reason).toContain(broken);
     expect((await scoped('t_unknown')).uncertainties).toEqual([]);
+    await writeFile(broken, '{"ticket_id":""}');
+    await runner.refresh_worker_cleanup();
+    expect(runner.legacy_cleanup_notice).toContain(broken);
+    expect(runner.cleanup_uncertainties.some((item) => item.ticket_id === '')).toBe(false);
     await writeFile(broken, '{');
     const try_start = async (id: string) => {
       const command = start(id, 't_' + id);
@@ -416,7 +420,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
       await ended;
     }
     const fail = vi.spyOn(primitives, 'snapshot').mockRejectedValue(new Error('offline'));
-    expect((await scoped('t_unknown')).uncertainties[0]?.reason).toContain('process list');
+    expect((await scoped('t_unknown')).uncertainties[0]?.reason).toMatch(/process list.*offline/);
     expect(fail).toHaveBeenCalledTimes(3);
     fail.mockRestore();
     const journal = vi.spyOn(cleanup, 'read_commands').mockRejectedValue(new Error('offline'));

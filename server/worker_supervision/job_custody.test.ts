@@ -68,6 +68,9 @@ class Jobs implements WorkerJobPrimitives {
       label: `com.panels.worker.${'a'.repeat(20)}.${token}`,
     };
   }
+  async running_pid() {
+    return this.state === 'running' ? 42 : null;
+  }
   async status() {
     return this.state;
   }
@@ -112,6 +115,24 @@ test('new Mac custody rejects a duplicate and retires by job label despite unava
   ).rejects.toThrow('retained Worker job');
   jobs.state = 'running';
   const record = await records.read(supervisor.path);
+  // A restricted launcher can hide its whole environment even when the job has a PID.
+  const recovered = new WorkerSupervisionRuntime({
+    jobs,
+    primitives: {
+      ...no_process_evidence,
+      snapshot: async () =>
+        new Map([
+          [42, { pid: 42, parent: 1, birth: 'old', group: 42, session: 42, zombie: false }],
+        ]),
+      worker_identity: () => null,
+    },
+  });
+  runtimes.push(recovered);
+  await writeFile(supervisor.path, '{');
+  await expect(
+    WorkerSupervisor.create(environment, root, { runtime: recovered, ...worker_launch }),
+  ).rejects.toThrow('PID 42');
+  await records.write(supervisor.path, record);
   record.state = 'running';
   await records.write(supervisor.path, record);
   expect((await inspect_record(supervisor.path, { runtime: owner })).complete).toBe(false);

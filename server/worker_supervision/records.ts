@@ -57,20 +57,30 @@ export async function read(
   identify?: (ticket: string) => void,
 ): Promise<WorkerProcessRecord> {
   if (!RECORD_NAME.test(basename(path))) throw new Error('Invalid Worker process record name');
-  for (const candidate of [dirname(path), path]) {
-    const info = await lstat(candidate);
-    if (info.uid !== process.getuid!() || (info.mode & 0o077) !== 0 || info.isSymbolicLink())
-      throw new Error('Worker process record is not private and owned');
+  const parent = await lstat(dirname(path));
+  if (!parent.isDirectory()) throw new Error('Worker process record is not private and owned');
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  let value: unknown;
+  let private_record: boolean;
+  try {
+    const info = await file.stat();
+    if (!info.isFile()) throw new Error('Invalid Worker process record');
+    private_record = [parent, info].every(
+      (entry) => entry.uid === process.getuid!() && !(entry.mode & 0o077),
+    );
+    value = parse_numeric_json(await file.readFile('utf8'));
+  } finally {
+    await file.close();
   }
-  const value: unknown = parse_numeric_json(await readFile(path, 'utf8'));
   if (
     value &&
     typeof value === 'object' &&
     'ticket_id' in value &&
-    typeof value.ticket_id === 'string' &&
-    value.ticket_id
+    typeof value.ticket_id === 'string'
   )
     identify?.(value.ticket_id);
+  // Even an untrusted name can hold a start. Only private records can prove a stop.
+  if (!private_record) throw new Error('Worker process record is not private and owned');
   if (
     value === null ||
     typeof value !== 'object' ||

@@ -19,6 +19,8 @@ export class WorkerSupervisionRuntime {
     string,
     { ticket_id: string; child_id?: string | null; incarnation?: string | null }
   >();
+  // The retired receipt cannot gain new processes after migration.
+  readonly legacy_processes = new Map<string, 'live' | 'gone' | 'unknown'>();
   readonly active_jobs = new Set<string>();
   /** Records whose cleanup is still open, with the time of the next try. */
   readonly unfinished = new Map<string, { readonly delay: number; readonly due: number }>();

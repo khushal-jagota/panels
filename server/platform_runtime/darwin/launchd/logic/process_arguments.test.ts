@@ -15,6 +15,12 @@ test('only an exact environment entry after argc arguments authorizes a marker',
   const marker = 'PANELS_WORKER_JOB=com.panels.worker.' + 'b'.repeat(20) + '.' + token;
   const identity = (argv: string[], env: string[]) =>
     process_identity(worker_environment(bytes(argv, env))!, '/machine', new Set([token]), false);
+  expect(identity(['/program'], [marker, 'PLAN_ACTOR=chief'])).toMatchObject({
+    agent_key: 'chief',
+  });
+  expect(
+    identity(['/program'], [marker, 'PLAN_ACTOR=manager', 'PLAN_MANAGER_ID=m_one']),
+  ).toMatchObject({ agent_key: 'manager:m_one' });
   expect(identity(['/program', marker], ['PLAN_TICKET_ID=t_old'])).toBeNull();
   expect(identity(['/program'], [marker, 'PLAN_TICKET_ID=t_old'])).toMatchObject({
     token,

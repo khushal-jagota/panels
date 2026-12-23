@@ -34,6 +34,7 @@ export class LinuxWorkerProcesses implements WorkerProcessPrimitives {
   readonly requires_containment = true;
   readonly #proc_root: string;
   readonly #machine_id: string;
+  #group_prefix?: string;
   readonly #clock: () => number;
   readonly #native: () => LinuxWorkerProcessSupport;
   constructor(
@@ -76,9 +77,19 @@ export class LinuxWorkerProcesses implements WorkerProcessPrimitives {
     const dir = join(this.#proc_root, String(pid));
     try {
       if (statSync(dir).uid !== process.getuid!()) return null;
-      const token = readFileSync(join(dir, 'cgroup'), 'utf8').match(
-        /\/panels-worker-([a-f0-9]{32})(?:\/|$)/m,
-      )?.[1];
+      const membership = readFileSync(join(dir, 'cgroup'), 'utf8').match(/^0::(.*)$/m)?.[1];
+      let token: string | undefined;
+      if (membership?.includes('/panels-worker-')) {
+        if (!this.#group_prefix) {
+          const parent = readFileSync(join(this.#proc_root, 'self/cgroup'), 'utf8').match(
+            /^0::(.*)$/m,
+          )?.[1];
+          if (!parent) throw new Error('Cannot identify the machine control group');
+          this.#group_prefix = join(parent, 'panels-worker-');
+        }
+        if (membership.startsWith(this.#group_prefix))
+          token = membership.slice(this.#group_prefix.length).match(/^([a-f0-9]{32})(?:\/|$)/)?.[1];
+      }
       let folder: string | undefined,
         environment: Buffer = Buffer.alloc(0);
       try {

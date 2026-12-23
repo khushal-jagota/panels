@@ -1,3 +1,4 @@
+import { agent_key } from './logic/process_identity.ts';
 import { start_blockers, type Problem } from './start_safety.ts';
 import { accessSync, constants, statSync } from 'node:fs';
 import { lstat, mkdir, readdir } from 'node:fs/promises';
@@ -155,10 +156,13 @@ export class WorkerSupervisor {
         const stopped = await stop_record(prior, { runtime, context });
         if (!stopped.complete) throw new Error(stopped.reason);
       }
-      if (worker_ticket_id !== null && problems.length) {
+      const agent = agent_key(environment.PLAN_ACTOR, environment.PLAN_MANAGER_ID, conversation_id);
+      if ((worker_ticket_id !== null || agent) && problems.length) {
         const blockers = await start_blockers(runtime, root, problems);
-        const blocker = blockers.find(
-          (item) => item.ticket_id === null || item.ticket_id === ticket_id,
+        const blocker = blockers.find((item) =>
+          worker_ticket_id !== null
+            ? item.ticket_id === null || item.ticket_id === ticket_id
+            : item.agent_key === agent,
         );
         if (blocker) throw new Error(blocker.reason);
       }
