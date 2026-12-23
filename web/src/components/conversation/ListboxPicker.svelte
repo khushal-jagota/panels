@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LongListGap from "../LongListGap.svelte";
   import { tick, type Snippet } from "svelte";
   import { floatingPanel, type FloatingPanelPlacement } from "../../lib/floatingPanel";
   import { POP_AWAY } from "../../lib/motion/presence";
@@ -114,7 +115,7 @@
   function scrollWindow():void {
     if(!pageWindow || !list) return;
     const index=Math.max(0,Math.floor(list.scrollTop/pageWindow.rowHeight));
-    if(index<itemOffset || (index+8>=itemOffset+items.length && itemOffset+items.length<totalItems)) pageWindow.onWindow(index);
+    if((itemOffset>0 && index-8<itemOffset) || (index+8>=itemOffset+items.length && itemOffset+items.length<totalItems)) pageWindow.onWindow(index);
   }
 
   $effect(() => {
@@ -390,7 +391,7 @@
         style:max-height={pageWindow ? '288px' : undefined}
         style:overflow-y={pageWindow ? 'auto' : undefined}
       >
-        {#if pageWindow}<div aria-hidden="true" style:height={`${itemOffset*pageWindow.rowHeight}px`}></div>{/if}
+        {#if pageWindow}<LongListGap rows={itemOffset} rowHeight={pageWindow.rowHeight} />{/if}
         {#each items as item, index (item.value)}
           <button
             type="button"
@@ -416,7 +417,7 @@
             <span class="listbox-picker-tick" aria-hidden="true">{#if drawnTick}{#if item.value === selectedValue}<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>{/if}{:else}{item.value === selectedValue ? "✓" : ""}{/if}</span>
           </button>
         {/each}
-        {#if pageWindow}<div aria-hidden="true" style:height={`${Math.max(0,totalItems-itemOffset-items.length)*pageWindow.rowHeight}px`}></div>{/if}
+        {#if pageWindow}<LongListGap rows={Math.max(0,totalItems-itemOffset-items.length)} rowHeight={pageWindow.rowHeight} />{/if}
       </div>
       {#if afterList}{@render afterList()}{/if}
     </div>

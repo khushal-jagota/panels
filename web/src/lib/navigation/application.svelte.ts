@@ -17,6 +17,8 @@ export function provideNavigationApplication() {
   const selectors = {
     get publication(){return state.publication ?? null;},
     get records(){return state.publication?.records ?? [];},
+    /** The live feed is down, so the rows that it was asked for do not come. */
+    get unavailable(){return state.health!==null;},
     get effective(){return state.effective ?? null;},
     recordsOfKind(kind:string){return state.publication?.records.filter(record=>record.kind===kind) ?? [];},
   };

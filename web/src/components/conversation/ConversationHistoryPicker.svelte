@@ -1,6 +1,6 @@
 <script lang="ts">
   import { linkLabels } from "../../lib/markdownLinks";
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { jsonQuery } from '../../lib/queryCatalogue';
   import type { HistoryOwnerKind, ConversationHistoryPage } from '../../lib/catalogs/history';
   import { CATALOG_PAGE_SIZE, CATALOG_ROW_HEIGHT, CATALOG_WINDOW_STEP, CATALOG_OVERSCAN_ROWS } from '../../lib/catalogs/config';
@@ -20,7 +20,7 @@
   const locale=Intl.DateTimeFormat().resolvedOptions().locale;
   const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   let path=$derived(`/api/conversation-history/${owner.kind}/${encodeURIComponent(owner.id)}?limit=${CATALOG_PAGE_SIZE}&offset=${offset}&locale=${encodeURIComponent(locale)}&timezone=${encodeURIComponent(timezone)}${selectedSeek ? `&selected=${encodeURIComponent(selectedSeek)}`:''}${prefix ? `&prefix=${encodeURIComponent(prefix)}&after=${after}`:''}`);
-  const page=createQuery(()=>jsonQuery<ConversationHistoryPage>(['conversation-history',owner.kind,owner.id,path],path));
+  const page=createQuery(()=>({...jsonQuery<ConversationHistoryPage>(['conversation-history',owner.kind,owner.id,path],path),placeholderData:keepPreviousData}));
   let currentLabel=$derived(!conversationExists && selected===null ? 'Current · new conversation':'Current conversation');
   let items=$derived<ListboxPickerItem[]>([
     ...(page.data?.offset===0 ? [{value:CURRENT,name:currentLabel}]:[]),
@@ -49,7 +49,7 @@
 <div data-conversation-history>
   <ListboxPicker {items} selectedValue={selected ?? CURRENT} {label} listLabel={label}
     bind:controller {hideTrigger} {anchor} below={hideTrigger} align={hideTrigger ? "right" : "left"} pageWindow={{offset:itemOffset,total,rowHeight:CATALOG_ROW_HEIGHT,activeIndex,onWindow:windowAt,onTypeahead:seek}}
-    panelBusy={page.isFetching} onOpen={()=>{ selectedSeek=selected; prefix=null; }}
+    panelBusy={page.isFetching && !page.data} onOpen={()=>{ selectedSeek=selected; prefix=null; }}
     onChoose={(value)=>{selected=value===CURRENT ? null:value; selectedLabel=items.find(item=>item.value===value)?.name ?? ''; controller?.close();}}
     panelAttributes={{'data-history-picker':'true'}}>
     {#snippet triggerContent()}<span>{selected===null ? currentLabel : selectedLabel || label}</span>{/snippet}

@@ -4,8 +4,11 @@
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../lib/compactLayout";
   import { workspaceRailWash } from "../lib/workspaceRailWash";
   import { viewWindow } from "../lib/navigation/views/owner";
-  import { navigationScrollWindow } from "../lib/navigation/views/scrollWindow";
-  import { createScrollWindowCoordinator } from "../lib/navigation/views/scrollWindowRestoration";
+  import { createLongList, holdTopRow } from "../lib/longList/longList";
+  import { LIST_WINDOW_ROWS } from "../lib/ticketsCard";
+  import LongList from "../components/LongList.svelte";
+  import LongListGap from "../components/LongListGap.svelte";
+  import { titleWhenCut } from "../lib/titleWhenCut";
   import type { ViewWindowRequest } from "../lib/navigation/contracts";
   import type { PreviewHolder } from "../lib/linkPreview/describe";
   import { holderPreview, setPageWorkerPreview } from "../lib/navigation/views/holderPreview.svelte";
@@ -126,8 +129,7 @@
     window.location.replace(workspaceAddress(replacement, address.openFile, address.selectedConversationId));
   });
   let allCards = $derived(workspace?.tickets ?? []);
-  let railWindows=$state<Record<string,{anchor:string;direction:'before'|'after'}>>({});
-  function railPage(key:'parents'|'settled',anchor:string,direction:'before'|'after'){railWindows={...railWindows,[key]:{anchor,direction}};}
+  let railStarts=$state({parents:0,settled:0});
   let parentWindow=$derived(navigationWindow(workspace,'rail_parents'));
   let settledWindow=$derived(navigationWindow(workspace,'settled'));
   let desiredRail = $derived.by(()=>{
@@ -143,7 +145,12 @@
     })};
   });
   let presentation = $state<WorkspaceRailPresentation>({rail:buildWorkspaceRail([]), settledOpen:false});
-  const scrollCoordinator = createScrollWindowCoordinator();
+  let railScroll = $state<HTMLElement | null>(null);
+  const managerCards = () => [...(railScroll?.querySelectorAll<HTMLElement>(".manager-card:not(.chief)") ?? [])];
+  // Manager cards differ in height, so the gaps around them are an estimate from the first cards.
+  let managerCardHeight = $state(90);
+  let managersWaiting = $state(false);
+  let releaseManagerCards: (() => void) | undefined;
   const renderedRailWindow=(section:'rail_parents'|'settled')=>
     presentation.scrollPublication?.windows.find(window=>window.request.section===section);
   let rail = $derived(presentation.rail);
@@ -151,17 +158,38 @@
   let drawer = $state<StageDrawer | null>(null);
   let requestedSettledOpen = $derived(drawer === "settled");
   $effect(()=>{
-    const windows:ViewWindowRequest[]=[viewWindow('rail_parents',null,{limit:60,...railWindows.parents})];
-    if(requestedSettledOpen)windows.push(viewWindow('settled',null,{limit:60,...railWindows.settled}));
+    if(!requestedSettledOpen)railStarts.settled=0;
+    const windows:ViewWindowRequest[]=[viewWindow('rail_parents',null,{limit:LIST_WINDOW_ROWS,...(railStarts.parents ? {start:railStarts.parents} : {})})];
+    if(requestedSettledOpen)windows.push(viewWindow('settled',null,{limit:LIST_WINDOW_ROWS,...(railStarts.settled ? {start:railStarts.settled} : {})}));
     navigation.owner.setDemand('workspace-rail',{windows});
   });
   onDestroy(()=>navigation.owner.setDemand('workspace-rail',undefined));
   let itemPane = $derived(opening.markedManagerId !== null);
   let railElement = $state<HTMLElement | null>(null);
   const motion = createRailMotionController(() => railElement, () => presentation, (next) => presentation = next,
-    () => scrollCoordinator.flush(), () => scrollCoordinator.captureBeforePublication());
+    () => { releaseManagerCards?.(); releaseManagerCards = undefined; managerList?.look(); },
+    () => { releaseManagerCards = railScroll && managersPaged ? holdTopRow(railScroll, managerCards) : undefined; });
+  const retryRows = () => void navigation.owner.recover().catch(() => undefined);
+  const drawnParents = $derived(renderedRailWindow('rail_parents'));
+  const drawnSettled = $derived(renderedRailWindow('settled'));
+  const managersPaged = $derived((drawnParents?.total ?? 0) > LIST_WINDOW_ROWS);
+  let managerList: ReturnType<typeof createLongList> | undefined;
+  $effect(() => {
+    if (!managersPaged || !railScroll) return;
+    const surface = railScroll;
+    untrack(() => {
+      const cards = managerCards();
+      if (cards.length > 1) managerCardHeight = (cards[cards.length - 1].getBoundingClientRect().top - cards[0].getBoundingClientRect().top) / (cards.length - 1);
+    });
+    managerList = createLongList(surface, managerCards, () => drawnParents ? { first: drawnParents.first_position, count: rail.items.length, limit: LIST_WINDOW_ROWS,
+      total: drawnParents.total, rowHeight: managerCardHeight, answered: drawnParents.request.start ?? 0,
+      ask: (start) => { railStarts.parents = start; } } : null, (waiting) => { managersWaiting = waiting; });
+    return () => { managerList?.destroy(); managerList = undefined; };
+  });
   // Hundreds of rows in one draw delay the first one, so the rows out of sight follow a tall screen.
   const FIRST_DRAW_ROWS = 60;
+  /** A Settled row with its gap. */
+  const SETTLED_ROW_HEIGHT = 44;
   let everyRowDrawn = $state(false);
   $effect(() => {
     if (!workspace || everyRowDrawn) return;
@@ -301,7 +329,7 @@
     return () => {
       stopUserScroll();
       window.removeEventListener('pointerdown',outside); window.removeEventListener('keydown',key);
-      hover.dispose(); motion.dispose(); scrollCoordinator.dispose();
+      hover.dispose(); motion.dispose();
     };
   });
   $effect(() => {
@@ -417,6 +445,16 @@
   }
 </script>
 
+{#snippet settledRow(item: WorkspaceRailItem)}
+  <div class="settled-item" data-settled-item={item.id} data-rail-motion={`settled:${item.id}`}>
+  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+  <div class="settled-row" data-avatar-gaze onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) selectItem(item.id); }}>
+    <a use:titleWhenCut={linkLabels(item.title)} class="settled-title" href={managerHref(item.id)} draggable="false" aria-current={opening.markedManagerId === item.id ? "page" : undefined} aria-label={`Open ${linkLabels(item.title)}`} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); selectItem(item.id); }} onkeydown={spaceOpensRow}><FeltAvatar owner={{kind:"manager",id:item.id}} size={32} role="settled" /><span class="settled-name">{linkLabels(item.title)}</span><ConversationSignalMark signal={item.conversationSignal} conversationId={item.conversationId} /></a>
+    <button class="reopen" type="button" disabled={busyItem === item.id} aria-label={`Reopen ${linkLabels(item.title)}`} onclick={() => void settle(item,false)}>Reopen</button>
+  </div>
+  </div>
+{/snippet}
+
 <svelte:window onpointerdowncapture={pressOutsideRowMenu} />
 <TicketDeletionDialog bind:this={deletion} />
 <ManagerRetirementDialog bind:this={retirement} />
@@ -430,11 +468,13 @@
           <div class="rail-work">
           <ResourceState shape="block" layout="fill" loading={!workspace} hasData={Boolean(workspace)} loadingText="Loading workspace...">
           <div class="rail-work">
-            <div role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll use:navigationScrollWindow={{window:renderedRailWindow('rail_parents'),pageRestoration:{coordinator:scrollCoordinator,publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.items.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(parentWindow?.request),selector:'.manager-card:not(.chief)',key:node=>node.dataset.manager ?? '',move:(anchor,direction)=>railPage('parents',anchor,direction)}}>
+            <div role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll class:paged={managersPaged} bind:this={railScroll}>
             <WorkspaceRailCard id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? CHIEF_LABEL} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} workingTickets={crews.of("chief")} onSelect={() => window.location.hash = chiefHref} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? CHIEF_LABEL,holder:{ kind:"chief", id:"chief" }}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+            {#if managersPaged}<LongListGap rows={drawnParents?.first_position ?? 0} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={retryRows} />{/if}
             {#each rail.items as item (item.id)}
               <WorkspaceRailCard id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} workingTickets={crews.of(item.id)} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {/each}
+            {#if managersPaged}<LongListGap rows={Math.max(0, (drawnParents?.total ?? 0) - (drawnParents?.first_position ?? 0) - rail.items.length)} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={retryRows} />{/if}
             {#if settleError}<p role="alert">{settleError}</p>{/if}
             {#if rowMenu}{#key rowMenu.key}<RailRowMenu target={rowMenu.target} at={rowMenu.at} onclose={closeRowMenu} />{/key}{/if}
             </div>
@@ -448,17 +488,9 @@
             {#snippet settled()}
               <div class="settled" data-rail-motion="settled-section">
                 {#if rail.settledItems.length}
-                  <div class="settled-body stage-drawer-scroll" data-settled-scroll use:navigationScrollWindow={{window:renderedRailWindow('settled'),pageRestoration:{coordinator:scrollCoordinator,publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.settledItems.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(settledWindow?.request),selector:'[data-settled-item]',key:node=>node.dataset.settledItem ?? '',move:(anchor,direction)=>railPage('settled',anchor,direction)}}>
-                  {#each rail.settledItems as item (item.id)}
-                    <div class="settled-item" data-settled-item={item.id} data-rail-motion={`settled:${item.id}`}>
-                    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-                    <div class="settled-row" data-avatar-gaze onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) selectItem(item.id); }}>
-                      <a class="settled-title" href={managerHref(item.id)} draggable="false" aria-current={opening.markedManagerId === item.id ? "page" : undefined} aria-label={`Open ${linkLabels(item.title)}`} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); selectItem(item.id); }} onkeydown={spaceOpensRow}><FeltAvatar owner={{kind:"manager",id:item.id}} size={32} role="settled" /><span>{linkLabels(item.title)}</span><ConversationSignalMark signal={item.conversationSignal} conversationId={item.conversationId} /></a>
-                      <button class="reopen" type="button" disabled={busyItem === item.id} aria-label={`Reopen ${linkLabels(item.title)}`} onclick={() => void settle(item,false)}>Reopen</button>
-                    </div>
-                    </div>
-                  {/each}
-                  </div>
+                  <LongList class="settled-body stage-drawer-scroll" data-settled-scroll aria-label="Settled" role="group" rows={rail.settledItems} first={drawnSettled?.first_position ?? 0} total={drawnSettled?.total ?? rail.settledItems.length}
+                    limit={LIST_WINDOW_ROWS} answered={drawnSettled?.request.start ?? 0} rowHeight={SETTLED_ROW_HEIGHT} failed={navigation.selectors.unavailable} key={(item) => item.id} row={settledRow}
+                    ask={(start) => { railStarts.settled = start; navigation.owner.prioritizeWindow(settledWindow?.request); }} onretry={retryRows} />
                 {:else if settledOpen && settledWindow}
                   <p class="settled-none">Nothing is settled.</p>
                 {/if}
@@ -591,6 +623,7 @@
   @keyframes rail-fade-bottom { from { --rail-fade-bottom:var(--rail-edge-fade); } to { --rail-fade-bottom:0px; } }
 
   /* Settled, in the bottom card (StageBottomCard), which gives its list the room it scrolls in. */
+  .active-work-scroll.paged { overflow-anchor:none; }
   .settled { position:relative; display:flex; flex-direction:column; min-height:0; margin:0; border:0; padding:0; }
   .settled-none { margin:0; padding:2px 9px var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); }
   /* Without its own compositing layer, Chromium squashes the grip with the page and can keep
@@ -601,13 +634,13 @@
   .resizing .rail-grip::after { background:var(--text-strong); }
   .resizing { user-select:none; cursor:col-resize; }
   .rail-status { flex:none; padding:0 var(--stage-gap); }
-  .settled-item + .settled-item { margin-top:var(--rail-row-gap); }
-  .settled-row { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; min-height:var(--rail-row-height); padding:5px 9px; margin:0; border-radius:var(--radius-md); font-size:var(--type-row); line-height:20px; cursor:pointer; }
+  .settled-item { height:calc(100% - var(--rail-row-gap)); }
+  .settled-row { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; height:100%; padding:5px 9px; margin:0; border-radius:var(--radius-md); font-size:var(--type-row); line-height:20px; cursor:pointer; }
   .settled-row:hover { color:var(--rail-tone-bright); }
   .settled-title,.reopen { border:0; background:none; font:inherit; cursor:pointer; color:var(--text-faintest); padding:0; }
   .settled-title { text-decoration:none; -webkit-touch-callout:none; }
   .settled-title { flex:1; display:flex; align-items:center; gap:var(--space-2); text-align:left; min-width:0; color:var(--rail-tone-rest); }
-  .settled-title > span { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .settled-name { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .reopen { opacity:0; margin-left:auto; color:var(--rail-tone-label); font-size:var(--type-small); }
   .settled-row:hover .reopen,.settled-row:focus-within .reopen { opacity:1; }
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
