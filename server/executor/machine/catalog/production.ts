@@ -143,6 +143,7 @@ export function create_machine_catalog(options: {
         : new SignInEngine({
             label: built_in_driver_of(driver.instance_id)?.client.label ?? driver.driver_kind,
             manifest: driver.manifest,
+            sign_in_environment: driver.executor.sign_in_environment,
             environment: driver.host.environment,
             home: driver.host.home,
             executable: () => driver.host.executable,
