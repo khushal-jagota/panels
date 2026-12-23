@@ -1,6 +1,6 @@
 <script lang="ts">
   import SkeletonRegion from "./SkeletonRegion.svelte";
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { createQuery } from '@tanstack/svelte-query';
   import { jsonQuery } from '../lib/queryCatalogue';
@@ -66,7 +66,8 @@
   });
   $effect(() => {
     displayed;
-    untrack(() => { release?.(); release = undefined; list?.look(); });
+    // The gaps are drawn after the rows, so the place is right only when the whole change is drawn.
+    void tick().then(() => { release?.(); release = undefined; list?.look(); });
   });
   $effect(() => {
     if (!page.data) return;

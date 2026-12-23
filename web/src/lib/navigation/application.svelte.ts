@@ -3,6 +3,8 @@ import type { ScopedNavigationOwnerState } from './owner';
 import { createScopedNavigationOwner } from './views/owner';
 import { navigationConfiguration } from './configuration';
 import { createNavigationPresentationCache } from './presentation';
+import { fromStore } from 'svelte/store';
+import { connectionStatus, retryLiveSocket } from '../liveSocket';
 import { noteNavigationView, savedNavigationView } from '../savedSession';
 
 const applicationContext = Symbol('navigation application');
@@ -14,11 +16,13 @@ export function provideNavigationApplication() {
     state = next;
     noteNavigationView(next.publication, next.effective?.runtimeCurrent === true);
   });
+  const connection = fromStore(connectionStatus);
+  const disconnected = () => connection.current === 'unreachable' || connection.current === 'offline';
   const selectors = {
     get publication(){return state.publication ?? null;},
     get records(){return state.publication?.records ?? [];},
     /** The live feed is down, so the rows that it was asked for do not come. */
-    get unavailable(){return state.health!==null;},
+    get unavailable(){return state.health!==null || disconnected();},
     get effective(){return state.effective ?? null;},
     recordsOfKind(kind:string){return state.publication?.records.filter(record=>record.kind===kind) ?? [];},
   };
@@ -26,6 +30,10 @@ export function provideNavigationApplication() {
   const application = {
     owner, selectors, get state() { return state; },
     presentationFor,
+    retry() {
+      if (disconnected()) retryLiveSocket();
+      else void owner.recover().catch(() => undefined);
+    },
   };
   setContext(applicationContext, application);
   onMount(() => { void owner.start().catch(() => undefined); });

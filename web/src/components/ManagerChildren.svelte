@@ -123,7 +123,7 @@
             {#if isLong(group.window) && isShown(group.key)}
               <LongList class="group-body group-area" aria-label={group.label} role="group" rows={group.tickets} first={group.window?.first_position ?? 0} total={group.total}
                 limit={LIST_WINDOW_ROWS} answered={group.window?.request.start ?? 0} rowHeight={TICKET_ROW_HEIGHT} failed={navigation?.selectors.unavailable}
-                key={(ticket) => ticket.id} row={ticketRow} ask={(start) => ask(group, start)} onretry={() => void navigation?.owner.recover().catch(() => undefined)} />
+                key={(ticket) => ticket.id} row={ticketRow} ask={(start) => ask(group, start)} onretry={() => navigation?.retry()} />
             {:else}
               <div class="group-body">
                 {#if groupLoading(group, open)}

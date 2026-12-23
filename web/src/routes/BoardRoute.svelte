@@ -169,7 +169,6 @@
   const motion = createRailMotionController(() => railElement, () => presentation, (next) => presentation = next,
     () => { releaseManagerCards?.(); releaseManagerCards = undefined; managerList?.look(); },
     () => { releaseManagerCards = railScroll && managersPaged ? holdTopRow(railScroll, managerCards) : undefined; });
-  const retryRows = () => void navigation.owner.recover().catch(() => undefined);
   const drawnParents = $derived(renderedRailWindow('rail_parents'));
   const drawnSettled = $derived(renderedRailWindow('settled'));
   const managersPaged = $derived((drawnParents?.total ?? 0) > LIST_WINDOW_ROWS);
@@ -470,11 +469,11 @@
           <div class="rail-work">
             <div role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll class:paged={managersPaged} bind:this={railScroll}>
             <WorkspaceRailCard id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? CHIEF_LABEL} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} workingTickets={crews.of("chief")} onSelect={() => window.location.hash = chiefHref} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? CHIEF_LABEL,holder:{ kind:"chief", id:"chief" }}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
-            {#if managersPaged}<LongListGap rows={drawnParents?.first_position ?? 0} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={retryRows} />{/if}
+            {#if managersPaged}<LongListGap rows={drawnParents?.first_position ?? 0} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={navigation.retry} />{/if}
             {#each rail.items as item (item.id)}
               <WorkspaceRailCard id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} workingTickets={crews.of(item.id)} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {/each}
-            {#if managersPaged}<LongListGap rows={Math.max(0, (drawnParents?.total ?? 0) - (drawnParents?.first_position ?? 0) - rail.items.length)} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={retryRows} />{/if}
+            {#if managersPaged}<LongListGap rows={Math.max(0, (drawnParents?.total ?? 0) - (drawnParents?.first_position ?? 0) - rail.items.length)} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={navigation.retry} />{/if}
             {#if settleError}<p role="alert">{settleError}</p>{/if}
             {#if rowMenu}{#key rowMenu.key}<RailRowMenu target={rowMenu.target} at={rowMenu.at} onclose={closeRowMenu} />{/key}{/if}
             </div>
@@ -490,7 +489,7 @@
                 {#if rail.settledItems.length}
                   <LongList class="settled-body stage-drawer-scroll" data-settled-scroll aria-label="Settled" role="group" rows={rail.settledItems} first={drawnSettled?.first_position ?? 0} total={drawnSettled?.total ?? rail.settledItems.length}
                     limit={LIST_WINDOW_ROWS} answered={drawnSettled?.request.start ?? 0} rowHeight={SETTLED_ROW_HEIGHT} failed={navigation.selectors.unavailable} key={(item) => item.id} row={settledRow}
-                    ask={(start) => { railStarts.settled = start; navigation.owner.prioritizeWindow(settledWindow?.request); }} onretry={retryRows} />
+                    ask={(start) => { railStarts.settled = start; navigation.owner.prioritizeWindow(settledWindow?.request); }} onretry={navigation.retry} />
                 {:else if settledOpen && settledWindow}
                   <p class="settled-none">Nothing is settled.</p>
                 {/if}

@@ -1,6 +1,6 @@
 <script lang="ts" generics="Row">
   /** A long list in its own scroll area. Every row has the same height. */
-  import { onMount, untrack, type Snippet } from "svelte";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import { createLongList, holdTopRow } from "../lib/longList/longList";
   import LongListGap from "./LongListGap.svelte";
@@ -28,7 +28,8 @@
   $effect(() => {
     drawn;
     rowHeight;
-    untrack(() => { release?.(); release = undefined; list?.look(); });
+    // The gaps are drawn after the rows, so the place is right only when the whole change is drawn.
+    void tick().then(() => { release?.(); release = undefined; list?.look(); });
   });
   onMount(() => {
     list = createLongList(surface, nodes, () => ({ first: drawn.first, count: drawn.rows.length, limit, total: drawn.total, rowHeight, answered: drawn.answered, ask }),

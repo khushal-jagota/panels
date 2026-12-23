@@ -198,12 +198,17 @@
     return () => document.removeEventListener("pointerdown", closeOutside, true);
   });
 
+  let revealedIndex: number | null = null;
   function revealActive(): void {
-    list?.querySelector<HTMLElement>("[data-listbox-picker-active]")?.scrollIntoView({ block: "nearest" });
+    const row = list?.querySelector<HTMLElement>("[data-listbox-picker-active]");
+    if (!row) return;
+    row.scrollIntoView({ block: "nearest" });
+    revealedIndex = active;
   }
   $effect(() => {
     active; itemOffset; items.length;
-    revealActive();
+    // More rows can arrive while the person scrolls. They must not bring the list back to its active row.
+    if (!pageWindow || active !== revealedIndex) revealActive();
   });
 
   async function openPanel(): Promise<void> {

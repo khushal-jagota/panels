@@ -161,7 +161,7 @@ describe('bounded navigation owner',()=>{
     const owner=createScopedNavigationOwner({transport,reconnectDelayMs:100000});
     try{
       const started=owner.start();const initial=snapshot(connections[0].request,'1');
-      const window=(id:string)=>({window_id:id,request:viewWindow('unread'),members:[{kind:'project' as const,id:'p'}],total:1,previous:null,next:null,forward_overlap:null,backward_overlap:null});
+      const window=(id:string)=>({window_id:id,request:viewWindow('unread'),members:[{kind:'project' as const,id:'p'}],total:1,first_position:0,previous:null,next:null,forward_overlap:null,backward_overlap:null});
       initial.content.windows=[window('held')];connections[0].send(initial);await started;
       owner.setDemand('selected',{selected:{kind:'ticket',id:'next'},windows:[]});await flush();
       expect(connections).toHaveLength(1);expect(updates).toHaveLength(1);
