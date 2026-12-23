@@ -228,10 +228,24 @@ function bind_history(tx: TransactionSql, { conversation, principal }: ActiveHis
       principal.id,
     ]);
   } else {
+    const legacyChief =
+      principal.kind === 'chief' &&
+      tx.get("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='chief_settings'");
+    const key = legacyChief
+      ? 'chief_of_staff'
+      : supervisor_agent_key(supervisor_with_id(principal.id));
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id) VALUES (?,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
-      [supervisor_agent_key(supervisor_with_id(principal.id)), conversation],
+      [key, conversation],
     );
+    if (legacyChief) {
+      assert.ok(
+        tx.get("SELECT 1 FROM agents WHERE agent_key='chief_of_staff' AND conversation_id=?", [
+          conversation,
+        ]),
+      );
+      return;
+    }
   }
   assert.deepEqual(canonical_principal(tx, conversation), principal);
 }
