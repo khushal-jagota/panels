@@ -208,6 +208,7 @@ export async function smoke_file_turn(
     /** 'conversation_tail' is only for a predecessor release that has no /api/live. */
     reply_stream?: 'live_socket' | 'conversation_tail';
     history_path?: string;
+    upload_route?: 'attachment-uploads' | 'video-uploads';
   },
   machine_id?: string,
 ) {
@@ -218,13 +219,6 @@ export async function smoke_file_turn(
     ? `Write the Worker artifact ${artifact}.txt.`
     : 'Production smoke prompt.';
   const content: Json[] = [{ piece: 'text', text: prompt }];
-  if (!artifact)
-    content.push({
-      piece: 'file',
-      file_name: 'smoke.txt',
-      media_type: 'text/plain',
-      data: Buffer.from(attachment).toString('base64'),
-    });
   const conversation_id = 'smoke-' + randomUUID();
   const conversation = `/api/conversation/conversations/${conversation_id}`;
   const history = conversation + (options.history_path ?? '/history?limit=100');
@@ -242,6 +236,29 @@ export async function smoke_file_turn(
   );
   assert.equal(started.model, options.model);
   step('04 manual conversation through production adapter', { conversation_id });
+  if (!artifact) {
+    const uploads = '/api/conversation/' + (options.upload_route ?? 'attachment-uploads');
+    const { upload_id } = await api(uploads, {
+      destination: {
+        kind: 'conversation',
+        id: conversation_id,
+        expected_conversation_id: conversation_id,
+      },
+      filename: 'smoke.txt',
+      byte_count: Buffer.byteLength(attachment),
+    });
+    assert.ok(typeof upload_id === 'string' && upload_id);
+    const transfer = await fetch(new URL(base).origin + uploads + '/' + upload_id + '/bytes', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: attachment,
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+    });
+    assert.equal(transfer.status, 200);
+    assert.equal((await transfer.json()).state, 'ready');
+    content.push({ piece: 'attachment_upload', upload_id });
+  }
   const events = await (async () => {
     const lifetime = new AbortController();
     const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(15_000)]);
