@@ -14,7 +14,7 @@
   import { readMarks } from "./lib/review/readMarks.svelte";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
-  import { connectionStatus } from "./lib/liveSocket";
+  import { appTooOld, connectionStatus } from "./lib/liveSocket";
   import { shownConnection } from "./lib/connectionSign";
   import { movedAddress, openMovedServer } from "./lib/serverMove";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
@@ -157,7 +157,9 @@
     accepted: $updateAccepted, pause: $updatePause.reason, behind: $releaseState.pageBehindServer,
     session: updateSession, now: updateClock, pressedAt: $updatePressedAt,
   }));
-  const shellBlocked = $derived($updatePause.blocked || coverOnScreen || !!cover);
+  // Writes stay paused, but a page that waits for screens it can never open must still show its card.
+  const waitsForNewerApp = $derived($appTooOld && $updatePause.reason === "screens");
+  const shellBlocked = $derived(($updatePause.blocked && !waitsForNewerApp) || coverOnScreen || !!cover);
   $effect(() => {
     const view = cover;
     const status = updates.data;
@@ -241,7 +243,7 @@
   }
   const update = $derived(updatePresentation({ status: updates.data, connection: $shownConnection,
     pageIsBehind: $releaseState.pageBehindServer, covered: !!cover || coverOnScreen,
-    macAvailable, success: desktopResult === undefined ? null : updateSession.success, now: updateClock }));
+    macAvailable, appTooOld: $appTooOld, success: desktopResult === undefined ? null : updateSession.success, now: updateClock }));
   const sidebar = sidebarQueue();
   onDestroy(sidebar.destroy);
   let route = $state<ShellDestination>(parseRoute());
@@ -471,7 +473,7 @@
 {#if setupOpen && HomeSetup}<HomeSetup unfinishedStep={setupStep} joinedMachine={setupMachine} onjoined={() => { setupMachine = null; }} />{/if}
 {#if officeLater.step !== null}{#await import("./components/homeSetup/OfficeLater.svelte") then later}<later.default />{/await}{/if}
 <AgentInstallCard />
-<UpdatePause covered={!!cover || coverOnScreen} />
+<UpdatePause covered={!!cover || coverOnScreen || waitsForNewerApp} />
 {#if $browserRemoved}<DeviceRemovedCover />{/if}
 {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
 <UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmAction, status); }} />

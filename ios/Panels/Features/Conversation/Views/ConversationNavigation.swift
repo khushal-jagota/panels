@@ -68,11 +68,11 @@ extension EnvironmentValues {
 /// A view must not ask the window for this inset: during a layout, that question never ends.
 struct MeasuresHomeBar: ViewModifier {
     @State private var inset: CGFloat = 0
-    private let keyboard = ConversationKeyboard.shared
 
     func body(content: Content) -> some View {
         content.environment(\.homeBarInset, inset).background {
-            Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { if !keyboard.up { inset = $0 } }
+            Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset = $0 }
+                .ignoresSafeArea(.keyboard)
         }
     }
 }
