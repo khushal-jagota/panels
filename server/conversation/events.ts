@@ -1,5 +1,5 @@
 import type { Principal } from '../core/contracts.ts';
-import type { CredentialRequestRowBody } from '../../web/src/lib/conversation/view/contracts.ts';
+import type { CredentialRequestRowBody } from '../shared/conversationView.ts';
 import type { MessageContent, MessageImage, MessageFile } from './message_content.ts';
 import {
   AnswerFate,

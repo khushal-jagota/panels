@@ -1,5 +1,5 @@
 import type { ConversationActivity } from '../../conversation/activity.ts';
-import type { RecordKind } from '../../../web/src/lib/navigation/contracts.ts';
+import type { RecordKind } from '../../shared/navigation.ts';
 export type Key = readonly [kind: string, id: string];
 export type Fact = Record<string, any>;
 export interface ProjectionMetadata {

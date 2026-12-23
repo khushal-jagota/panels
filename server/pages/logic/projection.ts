@@ -4,7 +4,7 @@ import type {
   ScalarChartProjection,
   MeasureValue,
   ExpressionValue,
-} from '../../../web/src/lib/pageKit/contracts.ts';
+} from '../../shared/pages.ts';
 import { calendar_date, offset_date, invalid } from '../../measures/logic/dates.ts';
 import type { ChartInput } from '../category_contracts.ts';
 import { DEFAULT_PROJECTION_DATES, MAX_SCALAR_PROJECTION_DATES } from '../configuration.ts';

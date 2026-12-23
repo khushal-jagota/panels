@@ -5,7 +5,7 @@ import type {
   CurrentAuthority,
   CurrentViewSnapshot,
   ViewRequest,
-} from '../../../web/src/lib/navigation/contracts.ts';
+} from '../../shared/navigation.ts';
 import type { NavigationAuthority } from '../contracts.ts';
 import { compact, rowText } from '../logic/json.ts';
 import { windowKey } from '../logic/view.ts';

@@ -1,11 +1,7 @@
 import { notice_after_commit } from '../../core/database/index.ts';
 import { ATTENTION_CHANGED } from '../../core/changes/index.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import type {
-  NavigationRecord,
-  RecordKey,
-  RecordKind,
-} from '../../../web/src/lib/navigation/contracts.ts';
+import type { NavigationRecord, RecordKey, RecordKind } from '../../shared/navigation.ts';
 import { compact, digest, ORDERING_GENERATION } from '../logic/json.ts';
 import { SCHEMA_VERSION } from '../contracts.ts';
 import type { Fact, Key, Membership, ProjectionMetadata } from './contracts.ts';

@@ -39,8 +39,8 @@ export type AnswerFate = (typeof AnswerFate)[keyof typeof AnswerFate];
  * is the explicit refusal of the whole request; it is never inferred from empty content. */
 export const UserInputAction = { answer: 'answer', decline: 'decline' } as const;
 export type UserInputAction = (typeof UserInputAction)[keyof typeof UserInputAction];
-export const PromptDeliveryMode = { queue: 'queue', send_now: 'send_now', steer: 'steer' } as const;
-export type PromptDeliveryMode = (typeof PromptDeliveryMode)[keyof typeof PromptDeliveryMode];
+import { PromptDeliveryMode } from '../shared/conversation.ts';
+export { PromptDeliveryMode };
 /** What a send does if its sender names no choice. */
 export const DEFAULT_DELIVERY_MODE: PromptDeliveryMode = PromptDeliveryMode.steer;
 export const HeldPromptPromotionMode = { send_now: 'send_now', steer: 'steer' } as const;

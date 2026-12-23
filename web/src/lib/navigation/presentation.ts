@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from "../../../../server/shared/identity.ts";
 import { supervisor_agent_state, type TicketPresentation } from '../../../../server/tickets/logic/status_presentation';
 import { EXTERNAL_LOCALE } from "../ticketMachines";
 import type { TicketValue, WorkerSetup, TicketRecord, ManagerRecord, ProjectRecord, AddressRecord, ViewWindow, ViewCounts, ViewWorkingTicket, ViewSettledManagerRecord } from './contracts';
@@ -102,7 +103,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     if(raw.manager_id!==null && !parent) continue;
     if(raw.project_id!==null && !rawProjectsById.has(raw.project_id)) continue;
     ticketMastheadsById.set(ticket.id,{id:ticket.id,machine_id:ticket.machine_id,locale:ticket.locale ?? "vps",title:raw.title,worker_type:raw.worker_type,workflow_label:'workflow_label' in raw ? raw.workflow_label : undefined,
-      manager:parent ? parent.value.title : chiefRecord?.value.label ?? 'The Boss',
+      manager:parent ? parent.value.title : chiefRecord?.value.label ?? CHIEF_LABEL,
       managerOwner:parent ? {kind:'manager',id:parent.id} : {kind:'chief'},
       conversation_id:raw.conversation_id,conversation_signal:signal(raw.conversation_id===null ? undefined : view.conversations.get(raw.conversation_id)),
       worker_setup:ticket.worker_setup ?? null});

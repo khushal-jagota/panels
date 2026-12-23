@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
 /**
  * What the Ticket page's red line says about a Worker whose step errored, in plain words. The
  * stored reason is for the record and the Boss's alert; the page never shows it as it is.
@@ -28,7 +29,7 @@ export function decisionPhrase(feedback: readonly UnresolvedDecisionFeedback[]):
   if (feedback.length > 1) return `${feedback.length} decisions`;
   const note = feedback[0];
   if (!note?.decision || !note.field_label) return "the latest decision";
-  const who = note.decided_by?.kind === "chief" ? "The Boss"
+  const who = note.decided_by?.kind === "chief" ? CHIEF_LABEL
     : note.decided_by?.kind === "owner" ? "User"
     : note.decided_by_label ?? "A Manager";
   return `${who}'s ${note.decision === "approve" ? "approval" : "send-back"} of ${note.field_label}`;

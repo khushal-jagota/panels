@@ -1,11 +1,6 @@
 import type { TransactionSql } from '../core/database/contracts.ts';
-export const SCHEMA_VERSION = 11;
-export const SUPPORTED_SEMANTICS = 'attention-knowledge-v11-recap-freshness' as const;
-import type {
-  NavigationRecord,
-  RecordKey,
-  CurrentAuthority,
-} from '../../web/src/lib/navigation/contracts.ts';
+export { SCHEMA_VERSION, SUPPORTED_SEMANTICS } from '../shared/navigation.ts';
+import type { NavigationRecord, RecordKey, CurrentAuthority } from '../shared/navigation.ts';
 export type NavigationKey = readonly [kind: string, id: string];
 export interface NavigationAuthority {
   capture(): CurrentAuthority;

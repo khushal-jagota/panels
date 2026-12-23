@@ -8,7 +8,7 @@ import type {
   SignalCursor,
 } from '../conversation/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import type { CurrentAuthority } from '../../web/src/lib/navigation/contracts.ts';
+import type { CurrentAuthority } from '../shared/navigation.ts';
 import type { NavigationRegistry } from './contracts.ts';
 import { compact } from './logic/json.ts';
 import { NavigationUnavailable } from './logic/errors.ts';

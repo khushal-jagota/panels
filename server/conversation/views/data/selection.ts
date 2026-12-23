@@ -4,7 +4,7 @@ import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
 import { ConversationEventKind } from '../../events.ts';
 import { conversation_event_payload_from_canonical_json as decode } from '../../record/codec.ts';
-import { PROMPT_OUTCOMES } from '../../record/data/sender.ts';
+import { PROMPT_OUTCOMES, OUTCOME_KINDS_SQL } from '../../record/data/sender.ts';
 import { launches_subagent, sends_panels_message } from '../../recognized_tool_calls.ts';
 import { event_effect } from '../logic/effects.ts';
 import {
@@ -686,7 +686,7 @@ export class Selection {
       const prior = new Set<number>();
       const events = this.sql.all<Fact>(
         `SELECT kind,sequence,CASE WHEN kind='tool_call_finished' THEN json_remove(payload,'$.detail') ELSE payload END AS payload FROM conversation_events WHERE conversation_id=? AND sequence BETWEEN ? AND ?
-        AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded','tool_call_finished','background_task_started','background_task_ended','credential_request','answer_applied')`,
+        AND kind IN (${OUTCOME_KINDS_SQL},'tool_call_finished','background_task_started','background_task_ended','credential_request','answer_applied')`,
         [this.id, Math.max(after + 1, s.first), s.last],
       );
       for (const row of events) {

@@ -1,20 +1,16 @@
+import { isOutcome, type OutcomeKind } from '../../../../server/shared/conversation.ts';
 import type { ConversationEvent } from "./wire";
 
-export const MESSAGE_OUTCOME_ROW_KINDS = ["prompt", "prompt_refused", "prompt_uncertain", "prompt_discarded"] as const;
-export type MessageOutcomeRowKind = typeof MESSAGE_OUTCOME_ROW_KINDS[number];
-export function isMessageOutcomeRowKind(kind: string): kind is MessageOutcomeRowKind {
-  return (MESSAGE_OUTCOME_ROW_KINDS as readonly string[]).includes(kind);
-}
+export { MESSAGE_OUTCOME_ROW_KINDS, isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "../../../../server/shared/conversation";
 
 export const AGENT_DID_NOT_CONFIRM = "The backend did not confirm receipt.";
 
 export type MessageOutcomeEvent = Extract<ConversationEvent, {
-  kind: "prompt" | "prompt_delivery_refused" | "prompt_delivery_uncertain" | "prompt_discarded";
+  kind: OutcomeKind;
 }>;
 
 export function isMessageOutcome(event: ConversationEvent): event is MessageOutcomeEvent {
-  return event.kind === "prompt" || event.kind === "prompt_delivery_refused"
-    || event.kind === "prompt_delivery_uncertain" || event.kind === "prompt_discarded";
+  return isOutcome(event);
 }
 
 /** Only an explicit outcome for this message settles it. Later turns prove nothing. */

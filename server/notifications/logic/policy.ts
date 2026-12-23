@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../../shared/identity.ts';
 import { USER_PERMISSION, USER_ANSWER } from '../../tickets/logic/status_presentation.ts';
 import { NOTIFICATION_DESTINATIONS, ticket_destination } from './destinations.ts';
 import type { AttentionEdge, NotificationIntent } from '../contracts.ts';
@@ -35,7 +36,7 @@ export function decide_notification(
   return {
     title: message
       ? kind === 'chief'
-        ? 'The Boss'
+        ? CHIEF_LABEL
         : message.sender_label
       : approval
         ? notification_label(edge.subject_label)

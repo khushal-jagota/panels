@@ -5,8 +5,8 @@ import { emit, fail_validation, send } from '../../cli/http.ts';
 import { CliFailure } from '../../cli/errors.ts';
 import { open_web_preview, PREVIEW_ORIGIN, type WebPreview } from '../../cli/web_preview.ts';
 import { executor_client_settings } from '../../core/config.ts';
-import type { CurrentViewSnapshot } from '../../../web/src/lib/navigation/contracts.ts';
-import { rescopeFromSnapshots } from '../../../web/src/lib/navigation/views/rescopeFrame.ts';
+import type { CurrentViewSnapshot } from '../../shared/navigation.ts';
+import { rescopeFromSnapshots } from '../../shared/rescopeFrame.ts';
 
 const WIDTHS = [
   { name: 'desktop', width: 1440, height: 900, scale: 1, mobile: false },

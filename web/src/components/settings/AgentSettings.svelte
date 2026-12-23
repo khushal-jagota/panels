@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CHIEF_LABEL } from "../../../../server/shared/identity";
   import { createQuery } from "@tanstack/svelte-query";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
   import SettingsModelRow from "./SettingsModelRow.svelte";
@@ -50,7 +51,7 @@
 
   let skills = $derived(new Map((skillsHome.data?.skills ?? []).map((skill) => [skill.name, skill])));
   let chief = $derived(boss.data);
-  let title = $derived(id === null ? "Managers and Workers" : id === "chief-of-staff" ? (chief?.label ?? "The Boss") : profiles[id].name);
+  let title = $derived(id === null ? "Managers and Workers" : id === "chief-of-staff" ? (chief?.label ?? CHIEF_LABEL) : profiles[id].name);
 
   function model(value: EmployeeConfigurationSnapshot | undefined): { text: string; quiet?: string } {
     if (!value) return { text: "" };

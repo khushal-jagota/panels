@@ -1,3 +1,4 @@
+import { serverError } from "../serverError";
 import { clientFetch } from "../clientIdentity";
 import type { BackendScopeRequest } from "./modelResolutionWire";
 import type { ProviderOptionDescriptor } from "../usage/contracts/model";
@@ -25,7 +26,8 @@ export const CONVERSATION_BASE = "/api/conversation";
 /** A backend instance id. The server's driver list says which ones it runs. */
 export type ConversationBackendKey = string;
 
-export type PromptDeliveryMode = "queue" | "send_now" | "steer";
+import type { PromptDeliveryMode } from '../../../../server/shared/conversation.ts';
+export type { PromptDeliveryMode };
 
 export type PromptQueueReason =
   | "requested"
@@ -95,10 +97,8 @@ export type MessageContent = MessagePiece[];
  */
 export type StoredMessageContent = { text: string } | { content: MessagePiece[] };
 
-export type Principal = {
-  kind: "owner" | "chief" | "manager" | "ticket" | "unidentified";
-  id: string;
-};
+import type { Principal } from '../../../../server/shared/identity.ts';
+export type { Principal };
 
 type AddressedMessageFields = {
   sender?: Principal;
@@ -698,28 +698,8 @@ export async function request<T>(path: string, init?: RequestInit, limitMs?: num
   throw new ConversationWireError(detailSentence(raw, response.status), response.status);
 }
 
-/** The sentence a refusal carries, in either error shape, or null when it has none. */
-export function refusalSentence(raw: string): string | null {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && "detail" in parsed) {
-      const detail = (parsed as { detail: unknown }).detail;
-      if (typeof detail === "string" && detail !== "") return detail;
-    }
-    // Routes that raise a planner error answer in its envelope, `{error: {message}}`. Its
-    // message is the sentence the server meant to send, so it is read the same way.
-    if (parsed && typeof parsed === "object" && "error" in parsed) {
-      const error = (parsed as { error: unknown }).error;
-      const message = error && typeof error === "object" && "message" in error ? (error as { message: unknown }).message : null;
-      if (typeof message === "string" && message !== "") return message;
-    }
-  } catch {
-    // Not JSON.
-  }
-  return null;
-}
 function detailSentence(raw: string, status: number): string {
-  return refusalSentence(raw) ?? `The server answered ${status}.`;
+  return serverError(raw).message ?? `The server answered ${status}.`;
 }
 
 function postJson(body: unknown): RequestInit {

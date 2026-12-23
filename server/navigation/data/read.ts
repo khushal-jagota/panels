@@ -1,9 +1,10 @@
+import { VIEW_PROJECTION_VERSION, VIEW_WIRE_VERSION } from '../../shared/navigation.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type {
   CurrentAuthority,
   CurrentViewSnapshot,
   ViewRequest,
-} from '../../../web/src/lib/navigation/contracts.ts';
+} from '../../shared/navigation.ts';
 import { digest, ORDERING_GENERATION } from '../logic/json.ts';
 import { viewIdentity } from '../logic/view.ts';
 import { readContent } from '../views/read.ts';
@@ -26,8 +27,8 @@ export function snapshot(
   };
   return {
     event: 'snapshot',
-    wire_version: 3,
-    projection_version: 8,
+    wire_version: VIEW_WIRE_VERSION,
+    projection_version: VIEW_PROJECTION_VERSION,
     view_id: viewIdentity(value),
     scope_generation: value.scope_generation,
     ordering_generation: ORDERING_GENERATION,

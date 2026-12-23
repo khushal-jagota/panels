@@ -35,10 +35,7 @@ import type {
 } from '../logic/layout.ts';
 import { event_has_rest_text } from '../logic/rest.ts';
 import { row_body } from '../logic/bodies.ts';
-import {
-  countToolRun,
-  type ToolRunSample,
-} from '../../../../web/src/lib/conversation/toolRunKind.ts';
+import { countToolRun, type ToolRunSample } from '../../../shared/toolRunKind.ts';
 import { sequence_expired } from '../omissions.ts';
 
 export class ViewBodyChanged extends Error {}

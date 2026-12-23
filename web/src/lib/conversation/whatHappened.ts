@@ -1,4 +1,4 @@
-import { senderName } from "../../../../server/conversation/logic/sender_name";
+import { senderName } from "../../../../server/shared/identity";
 
 import {
   messageNotDelivered,

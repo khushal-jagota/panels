@@ -1,10 +1,6 @@
 import type { PageDocument, Tone } from '../contracts.ts';
 import { headline_block } from './documents.ts';
-import type {
-  ChartBlock,
-  ChecklistBlock,
-  MeasureValue,
-} from '../../../web/src/lib/pageKit/contracts.ts';
+import type { ChartBlock, ChecklistBlock, MeasureValue } from '../../shared/pages.ts';
 import { calendar_date } from '../../measures/logic/dates.ts';
 import { numeric_projection } from '../category_contracts.ts';
 import type { ChartInput } from '../category_contracts.ts';

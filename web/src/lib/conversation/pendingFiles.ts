@@ -1,17 +1,7 @@
 import { base64DecodedByteCount } from "../encoding";
 import type { SentMessagePiece } from "./wire";
 
-const MEDIA_TYPE_BY_EXTENSION = new Map<string, string>([
-  ["pdf", "application/pdf"],
-  ["txt", "text/plain"],
-  ["log", "text/plain"],
-  ["md", "text/markdown"],
-  ["markdown", "text/markdown"],
-  ["csv", "text/csv"],
-  ["tsv", "text/tab-separated-values"],
-  ["json", "application/json"],
-  ["jsonl", "application/x-ndjson"]
-]);
+import { MEDIA_TYPES } from "../../../../server/shared/conversation";
 
 /** A file inside a message that a tab saved before every file went through uploads. */
 export type PendingConversationFile = {
@@ -28,7 +18,7 @@ function extensionOf(fileName: string): string {
 }
 
 export function conversationFileMediaType(fileName: string): string | null {
-  return MEDIA_TYPE_BY_EXTENSION.get(extensionOf(fileName)) ?? null;
+  return MEDIA_TYPES["." + extensionOf(fileName)] ?? null;
 }
 
 export function isSafeConversationFileName(fileName: string): boolean {

@@ -4,7 +4,7 @@ import type {
   CategoryChartProjection,
   SourceHealthSummary,
   MeasureValue,
-} from '../../web/src/lib/pageKit/contracts.ts';
+} from '../shared/pages.ts';
 import type { Definitions, MeasureDate } from '../measures/contracts.ts';
 import {
   earliest_retained_date,

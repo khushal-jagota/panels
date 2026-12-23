@@ -6,6 +6,8 @@ The lines dated 22 December are rules that agents wrote. He read them on that da
 
 ## Product
 
+- **No picker offers “Default” as an option.** (July)
+
 - **A home runs on any supported machine.** There is no intended home, and no special path for one kind of machine. A release that fails on any kind of home is broken. (25 and 30 November)
 - **Panels is for many users.** Do not argue from "one user". (4 December)
 - **No pins.** Panels holds no lists of models, model IDs, aliases or CLI versions. A new model or CLI version works without a Panels release. (11 November, 21 December)

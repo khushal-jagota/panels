@@ -1,4 +1,3 @@
-import type { ProposalStructure, StageDesign } from "../../../server/tickets/logic/proposal_parts/contracts.ts";
 import type { ReviewChoices } from "../../../server/tickets/logic/review_choices.ts";
 import type { LaunchConfiguration } from "../../../server/drivers/core/launch_configuration.ts";
 import type { ConversationSignal } from "./conversationSignal";
@@ -9,7 +8,8 @@ export type AnyRecord = Record<string, any>;
 import type { WorkerTypeManifest } from "./lifecycle";
 export type { WorkerTypesResponse } from "./lifecycle";
 
-export type AgentState = "working" | "setting_up" | "running_command" | "idle" | "errored";
+import type { AgentState } from "../../../server/tickets/logic/status_presentation";
+export type { AgentState };
 
 // `awaiting_approval` is a proposal the owner holds; `awaiting_agent_approval` is one
 // parked on a manager or another Ticket. The server splits them, so the same word
@@ -88,11 +88,8 @@ export type PendingTicketProposal = {
   command_run?: { run_record: string; checkout_changed: boolean };
 };
 
-export type Principal = {
-  // The server's full caller set. It never stores or returns "unidentified".
-  kind: "owner" | "chief" | "manager" | "ticket" | "unidentified";
-  id: string;
-};
+import type { Principal } from '../../../server/shared/identity.ts';
+export type { Principal };
 
 export type ManagerPrincipal = Principal & { kind: "chief" | "manager" };
 export type ManagerChildFilter = "active" | "backlogged" | "done";
@@ -108,48 +105,7 @@ export type BlockerSummary = {
   blocked_by: BlockedByTicket[];
 };
 
-export type StageOwnershipMode = "worker" | "user" | "command";
-
-// The stored Worker type record, exactly as GET /api/worker-types/{type} returns it
-// and POST /api/worker-types takes it back. The write door replaces the whole record
-// and refuses unknown keys, so an edit reads this, changes one value, and posts it
-// back unchanged otherwise.
-export type WorkerTypeRecordStage = {
-  id: string;
-  label: string;
-  gating_field: string | null;
-  is_terminal: boolean;
-  ownership_mode: StageOwnershipMode | null;
-  instructions?: string;
-  review_questions?: string[];
-  /** The parts of its proposal, and how the card looks. Absent for free text. */
-  structure?: ProposalStructure;
-  design?: StageDesign;
-  /** A command stage's command. Agents declare it at creation; the editor keeps it as it is. */
-  command?: CommandStageDeclaration;
-};
-
-export type CommandStageDeclaration = {
-  text: string;
-  time_limit_seconds: number;
-  secret_names: string[];
-  safe_to_rerun: boolean;
-};
-
-export type WorkerTypeRecord = {
-  guidance?: string;
-  worker_type: string;
-  label: string;
-  stages: WorkerTypeRecordStage[];
-  fields: Array<{ id: string; label: string }>;
-  profile: {
-    specialist_skill: string;
-    default_model: string;
-    default_reasoning_effort: string | null;
-    toolset_profile: string;
-    default_backend: string;
-  };
-};
+export type { StageOwnershipMode, CommandStageDeclaration, WorkerTypeRecordStage, WorkerTypeRecord } from "../../../server/shared/workflow";
 
 export type ManagedSkill = {
   name: string;

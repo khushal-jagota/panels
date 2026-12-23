@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unreadMessage } from "../../../../server/shared/conversation";
   import { arrive, leave } from "../../lib/motion/presence";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import ConversationHistoryPicker from "./ConversationHistoryPicker.svelte";
@@ -376,7 +377,7 @@
     return () => { stageConversation.options = []; };
   });
   let unreadPreview = $derived(dockPreviewText(reader?.status
-    ? reader.status.rest.latest_owner_message_sequence > ownerReadThroughSequence
+    ? unreadMessage(reader.status.rest.latest_owner_message_sequence, ownerReadThroughSequence)
       ? reader.status.rest.latest_owner_message_preview : null
     : latestUnreadReply(rows, ownerReadThroughSequence)));
 

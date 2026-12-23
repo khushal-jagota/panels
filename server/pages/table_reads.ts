@@ -3,7 +3,7 @@ import { numeric_value, stringify_numeric_json } from '../core/http/numeric_json
 import { read_dataset, read_values } from '../datasets/data/index.ts';
 import { dataset_coverage } from '../datasets/logic/coverage.ts';
 import { calendar_date, local_date, offset_date } from '../measures/logic/dates.ts';
-import type { TableReading } from '../../web/src/lib/pageKit/contracts.ts';
+import type { TableReading } from '../shared/pages.ts';
 import type { PageDocument } from './contracts.ts';
 import { dataset_tables } from './logic/documents.ts';
 

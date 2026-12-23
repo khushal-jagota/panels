@@ -5,7 +5,7 @@ import type {
   DriverIconMediaType,
   DriverPresentation,
   DriversResponse,
-} from '../../../web/src/lib/drivers/contracts.ts';
+} from '../../shared/drivers.ts';
 import type { CardDriver } from '../../conversation/snapshot/contracts.ts';
 import { DEFAULT_BACKEND_INSTANCE_ID } from '../built_in.ts';
 

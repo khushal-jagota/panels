@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../../shared/identity.ts';
 import { CHIEF_ID, ORDINARY_MANAGERS, supervisor_with_id } from '../../managers/supervisors.ts';
 import { end_messages_without_conversation } from '../../message_delivery/data/messages.ts';
 import { randomUUID } from 'node:crypto';
@@ -733,7 +734,7 @@ function explicit_approval(sql: ReadSql, p: Principal): TicketFieldApproval {
     p.kind === 'owner'
       ? 'User'
       : p.kind === 'chief'
-        ? 'The Boss'
+        ? CHIEF_LABEL
         : sql.get<{
             title: string;
           }>('SELECT title FROM managers WHERE id=?', [p.id])?.title;

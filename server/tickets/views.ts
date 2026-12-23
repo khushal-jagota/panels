@@ -1,3 +1,4 @@
+import { reviewerLabel, NO_FURTHER_REVIEW } from '../shared/identity.ts';
 import {
   CHIEF_ID,
   ORDINARY_MANAGERS,
@@ -150,11 +151,7 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
 }
 function reviewer_name(p: Principal | null | undefined, ticket: Ticket): string {
   if (!p) return 'None';
-  return p.kind === 'chief'
-    ? 'The Boss'
-    : p.kind === 'manager'
-      ? `Manager ${ticket.manager_title}`
-      : 'User';
+  return p.kind === 'manager' ? `${reviewerLabel(p)} ${ticket.manager_title}` : reviewerLabel(p);
 }
 /** What an edit did to the stages ahead, for the agent that made it. */
 export function stage_change_receipt(before: Ticket, after: Ticket): string {
@@ -198,7 +195,7 @@ export function stage_change_receipt(before: Ticket, after: Ticket): string {
 export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number): Json {
   const stages = ticket.workflow.stages.filter((s) => Object.hasOwn(ticket.stage_reviewers, s.id));
   const parts: string[] = [];
-  if (ticket.ceiling === 'done') parts.push('No further review.');
+  if (ticket.ceiling === 'done') parts.push(NO_FURTHER_REVIEW + '.');
   for (const s of stages) {
     const p = ticket.stage_reviewers[s.id];
     parts.push(

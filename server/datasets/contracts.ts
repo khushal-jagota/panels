@@ -1,8 +1,4 @@
-import type {
-  DatasetDimension,
-  DatasetField,
-  DatasetRow,
-} from '../../web/src/lib/pageKit/contracts.ts';
+import type { DatasetDimension, DatasetField, DatasetRow } from '../shared/pages.ts';
 export type {
   DatasetDimension,
   DatasetField,
@@ -10,7 +6,7 @@ export type {
   DatasetProvenance,
   DatasetResult,
   OutputDataset,
-} from '../../web/src/lib/pageKit/contracts.ts';
+} from '../shared/pages.ts';
 export type DatasetFieldKind = DatasetField['kind'];
 export type DatasetReportsEvery = 'day' | 'week';
 export interface Dataset {

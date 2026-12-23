@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../../shared/identity.ts';
 /** Read-only capture under the caller's existing snapshot or write transaction. */
 import { CHIEF_AGENT_KEY } from '../../managers/supervisors.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
@@ -105,7 +106,7 @@ export function read_unresolved_turns(
         owner !== undefined
           ? String(owner.title)
           : chief !== undefined
-            ? 'The Boss'
+            ? CHIEF_LABEL
             : 'Conversation',
       owner_kind: owner !== undefined ? 'manager' : chief !== undefined ? 'chief' : 'unknown',
       owner_id: owner !== undefined ? String(owner.owner_id) : chief !== undefined ? 'chief' : null,

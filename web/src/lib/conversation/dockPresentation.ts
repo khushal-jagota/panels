@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from "../../../../server/shared/identity.ts";
 import { copyToClipboard } from "../clipboard";
 import { linkLabels } from "../markdownLinks";
 import { USER_REVIEW, USER_ANSWER, USER_PERMISSION, TURN_FAILED } from "../../../../server/tickets/logic/status_presentation";
@@ -35,7 +36,7 @@ export function dockPreviewText(source: string | null | undefined): string | nul
 }
 
 type PaneRole = 'Worker' | 'Manager' | 'Chief';
-const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Worker', Manager: 'Manager', Chief: 'The Boss' };
+const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Worker', Manager: 'Manager', Chief: CHIEF_LABEL };
 export function paneTitleFor(title: string | null | undefined, role: PaneRole): string {
   return linkLabels(title?.trim() || ROLE_TITLES[role]);
 }

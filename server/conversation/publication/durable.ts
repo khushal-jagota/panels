@@ -1,3 +1,4 @@
+import { USER_MESSAGE, unreadMessage } from '../../shared/conversation.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { SignalDurableFacts } from '../contracts.ts';
 import { model_notice_is_held } from '../record/data/model_notice.ts';
@@ -18,7 +19,7 @@ const durable_facts_sql = (conversations: string) =>
   'FROM conversations o WHERE o.conversation_id=f.conversation_id) END AS owner_read_through_sequence ' +
   'FROM (SELECT c.conversation_id,' +
   '(SELECT MAX(sequence) FROM conversation_events e WHERE ' +
-  "e.conversation_id=c.conversation_id AND e.kind='message_to_owner') AS latest_owner_message," +
+  `e.conversation_id=c.conversation_id AND e.kind='${USER_MESSAGE}') AS latest_owner_message,` +
   // The last turn failed when no work started after its ending. A walk back over all events reads
   // every tool event at startup, so each kind asks its index for its own newest event.
   "(SELECT json_extract(e.payload,'$.ending') FROM conversation_events e " +
@@ -41,9 +42,7 @@ function durable_facts(
   return rows.map((row) => ({
     conversation_id: row.conversation_id,
     durable: {
-      message_for_owner:
-        row.latest_owner_message !== null &&
-        row.latest_owner_message > row.owner_read_through_sequence!,
+      message_for_owner: unreadMessage(row.latest_owner_message, row.owner_read_through_sequence!),
       last_turn_failed: row.latest_turn_ending === 'failed' && !row.continues_on_newer_model,
       has_live_background_task: !!row.has_live_background_task,
       turn_starting: !!row.turn_starting,

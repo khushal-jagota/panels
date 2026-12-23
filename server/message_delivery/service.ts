@@ -1,3 +1,4 @@
+import { CHIEF_LABEL } from '../shared/identity.ts';
 import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { admitMessage } from '../core/authority/intake.ts';
@@ -43,14 +44,14 @@ import type { MessageAdmission, MessageDeliveryResult } from './contracts.ts';
 export function sender_label(ctx: RequestContext, detail?: ReadSql): string {
   const sender = ctx.principal;
   if (sender.kind === 'owner') return 'owner';
-  if (sender.kind === 'chief') return 'The Boss';
+  if (sender.kind === 'chief') return CHIEF_LABEL;
   if (sender.kind === 'unidentified') return 'External sender';
   if (sender.kind === 'ticket') {
     if (!detail) return `Worker ${sender.id}`;
     const ticket = read_ticket(detail, sender.id);
     const under =
       ticket.manager_id === CHIEF_ID
-        ? 'The Boss'
+        ? CHIEF_LABEL
         : `Manager "${ticket.manager_title}" (manager ${ticket.manager_id})`;
     return `Worker on "${ticket.title}" (ticket ${sender.id}), under ${under}`;
   }
