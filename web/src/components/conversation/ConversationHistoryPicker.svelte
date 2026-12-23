@@ -48,7 +48,7 @@
 </script>
 <div data-conversation-history>
   <ListboxPicker {items} selectedValue={selected ?? CURRENT} {label} listLabel={label}
-    bind:controller {hideTrigger} {anchor} below={hideTrigger} align={hideTrigger ? "right" : "left"} pageWindow={{offset:itemOffset,total,rowHeight:CATALOG_ROW_HEIGHT,activeIndex,onWindow:windowAt,onTypeahead:seek}}
+    bind:controller {hideTrigger} {anchor} below={hideTrigger} align={hideTrigger ? "right" : "left"} pageWindow={{offset:itemOffset,total,rowHeight:CATALOG_ROW_HEIGHT,activeIndex,pending:page.isPlaceholderData,onWindow:windowAt,onTypeahead:seek}}
     panelBusy={page.isFetching && !page.data} onOpen={()=>{ selectedSeek=selected; prefix=null; }}
     onChoose={(value)=>{selected=value===CURRENT ? null:value; selectedLabel=items.find(item=>item.value===value)?.name ?? ''; controller?.close();}}
     panelAttributes={{'data-history-picker':'true'}}>
