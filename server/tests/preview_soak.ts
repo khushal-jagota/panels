@@ -55,7 +55,7 @@ import { HomeExecutorRegistry } from '../executor/registry.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import {
   issue_home_machine_credential,
-  issue_original_credential,
+  replace_credential,
 } from '../machines/executor_credentials.ts';
 import { seed_original_mac_rows } from '../machines/testing/original_mac.ts';
 import { compose_production_backends } from '../lifecycle/production_bindings.ts';
@@ -231,7 +231,6 @@ Object.assign(process.env, {
   PLAN_PORT: '0',
   PLAN_APP_ROOT: workspace,
   PLAN_APP_SHA: revision,
-  PLAN_EXECUTOR_ID: 'test-executor',
   PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
   PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: login,
   PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
@@ -249,7 +248,7 @@ const initial = createDatabaseFromSeed(
 );
 const vpsCredential = initial.write((tx) => issue_home_machine_credential(tx, 'linux')).credential;
 const macCredential = macRoot
-  ? issue_original_credential(initial, randomUUID()).credential
+  ? initial.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID)).credential
   : undefined;
 if (macRoot)
   initial.write((tx) =>
@@ -275,7 +274,6 @@ async function startHome() {
         db_path: dbPath,
         changes: current.changes,
         media_signal: current.media_signal,
-        original_enabled: !!macRoot,
         application_revision: revision,
       });
       return registry;

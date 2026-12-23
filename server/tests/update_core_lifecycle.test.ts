@@ -744,7 +744,7 @@ test.each(['candidate', 'retained'] as const)(
       );
       const secret = join(owned.root, 'credential');
       await write_credential(secret, grant.credential);
-      await client.ensure_credential(secret);
+      await client.use_saved_credential(secret);
       const lease = {
         identity,
         process_id: 1,

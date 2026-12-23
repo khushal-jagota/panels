@@ -1,4 +1,5 @@
 /** Hosted Python/VPS peer. One real Mac invocation, with scripted provider bindings. */
+import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -82,7 +83,7 @@ const options = () => ({ deadline: performance.now() / 1000 + 20 });
 const configuration = {
   paths: new ExecutorPaths(input.root),
   revision: input.revision,
-  executor_id: 'test-executor',
+  executor_id: ORIGINAL_MAC_MACHINE_ID,
   panels_server_url: server_address,
   runtime: input.runtime ?? { child: true, ready_path: null, handoff_path: null },
   http: local === null ? { tls: { ca: await readFile(input.ca_path) } } : {},

@@ -138,7 +138,7 @@ export async function remove_once(
       await finish_erase(erase_options, order.erasing);
       return 'removed';
     }
-    await client.ensure_credential(credential_path(paths.root));
+    await client.use_saved_credential(credential_path(paths.root));
     const confirmed = await server_confirms_removal(client, signal);
     if (confirmed === null) return 'no_answer';
     if (confirmed === false) {

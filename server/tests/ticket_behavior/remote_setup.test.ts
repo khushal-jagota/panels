@@ -65,7 +65,6 @@ test('a finished remote start leaves no "Setting up" on the rail', async () => {
       db_path,
       changes: new ChangeSignal(),
       media_signal: new AbortController().signal,
-      original_enabled: true,
     },
   );
   database.read((sql) => registry.load(sql));

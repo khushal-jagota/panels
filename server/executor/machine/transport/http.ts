@@ -13,10 +13,9 @@ import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { CLIENT_IDENTITY_HEADER } from '../../../client_versions/contracts.ts';
 import type { ClientIdentity } from '../../../client_versions/contracts.ts';
 import type { ExecutorIdentity } from '../../../execution_identity.ts';
-import { is_os_error } from '../../../core/system_errors.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
-import { read_credential, write_credential } from '../../credential_file.ts';
+import { read_credential } from '../../credential_file.ts';
 import { decode_bounded, encode_bounded, ExecutorValidationError } from '../../protocol.ts';
 import type {
   CommandOutcomeReply,
@@ -34,7 +33,7 @@ import * as settings from '../configuration.ts';
 import { validate_server_address } from '../../../server_link/logic.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
 import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
-import { ExecutorHttpError, HttpTimeout, http_error } from './errors.ts';
+import { http_error } from './errors.ts';
 export { ExecutorHttpError, failure_name } from './errors.ts';
 export const CONNECTORS = {
   lease: settings.MACHINE_LEASE_CONNECTOR,
@@ -51,61 +50,6 @@ const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-Platform',
   CLIENT_IDENTITY_HEADER,
 ]);
-const CERTIFICATE_ERRORS = new Set([
-  'CERT_HAS_EXPIRED',
-  'CERT_NOT_YET_VALID',
-  'CERT_REJECTED',
-  'CERT_SIGNATURE_FAILURE',
-  'CERT_UNTRUSTED',
-  'CRL_HAS_EXPIRED',
-  'CRL_NOT_YET_VALID',
-  'DEPTH_ZERO_SELF_SIGNED_CERT',
-  'SELF_SIGNED_CERT_IN_CHAIN',
-  'UNABLE_TO_GET_CRL',
-  'UNABLE_TO_GET_ISSUER_CERT',
-  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
-  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
-]);
-export function executor_request_failure(error: unknown): boolean {
-  if (
-    error instanceof ExecutorHttpError ||
-    error instanceof HttpTimeout ||
-    error instanceof ExecutorValidationError ||
-    is_os_error(error)
-  )
-    return true;
-  if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string')
-    return false;
-  return (
-    /^(?:ERR_TLS_|ERR_SSL_|HPE_)/u.test(error.code) ||
-    error.code === 'ERR_STREAM_PREMATURE_CLOSE' ||
-    CERTIFICATE_ERRORS.has(error.code)
-  );
-}
-function granted_credential(body: Uint8Array): string {
-  let value: unknown;
-  try {
-    value = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body));
-  } catch (error) {
-    if (
-      error instanceof SyntaxError ||
-      (error instanceof TypeError &&
-        'code' in error &&
-        error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA')
-    )
-      throw new ExecutorValidationError('The home returned an invalid machine credential');
-    throw error;
-  }
-  if (
-    value === null ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    !('credential' in value) ||
-    typeof value.credential !== 'string'
-  )
-    throw new ExecutorValidationError('The home returned an invalid machine credential');
-  return value.credential;
-}
 export class MachineHttpClient {
   readonly sessions: HttpSessions;
   readonly server_link: ServerLinkAdmission | undefined;
@@ -115,7 +59,6 @@ export class MachineHttpClient {
     return this.sessions.address;
   }
   private request_headers: Readonly<Record<string, string>>;
-  private readonly identity: Readonly<ExecutorIdentity>;
   constructor(
     server_url: string,
     executor_id: string,
@@ -124,7 +67,6 @@ export class MachineHttpClient {
   ) {
     this.server_link = options.server_link;
     this.initial_server_url = validate_server_address(server_url);
-    this.identity = { ...identity };
     this.request_headers = Object.freeze({
       [CLIENT_IDENTITY_HEADER]: JSON.stringify({
         kind: 'machine',
@@ -150,40 +92,15 @@ export class MachineHttpClient {
       Object.entries(this.headers).filter(([name]) => AUTHENTICATION_HEADERS.has(name)),
     );
   }
-  async ensure_credential(path: string): Promise<void> {
+  /** Every request after this one carries the saved credential of this machine. */
+  async use_saved_credential(path: string): Promise<void> {
     return this.sessions.own('lease', async (require_open) => {
-      const saved = await read_credential(path);
+      const credential = await read_credential(path);
       require_open();
-      const headers = { ...this.headers };
-      delete headers['X-Panels-Executor-Credential'];
-      this.request_headers = Object.freeze(headers);
-      let credential: string;
-      try {
-        const identity = this.identity;
-        const reply = await this.json({
-          loop: 'lease',
-          method: 'POST',
-          path: '/api/executor/credential',
-          timeout: settings.LEASE_TIMEOUT_SECONDS,
-          body: Buffer.from(
-            JSON.stringify({
-              protocol_version: identity.protocol_version,
-              application_revision: identity.application_revision,
-              spool_format_version: identity.spool_format_version,
-              executor_incarnation: identity.executor_incarnation,
-            }),
-          ),
-        });
-        require_open();
-        if (reply.status !== 200) throw http_error(reply.status, reply.body);
-        const granted = granted_credential(reply.body);
-        if (granted !== saved) await write_credential(path, granted);
-        credential = granted;
-      } catch (error) {
-        if (saved === null || !executor_request_failure(error)) throw error;
-        require_open();
-        credential = saved;
-      }
+      if (credential === null)
+        throw new ExecutorValidationError(
+          'This machine has no saved credential. Ask The Boss for a new one, and save it with "panels executor credential --file FILE".',
+        );
       this.request_headers = Object.freeze({
         ...this.headers,
         'X-Panels-Executor-Credential': credential,
