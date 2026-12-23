@@ -146,12 +146,12 @@ final class ReviewMessagesTests: XCTestCase {
         input.tap()
         input.typeText("Reply kept after refusal")
         app.buttons["Send message"].tap()
-        let retry = app.buttons["Retry reply"]
+        let retry = app.buttons["Try again"]
         XCTAssertTrue(retry.waitForExistence(timeout: 8))
         XCTAssertEqual(input.value as? String, "Reply kept after refusal")
         input.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         input.typeText(" corrected")
-        retry.tap()
+        app.buttons["Send message"].tap()
         XCTAssertTrue(app.buttons["review.approve"].waitForExistence(timeout: 12))
         let skip = app.buttons["review.skip"]
         XCTAssertTrue(skip.waitForExistence(timeout: 8))

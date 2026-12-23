@@ -150,11 +150,9 @@ final class NotificationDeliveryTests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
         let message = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Keep this failed reply'")).firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 10))
-        let reason = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Not delivered'")).firstMatch
-        XCTAssertTrue(reason.waitForExistence(timeout: 5))
-        let retry = app.buttons["conversation.retry"]
+        let retry = app.buttons["undelivered.sign"]
         XCTAssertTrue(retry.waitForExistence(timeout: 5))
-        XCTAssertEqual(retry.label, "Try again")
+        XCTAssertEqual(retry.label, "Not delivered. Try again")
         XCTAssertTrue(retry.isEnabled)
         capture("refused-reply-conversation")
     }

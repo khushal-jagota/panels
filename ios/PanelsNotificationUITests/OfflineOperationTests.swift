@@ -152,15 +152,13 @@ final class OfflineOperationTests: XCTestCase {
         input.tap(); input.typeText("Please refuse this one")
         app.buttons["Send message"].tap()
         XCTAssertTrue(line.waitForExistence(timeout: 8)); line.tap()
-        let refused = app.descendants(matching: .any)["conversation.refused"]
-        XCTAssertTrue(refused.waitForExistence(timeout: 20))
-        XCTAssertTrue(refused.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Not delivered'")).firstMatch.exists)
-        capture(app, "conversation-refused-line")
+        let tryAgain = app.buttons["undelivered.sign"]
+        XCTAssertTrue(tryAgain.waitForExistence(timeout: 20))
+        XCTAssertEqual(tryAgain.label, "Not delivered. Try again")
+        capture(app, "conversation-refused-sign")
         assertQuiet(app, "refused message")
-        let tryAgain = refused.buttons["conversation.retry"]
-        XCTAssertTrue(tryAgain.waitForExistence(timeout: 5))
         tryAgain.tap()
-        XCTAssertTrue(refused.waitForNonExistence(timeout: 30), "The Not delivered line stayed after Try again")
+        XCTAssertTrue(tryAgain.waitForNonExistence(timeout: 30), "The sign stayed after Try again")
         _ = try await waitForDelivery(base) { $0.count("message") >= 3 }
         try await Task.sleep(for: .seconds(6))
         delivery = try await self.delivery(base)

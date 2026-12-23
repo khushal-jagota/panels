@@ -7,7 +7,7 @@ struct ReviewMessageCard: View {
     let isActive: Bool
     /// Owned by the session so the next message can be read ahead, like proposals.
     let decision: ReviewMessageDecision
-    /// The server's reason for refusing this card's latest reply or Mark read.
+    /// The server's reason for refusing this card's latest Mark read.
     let refusal: String?
     let motion: ReviewCardMotion
     let onSkip: (CGFloat?) -> Void
@@ -19,8 +19,7 @@ struct ReviewMessageCard: View {
     var body: some View {
         ReviewCardFrame(title: item.title, recap: item.recap, recapTarget: item.recapTarget, motion: motion, locked: actions.locks(decision), onSkip: onSkip) {
             VStack(alignment: .leading, spacing: 14) {
-                // A refused reply shows its reason in its composer; a refused Mark read here.
-                if let refusal, decision.attempt?.state != .failed {
+                if let refusal {
                     ReviewInlineNote(tone: .refused, title: "Refused", text: refusal)
                 }
                 if decision.loaded {
@@ -62,7 +61,7 @@ struct ReviewMessageCard: View {
             if let through = decision.acceptedReplyThrough {
                 actions.finishReply(through: through, onResolve: onResolve) { decision.clearAcceptedDraft() }
             } else if decision.loaded, decision.messages.isEmpty, decision.composer.draft.isEmpty,
-                      decision.composer.attachments.isEmpty, decision.attempt?.state != .failed {
+                      decision.composer.attachments.isEmpty, decision.attempt?.state != .failed, decision.unconfirmed == nil {
                 actions.finish(onResolve: onResolve)
             }
         }
@@ -125,15 +124,23 @@ struct ReviewMessageDock: View {
     var body: some View {
         ReviewDock {
             if live.addressCurrent, let owner = item.owner {
-                let attempt = decision.attempt
                 let server = LocalStore.server(store.baseURL)
+                let back = decision.returnedWords
+                let draft = decision.composer.draft, attachments = decision.composer.attachments
+                if let unconfirmed = decision.unconfirmed {
+                    UnconfirmedBubble(message: unconfirmed, run: act)
+                        .disabled(decision.busy || actions.finished)
+                        .transition(.opacity)
+                }
                 ConversationComposer(model: decision.composer, owner: owner, reviewReply: true, placeholder: "Reply…",
                                      sendReply: {
                                          actions.send(decision, destinationIsCurrent: {
                                              LocalStore.server(store.baseURL) == server && store.reviewMessageFacts(item).addressCurrent
                                          }, onResolve: onResolve)
-                                     }, replySendError: decision.sendError, statusNote: attempt?.state == .failed ? attempt?.note : nil,
-                                     retryReply: attempt?.state == .failed, onCaptureChanged: { actions.capturing = $0 })
+                                     }, replySendError: decision.sendError,
+                                     undelivered: back?.sign(draft: draft, attachments: attachments),
+                                     triesAgain: back?.triesAgain(draft: draft, attachments: attachments) == true,
+                                     actUndelivered: act, onCaptureChanged: { actions.capturing = $0 })
                     .disabled(!decision.loaded || decision.messages.isEmpty || decision.busy || actions.finished
                               || decision.accepted)
                 ReviewButtonRow {
@@ -156,6 +163,19 @@ struct ReviewMessageDock: View {
         .onChange(of: decision.sendError) { _, error in if isActive, error != nil { Haptics.play(.error) } }
         .onChange(of: decision.acceptedReplyThrough) { _, through in
             if isActive, let through { actions.finishReply(through: through, onResolve: onResolve) { decision.clearAcceptedDraft() } }
+        }
+    }
+
+    private func act(_ action: Undelivered.Action) {
+        switch action {
+        case .dismiss: decision.dismissAttempt()
+        case .sendAgain:
+            Task {
+                await decision.sendAgain { through in
+                    actions.finishReply(through: through, onResolve: onResolve) { decision.clearAcceptedDraft() }
+                }
+            }
+        default: break
         }
     }
 

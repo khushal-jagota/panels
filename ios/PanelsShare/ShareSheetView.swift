@@ -14,6 +14,9 @@ struct ShareSheetView: View {
     @Bindable var model: ShareModel
     let cancel: () -> Void
     @FocusState private var noteFocused: Bool
+    @State private var reasonOpen = false
+    @ScaledMetric(relativeTo: .body) private var signSize: CGFloat = 16
+    private var undelivered: Undelivered? { if case .failed(let value) = model.phase { value } else { nil } }
 
     var body: some View {
         NavigationStack {
@@ -200,8 +203,9 @@ struct ShareSheetView: View {
 
     private func destination(_ title: String, _ value: ShareModel.Destination) -> some View {
         let selected = model.destination == value
+        let failed = selected ? undelivered : nil
         return Button {
-            guard !selected else { return }
+            guard !selected else { if failed != nil { reasonOpen = true }; return }
             model.destination = value
             UISelectionFeedbackGenerator().selectionChanged()
         } label: {
@@ -209,31 +213,49 @@ struct ShareSheetView: View {
                 Text(title).font(.system(size: 16)).foregroundStyle(Palette.strong).lineLimit(1)
                 Spacer()
                 Image(systemName: "checkmark").font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Palette.accent).opacity(selected ? 1 : 0)
+                    .foregroundStyle(Palette.accent).opacity(selected && failed == nil ? 1 : 0)
             }
             .padding(.horizontal, 14).frame(minHeight: 48).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .overlay(alignment: .trailing) { if let failed { sign(failed).padding(.trailing, 7) } }
+    }
+
+    /// Why the share did not go, in place of the check of its recipient.
+    private func sign(_ undelivered: Undelivered) -> some View {
+        let sign = undelivered.sign, side = max(30, signSize + 14)
+        return Button { reasonOpen = true } label: {
+            Image(systemName: sign.icon).font(.system(size: signSize, weight: .medium))
+                .foregroundStyle(sign.failure ? Palette.errorText : Palette.secondary)
+                .frame(width: side, height: side).background(Palette.iconFill, in: Circle())
+                .contentShape(Rectangle().inset(by: min(0, (side - 44) / 2)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(sign.label)
+        .accessibilityIdentifier("share.undelivered")
+        .popover(isPresented: $reasonOpen) {
+            Text(undelivered.head).font(.footnote).foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 238, alignment: .leading)
+                .padding(16)
+                .presentationCompactAdaptation(.popover)
+        }
     }
 
     // MARK: Dock
 
     private var dock: some View {
         VStack(spacing: 10) {
-            if case .failed(let reason) = model.phase {
-                Text(reason).font(.system(size: 13.5)).foregroundStyle(Palette.errorText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 13).padding(.vertical, 10)
-                    .background(Palette.errorSurface, in: RoundedRectangle(cornerRadius: 11))
-                    .overlay(RoundedRectangle(cornerRadius: 11).stroke(Palette.error.opacity(0.28), lineWidth: 1))
-            }
             note
             sendButton
         }
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
         .background(Palette.surface)
         .overlay(alignment: .top) { Palette.border.frame(height: 1) }
+        .onChange(of: undelivered) { _, failure in
+            if failure?.unconfirmed == false { UINotificationFeedbackGenerator().notificationOccurred(.error) }
+        }
     }
 
     private var note: some View {
@@ -249,7 +271,7 @@ struct ShareSheetView: View {
 
     private var sendTitle: String {
         switch model.phase {
-        case .failed: "Try again"
+        case .failed(let undelivered): undelivered.unconfirmed ? "Send again" : "Try again"
         case .sending: "Sending"
         case .waiting:
             switch model.preparingKind {

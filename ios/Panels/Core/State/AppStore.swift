@@ -737,8 +737,11 @@ import SwiftUI
                     if viewState == .reopening { connectionSession += 1 }
                     viewState = .current
                     errors["Navigation"] = nil
-                    Task { await Outbox.shared.drain(api: api) }
-                } else { admit(next, request: request) }
+                    Task { await Outbox.shared.drain(api: api); await Outbox.shared.readOpenResults(api: api) }
+                } else {
+                    admit(next, request: request)
+                    Task { await Outbox.shared.readOpenResults(api: api) }
+                }
                 // A page that waited for the next stream was carried by another screen's
                 // window. Once its record leaves this stream, open one with it selected.
                 if let owner = selections.last?.owner, request.selected != owner,

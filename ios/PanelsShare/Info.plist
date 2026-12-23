@@ -6,6 +6,7 @@
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>NSUserActivityTypes</key><array><string>INSendMessageIntent</string></array>
 <key>PanelsKeychainGroup</key><string>$(AppIdentifierPrefix)$(PANELS_APP_BUNDLE_IDENTIFIER)</string>
+<key>PanelsShareGroup</key><string>group.$(PANELS_APP_BUNDLE_IDENTIFIER)</string>
 <key>NSExtension</key>
 <dict>
 <key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>

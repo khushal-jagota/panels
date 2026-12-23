@@ -172,7 +172,7 @@ struct StubUploads {
         try failed("edit-me", [.init(text: "Words to keep"), photo, gone, both])
         try failed("remove-me", [.init(text: "Drop this")])
         // Its send went out and never settled, so the server may hold it: no Edit.
-        let held = PendingWork(id: "maybe-held", created: .now, kind: .message, owner: .ticket("ticket"),
+        let held = PendingWork(id: "maybe-held", created: .now.addingTimeInterval(-120), kind: .message, owner: .ticket("ticket"),
             message: ConversationSend(conversationId: "conversation", content: [.init(text: "Maybe held"), photo], senderMessageId: "maybe-held", sentAtUnixMilliseconds: 1))
         try LocalStore.shared.outgoing.enqueue(held, server: server)
         try LocalStore.shared.outgoing.beginAttempt(server: server, id: "maybe-held")
@@ -182,15 +182,15 @@ struct StubUploads {
         model.draft = "Already typed"
         model.attachments = [both]
         let row = try XCTUnwrap(model.outgoing.first { $0.id == "edit-me" })
-        XCTAssertTrue(row.savedFailure)
-        XCTAssertFalse(row.retryable, "Try Again cannot upload a video whose file is gone")
-        XCTAssertTrue(row.editable)
+        XCTAssertEqual(row.undelivered?.sign.action, .edit)
+        XCTAssertEqual(row.undelivered?.actions.contains(.tryAgain), false, "Try again cannot upload a video whose file is gone")
         let maybeHeld = try XCTUnwrap(model.outgoing.first { $0.id == "maybe-held" })
-        XCTAssertTrue(maybeHeld.retryable && maybeHeld.savedFailure)
-        XCTAssertFalse(maybeHeld.editable, "Edit would send it again under a new identity")
+        XCTAssertEqual(maybeHeld.undelivered?.actions, [.sendAgain, .copyMessage, .dismiss], "Edit would send it again under a new identity")
+        model.editFailed("maybe-held")
+        XCTAssertNotNil(Outbox.shared.work(server, id: "maybe-held"))
 
         model.editFailed("edit-me")
-        XCTAssertEqual(model.draft, "Already typed\nWords to keep")
+        XCTAssertEqual(model.draft, "Already typed\n\nWords to keep")
         XCTAssertEqual(model.attachments, [both, photo], "The home refuses a message that names one file twice")
         XCTAssertNil(Outbox.shared.work(server, id: "edit-me"))
 
@@ -967,18 +967,16 @@ struct StubUploads {
         let accepted = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt"}"#.utf8))
         XCTAssertEqual(staff, ConversationItemPresentation.messageReceived(accepted, name: "The Boss"))
         body.workerStep = .init(decisions: [], brief: "Start", briefAttachments: [])
-        let step = ConversationRow(id: "step", text: "Start", own: false, note: ConversationDelivery.unconfirmedNote, body: body)
+        let step = ConversationRow(id: "step", text: "Start", own: false, note: nil, body: body)
         XCTAssertNil(step.drawnNote)
         var refused = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt_refused"}"#.utf8))
         XCTAssertEqual(ConversationItemPresentation.messageReceived(refused, name: "The Boss").ended, "Not delivered")
         refused.workerStep = body.workerStep
         XCTAssertEqual(ConversationRow(id: "step", text: "Start", own: false, note: "Not delivered", body: refused).drawnNote, "Not delivered")
-        XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationDelivery.unconfirmedNote).drawnNote)
-        XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: "Not delivered").drawnNote, "Not delivered")
         XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationItemPresentation.discardedNote).drawnNote,
                        ConversationItemPresentation.discardedNote, "A discarded message keeps its note")
         XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: nil).drawnNote)
-        XCTAssertNil(ConversationRow(id: "r", text: "Done", own: false, note: "Delivery unconfirmed").drawnNote, "Only the User's messages and steps carry notes")
+        XCTAssertNil(ConversationRow(id: "r", text: "Done", own: false, note: "Not delivered").drawnNote, "Only the User's messages and steps carry notes")
     }
 
     func testSendAdapterEncodesOwnerDoorAndStableIdentityUsingStubOnly() async throws {
@@ -1316,7 +1314,7 @@ struct StubUploads {
         model.applyConfiguration(configuration)
         model.applyConfiguration(configuration)
         XCTAssertEqual(model.machineWaitingReason, "Waiting for Studio Mac")
-        XCTAssertEqual(model.resetWarning, "This ends the current one. Queued messages will be discarded.")
+        XCTAssertEqual(model.resetWarning(), "This ends the current one. Queued messages will be discarded.")
         XCTAssertEqual(model.heldPrompts.map(\.text), ["Waiting"])
         XCTAssertTrue(model.rows.isEmpty, "A queued message is not also drawn in the thread")
         model.selectedModel = "user-selection"
@@ -1463,9 +1461,18 @@ struct StubUploads {
 
     func testAFailedMessageOffersAnotherModelInTheNewAndTheOldWords() {
         for note in ["the backend did not start", "the selected model is unavailable", "The backend could not start", "model is unavailable"] {
-            XCTAssertTrue(ConversationItemPresentation.offersAnotherModel(reason: nil, note: "Not delivered · " + note, savedSessionMissing: false), note)
+            XCTAssertTrue(Undelivered(cause: .refused, note: "Not delivered · " + note).actions.contains(.chooseModel), note)
         }
-        XCTAssertFalse(ConversationItemPresentation.offersAnotherModel(reason: nil, note: "Not delivered · it was stopped before the agent got it", savedSessionMissing: false))
+        XCTAssertFalse(Undelivered(cause: .refused, note: "Not delivered · it was stopped before the agent got it").actions.contains(.chooseModel))
+    }
+
+    /// Risk: the sign sends a message that the agent refuses again because of its file.
+    func testAFileRefusalOffersEditAndNoTryAgain() {
+        let file = Undelivered(cause: .file, note: ConversationDelivery.refusalNote("attachment_not_supported"))
+        XCTAssertEqual(file.sign.action, .edit)
+        XCTAssertEqual(file.actions, [.edit, .copyMessage, .copyError, .dismiss])
+        let words = ReturnedWords(undelivered: file.at(.box), content: [.init(text: "Read this")])
+        XCTAssertFalse(words.triesAgain(draft: "Read this", attachments: []))
     }
 
     func testQueueActionsUseExistingPromotionAndDiscardDoors() async throws {

@@ -13,15 +13,12 @@ import Observation
     private var generation = 0
     private var api: APIClient?
     private var server: String { api.map { LocalStore.server($0.baseURL) } ?? "" }
-    var sendBlocked: Bool { busy || storageError != nil || attempt?.mayHaveReachedServer == true || composer.hasPendingVoice }
-    var canRetrySend: Bool { attempt?.gaveUp == true }
-    var note: String? {
-        guard let attempt else { return nil }
-        if attempt.mayHaveReachedServer { return ConversationDelivery.unconfirmedNote }
-        if attempt.refused { return attempt.note.isEmpty ? "The message did not reach the Boss." : attempt.note }
-        if attempt.note == ConversationDelivery.unconfirmedNote { return nil }
-        return attempt.note.isEmpty ? nil : attempt.note
-    }
+    var sendBlocked: Bool { busy || storageError != nil || composer.hasPendingVoice }
+    @ObservationIgnored private let stateChange = MessageStateChange()
+    /// The refused message whose words are back in the box.
+    private(set) var returnedWords: ReturnedWords?
+    /// The newest message that possibly arrived. It stands above the box, which is free.
+    private(set) var unconfirmed: UnconfirmedMessage?
 
     init(outbox: Outbox = .shared) {
         self.outbox = outbox
@@ -30,7 +27,7 @@ import Observation
 
     func restore(api: APIClient) {
         let changedServer = self.api?.baseURL != api.baseURL
-        if changedServer { generation += 1; busy = false; attempt = nil; error = nil; storageError = nil }
+        if changedServer { generation += 1; busy = false; attempt = nil; returnedWords = nil; unconfirmed = nil; error = nil; storageError = nil }
         self.api = api
         composer.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
         composer.deliveryMode = "steer"
@@ -46,6 +43,18 @@ import Observation
             let previous = attempt
             attempt = latest
             storageError = nil
+            let work = latest.flatMap { try? outgoing.work(server: server, id: $0.id) }
+            let state = latest?.messageState(banner: nil, now: .now, missingFile: work?.hasMissingFile == true).undelivered
+            unconfirmed = state.flatMap { state in
+                guard state.unconfirmed, let work else { return nil }
+                return UnconfirmedMessage(id: work.id, text: work.displayText, undelivered: state)
+            }
+            // With a newer draft in the box, the refused words stay in the chat with The Boss.
+            returnedWords = state.flatMap { state in
+                guard !state.unconfirmed, latest?.wordsInBox == true else { return nil }
+                return ReturnedWords(undelivered: state.at(.box), content: work?.message?.content ?? [])
+            }
+            stateChange.schedule(latest?.nextMessageState(after: .now, hasFiles: false)) { [weak self] in self?.refreshAttempt() }
             // Reload a draft only when the outbox restored it, since a refusal must not replace
             // newer edits.
             if let latest, latest.refused, !latest.gaveUp, let completed = latest.completed,
@@ -58,22 +67,19 @@ import Observation
         }
     }
 
-    func retrySend() {
-        guard let api, !busy else { return }
+    /// Sends the message that possibly arrived once more, after a tap.
+    func sendAgain() async {
+        guard let api, !busy, let unconfirmed else { return }
+        busy = true; error = nil
+        defer { busy = false }
+        if await outbox.retry(unconfirmed.id, api: api) == nil { error = "The message could not be sent again." }
         refreshAttempt()
-        guard storageError == nil, let attempt, attempt.gaveUp else { return }
-        do {
-            let outgoing = try outbox.store.outgoing
-            guard try outgoing.work(server: server, id: attempt.id)?.message != nil else {
-                throw OutgoingStore.StoreError.missingWork
-            }
-            try outgoing.requeue(server: server, id: attempt.id)
-            error = nil
-            refreshAttempt()
-            Task { await outbox.drain(api: api) }
-        } catch {
-            self.error = "The original message could not be retried."
-        }
+    }
+    /// The menu's Dismiss. The words in the box stay.
+    func dismissAttempt() {
+        guard let attempt else { return }
+        do { try outbox.removeFailed(attempt.id, server: server) } catch { self.error = error.localizedDescription }
+        refreshAttempt()
     }
 
     func send() async -> Bool {
@@ -89,7 +95,7 @@ import Observation
             let content = try await composer.preparedContent(updateDraft: false)
             guard generation == self.generation, !content.isEmpty else { return false }
             refreshAttempt()
-            guard storageError == nil, attempt?.mayHaveReachedServer != true else { return false }
+            guard storageError == nil else { return false }
             let created = Date.now
             let id = UUID().uuidString
             // Home picks Chief's current conversation. The send marks no messages read.

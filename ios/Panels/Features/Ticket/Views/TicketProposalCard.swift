@@ -230,6 +230,7 @@ struct TicketDecisionDock: View {
     private var ready: Bool {
         nextStage != nil && !decision.pending && decision.matches(presentation: presentation, proposal: proposal, api: store.client)
     }
+    private var returned: ReturnedDecision? { decision.returned?.shown(on: presentation.ticket) }
     private var approvalOff: String? { ReviewWorkerManifest(workflow: presentation.manifest).approvalOff(presentation.ticket) }
     private var server: String { LocalStore.server(store.baseURL) }
     /// The same rule as Review. A saved or outdated copy of the Ticket opens the sheet.
@@ -249,7 +250,7 @@ struct TicketDecisionDock: View {
                                   undo: saved.canUndo ? { Task { await decision.undo() } } : nil)
             } else {
                 VStack(spacing: 10) {
-                    DecisionReason(returned: decision.returned?.shown(on: presentation.ticket), ends: presentation.finalApproval, olderHome: approvalOff)
+                    if let approvalOff, returned?.homeTooOld != true { ReviewInlineNote(tone: .info, title: approvalOff) }
                     noteAndActions
                 }
             }
@@ -273,6 +274,7 @@ struct TicketDecisionDock: View {
                 canReturn: presentation.ticket.canSendBack, ready: ready, approvalOff: approvalOff != nil, ends: presentation.finalApproval,
                 busyAction: decision.busyAction, error: decision.error ?? voice.error,
                 noteEnabled: !decision.pending && decision.matches(presentation: presentation, proposal: proposal, api: store.client) && voice.noteEnabled, accessory: voice.accessory,
+                returned: returned?.undelivered(ends: presentation.finalApproval),
                 attachments: decision.noteAttachments, isCommandStage: presentation.ticket.isCommandStage,
                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
                 onFocus: { decision.noteFocused = $0 },

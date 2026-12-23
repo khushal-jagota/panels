@@ -99,18 +99,17 @@ The buttons use the quiet charcoal fill, never the accent. In a card's top bar, 
 Open ticket, the new pass offers `Review skipped (n)` and the skipped pass offers
 `Review new`. A plain line, `4 staff working`, sits above the composer when staff work; without it
 nothing moves. The count is `running_conversations` from the navigation view, and
-the line hides while that view is not current. A line of the same style, `4 decisions go when you’re back.`,
-shows above it with the connection banner while decisions wait. Open Chief sits in the top bar. Message Chief is anchored at the
+the line hides while that view is not current. A line of the same style, `2 messages and 1 decision go when you’re back.`,
+shows above it with the connection banner while decisions, replies, answers or messages to The Boss wait. Open Chief sits in the top bar. Message Chief is anchored at the
 bottom and shares Chief's draft text and attachments. One outbox save queues the
 message and clears the captured draft if it still matches. A failed save leaves
 the draft in the editor. The server sends the message to Chief's current
 conversation or starts one. Review reads delivery status from the outbox index.
 If that read fails, the draft stays editable and Retry checks status again.
-A refusal restores the draft if no newer edit exists. If a send stops without
-a reply that settles it, Review shows "Delivery unconfirmed" with Retry send.
-Retry send uses the original message and ID, and a new message waits. If only an
-upload failed, nothing was sent, so a new message can go. A server reply of uncertain
-adds no caption and triggers no retry. Pull down
+A refusal restores the draft if no newer edit exists, with a red sign in the box. The sign leaves when
+the words change, or for a file when the file is out. What goes from that box takes the place of the refused message. A message
+that may have arrived stands above the empty box with a gray sign, and the next message can go first. See [Offline](Offline.md).
+Pull down
 to refresh works on the summary and on every card.
 
 The same two lines appear outside the app as the Review Live Activity. The server counts the cards new and skipped from the shared skips, and the activity says them in the same words (`ReviewCountWording`). See [Notifications](NOTIFICATIONS.md#review-live-activity).
@@ -293,12 +292,12 @@ the reply uses a zero read boundary and leaves the messages unread.
 
 A lost connection or response resends the reply with the same
 identity, and the server drops the repeat. A refused reply returns to its card with
-its words and attachments, and Try Again sends the corrected words under a new
+its words and attachments and a red sign in the box, and the arrow sends the corrected words under a new
 identity with the original read boundary. A reply whose upload failed does the same, since
 its send never began. A refused reply or Mark read makes its
-card the next one, once per refusal, with its reason; only the conversation's latest
-reply or read counts, and a later read point settles it. A reply that gave up may
-already be on the server, so Try Again sends it again as it was, under its own identity.
+card the next one, once per refusal; only the conversation's latest
+reply or read counts, and a later read point settles it. A reply that may
+have arrived brings its card back after one minute, together with its gray sign and an empty box. Send again sends it as it was.
 
 Mark read acknowledges only the displayed run, joins the outbox, and the card leaves
 at once until the server's read point catches up. A card read ahead before its
@@ -320,7 +319,7 @@ It asks first when the answer has words, a choice or a file.
 
 The outbox saves the answer before the Review card leaves. The matching request
 stays hidden while the answer waits, even after a relaunch. A refusal brings the
-card back with the reason and its editable draft. A successful answer clears only
+card back with its editable draft and a red sign at the answer. In chat an answered question folds at once: "Rye · Answered". A successful answer clears only
 drafts without newer edits. See [Offline](Offline.md#ask-answers) for late answers.
 
 A [key request](../docs/credentials.md) is drawn from the view's record, with the
@@ -368,8 +367,8 @@ Simulator.
   `skip_mark`, decoding `user_input` and `credential_request` `pending_ask`, fail-closed
   `available: false`, and Review badge calculation), and v8 navigation scope requests.
 - `ReviewMessageTests` covers a complete 65-message run, bounded Mark read,
-  refusal, relaunch and retry with attachments, a reply that gave up keeping its
-  identity on Try Again, Mark read and an ask answer saved from the phone's saved copy
+  refusal, relaunch and retry with attachments, a reply that may have arrived keeping its
+  identity on Send again, Mark read and an ask answer saved from the phone's saved copy
   offline, the same from the window for a card never read, historical send prevention
   and recovery sender attribution. A held read and held delivery check that the first
   tap saves through sequence 66 and that 67 survives the exit on the same card ID.
