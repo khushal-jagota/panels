@@ -1435,8 +1435,15 @@ Both targets declare the intent in `NSUserActivityTypes`. The extension also dec
 The app shares the saved names and portrait choices through the same keychain group as the home address.
 When the active list loses a Manager, Regular Staff asks iOS to remove that recipient’s interactions.
 
-The sheet shows each item at once. If you press Send before a video is ready, the sheet shows
-"Preparing video" and sends when preparation ends. Send never waits for a link title.
+A letter in the note changes only the note box. The rest of the sheet learns if the note is empty
+and if the height of the box changed. The box (`ShareNoteTextView`) grows to five lines, then scrolls.
+Keep it so: a view that reads `ShareModel.message`, or a box that SwiftUI measures, makes typing slow.
+
+The sheet shows each item at once and prepares one at a time at low priority, so typing comes first.
+A picture stays dimmed until it is ready. If you press Send before that, the preparation gets a higher
+priority, the button shows "Preparing photo" or "Preparing video", and the sheet sends when it ends.
+A link card shows the title that the other app gives. Without a title it shows the site and the address.
+The sheet does not load the page.
 
 Use keyboard dictation to speak a note.
 
@@ -1453,11 +1460,11 @@ prepared and sent as the composer's message is: photos within the 3 MiB photo bu
 photo, video and file streamed from disk through an upload, and a link, with any text that
 comes with it, in the message text.
 
-The extension counts compressed photo bytes before it builds the message. It maps
-small files when possible and writes only the final photos to disk. For a resize
-or rotation it draws strips of the source into one image to limit peak memory.
-It uses the same size limit and JPEG quality choices as the composer. An item that
-cannot be prepared shows a warning and stays out; the rest still send.
+The photos of one share have the same 3 MiB limit as in the composer. The extension copies them
+to disk first. Then it prepares the smallest first, and each photo gets an equal part of what is left.
+A photo that fits stays as it is. For another photo it chooses the size from its part and reduces the
+source once. The preview comes from the same reduction. It draws the source in strips to limit peak memory.
+An item that cannot be prepared shows a warning and stays out; the rest still send.
 
 The sheet sends while it is open and closes once the server accepts the message. It does
 not use the app's outbox, which only drains in the foreground app. A failure puts a
@@ -1474,7 +1481,8 @@ The extension keeps its own client identity and update latch, so the server list
 second iPhone client.
 
 `PanelsShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
-and covers the Try again rule. `ShareMemoryTests` in the same file proves that memory does not
+and covers the Try again rule, the updates of a letter and the single reduction of each photo.
+`ShareNoteTests` runs in the Simulator and covers the height of the note box. `ShareMemoryTests` in `ShareRetryTests.swift` proves that memory does not
 grow with the size of a file. The one-off `ShareTargetTests` walk in `PanelsReview`
 shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to
 the Chief against a test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a

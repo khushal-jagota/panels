@@ -1,6 +1,9 @@
 import AVFoundation
 import CryptoKit
+import ImageIO
 import Network
+import Observation
+import UniformTypeIdentifiers
 import XCTest
 @testable import Panels
 
@@ -289,6 +292,83 @@ import XCTest
         XCTAssertEqual(ShareRequestStub.sends.count, 2)
         XCTAssertNotEqual(try identity(ShareRequestStub.sends[0]), try identity(ShareRequestStub.sends[1]))
     }
+
+    /// Risk: a letter that updates the rest of the sheet makes typing slow.
+    func testALetterChangesNothingOutsideTheNote() async throws {
+        let (model, session) = await model { }
+        defer { session.invalidateAndCancel() }
+        model.items = [ShareItem(kind: .photo, name: "photo.png", preparing: true)]
+        nonisolated(unsafe) var updates = 0, watching = false
+        func watch() {
+            guard !watching else { return }
+            watching = true
+            withObservationTracking {
+                _ = (model.hasNote, model.canSend, model.phase, model.items.map { ($0.preparing, $0.error == nil) },
+                     model.destination, model.destinationName, model.managers, model.managersNote, model.preparingKind)
+            } onChange: { updates += 1; watching = false }
+        }
+        func type(_ note: String) -> Int {
+            updates = 0
+            for letter in note { watch(); model.message.append(letter) }
+            return updates
+        }
+        XCTAssertEqual(type("H"), 1, "The note is no longer empty")
+        XCTAssertEqual(type(String(repeating: "ello, a long note.\n", count: 20)), 0)
+        updates = 0
+        watch()
+        model.message = ""
+        XCTAssertEqual(updates, 1, "The note is empty again")
+    }
+
+    /// Risk: the sheet decodes a photo again for its preview, for each size or for the shared budget.
+    func testEachOfTenPhotosIsShrunkOnceAndTheyFitTogether() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder); ShareFiles.clear() }
+        let large = folder.appendingPathComponent("Large.heic"), small = folder.appendingPathComponent("Small.jpg")
+        try Self.writePhoto(to: large, type: .heic, width: 2400, height: 1800)
+        try Self.writePhoto(to: small, type: .jpeg, width: 400, height: 300)
+        let files = Array(repeating: large, count: 5) + [small] + Array(repeating: large, count: 4)
+        let providers = try files.map { try XCTUnwrap(NSItemProvider(contentsOf: $0)) }
+        let items = ShareItems.placeholders(providers)
+        let count = Counter()
+        await ShareItems.prepare(providers, for: items) { count.add() }
+        XCTAssertEqual(count.value, 10)
+        XCTAssertTrue(items.allSatisfy { !$0.preparing && $0.error == nil && $0.preview != nil })
+        let pieces = try items.map { try XCTUnwrap($0.piece) }
+        let sizes = try pieces.map { Int(try XCTUnwrap($0.savedFile).byteCount) }
+        XCTAssertLessThanOrEqual(sizes.reduce(0, +), ConversationImagePreparation.maximumImageBytes)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(pieces[0].width), 1600)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(pieces[5].savedFile).fileURL(in: ShareFiles.directory)), try Data(contentsOf: small),
+                       "A photo that fits stays as it is")
+    }
+
+    func testALinkTakesOnlyATitleFromTheOtherApp() {
+        XCTAssertEqual(ShareItems.linkTitle(" Launch plan\n", content: "Other"), "Launch plan")
+        XCTAssertEqual(ShareItems.linkTitle(nil, content: "Launch plan"), "Launch plan")
+        XCTAssertNil(ShareItems.linkTitle("", content: "A post\nwith more lines"))
+        XCTAssertNil(ShareItems.linkTitle(nil, content: "https://example.com/plan"))
+    }
+
+    private static func writePhoto(to url: URL, type: UTType, width: Int, height: Int) throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        for y in 0..<height { for x in 0..<width {
+            let at = (y * width + x) * 4, shade = (x / 9 ^ y / 7) & 63
+            pixels[at] = UInt8(60 + shade); pixels[at + 1] = UInt8(80 + shade + y * 60 / height); pixels[at + 2] = UInt8(180 - shade)
+        } }
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+    }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add() { lock.withLock { count += 1 } }
 }
 
 private extension SavedShareManagers {

@@ -13,7 +13,7 @@ final class ShareViewController: UIViewController {
         }
         let inputs = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         let providers = inputs.flatMap { $0.attachments ?? [] }
-        let titles = inputs.flatMap { input in (input.attachments ?? []).map { _ in input.attributedTitle?.string } }
+        let titles = inputs.flatMap { input in (input.attachments ?? []).map { _ in ShareItems.linkTitle(input.attributedTitle?.string, content: input.attributedContentText?.string) } }
         let intent = extensionContext?.intent as? INSendMessageIntent
         let model = ShareModel(client: SharedServerAddress.selection().map { ShareClient(home: $0) },
                                suggestion: intent.map { $0.conversationIdentifier ?? "" }) { [weak self] in
@@ -30,5 +30,10 @@ final class ShareViewController: UIViewController {
         view.addSubview(host.view)
         host.didMove(toParent: self)
         Task { await model.load(providers, titles: titles) }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        Task.detached(priority: .utility) { ShareModel.removeEarlierManagerLists() }
     }
 }

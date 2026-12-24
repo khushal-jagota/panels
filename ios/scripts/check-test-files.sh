@@ -9,6 +9,7 @@ ConversationThreadListTests.swift   needs a real window
 KeepAwakeTests.swift                uses the iPhone recorder and sleep setting
 ReviewerFaceTests.swift             uses the iPhone portrait painter
 RingSpinnerTests.swift              needs a real window
+ShareNoteTests.swift                needs a real window
 SidebarMotionTests.swift            uses the iPhone frame clock and views
 '
 

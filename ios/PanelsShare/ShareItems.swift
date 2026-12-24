@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 import ImageIO
-import LinkPresentation
+import Observation
 import UniformTypeIdentifiers
 
 enum ShareFiles {
@@ -9,83 +9,111 @@ enum ShareFiles {
     static func clear() { try? FileManager.default.removeItem(at: directory) }
 }
 
-struct ShareItem: Identifiable, Sendable {
+/// Each item is observed alone, so a change redraws one picture.
+@MainActor @Observable final class ShareItem: Identifiable {
     enum Kind: Sendable { case link, text, photo, video, file }
-    let id = UUID()
+    nonisolated let id = UUID()
     let kind: Kind
     var name: String
-    var text: String? = nil
-    var piece: ConversationSend.Piece? = nil
-    var photo: ConversationImagePreparation.Photo? = nil
-    var error: String? = nil
+    var text: String?
+    var piece: ConversationSend.Piece?
+    var error: String?
     var tooLarge = false
-    var preparing = false
-    var preview: CGImage? = nil
-    var duration: Double? = nil
-    var title: String? = nil
-    var icon: CGImage? = nil
-    var detail: String? = nil
+    var preparing: Bool
+    var preview: CGImage?
+    var duration: Double?
+    var title: String?
+    var detail: String?
+
+    init(kind: Kind, name: String, piece: ConversationSend.Piece? = nil, preparing: Bool = false) {
+        self.kind = kind
+        self.name = name
+        self.piece = piece
+        self.preparing = preparing
+    }
 
     var isMedia: Bool { kind == .photo || kind == .video }
+
+    func fail(_ error: any Error) {
+        self.error = error.localizedDescription
+        tooLarge = (error as? APIError)?.status == 413 || (error as? ConversationImagePreparation.Failure) == .cannotFit
+    }
 }
 
 @MainActor enum ShareItems {
     /// Small grid previews keep fourteen items inside the share extension's memory limit.
     nonisolated static func previewPixels(mediaCount: Int) -> Int { mediaCount > 1 ? 270 : 528 }
 
-    static func placeholders(_ providers: [NSItemProvider]) -> [ShareItem] {
-        providers.map { provider in
-            let kind = kind(of: provider)
-            return ShareItem(kind: kind, name: provider.suggestedName ?? "", preparing: true)
+    static func placeholders(_ providers: [NSItemProvider], titles: [String?] = []) -> [ShareItem] {
+        providers.enumerated().map { index, provider in
+            let item = ShareItem(kind: kind(of: provider), name: provider.suggestedName ?? "", preparing: true)
+            if item.kind == .link, index < titles.count { item.title = titles[index] }
+            return item
         }
     }
 
+    /// Apps such as Safari put the page title in the content text. Other apps put a whole post there.
+    nonisolated static func linkTitle(_ title: String?, content: String?) -> String? {
+        [title, content].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty && !$0.contains(where: \.isNewline) && !$0.contains("://") }
+    }
+
     /// Every photo, video and file ends as a file on disk, because the extension has little
-    /// memory.
-    static func prepare(_ providers: [NSItemProvider], as placeholders: [ShareItem], titles: [String?] = [],
-                        update: @escaping @MainActor (Int, ShareItem) -> Void) async {
-        var items = placeholders
+    /// memory. One item is prepared at a time, at the priority of the caller.
+    static func prepare(_ providers: [NSItemProvider], for items: [ShareItem], imageWorkStarted: @escaping @Sendable () -> Void = {}) async {
         let pixels = previewPixels(mediaCount: items.filter(\.isMedia).count)
-        func prepareItem(_ index: Int) async {
-            var item = await load(providers[index], as: items[index], previewPixels: pixels) { update(index, $0) }
-            if item.kind == .link, item.title == nil, index < titles.count { item.title = titles[index] }
-            // Several photos share one photo budget, so each waits for the others.
-            if item.photo == nil { item.preparing = false }
-            items[index] = item
-            update(index, item)
-            if item.kind == .link, item.title == nil, let link = item.text.flatMap(URL.init(string:)) {
-                let shown = item
-                Task {
-                    let summary = await linkSummary(link)
-                    var titled = shown
-                    titled.title = summary.title
-                    titled.icon = summary.icon
-                    update(index, titled)
+        var photos: [(item: ShareItem, copy: URL, expectedBytes: Int)] = []
+        for (provider, item) in zip(providers, items) {
+            switch item.kind {
+            case .photo:
+                do {
+                    let copy = try await copyFile(provider, type: .image)
+                    item.name = copy.lastPathComponent
+                    let found = await ConversationImagePreparation.inspectSharedPhoto(copy, previewPixels: pixels)
+                    item.preview = found.preview
+                    photos.append((item, copy, found.expectedBytes))
+                } catch {
+                    if item.name.isEmpty { item.name = "Photo" }
+                    item.fail(error)
+                    item.preparing = false
                 }
+            case .video: continue
+            case .link:
+                do {
+                    let address = try await object(URL.self, from: provider).absoluteString
+                    item.name = address; item.text = address
+                } catch { item.fail(error) }
+                item.preparing = false
+            case .text:
+                do {
+                    let text = try await object(String.self, from: provider)
+                    item.name = text; item.text = text
+                } catch { item.fail(error) }
+                item.preparing = false
+            case .file:
+                await prepareFile(provider, item)
+                item.preparing = false
             }
+        }
+        // Several photos share one budget. The smallest go first and leave what they do not use.
+        photos.sort { $0.expectedBytes < $1.expectedBytes }
+        var left = ConversationImagePreparation.maximumImageBytes
+        for (index, photo) in photos.enumerated() {
+            defer { try? FileManager.default.removeItem(at: photo.copy) }
+            do {
+                let prepared = try await ConversationImagePreparation.prepareSharedPhoto(photo.copy, budget: left / (photos.count - index),
+                    previewPixels: pixels, in: ShareFiles.directory, imageWorkStarted: imageWorkStarted)
+                left -= Int(prepared.piece.savedFile?.byteCount ?? 0)
+                photo.item.preview = prepared.preview
+                photo.item.piece = prepared.piece
+            } catch { photo.item.fail(error) }
+            photo.item.preparing = false
         }
         // A large video can take a minute to compress, so videos go last.
-        let videos = items.indices.filter { items[$0].kind == .video }
-        for index in items.indices where items[index].kind != .video { await prepareItem(index) }
-        let photos = items.indices.filter { items[$0].photo != nil }
-        if !photos.isEmpty {
-            do {
-                let prepared = try await ConversationImagePreparation.prepareSharedPhotos(photos.map { items[$0].photo! }, in: ShareFiles.directory)
-                for (index, piece) in zip(photos, prepared) { items[index].piece = piece }
-            } catch {
-                for index in photos {
-                    items[index].piece = nil
-                    items[index].error = error.localizedDescription
-                    items[index].tooLarge = (error as? ConversationImagePreparation.Failure) == .cannotFit
-                }
-            }
+        for (provider, item) in zip(providers, items) where item.kind == .video {
+            await prepareVideo(provider, item, previewPixels: pixels)
+            item.preparing = false
         }
-        for index in photos {
-            items[index].photo = nil
-            items[index].preparing = false
-            update(index, items[index])
-        }
-        for index in videos { await prepareItem(index) }
     }
 
     private static func kind(of provider: NSItemProvider) -> ShareItem.Kind {
@@ -97,93 +125,38 @@ struct ShareItem: Identifiable, Sendable {
         return .file
     }
 
-    private static func load(_ provider: NSItemProvider, as placeholder: ShareItem, previewPixels: Int,
-                             shown: @MainActor (ShareItem) -> Void) async -> ShareItem {
-        var item = placeholder
-        let name = provider.suggestedName
-        switch item.kind {
-        case .video:
-            return await loadVideo(provider, item, previewPixels: previewPixels, shown: shown)
-        case .photo:
-            return await loadCopy(provider, type: .image, item, fallbackName: name ?? "Photo") { copy in
-                var item = item
-                item.preview = await Self.picture(copy, pixels: previewPixels)
-                shown(item)
-                return item
-            } prepare: { item, url, _ in
-                item.photo = try await ConversationImagePreparation.readSharedPhoto(url)
-            }
-        case .link:
-            do {
-                let url = try await object(URL.self, from: provider)
-                item.name = url.absoluteString; item.text = url.absoluteString
-            } catch { item.error = error.localizedDescription }
-            return item
-        case .text:
-            do {
-                let text = try await object(String.self, from: provider)
-                item.name = text; item.text = text
-            } catch { item.error = error.localizedDescription }
-            return item
-        case .file:
-            let type = provider.registeredContentTypes.first { !$0.conforms(to: .url) } ?? .data
-            return await loadCopy(provider, type: type, item, fallbackName: name ?? "File") { copy in
-                var item = item
-                item.detail = Self.fileDetail(copy, type: type)
-                return item
-            } prepare: { item, url, type in
-                item.piece = try await Task.detached(priority: .userInitiated) { try FileAttachments.piece(url, type: type, in: ShareFiles.directory) }.value
-            }
+    private static func prepareFile(_ provider: NSItemProvider, _ item: ShareItem) async {
+        let type = provider.registeredContentTypes.first { !$0.conforms(to: .url) } ?? .data
+        do {
+            let copy = try await copyFile(provider, type: type, maximumBytes: FileAttachments.maximumBytes)
+            defer { try? FileManager.default.removeItem(at: copy) }
+            item.name = copy.lastPathComponent
+            item.detail = fileDetail(copy, type: type)
+            item.piece = try await savedPiece(copy, type: type)
+        } catch {
+            if item.name.isEmpty { item.name = "File" }
+            item.fail(error)
         }
     }
 
-    private static func loadVideo(_ provider: NSItemProvider, _ placeholder: ShareItem, previewPixels: Int,
-                                  shown: @MainActor (ShareItem) -> Void) async -> ShareItem {
-        var item = placeholder
+    private nonisolated static func savedPiece(_ copy: URL, type: UTType) async throws -> ConversationSend.Piece {
+        try FileAttachments.piece(copy, type: type, in: ShareFiles.directory)
+    }
+
+    private static func prepareVideo(_ provider: NSItemProvider, _ item: ShareItem, previewPixels: Int) async {
         do {
             let copy = try await copyFile(provider, type: .movie)
-            (item.preview, item.duration) = await Self.frame(copy, pixels: previewPixels)
-            shown(item)
-            let video = try await VideoAttachments.prepareFile(copy, fileName: copy.lastPathComponent,
+            defer { try? FileManager.default.removeItem(at: copy) }
+            (item.preview, item.duration) = await frame(copy, pixels: previewPixels)
+            let video = try await VideoAttachments.prepare(copy, fileName: copy.lastPathComponent,
                 directory: FileAttachments.folder(in: ShareFiles.directory),
                 progress: { _ in }, export: VideoAttachments.exportVideo)
-            try? FileManager.default.removeItem(at: copy)
             item.name = video.fileName
             // A video fails preparation only when it is over the size limit and cannot be made to fit.
-            if let error = video.preparationError { item.error = error; item.tooLarge = true; return item }
+            if let error = video.preparationError { item.error = error; item.tooLarge = true; return }
             let mediaType = UTType(filenameExtension: (video.fileName as NSString).pathExtension)?.preferredMIMEType ?? "video/mp4"
             item.piece = .init(piece: "attachment_upload", mediaType: mediaType, fileName: video.fileName, savedFile: video)
-        } catch { item.error = error.localizedDescription }
-        return item
-    }
-
-    private static func loadCopy(_ provider: NSItemProvider, type: UTType, _ placeholder: ShareItem, fallbackName: String,
-                                 copied: (URL) async -> ShareItem,
-                                 prepare: (inout ShareItem, URL, UTType) async throws -> Void) async -> ShareItem {
-        var item = placeholder
-        do {
-            let copy = try await copyFile(provider, type: type, maximumBytes: placeholder.kind == .file ? FileAttachments.maximumBytes : nil)
-            defer { try? FileManager.default.removeItem(at: copy) }
-            item = await copied(copy)
-            item.name = copy.lastPathComponent
-            try await prepare(&item, copy, type)
-        } catch {
-            if item.name.isEmpty { item.name = fallbackName }
-            item.error = error.localizedDescription
-            item.tooLarge = (error as? APIError)?.status == 413 || (error as? ConversationImagePreparation.Failure) == .cannotFit
-        }
-        return item
-    }
-
-    private nonisolated static func picture(_ url: URL, pixels: Int) async -> CGImage? {
-        await Task.detached(priority: .userInitiated) {
-            autoreleasepool {
-                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-                return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: pixels] as CFDictionary)
-            }
-        }.value
+        } catch { item.fail(error) }
     }
 
     private nonisolated static func frame(_ url: URL, pixels: Int) async -> (CGImage?, Double?) {
@@ -201,23 +174,6 @@ struct ShareItem: Identifiable, Sendable {
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { $0 }
         let parts = [kind.isEmpty ? nil : kind, size.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }]
         return parts.compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private static func linkSummary(_ url: URL) async -> (title: String?, icon: CGImage?) {
-        let metadata = LPMetadataProvider()
-        metadata.timeout = RequestLimits.linkMetadata
-        let (title, data) = await withCheckedContinuation { (continuation: CheckedContinuation<(String?, Data?), Never>) in
-            metadata.startFetchingMetadata(for: url) { found, _ in
-                let title = found?.title
-                guard let icon = found?.iconProvider else { continuation.resume(returning: (title, nil)); return }
-                _ = icon.loadDataRepresentation(for: .image) { data, _ in continuation.resume(returning: (title, data)) }
-            }
-        }
-        let icon = data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap {
-            CGImageSourceCreateThumbnailAtIndex($0, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: 132] as CFDictionary)
-        }
-        return (title, icon)
     }
 
     /// The provider's file exists only during its loadFileRepresentation callback, so the copy
