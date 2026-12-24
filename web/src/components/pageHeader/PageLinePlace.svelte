@@ -3,15 +3,15 @@
   import type { Snippet } from "svelte";
   import { stageTopLineName, stageTopLineNameShown } from "../../lib/stage/frame.svelte";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
-  import type { AvatarOwner } from "../../lib/avatars/avatars.svelte";
+  import type { StaffOwner } from "../../lib/avatars/avatars.svelte";
   import { workspaceAddress } from "../../lib/workspaceAddress";
 
   let { mark, facts, factOwner = null, nameOwner = null, stateFact = null }: {
     mark?: Snippet;
     /** A fact with an address is a link. */
     facts: readonly (string | { label: string; href: string })[];
-    factOwner?: AvatarOwner | null;
-    nameOwner?: AvatarOwner | null;
+    factOwner?: StaffOwner | null;
+    nameOwner?: StaffOwner | null;
     stateFact?: string | null;
   } = $props();
   const words = (fact: string | { label: string } | undefined) => typeof fact === "object" ? fact.label : fact ?? "";

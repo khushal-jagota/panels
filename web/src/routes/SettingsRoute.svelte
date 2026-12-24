@@ -13,6 +13,7 @@
   import BackendSettings from "../components/settings/BackendSettings.svelte";
   import GitHubSettings from "../components/settings/GitHubSettings.svelte";
   import DiagnosticsSettings from "../components/settings/DiagnosticsSettings.svelte";
+  import StickerSettings from "../components/settings/StickerSettings.svelte";
   import { parseUsageSelection } from "../lib/usageAddress";
 
   /* The Settings page. Its section list opens in the sidebar's bottom card. */
@@ -32,6 +33,7 @@
   {:else if section === "machines"}<MachineSettings {detail} />
   {:else if section === "backends"}<BackendSettings />
   {:else if section === "github"}<GitHubSettings />
+  {:else if section === "stickers"}<StickerSettings />
   {:else}<DiagnosticsSettings />{/if}
 </div>
 

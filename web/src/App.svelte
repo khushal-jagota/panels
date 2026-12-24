@@ -24,6 +24,7 @@
   import BoardRoute from "./routes/BoardRoute.svelte";
   import AddIPhone from "./components/AddIPhone.svelte";
   import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
+  import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
@@ -251,6 +252,15 @@
     macAvailable, appTooOld: $appTooOld, success: desktopResult === undefined ? null : updateSession.success, now: updateClock }));
   const sidebar = sidebarQueue();
   onDestroy(sidebar.destroy);
+  let iPhoneOffered = $state(false);
+  let stickersOffered = false;
+  // The first step on screen keeps the place until the next start, so the stickers wait for the iPhone's answer.
+  $effect(() => {
+    if (!iPhoneOffered || !presented || stickersOffered || !wideLayout.current) return;
+    stickersOffered = true;
+    offerStickers(presented.managers.filter(manager => !manager.settled), sidebar.dismiss);
+  });
+  $effect(() => stickerOfferShown($sidebar));
   let route = $state<ShellDestination>(parseRoute());
   let reviewTicket = $state<string | null>(null);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
@@ -387,7 +397,7 @@
     return () => { for (const stop of stops) stop(); };
   });
 
-  onMount(() => { void continueAddIPhone(); void offerIPhone(); });
+  onMount(() => { void continueAddIPhone(); void offerIPhone().finally(() => { iPhoneOffered = true; }); });
   onMount(() => {
     const stopHandoff = startUpdateHandoff();
     const bridge = desktopBridge();

@@ -118,7 +118,7 @@ struct ConversationQueueTray: View {
                     openHeight = rowHeight
                     openID = open ? nil : prompt.heldPromptId
                 } label: {
-                    let sender = prompt.queueSender.map { Text("\($0) · ").foregroundColor(PanelsTheme.faint) } ?? Text("")
+                    let sender = prompt.queueSender.map { Text("\($0): ").foregroundColor(PanelsTheme.faint) } ?? Text("")
                     Text("\(sender)\(prompt.queueLabel)")
                         .font(ConversationTypography.body).foregroundStyle(PanelsTheme.text)
                         .multilineTextAlignment(.leading).lineLimit(open ? nil : 1)

@@ -322,7 +322,7 @@ It asks first when the answer has words, a choice or a file.
 
 The outbox saves the answer before the Review card leaves. The matching request
 stays hidden while the answer waits, even after a relaunch. A refusal brings the
-card back with its editable draft and a red sign at the answer. In chat an answered question folds at once: "Rye · Answered". A successful answer clears only
+card back with its editable draft and a red sign at the answer. In chat an answered question folds at once: "Rye. Answered.". A successful answer clears only
 drafts without newer edits. See [Offline](Offline.md#ask-answers) for late answers.
 
 A [key request](../docs/credentials.md) is drawn from the view's record, with the

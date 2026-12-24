@@ -112,7 +112,7 @@ struct AgentAskForm: View {
                     HStack(spacing: 6) {
                         Text(decision.permission == nil ? UserAttentionLabel.answer : UserAttentionLabel.permission)
                             .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
-                        Text("· From \(from)").foregroundStyle(PanelsTheme.Web.tertiary)
+                        Text("From \(from)").foregroundStyle(PanelsTheme.Web.tertiary)
                     }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium)
                 }
 
@@ -129,7 +129,7 @@ struct AgentAskForm: View {
                             Picker("Question", selection: $decision.chatQuestionIndex) {
                                 ForEach(input.questions.indices, id: \.self) { number in
                                     let ready = decision.isAnswered(input.questions[number])
-                                    Text("\(number + 1) · \(ready ? "Answered" : "Needs answer")").tag(number)
+                                    Text("\(number + 1) \(ready ? "Answered" : "Needs answer")").tag(number)
                                 }
                             }.pickerStyle(.segmented)
                         }
@@ -187,7 +187,7 @@ struct AgentAskForm: View {
         .onChange(of: decision.available) { _, available in if !available { declining = nil } }
     }
 
-    /// The answered question in one line: "Rye · Answered".
+    /// The answered question in one line: "Rye. Answered.".
     private func folded(_ answer: String) -> some View {
         HStack(spacing: 8) {
             Text(answer).font(ConversationTypography.body).foregroundStyle(PanelsTheme.Web.strong).lineLimit(2)

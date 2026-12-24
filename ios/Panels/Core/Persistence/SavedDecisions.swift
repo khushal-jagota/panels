@@ -109,7 +109,7 @@ struct ReturnedDecision: Equatable, Sendable {
         let rawReason = saved.note.hasPrefix(Self.prefix) ? String(saved.note.dropFirst(Self.prefix.count)) : saved.note
         let reason = rawReason == Self.legacyDeleted ? Self.deleted : rawReason
         self.text = text ?? (saved.gaveUp ? Self.notSaved + " Try again."
-            : Self.olderHomeRefusals.contains(reason) ? HomeNeed.message : reason.prefix(1).uppercased() + reason.dropFirst())
+            : Self.olderHomeRefusals.contains(reason.prefix(1).lowercased() + reason.dropFirst()) ? HomeNeed.message : reason.prefix(1).uppercased() + reason.dropFirst())
     }
     /// What the homes before review plans answer to an approval without a Reviewer, and to one
     /// that carries a plan. Those releases do not change, and older builds saved these words.
@@ -119,7 +119,7 @@ struct ReturnedDecision: Equatable, Sendable {
     /// words that do not name the home's age.
     func shown(on ticket: TicketDetail?) -> ReturnedDecision? {
         guard homeTooOld, let ticket, ticket.reviewerOff == nil else { return self }
-        guard note.hasSuffix(Self.unknownFields) else { return nil }
+        guard note.lowercased().hasSuffix(Self.unknownFields) else { return nil }
         var line = self
         line.text = Self.notSaved
         return line
@@ -136,7 +136,7 @@ struct ReturnedDecision: Equatable, Sendable {
         return words == HomeNeed.message && homeTooOld ? shown(on: ticket)?.text : words
     }
     func title(ends: Bool) -> String { approval ? ApprovalWords(ends: ends).returned : "Not sent back" }
-    private static let prefix = "Not sent · "
+    private static let prefix = "Not sent. "
 }
 
 extension APIError {

@@ -62,8 +62,8 @@ enum ServerActionFailure {
     static func message(_ error: any Error) -> String {
         mayBeDone(error) ? notConfirmed : readMessage(error)
     }
-    static func unsaved(_ reason: String, mark: String = " · ") -> String {
-        [notDone, notConfirmed].contains(reason) ? reason : "Not saved" + mark + reason
+    static func unsaved(_ reason: String, mark: String = ". ") -> String {
+        [notDone, notConfirmed].contains(reason) ? reason : "Not saved" + mark + reason.prefix(1).uppercased() + reason.dropFirst()
     }
     /// For an action that only reads, such as Share: a lost answer changed nothing.
     static func readMessage(_ error: any Error) -> String {

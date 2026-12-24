@@ -139,7 +139,7 @@ import os
         func archived(_ now: Date, _ done: Int) -> String {
             Words.archived(day.timeIntervalSince1970, done: done, now: now, calendar: calendar, locale: Locale(identifier: "en_GB"))
         }
-        XCTAssertEqual(archived(day, 1), "Archived 4 July · 1 done Worker")
+        XCTAssertEqual(archived(day, 1), "Archived 4 July, 1 done Worker")
         XCTAssertEqual(archived(day.addingTimeInterval(300 * 86400), 0), "Archived 4 July 2026")
     }
 

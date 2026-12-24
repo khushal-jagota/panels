@@ -39,11 +39,11 @@ extension SavedSchedule {
 
     var line: String {
         let place = timing.zone.split(separator: "/").last.map { $0.replacingOccurrences(of: "_", with: " ") } ?? timing.zone
-        return [kind == "wake" ? "Manager wake" : "Worker", cadence, place].joined(separator: " · ")
+        return [kind == "wake" ? "Manager wake" : "Worker", cadence, place].joined(separator: ", ")
     }
-    var next: String { nextAt.map { "Next · " + when($0, day: "EEE, MMM d") } ?? "No further runs" }
+    var next: String { nextAt.map { "Next on " + when($0, day: "EEE, MMM d") } ?? "No further runs" }
     var last: String? {
-        lastAt.map { [when($0, day: "MMM d"), outcome].filter { !$0.isEmpty }.joined(separator: " · ") }
+        lastAt.map { [when($0, day: "MMM d"), outcome].filter { !$0.isEmpty }.joined(separator: ". ") }
     }
 
     private var cadence: String {

@@ -161,7 +161,7 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertTrue(openConversation.waitForExistence(timeout: 8))
         openConversation.tap()
         XCTAssertTrue(app.readableText("Historical transcript").waitForExistence(timeout: 8))
-        XCTAssertTrue(app.readableText("Historical conversation · read only").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.readableText("Historical conversation, read only").waitForExistence(timeout: 8))
         back.tap()
         XCTAssertTrue(app.readableText("Historical message").waitForExistence(timeout: 8))
         let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/writes")!)

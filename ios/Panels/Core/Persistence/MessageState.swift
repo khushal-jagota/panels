@@ -47,7 +47,7 @@ extension OutgoingStore.Summary {
             return .undelivered(Undelivered(cause: .unconfirmed(sameID: mayHaveReachedServer), note: note, place: answer ? .answer : .chat))
         }
         if refused {
-            let file = missingFile || Undelivered.reason(in: note) == ConversationDelivery.refusalText("attachment_not_supported")
+            let file = missingFile || Undelivered.reason(in: note).lowercased() == ConversationDelivery.refusalText("attachment_not_supported").lowercased()
             return .undelivered(Undelivered(cause: savedSessionMissing ? .savedSessionMissing : file ? .file : .refused,
                                             note: note, place: answer ? .answer : .chat))
         }

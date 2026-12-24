@@ -193,6 +193,9 @@ struct UsageAccounts: Decodable, Sendable {
         let resetsAt: String?
         let modelScope: String?
 
+        /// The server's label keeps a dot before the model, and `windowGroups` reads it there.
+        var name: String { label.replacingOccurrences(of: " \u{B7} ", with: " ") }
+
         /// Older homes and saved responses carry only the percentage used, so the fallback must
         /// stay.
         var displayedPercentLeft: Int {
@@ -287,7 +290,7 @@ enum UsagePresentation {
     }
     static func failureNote(_ account: UsageAccounts.Account, now: Date = .now) -> String? {
         guard let failure = account.failure else { return nil }
-        return account.observedAt.map { "Couldn’t refresh · figures from \(ago($0, now: now))" } ?? "Couldn’t refresh · \(failure.reason)"
+        return account.observedAt.map { "Couldn’t refresh. Figures from \(ago($0, now: now))" } ?? Undelivered.note("Couldn’t refresh", failure.reason)
     }
     static func observedLine(_ value: UsageAccounts, now: Date = .now) -> String {
         if value.refresh.running { return "Checking \(value.refresh.accountsChecking) of \(value.refresh.accountsInRun) accounts…" }

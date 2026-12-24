@@ -68,7 +68,7 @@ struct PageChart: View {
                 chart
             }
             if session.readingsAreStale, !preview, block.kind != "binary" {
-                Text("Previous readings · refresh needed").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint)
+                Text("Previous readings. Refresh needed").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint)
             }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("page-chart-\(block.id)")
@@ -131,7 +131,7 @@ struct PageChart: View {
     @ViewBuilder private var comparison: some View {
         let split = block.kind == "allocation" ? PageChartPresentation.allocationSummary(block, data: data, projection: projection, range: range) : nil
         let text = split ?? (headline.value == nil ? (supporting ? "Current reading unavailable" : data.contains { !$0.values.filter { $0.key != "target" }.isEmpty } ? "No reading for \(headline.label ?? "this range")" : "No readings yet") : !block["expectation"].isNull && headline.target == nil ? "Expected reading unavailable" : PageChartPresentation.comparison(block, headline: headline))
-        let label = Text((headline.figureLabel.map { InlineMarkdown.label($0) + (text.isEmpty ? "" : " · ") } ?? "") + text + (block["aggregate"].text == "sum" && headline.label == nil && headline.value != nil && headline.missingCount > 0 ? " · \(headline.missingCount) missing readings" : ""))
+        let label = Text((headline.figureLabel.map { InlineMarkdown.label($0) + (text.isEmpty ? "" : ": ") } ?? "") + text + (block["aggregate"].text == "sum" && headline.label == nil && headline.value != nil && headline.missingCount > 0 ? ", \(headline.missingCount) missing readings" : ""))
             .font(PanelsTheme.TypeScale.small).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
         if supporting { label } else { label.textSelection(.enabled) }
     }

@@ -63,7 +63,7 @@ import XCTest
         page.refreshAttempt()
         let first = try XCTUnwrap(page.attempt?.id)
         XCTAssertEqual(page.attempt?.state, "failed")
-        XCTAssertEqual(page.attempt?.note, "Not sent · unsupported or invalid conversation image")
+        XCTAssertEqual(page.attempt?.note, "Not sent. Unsupported or invalid conversation image")
         XCTAssertFalse(page.sendBlocked)
         page.composer.reloadDraft()
         XCTAssertEqual(page.returnedWords?.sign(draft: "Keep refused words", attachments: page.composer.attachments)?.head, "Not delivered. Unsupported or invalid conversation image.")

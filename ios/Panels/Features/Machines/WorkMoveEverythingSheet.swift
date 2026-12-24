@@ -38,7 +38,7 @@ struct WorkMoveEverythingLine: View {
                 HStack(spacing: PanelsTheme.Space.sm) {
                     if move.active {
                         RingSpinner(size: .compact)
-                        Text("Moving everything · \(move.count)").monospacedDigit()
+                        Text("Moving everything (\(move.count))").monospacedDigit()
                     } else {
                         Image(systemName: "xmark.circle.fill")
                         Text("Move needs attention")
