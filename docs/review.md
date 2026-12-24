@@ -1,6 +1,6 @@
 # Review
 
-Review shows everything waiting on the owner, oldest first.
+Review shows everything waiting on the owner, oldest first. The Boss can [put cards first](#the-order-that-the-boss-sets).
 
 ## What it holds
 
@@ -20,7 +20,7 @@ One server read supplies the queue to all devices and the command line. The navi
 
 The browser applies decisions, read marks and skips from the outbox to that queue for both the cards and the summary. After an answer or a confirmed change to a proposal, the browser reads the queue again.
 
-Review opens on the summary. Review new and Review skipped each start a pass. The current card stays until the owner acts or the card leaves the queue. Review then chooses the oldest card left in that pass. The summary stays until the owner starts another pass.
+Review opens on the summary. Review new and Review skipped each start a pass. The current card stays until the owner acts or the card leaves the queue. Review then chooses the first card left in that pass: the cards that The Boss placed, and then the oldest. The summary stays until the owner starts another pass.
 
 In the browser and desktop app, Skip and the three dots stay together at the right of every card’s top line. The dots open the actions from the Ticket, Manager or Chief page. On narrow panels, the pass switch and then Open move into that menu. Delete asks for confirmation. After deletion or backlog, Review advances to the next card or the summary.
 
@@ -84,6 +84,14 @@ A permission question can take priority over an earlier key request. If you skip
 A skip also remembers whether it covered every card of its Ticket. The browser shows one card per Ticket, so its skips always do. The iPhone can skip one card of a Ticket and leave the others.
 
 The queue comes whole, with no windows and no tail reads, so the counts are exact however many cards are skipped. A skipped card that changed is new again on the next read, and the count moves with it.
+
+## The order that The Boss sets
+
+The Boss puts cards first with `panels order-review-cards <ID>...`, in the order that he names them. An ID is a Ticket ID, a Manager ID or `chief`. New and skipped cards each go first in their own pile. Cards that already have a place follow the named cards, and all other cards follow oldest first, so a new card goes behind the placed cards. The command changes nothing if one card is not in Review. `--oldest-first` removes every place. `panels review` marks the placed cards.
+
+A Ticket or a conversation has one place, so the message and the question of a Manager move together. A place ends when the wait ends: the owner answers, or the agent replaces its proposal. It also ends when the card moves to the other pile. A card that comes back after an answer goes to its place by waiting time.
+
+The server keeps the places in `review_places` and sends the queue in this order. The iPhone shows the entries as they come. The browser sorts its cards with the same rule in `logic/review_cards.ts`.
 
 ## Where it shows up
 

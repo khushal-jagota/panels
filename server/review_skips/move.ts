@@ -63,6 +63,8 @@ export function move_review_cards(
     return;
   }
   notice_after_commit(tx, ATTENTION_CHANGED);
-  for (const { kind, id } of entries)
+  for (const { kind, id } of entries) {
     tx.run('DELETE FROM review_skips WHERE entry_kind=? AND entry_id=?', [kind, id]);
+    tx.run('DELETE FROM review_places WHERE entry_kind=? AND entry_id=? AND skipped=1', [kind, id]);
+  }
 }

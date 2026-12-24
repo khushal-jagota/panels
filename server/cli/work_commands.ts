@@ -728,12 +728,12 @@ async function review(inv: Invocation): Promise<CommandResult> {
     cards.map((card, index) => [
       String(index + 1),
       label(card),
-      card.skipped ? 'skipped' : 'new',
+      (card.skipped ? 'skipped' : 'new') + (card.placed ? ', placed' : ''),
       (card.waits as string[]).join(', '),
       card.waiting_since == null ? '-' : age_text(card.waiting_since),
     ]),
   );
-  const head = `${cards.length === 1 ? '1 card waits' : `${cards.length} cards wait`} on the User, oldest first: ${review_counts(data)}.`;
+  const head = `${cards.length === 1 ? '1 card waits' : `${cards.length} cards wait`} on the User, ${cards.some((card) => card.placed) ? 'placed cards first, then ' : ''}oldest first: ${review_counts(data)}.`;
   return raw([head, ...table].join('\n') + '\n');
 }
 function review_counts(data: Body): string {
@@ -753,6 +753,17 @@ async function move_review_cards(inv: Invocation): Promise<CommandResult> {
     json_body: { to, cards },
   });
   return emit(data, as_json, `Moved to ${to}. Review now holds ${review_counts(data)}.`);
+}
+async function order_review_cards(inv: Invocation): Promise<CommandResult> {
+  const { cards, oldest_first, as_json } = inv.values;
+  if (Boolean(cards.length) === oldest_first)
+    return fail_validation(inv, 'Name at least one card, or use --oldest-first alone.');
+  const data = await send(inv, 'POST', '/api/review-skips/order-cards', { json_body: { cards } });
+  return emit(
+    data,
+    as_json,
+    oldest_first ? 'Review is oldest first again.' : 'Order saved. Run panels review to see it.',
+  );
 }
 async function recap(inv: Invocation): Promise<CommandResult> {
   const self = caller(inv);
@@ -954,6 +965,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       return review(inv);
     case 'move-review-cards':
       return move_review_cards(inv);
+    case 'order-review-cards':
+      return order_review_cards(inv);
     case 'worker-type list':
       data = await send(inv, 'GET', '/api/worker-types?supported=true');
       return emit(

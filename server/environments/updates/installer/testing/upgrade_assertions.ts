@@ -887,6 +887,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { managers: 1, black_and_white: 0 },
     };
   },
+  ts_20270210_review_places() {
+    // Review stays oldest first after the update.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS places FROM review_places'),
+      expected: { places: 0 },
+    };
+  },
   ts_20270207_machine_removal(tx) {
     // Each machine from before the update stays on the list.
     tx.run(

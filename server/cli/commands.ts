@@ -922,7 +922,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   });
   command(
     'review',
-    'Show what waits on the User, oldest first, and which cards are new or skipped.',
+    'Show what waits on the User, in the order of Review, and which cards are new or skipped.',
     [json_output()],
     {
       audience: 'supervisor',
@@ -944,6 +944,22 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('chief', '--chief', boolean, {
         default: false,
         description: "Move The Boss's own cards.",
+      }),
+      json_output(),
+    ],
+    { audience: 'supervisor' },
+  );
+  command(
+    'order-review-cards',
+    "Put cards first in the User's Review, in the order that you name them. Only The Boss can do this.",
+    [
+      argument('cards', '[CARDS...]', text, {
+        description:
+          'Ticket IDs, Manager IDs or chief, as panels review --json shows them. New and skipped cards each go first in their own pile. The other cards keep their order.',
+      }),
+      option('oldest_first', '--oldest-first', boolean, {
+        default: false,
+        description: 'Remove every place, so that all cards are oldest first again.',
       }),
       json_output(),
     ],

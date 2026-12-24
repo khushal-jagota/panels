@@ -5,7 +5,7 @@ import { ATTENTION_CHANGED } from '../core/changes/index.ts';
 import { is_record } from '../core/records.ts';
 import { reviewQueueKey } from '../navigation/views/review.ts';
 import { REVIEW_SKIP_LIMIT } from './contracts.ts';
-import type { ReviewSkipEntry, ReviewSkipMarks } from './contracts.ts';
+import type { ReviewPlace, ReviewSkipEntry, ReviewSkipMarks } from './contracts.ts';
 import { merge_entry } from './logic/marks.ts';
 
 interface Row {
@@ -31,12 +31,27 @@ export function read_review_skips(sql: ReadSql): ReviewSkipEntry[] {
     .map(entry);
 }
 
+export function read_review_places(sql: ReadSql): ReviewPlace[] {
+  return sql
+    .all<Omit<ReviewPlace, 'skipped'> & { skipped: number }>(
+      'SELECT entry_kind AS kind,entry_id AS id,place,skipped,placed_at_ms FROM review_places',
+    )
+    .map((row) => ({ ...row, skipped: row.skipped === 1 }));
+}
+
 export function write_review_skips(tx: TransactionSql, sent: readonly ReviewSkipEntry[]): void {
   // The iPhone Live Activity shows skips, so a skip must wake the push loop.
   notice_after_commit(tx, ATTENTION_CHANGED);
   const held = new Map(read_review_skips(tx).map((item) => [key(item), item]));
   for (const item of sent) {
     if (!reviewQueueKey(tx, item, null)) continue;
+    // Without this, a card that leaves its pile and returns takes its old place again.
+    if (item.whole)
+      tx.run('DELETE FROM review_places WHERE entry_kind=? AND entry_id=? AND placed_at_ms<=?', [
+        item.kind,
+        item.id,
+        item.at,
+      ]);
     const before = held.get(key(item));
     const next = before ? merge_entry(before, item) : item;
     held.set(key(item), next);

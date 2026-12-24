@@ -32,6 +32,7 @@ import type { ReviewQueueTicketEntry } from '../navigation/views/review_queue_co
 import { read_review_cards } from '../notifications/live_activity.ts';
 import type { ReviewSkipEntry } from '../review_skips/contracts.ts';
 import { move_review_cards } from '../review_skips/move.ts';
+import { order_review_cards } from '../review_skips/order.ts';
 import { read_review_skips, write_review_skips } from '../review_skips/data.ts';
 
 const view = encodeURIComponent(
@@ -949,6 +950,43 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
     move('skipped', ticketCard, chiefCard);
     expect(Object.values(state())).toEqual([true, true, true]);
     expect(f.database.read(review_body)).toMatchObject({ total: 3, skipped: 3 });
+
+    // Risk: a place outlives its wait or its pile, or a refused order changes some cards.
+    const order = (cards: string[], at_ms = 60_000) =>
+      f.database.write((tx) => order_review_cards(tx, { cards }, at_ms));
+    const shown = () =>
+      f.database
+        .read(review_body)
+        .cards.map(
+          ({ kind, waits, placed }) => `${kind} ${waits.join()}${placed ? ' placed' : ''}`,
+        );
+    const oldestFirst = ['chief message', 'ticket proposal', 'chief question'];
+    const ticketFirst = ['ticket proposal placed', 'chief message', 'chief question'];
+    expect(shown()).toEqual(oldestFirst);
+    order([ticket.id]);
+    expect(shown()).toEqual(ticketFirst);
+    expect(f.database.read(read_review_queue).entries.map((entry) => entry.id)).toEqual([
+      ticket.id,
+      'actual',
+    ]);
+    expect(() => order(['chief', 't_gone'])).toThrow('t_gone');
+    expect(shown()).toEqual(ticketFirst);
+    order(['chief']);
+    expect(shown()).toEqual([
+      'chief message placed',
+      'chief question placed',
+      'ticket proposal placed',
+    ]);
+    order([]);
+    expect(shown()).toEqual(oldestFirst);
+    order([ticket.id]);
+    move('new', ticketCard);
+    expect(shown()).toEqual(oldestFirst);
+    move('skipped', ticketCard);
+    expect(shown()).toEqual(oldestFirst);
+    // The proposal began to wait at 20 seconds, after this order.
+    order([ticket.id], 19_000);
+    expect(shown()).toEqual(oldestFirst);
   } finally {
     await f.app.close();
     f.navigation.close();
