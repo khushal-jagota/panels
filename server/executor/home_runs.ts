@@ -12,6 +12,7 @@ import type {
   BackendEventSink,
   ChildReference,
   RetainedBackendChildFactory,
+  RetainedRunSelection,
 } from '../conversation/backends/contracts.ts';
 import { record_cancellation } from '../conversation/cancellations.ts';
 import type { ResolvedConversationStart } from '../conversation/contracts.ts';
@@ -150,9 +151,9 @@ export class MachineRuns {
       retained_runs: this.retained_runs.bind(this),
     });
   }
-  retained_runs() {
+  retained_runs(selection?: RetainedRunSelection) {
     this.admit();
-    return this.store.retained_runs();
+    return this.store.retained_runs(selection);
   }
   recover(
     reference: ChildReference,
@@ -163,7 +164,7 @@ export class MachineRuns {
     const child = this.make_child(reference, {
       event_sink: options.event_sink ?? null,
       pending_prompt:
-        this.store.retained_runs().find((run) => same_reference(run.reference, reference))
+        this.store.retained_runs(reference).find((run) => same_reference(run.reference, reference))
           ?.pending_prompt ?? null,
     });
     this.children.set(reference.child_id, child);

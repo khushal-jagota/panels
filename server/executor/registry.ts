@@ -13,6 +13,7 @@ import type {
   BackendEventSink,
   ChildReference,
   RetainedBackendChildFactory,
+  RetainedRunSelection,
   RetainedBackendRun,
 } from '../conversation/backends/contracts.ts';
 import { BackendSpawnFailed } from '../conversation/backends/contracts.ts';
@@ -470,8 +471,8 @@ export class HomeExecutorRegistry {
     );
   }
 
-  retained_runs(): readonly RetainedBackendRun[] {
-    return [...this.owners.values()].flatMap((owner) => owner.runs.retained_runs());
+  retained_runs(selection?: RetainedRunSelection): readonly RetainedBackendRun[] {
+    return [...this.owners.values()].flatMap((owner) => owner.runs.retained_runs(selection));
   }
 
   open_runs() {

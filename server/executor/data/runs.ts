@@ -1,6 +1,9 @@
 import { counter } from '../logic/counters.ts';
 import { BackendSpawnFailed, RetainedBackendRun } from '../../conversation/backends/contracts.ts';
-import type { ChildReference } from '../../conversation/backends/contracts.ts';
+import type {
+  ChildReference,
+  RetainedRunSelection,
+} from '../../conversation/backends/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { machine_unavailable_reason } from '../../tickets/locale_configuration.ts';
@@ -26,7 +29,15 @@ export class ExecutorStore {
     this.database = database;
     this.machine_id = machine_id;
   }
-  retained_runs(): readonly RetainedBackendRun[] {
+  retained_runs(selection?: RetainedRunSelection): readonly RetainedBackendRun[] {
+    const parameters = [this.machine_id];
+    let filter = '';
+    if (selection === 'open') {
+      filter = " AND r.stop_state<>'closed' AND r.stop_state<>'stopping'";
+    } else if (selection) {
+      filter = ' AND r.conversation_id=?';
+      parameters.push(selection.conversation_id);
+    }
     return this.database.read((sql) =>
       sql
         .all<{
@@ -38,8 +49,8 @@ export class ExecutorStore {
           stop_state: string;
           current_incarnation: string | null;
         }>(
-          'SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,r.delivery_uncertain,r.stop_state,p.executor_incarnation AS current_incarnation FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id WHERE r.machine_id=? ORDER BY r.rowid',
-          [this.machine_id],
+          `SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,r.delivery_uncertain,r.stop_state,p.executor_incarnation AS current_incarnation FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id WHERE r.machine_id=?${filter} ORDER BY r.rowid`,
+          parameters,
         )
         .map((row) => {
           const pending = sql.get<{ command_json: string; never_taken: number }>(

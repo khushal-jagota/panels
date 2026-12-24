@@ -97,10 +97,7 @@ export function retained_factory(
     : null;
 }
 type AdoptedRun = Omit<RetainedBackendRun, 'turn'> & { readonly turn: TurnToken };
-function admitted_runs(
-  factory: BackendChildFactory | undefined,
-  runs: readonly RetainedBackendRun[] = retained_factory(factory)?.retained_runs() ?? [],
-): readonly AdoptedRun[] {
+function admitted_runs(runs: readonly RetainedBackendRun[]): readonly AdoptedRun[] {
   return runs.flatMap((run) => {
     let turn: TurnToken;
     try {
@@ -121,7 +118,7 @@ export function retained_open_runs(
 ): ReadonlyMap<string, OpenRunTurn> {
   const result = new Map<string, OpenRunTurn>();
   for (const factory of new Set(factories))
-    for (const run of admitted_runs(factory))
+    for (const run of admitted_runs(retained_factory(factory)?.retained_runs('open') ?? []))
       if (!run.stop_requested && !run.retirement_confirmed)
         result.set(run.reference.conversation_id, {
           turn_number: run.turn.turn_number,
@@ -134,12 +131,19 @@ export function retained_open_runs(
         });
   return result;
 }
+function conversation_runs(host: SqliteProcessConversationSystem, state: ConversationState) {
+  const factory = child_factory_for(host, state.record.backend_key);
+  return (
+    retained_factory(factory)?.retained_runs({ conversation_id: state.record.conversation_id }) ??
+    []
+  );
+}
 export function retained_run(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
 ): AdoptedRun | null {
   return (
-    admitted_runs(child_factory_for(host, state.record.backend_key)).find(
+    admitted_runs(conversation_runs(host, state)).find(
       (run) => run.reference.conversation_id === state.record.conversation_id,
     ) ?? null
   );
@@ -320,18 +324,14 @@ export function restore_retained_run(
   state: ConversationState,
   runs?: readonly RetainedBackendRun[],
 ): void {
-  const factory = child_factory_for(host, state.record.backend_key);
-  const listed = runs ?? retained_factory(factory)?.retained_runs() ?? [];
+  const listed = runs ?? conversation_runs(host, state);
   const retained = listed.find(
     (run) => run.reference.conversation_id === state.record.conversation_id,
   );
   if (retained === undefined) return;
   state.delivery_uncertain = retained.delivery_uncertain;
   state.retained_child_reference = retained.retirement_confirmed ? null : retained.reference;
-  state.last_ended_turn_token =
-    admitted_runs(factory, listed).find(
-      (run) => run.reference.conversation_id === state.record.conversation_id,
-    )?.turn ?? null;
+  state.last_ended_turn_token = admitted_runs([retained])[0]?.turn ?? null;
   state.child_is_quarantined = !retained.retirement_confirmed;
 }
 export function initialize_retained_runs(
@@ -349,7 +349,7 @@ export function initialize_retained_runs(
       ),
     ].map((factory) => [factory, retained_factory(factory)?.retained_runs() ?? []] as const),
   );
-  const retained = [...listed].flatMap(([factory, runs]) => admitted_runs(factory, runs));
+  const retained = [...listed.values()].flatMap((runs) => admitted_runs(runs));
   const open = new Map(
     retained
       .filter((run) => !run.stop_requested && !run.retirement_confirmed)
