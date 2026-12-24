@@ -65,12 +65,9 @@ export function watchFileAnswers(frame: HTMLIFrameElement, scope: () => string, 
     page = address.pathname;
     name = decodeURIComponent(page.split("/").at(-1) ?? "");
     if (!inside?.head || address.protocol === "about:" || inside.contentType !== "text/html") return;
-    const look = inside.createElement("style");
-    // A page that opens alone has no look for a pressed button.
-    look.textContent = '@layer panels{form[data-answers] button[aria-pressed="true"]{outline:2px solid;outline-offset:1px}}';
     const run = inside.createElement("script");
     run.textContent = script;
-    inside.head.append(look, run);
+    inside.head.append(run);
     run.remove();
   });
   function hear({ source, data }: MessageEvent): void {

@@ -80,6 +80,10 @@
   addEventListener("submit", (event) => { if (event.target.hasAttribute?.("data-answers")) event.preventDefault(); }, true);
   for (const type of ["click", "input", "change"]) addEventListener(type, later);
   const start = () => {
+    // The User must see what is chosen, also when the page gives its buttons a look of their own.
+    const chosen = document.createElement("style");
+    chosen.textContent = '@layer panels{form[data-answers] button[aria-pressed="true"]{outline:2px solid;outline-offset:-2px}}';
+    document.head.append(chosen);
     // A script of the page can set a hidden field, which gives no event.
     new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["value", "aria-pressed", "name", "data-answers"] });
     look();
