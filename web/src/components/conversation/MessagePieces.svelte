@@ -27,25 +27,27 @@
 
   const linkedMedia = getContext<LinkedMediaOfMessage | undefined>(messageMedia);
   /** Outside a conversation nothing says what a linked file is, so this component asks the server. */
-  const readLinks = new SvelteMap<string, LinkedMedia[string]>();
-  const asked = new Set<string>();
-  const unread: string[] = [];
-  function linkedFile(path: string): LinkedMedia[string] | undefined {
-    if (linkedMedia) return linkedMedia()?.[path] ?? null;
-    if (!asked.has(path)) { asked.add(path); unread.push(path); }
-    return readLinks.get(path);
+  function askForLinks(): (path: string) => LinkedMedia[string] | undefined {
+    const found = new SvelteMap<string, LinkedMedia[string]>();
+    const asked = new Set<string>();
+    const unread: string[] = [];
+    const reads = new AbortController();
+    $effect(() => {
+      parts;
+      for (const path of unread.splice(0)) {
+        void readLinkedMedia(path, reads.signal).catch(() => null).then(file => { if (!reads.signal.aborted) found.set(path, file); });
+      }
+    });
+    $effect(() => () => reads.abort());
+    return path => {
+      if (!asked.has(path)) { asked.add(path); unread.push(path); }
+      return found.get(path);
+    };
   }
+  const linkedFile = linkedMedia ? (path: string) => linkedMedia()?.[path] ?? null : askForLinks();
   let drawn: MessagePart[] = [];
   const parts = $derived.by(() => drawn = keepUnchangedParts(drawn,
     messageParts(content, { conversationId, links: linkedFile, attachmentsFirst: bubble, growing })));
-  const reads = new AbortController();
-  $effect(() => {
-    parts;
-    for (const path of unread.splice(0)) {
-      void readLinkedMedia(path, reads.signal).catch(() => null).then(found => { if (!reads.signal.aborted) readLinks.set(path, found); });
-    }
-  });
-  $effect(() => () => reads.abort());
 
   const lastWords = $derived(parts.findLast(part => part.part === "words"));
   const viewable = $derived(parts.flatMap(part => part.part === "media" ? part.items.filter(item => !item.sending) : []));
