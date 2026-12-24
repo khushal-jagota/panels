@@ -1,4 +1,4 @@
-import { senderName } from "../../../../server/shared/identity";
+import { senderOnScreen } from "../senderOnScreen";
 
 import {
   messageNotDelivered,
@@ -82,7 +82,7 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
 }
 
 export function senderOf(senderLabel: string, ownSenderLabel: string): string {
-  return senderName(promptLabelFor(senderLabel, ownSenderLabel) ?? "User");
+  return senderOnScreen(promptLabelFor(senderLabel, ownSenderLabel) ?? "owner");
 }
 
 export function toolCallSentence(row: ToolCallRow): string {

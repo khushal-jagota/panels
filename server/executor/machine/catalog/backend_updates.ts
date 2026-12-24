@@ -44,7 +44,7 @@ export class BackendUpdates {
       workers,
       output_tail: '',
       detail: workers
-        ? `Update waiting for ${workers} Worker${workers === 1 ? '' : 's'}`
+        ? `Update waiting for ${workers} task${workers === 1 ? '' : 's'}`
         : job.install
           ? 'Installing…'
           : 'Updating…',

@@ -123,7 +123,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     page.setDefaultTimeout(WAIT_MS);
     const card = page.locator(`.manager-card[data-manager="${item.id}"]`);
     const pageActions = page.locator('[data-page-actions]').first();
-    const recap = page.getByRole('button', { name: 'Ask for a recap' }).first();
+    const recap = page.getByRole('button', { name: 'Ask for an update' }).first();
     await page.mouse.move(-5, -5);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     const shots = process.env.PANELS_UI_PROOF_DIR;
@@ -265,7 +265,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await dialog.getByRole('radio', { name: 'Delete it too' }).check();
       const [asked] = await Promise.all([
         page.waitForRequest((request) => request.method() === 'DELETE'),
-        dialog.getByRole('button', { name: 'Delete Manager and 1 Worker' }).click(),
+        dialog.getByRole('button', { name: 'Delete Manager and 1 task' }).click(),
       ]);
       expect(new URL(asked.url()).searchParams.get('confirmation')).toBe(confirmation);
       await proveBlackAndWhite(server, () => newContext({ viewport: { width: 1280, height: 900 } }));

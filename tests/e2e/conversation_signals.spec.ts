@@ -510,14 +510,14 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   await worker.hover();
   const preview = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
   await expect(preview.locator('[data-preview-activity]')).toHaveText(
-    'Needs User permission',
+    'Needs your permission',
     { timeout: WAIT_MS },
   );
-  await expect(worker.locator('.rail-mark-name')).toHaveText('Needs User permission');
-  await expect(preview.locator('.doing .current')).toContainText('Needs User permission at');
+  await expect(worker.locator('.rail-mark-name')).toHaveText('Needs your permission');
+  await expect(preview.locator('.doing .current')).toContainText('Needs your permission at');
   await captureSuccess(page, join(evidence, 'permission-sidebar.png'));
   const group = page.locator('[data-manager-children="chief:chief"] [data-workspace-group="awaiting_answer"]');
-  const heading = group.getByRole('button', { name: /Needs User answer/ });
+  const heading = group.getByRole('button', { name: /Needs your answer/ });
   await expect(heading).toHaveAttribute('aria-expanded', 'true');
   await heading.hover();
   await expect(preview).toBeHidden();
@@ -528,9 +528,9 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   await pageRow.click();
   const pane = page.locator('.board-workspace-right');
   await page.mouse.move(1400, 350);
-  await expect(page.locator('[data-worker-live-card] .rail-mark-name')).toHaveText('Needs User permission');
+  await expect(page.locator('[data-worker-live-card] .rail-mark-name')).toHaveText('Needs your permission');
   const line = pane.locator('[data-conversation-rest-line]');
-  if (await line.isVisible()) await expect(line).toHaveText('Needs User permission', { timeout: WAIT_MS });
+  if (await line.isVisible()) await expect(line).toHaveText('Needs your permission', { timeout: WAIT_MS });
   await expect(pane.getByText(/^Working for /)).toHaveCount(0);
   await captureSuccess(page, join(evidence, 'activity-waiting.png'));
   await post(server, '/api/test/signals/activity-ask/finish');
@@ -573,7 +573,7 @@ test("test_a_created_ticket_line_opens_the_workspace_hover_card", async ({
     timeout: WAIT_MS,
   });
   await expect(card).toContainText(
-    "Review at this stage · Reviewer The Boss",
+    "The Boss’s review at this stage",
   );
   await expect(card.locator("[data-request-recap]")).toBeVisible();
   await expect(page.locator("[data-link-hover]")).toHaveCount(0);

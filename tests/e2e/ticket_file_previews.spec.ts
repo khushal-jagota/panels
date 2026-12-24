@@ -508,7 +508,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
   await expect(liveCard).toHaveAttribute('data-proposal-id', String(initialProposalId + 1), {
     timeout: WAIT_MS,
   });
-  await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('User');
+  await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('Your review');
   // The User's drawing has its own colours for each theme, and a theme change repaints it in place.
   const userFace = approvalCard.locator('[data-reviewer-heading] [data-user-avatar]');
   const drawing = (): Promise<string> => userFace.evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());

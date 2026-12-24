@@ -130,7 +130,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       outcome: 'queued',
       update_id: 'sample',
       workers: 2,
-      detail: 'Update waiting for 2 Workers',
+      detail: 'Update waiting for 2 tasks',
       output_tail: '',
     };
     const catalog_snapshot = vi.fn(async (_key: unknown, _options: unknown) => snapshot);

@@ -31,14 +31,14 @@ describe("a created Ticket", () => {
     const html = draw();
     expect(html).toContain('href="#/workspace/t_synthetic"');
     expect(html).toContain("Renamed since");
-    expect(html).toContain("Worker created");
+    expect(html).toContain("Task created");
   });
 
   it("keeps the title from creation and no link once the Ticket is deleted", () => {
     read.error = new PlannerFetchError("ticket not found", "not_found", { status: 404 });
     const html = draw();
     expect(html).toContain("Title at creation");
-    expect(html).toContain("Worker deleted");
+    expect(html).toContain("Task deleted");
     expect(html).not.toContain("href=");
   });
 });

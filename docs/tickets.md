@@ -41,7 +41,7 @@ A proposal waits briefly for a busy database before it changes the record. If th
 
 After creation, only the Ticket’s Worker files proposals. The User, The Boss and the current Manager can decide them. Only the proposal resolver records approved text and advances stages.
 
-Approve advances one stage and keeps the remaining plan. The approval shortcut can choose the next review instead. It sets earlier unfinished stages to None and preserves all choices after the target. On web and desktop, the shortcut lists only stages that can review. If no later stage has a Reviewer, Approve keeps the plan and asks nothing. On iPhone and in the CLI, No further review clears all later reviews. If the shortcut names no Reviewer, the one that the plan names for the chosen stage stays, or else the present one. On the final stage, acceptance completes the Ticket, so the button says Finish and the saved decision says “Finished by”. A later stage with no Reviewer still runs, so approval before it stays Approve.
+Approve advances one stage and keeps the remaining plan. The approval shortcut can choose the next review instead. It sets earlier unfinished stages to None and preserves all choices after the target. On web and desktop, the shortcut lists only stages that can review. If no later stage has a Reviewer, Approve keeps the plan and asks nothing. On iPhone and in the CLI, No further review clears all later reviews. If the shortcut names no Reviewer, the one that the plan names for the chosen stage stays, or else the present one. On the final stage, acceptance completes the Ticket, so the button says Finish and the saved decision says who finished it. A later stage with no Reviewer still runs, so approval before it stays Approve.
 
 Every new workflow starts at Brief. When a Worker creates a Ticket, it must supply a written Brief and request its review. The new Ticket defaults to the same supervisor. A Worker under a Manager can explicitly assign the Ticket to The Boss. The Worker names the User or the new Ticket’s supervisor as Reviewer. The Brief identifies the source Ticket. The source conversation records the new Ticket. Until the Reviewer decides the Brief, even a direct message cannot start the new Worker.
 
@@ -83,7 +83,7 @@ Only a pending proposal requests review. The User sees it in [Review](review.md)
 
 ## How status is read
 
-The Needs User answer group includes tool requests. For a tool request, the Ticket, sidebar and alert say Needs User permission. The server uses the question that the conversation shows. A Worker at rest says Idle. The sidebar and Manager page say Errored. Only a failed turn in chat says Turn failed.
+The Needs your answer group includes tool requests. For a tool request, the Ticket, sidebar and alert say Needs your permission. The server still sends the label Needs User permission, because the released iPhone app finds a permission request by that exact text. The server uses the question that the conversation shows. A Worker at rest says Idle. The sidebar and Manager page say Stuck. Only a failed turn in chat says That didn’t work.
 
 The server puts Errored after all groups waiting on the User, then Needs Manager review, Staff owned, Empty, Blocked, Backlogged and Done. The CLI sorts before it divides the list into pages. Lists default to 30 rows.
 
@@ -91,15 +91,15 @@ Saved approvals and sender labels keep their original values. Screens and search
 
 The server derives status from the open Step Attempt, proposals and blockers. A proposal with no open blocker takes precedence over an error. When a blocker clears, the proposal returns to Review, the sidebar and notifications.
 
-**Needs User review** identifies proposals for the User. **Needs Manager review** includes proposals for The Boss. The Ticket names its actual Reviewer. Tool requests say **Needs User permission**.
+**Needs your review** identifies proposals for the User. **Needs Manager review** includes proposals for The Boss. The Ticket names its actual Reviewer. Tool requests say **Needs your permission**.
 
-**Worker owned** describes who handles a Stage. A Worker can be idle between turns. The API still uses `agent_owned`. Older receipts can contain `agent`.
+**With staff** describes who handles a Stage. A Worker can be idle between turns. The `panels` command keeps other words for agents, such as Worker owned and Needs User review, because “your” would mean the agent. `agent_status_words.ts` holds them. The API still uses `agent_owned`. Older receipts can contain `agent`.
 
 The server also decides where each Ticket stands: its group, its need word, who holds a parked proposal, and the Worker state. One rule in `server/tickets/logic/status_presentation.ts` decides this from the status, the Stage and the conversation's facts. The sidebar, the Manager and Boss pages, the Ticket page, Review, the iPhone and the command line show what it decides, and none decides again.
 
 A completed Ticket counts once under Done, even if it still has a pause. Only unfinished Tickets count as Backlogged. A broken record counts as active.
 
-For active Tickets, the server checks blockers first, then record errors, User reviews, questions, Paired Stages, Manager reviews, failed turns and Worker activity. A parked proposal outranks a running or failed turn, so a row moves once when its Worker files. A Ticket that is ready for its next step stands in Worker owned, because the wakeup system starts that step. It never reads as Empty between Stages. If its machine is away, its row says that it waits for that machine.
+For active Tickets, the server checks blockers first, then record errors, User reviews, questions, With you Stages, Manager reviews, failed turns and Worker activity. A parked proposal outranks a running or failed turn, so a row moves once when its Worker files. A Ticket that is ready for its next step stands in With staff, because the wakeup system starts that step. It never reads as Empty between Stages. If its machine is away, its row says that it waits for that machine.
 
 When a busy Worker needs permission, the Ticket heading and sidebar preview both show who must answer.
 

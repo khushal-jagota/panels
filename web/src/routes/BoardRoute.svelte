@@ -550,7 +550,7 @@
           </LazyRegion>
           {:else}
             <div class="board-workspace-empty-inspector">
-              <span>Select a manager or Worker to inspect it.</span>
+              <span>Select a Manager or task to open it.</span>
             </div>
           {/if}
           {#if wideLayout.current}<StageTopLine />{/if}

@@ -9,7 +9,7 @@
    *  say what the new Reviewer must check, so the move goes with Save, not with the pick. */
   import { tick } from "svelte";
   import type { TicketDetail } from "../lib/types";
-  import { holderFromValue, holderOptionsFor, holderValue, reviewerLabel } from "../lib/ceilingHolder";
+  import { holderFromValue, holderOptionsFor, holderValue, reviewerLabel, reviewWaiting } from "../lib/ceilingHolder";
   import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
   import { floatingPanel } from "../lib/floatingPanel";
   import { isMoving, move } from "../lib/motion/engine";
@@ -147,12 +147,12 @@
 <svelte:window {onpointerdown} />
 
 <button type="button" class="reviewer-key" class:is-open={open} bind:this={key} data-reviewer-heading={stage}
-  title={shown === manager?.id ? linkLabels(manager.title) : undefined} aria-label={`${stageLabel} · Reviewer ${shownName}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
-  onclick={() => open ? close() : show()}><span class="label">Reviewer</span><span class="name" use:followName={shownName}>{#key shownName}<span
-    in:arrive={{ from: { opacity: 0, y: 14 }, timing: "state" }} out:leave={{ to: { opacity: 0, y: -14 } }}><ReviewerName value={shown} name={shownName} close /></span>{/key}</span></button>
+  title={shown === manager?.id ? linkLabels(manager.title) : undefined} aria-label={`${stageLabel} · ${reviewWaiting(holderFromValue(shown))}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
+  onclick={() => open ? close() : show()}><span class="name" use:followName={shownName}>{#key shownName}<span
+    in:arrive={{ from: { opacity: 0, y: 14 }, timing: "state" }} out:leave={{ to: { opacity: 0, y: -14 } }}><ReviewerName value={shown} name={reviewWaiting(holderFromValue(shown))} close after /></span>{/key}</span></button>
 
 {#if open}
-  <div {id} class="review-move popover-panel" role="dialog" aria-modal="true" aria-label={`Reviewer of ${stageLabel}`} tabindex="-1" popover="manual"
+  <div {id} class="review-move popover-panel" role="dialog" aria-modal="true" aria-label={`Who reviews ${stageLabel}`} tabindex="-1" popover="manual"
     data-ceiling-picker-panel bind:this={panel} {onkeydown} in:popoverIn={{ phone: { from: { ...SHEET_AWAY, scale: 0.96 } } }} out:popoverOut={{ phone: SHEET_AWAY }}
     {@attach floatingPanel(key, "bottom-end", () => panel?.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true }))}>
     <div class="choice" role="radiogroup" aria-label="Reviewer" class:second={choice !== "owner"}>

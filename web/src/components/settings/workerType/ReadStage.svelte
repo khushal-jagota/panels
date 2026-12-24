@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { PAIRED, WORKER_STATUS_LABEL } from "../../../../../server/tickets/logic/status_presentation";
   import type { WorkerTypeRecordStage } from "../../../lib/types";
   import PackageSection from "../../packages/PackageSection.svelte";
   import { proposalText } from "../../../lib/packages/proposal";
@@ -18,7 +19,7 @@
   const asked = $derived(stage?.review_questions ?? []);
 </script>
 
-{#snippet owner()}<span class="stage-owner">{stage?.ownership_mode === "worker" ? "Worker owned" : "Paired"}</span>{/snippet}
+{#snippet owner()}<span class="stage-owner">{stage?.ownership_mode === "worker" ? WORKER_STATUS_LABEL : PAIRED}</span>{/snippet}
 {#snippet text()}<PackageText text={guidance} />{/snippet}
 {#snippet questions()}<StageQuestions questions={asked} />{/snippet}
 {#snippet proposal()}
@@ -35,7 +36,7 @@
             {#snippet failed()}<p class="paper">The sample card is unavailable.</p>{/snippet}
           </svelte:boundary>
         {/key}
-        <PackageSection {id} title="Worker instructions" nested {open} onToggle={() => open = !open}>
+        <PackageSection {id} title="Staff instructions" nested {open} onToggle={() => open = !open}>
           <pre>{proposalText(structure, stage.design)}</pre>
         </PackageSection>
       </div>

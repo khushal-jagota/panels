@@ -61,7 +61,7 @@
 </dl>
 {#if source.ticket_types.length}
   <div class="workers">
-    <SettingsSection title="Workers" first>
+    <SettingsSection title="Tasks" first>
       {#each source.ticket_types as { line, definition } (definition.worker_type)}
         {@const id = `type-${definition.worker_type}`}
         <PackageSection {id} title={definition.label} {line} model={modelOf(definition)} open={opened === id} onToggle={(row) => void toggle(id, row)}>

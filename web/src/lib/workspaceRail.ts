@@ -1,4 +1,5 @@
-import { NO_FURTHER_REVIEW, reviewerLabel } from "../../../server/shared/identity";
+import { NO_MORE_REVIEWS } from "./ceilingPresentation";
+import { reviewWaiting } from "./ceilingHolder";
 import type {
   BoardCard,
   BoardManager,
@@ -9,7 +10,7 @@ import {
   type WorkItemTicketFacts
 } from "./workItemPresentation";
 import { formatDuration } from "./conversation/transcript";
-import { ERRORED, IDLE, USER_ANSWER } from "../../../server/tickets/logic/status_presentation";
+import { BACKLOGGED, ERRORED, IDLE, PAIRED, USER_REVIEW, waitingRequestLabel } from "../../../server/tickets/logic/status_presentation";
 import { RAIL_MARK_PLACES, railMarkPlace, type RailMarkPlace } from "./railMark";
 
 
@@ -122,18 +123,17 @@ export function workspaceWorkerStage(ticket: WorkItemTicketFacts): { current: st
   if (ticket.terminal || ticket.group === "done") return { current: "Done", approval: "" };
   if (!stage) return { current: "", approval: "" };
   const holder = ticket.ceiling_holder;
-  const reviewer = holder && holder.kind !== "manager" ? reviewerLabel(holder) : ticket.ceiling_holder_name ?? "Manager";
   if (ticket.group === "awaiting_approval" || ticket.group === "status_awaiting_approval")
-    return { current: holder?.kind === "owner" ? `Needs User review at ${stage}` : `Needs Manager review at ${stage} · Reviewer ${reviewer}`, approval: "" };
+    return { current: holder?.kind === "owner" ? `${USER_REVIEW} at ${stage}` : `${reviewWaiting(holder)} at ${stage}`, approval: "" };
   const limit = ticket.ceiling_label && ticket.ceiling === ticket.stage ? "this stage" : ticket.ceiling_label;
-  const approval = ticket.ceiling === "done" ? NO_FURTHER_REVIEW : limit ? `Review at ${limit} · Reviewer ${reviewer}` : "";
+  const approval = ticket.ceiling === "done" ? NO_MORE_REVIEWS : limit ? `${reviewWaiting(holder)} at ${limit}` : "";
   let current: string;
   if (ticket.group === "blocked") current = `Blocked at ${stage}`;
   else if (ticket.group === "errored") current = `${ERRORED} at ${stage}`;
-  else if (ticket.group === "awaiting_answer") current = `${ticket.stage_display?.label ?? USER_ANSWER} at ${stage}`;
-  else if (ticket.group === "backlog") current = `Backlogged at ${stage}`;
-  else if (ticket.group === "assigned") current = `Paired on ${stage}`;
-  else if (ticket.conversation_signal?.working || ticket.agent_state === "working") current = `${ticket.stage_ownership === "user" ? "Working with the User on" : "Working on"} ${stage}`;
+  else if (ticket.group === "awaiting_answer") current = `${waitingRequestLabel(ticket.stage_display?.label)} at ${stage}`;
+  else if (ticket.group === "backlog") current = `${BACKLOGGED} · ${stage}`;
+  else if (ticket.group === "assigned") current = `${PAIRED} on ${stage}`;
+  else if (ticket.conversation_signal?.working || ticket.agent_state === "working") current = `${ticket.stage_ownership === "user" ? "Working with you on" : "Working on"} ${stage}`;
   else if (ticket.conversation_signal?.running_command || ticket.agent_state === "running_command") current = `Running the command of ${stage}`;
   else if (ticket.worker_setup || ticket.agent_state === "setting_up") current = `At ${stage}`;
   else current = `At ${stage} · ${IDLE}`;
