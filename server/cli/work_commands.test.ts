@@ -657,7 +657,7 @@ test('each new read refuses an old-server response instead of printing it', asyn
     [['ticket', 'show', 't_old'], { id: 't_old', workflow: { fields: [] }, field_values: {} }],
     [['manager', 'list'], { managers: [{ id: 'si_old', title: 'Old' }], page: old_page }],
     [['manager', 'show', 'si_old'], { id: 'si_old', title: 'Old', goal: '', recap: '' }],
-    [['review'], { items: [] }],
+    [['review'], { available: true, total: 0, cards: [] }],
   ];
   const request = vi.spyOn(http, 'send');
   try {

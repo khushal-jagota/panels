@@ -1,6 +1,8 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import type { ReviewSkipsResponse } from './contracts.ts';
+import { review_body } from '../navigation/views/review_cards.ts';
+import { move_review_cards, parse_review_cards_move } from './move.ts';
 import { parse_review_skips_write, read_review_skips, write_review_skips } from './data.ts';
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
@@ -15,5 +17,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         return read_review_skips(tx);
       }),
     };
+  });
+  app.post('/review-skips/move-cards', async (request) => {
+    const move = parse_review_cards_move(request.body);
+    return services.database.write((tx) => {
+      move_review_cards(tx, move, Date.now());
+      return review_body(tx);
+    });
   });
 };

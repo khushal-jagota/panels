@@ -706,7 +706,7 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
 }
 async function review(inv: Invocation): Promise<CommandResult> {
   const data = await send(inv, 'GET', '/api/review');
-  require_current_server(inv, has(data, 'available') && has(data, 'cards'));
+  require_current_server(inv, has(data, 'skipped') && has(data, 'cards'));
   if (!data.available) {
     const message = 'Review is not available right now.';
     throw new CliFailure({
@@ -728,16 +728,31 @@ async function review(inv: Invocation): Promise<CommandResult> {
     cards.map((card, index) => [
       String(index + 1),
       label(card),
+      card.skipped ? 'skipped' : 'new',
       (card.waits as string[]).join(', '),
       card.waiting_since == null ? '-' : age_text(card.waiting_since),
     ]),
   );
-  const total = data.total ?? cards.length;
-  const head =
-    numeric_value(total) === 1
-      ? '1 card waits on the User, oldest first.'
-      : `${scalar(total)} cards wait on the User, oldest first.`;
+  const head = `${cards.length === 1 ? '1 card waits' : `${cards.length} cards wait`} on the User, oldest first: ${review_counts(data)}.`;
   return raw([head, ...table].join('\n') + '\n');
+}
+function review_counts(data: Body): string {
+  const skipped = data.cards.filter((card: Body) => card.skipped).length;
+  return `${data.cards.length - skipped} new, ${skipped} skipped`;
+}
+async function move_review_cards(inv: Invocation): Promise<CommandResult> {
+  const { to, ticket_ids, manager_ids, chief, as_json } = inv.values;
+  const cards = [
+    ...ticket_ids.map((id: string) => ({ kind: 'ticket', id })),
+    ...manager_ids.map((id: string) => ({ kind: 'manager', id })),
+    ...(chief ? [{ kind: 'chief', id: 'chief' }] : []),
+  ];
+  if (!cards.length)
+    return fail_validation(inv, 'Name at least one card with --ticket, --manager or --chief.');
+  const data = await send(inv, 'POST', '/api/review-skips/move-cards', {
+    json_body: { to, cards },
+  });
+  return emit(data, as_json, `Moved to ${to}. Review now holds ${review_counts(data)}.`);
 }
 async function recap(inv: Invocation): Promise<CommandResult> {
   const self = caller(inv);
@@ -937,6 +952,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     }
     case 'review':
       return review(inv);
+    case 'move-review-cards':
+      return move_review_cards(inv);
     case 'worker-type list':
       data = await send(inv, 'GET', '/api/worker-types?supported=true');
       return emit(

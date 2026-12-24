@@ -35,13 +35,14 @@ export interface ReviewCard {
   id: string;
   title: string;
   waits: ReviewWait[];
+  skipped: boolean;
   stage: string | null;
   waiting_since: number | null;
   conversation_id: string | null;
 }
 export type ReviewBody =
-  | { available: true; total: number; cards: ReviewCard[] }
-  | { available: false; total: null; cards: [] };
+  | { available: true; total: number; skipped: number; cards: ReviewCard[] }
+  | { available: false; total: null; skipped: null; cards: [] };
 
 const EMPTY_MARKS: ReviewSkipMarks = { proposal: null, messages: {}, asks: {} };
 
@@ -375,7 +376,7 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
 
 export function review_body(sql: ReadSql): ReviewBody {
   const queue = read_review_queue(sql);
-  if (!queue.available) return { available: false, total: null, cards: [] };
+  if (!queue.available) return { available: false, total: null, skipped: null, cards: [] };
   const cards: ReviewCard[] = orderedReviewCards(queue.entries).map(({ kind, part: entry }) => {
     const waiting_since =
       entry.waiting_since === Number.MAX_SAFE_INTEGER ? null : entry.waiting_since;
@@ -389,6 +390,7 @@ export function review_body(sql: ReadSql): ReviewBody {
         id: entry.id,
         title: entry.title,
         waits,
+        skipped: entry.skipped,
         stage: entry.stage,
         waiting_since,
         conversation_id: null,
@@ -399,10 +401,12 @@ export function review_body(sql: ReadSql): ReviewBody {
       id: entry.owner_id,
       title: entry.title,
       waits: [kind === 'message' ? 'message' : 'question'],
+      skipped: entry.skipped,
       stage: null,
       waiting_since,
       conversation_id: entry.conversation_id,
     };
   });
-  return { available: true, total: cards.length, cards };
+  const skipped = cards.filter((card) => card.skipped).length;
+  return { available: true, total: cards.length, skipped, cards };
 }

@@ -60,6 +60,7 @@ const CHIEF_CARD: Card = [
   READS,
   ['Diagnostics', ['conversation cancellations']],
   DECIDE,
+  ["Sort the User's Review", ['move-review-cards']],
   [
     'Create and steer',
     [

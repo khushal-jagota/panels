@@ -31,6 +31,7 @@ import { read_review_queue, review_body } from '../navigation/views/review_cards
 import type { ReviewQueueTicketEntry } from '../navigation/views/review_queue_contracts.ts';
 import { read_review_cards } from '../notifications/live_activity.ts';
 import type { ReviewSkipEntry } from '../review_skips/contracts.ts';
+import { move_review_cards } from '../review_skips/move.ts';
 import { read_review_skips, write_review_skips } from '../review_skips/data.ts';
 
 const view = encodeURIComponent(
@@ -467,8 +468,18 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       total: 1,
       cards: [{ kind: 'chief', id: 'chief', title: 'The Boss', waits: ['question'], stage: null }],
     });
-    expect(quiet.database.read(review_body)).toEqual({ available: true, total: 0, cards: [] });
-    expect(fixture().read(review_body)).toEqual({ available: false, total: null, cards: [] });
+    expect(quiet.database.read(review_body)).toEqual({
+      available: true,
+      total: 0,
+      skipped: 0,
+      cards: [],
+    });
+    expect(fixture().read(review_body)).toEqual({
+      available: false,
+      total: null,
+      skipped: null,
+      cards: [],
+    });
     expect(fixture().read(read_review_queue)).toEqual({
       available: false,
       installation_id: null,
@@ -635,7 +646,12 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
     expect(before[0].total).toBe(1);
     expect(before[0].members).not.toContainEqual({ kind: 'ticket', id: blocked.id });
     expect(before[1].members).toContainEqual({ kind: 'ticket', id: blocked.id });
-    expect(f.database.read(review_body)).toEqual({ available: true, total: 0, cards: [] });
+    expect(f.database.read(review_body)).toEqual({
+      available: true,
+      total: 0,
+      skipped: 0,
+      cards: [],
+    });
     const flag = (id: string, type: string) =>
       f.database.read(
         (sql) =>
@@ -917,6 +933,22 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
       'chief:chief:message:': false,
       'chief:chief:question': true,
     });
+
+    // Risk: a command moves some of its cards and then refuses, or a moved card comes back wrong.
+    const move = (
+      to: 'new' | 'skipped',
+      ...cards: Parameters<typeof move_review_cards>[1]['cards']
+    ) => f.database.write((tx) => move_review_cards(tx, { to, cards }, 4));
+    const ticketCard = { kind: 'ticket', id: ticket.id } as const;
+    const chiefCard = { kind: 'chief', id: 'chief' } as const;
+    expect(() => move('new', ticketCard, { kind: 'ticket', id: 't_gone' })).toThrow('t_gone');
+    expect(state()[proposalKey]).toBe(true);
+    move('new', ticketCard, chiefCard);
+    expect(Object.values(state())).toEqual([false, false, false]);
+    expect(f.database.read(review_body)).toMatchObject({ total: 3, skipped: 0 });
+    move('skipped', ticketCard, chiefCard);
+    expect(Object.values(state())).toEqual([true, true, true]);
+    expect(f.database.read(review_body)).toMatchObject({ total: 3, skipped: 3 });
   } finally {
     await f.app.close();
     f.navigation.close();

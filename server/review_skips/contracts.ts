@@ -20,4 +20,9 @@ export interface ReviewSkipsWrite {
   entries: ReviewSkipEntry[];
 }
 
+export interface ReviewCardsMove {
+  to: 'new' | 'skipped';
+  cards: { kind: 'ticket' | 'manager' | 'chief'; id: string }[];
+}
+
 export { REVIEW_SKIP_LIMIT } from '../shared/limits.ts';
