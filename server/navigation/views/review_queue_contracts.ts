@@ -49,6 +49,8 @@ export interface ReviewQueueTicketEntry {
   manager_id: string | null;
   project_id: string | null;
   waiting_since: number;
+  /** The position that The Boss gave the entry, before every entry with none. */
+  place: number | null;
   skipped: boolean;
   skip_mark: ReviewSkipMarks;
   proposal: ReviewQueueProposal | null;
@@ -65,6 +67,8 @@ export interface ReviewQueueConversationEntry {
   project_id: string | null;
   title: string;
   waiting_since: number;
+  /** The position that The Boss gave the entry, before every entry with none. */
+  place: number | null;
   skipped: boolean;
   skip_mark: ReviewSkipMarks;
   message: ReviewQueueMessage | null;

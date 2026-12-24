@@ -470,6 +470,7 @@ describe('projectWebReviewQueue', () => {
           project_id: 'project_a',
           manager_id: null,
           waiting_since: 100,
+          place: null,
           skipped: false,
           skip_mark: ticketMark,
           proposal: {
@@ -510,6 +511,7 @@ describe('projectWebReviewQueue', () => {
           project_id: 'project_b',
           title: 'Manager 1',
           waiting_since: 200,
+          place: null,
           skipped: true,
           skip_mark: messageMark,
           message: {
@@ -539,6 +541,8 @@ describe('projectWebReviewQueue', () => {
       ['ticket:t1', false, null],
       ['message:c2', true, 'm1'],
     ]);
+    const placed = { ...response, entries: [response.entries[0], { ...response.entries[1], place: 0 }] };
+    expect(projectWebReviewQueue(placed, emptyOutbox()).cards.map((card) => card.key)).toEqual(['message:c2', 'ticket:t1']);
 
     const wholeSkip = skipEntry('t1', 1, ticketMark);
     const pendingWhole = emptyOutbox({ skips: { [skipKey(wholeSkip)]: wholeSkip } });

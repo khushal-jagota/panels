@@ -87,6 +87,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         scope.post('/projects', async () => ({ ok: true }));
         scope.post('/review-skips', async () => ({ ok: true }));
         scope.post('/review-skips/move-cards', async () => ({ ok: true }));
+        scope.post('/review-skips/order-cards', async () => ({ ok: true }));
         scope.post('/worker-types', async () => ({ ok: true }));
         scope.delete('/worker-types/:worker_type', async () => ({ ok: true }));
         scope.patch('/skills/:name', async () => ({ ok: true }));
@@ -137,6 +138,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       ['PATCH', '/api/skills/panels-worker', managerHeaders, 400],
       ['POST', '/api/review-skips/move-cards', managerHeaders, 400],
       ['POST', '/api/review-skips/move-cards', chiefHeaders, 200],
+      ['POST', '/api/review-skips/order-cards', managerHeaders, 400],
+      ['POST', '/api/review-skips/order-cards', chiefHeaders, 200],
     ] as const)
       expect((await app.inject({ method, url, headers })).statusCode, `${method} ${url}`).toBe(
         status,

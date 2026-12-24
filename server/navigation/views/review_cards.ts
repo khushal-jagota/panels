@@ -1,7 +1,11 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { PendingAsk } from '../../shared/navigation.ts';
-import type { ReviewSkipEntry, ReviewSkipMarks } from '../../review_skips/contracts.ts';
-import { read_review_skips } from '../../review_skips/data.ts';
+import type {
+  ReviewPlace,
+  ReviewSkipEntry,
+  ReviewSkipMarks,
+} from '../../review_skips/contracts.ts';
+import { read_review_places, read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
 import { orderedReviewCards } from '../logic/review_cards.ts';
 import { NavigationUnavailable } from '../logic/errors.ts';
@@ -36,6 +40,7 @@ export interface ReviewCard {
   title: string;
   waits: ReviewWait[];
   skipped: boolean;
+  placed: boolean;
   stage: string | null;
   waiting_since: number | null;
   conversation_id: string | null;
@@ -76,6 +81,16 @@ function askMark(conversation: Fact | null, id: string, raised: number): ReviewS
 
 function combinedMark(parts: readonly ReviewSkipMarks[]): ReviewSkipMarks {
   return parts.reduce((acc, part) => merge_marks(acc, part), EMPTY_MARKS);
+}
+
+// A place belongs to one wait in one pile. A later wait starts after the card got its place.
+function keepsPlace(entry: ReviewQueueEntry, held: ReviewPlace): boolean {
+  const waited_from = entry.waiting_since === Number.MAX_SAFE_INTEGER ? 0 : entry.waiting_since;
+  // An older unread message hides a replaced proposal from the waiting time.
+  const proposal = entry.kind === 'ticket' ? entry.proposal : null;
+  const replaced =
+    proposal !== null && held.proposal_id !== null && proposal.proposal_id !== held.proposal_id;
+  return held.skipped === entry.skipped && !replaced && waited_from * 1000 <= held.placed_at_ms;
 }
 
 function buildEntry(
@@ -187,6 +202,7 @@ function buildEntry(
       manager_id: value.manager_kind === 'chief' ? null : value.manager_id,
       project_id: typeof value.project_id === 'string' ? value.project_id : null,
       waiting_since: rank,
+      place: null,
       skipped: partSkipped.every(Boolean),
       skip_mark: combinedMark(partMarks),
       proposal,
@@ -274,6 +290,7 @@ function buildEntry(
       ownerKind === 'manager' && typeof owner.project_id === 'string' ? owner.project_id : null,
     title,
     waiting_since: rank,
+    place: null,
     skipped: partSkipped.every(Boolean),
     skip_mark: combinedMark(partMarks),
     message,
@@ -303,6 +320,9 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     const skips = new Map<string, ReviewSkipEntry>(
       read_review_skips(sql).map((skip) => [`${skip.kind}:${skip.id}`, skip]),
     );
+    const places = new Map(
+      read_review_places(sql).map((held) => [`${held.kind}:${held.id}`, held]),
+    );
     const entries: ReviewQueueEntry[] = [];
     const counts: ReviewQueueCounts = {
       new_entries: 0,
@@ -313,6 +333,8 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     for (const member of members) {
       const entry = buildEntry(sql, member.kind, member.id, member.rank, skips);
       if (!entry) continue;
+      const held = places.get(`${entry.kind}:${entry.id}`);
+      if (held && keepsPlace(entry, held)) entry.place = held.place;
       entries.push(entry);
       if (entry.kind === 'ticket') {
         if (entry.skipped) counts.skipped_entries += 1;
@@ -350,6 +372,9 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
         }
       }
     }
+    entries.sort(
+      (a, b) => (a.place ?? Number.MAX_SAFE_INTEGER) - (b.place ?? Number.MAX_SAFE_INTEGER),
+    );
     return {
       available: true,
       installation_id: installation?.installation_id ?? null,
@@ -377,36 +402,41 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
 export function review_body(sql: ReadSql): ReviewBody {
   const queue = read_review_queue(sql);
   if (!queue.available) return { available: false, total: null, skipped: null, cards: [] };
-  const cards: ReviewCard[] = orderedReviewCards(queue.entries).map(({ kind, part: entry }) => {
-    const waiting_since =
-      entry.waiting_since === Number.MAX_SAFE_INTEGER ? null : entry.waiting_since;
-    if (kind === 'ticket') {
-      const waits: ReviewWait[] = [];
-      if (entry.proposal) waits.push('proposal');
-      if (entry.messages.length) waits.push('message');
-      if (entry.ask) waits.push('question');
+  const cards: ReviewCard[] = orderedReviewCards(queue.entries).map(
+    ({ kind, place, part: entry }) => {
+      const placed = place !== null;
+      const waiting_since =
+        entry.waiting_since === Number.MAX_SAFE_INTEGER ? null : entry.waiting_since;
+      if (kind === 'ticket') {
+        const waits: ReviewWait[] = [];
+        if (entry.proposal) waits.push('proposal');
+        if (entry.messages.length) waits.push('message');
+        if (entry.ask) waits.push('question');
+        return {
+          kind: 'ticket',
+          id: entry.id,
+          title: entry.title,
+          waits,
+          skipped: entry.skipped,
+          placed,
+          stage: entry.stage,
+          waiting_since,
+          conversation_id: null,
+        };
+      }
       return {
-        kind: 'ticket',
-        id: entry.id,
+        kind: entry.owner_kind,
+        id: entry.owner_id,
         title: entry.title,
-        waits,
+        waits: [kind === 'message' ? 'message' : 'question'],
         skipped: entry.skipped,
-        stage: entry.stage,
+        placed,
+        stage: null,
         waiting_since,
-        conversation_id: null,
+        conversation_id: entry.conversation_id,
       };
-    }
-    return {
-      kind: entry.owner_kind,
-      id: entry.owner_id,
-      title: entry.title,
-      waits: [kind === 'message' ? 'message' : 'question'],
-      skipped: entry.skipped,
-      stage: null,
-      waiting_since,
-      conversation_id: entry.conversation_id,
-    };
-  });
+    },
+  );
   const skipped = cards.filter((card) => card.skipped).length;
   return { available: true, total: cards.length, skipped, cards };
 }
