@@ -2985,6 +2985,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .workspace-ticket-bucket { display:flex; flex-direction:column; }
 .workspace-ticket-bucket .worker-row { box-sizing:border-box; position:relative; display:grid; grid-template-columns:minmax(0,1fr) var(--rail-mark-column); align-items:start; column-gap:0; width:100%; min-height:var(--rail-row-height); padding:var(--rail-row-pad-top) var(--rail-pad) var(--rail-row-pad-bottom); margin:0; border:0; border-radius:var(--radius-md); background:none; text-align:left; color:var(--rail-tone-rest); font:inherit; font-size:var(--type-row); font-weight:var(--weight-body); line-height:var(--rail-row-line); cursor:pointer; transition:color var(--motion-fast) var(--motion-ease); }
 .workspace-ticket-bucket a.worker-row { text-decoration:none; }
+@media (min-width:721px) { .workspace-ticket-bucket .worker-row { padding-left:var(--rail-row-indent); } }
 .workspace-ticket-bucket .ticket-row-title { grid-column:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 /* Every mark in a row's mark column (the Review icon, the dot, the working mark) stands in one
    14px box (WorkerRow's .rail-mark), centred, so a dot and an icon share one centre line (owner). */

@@ -166,7 +166,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   beneath it, so the frame never shows a muddy third colour. Hovering a sidebar card leaves the
   seams as they are.
 - **The avatar carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
-  with its Felt 2 avatar, dyed in its colour: 52 px in Focus and All, 40 px in the hover card and the page
+  with its Felt 2 avatar, dyed in its colour: 38 px in Focus and All (52 px on a phone), 40 px in the hover card and the page
   title, 32 px in the settled list, 20 px in a page's top line. It rests a little dim and lights
   with its name. The sidebar avatar uses Rest or Lit in its shadows and keeps its felt highlights. Its gaze follows the pointer across the whole card, even when the list scrolls. Each header and Ticket keeps its own highlight and preview.
   Managers only uses the large illustrated card for every Manager and Chief. The same portrait and name move as the card changes size.
@@ -176,7 +176,12 @@ character lives in the frame (the seams, the dark ground between the panels) and
   At rest, one figure in the whole sidebar nods every six seconds, together with the dots. Nothing moves with reduced motion.
   The iPhone cards show the same crew in full color by default, in dark and light, and keep the speech bubble with two lines for a message or three dots for work.
   The iPhone keeps the scene colors at all times.
-  In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
+  In Focus and All the avatar box starts 12 px inside the card. The name is 16/20 and wraps at a 60 px inset. A single line gives a 48 px header. Two lines add 6 px above and below the text. A Ticket list adds a 2 px gap, 4 px on each side and 6 px below. Its rows start 12 px in. Cards stand 6 px apart.
+  In Managers only a card is 76 px high. Its avatar is 80 px on a header over 290 px and 64 px up to 290 px. On the narrowest sidebar the name stands below a 60 px avatar.
+  The phone layout keeps larger sizes: an 18/24 name at a 72 px inset, a 60 px header, a 96 px card with a 104 or 88 px avatar (72 px above a name), a 4 px gap and foot, and cards 8 px apart.
+- **Each device chooses how strong the colour is.** Settings → Appearance → Colour offers Full, Calm (the default) and Still. It applies on screens over 720 px. The phone layout and the iPhone app do not have it.
+  The frame shows 100% of its colour in Full, 70% in dark and 45% in light in Calm, and none in Still. Still thus shows no fade, pulse or colour preview in the frame.
+  The background of a big card that is pointed at or selected takes 80% of the scene colour in Full and 45% in Calm and Still. Its picture is a little less saturated. Avatars, crews, marks and the Review count keep their full colour.
 - **The User is the plainest member of the staff family.** One still drawing (`lib/avatars/user.ts`): Pale oat
   in dark mode, warm gray in light mode. It has no colour family, and the Manager editor does not offer it. It shows only
   where someone can change or choose a Reviewer: 20 px on the Reviewer key of an unfinished stage, in its list and in the

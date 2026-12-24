@@ -153,7 +153,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
         if (pixels[i] > 40) left = Math.min(left, Math.floor(i / 4) % canvas.width);
       }
       return [header.height, box.width, box.left - header.left, left * box.width / canvas.width, title.left - header.left];
-    })).toEqual([60, 52, 12, 4, 72]);
+    })).toEqual(name === 'desktop' ? [48, 38, 12, 4 * 38 / 52, 60] : [60, 52, 12, 4, 72]);
     if (name === 'desktop') {
       const unread = await newContext({ viewport });
       await unread.route((url) => decodeURIComponent(url.href).includes('/api/avatars'), (route) => route.abort());
@@ -236,7 +236,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect.poll(async () => await paint() !== rest).toBe(true);
       await expect.poll(avatarOpacity).toBe('0.94');
       expect(await card.evaluate(node => node.querySelector('.worker-row')!.getBoundingClientRect().top
-        - node.querySelector('.identity')!.getBoundingClientRect().bottom)).toBeCloseTo(4, 0);
+        - node.querySelector('.identity')!.getBoundingClientRect().bottom)).toBeCloseTo(2, 0);
       await expect(panel.locator('.title-text')).toHaveText('Chart the north pier');
       await expect(panel).toHaveClass(/visible/);
       await expect(panel.locator('.headline-tag')).toHaveCount(0);

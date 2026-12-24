@@ -72,7 +72,8 @@
 </div>
 
 <style>
-  .stage-seams { position:absolute; inset:0; z-index:-1; pointer-events:none; overflow:hidden; }
+  .stage-seams { position:absolute; inset:0; z-index:-1; pointer-events:none; overflow:hidden; opacity:var(--frame-strength); transition:opacity var(--timing-colour-duration) var(--timing-ease); }
+  @media (prefers-reduced-motion:reduce) { .stage-seams { transition:none; } }
   .stage-seams > div, .stage-seams :global(.stage-seam-sheet) { position:absolute; inset:0; }
   @media (max-width:720px) { .stage-seams { display:none; } }
 </style>
