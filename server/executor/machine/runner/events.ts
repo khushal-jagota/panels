@@ -27,9 +27,13 @@ import { decode_value } from '../../protocol.ts';
 import { same_reference } from '../../child_reference.ts';
 
 /** Keys go before the length cut, which could leave most of one behind. */
-function clean_arguments(event: BackendEventValue, capability: string) {
+function clean_arguments(
+  event: BackendEventValue,
+  capability: string,
+  machine_credential: string | null,
+) {
   const [method, encoded] = encode_backend_event(event);
-  const arguments_ = event_without_keys(encoded, capability);
+  const arguments_ = event_without_keys(encoded, capability, machine_credential);
   return [
     method,
     typeof arguments_.detail === 'string'
@@ -71,6 +75,7 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
             const [method, arguments_] = clean_arguments(
               new AgentTurnStarted({ reason, native_timer }),
               child.capability,
+              this.dependencies.machine_credential(),
             );
             await this.dependencies.publication.add({
               submission_id,
@@ -170,7 +175,11 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
     } else if (event instanceof BackgroundTaskStarted) child.background_task_ids.add(event.task_id);
     else if (event instanceof BackgroundTaskEnded) child.background_task_ids.delete(event.task_id);
     else if (event instanceof BackendStreamEnded) child.background_task_ids.clear();
-    const [method, arguments_] = clean_arguments(event, child.capability);
+    const [method, arguments_] = clean_arguments(
+      event,
+      child.capability,
+      this.dependencies.machine_credential(),
+    );
     const files_can_differ =
       method === 'agent_message_completed' ||
       method === 'tool_call_finished' ||

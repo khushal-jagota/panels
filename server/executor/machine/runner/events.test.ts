@@ -49,6 +49,7 @@ test('offline event publication preserves every delta and its order with complet
   const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'one' };
   const turn = { conversation_id: 'one', turn_number: 1, generation: 'turn' };
   const capability = 'Zq7_'.repeat(10) + 'end';
+  const machine_credential = 'mK4-'.repeat(10) + 'end';
   const child = {
     reference,
     capability,
@@ -63,6 +64,7 @@ test('offline event publication preserves every delta and its order with complet
       sources,
       native_children: { get: () => child } as unknown as MachineNativeChildrenContract,
       publication: create_machine_output_publication(store),
+      machine_credential: () => machine_credential,
     });
     const sink = events.event_sink(reference);
     for (let index = 0; index < 70; index++)
@@ -99,11 +101,14 @@ test('offline event publication preserves every delta and its order with complet
     ].join('\n');
     const printed = `\u001b[32m${openai}\u001b[0m Credential=${aws}/20261222/x\n${keys.map((key) => `{"out":"a\\n${key}"}`).join('\n')}\n${normal}`;
     const hidden = `\u001b[32m[redacted]\u001b[0m Credential=[redacted]/20261222/x\n${keys.map(() => '{"out":"a\\n[redacted]"}').join('\n')}\n${normal}`;
+    const own = `PLAN_EXECUTOR_CAPABILITY=${capability}\n{"credential":"${machine_credential}"}\n`;
+    const own_hidden =
+      'PLAN_EXECUTOR_CAPABILITY=[redacted:PLAN_EXECUTOR_CAPABILITY]\n{"credential":"[redacted:MACHINE_CREDENTIAL]"}\n';
     await sink.report(
       turn,
       new ToolCallProgress({
         tool_call_id: 'tool',
-        detail: `PLAN_EXECUTOR_CAPABILITY=${capability}\n${printed}`,
+        detail: own + printed,
       }),
     );
     // The length cut falls inside this key.
@@ -116,8 +121,11 @@ test('offline event publication preserves every delta and its order with complet
         detail: filler + keys[0],
       }),
     );
-    await sink.report(turn, new AgentMessageCompleted({ content: text_message_content(printed) }));
-    await sink.report(turn, new TurnEnded({ ending: 'failed', error_summary: printed }));
+    await sink.report(
+      turn,
+      new AgentMessageCompleted({ content: text_message_content(own + printed) }),
+    );
+    await sink.report(turn, new TurnEnded({ ending: 'failed', error_summary: own + printed }));
     await sources.finish();
     await store.stop(stop_options());
     await store.settled();
@@ -146,10 +154,10 @@ test('offline event publication preserves every delta and its order with complet
         .map((envelope) => (envelope.payload.arguments as { text_delta: string }).text_delta),
     ).toEqual(Array.from({ length: 70 }, (_, index) => String(index)));
     expect(envelopes.slice(71).map((envelope) => envelope.payload.arguments)).toMatchObject([
-      { detail: `PLAN_EXECUTOR_CAPABILITY=[redacted:PLAN_EXECUTOR_CAPABILITY]\n${hidden}` },
+      { detail: own_hidden + hidden },
       { detail: `${filler}[redacted]` },
-      { content: [{ text: hidden }] },
-      { error_summary: hidden },
+      { content: [{ text: own_hidden + hidden }] },
+      { error_summary: own_hidden + hidden },
     ]);
     const { error_outcome } = await import('./logic/outcomes.ts');
     expect(
@@ -222,6 +230,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       sources,
       native_children: { get: () => child } as unknown as MachineNativeChildrenContract,
       publication: create_machine_output_publication(store),
+      machine_credential: () => null,
       supports_agent_turns: () => presence.agent_started_turns,
       supports_native_timers: () => presence.native_timers,
       confirm_agent_turn: confirm,

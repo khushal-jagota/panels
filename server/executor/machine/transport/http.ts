@@ -87,6 +87,10 @@ export class MachineHttpClient {
   get headers(): Readonly<Record<string, string>> {
     return this.request_headers;
   }
+  /** The saved key of this machine, once it is read. */
+  get machine_credential(): string | null {
+    return this.headers['X-Panels-Executor-Credential'] ?? null;
+  }
   authentication_headers(): Readonly<Record<string, string>> {
     return Object.fromEntries(
       Object.entries(this.headers).filter(([name]) => AUTHENTICATION_HEADERS.has(name)),

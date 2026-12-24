@@ -778,7 +778,9 @@ test('machine code on the home account reaches executor routes, and only those, 
       'This machine has no saved credential',
     );
     await write_credential(credential_file, grant.credential);
+    expect(client.machine_credential).toBeNull();
     await client.use_saved_credential(credential_file);
+    expect(client.machine_credential).toBe(grant.credential);
     expect('error' in (await client.lease(lease))).toBe(false);
     // Failure queries must use the machine identity that the server authenticated, even before a
     // failure.
