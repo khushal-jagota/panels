@@ -99,6 +99,8 @@ struct TicketProposal: Codable, Sendable, Hashable {
     let usesProposalRevision: Bool
     var commandRun: CommandRun? = nil
     var card: ProposalCard? = nil
+    /// The live pages in the text.
+    var pages: [ShownPage]? = nil
     struct CommandRun: Codable, Sendable, Hashable {
         let runRecord: String
         let checkoutChanged: Bool
@@ -106,7 +108,7 @@ struct TicketProposal: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case field, body, proposedBy, createdAt, revision, commandRun, card
+        case field, body, proposedBy, createdAt, revision, commandRun, card, pages
         case proposalID = "proposalId"
     }
 
@@ -123,6 +125,7 @@ struct TicketProposal: Codable, Sendable, Hashable {
         createdAt = try values.decode(Double.self, forKey: .createdAt)
         commandRun = try values.decodeIfPresent(CommandRun.self, forKey: .commandRun)
         card = try? values.decodeIfPresent(ProposalCard.self, forKey: .card)
+        pages = try values.decodeIfPresent([ShownPage].self, forKey: .pages)
         let id = try values.decodeIfPresent(Int.self, forKey: .proposalID)
         usesProposalRevision = id == nil
         proposalID = try id ?? values.decode(Int.self, forKey: .revision)
@@ -137,7 +140,12 @@ struct TicketProposal: Codable, Sendable, Hashable {
         try values.encode(proposalID, forKey: usesProposalRevision ? .revision : .proposalID)
         try values.encodeIfPresent(commandRun, forKey: .commandRun)
         try values.encodeIfPresent(card, forKey: .card)
+        try values.encodeIfPresent(pages, forKey: .pages)
     }
+}
+struct ShownPage: Codable, Sendable, Hashable { let address: String; let name: String; let byteCount: Int }
+extension [ShownPage]? {
+    var sizes: [String: Int] { Dictionary((self ?? []).map { ($0.address, $0.byteCount) }) { first, _ in first } }
 }
 struct TicketFieldBody: Codable, Sendable {
     let ticketId: String; let field: String; let value: String; let revision: String
@@ -145,6 +153,7 @@ struct TicketFieldBody: Codable, Sendable {
     let card: ProposalCard?
     /// What an edit of a result in parts changes.
     let editableText: String?
+    let pages: [ShownPage]?
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -154,6 +163,7 @@ struct TicketFieldBody: Codable, Sendable {
         revision = try values.decode(String.self, forKey: .revision)
         card = try? values.decodeIfPresent(ProposalCard.self, forKey: .card)
         editableText = try values.decodeIfPresent(String.self, forKey: .editableText)
+        pages = try values.decodeIfPresent([ShownPage].self, forKey: .pages)
     }
 }
 

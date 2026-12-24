@@ -13,6 +13,7 @@ import { apply } from '../tickets/core/apply.ts';
 import { map_shown_content, page_name } from '../tickets/logic/proposal_parts/shown_content.ts';
 import { sent_files, stored_proposal_files } from '../tickets/proposal_files.ts';
 import { ticket_detail } from '../tickets/views.ts';
+import { workspace_ticket } from '../tickets/workspace/views.ts';
 import { create, fixture, fixture_path, now, read, worker } from './ticket_fixture.ts';
 
 // Risk: ordinary text becomes a live page, or HTML of a Worker shows as raw text. Gap: only stages
@@ -131,9 +132,11 @@ export async function a_free_text_keeps_its_own_sealed_copies_and_the_iphone_get
   expect(first).toBe(
     `![](${written})\n\n![Large](${from_file})\n[open](artifacts/large.html)\n![Gone](/files/tickets/${id}/artifacts/a.png)`,
   );
-  const detail = database.read((sql) => ticket_detail(sql, id, now, OWNER)) as {
-    pending_proposal: { pages: unknown };
-  };
+  type Read = { pending_proposal: { pages: unknown } };
+  const detail = database.read((sql) => ticket_detail(sql, id, now, OWNER)) as Read;
+  // The Ticket page and Review of the apps read this one.
+  const page = database.read((sql) => workspace_ticket(sql, id, OWNER)) as unknown as Read;
+  expect(page.pending_proposal.pages).toEqual(detail.pending_proposal.pages);
   expect(detail.pending_proposal.pages).toEqual([
     { address: written, name: '', byte_count: 9 },
     { address: from_file, name: 'Large', byte_count: large.length },

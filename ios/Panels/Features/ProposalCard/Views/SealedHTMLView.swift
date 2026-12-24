@@ -7,12 +7,12 @@ struct SealedHTMLView<Instead: View>: View {
     let title: String
     let holds: SealedPage.Holds
     var files: Set<String> = []
+    var size = 0
     @Binding var isFull: Bool
     let read: (SealedPage.Theme) async throws -> String
     @ViewBuilder let instead: Instead
     /// The web view stands in the full screen until that has closed.
     @State private var inFull = false
-    @State private var whole = false
     @State private var wait = FileWait()
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
@@ -20,16 +20,15 @@ struct SealedHTMLView<Instead: View>: View {
     @Environment(\.reviewWebTouch) private var webTouch
     @Environment(\.cardStrip) private var inStrip
 
-    private static var partHeight: CGFloat { 640 }
-    private var height: CGFloat { max(frame.height ?? 120, 1) }
-    private var cut: Bool { holds == .part && !whole && height > Self.partHeight * 1.25 }
     private var stopped: String? { if case .stopped(let reason) = frame.phase { reason } else { nil } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if let stopped {
+            if frame.isPart {
+                if stopped != nil || hasFailed { failure } else { place }
+            } else if let stopped {
                 HStack(spacing: 10) {
-                    Text("\(holds == .part ? "This HTML" : "The design") \(stopped).").foregroundStyle(PanelsTheme.Web.tertiary)
+                    Text("The design \(stopped).").foregroundStyle(PanelsTheme.Web.tertiary)
                     Button("Run it") { frame.runAgain() }.foregroundStyle(PanelsTheme.Web.strong).frame(minHeight: 44)
                 }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
             } else {
@@ -39,13 +38,14 @@ struct SealedHTMLView<Instead: View>: View {
         }
         .task(id: "\(frame.attempt)|\(wait.read)") {
             if frame.webView == nil { wait.start() }
-            do { try await frame.run(title: title, holds: holds, theme: .init(scheme), files: files) { try await read(.init(scheme)) } }
+            do { try await frame.run(title: title, holds: holds, theme: .init(scheme), files: files, size: size) { try await read(.init(scheme)) } }
             catch { if !Task.isCancelled { wait.fail(error) } }
         }
         .onAppear {
             frame.isFull = $isFull
             frame.openURL = openURL
         }
+        .onChange(of: frame.isCut && frame.isShown && !inFull) { _, held in frame.hold(held) }
         .onChange(of: scheme) { _, scheme in frame.show(.init(scheme)) }
         .onChange(of: isFull) { _, full in if full { inFull = true } }
         .onChange(of: stopped) { _, stopped in if stopped != nil { isFull = false } }
@@ -60,21 +60,37 @@ struct SealedHTMLView<Instead: View>: View {
         }
     }
 
+    /// In the place of the page, so nothing moves.
+    private var failure: some View {
+        HStack(spacing: 6) {
+            Text("Did not load ·").foregroundStyle(PanelsTheme.Web.tertiary)
+            Button { if stopped != nil { frame.runAgain() } else { wait.readAgain() } } label: { Text("Try again").underline().frame(minHeight: 44) }
+                .buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.strong)
+        }
+        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
+        .frame(maxWidth: .infinity).frame(height: frame.placeHeight)
+        .background(PanelsTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
+        // It reads the file again when the connection returns.
+        .fileWait($wait, place: nil, name: title) { wait.readAgain() }
+    }
+
     private var hasFailed: Bool {
-        switch wait.place { case .noAnswer, .failed, .lost, .notServed: true; case nil, .ring: false }
+        switch wait.place { case .noAnswer: !frame.isPart; case .failed, .lost, .notServed: true; case nil, .ring: false }
     }
 
     private var place: some View {
         Group {
-            if let web = frame.webView { SealedWebHost(web: web, holds: !inFull, height: height, fades: cut, touched: frame.touchBegan) }
+            if let web = frame.webView { SealedWebHost(web: web, holds: !inFull, height: frame.placeHeight, fades: frame.isCut, isShown: frame.isShown, touched: frame.touchBegan) }
             else { Color.clear }
         }
-        .frame(height: cut ? Self.partHeight : height)
-        .fileWait($wait, place: frame.webView == nil ? wait.place : nil, name: title) { wait.readAgain() }
+        .opacity(frame.isShown ? 1 : 0)
+        .overlay { if !frame.isShown { LiveHTMLSkeleton().accessibilityElement().accessibilityLabel("Loading \(title)") } }
+        .frame(height: frame.placeHeight)
+        .fileWait($wait, place: frame.webView == nil && !frame.isPart ? wait.place : nil, name: title) { wait.readAgain() }
         .background { if inCard && !inStrip { swipeRegion } }
         .overlay(alignment: .bottom) {
-            if cut {
-                Button("Show all") { whole = true }
+            if frame.isCut && frame.isShown {
+                Button("Show all") { frame.isWhole = true }
                     .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.text)
                     .padding(.horizontal, 14).frame(minHeight: 32).background(PanelsTheme.Web.button, in: Capsule())
                     .padding(6).contentShape(Rectangle())
@@ -92,8 +108,24 @@ struct SealedHTMLView<Instead: View>: View {
     }
 }
 
+private struct LiveHTMLSkeleton: View {
+    var body: some View {
+        GeometryReader { proxy in
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array([0.38, 0.92, 0.84, 0.88, 0.56].enumerated()), id: \.offset) { index, width in
+                    RoundedRectangle(cornerRadius: 4).fill(PanelsTheme.Web.border)
+                        .frame(width: max(proxy.size.width - 40, 0) * width, height: index == 0 ? 16 : 12).padding(.bottom, index == 0 ? 6 : 0)
+                }
+            }.padding(20)
+        }
+        .clipped().background(PanelsTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
 extension EnvironmentValues {
     @Entry var cardStrip = false
+    /// The bytes of each live page in a text, by its address.
+    @Entry var pageSizes: [String: Int] = [:]
 }
 
 /// The web view moves to the full screen and back, so its page keeps its state.
@@ -102,6 +134,7 @@ private struct SealedWebHost: UIViewRepresentable {
     let holds: Bool
     var height: CGFloat? = nil
     var fades = false
+    var isShown = true
     let touched: () -> Void
 
     func makeUIView(context: Context) -> Host { Host(touched) }
@@ -111,6 +144,8 @@ private struct SealedWebHost: UIViewRepresentable {
             view.addSubview(web)
         }
         view.height = height
+        if isShown, !view.isShown { view.noteReadingPlace() }
+        view.isShown = isShown
         view.fades = fades
         view.setNeedsLayout()
     }
@@ -118,6 +153,9 @@ private struct SealedWebHost: UIViewRepresentable {
     final class Host: UIView {
         var height: CGFloat?
         var fades = false
+        var isShown = true
+        /// The height of the place and the scroll before the page showed.
+        private var before: (height: CGFloat, offset: CGFloat)?
         private let fade = CAGradientLayer()
 
         init(_ touched: @escaping () -> Void) {
@@ -130,10 +168,29 @@ private struct SealedWebHost: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
+            keepReadingPlace()
             subviews.first?.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height ?? bounds.height)
             fade.frame = bounds
             fade.locations = [0, NSNumber(value: Double(1 - 72 / max(bounds.height, 72))), 1]
             layer.mask = fades ? fade : nil
+        }
+
+        private var scroll: UIScrollView? {
+            var above = superview
+            while let view = above, !(view is UIScrollView) { above = view.superview }
+            return above as? UIScrollView
+        }
+
+        /// iOS moves the scroll itself when the content gets shorter near its end, so the old place counts.
+        func noteReadingPlace() { before = scroll.map { (bounds.height, $0.contentOffset.y) } }
+
+        /// A page above the text that the person reads can close its space. The text stays where it is.
+        private func keepReadingPlace() {
+            guard let before, bounds.height != before.height, let scroll else { return }
+            self.before = nil
+            let top = scroll.adjustedContentInset.top
+            guard convert(bounds.origin, to: scroll).y < before.offset + top else { return }
+            scroll.contentOffset.y = max(before.offset + bounds.height - before.height, -top)
         }
     }
 

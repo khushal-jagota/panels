@@ -211,6 +211,45 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(table.first?.tableRows, [["Form", "Meaning"], ["`a | b`", "one | two"]])
     }
 
+    /// Risk: a proposal reads in another order than on the web, a page stays a dead link, or a link becomes a page.
+    func testAProposalShowsItsMediaAndPagesInTheirPlaces() throws {
+        let copy = "/files/tickets/t_1/filed/s1/"
+        let source = """
+        Intro
+        ![A \\[1\\]](\(copy)a.png)
+        Between [Page (2)](\(copy)page.html?shown=named)
+        [Two](\(copy)page.html?shown=named)
+        ![](\(copy)page.html)
+
+        [HTML](\(copy)page.html?shown=unnamed)
+
+        - Film ![B](\(copy)b.mp4)
+
+        [Link](\(copy)page.html) and [other](/files/tickets/t_1/artifacts/x.html?shown=named)
+
+        ```
+        ![C](\(copy)c.png)
+        ```
+        """
+        func name(_ shown: ShownMedia) -> String {
+            switch shown {
+            case .page(let address, let name): XCTAssertEqual(address, copy + "page.html"); return "page:\(name)"
+            case .media(let target): return "\(target.path):\(target.title)"
+            case .file(let file): return file.id
+            }
+        }
+        let document = ArtifactMarkdownDocument(source: source, baseURL: base, inPlace: true)
+        let order = document.blocks.flatMap { block in
+            [block.shown.map(name) ?? "\(block.kind)"] + (document.under[block.id] ?? []).map { "under " + name($0) }
+        }
+        XCTAssertEqual(order, ["paragraph", "filed/s1/a.png:A [1]", "paragraph", "under page:Page (2)", "page:Two", "page:", "page:",
+                               "list", "under filed/s1/b.mp4:B", "paragraph", "code"])
+        // Other text keeps its form.
+        let message = ArtifactMarkdownDocument(source: source, baseURL: base)
+        XCTAssertTrue(message.blocks.allSatisfy { $0.shown == nil } && message.under.isEmpty)
+        XCTAssertEqual(message.media.map(\.path), ["filed/s1/a.png", "filed/s1/b.mp4"])
+    }
+
     func testCodeInAQuoteKeepsItsLines() throws {
         let source = "> Run:\n> ```sh\n> git fetch\n>\n>   git *merge*\n> ```\n> Then `stop`."
         let document = ArtifactMarkdownDocument(source: source, baseURL: base)

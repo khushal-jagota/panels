@@ -229,7 +229,7 @@ struct ProposalContent: View {
     @Environment(AppStore.self) private var store
     var body: some View {
         if let card = proposal.card { ProposalCardView(card: card, home: store.baseURL, files: store.client.cardFiles, bleed: bleed) }
-        else { PanelsMarkdown(source: proposal.body, baseURL: store.baseURL, emphasizesFirstParagraph: lead) }
+        else { PanelsMarkdown(source: proposal.body, baseURL: store.baseURL, emphasizesFirstParagraph: lead, inPlace: true).environment(\.pageSizes, proposal.pages.sizes) }
     }
 }
 
