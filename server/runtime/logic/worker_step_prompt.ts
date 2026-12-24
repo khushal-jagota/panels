@@ -2,6 +2,12 @@ import { CHIEF_LABEL } from '../../shared/identity.ts';
 import { CHIEF_ID } from '../../managers/supervisors.ts';
 import type { Ticket } from '../../tickets/contracts.ts';
 import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/stages.ts';
+import {
+  brief_field,
+  first_round,
+  is_sent_back,
+  stage_before,
+} from '../../tickets/logic/rules/rounds.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
 import type { ProposalStructure } from '../../tickets/logic/proposal_parts/contracts.ts';
 import {
@@ -10,9 +16,8 @@ import {
 } from '../../tickets/logic/proposal_parts/filing.ts';
 import { render_workflow_guide, stage_owner_label } from '../../worker_types/guidance.ts';
 function first_read(ticket: Ticket): string {
-  return ticket.workflow.fields.some((field) => field.id === 'brief')
-    ? 'panels ticket show brief'
-    : 'panels ticket show workflow';
+  const brief = brief_field(ticket);
+  return `panels ticket show ${brief ?? 'workflow'}`;
 }
 export const READ_LAST_DECISION =
   'Read the note of the last decision with panels ticket show --decision.';
@@ -30,6 +35,18 @@ export function new_stage_request(ticket: Ticket): string {
     `that is a new stage, and only ${supervisor} can add it. Ask with \`panels send-message ${recipient}\`, ` +
     'tell the User, and do not run `panels ticket propose` before the answer, or the Ticket passes the place for it. ' +
     'Any other work that the User asks for, for example “also run the slow tests before you finish”, is part of your current stage: do it.'
+  );
+}
+/** The Worker knows the stage by the ID in its guide. */
+function new_round_text(ticket: Ticket): string {
+  const { stages } = ticket.workflow;
+  const at = stages.findIndex(({ id }) => id === ticket.stage);
+  const stage = stages[at];
+  if (!stage?.repeats) return '';
+  const last = stages[at - 1]!;
+  return (
+    ` '${stage.label}' is a new round of '${first_round(ticket.workflow, stage).label}' with the same instructions, ` +
+    `because the proposal of '${last.label}' was sent back. That proposal stays in the Ticket: panels ticket show ${last.gating_field}.`
   );
 }
 /** How to file a stage that takes parts. After Send back, Panels still has the last text. */
@@ -88,15 +105,13 @@ export function compose_worker_step_prompt(
     "Do the work that this Stage's instructions ask for before you propose. " +
     'Do not repeat an external action that is already complete. ' +
     `Stage owner: ${owner_label}.`;
+  instruction += new_round_text(ticket);
   if (options.resume_reason != null)
     instruction =
       `Your last turn on this step was cut off: ${options.resume_reason}. ` +
       'Check what it left behind, and do not repeat an external action that may already have happened. ' +
       instruction;
-  const before =
-    options.worker_type_definition.stages[
-      options.worker_type_definition.stages.findIndex((stage) => stage.id === ticket.stage) - 1
-    ];
+  const before = stage_before(options.worker_type_definition, ticket.stage);
   if (before?.ownership_mode === 'command' && options.previous_command_run)
     instruction =
       `The Stage before this one, '${before.label}', was a command that Regular Staff ran. ` +
@@ -106,11 +121,15 @@ export function compose_worker_step_prompt(
         ? 'The checkout changed during that run. '
         : '') +
       instruction;
-  const brief = ticket.field_values.brief;
+  const brief_name = brief_field(ticket);
+  const brief =
+    brief_name === null || is_sent_back(ticket, brief_name)
+      ? undefined
+      : ticket.field_values[brief_name];
   // Never send a clipped Brief. Large fields stay available through the CLI.
   const include_brief = brief && brief.length <= 16_384;
   instruction += include_brief
-    ? ' Read the complete Brief below first. If you suspect later edits, read panels ticket show brief in full.'
+    ? ` Read the complete Brief below first. If you suspect later edits, read ${first_read(ticket)} in full.`
     : ` Read your Ticket first: ${first_read(ticket)}. Read the entire result in sections if needed.`;
   if (ticket.workflow.specialist_skill)
     instruction += ` Specialist skill: ${ticket.workflow.specialist_skill}. Read it in full if missing from context.`;

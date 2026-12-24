@@ -22,6 +22,7 @@ import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { apply } from '../tickets/core/apply.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { stage_definition } from '../tickets/logic/rules/stages.ts';
+import { accepted_fields, first_round } from '../tickets/logic/rules/rounds.ts';
 import type { Ticket } from '../tickets/contracts.ts';
 import type { JsonObject } from '../executor/wire.generated.ts';
 import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
@@ -68,6 +69,7 @@ export function command_run_context(
 ): JsonObject {
   const stage = stage_definition(ticket.workflow, ticket.stage);
   const command = stage.command!;
+  const first = first_round(ticket.workflow, stage);
   const repository = read_ticket_workspace_repository(sql, ticket.id);
   return {
     ticket: {
@@ -77,10 +79,9 @@ export function command_run_context(
       // The branch the checkout started from: the starting branch, else the project's default.
       base_branch: repository.starting_branch ?? repository.default_branch ?? null,
     },
-    stage: { id: stage.id, label: stage.label, field: stage.gating_field },
-    accepted_fields: Object.fromEntries(
-      Object.entries(ticket.field_values).filter(([field]) => ticket.field_approvals[field]),
-    ),
+    // A command can depend on these names, so a new round gives the ones of the first.
+    stage: { id: first.id, label: first.label, field: first.gating_field },
+    accepted_fields: accepted_fields(ticket),
     attempt_id: String(attempt_id),
     deadline: new Date((now + command.time_limit_seconds) * 1000).toISOString(),
     decision_notes: step_attempts.decision_notes(sql, attempt_id).map((note) => note.text),

@@ -29,12 +29,13 @@ export function approvalWords(ends: boolean) {
 /** Old receipts keep the role labels that were current when the decision was made. */
 export function approvalLabel(
   approval: {
+    method?: string;
     principal?: { kind?: string } | null;
     display_label: string;
   },
   ends: boolean,
 ): string {
-  const { done } = approvalWords(ends);
+  const done = approval.method === 'sent_back' ? 'Sent back' : approvalWords(ends).done;
   switch (approval.principal?.kind) {
     case 'owner':
       return `${done} by User`;

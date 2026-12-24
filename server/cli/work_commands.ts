@@ -23,6 +23,7 @@ import type { RecordParts } from './record_projection.ts';
 import { numeric_value } from '../core/http/numeric_json.ts';
 import { scalar_text as scalar } from './text.ts';
 import { ticket_argument } from './parser.ts';
+import { is_brief_field } from '../tickets/logic/admission.ts';
 import { recap_preview } from '../tickets/logic/recap.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
 import { need_counts_display, need_display } from './needs.ts';
@@ -497,7 +498,7 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     fail_validation(inv, 'the visible proposal changed; read it again before approving');
   const final_approval = detail.workflow.advance?.[stage] === 'done';
   if (v.ceiling == null && v.holder != null) fail_validation(inv, '--holder requires --ceiling');
-  if (v.kickoff_title != null && field !== 'brief')
+  if (v.kickoff_title != null && !is_brief_field(field))
     fail_validation(inv, '--kickoff-title only applies while approving the brief');
   // With no --holder, the server keeps the Reviewer.
   const next_holder =

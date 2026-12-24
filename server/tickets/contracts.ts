@@ -69,11 +69,22 @@ export const TICKET_NEEDS = Object.values(NEED_BY_GROUP);
 export type TicketNeed = (typeof TICKET_NEEDS)[number];
 export const TICKET_LIST_SCOPES = ['live', 'backlog', 'done', 'all'] as const;
 export type TicketListScope = (typeof TICKET_LIST_SCOPES)[number];
-export type TicketApprovalMethod = 'explicit_accept' | 'auto_accept' | 'unknown';
+export type TicketApprovalMethod = 'explicit_accept' | 'auto_accept' | 'sent_back' | 'unknown';
+/** What a sent back proposal keeps beside its text. */
+export interface SentBackProposal {
+  /** The decision, with its note. */
+  operation_id: string;
+  /** The copies of its files are not made yet. The next round waits for them. */
+  copies_due?: true;
+  /** Files that the proposal links to and that have no copy. */
+  files_without_copy?: string[];
+}
 export interface TicketFieldApproval {
   method: TicketApprovalMethod;
   principal: Principal | null;
   display_label: string;
+  /** Present when the method is `sent_back`. */
+  sent_back?: SentBackProposal;
 }
 export type TicketFieldValues = Record<string, string>;
 export type TicketFieldApprovals = Record<string, TicketFieldApproval>;

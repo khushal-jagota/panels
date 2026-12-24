@@ -20,7 +20,11 @@ import * as data from '../data/index.ts';
 import { sent_upload_piece } from '../../conversation/http.ts';
 import type { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { check_expected_reviews } from '../logic/rules/review_plan.ts';
-import { has_revision_attachments, validate_revision_guidance } from '../logic/admission.ts';
+import {
+  has_revision_attachments,
+  is_brief_field,
+  validate_revision_guidance,
+} from '../logic/admission.ts';
 
 const business_refusals = new Set([
   'validation',
@@ -87,7 +91,8 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
   if (typeof raw.field !== 'string') throw validation('field must be text');
   identity(raw.field, 'field');
   if (Object.hasOwn(raw, 'kickoff_title')) {
-    if (raw.field !== 'brief') throw validation('kickoff_title only applies to Brief approval');
+    if (!is_brief_field(raw.field))
+      throw validation('kickoff_title only applies to Brief approval');
     if (typeof raw.kickoff_title !== 'string') throw validation('kickoff_title must be text');
   }
   const supplied = raw.proposal_id;

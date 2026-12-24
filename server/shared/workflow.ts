@@ -21,6 +21,8 @@ export interface ManifestStage {
   gating_field: string | null;
   is_terminal: boolean;
   ownership_mode: StageOwnershipMode | null;
+  /** On a new round after a send back: the ID of the first round. Only a Ticket's own stage has it. */
+  repeats?: string;
   instructions?: string;
 }
 export interface StageDefinition extends Readonly<ManifestStage> {

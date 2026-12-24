@@ -94,9 +94,14 @@ export function validate_deadline(deadline: string | null): void {
 export function validate_body(body: string, what: string): void {
   if (!body) throw new PlannerError('validation', `${what} must be non-empty`);
 }
+/** The Brief, or a new round of it. */
+export const is_brief_field = (field: string) =>
+  field === BRIEF_FIELD_ID || /^brief_\d+$/.test(field);
 export function has_revision_attachments(command: DecisionCommand): boolean {
   return (
-    command.decision === 'send_back' && command.field !== 'brief' && !!command.attachments?.length
+    command.decision === 'send_back' &&
+    !is_brief_field(command.field) &&
+    !!command.attachments?.length
   );
 }
 /** The note that a proposal names. A missing field stays missing, because it marks an older CLI. */
