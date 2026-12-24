@@ -37,7 +37,8 @@ async function proveBlackAndWhite(server: ServerHandle, newContext: () => Promis
   const context = await newContext();
   const page = await openPage(context, server, `#/workspace/manager/${calm}`, '[data-manager-view]');
   page.setDefaultTimeout(WAIT_MS);
-  // The most colourful pixel that the canvas shows, 0 for grey.
+  // The most colourful opaque pixel that the canvas shows, 0 for grey. A canvas without one gives NaN,
+  // which fails every comparison, so both checks wait for the drawing.
   const chroma = (selector: string) => page.locator(selector).evaluate((canvas: HTMLCanvasElement) => {
     const shown = document.createElement('canvas');
     shown.width = shown.height = canvas.width;
@@ -45,10 +46,10 @@ async function proveBlackAndWhite(server: ServerHandle, newContext: () => Promis
     context.filter = getComputedStyle(canvas).filter;
     context.drawImage(canvas, 0, 0);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    let most = 0;
+    let most = -1;
     for (let i = 0; i < pixels.length; i += 4)
       if (pixels[i + 3] === 255) most = Math.max(most, Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) - Math.min(pixels[i], pixels[i + 1], pixels[i + 2]));
-    return most;
+    return most < 0 ? NaN : most;
   });
   const card = (id: string) => `.manager-card[data-manager="${id}"] .item-title canvas[data-felt]`;
   const head = '.avatar-trigger canvas[data-felt]';
