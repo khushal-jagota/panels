@@ -126,6 +126,8 @@
   @media (min-width:721px) {
    .identity .item-head{--tail-x:44.8px;--tail-y:5px}
    .identity:global([data-stacked]) .item-head{--tail-x:45.6px}
+   /* The mark ends 2px before the name, which starts at 76px. */
+   @container (width <= 290px){.identity:global([data-wrapped]):not(:global([data-stacked])) .item-head{--tail-x:46px;--speech-shift:0px}}
   }
   .letter,.own{position:absolute;left:var(--speech-left);top:var(--tail-y);width:28px;aspect-ratio:26/19;opacity:0;
    filter:drop-shadow(0 1px 1.5px rgb(0 0 0 / 40%))}
