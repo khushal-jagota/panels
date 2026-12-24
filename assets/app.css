@@ -1103,6 +1103,11 @@ select {
   color: var(--text-faintest);
 }
 
+/* A late proposal stands under these keys. */
+[data-deck-part] > .review-keys {
+  padding-bottom: var(--space-5);
+}
+
 .review-keys kbd {
   display: inline-block;
   min-width: 20px;

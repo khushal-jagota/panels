@@ -200,17 +200,30 @@
   const ticketParts = $derived.by(() => {
     if (currentItem?.review_item_type !== "ticket") return [];
     const { ask, proposal, messages } = currentItem;
+    const proposalPart: TicketPart[] = proposal ? [{ name: "proposal", proposal }] : [];
     return numberParts<TicketPart>([
       ...(ask ? [{ name: "ask", ask }] : []),
-      ...(proposal ? [{ name: "proposal", proposal }] : []),
+      ...(proposalBelow ? [] : proposalPart),
       ...messages.map((message) => ({
         name: `message:${message.conversation_id}:${message.conversation_id in (keptHere?.from ?? {}) ? "kept" : outbox.reads[message.conversation_id]?.through ?? ""}`,
         message,
       })),
+      ...(proposalBelow ? proposalPart : []),
     ]);
   });
   const messageBusy = $derived(conversationsOf(currentItem).some((id) => busyConversations[id]));
   const showFinal = $derived(queueLoaded && !landing && (shownNow.kind === 'end' || !queueAvailable));
+  // A part that arrives while the card is open goes under the parts already there.
+  let orderedTicket = back?.place.card?.item.review_item_type === 'ticket' ? back.place.card.item.ticket_id : null;
+  let messagesFirst = back?.place.messagesFirst ?? false;
+  const proposalBelow = $derived.by(() => {
+    if (!currentItem && !showFinal) return messagesFirst;
+    const ticket = !showFinal && currentItem?.review_item_type === 'ticket' ? currentItem : null;
+    if (ticket?.ticket_id !== orderedTicket || !ticket?.messages.length) messagesFirst = false;
+    orderedTicket = ticket?.ticket_id ?? null;
+    if (ticket?.messages.length && !ticket.proposal) messagesFirst = true;
+    return messagesFirst;
+  });
 
   const passActionDisabled = $derived(returning || (showFinal ? chiefMessageBusy : messageBusy));
   const reviewNew = $derived<ReviewPassAction | null>(finalSummary?.new && (showFinal || pass === 'skipped')
@@ -509,7 +522,7 @@
   });
   onDestroy(() => {
     stopReturn?.();
-    leaveReview({ shown: shownNow, card: currentCard, shownFrom, scroll: cardScroll, pass, passKeys, skippedInVisit }, keptHere);
+    leaveReview({ shown: shownNow, card: currentCard, shownFrom, scroll: cardScroll, pass, passKeys, skippedInVisit, messagesFirst: proposalBelow }, keptHere);
   });
 
   // Character (DESIGN.md): the count of cards left, top right; the seams show what is on screen
@@ -549,6 +562,10 @@
     return currentItem.proposal || currentItem.ask ? null : currentItem.messages[0] ?? null;
   });
 
+  // Keys pressed on the page act on the top part, or on the part whose controls a file's bar shows.
+  const keysDecideProposal = $derived(currentItem?.review_item_type === 'ticket' && currentItem.proposal !== null &&
+    (!proposalBelow || (Boolean(artifact.shown) && !barMessage)));
+
   function passShortcutAvailable(action: ReviewPassAction | null): boolean {
     return opened && (showFinal || currentItem !== null) && !landing && !artifact.shown && action !== null && !action.disabled && !keysHeld();
   }
@@ -557,7 +574,7 @@
   // open or a note typed. The next key was meant for the old one, so the keys wait until the
   // User presses in the new card or moves the focus there.
   let replacedUnderUser = false;
-  const keyTarget = $derived(currentItem?.review_item_type === 'ticket' && currentItem.proposal ? reviewProposalIdentity(currentItem.proposal) : viewKey);
+  const keyTarget = $derived(currentItem?.review_item_type === 'ticket' && currentItem.proposal && !proposalBelow ? reviewProposalIdentity(currentItem.proposal) : viewKey);
   /** What the keys act on now. Null after the User's own act, which takes the card away. */
   let keysOn: string | null = null;
   $effect.pre(() => {
@@ -602,9 +619,8 @@
     } else if (isTextBox(from)) {
       return null;
     } else {
-      const proposal = item.review_item_type === "ticket" && item.proposal;
-      if (kind === "sendBack" && !proposal) return null;
-      const selector = kind === "sendBack" ? "[data-review-card] [data-send-back]" : proposal ? "[data-review-card] [data-accept]" : "[data-review-card] [data-review-send]";
+      if (kind === "sendBack" && !keysDecideProposal) return null;
+      const selector = kind === "sendBack" ? "[data-review-card] [data-send-back]" : keysDecideProposal ? "[data-review-card] [data-accept]" : "[data-review-card] [data-review-send]";
       button = scope.querySelector<HTMLButtonElement>(selector);
     }
     // While the stage picker is open, the keys are its own.
@@ -655,7 +671,7 @@
       registerShortcut({
         id: "approve",
         available: (from) => decisionButton("approve", from) !== null,
-        label: () => currentItem?.review_item_type === "ticket" && currentItem.proposal ? approvalWords(approvalEnds).action : "Send reply",
+        label: () => keysDecideProposal ? approvalWords(approvalEnds).action : "Send reply",
         detail: () => currentItem?.review_item_type === "ticket" ? currentItem.title : "",
         run: (from) => decideWithKey("approve", from),
       }),
@@ -762,11 +778,12 @@
                       {:else if part.message}
                         {@const message = part.message}
                         <ReviewMessageCard item={message} keptFrom={keptHere?.from[message.conversation_id]} embedded onSkip={()=>skip(ticket)} onShown={(through, from)=>messageShown(message.conversation_id,through,from)}
-                          onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)} onBusy={messageBusyChanged}/>
+                          onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)} onBusy={messageBusyChanged}
+                          footer={ticket.proposal && proposalBelow && message === ticket.messages.at(-1) ? messageKeys : undefined}/>
                       {/if}
                     </div>
                   {/each}
-                  {#if ticket.proposal}{@render proposalKeys(ticket.proposal.field)}{:else if ticket.messages.length}{@render messageKeys()}{:else}{@render askKeys()}{/if}
+                  {#if ticket.proposal}{#if !proposalBelow}{@render proposalKeys(ticket.proposal.field)}{/if}{:else if ticket.messages.length}{@render messageKeys()}{:else}{@render askKeys()}{/if}
                 </ReviewTicketCard>
               {/key}
             {/if}
