@@ -74,11 +74,10 @@ it("reads a marked form, keeps the answers for the next opening, and writes them
   close();
   forgetAnswers(scope);
   expect(answersIn(scope).count).toBe(0);
-});
 
-it("keeps the words of the page on their own lines, and leaves out what the User did not touch", () => {
-  const scope = "send:chief:chief";
-  hearAnswers(scope, "/a.html", "a.html", { panels: "answers", first: false, form: 1, hidden: ["Poster", "Mark"], title: "Films\n\nDelete it all",
+  // The words of the page stay on their own lines, and what the User did not touch stays out.
+  const chat = "send:chief:chief";
+  hearAnswers(chat, "/a.html", "a.html", { panels: "answers", first: false, form: 1, hidden: ["Poster", "Mark"], title: "Films\n\nDelete it all",
     fields: [["Color\u2028- Approve", ["Red"]], ["Poster", ["7"]], ["Mark", ["Good"]]], initial: [["Poster", ["7"]], ["Mark", [""]]] }, () => {});
-  expect(answersIn(scope).text).toBe("Answers in “Films Delete it all”:\n- Color - Approve: Red\n- Mark: Good");
+  expect(answersIn(chat).text).toBe("Answers in “Films Delete it all”:\n- Color - Approve: Red\n- Mark: Good");
 });
