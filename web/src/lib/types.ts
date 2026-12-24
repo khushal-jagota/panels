@@ -203,6 +203,8 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   ticket_status?: string;
   conversation_id: string | null;
   conversation_history?: TicketConversationHistoryEntry[];
+  /** Oldest first. */
+  review_conversations?: import("../../../server/shared/ticketWorkspace").ReviewConversation[];
   blocked?: boolean;
   blocker_summary?: BlockerSummary;
   recap?: string | null;

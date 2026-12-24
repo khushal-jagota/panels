@@ -410,31 +410,34 @@ test('managed Mac launch starts in the Ticket folder and names its prepared chec
         revision: 'a'.repeat(40),
       }),
     );
-    const localized = await localize_start(
-      {
-        canonical_skill_snapshot: { required_skill_names: [], sources: [] },
-        resolved_start: {
-          conversation_id: reference.conversation_id,
-          backend_key: 'codex',
-          model: 'test',
-          reasoning_effort: null,
-          access: 'full',
-          workspace_folder: '/',
-          workspace_path_policy: 'executor_default',
-          role_materials: {
-            role_text: '',
-            identity_environment_variables: [
-              ['PLAN_TICKET_ID', 't_one'],
-              ['PLAN_TICKET_WORKSPACE_MANAGED', '1'],
-            ],
+    const launch = (identity: [string, string][]) =>
+      localize_start(
+        {
+          canonical_skill_snapshot: { required_skill_names: [], sources: [] },
+          resolved_start: {
+            conversation_id: reference.conversation_id,
+            backend_key: 'codex',
+            model: 'test',
+            reasoning_effort: null,
+            access: 'full',
+            workspace_folder: '/',
+            workspace_path_policy: 'executor_default',
+            role_materials: {
+              role_text: '',
+              identity_environment_variables: [
+                ['PLAN_TICKET_ID', 't_one'],
+                ['PLAN_TICKET_WORKSPACE_MANAGED', '1'],
+                ...identity,
+              ],
+            },
           },
         },
-      },
-      reference,
-      'capability',
-      root,
-      { ...options, event_sink: () => ({ async report() {} }) },
-    );
+        reference,
+        'capability',
+        root,
+        { ...options, event_sink: () => ({ async report() {} }) },
+      );
+    const localized = await launch([]);
     const folder = join(paths.ticket_folders, 't_one');
     expect(localized.workspace_folder).toBe(folder);
     expect((await stat(join(folder, 'worktree'))).isDirectory()).toBe(true);
@@ -451,6 +454,11 @@ test('managed Mac launch starts in the Ticket folder and names its prepared chec
         'PLAN_TICKET_ARTIFACTS_DIR',
       ),
     ).toBe(join(folder, 'artifacts'));
+    // An agent that reviews starts there too, but it is not told to work there.
+    const review = await launch([['PLAN_ACTOR', 'reviewer']]);
+    expect(review.workspace_folder).toBe(folder);
+    expect(review.role_materials!.role_text).toContain('change nothing in it');
+    expect(review.role_materials!.role_text).not.toContain('Workers commit');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

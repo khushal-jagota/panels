@@ -1,3 +1,4 @@
+import type { StageReviewerSetting } from "../../../../server/shared/agentReviewer";
 import type { StageOwnershipMode, WorkerTypeRecord, WorkerTypeRecordStage } from "../types";
 import { applyPatch, same, typedPath, valuesAt, type ProposalPatch, type StageProposal } from "./proposalEdits";
 
@@ -15,6 +16,8 @@ export type WorkflowChange =
   | { kind: "name"; stage: string; value: string }
   | { kind: "proposal"; stage: string; patch: ProposalPatch }
   | { kind: "owner"; stage: string; value: StageOwnershipMode }
+  /** `undefined` leaves the Reviewer to who makes the Ticket. */
+  | { kind: "reviewer"; stage: string; value: StageReviewerSetting | undefined }
   /** `before` names the stage that it goes in front of. */
   | { kind: "move"; stage: string; before: string }
   | { kind: "add"; stage: string; added: WorkerTypeRecordStage; field: StageField; before: string }
@@ -66,6 +69,11 @@ export function applyChange(record: WorkerTypeRecord, change: WorkflowChange): W
     }
     case "owner":
       return stage.ownership_mode === change.value ? record : put({ ...stage, ownership_mode: change.value });
+    case "reviewer": {
+      if (stage.reviewer === change.value) return record;
+      const { reviewer: _reviewer, ...rest } = stage;
+      return put({ ...rest, ...(change.value && { reviewer: change.value }) });
+    }
     case "name": {
       const fields = record.fields.map((field) => (field.id === stage.gating_field ? { ...field, label: change.value } : field));
       return stage.label === change.value && same(fields, record.fields) ? record : put({ ...stage, label: change.value }, fields);
@@ -90,6 +98,7 @@ export function partOf(record: WorkerTypeRecord, change: WorkflowChange | { kind
     case "text": return stage.instructions ?? "";
     case "questions": return stage.review_questions ?? [];
     case "owner": return stage.ownership_mode;
+    case "reviewer": return stage.reviewer ?? null;
     case "proposal": return valuesAt(proposalOf(stage), change.patch);
     case "name": return stage.label;
     case "move": return record.stages.map((item) => item.id);

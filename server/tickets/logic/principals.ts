@@ -1,6 +1,7 @@
 import { CHIEF_ID } from '../../managers/supervisors.ts';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { is_record as record } from '../../core/records.ts';
+import { agentReviewerChoice } from '../../shared/agentReviewer.ts';
 
 export function parse_principal(
   raw: unknown,
@@ -12,10 +13,12 @@ export function parse_principal(
     throw new PlannerError('validation', `${field} must be a principal object with kind and id`, {
       [field]: raw,
     });
-  const choices = allow_ticket ? 'owner, chief, manager, or ticket' : 'owner, chief, or manager';
+  const choices = allow_ticket
+    ? 'owner, chief, manager, agent, or ticket'
+    : 'owner, chief, manager, or agent';
   if (
     typeof raw.kind !== 'string' ||
-    !['owner', 'chief', 'manager', ...(allow_ticket ? ['ticket'] : [])].includes(raw.kind)
+    !['owner', 'chief', 'manager', 'agent', ...(allow_ticket ? ['ticket'] : [])].includes(raw.kind)
   )
     throw new PlannerError('validation', `${field} kind must be ${choices}`, { [field]: raw });
   if (typeof raw.id !== 'string')
@@ -29,6 +32,10 @@ export function parse_principal(
   const singleton = raw.kind === 'owner' ? 'owner' : raw.kind === 'chief' ? 'chief' : null;
   if (singleton !== null && raw.id !== singleton)
     throw new PlannerError('validation', `${raw.kind} principal id must be ${singleton}`, {
+      [field]: raw,
+    });
+  if (raw.kind === 'agent' && agentReviewerChoice(raw.id) === null)
+    throw new PlannerError('validation', 'An agent id must be BACKEND/MODEL/REASONING', {
       [field]: raw,
     });
   if (raw.kind === 'manager' && raw.id === CHIEF_ID)

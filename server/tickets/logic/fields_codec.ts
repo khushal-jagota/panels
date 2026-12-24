@@ -119,7 +119,7 @@ export function approvals_from_json(raw: string, values: TicketFieldValues): Tic
       require(object(item.principal) && exact(item.principal, ['kind', 'id']));
       require(
         typeof item.principal.id === 'string' &&
-          ['owner', 'chief', 'manager', 'ticket'].includes(String(item.principal.kind)),
+          ['owner', 'chief', 'manager', 'agent', 'ticket'].includes(String(item.principal.kind)),
       );
       principal = item.principal as unknown as Principal;
     }

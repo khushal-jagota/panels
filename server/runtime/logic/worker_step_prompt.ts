@@ -1,4 +1,4 @@
-import { CHIEF_LABEL } from '../../shared/identity.ts';
+import { CHIEF_LABEL, reviewerLabel } from '../../shared/identity.ts';
 import { CHIEF_ID } from '../../managers/supervisors.ts';
 import type { Ticket } from '../../tickets/contracts.ts';
 import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/stages.ts';
@@ -24,12 +24,23 @@ export const READ_LAST_DECISION =
 export const FOLLOW_YOUR_WORKFLOW_GUIDE =
   'Follow this Ticket’s workflow guide. ' +
   'Read the full guide again with panels ticket show workflow if needed.';
+function supervisor_words(ticket: Ticket): [name: string, recipient: string] {
+  return ticket.manager_id !== CHIEF_ID
+    ? ['your Manager', `--manager ${ticket.manager_id}`]
+    : [CHIEF_LABEL, '--chief'];
+}
+/** The Worker skill sends a question to the next Reviewer, and an agent there cannot answer. */
+function agent_reviewer_text(ticket: Ticket): string {
+  if (ticket.ceiling_holder.kind !== 'agent') return '';
+  const [supervisor, recipient] = supervisor_words(ticket);
+  return (
+    ` The next Reviewer is ${reviewerLabel(ticket.ceiling_holder)}, an agent that cannot answer messages. ` +
+    `For help or a blocker, write to ${supervisor} with \`panels send-message ${recipient}\`.`
+  );
+}
 /** Part of the guide: a Worker cannot change its stages, and its Ticket can pass the place for one. */
 export function new_stage_request(ticket: Ticket): string {
-  const [supervisor, recipient] =
-    ticket.manager_id !== CHIEF_ID
-      ? ['your Manager', `--manager ${ticket.manager_id}`]
-      : [CHIEF_LABEL, '--chief'];
+  const [supervisor, recipient] = supervisor_words(ticket);
   return (
     'If the User wants a separate step before or after a stage, or a check by someone else, for example “add a security review after this”, ' +
     `that is a new stage, and only ${supervisor} can add it. Ask with \`panels send-message ${recipient}\`, ` +
@@ -105,7 +116,7 @@ export function compose_worker_step_prompt(
     "Do the work that this Stage's instructions ask for before you propose. " +
     'Do not repeat an external action that is already complete. ' +
     `Stage owner: ${owner_label}.`;
-  instruction += new_round_text(ticket);
+  instruction += new_round_text(ticket) + agent_reviewer_text(ticket);
   if (options.resume_reason != null)
     instruction =
       `Your last turn on this step was cut off: ${options.resume_reason}. ` +
@@ -162,7 +173,7 @@ export function worker_step_memory_loss_prompt(ticket: Ticket, has_last_text = f
     (ticket.workflow.specialist_skill
       ? `Reload ${ticket.workflow.specialist_skill} in full. `
       : '') +
-    `Follow this Ticket’s workflow guide, then continue this step. ${READ_LAST_DECISION}` +
+    `Follow this Ticket’s workflow guide, then continue this step. ${READ_LAST_DECISION}${agent_reviewer_text(ticket)}` +
     '\n\n[Ticket workflow guidance]\n' +
     render_workflow_guide(ticket.workflow) +
     '\n[/Ticket workflow guidance]\n\n' +

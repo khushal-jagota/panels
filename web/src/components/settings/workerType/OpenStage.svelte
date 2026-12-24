@@ -9,16 +9,21 @@
   import ChoiceMenu from "../../ChoiceMenu.svelte";
   import InlineEdit from "../../InlineEdit.svelte";
   import PageActionsMenu from "../../pageHeader/PageActionsMenu.svelte";
+  import ReviewerPopover from "../../ReviewerPopover.svelte";
+  import { holderFromValue, reviewWaiting } from "../../../lib/ceilingHolder";
+  import type { StageReviewerSetting } from "../../../../../server/shared/agentReviewer";
   import NotSaved from "./NotSaved.svelte";
   import StageParts from "./StageParts.svelte";
   import StageQuestions from "./StageQuestions.svelte";
 
   /* The open stage: its name, who owns it, its guidance and its review questions. `stage` is
      absent for the text that every stage gets. */
-  let { saves, stage, guidance, isNew = false, sideways = false, earlier, later, proposal, onTypeName, onNamed, onMove, onRemove }: {
+  let { saves, stage, guidance, startAgent, isNew = false, sideways = false, earlier, later, proposal, onTypeName, onNamed, onMove, onRemove }: {
     saves: WorkflowSaves;
     stage?: WorkerTypeRecordStage;
     guidance: string;
+    /** The agent that a new choice of Reviewer starts with. */
+    startAgent: string;
     /** It has no name yet, and it is not saved. */
     isNew?: boolean;
     /** The path runs from left to right, so the menu says earlier and later. */
@@ -102,6 +107,11 @@
     });
   });
 
+  /* A type does not know the Manager of its Tickets, so it says supervisor. */
+  const REVIEWERS = [{ value: "none", label: "No review" }, { value: "owner", label: "You" }, { value: "supervisor", label: "Manager", detail: "The Manager of the task, or The Boss" }];
+  const OPEN = "open";
+  const reviewerWords = (value: string) => value === OPEN ? "Chosen for each task" : value === "supervisor" ? "Manager review" : reviewWaiting(value === "none" ? null : holderFromValue(value));
+
   const nameEdit = $derived(saves.editOf("name", id));
   const addEdit = $derived(saves.editOf("add", id));
   const headEdit = $derived(addEdit?.state === "failed" ? addEdit : nameEdit);
@@ -137,13 +147,20 @@
     onSave={async (raw, replaced) => saveGuidance(raw, replaced)} />
 {/snippet}
 {#snippet textProblem()}<NotSaved {saves} edit={saves.editOf("text", id)} />{/snippet}
+{#snippet reviewer()}
+  <div class="stage-reviewer">
+    <ReviewerPopover stage={id} stageLabel={stage?.label ?? ""} saved={stage?.reviewer ?? OPEN} options={REVIEWERS} {startAgent} says={reviewerWords} start
+      clear={{ value: OPEN, label: "Choose for each task" }}
+      save={async (value) => saves.review(id, value === OPEN ? undefined : value as StageReviewerSetting)} />
+  </div>
+{/snippet}
 {#snippet questions()}
   <StageQuestions questions={stage?.review_questions ?? []} onSave={(value, replaced) => saves.type({ kind: "questions", stage: id, value }, replaced)} />
   <NotSaved {saves} edit={saves.editOf("questions", id)} />
 {/snippet}
 
 <div data-open-stage={id} onfocusin={() => { saves.typing = id; }} onfocusout={leave}>
-  <StageParts {nameField} {aside} {problem} ended={stage?.is_terminal} command={stage?.command} guidance={text} guidanceProblem={textProblem} questions={stage ? questions : undefined} last={stage ? proposal : undefined} />
+  <StageParts {nameField} {aside} {problem} ended={stage?.is_terminal} command={stage?.command} guidance={text} guidanceProblem={textProblem} reviewer={canChange ? reviewer : undefined} questions={stage ? questions : undefined} last={stage ? proposal : undefined} />
 </div>
 
 <style>
@@ -151,5 +168,8 @@
   h2.stage-name { display:flex; align-items:center; }
   @media (hover:hover) { input.stage-name:hover:not(:focus, :read-only) { background:var(--state-step); } }
   input.stage-name:focus { background:var(--stage-ground); outline:0; box-shadow:inset 0 0 0 var(--border-hairline) var(--border-hover); caret-color:var(--accent-bright); }
+  .stage-reviewer { display:flex; }
+  .stage-reviewer :global(.reviewer-key) { min-height:52px; width:100%; padding:0 var(--page-card-pad); border:0; border-radius:var(--page-card-radius); background:var(--stage-ground); color:var(--tone-primary); font:inherit; font-size:var(--type-body); }
+  .stage-reviewer :global(.reviewer-key:is(:hover, .is-open)) { background:var(--state-step); }
   .stage-command-owner { flex:none; padding:0 var(--button-pad-x); color:var(--tone-tertiary); font-size:var(--type-button); }
 </style>

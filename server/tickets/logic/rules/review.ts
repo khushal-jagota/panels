@@ -8,7 +8,11 @@ import { advance_target, stage_definition, stage_index } from './stages.ts';
 
 export function eligible_holder(p: Principal, manager_id: string): boolean {
   const supervisor = supervisor_with_id(manager_id);
-  return p.kind === 'owner' || (p.kind === supervisor.kind && p.id === supervisor.id);
+  return (
+    p.kind === 'owner' ||
+    p.kind === 'agent' ||
+    (p.kind === supervisor.kind && p.id === supervisor.id)
+  );
 }
 
 function completion_follows(stage: string, definition: WorkflowDefinition): boolean {

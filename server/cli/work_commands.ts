@@ -1,4 +1,5 @@
-import { CHIEF_LABEL } from '../shared/identity.ts';
+import { CHIEF_LABEL, reviewerLabel } from '../shared/identity.ts';
+import { agentReviewerChoice } from '../shared/agentReviewer.ts';
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
 import { worker_stage } from '../worker_types/guidance.ts';
 import { questions_for_review } from '../tickets/logic/review_questions.ts';
@@ -123,13 +124,15 @@ const ticket_id = (inv: Invocation, positional: string | null | undefined): stri
   return fail_validation(inv, 'ticket id required: pass it or set PLAN_TICKET_ID');
 };
 /** The caller's own record, from the identity Panels put in its environment. */
-type Caller = { kind: 'ticket' | 'manager'; id: string } | { kind: 'chief' } | null;
+type Caller = { kind: 'ticket' | 'reviewer' | 'manager'; id: string } | { kind: 'chief' } | null;
 function caller(inv: Invocation): Caller {
   const actor = inv.environment.PLAN_ACTOR?.trim();
   const tid = inv.environment.PLAN_TICKET_ID?.trim();
   const mid = inv.environment.PLAN_MANAGER_ID?.trim();
   if (actor === 'chief') return { kind: 'chief' };
   if (actor === 'worker' && tid) return { kind: 'ticket', id: tid };
+  // Its Ticket. Panels knows the review from the conversation.
+  if (actor === 'reviewer' && tid) return { kind: 'reviewer', id: tid };
   if (actor === 'manager' && mid) return { kind: 'manager', id: mid };
   return null;
 }
@@ -157,6 +160,12 @@ function approval_holder(inv: Invocation, value: string): Principal {
       no_route:
         'Use --holder owner, --holder chief, or --holder MANAGER_ID for an eligible reviewer.',
     });
+  if (value.includes('/')) {
+    const agent = { kind: 'agent', id: value.trim() } as const;
+    if (agentReviewerChoice(agent.id) === null)
+      return fail_validation(inv, 'write an agent as BACKEND/MODEL/REASONING');
+    return agent;
+  }
   return { kind: 'manager', id: value.trim() };
 }
 const principal_text = (value: Body | null | undefined): string =>
@@ -168,7 +177,9 @@ const principal_text = (value: Body | null | undefined): string =>
         ? 'User'
         : value.kind === 'chief'
           ? CHIEF_LABEL
-          : scalar(value.kind);
+          : value.kind === 'agent'
+            ? `${reviewerLabel(value as Principal)} (${scalar(value.id)})`
+            : scalar(value.kind);
 /** The paging facts, for a page that does not hold every match. */
 function paging_lines(page: Body): string[] {
   const facts = `Returned ${scalar(page.return_count)} of ${scalar(page.match_count)} matches. Omitted ${scalar(page.omitted_before)} before and ${scalar(page.omitted_after)} after. Complete: ${scalar(page.complete ? 'yes' : 'no')}.`;
@@ -273,10 +284,10 @@ function ticket_headers(data: Body): [Body, Body] {
   if ('title' in data) human.title = data.title;
   human.recap = format_recap(data);
   if ('ticket_status' in data)
-    human.ticket_status = ticket_status_label(data.ticket_status, data.ceiling_holder?.kind);
+    human.ticket_status = ticket_status_label(data.ticket_status, data.ceiling_holder);
   if ('agent_state' in data) human.worker = data.agent_state;
   if ('stage' in data) human.stage = data.stage;
-  if ('needs' in data) human.needs = need_display(data.needs);
+  if ('needs' in data) human.needs = need_display(data.needs, data.ceiling_holder);
   if (data.stage_reviewers)
     human.stage_reviewers = Object.fromEntries(
       Object.entries(data.stage_reviewers).map(([stage, p]) => [
@@ -395,11 +406,13 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
   if (inv.values.decision && positional.length)
     fail_validation(inv, '--decision cannot be combined with part names');
   const tid = named ?? ticket_id(inv, null);
+  const reader = caller(inv);
+  const own = !named && reader?.kind !== 'reviewer';
   const data = await send(
     inv,
     'GET',
-    named ? '/api/tickets' : `/api/tickets/${tid}/worker-self`,
-    named ? { params: { detail: 'full', id: tid } } : {},
+    own ? `/api/tickets/${tid}/worker-self` : '/api/tickets',
+    own ? {} : { params: { detail: 'full', id: tid } },
   );
   require_current_server(
     inv,
@@ -424,19 +437,19 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
       ['decision'],
       human,
     );
-  const reader = caller(inv);
   const holder = data.ceiling_holder;
   const reviewing =
     data.pending_proposal &&
     ((reader?.kind === 'chief' && holder?.kind === 'chief') ||
+      (reader?.kind === 'reviewer' && holder?.kind === 'agent' && reader.id === tid) ||
       (reader?.kind === 'manager' && holder?.kind === 'manager' && reader.id === holder.id));
   return emit_record(
     inv,
     header,
-    await ticket_parts(inv, data, positional, !named || reader?.kind === 'ticket'),
+    await ticket_parts(inv, data, positional, own || reader?.kind === 'ticket'),
     positional,
     human,
-    reviewing ? questions_for_review(data.workflow, data.stage, data.review_note) : [],
+    reviewing ? questions_for_review(data.workflow, data.stage, data) : [],
     data.workflow.stages?.find((s: Body) => approvalEndsTicket(data.workflow.stages, s.id))
       ?.gating_field,
   );
@@ -544,6 +557,23 @@ async function send_back(inv: Invocation): Promise<CommandResult> {
   });
   return emit(ticket, v.as_json, `${scalar(tid)} proposal sent back`);
 }
+/** The proposal stays as it is and waits for the new Reviewer. */
+async function move_review(inv: Invocation): Promise<CommandResult> {
+  const v = inv.values;
+  const tid: string = v.ticket_id;
+  const reviewer = approval_holder(inv, v.to);
+  const note = await read_text(inv, { inline: 'message', label: 'message', optional: true });
+  const detail = await send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
+  if (!detail.pending_proposal) fail_validation(inv, 'no proposal waits for a review');
+  const ticket = await send(inv, 'PATCH', `/api/tickets/${tid}`, {
+    json_body: {
+      stage_reviewers: { [detail.stage]: reviewer },
+      expected_stage_reviewers: detail.stage_reviewers,
+      ...(note === null ? {} : { review_note: note }),
+    },
+  });
+  return emit(ticket, v.as_json, `${scalar(tid)} review moved to ${principal_text(reviewer)}`);
+}
 const SCOPE_NOUNS: Record<string, [string, string]> = {
   live: ['live Ticket', 'live Tickets'],
   backlog: ['Ticket in backlog', 'Tickets in backlog'],
@@ -590,9 +620,9 @@ async function list_tickets(inv: Invocation): Promise<CommandResult> {
       output.push(
         scalar(ticket.title),
         `  ${format_recap(ticket)}`,
-        `  ticket_status: ${ticket_status_label(ticket.ticket_status, ticket.ceiling_holder?.kind)} | Worker: ${scalar(ticket.agent_state)}`,
+        `  ticket_status: ${ticket_status_label(ticket.ticket_status, ticket.ceiling_holder)} | Worker: ${scalar(ticket.agent_state)}`,
         `  machine_id: ${scalar(ticket.machine_id)} | blocked: ${scalar(ticket.blocked)}`,
-        `  stage: ${scalar(ticket.stage)} | needs: ${need_display(ticket.needs)}`,
+        `  stage: ${scalar(ticket.stage)} | needs: ${need_display(ticket.needs, ticket.ceiling_holder)}`,
         `  id: ${scalar(ticket.id)}` +
           (ticket.project ? ` | project: ${scalar(ticket.project)}` : ''),
       );
@@ -943,7 +973,9 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
                       ? 'Worker'
                       : agent.kind === 'manager'
                         ? 'Manager'
-                        : 'unknown',
+                        : agent.kind === 'reviewer'
+                          ? 'Reviewer'
+                          : 'unknown',
                     agent.title ?? agent.id ?? 'unknown',
                   ]),
               agent.machine_name ?? agent.machine_id ?? 'unknown',
@@ -1249,6 +1281,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       return approve(inv);
     case 'ticket send-back':
       return send_back(inv);
+    case 'ticket move-review':
+      return move_review(inv);
     case 'ticket backlog':
     case 'ticket resume': {
       const action = path.split(' ')[1];

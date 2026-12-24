@@ -9,6 +9,7 @@ import type { EmployeeLaunchConfiguration } from './contracts.ts';
 import { requestContext } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { field_revision, workspace_field, workspace_ticket } from './workspace/views.ts';
+import { review_conversations } from './views.ts';
 import { worker_facts } from './workspace/state.ts';
 import * as step_attempts from './data/step_attempts.ts';
 
@@ -82,6 +83,7 @@ export class TicketWorkspaceResources implements ResourceProvider {
       ]),
       step_attempts.unresolved_notes(sql, ticket_id).map((row) => [row.decision_id, row.status]),
       worker_facts(sql, ticket_id, row.conversation_id),
+      review_conversations(sql, ticket_id).map((review) => review.conversation_id),
     ]);
     return {
       revision,

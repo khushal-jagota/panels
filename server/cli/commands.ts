@@ -1056,7 +1056,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     option('holder', '--holder <HOLDER>', text, {
       description:
-        'Choose a Reviewer. Use owner for User, chief for The Boss, or the assigned Manager id. Default: the Reviewer that the plan names for the --ceiling stage, or else the present one.',
+        'Choose a Reviewer. Use owner for User, chief for The Boss, the assigned Manager id, or BACKEND/MODEL/REASONING for an agent. Default: the Reviewer that the plan names for the --ceiling stage, or else the present one.',
     }),
     option('note', '--note <TEXT>', text, {
       description: 'Include instructions for the Worker in the approval.',
@@ -1242,6 +1242,20 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
+  command(
+    'ticket move-review',
+    'Give the review that waits to someone else. An agent that reviews can add a note for them.',
+    [
+      TICKET_ID(),
+      option('to', '--to <REVIEWER>', text, {
+        required: true,
+        description:
+          'Use owner for User, chief for The Boss, the assigned Manager id, or BACKEND/MODEL/REASONING for an agent.',
+      }),
+      ...text_input(),
+      json_output(),
+    ],
+  );
   command('ticket resume', 'Resume automatic Worker steps under the existing gates.', [
     TICKET_ID(),
     json_output(),

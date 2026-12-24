@@ -36,7 +36,11 @@ import { WAITS } from '../../stalls/registry.ts';
 import { Mover } from '../../needs/mover.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
 import { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
-import { issue_launch_token } from '../../agent_identity/data.ts';
+import {
+  issue_launch_token,
+  REVIEWER_KEY_PREFIX,
+  reviewer_agent_key,
+} from '../../agent_identity/data.ts';
 import { message_content_text } from '../../conversation/message_content.ts';
 import {
   BackendPromptRejected,
@@ -84,7 +88,8 @@ export const START = '2026-12-01T09:00:00+00:00';
 export type Holder = 'owner' | 'chief' | { manager: string };
 export type Supervisor = 'chief' | { manager: string };
 /** Who received a prompt. */
-export type Recipient = `ticket:${string}` | `manager:${string}` | 'chief' | 'unknown';
+export type Recipient =
+  `ticket:${string}` | `manager:${string}` | `reviewer:${string}` | 'chief' | 'unknown';
 /** What a prompt is for. Cases match kinds, so a reworded prompt changes `classify` only. */
 export type DeliveryKind =
   /** A Worker step: the stage's instruction, after any decision text. */
@@ -219,6 +224,8 @@ export interface World {
   ): Promise<{ piece: SentPiece; check: (conversation: string) => Promise<void> }>;
   /** The Ticket's own Worker. It needs a conversation. */
   worker(ticket: string): Actor;
+  /** The agent that `to` of a delivery names. */
+  reviewer(id: string): Actor;
   create_manager(title?: string): Promise<string>;
   archive_manager(id: string): Promise<Response>;
   /** Create a Ticket as the owner. Its Brief is approved at creation. */
@@ -438,6 +445,8 @@ function recipient_of(reader: ReadAccess, conversation_id: string): Recipient {
       [conversation_id],
     )?.agent_key;
     if (agent === 'manager_chief') return 'chief';
+    if (agent?.startsWith(REVIEWER_KEY_PREFIX))
+      return `reviewer:${agent.slice(REVIEWER_KEY_PREFIX.length)}` as const;
     if (agent?.startsWith('manager_')) return `manager:${agent.slice('manager_'.length)}` as const;
     return 'unknown';
   });
@@ -864,6 +873,8 @@ export async function open_world(): Promise<World> {
       };
     },
     manager: (id) => actor(() => token(agent_conversation(manager_agent_key(id)), `Manager ${id}`)),
+    reviewer: (id) =>
+      actor(() => token(agent_conversation(reviewer_agent_key(id)), `Reviewer ${id}`)),
     worker: (ticket) => actor(() => token(ticket_conversation(ticket), `the Worker of ${ticket}`)),
     async create_manager(title = 'Behavior Manager') {
       const body = ok(
