@@ -390,6 +390,44 @@ test('initial checks require success for no update and confirmation for a recove
   run.stop();
 });
 
+test('a stalled Mac lookup leaves the server offer usable and cannot change the next offer', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  const serverOffer = { available: { app_sha: 'next' }, app_sha: 'old', allowed_actions: ['update'] };
+  let release;
+  const stalled = new Promise(resolve => { release = resolve; });
+  let feedSignal;
+  let lookup = signal => { feedSignal = signal; return stalled; };
+  const run = testRun({
+    server: () => ({ status: async () => serverOffer }),
+    checkMac: signal => lookup(signal),
+    changed: () => {},
+  });
+
+  const openedAt = Date.now();
+  t.mock.timers.tick(2_000); // The page spent two seconds opening before it requested the offer.
+  const opening = run.loadOffer(openedAt);
+  await settle();
+  t.mock.timers.tick(3_999);
+  assert.equal(feedSignal.aborted, false);
+  t.mock.timers.tick(1);
+  await settle();
+  assert.equal(feedSignal.aborted, true);
+  assert.equal(run.view().phase, 'offer');
+  await opening;
+  assert.equal(run.view().withServer, true);
+  assert.equal(run.view().mac, 'check_failed');
+  assert.equal(run.view().warning, 'The Mac app could not check for updates.');
+
+  run.dismiss();
+  lookup = async () => false;
+  await run.loadOffer();
+  release(true);
+  await settle();
+  assert.equal(run.view().mac, 'current');
+  assert.equal(run.view().warning, null);
+  run.stop();
+});
+
 test('a Mac-only offer confirms and retries without a server write', async () => {
   let installs = 0;
   const run = testRun({

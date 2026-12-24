@@ -1,6 +1,6 @@
 import { WebContentsView, type BrowserWindow, type Input, type Event } from 'electron';
 import { join } from 'node:path';
-import { DESKTOP_UPDATE_URL } from './configuration';
+import { DESKTOP_UPDATE_URL, UPDATE_OPEN_MS } from './configuration';
 
 export function updateModal(window: BrowserWindow, dismiss: (failed: boolean) => void) {
   const view = new WebContentsView({ webPreferences: {
@@ -30,7 +30,8 @@ export function updateModal(window: BrowserWindow, dismiss: (failed: boolean) =>
   workspace.on('before-input-event', blockInput);
   const inWorkspace = (code: string) => workspace.executeJavaScriptInIsolatedWorld(1, [{ code }]);
   const failed = () => dismiss(true);
-  const deadline = setTimeout(failed, 8_000);
+  const openedAt = Date.now();
+  const deadline = setTimeout(failed, UPDATE_OPEN_MS);
   contents.once('render-process-gone', failed);
   function ready() {
     clearTimeout(deadline);
@@ -38,7 +39,7 @@ export function updateModal(window: BrowserWindow, dismiss: (failed: boolean) =>
   }
   let backdrop: string | null = null;
   return {
-    contents,
+    contents, openedAt,
     get backdrop() { return backdrop; },
     async open() {
       const capture = workspace.capturePage();

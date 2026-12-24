@@ -125,7 +125,7 @@ const updateRun = desktopUpdateRun({
     const address = serverAddress();
     return address ? desktopUpdateServer(address) : null;
   },
-  checkMac: async () => shellUpdates?.checkForOffer() ?? false,
+  checkMac: async signal => shellUpdates?.checkForOffer(signal) ?? false,
   installMac: (...args) => shellUpdates!.installForUpdate(...args),
   changed: () => {
     Menu.setApplicationMenu(applicationMenu());
@@ -719,7 +719,7 @@ function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('desktopUpdate'), async (event, action: unknown) => {
     assertUpdatePage(event);
     switch (action) {
-      case 'open': await updateRun.loadOffer(); break;
+      case 'open': await updateRun.loadOffer(modal?.openedAt); break;
       case 'ready': if (modal) modal.ready(); else showRestoredWindow?.(); break;
       case 'openFailed':
         if (modal && !protecting && !updateRun.current()) dismissOffer(true);

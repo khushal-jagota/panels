@@ -1,5 +1,8 @@
 export const DESKTOP_UPDATE_HOST = 'update';
 export const DESKTOP_UPDATE_URL = `panels://${DESKTOP_UPDATE_HOST}/`;
+export const UPDATE_OPEN_MS = 8_000;
+// Leave time for the server offer and Mac warning to paint before workspace recovery.
+export const MAC_OFFER_MS = UPDATE_OPEN_MS - 2_000;
 export const UPDATE_PAGE_READY_MS = 2_000;
 export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 export const NO_WINDOW_DELAY_MS = 10 * 60 * 1000;
