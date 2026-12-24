@@ -26,6 +26,12 @@ import { ticket_detail, ticket_json } from '../tickets/views.ts';
 import { field_revision } from '../tickets/workspace/views.ts';
 import { read_stage_example } from '../proposal_editor/example.ts';
 import { keep_stage_designs, remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
+import {
+  a_free_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a_link,
+  a_long_text_is_read_in_one_pass,
+  html_is_found_and_sentences_code_and_markdown_stay_text,
+  the_files_that_a_page_names_go_into_the_page,
+} from './shown_content.ts';
 import { create, edit, fixture, fixture_path, now, read, worker } from './ticket_fixture.ts';
 
 const structure: ProposalStructure = [
@@ -42,6 +48,9 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 // or a text beside the one on the Ticket. The real upload service, writer and file route run here.
 test('a proposal in parts keeps its content and its own files, and later filings change only what they name', async () => {
   content_that_looks_like_a_heading_stays_content();
+  html_is_found_and_sentences_code_and_markdown_stay_text();
+  a_long_text_is_read_in_one_pass();
+  await the_files_that_a_page_names_go_into_the_page();
   const database = fixture();
   const db_path = fixture_path(database);
   const uploads = new AttachmentUploadService(database, db_path, { now: () => now });
@@ -306,6 +315,8 @@ test('a proposal in parts keeps its content and its own files, and later filings
   database.write((tx) => tx.run('DELETE FROM tickets WHERE id=?', [id]));
   await clean();
   expect(readdirSync(dirname(folder))).toEqual([other]);
+  // Its files stand in the same folder, so it comes after the checks of that folder.
+  await a_free_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a_link();
 });
 
 // Risk: a proposal that shows code or Markdown loses the lines that look like headings.
