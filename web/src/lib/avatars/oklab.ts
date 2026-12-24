@@ -37,7 +37,7 @@ function toneLab([lightness, a, b]: Lab, tone: FeltTone): Lab {
   return [lightness - drop, a * keep, b * keep];
 }
 const byte = (v: number) => v < 0 ? 0 : v > 255 ? 255 : v;
-/** How each block of 4 x 4 x 4 near colours moves. The middle of a block is worked out once, and the sidebar draws as fast as without a tone. */
+/** How each block of 4 x 4 x 4 near colours moves. The middle of a block is worked out once, because the arithmetic for every pixel makes the sidebar slow. */
 const moves = new Map<FeltTone, Int16Array>(), UNKNOWN = 1000, middle = new Uint8ClampedArray(3);
 function learn(known: Int16Array, at: number, tone: FeltTone, r: number, g: number, b: number): void {
   middle[0] = r; middle[1] = g; middle[2] = b;
