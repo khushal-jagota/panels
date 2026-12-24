@@ -23,8 +23,7 @@
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut, partSlots } from "../lib/review/deckMotion";
-  import { reviewMessageHref } from "../lib/review/messages";
-  import { reviewAskHref } from "../lib/review/asks";
+  import { reviewItemHref } from "../lib/review/itemHref";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
   import { askKey, heldByQueue, itemKey, projectWebReviewQueue, skipShownByQueue, skipTargetShown, type WebReviewCard } from "../lib/review/queue";
   import { decisions, identityOf, returnedDecisions, waitingDecisions } from "../lib/review/decision";
@@ -387,12 +386,7 @@
 
   function openTicket(item: ReviewItem): void {
     if (messageBusy) return;
-    window.location.hash =
-      item.review_item_type === 'ticket'
-        ? workspaceAddress({ kind: 'ticket', id: item.ticket_id })
-        : item.review_item_type === 'ask'
-          ? reviewAskHref(item)
-          : reviewMessageHref(item);
+    window.location.hash = reviewItemHref(item);
   }
 
   function messageResolved(conversationId: string, through: number, marked = false): void {

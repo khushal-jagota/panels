@@ -30,7 +30,7 @@
   import { queries } from "../lib/queryCatalogue";
   import { queryClient } from "../lib/queryClient";
   import { reviewQuestion } from "../lib/review/prepare";
-  import { reviewAskHref, shownAsk } from "../lib/review/asks";
+  import { shownAsk } from "../lib/review/asks";
   import {
     answerPermissionAsk,
     answerUserInput,
@@ -259,7 +259,7 @@
 
 <div data-review-ask-card data-review-item-type="ask" data-conversation-id={conversationId}>
   {#if !embedded}
-    <ReviewTopLine card={{ item, href: reviewAskHref(item), onSkip, skipDisabled: busy }} />
+    <ReviewTopLine card={{ item, onSkip, skipDisabled: busy }} />
     <!-- The top line already names a Manager or the Chief. -->
     {#if item.owner_kind === "ticket"}
       <div class="review-page-head"><h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1></div>

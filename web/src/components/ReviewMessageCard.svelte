@@ -120,7 +120,7 @@
     {@render decisionActions?.()}
   {/snippet}
   {#if !embedded}
-  <ReviewTopLine card={{ item, href: reviewMessageHref(item), onSkip, skipDisabled: busy || intakeBusy || voiceActive, openDisabled: busy }} />
+  <ReviewTopLine card={{ item, onSkip, skipDisabled: busy || intakeBusy || voiceActive, openDisabled: busy }} />
   <!-- The top line already names a Manager or the Chief. -->
   {#if item.owner_kind === 'ticket'}
     <div class="review-page-head"><h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1></div>

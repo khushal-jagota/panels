@@ -11,12 +11,15 @@
   import { TOP_LINE_GAP_PX, TOP_LINE_PLACE_MIN_WIDTH_PX } from "../lib/stage/config";
   import type { NavigationReviewItem } from "../lib/navigation/contracts";
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
+  import { reviewItemHref } from "../lib/review/itemHref";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, type ReviewPassContext, type ReviewPlaceContext } from "../lib/review/pass";
 
-  let { controls: actions, card }: {
+  let { controls: actions, card: given }: {
     controls?: Snippet;
-    card?: { item: NavigationReviewItem; href: string; onSkip: () => void; skipDisabled: boolean; openDisabled?: boolean };
+    card?: { item: NavigationReviewItem; onSkip: () => void; skipDisabled: boolean; openDisabled?: boolean };
   } = $props();
+  // The Stage draws the buttons outside the card, so they can read the card after its item is gone.
+  const card = $derived(given?.item ? { ...given, href: reviewItemHref(given.item) } : null);
   const place = getContext<ReviewPlaceContext | undefined>(REVIEW_PLACE_CONTEXT);
   // Read Review's context here, before the Stage renders the line outside Review.
   const pass = getContext<ReviewPassContext | undefined>(REVIEW_PASS_CONTEXT);
