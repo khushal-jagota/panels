@@ -21,6 +21,7 @@ import {
   sent_files,
   stored_proposal_files,
 } from '../tickets/proposal_files.ts';
+import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
 import { ticket_detail, ticket_json } from '../tickets/views.ts';
 import { field_revision } from '../tickets/workspace/views.ts';
 import { read_stage_example } from '../proposal_editor/example.ts';
@@ -69,7 +70,7 @@ test('a proposal in parts keeps its content and its own files, and later filings
   const id = structured();
   const other = structured();
   const { workflow, stage } = read(database, id);
-  const field = workflow.stages.find((s) => s.id === stage)!.gating_field!;
+  let field = workflow.stages.find((s) => s.id === stage)!.gating_field!;
   const upload = async (ticket: string) => {
     const { upload_id } = uploads.reserve(worker(ticket), {
       destination: { kind: 'ticket', id: ticket, expected_conversation_id: null },
@@ -144,18 +145,35 @@ test('a proposal in parts keeps its content and its own files, and later filings
   database.write((tx) =>
     apply(tx, 'decide', id, 'back', back, { kind: 'owner', id: 'owner' }, now),
   );
+  await copy_sent_back_files(
+    database,
+    db_path,
+    uploads,
+    id,
+    () => now,
+    async (save) => save(),
+  );
+  const sent_back = field;
+  field += '_2';
   expect(database.read((sql) => has_current_filed_text(sql, data.read_ticket(sql, id)))).toBe(true);
+  const [next_stored] = kept().filter((name) => name !== stored);
+  const next_picture = picture.replace(stored!, next_stored!);
   // A file that the Worker names again must come again. A link names the copy that Panels keeps.
   const again = '=== screens\n![Today](artifacts/a.png)\n=== demo\n@demo.html';
   expect(refusal(again)).toMatch(/artifacts\/a\.png was not found[^]*demo\.html was not/);
   const { parts } = file(
-    `=== question\nKeep [it](artifacts/map.html)?\n=== screens\n![Today](${picture})\n=== demo\n@${html.demo}`,
+    `=== question\nKeep [it](artifacts/map.html)?\n=== screens\n![Today](${next_picture})\n=== demo\n@${html.demo}`,
   );
   expect(parts).toEqual({ changed: ['screens', 'demo', 'question'], removed: [], kept: ['idea'] });
   expect(read(database, id).pending_proposal!.body).toBe(
-    `${plain}\n\n### Question\n\nKeep [it](/files/tickets/${id}/artifacts/map.html)?`,
+    `${plain.replace(picture, next_picture)}\n\n### Question\n\nKeep [it](/files/tickets/${id}/artifacts/map.html)?`,
   );
-  expect(kept()).toEqual([stored]);
+  expect(kept().sort()).toEqual([stored, next_stored].sort());
+  // The round that was sent back still shows its own text and its own picture.
+  expect(read(database, id).field_values[sent_back]).toBe(plain);
+  expect(
+    database.read((sql) => filed_card(sql, data.read_ticket(sql, id), sent_back))!.card.values,
+  ).toMatchObject({ screens: [{ caption: 'Today', address: picture }] });
 
   const config = loadConfig(undefined, { PLAN_DB_PATH: db_path, PLAN_TEST_MODE: '1' });
   const app = await createApp(config, { database, areas: [{ prefix: '', routes: file_routes }] });
@@ -181,6 +199,7 @@ test('a proposal in parts keeps its content and its own files, and later filings
   );
   expect(shown()).toBeUndefined();
 
+  field = sent_back;
   // Below the ceiling the parts settle at once. Then plain text cannot replace them, because the
   // card would still show the old parts.
   edit(database, read(database, other), { ceiling: 'needs_implementation' });
@@ -290,9 +309,9 @@ test('a proposal in parts keeps its content and its own files, and later filings
   const folder = join(dirname(db_path), 'files', 'proposal-files', id);
   const clean = () =>
     remove_unnamed_proposal_files(() => database.read(stored_proposal_files), db_path);
-  utimesSync(join(folder, stored!), 1000, 1000);
+  for (const name of [stored!, next_stored!]) utimesSync(join(folder, name), 1000, 1000);
   await clean();
-  expect(readdirSync(folder)).toEqual([stored]);
+  expect(readdirSync(folder).sort()).toEqual([stored, next_stored].sort());
   database.write((tx) => tx.run('DELETE FROM tickets WHERE id=?', [id]));
   await clean();
   expect(readdirSync(dirname(folder))).toEqual([other]);

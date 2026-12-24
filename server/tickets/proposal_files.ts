@@ -16,6 +16,9 @@ import type { SentFile, SentFiles } from './contracts.ts';
 
 const root = (db_path: string) => join(server_files_folder(dirname(db_path)), 'proposal-files');
 
+export const proposal_file_folder = (db_path: string, ticket_id: string, stored_file_id: string) =>
+  join(root(db_path), ticket_id, stored_file_id);
+
 /** The files that came with one proposal, by the path that its text gives. */
 export function sent_files(
   tx: TransactionSql,
@@ -42,7 +45,7 @@ export function sent_files(
       byte_count: upload.byte_count,
       text: () => readFileSync(upload.path, 'utf8'),
       keep(stored_file_id, name) {
-        const folder = join(root(uploads.db_path), ticket_id, stored_file_id);
+        const folder = proposal_file_folder(uploads.db_path, ticket_id, stored_file_id);
         mkdirSync(folder, { recursive: true });
         // A second name for the same bytes. The upload leaves at the next cleanup.
         linkSync(upload.path, join(folder, name));

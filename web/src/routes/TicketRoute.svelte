@@ -437,7 +437,7 @@
                 {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
               {/snippet}
               <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
-                approval={detail.field_approvals?.[name]} stageState={ticketSectionFieldState(section,sectionFacts ?? {group:"empty"},name)}
+                approval={detail.field_approvals?.[name]} note={detail.sent_back_notes?.[name]} stageState={ticketSectionFieldState(section,sectionFacts ?? {group:"empty"},name)}
                 lifecycle={lc} ticketStage={detail.stage} {work}
                 proposalCard={current && pageProposal ? {
                   ticketId: stableId, conversationId: detail.conversation_id, proposal: pageProposal, lifecycle: lc,

@@ -139,12 +139,12 @@ export function stage_from_author(raw: unknown): StageDefinition {
   };
 }
 /**
- * A saved stage. New input cannot set the note of a review. The structure and the design passed
- * their check when they were saved.
+ * A saved stage. New input cannot set the note of a review or the first round. The structure and
+ * the design passed their check when they were saved.
  */
 function saved_stage(raw: unknown): StageDefinition {
   if (!record(raw)) return stage(raw);
-  const { review_note, structure, design, ...rest } = raw;
+  const { review_note, repeats, structure, design, ...rest } = raw;
   if (structure !== undefined && !Array.isArray(structure))
     return fail('stage structure must be a list of parts', { stage: rest.id });
   if (design !== undefined && !record(design))
@@ -152,6 +152,7 @@ function saved_stage(raw: unknown): StageDefinition {
   return {
     ...stage(rest),
     ...(review_note === undefined ? {} : { review_note: text(review_note, 'review note') }),
+    ...(repeats === undefined ? {} : { repeats: text(repeats, 'first round') }),
     ...(structure === undefined ? {} : { structure }),
     ...(design === undefined ? {} : { design }),
   };

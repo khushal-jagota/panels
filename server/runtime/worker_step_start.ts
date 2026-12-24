@@ -39,6 +39,7 @@ import * as tickets_data from '../tickets/data/index.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { has_note } from '../tickets/data/decision_messages.ts';
 import { has_current_filed_text } from '../tickets/data/filed_texts.ts';
+import { stage_before } from '../tickets/logic/rules/rounds.ts';
 import { stage_ownership_mode } from '../tickets/logic/rules/stages.ts';
 import * as conversation_start from './conversation_start.ts';
 import * as worker_memory from './worker_memory.ts';
@@ -309,9 +310,7 @@ async function _admitted_start_ready_worker_step(
             // Read the complete current Brief after any wait for conversation setup.
             const prompt = database.read((sql) => {
               const current_ticket = tickets_data.read_ticket(sql, ticket_id);
-              const stages = claimed.workflow.stages;
-              const before =
-                stages[stages.findIndex((stage) => stage.id === current_ticket.stage) - 1];
+              const before = stage_before(claimed.workflow, current_ticket.stage);
               return compose_worker_step_prompt(current_ticket, {
                 worker_type_definition: claimed.workflow,
                 resume_reason: step_attempts.resume_reason(sql, attempt_id),

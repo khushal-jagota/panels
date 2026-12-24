@@ -46,6 +46,8 @@ import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { automatic_ticket_admitted } from '../runtime/automatic_work.ts';
 import * as tickets_data from '../tickets/data/index.ts';
+import { tickets_with_copies_due } from '../tickets/data/sent_back_files.ts';
+import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
 import {
   start_ready_worker_step,
@@ -378,6 +380,7 @@ export class Mover {
     if (this.options.steps) {
       await this.stop_turns();
       await this.stop_unowned_command_runs();
+      this.copy_sent_back_files();
       started.push(...this.start_steps());
       try {
         this.send_memory_notices();
@@ -454,6 +457,39 @@ export class Mover {
       } catch (error) {
         console.error(`a command run could not be stopped (ticket=${run.ticket_id})`, error);
       }
+    }
+  }
+  /** The next round of each of these Tickets waits for its copies. The write at the end wakes the mover. */
+  private copy_sent_back_files(): void {
+    const { database, clock, workspace_context, conversation_system } = this.options;
+    for (const ticket_id of database.read(tickets_with_copies_due)) {
+      const key = `sent_back_files:${ticket_id}`;
+      if (this.in_flight.has(key)) continue;
+      const work = copy_sent_back_files(
+        owned_database(database, this.options.assert_database_owned),
+        workspace_context.db_path,
+        this.options.steps?.upload_service,
+        ticket_id,
+        () => clock.nowUnix(),
+        (write) =>
+          conversation_system.write_admission.lease('save', async (admitted) => {
+            if (admitted) write();
+          }),
+      );
+      this.in_flight.set(key, work);
+      this.tasks.add(work);
+      void work
+        .catch((error) => {
+          if (!this.stopped)
+            console.error(
+              `files of a sent back proposal were not copied (ticket=${ticket_id})`,
+              error,
+            );
+        })
+        .finally(() => {
+          this.in_flight.delete(key);
+          this.tasks.delete(work);
+        });
     }
   }
   private ready_ticket_ids(destinations: Map<string, string>): string[] {
@@ -610,7 +646,9 @@ export class Mover {
         this.options.workspace_context.automatic_tickets_created_after,
     };
     const starts = conversation_system.start_admission;
-    const sending = [...this.in_flight.keys()].filter((key) => !key.startsWith('ticket:')).length;
+    const sending = [...this.in_flight.keys()].filter(
+      (key) => !key.startsWith('ticket:') && !key.startsWith('sent_back_files:'),
+    ).length;
     let remaining_starts = (starts?.limit ?? Infinity) - sending;
     const submissions: needs.NoticeSubmission[] = [];
     for (const recipient of database.read((sql) => needs.notice_recipients(sql, read_options))) {

@@ -170,9 +170,10 @@ export type TicketConversationHistoryEntry = {
 
 /** Backend TicketFieldApproval projection. display_label uses the readable actor title. */
 export type TicketFieldApproval = {
-  method: "explicit_accept" | "auto_accept" | "unknown";
+  method: "explicit_accept" | "auto_accept" | "sent_back" | "unknown";
   principal: Principal | null;
   display_label: string;
+  sent_back?: { copies_due?: true; files_without_copy?: string[] };
 };
 
 export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, string | null> & {
@@ -210,6 +211,7 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   recap_requested_at?: number | null;
   field_values: TicketFieldValues;
   field_approvals?: Record<string, TicketFieldApproval>;
+  sent_back_notes?: Record<string, string>;
   pending_proposal: PendingTicketProposal | null;
   unresolved_decision_feedback?: UnresolvedDecisionFeedback[];
   worker_error_reason?: string;

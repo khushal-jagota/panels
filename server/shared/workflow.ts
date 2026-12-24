@@ -15,12 +15,16 @@ export interface CommandStageDeclaration {
   /** An interrupted run starts again on its own. Off for a command that sends or deploys. */
   readonly safe_to_rerun: boolean;
 }
+/** The Brief, or a new round of it. */
+export const is_brief_field = (field: string) => /^brief(_\d+)?$/.test(field);
 export interface ManifestStage {
   id: string;
   label: string;
   gating_field: string | null;
   is_terminal: boolean;
   ownership_mode: StageOwnershipMode | null;
+  /** On a new round after a send back: the ID of the first round. Only a Ticket's own stage has it. */
+  repeats?: string;
   instructions?: string;
 }
 export interface StageDefinition extends Readonly<ManifestStage> {

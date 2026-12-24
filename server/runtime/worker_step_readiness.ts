@@ -10,6 +10,7 @@ import {
 import { known_conversation_backend_key } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
 import * as locale_configuration from '../tickets/locale_configuration.ts';
+import { copies_due } from '../tickets/data/sent_back_files.ts';
 import { command_run_is_live } from '../command_runs/home.ts';
 export function worker_step_blocker(
   sql: ReadSql,
@@ -34,6 +35,7 @@ export function worker_step_blocker(
   if (ticket.step_attempt?.state === 'waiting')
     return 'the Paired stage opener already ran for this Stage entry';
   if (ticket.step_attempt?.state !== 'queued') return 'no Step Attempt is queued';
+  if (copies_due(ticket)) return 'the files of the sent back proposal are being copied';
   if (gating_field(options.worker_type_definition, ticket.stage) === null) {
     return `the Stage ${ticket.stage} has no field for a worker to fill`;
   }
