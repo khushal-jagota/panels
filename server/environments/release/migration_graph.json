@@ -348,6 +348,9 @@
     "ts_20270208_retire_paired": [
       "ts_20270207_machine_removal"
     ],
+    "ts_20270209_manager_black_and_white": [
+      "ts_20270208_retire_paired"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

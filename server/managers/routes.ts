@@ -506,7 +506,18 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!dictionaryBody(request.body, reply)) return;
     const body = request.body;
     for (const key of Object.keys(body))
-      if (!['title', 'goal', 'recap', 'project_id', 'project', 'avatar', 'colour'].includes(key))
+      if (
+        ![
+          'title',
+          'goal',
+          'recap',
+          'project_id',
+          'project',
+          'avatar',
+          'colour',
+          'black_and_white',
+        ].includes(key)
+      )
         throw new PlannerError('validation', 'unknown item field', { field: key });
     if (!Object.keys(body).length)
       throw new PlannerError('validation', 'no item fields to update', {});
@@ -514,6 +525,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     for (const key of ['title', 'goal', 'recap']) if (key in body) edits[key] = body_str(body, key);
     const colour = 'colour' in body ? parse_colour(body.colour) : undefined;
     const avatar = 'avatar' in body ? parse_avatar_choice(body.avatar) : undefined;
+    const black_and_white = body.black_and_white;
+    if (black_and_white !== undefined && typeof black_and_white !== 'boolean')
+      throw new PlannerError('validation', 'black_and_white must be a boolean');
     return database.write((tx) => {
       if ('project' in body || 'project_id' in body)
         edits.project_id =
@@ -522,7 +536,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       const { item_id } = request.params;
       const look = () => JSON.stringify(read_manager_avatar(tx, item_id));
       const look_before = avatar === undefined && colour === undefined ? null : look();
-      data.update_manager(tx, item_id, { edits, clock, avatar, colour });
+      data.update_manager(tx, item_id, { edits, clock, avatar, colour, black_and_white });
       if (look_before !== null && look() !== look_before) renew_draft_for_look(tx, item_id);
       return views.manager_detail(tx, request.params.item_id);
     });

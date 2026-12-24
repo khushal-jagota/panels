@@ -61,7 +61,8 @@
   const pixels = canvasPixels(place.size);
   let square = $state<HTMLElement | null>(null);
   let canvas: HTMLCanvasElement;
-  const portrait = $derived(avatars && feltLook(squarePortrait(avatars, portraitDraw), place.dye));
+  const drawn = $derived(avatars && squarePortrait(avatars, portraitDraw));
+  const portrait = $derived(drawn && feltLook(drawn.avatar, place.dye, drawn.black_and_white));
 
   $effect(() => {
     if (square && finalPage) return placeSquare(square, finalPage, spot, place.size);

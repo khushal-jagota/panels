@@ -220,6 +220,7 @@ interface SupervisorEdit {
   recap_requested?: boolean;
   avatar?: Avatar | null;
   colour?: AvatarColour | null;
+  black_and_white?: boolean;
 }
 export function update_manager(
   tx: TransactionSql,
@@ -261,6 +262,11 @@ export function update_supervisor(
   // the Settled list, as it was.
   if (options.colour !== undefined)
     tx.run('UPDATE managers SET colour=? WHERE id=?', [options.colour, id]);
+  if (options.black_and_white !== undefined)
+    tx.run('UPDATE managers SET black_and_white=? WHERE id=?', [
+      Number(options.black_and_white),
+      id,
+    ]);
   if (options.avatar !== undefined)
     tx.run('UPDATE managers SET avatar_character=?, avatar_eyes=? WHERE id=?', [
       options.avatar?.character ?? null,

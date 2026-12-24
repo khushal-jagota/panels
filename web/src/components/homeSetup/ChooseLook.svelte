@@ -61,7 +61,7 @@
     if (!look || !source.data) return;
     continuing = true;
     problem = null;
-    try { await saveAvatar(BOSS, look.avatar, look.colour, source.data.chief); await onchosen(); }
+    try { await saveAvatar(BOSS, look, source.data.chief); await onchosen(); }
     catch (cause) { problem = cause instanceof Error ? cause.message : "The request did not succeed."; continuing = false; }
   }
 </script>

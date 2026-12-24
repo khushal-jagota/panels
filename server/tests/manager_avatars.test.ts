@@ -62,6 +62,7 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
       managers: [
         {
           id: a,
+          black_and_white: false,
           settled: false,
           avatar: wizard,
           avatar_default: wizard,
@@ -70,6 +71,7 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
         },
         {
           id: c,
+          black_and_white: false,
           settled: true,
           avatar: racer,
           avatar_default: racer,
@@ -78,6 +80,7 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
         },
         {
           id: d,
+          black_and_white: false,
           settled: false,
           avatar: toadstool,
           avatar_default: toadstool,
@@ -107,6 +110,7 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
     expect(chosen.statusCode, chosen.body).toBe(200);
     expect((await avatars()).managers[1]).toEqual({
       id: c,
+      black_and_white: false,
       settled: true,
       avatar: ghost,
       avatar_default: racer,
@@ -145,6 +149,28 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
     });
     expect(reset.statusCode, reset.body).toBe(200);
     expect((await avatars()).managers[1]).toMatchObject({ avatar: racer, colour: 'colour-2' });
+
+    // The iPhone app and older clients send only the avatar and the colour.
+    const edit = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'PATCH', url: `/api/managers/${c}`, payload });
+    const colour_revision = revision();
+    expect((await edit({ black_and_white: true })).statusCode).toBe(200);
+    expect(revision()).not.toBe(colour_revision);
+    expect(updated_at()).toBe(settled_at);
+    for (const payload of [
+      { avatar: ghost, colour: 'colour-4' },
+      { avatar: null, colour: null },
+    ]) {
+      expect((await edit(payload)).statusCode).toBe(200);
+      expect((await avatars()).managers.map((row) => row.black_and_white)).toEqual([
+        false,
+        true,
+        false,
+      ]);
+    }
+    expect((await edit({ black_and_white: 1 })).json().error.code).toBe('validation');
+    expect((await edit({ black_and_white: false })).statusCode).toBe(200);
+    expect((await avatars()).managers[1].black_and_white).toBe(false);
 
     const patch = (payload: Record<string, unknown>) =>
       app.inject({ method: 'PATCH', url: '/api/managers/chief', payload });

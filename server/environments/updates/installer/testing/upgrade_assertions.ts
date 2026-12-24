@@ -877,6 +877,16 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270209_manager_black_and_white() {
+    // Each Manager from before the update stays in colour.
+    return {
+      read: (sql) =>
+        sql.get(
+          'SELECT count(*) > 0 AS managers, max(black_and_white) AS black_and_white FROM managers',
+        ),
+      expected: { managers: 1, black_and_white: 0 },
+    };
+  },
   ts_20270207_machine_removal(tx) {
     // Each machine from before the update stays on the list.
     tx.run(
