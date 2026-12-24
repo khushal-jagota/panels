@@ -7,6 +7,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { clearDraft, ownerKey, sameAvatar, saveAvatar, savedEntry, setDraft, shownAvatar, type AvatarOwner } from "../../lib/avatars/avatars.svelte";
   import { AVATAR_COLOUR_NAMES, avatarLabel, BRIGHT_COLOURS } from "../../lib/avatars/labels";
+  import { characterTone } from "../../lib/avatars/tone";
   import { canvasPixels, colourIndex, loadFelt, paintFelt } from "../../lib/avatars/felt";
   import { closeEditorMotion, liftAvatar, measureEditorHero, motionReduced, openEditorMotion, playAvatar, pressAvatar, windAvatar, type AvatarMotion } from "../../lib/avatars/motion";
   import { desktopPopovers, openPopover, popoverOut } from "../../lib/motion/popover";
@@ -129,7 +130,7 @@
     for (let field = 0; field < 2; field++) for (const [index, el] of tiles[field].entries()) {
       if (!el) continue;
       const look = withChoice(draft, field, index);
-      paintFelt(el, TILE, field === 1 ? "eyes" : "choice", { character: AVATAR_CHARACTERS.indexOf(look.character), eyes: AVATAR_EYES.indexOf(look.eyes), colour, blackAndWhite });
+      paintFelt(el, TILE, field === 1 ? "eyes" : "choice", { character: AVATAR_CHARACTERS.indexOf(look.character), eyes: AVATAR_EYES.indexOf(look.eyes), colour, blackAndWhite, tone: characterTone() });
     }
   });
 

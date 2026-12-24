@@ -17,7 +17,7 @@
       {/snippet}
     </SettingsRow>
     {#if wideLayout.current}
-      <SettingsRow label="Colour" stack description="Calm softens the frame and the cards. Still also stops the frame changing colour.">
+      <SettingsRow label="Colour" stack description="Calm softens the frame, the cards and the characters. Still also stops the frame changing colour.">
         {#snippet control()}
           <SegmentedControl name="colour" label="Colour" options={COLOUR_CHOICES.map((option) => ({ ...option }))}
             bind:value={() => appearance.colour, (value) => setColour((value ?? "calm") as ColourChoice)} />

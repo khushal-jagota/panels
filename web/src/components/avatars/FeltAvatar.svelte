@@ -5,6 +5,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { shownAvatar, type AvatarOwner } from "../../lib/avatars/avatars.svelte";
   import { canvasPixels, feltLook, loadFelt, type AvatarRole, type FeltLook } from "../../lib/avatars/felt";
+  import { characterTone } from "../../lib/avatars/tone";
   import { changeLook, registerAvatar, releaseAvatar, type AvatarMotion } from "../../lib/avatars/motion";
 
   let { owner, look: given, size, role, markStep, class: className = "", changeMode = "quiet", onMotion, onPaint }: {
@@ -29,7 +30,7 @@
   $effect(() => {
     if (!shown || !canvas) return;
     const character = shown.avatar.character;
-    const look = { ...feltLook(shown.avatar, shown.colour, shown.black_and_white), markStep }, el = canvas, mode = changeMode, pixels = size;
+    const look = { ...feltLook(shown.avatar, shown.colour, shown.black_and_white), markStep, tone: characterTone() }, el = canvas, mode = changeMode, pixels = size;
     latest = look;
     loadFelt(look.character).then(() => {
       if (latest !== look || !el.isConnected) return;
