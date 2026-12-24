@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { tabStorage } from "./support/tabStorage";
-import { flushSync, mount, unmount } from "svelte";
+import { createRawSnippet, flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 import ReviewCardOnStage from "./fixtures/ReviewCardOnStage.svelte";
 import type { NavigationReviewItem } from "../src/lib/navigation/contracts";
+import { liftTopLine, shownTopLine } from "../src/lib/stage/frame.svelte";
 
 const conversation = {
   conversation_id: "c", address_id: "t_1", owner_kind: "ticket" as const, owner_id: "t_1",
@@ -17,16 +18,23 @@ const items: NavigationReviewItem[] = [
 
 // Risk: the last card leaves inside an effect, as after a sent reply. The Stage's buttons then read
 // the card before Review removes it, the page stops, and the reply box stays on screen.
-it.each(items)("takes the last $review_item_type card and its buttons away", async (first) => {
+it("shows the newest page's line, and gives the line back when the last card leaves", async () => {
   tabStorage(true);
   vi.stubGlobal("fetch", () => new Promise(() => {}));
-  const page = mount(ReviewCardOnStage, { target: document.body, props: { first } });
-  flushSync();
-  expect(document.querySelectorAll("[data-stage-top-line] [data-skip]")).toHaveLength(1);
-  page.finish();
-  flushSync();
-  expect(document.querySelector("[data-final]")).not.toBeNull();
-  expect(document.querySelector("[data-skip]")).toBeNull();
-  await unmount(page);
-  document.body.replaceChildren();
+  const under = createRawSnippet(() => ({ render: () => "<div>under</div>" }));
+  const release = liftTopLine(under);
+  for (const first of items) {
+    const page = mount(ReviewCardOnStage, { target: document.body, props: { first } });
+    flushSync();
+    expect(document.querySelectorAll("[data-stage-top-line] [data-skip]"), first.review_item_type).toHaveLength(1);
+    page.finish();
+    flushSync();
+    expect(document.querySelector("[data-final]"), first.review_item_type).not.toBeNull();
+    expect(document.querySelector("[data-stage-top-line]")!.textContent).toContain("under");
+    expect(document.querySelector("[data-skip]")).toBeNull();
+    await unmount(page);
+  }
+  expect(shownTopLine()).toBe(under);
+  release();
+  expect(shownTopLine()).toBeNull();
 });
