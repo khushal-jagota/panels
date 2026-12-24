@@ -76,7 +76,7 @@ export function presentedSource(host: Pick<Element, "closest">, source: string):
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: "read-only"; linkedMedia?: MessageMedia; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: "read-only"; linkedMedia?: MessageMedia; linksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface;
 
 export function createManagedMarkdownSurface(
@@ -86,7 +86,7 @@ export function createManagedMarkdownSurface(
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; linksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface | EditableManagedMarkdownSurface {
   const mode = options.mode;
   const previews = new Map<HTMLElement, MountedPreview>();
@@ -342,6 +342,12 @@ export function createManagedMarkdownSurface(
         const media = options.linkedMedia?.()?.[path];
         target.mediaKind = media?.kind ?? null;
         if (media) mediaSize = mediaSizeOf(media);
+      }
+      if (options.linksStay && !isImage && target.kind !== "external-link") {
+        const resolved = resolvePreview(target);
+        renderedTarget.setAttribute("href", resolved.previewHref ?? resolved.href);
+        renderedTarget.classList.add("file-preview-artifact-link");
+        continue;
       }
       const claimed = isImage
         ? !withinLink(renderedTarget, root) && (resolvePreview(target).kind === "image" || target.kind === "conversation-file")

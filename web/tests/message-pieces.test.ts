@@ -1,39 +1,108 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import MessagePieces from "../src/components/conversation/MessagePieces.svelte";
-import type { MessagePiece } from "../src/lib/conversation/wire";
-import type { LocalMediaPiece } from "../src/lib/conversation/localSentMedia";
+import { messageParts, type DrawnPiece, type PartsOptions } from "../src/lib/conversation/messageParts";
+import { messageMediaFrame } from "../src/lib/mediaFrame";
 
-const draw = (content: (MessagePiece | LocalMediaPiece)[]): string => render(MessagePieces, { props: { bubble: true, conversationId: "c", content } }).body;
-const csv: MessagePiece = { piece: "file", stored_file_id: "f1", file_name: "export.csv", media_type: "text/csv", byte_count: 1700 };
+const CHAT_FILE = "/api/conversation/conversations/c/files/0123456789abcdef0123456789abcdef";
+const parts = (content: string | DrawnPiece[], options: Partial<PartsOptions> = {}) =>
+  messageParts(typeof content === "string" ? [{ piece: "text", text: content }] : content, { conversationId: "c", links: () => null, ...options });
+/** Each part in one line: the words, or what stands on its own. */
+const read = (content: string | DrawnPiece[], options: Partial<PartsOptions> = {}): string[] =>
+  parts(content, options).map(part =>
+    part.part === "words" ? part.texts.map(each => each.text).join(" + ")
+      : part.part === "media" ? `${part.items.map(item => item.kind).join(",")}: ${part.items.map(item => item.label).join(",")}`
+      : part.part === "card" ? `${part.card.icon}: ${part.card.title} | ${part.card.detail}` : part.part);
 
-describe("a user bubble with attachments", () => {
-  it("holds its attachments inside the one bubble, above its words", () => {
-    const html = draw([{ piece: "text", text: "Use this export." }, csv]);
-    expect(html.match(/data-conversation-bubble[ =>]/g)?.length).toBe(1);
-    expect(html.indexOf("conversation-file-card")).toBeLessThan(html.indexOf("c2-bubble-words"));
-    expect(draw([{ piece: "text", text: "Hi" }])).not.toContain("c2-bubble--attached");
+const csv: DrawnPiece = { piece: "file", stored_file_id: "f1", file_name: "export.csv", media_type: "text/csv", byte_count: 1700 };
+const photo: DrawnPiece = { piece: "image", stored_file_id: "i1", file_name: "photo.png", media_type: "image/png", width: 1200, height: 800 };
+
+// Risk: a wrong split breaks a list, a table or code, or takes a link out of its sentence.
+describe("the parts of a message", () => {
+  it("takes a picture, a file and a link out of the words when each is alone on its line", () => {
+    expect(read([
+      "Here it is.",
+      "![The page](/files/tickets/t_abcd1234/artifacts/a%20page.png)",
+      "![](/files/tickets/t_abcd1234/artifacts/b.png)",
+      "",
+      "And the rest:",
+      "[Load times](/files/tickets/t_abcd1234/artifacts/load.csv)",
+      "[Prototype](/files/tickets/t_abcd1234/artifacts/index.html)",
+      "[The change](https://example.com/pull/7)",
+      "https://example.com/a?b=c"
+    ].join("\n"))).toEqual([
+      "Here it is.",
+      "image,image: The page,b.png",
+      "And the rest:",
+      "file: Load times | CSV",
+      "page: Prototype | Page",
+      "web: The change | example.com",
+      "web: https://example.com/a?b=c | example.com"
+    ]);
   });
 
-  it("is as wide as its picture when one picture is all it holds; a file card does not do that", () => {
-    expect(draw([
-      { piece: "image", stored_file_id: "i1", file_name: "chart.png", media_type: "image/png" },
-      { piece: "text", text: "Match this." }
-    ])).toContain("c2-bubble--one-image");
-    expect(draw([csv, { piece: "text", text: "Use this." }])).not.toContain("c2-bubble--one-image");
+  it("keeps a link in a sentence, a list, a quote, a table and code, and links to places in the app", () => {
+    for (const text of [
+      "The numbers are in [the file](/files/tickets/t_abcd1234/artifacts/load.csv).",
+      "[One](https://example.com) and [two](https://example.org)",
+      "- [One](https://example.com)\n- ![](https://example.com/a.png)",
+      "> [One](https://example.com)",
+      "| a |\n| - |\n| [One](https://example.com) |",
+      "```\n[One](https://example.com)\n```",
+      "[A Ticket](#/workspace/t_abcd1234)",
+      "[![badge](https://example.com/a.png)](https://example.com)"
+    ]) expect(parts(text), text).toEqual([{ part: "words", texts: [{ at: 0, text }] }]);
   });
 
-  // Risk: A picture's box sized only after it loads makes the message change size when a sent
-  // picture arrives.
-  it("draws a picture's final box before it loads, and the sent copy makes the same bubble", () => {
-    const sized = draw([{ piece: "image", stored_file_id: "i1", file_name: "photo.png", media_type: "image/png", width: 1200, height: 800 }]);
-    expect(sized).toContain('data-media-frame="sized"');
-    expect(sized).toContain("--media-w: 1200px; --media-ratio: 1200 / 800");
-    expect(draw([{ piece: "image", stored_file_id: "i1", file_name: "old.png", media_type: "image/png" }])).toContain('data-media-frame="fixed"');
-    const local = draw([{ piece: "local_media", kind: "image", url: "blob:photo", name: "photo.png", size: { width: 1200, height: 800 }, progress: 40 }]);
-    expect(local).toContain("c2-bubble--one-image");
-    expect(local).toContain("--media-w: 1200px; --media-ratio: 1200 / 800");
-    expect(local).not.toContain("Attached file");
+  it("keeps a link by reference when its definition is on the other side of a picture", () => {
+    expect(read("Read [the page][1].\n![](https://example.com/a.png)\nDone.\n\n[1]: https://example.com")).toEqual([
+      "Read [the page][1].\n\n[1]: https://example.com", "image: a.png", "Done.\n\n[1]: https://example.com"
+    ]);
+  });
+
+  it("draws a linked file of a conversation as the server names it, and as a file when it is not a picture", () => {
+    const line = `[Walkthrough](${CHAT_FILE})`;
+    const video = parts(line, { links: () => ({ kind: "video", width: 640, height: 360 }) })[0];
+    expect(video).toMatchObject({ part: "media", items: [{ kind: "video", label: "Walkthrough", size: { width: 640, height: 360 } }] });
+    expect(read(line)).toEqual(["file: Walkthrough | File"]);
+  });
+
+  it("puts the User's own attachments above the words, and an agent's pieces in their order", () => {
+    const content: DrawnPiece[] = [{ piece: "text", text: "Use these." }, photo, csv];
+    expect(read(content)).toEqual(["Use these.", "image: photo.png", "file: export.csv | CSV · 1.7 KB"]);
+    expect(read(content, { attachmentsFirst: true })).toEqual(["image: photo.png", "file: export.csv | CSV · 1.7 KB", "Use these."]);
+  });
+
+  // Risk: words that wait for the whole line make a live reply look stopped.
+  it("shows the words of a growing reply at once, and holds back only a line that can become a card", () => {
+    expect(read("The next word", { growing: true })).toEqual(["The next word"]);
+    expect(read("Look:\n[The pa", { growing: true })).toEqual(["Look:", "unfinished"]);
+    expect(read("Look:\n![](https://example.com/a.png)", { growing: true })).toEqual(["Look:", "unfinished"]);
+    expect(read("Look:\n[The page](https://example.com) is", { growing: true })).toEqual(["Look:\n[The page](https://example.com) is"]);
+    expect(read("Look:\n![](https://example.com/a.png)\n", { growing: true })).toEqual(["Look:", "image: a.png"]);
   });
 });
 
+// Risk: a frame that changes when the picture loads moves the conversation under the reader.
+describe("the frame of a picture", () => {
+  const frame = (width: number, height: number) => {
+    const { kind, style, cut, seeAll } = messageMediaFrame({ width, height });
+    return [kind, style, cut, seeAll];
+  };
+  it("keeps the shape between 3:4 and 2:1, cuts the rest, and is never larger than the picture", () => {
+    expect(frame(1200, 800)).toEqual(["sized", "--media-w: 1200px; --media-shape: 1.5", null, false]);
+    expect(frame(1170, 2532)).toEqual(["sized", "--media-w: 1170px; --media-shape: 0.75", "tall", true]);
+    expect(frame(700, 1000)).toEqual(["sized", "--media-w: 700px; --media-shape: 0.75", "tall", false]);
+    expect(frame(1200, 200)).toEqual(["sized", "--media-w: 400px; --media-shape: 2", "wide", true]);
+    expect(frame(64, 96)).toEqual(["small", `--media-w: 64px; --media-shape: ${64 / 96}`, null, false]);
+    expect(messageMediaFrame(null).kind).toBe("fixed");
+  });
+
+  it("is there before the picture loads, and the picture that is sending shows its percent on it", () => {
+    const draw = (content: DrawnPiece[]) => render(MessagePieces, { props: { bubble: true, conversationId: "c", content } }).body;
+    const stored = draw([photo]);
+    const sending = draw([{ piece: "local_media", kind: "image", url: "blob:photo", name: "photo.png", size: { width: 1200, height: 800 }, progress: 40 }]);
+    for (const html of [stored, sending]) expect(html).toContain("--media-w: 1200px; --media-shape: 1.5");
+    expect(sending).toMatch(/role="progressbar"[^>]*>40%</);
+  });
+});

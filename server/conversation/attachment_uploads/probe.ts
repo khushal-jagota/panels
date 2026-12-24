@@ -4,6 +4,7 @@ import { ChildProcesses, signal_child } from '../../lifecycle/owned_processes.ts
 import { accessSync, constants, statSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { delimiter, extname, isAbsolute, join, resolve } from 'node:path';
+import { media_size_from, type MediaSize } from '../message_content.ts';
 import { AttachmentUploadError } from './contracts.ts';
 import {
   CONTAINER_HEADER_BYTES,
@@ -23,26 +24,16 @@ export function require_probe(): string {
   }
   throw new AttachmentUploadError('Video uploads are unavailable: ffprobe is not installed.', 503);
 }
-export async function probe_video(
+async function read_with_probe(
   path: string,
-  filename: string,
-  options: { signal?: AbortSignal } = {},
-): Promise<string> {
+  entries: readonly string[],
+  options: { signal?: AbortSignal },
+): Promise<Record<string, unknown>> {
   options.signal?.throwIfAborted();
   const children = new ChildProcesses();
   const child = children.spawn(
     require_probe(),
-    [
-      '-v',
-      'error',
-      '-protocol_whitelist',
-      'file',
-      '-show_entries',
-      'format=format_name:format_tags=major_brand:stream=codec_type',
-      '-of',
-      'json',
-      path,
-    ],
+    ['-v', 'error', '-protocol_whitelist', 'file', ...entries, '-of', 'json', path],
     { stdio: ['ignore', 'pipe', 'ignore'], detached: true },
   );
   const chunks: Buffer[] = [];
@@ -110,61 +101,7 @@ export async function probe_video(
       });
     }
     if (!object(value)) throw new AttachmentUploadError('Video validation failed or timed out.');
-    const format = value.format === undefined ? {} : value.format;
-    const streams = value.streams === undefined ? [] : value.streams;
-    if (!object(format) || !Array.isArray(streams) || !streams.every(object))
-      throw new AttachmentUploadError('Video validation failed or timed out.');
-    const names = format.format_name === undefined ? '' : format.format_name;
-    if (typeof names !== 'string')
-      throw new AttachmentUploadError('Video validation failed or timed out.');
-    const formats = new Set(names.split(','));
-    if (!streams.some((stream) => stream.codec_type === 'video'))
-      throw new AttachmentUploadError('This file has no video stream.');
-    const suffix = extname(filename).toLowerCase();
-    if (['.mp4', '.mov'].includes(suffix) && formats.has('mov')) {
-      const tags = format.tags === undefined ? {} : format.tags;
-      if (!object(tags)) throw new AttachmentUploadError('Video validation failed or timed out.');
-      const brand = tags.major_brand === undefined ? '' : tags.major_brand;
-      if (typeof brand !== 'string')
-        throw new AttachmentUploadError('Video validation failed or timed out.');
-      return brand.trim() === 'qt' || !brand ? 'video/quicktime' : 'video/mp4';
-    }
-    if (suffix === '.webm' && formats.has('webm')) {
-      const input = await open(path, 'r');
-      let header: Buffer;
-      try {
-        options.signal?.throwIfAborted();
-        const buffer = Buffer.alloc(CONTAINER_HEADER_BYTES);
-        const { bytesRead } = await input.read(buffer, 0, buffer.length, 0);
-        options.signal?.throwIfAborted();
-        header = buffer.subarray(0, bytesRead);
-      } finally {
-        await input.close();
-      }
-      const marker = header.indexOf(Buffer.from([0x42, 0x82]));
-      if (marker >= 0 && marker + 2 < header.length) {
-        const offset = marker + 2;
-        const first = header[offset]!;
-        let width = 0;
-        for (let candidate = 1; candidate <= 8; candidate++) {
-          if (first & (1 << (8 - candidate))) {
-            width = candidate;
-            break;
-          }
-        }
-        if (width && offset + width <= header.length) {
-          let length = first & ((1 << (8 - width)) - 1);
-          for (let index = offset + 1; index < offset + width; index++)
-            length = length * 256 + header[index]!;
-          if (
-            length === 4 &&
-            header.subarray(offset + width, offset + width + 4).equals(Buffer.from('webm'))
-          )
-            return 'video/webm';
-        }
-      }
-    }
-    throw new AttachmentUploadError('The video container does not match MP4, MOV, or WebM.');
+    return value;
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener('abort', abort);
@@ -174,4 +111,105 @@ export async function probe_video(
     children.seal();
     await children.settled();
   }
+}
+
+export async function probe_video(
+  path: string,
+  filename: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<string> {
+  const value = await read_with_probe(
+    path,
+    ['-show_entries', 'format=format_name:format_tags=major_brand:stream=codec_type'],
+    options,
+  );
+  const format = value.format === undefined ? {} : value.format;
+  const streams = value.streams === undefined ? [] : value.streams;
+  if (!object(format) || !Array.isArray(streams) || !streams.every(object))
+    throw new AttachmentUploadError('Video validation failed or timed out.');
+  const names = format.format_name === undefined ? '' : format.format_name;
+  if (typeof names !== 'string')
+    throw new AttachmentUploadError('Video validation failed or timed out.');
+  const formats = new Set(names.split(','));
+  if (!streams.some((stream) => stream.codec_type === 'video'))
+    throw new AttachmentUploadError('This file has no video stream.');
+  const suffix = extname(filename).toLowerCase();
+  if (['.mp4', '.mov'].includes(suffix) && formats.has('mov')) {
+    const tags = format.tags === undefined ? {} : format.tags;
+    if (!object(tags)) throw new AttachmentUploadError('Video validation failed or timed out.');
+    const brand = tags.major_brand === undefined ? '' : tags.major_brand;
+    if (typeof brand !== 'string')
+      throw new AttachmentUploadError('Video validation failed or timed out.');
+    return brand.trim() === 'qt' || !brand ? 'video/quicktime' : 'video/mp4';
+  }
+  if (suffix === '.webm' && formats.has('webm')) {
+    const input = await open(path, 'r');
+    let header: Buffer;
+    try {
+      options.signal?.throwIfAborted();
+      const buffer = Buffer.alloc(CONTAINER_HEADER_BYTES);
+      const { bytesRead } = await input.read(buffer, 0, buffer.length, 0);
+      options.signal?.throwIfAborted();
+      header = buffer.subarray(0, bytesRead);
+    } finally {
+      await input.close();
+    }
+    const marker = header.indexOf(Buffer.from([0x42, 0x82]));
+    if (marker >= 0 && marker + 2 < header.length) {
+      const offset = marker + 2;
+      const first = header[offset]!;
+      let width = 0;
+      for (let candidate = 1; candidate <= 8; candidate++) {
+        if (first & (1 << (8 - candidate))) {
+          width = candidate;
+          break;
+        }
+      }
+      if (width && offset + width <= header.length) {
+        let length = first & ((1 << (8 - width)) - 1);
+        for (let index = offset + 1; index < offset + width; index++)
+          length = length * 256 + header[index]!;
+        if (
+          length === 4 &&
+          header.subarray(offset + width, offset + width + 4).equals(Buffer.from('webm'))
+        )
+          return 'video/webm';
+      }
+    }
+  }
+  throw new AttachmentUploadError('The video container does not match MP4, MOV, or WebM.');
+}
+
+/** The size on screen, after any rotation that a phone wrote into the file. */
+export async function probe_media_size(
+  path: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<MediaSize | null> {
+  let value: Record<string, unknown>;
+  try {
+    value = await read_with_probe(
+      path,
+      [
+        '-select_streams',
+        'v:0',
+        '-read_intervals',
+        '%+#1',
+        '-show_entries',
+        'stream=width,height:frame_side_data=rotation',
+      ],
+      options,
+    );
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    console.warn('attachment: the size of a picture or video could not be read', error);
+    return null;
+  }
+  const first = (list: unknown): Record<string, unknown> =>
+    Array.isArray(list) && object(list[0]) ? list[0] : {};
+  const size = media_size_from(first(value.streams));
+  const sides = first(value.frames).side_data_list;
+  const turned =
+    Array.isArray(sides) &&
+    sides.some((side) => object(side) && Math.abs(Number(side.rotation ?? 0)) % 180 === 90);
+  return size && turned ? { width: size.height, height: size.width } : size;
 }

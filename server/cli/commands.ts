@@ -963,7 +963,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('files', '--file <PATH>', text, {
         description:
-          'Attach a file to the message. Repeat for each file. The recipient reads the path in its prompt.',
+          'Attach a file to the message. Repeat for each file. You see it in the message. An agent reads its path in the prompt.',
         repeat: true,
       }),
       ...text_input(),

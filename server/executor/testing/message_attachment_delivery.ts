@@ -9,6 +9,7 @@ import { issue_launch_token } from '../../agent_identity/data.ts';
 import { CliFailure } from '../../cli/errors.ts';
 import { run as run_cli } from '../../cli/main.ts';
 import { ConversationStartRequest } from '../../conversation/contracts.ts';
+import type { MessageToOwnerEventPayload } from '../../conversation/events.ts';
 import { ConversationStore } from '../../conversation/record/data/store.ts';
 import { SqliteProcessConversationSystem } from '../../conversation/system.ts';
 import {
@@ -612,6 +613,27 @@ export async function prove_message_attachment_delivery(
         extra_hosts: 0,
       });
     }
+
+    const store = new ConversationStore(database, { integer_now: () => 100 });
+    const to_owner = ['--owner', '--message', 'Before\n![](image.png)\nAfter'];
+    const attached_to_owner = paths.slice(1).flatMap((path) => ['--file', path]);
+    for (const environment of [machine_environment, direct]) {
+      await cli(['send-message', ...to_owner, ...attached_to_owner], environment);
+      const event = store.read_events_after(sender_id, 0).at(-1)!;
+      const pieces = (event.payload as MessageToOwnerEventPayload).content;
+      expect(pieces).toMatchObject([
+        { text: 'Before' },
+        { file_name: 'image.png', media_size: { width: 1, height: 1 } },
+        { text: 'After' },
+        { file_name: 'second.html' },
+      ]);
+    }
+    await expect(
+      cli(
+        ['send-message', ...to_owner, '--file', paths[0]!, '--file', paths[0]!],
+        machine_environment,
+      ),
+    ).rejects.toThrow('Two attached files have the name "first.html"');
 
     const previous = most_recent!;
     const legacy = {

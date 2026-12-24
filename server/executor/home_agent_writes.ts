@@ -408,11 +408,8 @@ export class AgentWrites {
         'validation',
         'Update the sending machine to send message attachments.',
       );
-    if (recipient.kind === 'owner') {
-      if ('attachment_upload_ids' in body)
-        throw new PlannerError('validation', 'Files require an agent recipient.');
+    if (recipient.kind === 'owner')
       return this.accept_owner_message(envelope, write, principal, identity);
-    }
     const previous = this.store.preflight(envelope, { identity });
     if (previous !== null) return previous;
     const message = message_text(body.message);
@@ -566,6 +563,16 @@ export class AgentWrites {
     const recipient = message_principal(body.target);
     const message = message_text(body.message);
     const mode = message_delivery_mode(body);
+    const context = { principal, conversationId: envelope.conversation_id };
+    const admission = scoped_message_attachments(
+      this.store.database,
+      this.store.staging.db_path,
+      context,
+      recipient,
+      message,
+      envelope.submission_id,
+      body.attachment_upload_ids,
+    );
     const operation: NativeMessageOperation = {
       sender_id: envelope.sender_id,
       submission_id: envelope.submission_id,
@@ -585,6 +592,7 @@ export class AgentWrites {
         if (this.store.prior_receipt(tx, envelope, identity) !== null)
           throw new PlannerError('retry_later', 'Message position changed before acceptance');
         admitCommand(tx, principal, 'POST', '/api/messages/send', {}, body);
+        admission?.pin_message_files(tx, conversation_id);
         const receipt: WireValue<'AcceptanceReceipt'> = {
           sender_id: envelope.sender_id,
           submission_id: envelope.submission_id,
@@ -613,11 +621,11 @@ export class AgentWrites {
       this.conversations,
       this.store.database,
       this.clock,
-      { principal, conversationId: envelope.conversation_id },
+      context,
       recipient,
-      message,
+      admission?.content.bind(admission) ?? message,
       mode,
-      { sender_message_id: envelope.submission_id, recording_receipt: operation },
+      { sender_message_id: envelope.submission_id, recording_receipt: operation, admission },
     );
     const receipt = this.store.database.read((sql) =>
       repeated_agent_receipt(sql, envelope, this.store.machine_id, principal),

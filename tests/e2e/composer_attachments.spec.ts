@@ -306,7 +306,7 @@ test('drop and paste reach an artifact reply and the final Chief composer', asyn
   await connectedMessage(server, conversation, ticketPrincipal(ticket), artifact(server, ticket, 'reply-evidence'));
   const review = await openReviewPass(context, server, '[data-review-reply]');
   review.setDefaultTimeout(WAIT_MS);
-  await review.locator('a.file-preview-artifact-link[href*="reply-evidence.md"]').click();
+  await review.locator('[data-message-card-open][href*="reply-evidence.md"]').click();
   await expect(review.locator('[data-review-artifact]')).toBeVisible();
   const bar = review.locator('[data-review-artifact] [data-artifact-bar]');
   const replyInput = bar.locator('[data-review-reply]');
