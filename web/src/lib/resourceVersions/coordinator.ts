@@ -21,7 +21,7 @@ function current(query: Query, version: Version | undefined): boolean {
  * Later rounds must leave an in-flight read alone, or a slow read never finishes, and only a
  * round may queue its one follow-up read.
  */
-export function createResourceCoordinator(client: QueryClient) {
+export function createResourceCoordinator(client: QueryClient, checking: (going: boolean) => void = () => {}) {
   let generation = 0;
   let pending = false;
   let probing: Promise<void> | null = null;
@@ -54,6 +54,7 @@ export function createResourceCoordinator(client: QueryClient) {
     let failed = false;
     const abort = new AbortController();
     controller = abort;
+    checking(true);
     try {
       for (let offset = 0; offset < keys.length; offset += RESOURCE_VERSION_BATCH_SIZE) {
         const batch = keys.slice(offset, offset + RESOURCE_VERSION_BATCH_SIZE);
@@ -71,6 +72,7 @@ export function createResourceCoordinator(client: QueryClient) {
       failed = true;
     } finally {
       if (controller === abort) controller = null;
+      if (controller === null) checking(false);
     }
     if (expectedGeneration !== generation) return;
     const changed = new Set<Query>();

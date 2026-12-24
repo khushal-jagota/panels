@@ -2,6 +2,7 @@
   import { getContext, type Snippet } from "svelte";
   import Button from "./Button.svelte";
   import ErrorLine from "./ErrorLine.svelte";
+  import RefreshIcon from "./RefreshIcon.svelte";
   import ReviewCardMenu from "./ReviewCardMenu.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import PageLine from "./pageHeader/PageLine.svelte";
@@ -20,6 +21,7 @@
   // Read Review's context here, before the Stage renders the line outside Review.
   const pass = getContext<ReviewPassContext | undefined>(REVIEW_PASS_CONTEXT);
   const action = $derived(pass?.action() ?? null);
+  const refresh = $derived(pass?.refresh() ?? null);
   const ticket = $derived(card?.item.review_item_type === "ticket");
   const openLabel = $derived(ticket ? "Open task" : "Open conversation");
   let cleanupNote = $state<string | null>(null);
@@ -34,12 +36,13 @@
   let placeWidth = $state(0);
   const width = $derived(wideLayout.current ? lineWidth : placeWidth);
   let fixedWidth = $state(0);
+  let refreshWidth = $state(0);
   let openWidth = $state(0);
   let passWidth = $state(0);
-  const available = $derived(width - TOP_LINE_PLACE_MIN_WIDTH_PX - TOP_LINE_GAP_PX - fixedWidth);
+  const available = $derived(width - TOP_LINE_PLACE_MIN_WIDTH_PX - TOP_LINE_GAP_PX - fixedWidth - (card ? refreshWidth : 0));
   const foldOpen = $derived(openWidth > available);
   const foldPass = $derived(passWidth + openWidth > available);
-  const actionsWidth = $derived(card ? fixedWidth + (foldOpen ? 0 : openWidth) + (action && !foldPass ? passWidth : 0) : fixedWidth);
+  const actionsWidth = $derived(card ? fixedWidth + refreshWidth + (foldOpen ? 0 : openWidth) + (action && !foldPass ? passWidth : 0) : fixedWidth);
   const line = $derived({ facts: place?.facts() ?? ["Review"], factOwner: place?.owner() ?? null });
   const lead = $derived.by(() => {
     const rows: PageMenuEntry[] = [];
@@ -52,9 +55,15 @@
   });
 </script>
 
+{#snippet refreshButton()}
+  {#if refresh}
+    <Button data-review-refresh aria-busy={refresh.busy} disabled={refresh.disabled} onclick={refresh.run}><RefreshIcon spinning={refresh.busy} />Refresh</Button>
+  {/if}
+{/snippet}
 {#snippet controls()}
   {#if card}
     <div class="review-actions" data-review-top-decisions>
+      <span class="refresh" bind:offsetWidth={refreshWidth}>{@render refreshButton()}</span>
       {#if action}
         <span class="optional" class:folded={foldPass} bind:offsetWidth={passWidth}>
           <Button variant="ghost" data-review-pass {...shortcutAttributes(action.shortcut, action.label)} aria-label={action.label} disabled={action.disabled} onclick={action.run}>{wideLayout.current ? action.label : action.phoneLabel ?? action.label}</Button>
@@ -71,7 +80,7 @@
       </span>
     </div>
   {:else}
-    <div class="fixed" bind:offsetWidth={fixedWidth}>{@render actions?.()}</div>
+    <div class="fixed" bind:offsetWidth={fixedWidth}>{@render refreshButton()}{@render actions?.()}</div>
   {/if}
 {/snippet}
 {#snippet phoneLine()}<div class="phone-line">{@render controls()}</div>{/snippet}
@@ -83,8 +92,9 @@
 {#if error}<ErrorLine {error} />{:else if cleanupNote}<p role="status" data-worker-cleanup-result>{cleanupNote}</p>{/if}
 
 <style>
-  .review-actions, .fixed, .optional { display:flex; align-items:center; flex:none; }
+  .review-actions, .fixed, .optional, .refresh { display:flex; align-items:center; flex:none; }
   .fixed { gap:var(--space-1); }
+  .refresh:has(:global(button)) { padding-right:var(--space-1); }
   .optional { padding-right:var(--space-1); }
   .folded { position:absolute; visibility:hidden; }
   .fixed :global([data-work-move]) { display:none; }

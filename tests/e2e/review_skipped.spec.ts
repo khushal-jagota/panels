@@ -113,6 +113,12 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect.poll(async () => (await api.get(server, '/api/review-skips')).entries.length, { timeout: WAIT_MS }).toBe(3);
   await expect(title()).toHaveText(first);
   await shot('7-other-tab-skip-keeps-card');
+  const refresh = page.locator(TOP_LINE).locator('[data-review-refresh]');
+  await expect(refresh).toBeVisible();
+  await captureSuccess(page, 'review-refresh.png');
+  await refresh.click();
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('3 skipped');
+  await expect(refresh).toHaveCount(0);
 });
 
 test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_card_on_both', async ({ signalServer, newContext }) => {

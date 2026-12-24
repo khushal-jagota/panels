@@ -5,7 +5,9 @@ import type { NavigationReviewItem } from '../types';
 export const REVIEW_PASS_CONTEXT = Symbol('review-pass');
 /** `phoneLabel` is the shorter label a phone's top line shows, so the card's owner keeps its room. */
 export type ReviewPassAction = { label: string; phoneLabel?: string; shortcut: ShortcutId; run: () => void; disabled: boolean };
-export type ReviewPassContext = { action: () => ReviewPassAction | null };
+/** Refresh, while the open queue is out of date. */
+export type ReviewRefreshAction = { run: () => void; busy: boolean; disabled: boolean };
+export type ReviewPassContext = { action: () => ReviewPassAction | null; refresh: () => ReviewRefreshAction | null };
 
 /** Review's top line place: whose work the shown card is. */
 export const REVIEW_PLACE_CONTEXT = Symbol('review-place');

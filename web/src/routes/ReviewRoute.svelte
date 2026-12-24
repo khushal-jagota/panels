@@ -36,6 +36,8 @@
   import { buildLifecycle, finalApprovalFor } from "../lib/lifecycle";
   import { approvalWords } from "../../../server/tickets/logic/status_presentation";
   import { queryClient } from "../lib/queryClient";
+  import { revisionCheckGoing } from "../lib/resourceVersions/refresh";
+  import { retryLiveSocket } from "../lib/liveSocket";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, reviewPlaceOwner, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
   import { leaveReview, returnToReview, scrollBackTo, withKeptMessages, withoutMessages, type KeptMessages } from "../lib/review/returnPlace";
@@ -56,6 +58,8 @@
   const NOTE_FOLLOW_WAIT_MS = 3000;
   /** How many waiting cards are read before their turn. */
   const READ_AHEAD = 6;
+  /** How long a read of the queue can wait before the screen counts as out of date. */
+  const LATE_ANSWER_MS = 2000;
 
   // Single server-owned Review queue, kept live by the shared change signal and revision check.
   const reviewQueueQuery = createQuery(() => queries.reviewQueue());
@@ -203,7 +207,21 @@
   setContext(REVIEW_PASS_CONTEXT, {
     // Only the way back to the new cards. The skipped cards start from the final page.
     action: () => pass === 'skipped' ? reviewNew : null,
+    refresh: () => outOfDate || refreshing ? { run: () => void refresh(), busy: refreshing, disabled: passActionDisabled || refreshing } : null,
   });
+
+  let refreshing = $state(false);
+  // After a sleep the check can wait on a dead connection.
+  let answerLate = $state(false);
+  const awaitingAnswer = $derived($revisionCheckGoing || reviewQueueQuery.isFetching);
+  $effect(() => {
+    if (!awaitingAnswer) return;
+    const timer = setTimeout(() => { answerLate = true; }, LATE_ANSWER_MS);
+    return () => { clearTimeout(timer); answerLate = false; };
+  });
+  // A card that another device skipped stays on screen.
+  const outOfDate = $derived(!reviewQueueQuery.isPending &&
+    (reviewQueueQuery.isError || answerLate || (!showFinal && pass === 'new' && currentCard?.skipped === true)));
 
   const waitingCards = $derived(cards.filter((card) => !hidden(card)));
   // The same oldest eligible card that chooseShown will select. Keep the proposal
@@ -261,6 +279,29 @@
     if (!sameShown(untrack(() => shown), next)) shown = next;
   });
 
+  async function readQueue() {
+    const result = await reviewQueueQuery.refetch();
+    if (result.error) throw result.error;
+    // The queue read has its own connection. The check that still waits is on a dead socket.
+    if (answerLate && $revisionCheckGoing) retryLiveSocket();
+    return result.data;
+  }
+
+  /** The newest queue in place: the summary stays, and a pass starts again. */
+  async function refresh(): Promise<void> {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      if (!showFinal) return await startPass(pass);
+      returnError = null;
+      await readQueue();
+    } catch (error) {
+      returnError = error;
+    } finally {
+      refreshing = false;
+    }
+  }
+
   /** Start a pass over the new cards or over the skipped ones. */
   async function startPass(next: 'new' | 'skipped'): Promise<void> {
     if (returning) return;
@@ -268,10 +309,9 @@
     returnError = null;
     const selectedAt = selection;
     try {
-      const result = await reviewQueueQuery.refetch();
+      const queue = await readQueue();
       if (selection !== selectedAt) return;
-      if (result.error) throw result.error;
-      const fresh = projectWebReviewQueue(result.data, outbox);
+      const fresh = projectWebReviewQueue(queue, outbox);
       if (!fresh.available) throw new Error('Review queue is unavailable');
       pass = next;
       passKeys = next === 'skipped' ? new Set(fresh.cards.filter((card) => card.skipped).map((card) => card.key)) : new Set();
