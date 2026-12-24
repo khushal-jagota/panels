@@ -79,6 +79,7 @@ const peer = createServer((request, response) => {
   };
   switch (new URL(request.url ?? '/', 'http://127.0.0.1').pathname) {
     case '/latest-mac.yml':
+      if (scenario === 'combined') response.once('finish', () => log('Mac feed reply sent.'));
       response.setHeader('Cache-Control', 'no-store');
       response.end(feed.manifest);
       break;
@@ -109,6 +110,7 @@ const peer = createServer((request, response) => {
       break;
     }
     case '/api/updates': {
+      if (scenario === 'combined') response.once('finish', () => log('Server update reply sent.'));
       if (offline) {
         missedPolls++;
         response.writeHead(503).end();
@@ -324,7 +326,7 @@ try {
       }, () => {
         assertStillA();
         assert.equal(posts, 0);
-      });
+      }, log);
       log('Slow checks, Cancel, Escape, stalled opening and failed draft protection kept the workspace and draft.');
     }
     page = await openOffer(workspace);

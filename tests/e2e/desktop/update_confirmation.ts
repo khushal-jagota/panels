@@ -2,14 +2,47 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 
-export async function openOffer(workspace: Page) {
+async function pressUpdate(workspace: Page) {
   const opening = workspace.context().waitForEvent('page');
   await workspace.evaluate(() => document.querySelector<HTMLElement>('[data-status-action=install], #update')!.focus());
   await workspace.keyboard.press('Enter');
   const modal = await opening;
   await modal.waitForURL('panels://update/');
-  await modal.waitForFunction(() => document.hasFocus() && document.querySelector<HTMLImageElement>('img.backdrop')?.naturalWidth);
   return modal;
+}
+
+export async function openOffer(workspace: Page) {
+  const modal = await pressUpdate(workspace);
+  await checkPicture(modal);
+  return modal;
+}
+
+async function checkPicture(modal: Page) {
+  await modal.waitForFunction(() => document.hasFocus() && document.querySelector<HTMLImageElement>('img.backdrop')?.naturalWidth);
+}
+
+async function waitForConfirmation(workspace: Page, modal: Page, log: (message: string) => void, assertIdle: () => void) {
+  const dialog = modal.getByRole('dialog', { name: 'Update Regular Staff?' });
+  try {
+    await dialog.waitFor({ timeout: 12_000 });
+  } catch (error) {
+    for (const page of [workspace, modal]) {
+      if (page.isClosed()) { log('Page closed before dialog.'); continue; }
+      const state = await page.evaluate(async () => {
+        let frameCallback = false;
+        requestAnimationFrame(() => { frameCallback = true; });
+        await new Promise(resolve => setTimeout(resolve, 500));
+        return { host: location.host, width: innerWidth, height: innerHeight, frameCallback,
+          visible: document.visibilityState, focused: document.hasFocus(), inert: document.documentElement.inert,
+          picture: document.querySelector<HTMLImageElement>('img.backdrop')?.naturalWidth,
+          dialog: !!document.querySelector('[data-update-confirm][open]') };
+      });
+      log(JSON.stringify(state));
+    }
+    assertIdle();
+    throw error;
+  }
+  return dialog;
 }
 
 export const draft = 'Keep the studio open until Friday.';
@@ -57,7 +90,7 @@ async function checkFrame(page: Page, evidence: string, name: string, reference:
 }
 
 export async function checkDismissals(workspace: Page, evidence: string,
-  hold: (slow: boolean) => void, assertIdle: () => void) {
+  hold: (slow: boolean) => void, assertIdle: () => void, log: (message: string) => void) {
   const composer = workspace.getByRole('textbox', { name: 'Message the Boss' });
   await composer.fill(draft);
   await workspace.locator('[data-final-square] canvas[style*="width"]').waitFor();
@@ -71,18 +104,24 @@ export async function checkDismissals(workspace: Page, evidence: string,
     await checkFrame(workspace, evidence, action + '-returned', reference);
     assertIdle();
   }
-  for (const action of ['cancel', 'escape', 'save-failure']) {
-    hold(true);
-    const modal = await openOffer(workspace);
+  // A hidden child can report focus and image dimensions but have no frame to capture.
+  // Check a normal press before holding replies or taking a screenshot of the child.
+  for (const action of ['normal', 'cancel', 'escape', 'save-failure']) {
+    if (action === 'normal') log('Pressing Update with immediate replies.');
+    else hold(true);
+    const modal = await pressUpdate(workspace);
     assert(await workspace.evaluate(() => document.documentElement.inert));
     await assert.rejects(workspace.evaluate(() =>
       (window as unknown as { panels: { desktopUpdate(action: string): Promise<unknown> } }).panels.desktopUpdate('confirm')),
       /Only the bundled update page/);
-    await modal.waitForTimeout(600);
-    await checkFrame(workspace, evidence, action + '-slow', reference, modal);
-    hold(false);
-    const dialog = modal.getByRole('dialog', { name: 'Update Regular Staff?' });
-    await dialog.waitFor();
+    if (action !== 'normal') {
+      await checkPicture(modal);
+      await modal.waitForTimeout(600);
+      await checkFrame(workspace, evidence, action + '-slow', reference, modal);
+      hold(false);
+    }
+    const dialog = await waitForConfirmation(workspace, modal, log, assertIdle);
+    if (action === 'normal') await checkPicture(modal);
     await dialog.evaluate(async element => {
       await Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished));
     });
@@ -101,7 +140,7 @@ export async function checkDismissals(workspace: Page, evidence: string,
       await dialog.getByRole('button', { name: 'Update', exact: true }).click();
       await modal.getByText(/could not save edits/).waitFor();
       await modal.getByRole('button', { name: 'Continue' }).click();
-    } else if (action === 'cancel') await dialog.getByRole('button', { name: 'Cancel' }).click();
+    } else if (action === 'cancel' || action === 'normal') await dialog.getByRole('button', { name: 'Cancel' }).click();
     else await modal.keyboard.down('Escape').catch(error => { if (!modal.isClosed()) throw error; });
     await closed;
     await checkReturned(action);
