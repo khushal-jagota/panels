@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { cardRows, type CardValues, type ProposalPart } from "../src/lib/proposalCard/layout";
 import { fillDesign } from "../src/lib/proposalCard/design";
 import { frameLink } from "../src/lib/proposalCard/frame";
+import { drop } from "../src/lib/settings/proposalEdits";
+import { addShape } from "../src/lib/settings/proposalShapes";
 
 const part = (id: string, kind: string, more = {}) => ({ id, kind, label: id, guidance: "", ...more }) as ProposalPart;
 const structure = [
@@ -14,7 +16,7 @@ const values: CardValues = { call: "Hold", tests: "98", late: "1200", names: [{ 
 // Risk: a value of an agent becomes HTML or a mark of the design, and an empty part shows. The
 // server checks the names in a design, and nothing else proves how it is filled.
 describe("a card", () => {
-  it("fills a design with text only, draws every filled part once, and opens only the links that it may", () => {
+  it("fills a design with text only, draws every filled part once, opens only the links that it may, and starts from Text alone", () => {
     const design = `{{#risk}}Risk {{risk}}{{/risk}}{{^risk}}No risk{{/risk}} {{late}} {{tests}} <part name="call"></part><part name="risk"></part>` +
       `{{#names}}[{{number}} {{name}}{{#note}}: {{note}}{{/note}}]{{/names}}`;
     const pieces = { picture: (address: string) => address, part: (drawn: ProposalPart) => `(${drawn.id})` };
@@ -42,5 +44,10 @@ describe("a card", () => {
     expect([site, file].map(open(new Set()))).toEqual(["outside", null]);
     expect([site, file].map(open(named))).toEqual(["outside", "file"]);
     for (const files of [new Set<string>(), named]) expect(refused.map(open(files))).toEqual(refused.map(() => null));
+
+    // Text on a stage that takes anything stands alone, so the Worker writes no headings.
+    const kinds = (kind: "text" | "number") => addShape({}, kind, new Set()).proposal.structure!.map((one) => one.kind);
+    expect([kinds("text"), kinds("number")]).toEqual([["text"], ["text", "number"]]);
+    expect(drop(addShape({}, "text", new Set()).proposal, "text")).toEqual({});
   });
 });

@@ -60,10 +60,11 @@ async function serve(preview: WebPreview, read: ReadCardFile, route: Route): Pro
 
 async function shoot(page: Page, file: string): Promise<number> {
   await page.goto(PREVIEW_ORIGIN);
-  // Each piece of HTML has said its height, or the card has removed it. Each picture is there.
+  // The words are drawn. Each piece of HTML has said its height, or the card has removed it. Each picture is there.
   await page.waitForFunction(
     () =>
       document.querySelector('[data-proposal-card]') &&
+      !document.querySelector('[data-markdown-rendering]') &&
       [...document.querySelectorAll<HTMLElement>('.sp-frame')].every(
         (frame) => frame.style.height,
       ) &&

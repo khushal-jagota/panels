@@ -43,7 +43,7 @@ struct TicketStepRow: View {
                     if sentBack { SentBackNote(ticket: ticket, field: field.id).padding(.leading, 20) }
                     if let proposal {
                         VStack(alignment: .leading, spacing: 12) {
-                            ProposalContent(proposal: proposal, lead: false, bleed: 12)
+                            ProposalContent(card: proposal.card, text: proposal.body, pages: proposal.pages, bleed: 12)
                             CommandRunLine(proposal: proposal, ticketID: ticket.id)
                         }
                             .modifier(ProseLinkNavigation(dock: .ticketProposal(ticketID: ticket.id, source: proposal)))
@@ -188,8 +188,7 @@ private struct StageResult: View {
             if let error = resource.error {
                 LoadErrorView(message: error) { await resource.refresh() }
             } else if let value = resource.value?.value ?? ticket.fieldValues[field.id] {
-                if let card = resource.value?.card { ProposalCardView(card: card, home: store.baseURL, files: store.client.cardFiles, bleed: 12) }
-                else { PanelsMarkdown(source: value.isEmpty ? "Not written yet." : value, baseURL: store.baseURL, inPlace: true).environment(\.pageSizes, resource.value?.pages.sizes ?? [:]) }
+                ProposalContent(card: resource.value?.card, text: value.isEmpty ? "Not written yet." : value, pages: resource.value?.pages, bleed: 12)
                 if editable {
                     Button("Edit") {
                         hasParts = resource.value?.editableText != nil

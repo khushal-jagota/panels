@@ -3,7 +3,7 @@ import { appPageHash, appPreview, panelsOrigin } from "../appPreview";
 import { base64DecodedByteCount } from "../encoding";
 import { byteSizeText } from "../byteSize";
 import { conversationFileTarget, isManagedFile, previewHashHref, resolvePreview, targetFromHref } from "../filePreview";
-import { friendlyFileType } from "../fileTypes";
+import { friendlyFileType } from "../../../../server/shared/fileTypes.ts";
 import { fileAddressOnDisk } from "../markdown/agentText";
 import { linkLabels } from "../markdownLinks";
 import { mediaSizeOf, type MediaSize } from "../mediaFrame";

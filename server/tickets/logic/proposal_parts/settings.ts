@@ -12,9 +12,11 @@ const KIND_KEYS: Record<ProposalPart['kind'], readonly string[]> = {
   images: ['min', 'max'],
   file: [],
   html: [],
+  anything: [],
   items: ['min', 'max', 'parts'],
 };
 const KINDS = Object.keys(KIND_KEYS);
+const NOT_IN_ITEMS = ['items', 'anything'];
 const PART_KEYS = ['id', 'kind', 'label', 'guidance', 'optional'];
 /** The arrangements of the standard look, by kind. */
 const ARRANGEMENTS: Partial<Record<ProposalPart['kind'], readonly string[]>> = {
@@ -48,8 +50,8 @@ function read_parts(raw: unknown, where: string, inside_items: boolean, report: 
     if (part.optional !== undefined && typeof part.optional !== 'boolean')
       report(at, 'optional must be true or false.');
     const kind = part.kind as ProposalPart['kind'];
-    if (!KINDS.includes(kind) || (inside_items && kind === 'items')) {
-      const kinds = KINDS.filter((name) => !inside_items || name !== 'items');
+    const kinds = KINDS.filter((name) => !inside_items || !NOT_IN_ITEMS.includes(name));
+    if (!kinds.includes(kind)) {
       return report(at, `needs a kind. ${one_of(kinds)}`);
     }
     unknown_keys(part, [...PART_KEYS, ...KIND_KEYS[kind]], at, report);
@@ -206,6 +208,8 @@ function read_design(raw: unknown, structure: ProposalStructure, report: Report)
     return report('design', 'must be {"layout": [...]} or {"html": "@card.html"}.');
   if ('layout' in raw) return read_layout(raw.layout, structure, report);
   const { html } = raw;
+  if (structure.some((part) => part.kind === 'anything'))
+    return report('design.html', 'cannot draw a part of the kind "anything". Use a layout.');
   if (!is_text(html)) return report('design.html', 'must be HTML, or a file: "@card.html".');
   if (names_saved_design(html)) return;
   if (/^@\S.*$/.test(html.trim()))

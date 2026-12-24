@@ -48,7 +48,7 @@ struct ReviewProposalCard: View {
                         }
                             // The words line up with the proposal. The key reaches into the corner of the card.
                             .padding(.horizontal, -12).padding(.top, -10)
-                        ProposalContent(proposal: proposal, lead: true, bleed: 14)
+                        ProposalContent(card: proposal.card, text: proposal.body, pages: proposal.pages, lead: true, bleed: 14)
                         CommandRunLine(proposal: proposal, ticketID: ticket.id)
                         if proposal.isBrief {
                             WorkerSetupLine(ticket: ticket, refresh: refresh)

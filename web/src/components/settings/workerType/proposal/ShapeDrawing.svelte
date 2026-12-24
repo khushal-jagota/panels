@@ -13,5 +13,6 @@
   {:else if kind === "images"}<rect x="8" y="7" width="38" height="26" rx="4" fill="currentColor" stroke="none" opacity=".35" /><path d="m12 29 10-10 7 7 5-5 8 8" /><rect x="51" y="7" width="13" height="26" rx="4" fill="currentColor" stroke="none" opacity=".2" />
   {:else if kind === "file"}<path d="M12 9h9l6 6v16H12zM21 9v6h6" /><path d="M35 17h26M35 25h16" opacity=".6" />
   {:else if kind === "html"}<path d="M10 14h52" opacity=".45" /><path d="M10 14h28" /><circle cx="38" cy="14" r="5" fill="currentColor" stroke="none" /><path d="M12 32v-6M22 32v-9M32 32v-4M42 32v-8M52 32v-5" opacity=".6" />
+  {:else if kind === "anything"}<path d="M10 10h52M10 18h30" /><rect x="8" y="24" width="22" height="11" rx="3" fill="currentColor" stroke="none" opacity=".35" /><path d="M38 30h24" opacity=".45" /><circle cx="48" cy="30" r="4" fill="currentColor" stroke="none" />
   {:else}<g fill="currentColor" stroke="none" opacity=".35"><rect x="8" y="7" width="16" height="13" rx="3" /><rect x="28" y="7" width="16" height="13" rx="3" /><rect x="48" y="7" width="16" height="13" rx="3" /></g><path d="M9 27h13M29 27h13M49 27h13M9 33h8M29 33h8M49 33h8" />{/if}
 </svg>

@@ -110,7 +110,7 @@ struct TicketProposal: Codable, Sendable, Hashable {
     let usesProposalRevision: Bool
     var commandRun: CommandRun? = nil
     var card: ProposalCard? = nil
-    /// The live pages in the text.
+    /// The HTML that shows live in the proposal.
     var pages: [ShownPage]? = nil
     struct CommandRun: Codable, Sendable, Hashable {
         let runRecord: String
@@ -154,7 +154,7 @@ struct TicketProposal: Codable, Sendable, Hashable {
         try values.encodeIfPresent(pages, forKey: .pages)
     }
 }
-struct ShownPage: Codable, Sendable, Hashable { let address: String; let name: String; let byteCount: Int }
+struct ShownPage: Codable, Sendable, Hashable { let address: String; let byteCount: Int }
 extension [ShownPage]? {
     var sizes: [String: Int] { Dictionary((self ?? []).map { ($0.address, $0.byteCount) }) { first, _ in first } }
 }

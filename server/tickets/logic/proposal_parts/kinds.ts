@@ -42,8 +42,10 @@ export function part_rule(part: ProposalPart): string {
   switch (part.kind) {
     case 'text':
       return part.max_characters
-        ? `Text, at most ${part.max_characters} characters (about ${words(part.max_characters)} words).`
-        : 'Text.';
+        ? `Words and Markdown links only, at most ${part.max_characters} characters (about ${words(part.max_characters)} words).`
+        : 'Words and Markdown links only.';
+    case 'anything':
+      return 'Text, pictures, films and HTML, in any mix. HTML in the text shows live. Show a file with ![Name](artifacts/page.html), also a picture or a film.';
     case 'number':
       return `One number${part.unit ? `, in ${part.unit}` : ''}, with no words.`;
     case 'choice':
@@ -103,7 +105,7 @@ const cells = (line: string) =>
     .split(/(?<!\\)\|/)
     .map((cell) => cell.trim().replaceAll('\\|', '|'));
 /** `![caption](path)`, one on each line. */
-const image_line = (line: string) => /^!\[(.*)\]\(<?(.+?)>?\)$/.exec(line.trim());
+const read_image_line = (line: string) => /^!\[(.*)\]\(<?(.+?)>?\)$/.exec(line.trim());
 /** A bare path, or the target of a Markdown link. */
 export const file_reference = (text: string) =>
   /\(<?(.+?)>?\)$/.exec(text.trim())?.[1] ?? text.trim();
@@ -115,7 +117,10 @@ export interface PartReading {
   readonly problems: readonly string[];
 }
 /** Says why a named image, file or HTML file cannot be used, or null when it can. */
-export type FindReference = (path: string, kind: 'images' | 'file' | 'html') => string | null;
+export type FindReference = (
+  path: string,
+  kind: 'images' | 'file' | 'html' | 'anything',
+) => string | null;
 
 const wrong = (...problems: string[]): PartReading => ({ value: null, problems });
 const good = (value: PartValue): PartReading => ({ value, problems: [] });
@@ -123,6 +128,8 @@ const good = (value: PartValue): PartReading => ({ value, problems: [] });
 /** Read one part. Its content is not empty. */
 export function read_part(part: SimplePart, text: string, find: FindReference): PartReading {
   switch (part.kind) {
+    case 'anything':
+      return good(text);
     case 'text': {
       const length = [...text].length;
       return part.max_characters && length > part.max_characters
@@ -163,7 +170,7 @@ export function read_part(part: SimplePart, text: string, find: FindReference): 
       const problems: string[] = [];
       const images: { caption: string; path: string }[] = [];
       for (const line of text.split('\n').filter((candidate) => candidate.trim())) {
-        const found = image_line(line);
+        const found = read_image_line(line);
         if (!found) {
           problems.push(
             `"${shown(line, 50)}" is not an image line. Write ![caption](artifacts/name.png).`,

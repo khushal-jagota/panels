@@ -5,7 +5,7 @@ import type { Ticket } from '../contracts.ts';
 import * as codec from '../logic/fields_codec.ts';
 import { filed_address } from '../logic/proposal_parts/addresses.ts';
 import { linked_files, move_links } from '../logic/proposal_parts/linked_files.ts';
-import { has_current_filed_text, stage_structure } from './filed_texts.ts';
+import { has_current_filed_text } from './filed_texts.ts';
 
 /** The round that the send back ended, right before the present one. */
 export function sent_back_round(ticket: Ticket) {
@@ -31,13 +31,12 @@ export function tickets_with_copies_due(sql: ReadSql): string[] {
 /** A quick look, so that the decision reads no file and does not parse a long text. */
 export function may_need_copies(sql: ReadSql, ticket: Ticket): boolean {
   const { field, body } = ticket.pending_proposal!;
-  return body.includes('artifacts') || body.includes(ticket.id) || keeps_parts(sql, ticket, field);
+  return (
+    body.includes('artifacts') ||
+    body.includes(ticket.id) ||
+    has_current_filed_text(sql, ticket, field)
+  );
 }
-function keeps_parts(sql: ReadSql, ticket: Ticket, field: string): boolean {
-  const stage = ticket.workflow.stages.find((s) => s.gating_field === field)!;
-  return !!stage_structure(ticket.workflow, stage.id) && has_current_filed_text(sql, ticket, field);
-}
-
 export interface FileCopy {
   readonly path: string;
   readonly stored_file_id: string;
@@ -67,7 +66,8 @@ export function record_sent_back_files(
   if (!approval?.sent_back?.copies_due || approval.sent_back.operation_id !== o.operation_id)
     return false;
   const { field, next } = round!;
-  if (keeps_parts(tx, ticket, field)) start_next_round(tx, ticket.id, field, next.gating_field!, o);
+  if (has_current_filed_text(tx, ticket, field))
+    start_next_round(tx, ticket.id, field, next.gating_field!, o);
 
   const addresses = new Map(
     o.copies.map((c) => [c.path, filed_address(ticket.id, c.stored_file_id, c.path)]),

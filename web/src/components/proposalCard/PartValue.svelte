@@ -45,7 +45,7 @@
   {/if}
 {/snippet}
 
-{#if part.kind === "text"}
+{#if part.kind === "text" || part.kind === "anything"}
   <div class="sp-text">
     {#if card.still}{@html renderMarkdownToElement(text).outerHTML}{:else}<MarkdownBlock {text} />{/if}
   </div>

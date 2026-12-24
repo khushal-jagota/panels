@@ -15,7 +15,7 @@ struct CardPartHTML {
 
     private func value(_ part: ProposalPart, _ value: PageJSON, _ form: DrawnPart.Form) -> String {
         switch part.kind {
-        case .text: return "<div class=\"sp-text\"><div class=\"markdown\">\(CardMarkdownHTML.blocks(value.text))</div></div>"
+        case .text, .anything: return "<div class=\"sp-text\"><div class=\"markdown\">\(CardMarkdownHTML.blocks(value.text))</div></div>"
         case .number, .choice:
             let number = CardNumber(part, value.text)
             return "<div class=\"sp-figure\">\(escapedHTML(number.text))\(number.unit.isEmpty ? "" : "<small>\(escapedHTML(number.unit))</small>")</div>"

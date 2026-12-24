@@ -30,7 +30,7 @@ export type CardRow =
 
 /** A number or a choice. Neighbours share one row. */
 export const isFact = (part: ProposalPart) => part.kind === "number" || part.kind === "choice";
-const LEADS = ["text", "choice", "items"];
+const LEADS = ["text", "anything", "choice", "items"];
 
 function arrangement(part: ProposalPart, value: CardValue): string {
   if (part.kind === "images") return (value as readonly ImageValue[]).length === 1 ? "single" : "strip";

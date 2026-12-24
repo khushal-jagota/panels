@@ -6,8 +6,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';
 import * as data from '../data/index.ts';
 import { blocker_summary } from '../data/blocks.ts';
-import { filed_card, filed_text_sha256 } from '../data/filed_texts.ts';
-import { shown_pages } from '../data/shown_content.ts';
+import { filed_card, filed_text_sha256, live_pages } from '../data/filed_texts.ts';
 import {
   broken_ticket,
   blocker_summary_json,
@@ -78,7 +77,7 @@ export function workspace_ticket(
   const { body, ...proposal } = pending ?? {};
   const pages =
     pending && reader.kind === 'owner'
-      ? shown_pages(sql, ticket_id, ticket.pending_proposal!.field, ticket.pending_proposal!.body)
+      ? live_pages(sql, ticket_id, ticket.pending_proposal!.field, ticket.pending_proposal!.body)
       : [];
   const proposal_text = pending && {
     body,
@@ -185,6 +184,6 @@ export function workspace_field(
   const card = has_parts && read_card(sql, data.read_ticket(sql, ticket_id), field, reader);
   const value = row?.value ?? '';
   const pages =
-    has_parts && !card && reader.kind === 'owner' ? shown_pages(sql, ticket_id, field, value) : [];
+    has_parts && reader.kind === 'owner' ? live_pages(sql, ticket_id, field, value) : [];
   return { ticket_id, field, revision, value, ...(card || {}), ...(pages.length && { pages }) };
 }

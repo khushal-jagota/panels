@@ -28,14 +28,18 @@ export function sent_files(
   raw: unknown,
 ): SentFiles | null {
   if (raw === undefined) return null;
-  if (!is_record(raw) || Object.values(raw).some((id) => typeof id !== 'string'))
+  if (!is_record(raw) || Object.values(raw).some((id) => id !== null && typeof id !== 'string'))
     throw new PlannerError('validation', 'files must give an upload ID for each path');
   const uploads = upload_service();
-  const files = new Map<string, SentFile>();
-  for (const [path, upload_id] of Object.entries(raw)) {
+  const files = new Map<string, SentFile | null>();
+  for (const [path, upload_id] of Object.entries(raw) as [string, string | null][]) {
+    if (upload_id === null) {
+      files.set(path, null);
+      continue;
+    }
     let upload;
     try {
-      upload = uploads.ready_file(tx, upload_id as string);
+      upload = uploads.ready_file(tx, upload_id);
     } catch (error) {
       if (error instanceof AttachmentUploadError)
         throw new PlannerError('validation', `${path}: ${error.message}`);
@@ -55,14 +59,15 @@ export function sent_files(
   }
   add_kept_files(tx, files, uploads.db_path, ticket_id);
   // Filed files must not use the space for unsent attachments. A refused filing undoes this.
-  for (const upload_id of new Set(Object.values(raw) as string[])) uploads.release(tx, upload_id);
+  for (const upload_id of new Set(Object.values(raw) as (string | null)[]))
+    if (upload_id !== null) uploads.release(tx, upload_id);
   return files;
 }
 
 /** A new round can name what an earlier round of its Ticket kept, by the address of the copy. */
 function add_kept_files(
   tx: TransactionSql,
-  files: Map<string, SentFile>,
+  files: Map<string, SentFile | null>,
   db_path: string,
   ticket_id: string,
 ): void {

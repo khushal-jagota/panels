@@ -4,7 +4,7 @@ import {
   isSafeConversationFileName
 } from "./conversation/pendingFiles";
 import type { AppPreview } from "./appPreview";
-import { fileOpening, type FileOpening } from "./fileTypes";
+import { fileOpening, type FileOpening } from "../../../server/shared/fileTypes.ts";
 import { isTicketId } from "./ticketId";
 
 export type ConversationViewerTarget = Extract<FilePreviewTarget, { kind: "conversation-file" }> & { fileName: string };

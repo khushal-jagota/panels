@@ -27,7 +27,7 @@ import { field_revision } from '../tickets/workspace/views.ts';
 import { read_stage_example } from '../proposal_editor/example.ts';
 import { keep_stage_designs, remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import {
-  a_free_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a_link,
+  one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a_link,
   a_long_text_is_read_in_one_pass,
   html_is_found_and_sentences_code_and_markdown_stay_text,
   the_files_that_a_page_names_go_into_the_page,
@@ -85,7 +85,7 @@ test('a proposal in parts keeps its content and its own files, and later filings
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, name), PNG);
   };
-  const file = (body: string, files: Record<string, string> = {}, ticket = id) =>
+  const file = (body: string, files: Record<string, string | null> = {}, ticket = id) =>
     database.write((tx) =>
       apply(tx, 'propose', ticket, {
         body,
@@ -99,6 +99,9 @@ test('a proposal in parts keeps its content and its own files, and later filings
     { id: '__proto__', label: 'Route', kind: 'text', guidance: 'Name a place.' },
     { id: 'constructor', label: 'Days', kind: 'number', guidance: 'Count days.', optional: true },
   ]);
+  // A Text part takes words, also when a card has other parts.
+  const words = '![Map](artifacts/map.png) <button>Go</button> [plan](artifacts/plan.html)';
+  expect(() => file(`=== __proto__\n${words}`, {}, legacy)).toThrow('map.png');
   file('=== __proto__\nOslo', {}, legacy);
   const old = read(database, legacy);
   expect(old.pending_proposal!.body).toContain('Oslo');
@@ -113,6 +116,19 @@ test('a proposal in parts keeps its content and its own files, and later filings
     }
     throw new Error('expected a refusal');
   };
+  // Risk: Text only takes a page that nobody expects there, or asks for a heading.
+  const text_only = structured([{ id: 'text', kind: 'text', label: 'Text', guidance: '' }]);
+  const refused_text = refusal(
+    'See:\n\n- ![Map](artifacts/map.png)\n- ![Film](f.mp4)\n\n<button>Go</button>\n\n```panels-chart\n{}\n```',
+    {},
+    text_only,
+  );
+  for (const named of ['a picture: ![Map]', 'a film: ![Film]', 'HTML: <button>Go', 'a chart'])
+    expect(refused_text).toContain(named);
+  file('One [plan](artifacts/plan.html).\n\n`<button>`\n=== a line', {}, text_only);
+  expect(read(database, text_only).pending_proposal!.body).toBe(
+    `One [plan](/files/tickets/${text_only}/artifacts/plan.html).\n\n\`<button>\`\n=== a line`,
+  );
   const shown = () =>
     database.read(
       (sql) => filed_texts_for_agents(sql, data.read_ticket(sql, id)).filed_texts?.[field],
@@ -298,6 +314,32 @@ test('a proposal in parts keeps its content and its own files, and later filings
   expect(example(stage)).toEqual({ card: card().card, text: null });
   expect(example('needs_implementation')).toEqual({ card: null, text: null });
 
+  // Risk: HTML that a person adds takes the name of the HTML that stands there, and replaces it.
+  const notes = structured([
+    { id: 'sum', label: 'Sum', kind: 'text', guidance: '' },
+    { id: 'notes', label: 'Notes', kind: 'anything', guidance: '' },
+  ]);
+  edit(database, read(database, notes), { ceiling: 'needs_implementation' });
+  file('=== sum\nOne\n=== notes\n<p>ORIGINAL</p>', {}, notes);
+  const { editable_text: one_page } = database.read((sql) =>
+    filed_card(sql, data.read_ticket(sql, notes), field)!,
+  );
+  edit(database, read(database, notes), {
+    filed_texts: { [field]: `${one_page}\n\n<p>NEW</p>` },
+    replaced_filed_texts: { [field]: one_page },
+  });
+  const pages = [...read(database, notes).field_values[field]!.matchAll(/filed\/(\w+)\//g)];
+  expect(
+    pages.map(([, sha256]) =>
+      database.read((sql) =>
+        sql.get('SELECT html FROM ticket_filed_html WHERE ticket_id=? AND sha256=?', [
+          notes,
+          sha256!,
+        ]),
+      ),
+    ),
+  ).toEqual([{ html: '<p>ORIGINAL</p>' }, { html: '<p>NEW</p>' }]);
+
   // The HTML of a design stays while a Ticket, a schedule or a change of The Boss names it.
   const designs = () => database.read((sql) => sql.all('SELECT html FROM stage_designs')).length;
   const keep = (html: string) =>
@@ -360,7 +402,7 @@ test('a proposal in parts keeps its content and its own files, and later filings
   await clean();
   expect(readdirSync(dirname(folder)).sort()).toEqual([other, rounds].sort());
   // Its files stand in the same folder, so it comes after the checks of that folder.
-  await a_free_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a_link();
+  await one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a_link();
 });
 
 // Risk: a proposal that shows code or Markdown loses the lines that look like headings.
@@ -382,8 +424,7 @@ function content_that_looks_like_a_heading_stays_content() {
   const file = (text: string) =>
     read_filing(parts, text, {
       last: null,
-      own_path: (path) => path,
-      take_html: () => {},
+      change: { html: (_html, name) => name, file: (path) => path },
       find: () => null,
     });
   const code = '```\n=== flats\n--- name\n```\n === flats\n\n---\nAfter a line';

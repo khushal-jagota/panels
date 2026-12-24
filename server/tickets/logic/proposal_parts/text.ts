@@ -1,9 +1,9 @@
 /**
  * The filed text of a proposal in parts: a `=== id` line above each part, and a `--- id` line
  * above each part of an item. A line in a code block is never a heading. Outside a code block,
- * a space before the line makes it content.
+ * a space before the line makes it content. One text needs no heading, and stays to the letter.
  */
-import type { ItemsPart, ProposalStructure } from './contracts.ts';
+import { is_one_text, type ItemsPart, type ProposalStructure } from './contracts.ts';
 
 /** The content under each heading. Only `items` parts can repeat, once for each item. */
 export type PartBlocks = Map<string, string[]>;
@@ -82,6 +82,11 @@ function split_headings(
 }
 
 export function split_parts(structure: ProposalStructure, text: string): SplitText {
+  if (is_one_text(structure)) {
+    const { id } = structure[0]!;
+    const body = text.replace(new RegExp(`^\\s*===[ \\t]*${id}[ \\t]*=*[ \\t]*(?:\\r?\\n|$)`), '');
+    return { blocks: new Map([[id, [body]]]), problems: [] };
+  }
   return split_headings(
     text,
     /^===\s*([\w-]+)\s*=*\s*$/,
@@ -102,6 +107,7 @@ export function split_item(part: ItemsPart, text: string): SplitText {
 
 /** In the order of the structure, so the same content always gives the same text. */
 export function join_parts(structure: ProposalStructure, blocks: PartBlocks): string {
+  if (is_one_text(structure)) return blocks.get(structure[0]!.id)?.[0] ?? '';
   return structure
     .flatMap(({ id }) => (blocks.get(id) ?? []).map((body) => `=== ${id}\n${body}`))
     .join('\n');

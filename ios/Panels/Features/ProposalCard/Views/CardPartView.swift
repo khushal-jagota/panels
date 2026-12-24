@@ -8,7 +8,7 @@ struct CardPartView: View {
     var body: some View {
         if drawn.part.kind == .html { CardHTMLPart(drawn: drawn, isSmall: isSmall) }
         else {
-            VStack(alignment: .leading, spacing: isSmall ? 2 : drawn.part.kind == .text ? 4 : 11) {
+            VStack(alignment: .leading, spacing: isSmall ? 2 : [.text, .anything].contains(drawn.part.kind) ? 4 : 11) {
                 if let label = drawn.label { CardLabel(label: label, count: drawn.part.kind == .images ? drawn.value.array.count : 0, isSmall: isSmall) }
                 CardValue(drawn: drawn, inItem: inItem)
             }
@@ -91,7 +91,7 @@ private struct CardValue: View {
     var body: some View {
         let part = drawn.part, value = drawn.value
         switch part.kind {
-        case .text:
+        case .text, .anything:
             if let place { PanelsMarkdown(source: value.text, baseURL: place.home, emphasizesFirstParagraph: drawn.lead, inPlace: true) }
         case .number, .choice:
             let number = CardNumber(part, value.text)

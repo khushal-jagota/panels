@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { frontmatter_bounds } from '../skills/logic.ts';
+import { is_one_text, shape_of } from '../tickets/logic/proposal_parts/contracts.ts';
 import type {
   StageDefinition,
   StageOwnershipMode,
@@ -62,9 +63,10 @@ export function render_stage(stage: ReturnType<typeof worker_stage>): string[] {
       `Regular Staff runs this command in the worktree, and its output is the proposal. Do not change the checkout while it runs.\n\n\`\`\`sh\n${stage.command.text}\n\`\`\``,
     );
   if (stage.instructions) sections.push(stage.instructions);
-  if (stage.structure)
+  const shape = shape_of(stage);
+  if (!is_one_text(shape))
     sections.push(
-      `This result has parts: ${stage.structure.map((part) => (part as { id: string }).id).join(', ')}. The rules for each part come with the step.`,
+      `This result has parts: ${shape.map((part) => part.id).join(', ')}. The rules for each part come with the step.`,
     );
   return sections;
 }

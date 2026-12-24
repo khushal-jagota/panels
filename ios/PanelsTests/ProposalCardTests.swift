@@ -12,7 +12,7 @@ final class ProposalCardTests: XCTestCase {
         {"structure":[
           {"id":"call","kind":"choice","label":"Call","guidance":"","options":["Ship","Hold"]},
           {"id":"late_stops","kind":"number","label":"Late","guidance":""},
-          {"id":"risk","kind":"text","label":"Risk","guidance":"","optional":true},
+          {"id":"risk","kind":"anything","label":"Risk","guidance":"","optional":true},
           {"id":"tests","kind":"number","unit":"%","label":"Tests","guidance":""},
           {"id":"names","kind":"items","label":"Names","guidance":"","parts":[
             {"id":"name","kind":"text","label":"Name","guidance":""},
