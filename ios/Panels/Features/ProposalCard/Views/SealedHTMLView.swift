@@ -144,7 +144,7 @@ private struct SealedWebHost: UIViewRepresentable {
             view.addSubview(web)
         }
         view.height = height
-        if isShown, !view.isShown { view.noteReadingPlace() }
+        if isShown, !view.isShown, height != view.bounds.height { view.noteReadingPlace() }
         view.isShown = isShown
         view.fades = fades
         view.setNeedsLayout()
@@ -186,8 +186,9 @@ private struct SealedWebHost: UIViewRepresentable {
 
         /// A page above the text that the person reads can close its space. The text stays where it is.
         private func keepReadingPlace() {
-            guard let before, bounds.height != before.height, let scroll else { return }
+            guard let before, bounds.height != before.height else { return }
             self.before = nil
+            guard let scroll else { return }
             let top = scroll.adjustedContentInset.top
             guard convert(bounds.origin, to: scroll).y < before.offset + top else { return }
             scroll.contentOffset.y = max(before.offset + bounds.height - before.height, -top)
