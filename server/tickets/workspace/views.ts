@@ -76,7 +76,15 @@ export function workspace_ticket(
   const card = pending && read_card(sql, ticket, ticket.pending_proposal!.field, reader);
   const summary = blocker_summary(sql, ticket_id);
   const { body, ...proposal } = pending ?? {};
-  const proposal_text = pending && { body, ...(card ? { card: card.card } : {}) };
+  const pages =
+    pending && reader.kind === 'owner'
+      ? shown_pages(sql, ticket_id, ticket.pending_proposal!.field, ticket.pending_proposal!.body)
+      : [];
+  const proposal_text = pending && {
+    body,
+    ...(card ? { card: card.card } : {}),
+    ...(pages.length && { pages }),
+  };
   const field_values = gate ? { [gate]: ticket.field_values[gate] ?? '' } : {};
   const text_sha256 = createHash('sha256')
     .update(JSON.stringify([proposal_text, field_values]))

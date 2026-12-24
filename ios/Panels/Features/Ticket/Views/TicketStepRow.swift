@@ -189,7 +189,7 @@ private struct StageResult: View {
                 LoadErrorView(message: error) { await resource.refresh() }
             } else if let value = resource.value?.value ?? ticket.fieldValues[field.id] {
                 if let card = resource.value?.card { ProposalCardView(card: card, home: store.baseURL, files: store.client.cardFiles, bleed: 12) }
-                else { PanelsMarkdown(source: value.isEmpty ? "Not written yet." : value, baseURL: store.baseURL) }
+                else { PanelsMarkdown(source: value.isEmpty ? "Not written yet." : value, baseURL: store.baseURL, inPlace: true).environment(\.pageSizes, resource.value?.pages.sizes ?? [:]) }
                 if editable {
                     Button("Edit") {
                         hasParts = resource.value?.editableText != nil

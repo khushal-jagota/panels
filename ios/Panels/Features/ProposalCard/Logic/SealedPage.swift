@@ -9,16 +9,22 @@ struct SealedPage: Sendable {
     static let policy = "default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss: data: blob:; form-action 'none'"
     static let heightLimit = 20_000.0
 
-    enum Holds: Sendable { case part, design }
+    /// A whole page in a text keeps the look that its writer saw when it opened alone.
+    enum Holds: Sendable { case part, design, page }
+    private static let wholePageCSS = "body{display:flow-root}"
+
+    static func isWholePage(_ html: String) -> Bool {
+        html.prefix(20_000).range(of: #"^\s*(?:<!--(?:(?!-->)[\s\S])*-->\s*)*<(?:!doctype|html)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
 
     /// The color names are the ones that the guide gives a writer.
     struct Theme: Equatable, Sendable {
         let isDark: Bool
         let colors: [String: String]
         var scheme: String { isDark ? "dark" : "light" }
-        var css: String {
+        func css(wholePage: Bool = false) -> String {
             let names = colors.sorted { $0.key < $1.key }.map { "--\($0.key):\($0.value);" }.joined()
-            return "@layer panels{:root{color-scheme:\(scheme)!important;--panels-knob:\(isDark ? "var(--strong)" : "#fff");\(names)}}"
+            return "@layer panels{:root{\(wholePage ? "" : "color-scheme:\(scheme)!important;")--panels-knob:\(isDark ? "var(--strong)" : "#fff");\(names)}}"
         }
     }
 
@@ -26,8 +32,9 @@ struct SealedPage: Sendable {
     let script: String
 
     func frame(_ html: String, theme: Theme, holds: Holds) -> String {
-        "<!doctype html><html\(holds == .design ? " data-panels-design" : "")><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(Self.policy)\"><meta name=\"viewport\" content=\"width=device-width\">"
-            + "<style id=\"panels-theme\">\(theme.css)</style><style>@layer panels{\(baseCSS)}</style><script>\(script)</script>\(html)"
+        let mark = switch holds { case .part: ""; case .design: " data-panels-design"; case .page: " data-panels-page" }
+        return "<!doctype html><html\(mark)><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(Self.policy)\"><meta name=\"viewport\" content=\"width=device-width\">"
+            + "<style id=\"panels-theme\">\(theme.css(wholePage: holds == .page))</style><style>@layer panels{\(holds == .page ? Self.wholePageCSS : baseCSS)}</style><script>\(script)</script>\(html)"
     }
 
     /// The pictures of a design are in its text, so this runs away from the main thread.
@@ -144,6 +151,7 @@ struct SealedPage: Sendable {
             document.documentElement.style.colorScheme = scheme;
             frame()?.contentWindow.postMessage({ panels: "theme", css }, "*");
           };
+          globalThis.panelsHold = (isHeld) => frame()?.contentWindow.postMessage({ panelsHold: isHeld }, "*");
         })();
         """
     }
@@ -154,7 +162,8 @@ struct SealedPage: Sendable {
     for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport"]) delete globalThis[name];
     """
 
-    /// A frame inside another one asks the frame around it too.
+    /// A frame inside another one asks the frame around it too. While the card cuts a page, the page
+    /// does not scroll in its place, so a drag on it scrolls the card.
     static let touches = """
     (() => {
       if (parent === window) return;
@@ -174,6 +183,10 @@ struct SealedPage: Sendable {
       };
       addEventListener("touchstart", ({ target, isTrusted }) => { if (isTrusted) answer(takesDrag(target)); }, { capture: true, passive: true });
       addEventListener("message", ({ source, data }) => {
+        if (source === parent && typeof data?.panelsHold === "boolean") {
+          document.documentElement.style.overflow = data.panelsHold ? "hidden" : "";
+          return;
+        }
         // Any frame inside can send this, so it counts ten times a second at most.
         if (typeof data?.panelsTouch !== "boolean" || performance.now() - passedOn < 100) return;
         passedOn = performance.now();

@@ -336,9 +336,15 @@ private struct ConversationMediaLoad: View {
 struct ConversationMediaBox: Layout {
     var piece: ConversationBody.Piece? = nil
     var limit = ConversationBody.Piece.mediaBoxMaximumHeight
+    /// The box takes this shape at its full width, up to the limit.
+    var shape: CGSize? = nil
+    func height(width: CGFloat) -> CGFloat {
+        if let shape { return min(limit, width * shape.height / shape.width) }
+        return piece?.mediaBoxHeight(width: width) ?? limit
+    }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         if let boxWidth = proposal.width, boxWidth.isFinite {
-            return CGSize(width: boxWidth, height: piece?.mediaBoxHeight(width: boxWidth) ?? limit)
+            return CGSize(width: boxWidth, height: height(width: boxWidth))
         }
         guard let piece, let width = piece.width, let height = piece.height, width > 0, height > 0 else { return CGSize(width: 320, height: limit) }
         let natural = min(320, limit * Double(width) / Double(height))

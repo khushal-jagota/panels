@@ -8,12 +8,30 @@ import WebKit
     private(set) var phase = Phase.loading
     private(set) var webView: WKWebView?
     private(set) var height: Double?
+    /// False while a part has no height yet.
+    private(set) var isShown: Bool
+    /// It stays true at the height of the cut, because a page can measure its own window.
+    private var isTall = false
+    var isWhole = false
     private(set) var takesDrag: Bool?
     private(set) var attempt = 0
     /// Values and not closures, because a closure of a view holds this frame, and then its HTML never ends.
     @ObservationIgnored var isFull: Binding<Bool>?
     @ObservationIgnored var openURL: OpenURLAction?
 
+    /// HTML in a part or a text has a limit to its height. A design is the whole card.
+    static let partHeight = 640.0
+    var isPart: Bool { address != nil }
+    var isCut: Bool { isPart && isTall && !isWhole }
+    /// The height of its place.
+    var placeHeight: Double { !isShown ? expected : isCut ? Self.partHeight : max(height ?? (isPart ? expected : 120), 1) }
+
+    @ObservationIgnored private let address: String?
+    @ObservationIgnored private let expected: Double
+    @ObservationIgnored private var turn: LiveHTMLQueue.Turn?
+    @ObservationIgnored private var settling: Task<Void, Never>?
+    @ObservationIgnored private var grown = (over: 0.0, at: ContinuousClock.now - .seconds(1))
+    @ObservationIgnored private var isWholePage = false
     @ObservationIgnored private let page: SealedPage
     @ObservationIgnored fileprivate let home: URL
     @ObservationIgnored private let door = Door()
@@ -31,17 +49,27 @@ import WebKit
     private static let pageDoor = "sealedPage"
     fileprivate static let touchDoor = "sealedTouch"
 
-    init(page: SealedPage, home: URL) {
-        self.page = page; self.home = home
+    /// A part gives its address, and then it loads in its turn.
+    init(page: SealedPage, home: URL, address: String? = nil) {
+        self.page = page; self.home = home; self.address = address
+        expected = address.flatMap(LiveHTMLHeights.last) ?? Self.partHeight
+        isShown = address == nil
         door.frame = self
     }
 
     /// HTML that does not answer would run on, so it leaves the card.
-    func run(title: String, holds: SealedPage.Holds, theme: SealedPage.Theme, files: Set<String> = [], read: () async throws -> String) async throws {
+    func run(title: String, holds: SealedPage.Holds, theme: SealedPage.Theme, files: Set<String> = [], size: Int = 0, read: () async throws -> String) async throws {
+        var limit = Self.answerSeconds
         if webView == nil {
             guard case .loading = phase else { return }
+            defer { if webView == nil { turn = nil } }
+            if isPart { turn = try await LiveHTMLQueue.shared.turn(size: size) }
             let html = try await read()
-            let document = await page.document(html, title: title, theme: theme, holds: holds)
+            // A long page needs more time before it can answer.
+            limit += html.utf8.count / 1_000_000
+            isWholePage = holds == .page && SealedPage.isWholePage(html)
+            let document = await page.document(html, title: title, theme: theme, holds: holds == .page && !isWholePage ? .part : holds)
+            if isPart { try await LiveHTMLQueue.scrollEnds() }
             let view = try await makeView()
             try Task.checkCancellation()
             self.files = files; self.theme = theme
@@ -50,10 +78,11 @@ import WebKit
             view.loadHTMLString(document, baseURL: nil)
         }
         while let view = webView {
-            guard try await hearsAnswer() else {
+            guard try await hearsAnswer(within: limit) else {
                 if webView === view { stop("did not answer") }
                 return
             }
+            limit = Self.answerSeconds
             try await Task.sleep(for: .seconds(Self.askSeconds))
             guard webView === view else { return }
             // The HTML and the relay share one thread, so the relay is silent when the HTML hangs.
@@ -65,10 +94,10 @@ import WebKit
     }
 
     /// Counted in steps, because the time that the app sleeps does not count.
-    private func hearsAnswer() async throws -> Bool {
+    private func hearsAnswer(within limit: Int) async throws -> Bool {
         var seconds = 0
         while !answered {
-            if seconds == Self.answerSeconds { return false }
+            if seconds == limit { return false }
             try await Task.sleep(for: .seconds(1))
             #if os(iOS)
             if UIApplication.shared.applicationState != .active { continue }
@@ -84,7 +113,12 @@ import WebKit
     func show(_ theme: SealedPage.Theme) {
         guard let webView, theme != self.theme else { return }
         self.theme = theme
-        webView.callAsyncJavaScript("panelsTheme(css, scheme)", arguments: ["css": theme.css, "scheme": theme.scheme], in: nil, in: Self.world)
+        webView.callAsyncJavaScript("panelsTheme(css, scheme)", arguments: ["css": theme.css(wholePage: isWholePage), "scheme": theme.scheme], in: nil, in: Self.world)
+    }
+
+    /// While the card cuts a page, a drag on the page scrolls the card.
+    func hold(_ isHeld: Bool) {
+        webView?.callAsyncJavaScript("panelsHold(held)", arguments: ["held": isHeld], in: nil, in: Self.world)
     }
 
     func touchBegan() { takesDrag = nil; touched = .now }
@@ -122,21 +156,44 @@ import WebKit
     }
 
     private func stop(_ reason: String) {
-        webView = nil; height = nil; takesDrag = nil
-        shrink?.cancel()
+        webView = nil; height = nil; takesDrag = nil; turn = nil
+        isTall = false; isShown = !isPart
+        shrink?.cancel(); settling?.cancel()
         phase = .stopped(reason)
     }
 
     fileprivate func hear(_ message: SealedPage.Message) {
         switch message {
-        case .ready: answered = true
+        case .ready: answered = true; settle()
         case .close: isFull?.wrappedValue = false
-        case .height(let height): fit(height)
+        case .height(let height):
+            guard isPart else { return fit(height) }
+            // The place of a part keeps its height while the page stands in the full screen.
+            if isFull?.wrappedValue == true { return }
+            let over = height - placeHeight, isRepeated = abs(over - grown.over) <= 1 && grown.at.duration(to: .now) < .milliseconds(500)
+            // A page as high as its own window and a little more would grow with every answer.
+            if over > 0, isRepeated { return }
+            grown = (over, .now)
+            isTall = height > Self.partHeight * 1.25 || (isTall && height > Self.partHeight)
+            if let address { LiveHTMLHeights.keep(address, isTall ? Self.partHeight : height) }
+            if isShown { fit(height) } else { self.height = height }
+            settle()
         case .link(let link):
             if let url = SealedPage.target(of: link, home: home, files: files) {
                 isFull?.wrappedValue = false
                 openURL?(url)
             }
+        }
+    }
+
+    /// The page shows once, when it has its height.
+    private func settle() {
+        guard !isShown else { return }
+        settling?.cancel()
+        settling = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            self?.isShown = true
+            self?.turn = nil
         }
     }
 

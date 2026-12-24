@@ -2,13 +2,14 @@ import type { ClientIdentity } from '../client_versions/contracts.ts';
 
 const COPY = String.raw`/files/tickets/[^/\s()?]+/filed/[^/\s()?]+/[^/\s()?]+\.html?`;
 const PAGE = new RegExp(String.raw`\]\((${COPY})\)`, 'gi');
-/** The app opens the path and ignores the rest, which tells a converted image from a link. */
+/** The end of the address tells a converted image from a link. */
 const CONVERTED = new RegExp(String.raw`\]\((${COPY})\?shown=(named|unnamed)\)`, 'gi');
 const UNNAMED = 'HTML';
 
 /**
- * The iPhone app shows an image line for HTML as a name that does nothing. It gets a link. Remove
- * this file when MINIMUM_SUPPORTED_BUILD reaches a build that shows the page.
+ * Older iPhone builds show an image line for HTML as a name that does nothing. The app gets a link,
+ * and a newer build shows the page of a link with this mark. It shows an image line too, so remove
+ * this file when MINIMUM_SUPPORTED_BUILD reaches such a build.
  * The text is JSON, where a bracket inside a name has a backslash before it.
  */
 export function pages_as_links(client: ClientIdentity | null | undefined, json: string): string {
