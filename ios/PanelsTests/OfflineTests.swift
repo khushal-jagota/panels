@@ -2322,10 +2322,11 @@ import UserNotifications
         model.syncOutbox()
         XCTAssertTrue(model.outgoing.isEmpty, "and an outbox update does not bring it back")
 
-        // The page can pass the row before the receipt arrives.
+        // The page can pass the row before the receipt arrives. It can also start with the turn
+        // that the message opened, which has the same sequence.
         try await send("late")
         OfflineProtocol.state.viewReceipts = ["late": "prompt"]
-        OfflineProtocol.state.viewReceiptSequences = ["late": 8]
+        OfflineProtocol.state.viewReceiptSequences = ["late": 9]
         try await refresh()
         XCTAssertTrue(model.outgoing.isEmpty, "The bubble leaves with the receipt")
     }

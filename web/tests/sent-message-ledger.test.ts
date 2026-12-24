@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  belongsInQueueTray, confirmationMissing, hasNoConversation, homeHasTheSend, reduceSentMessages, sentMessageNote,
+  belongsInQueueTray, confirmationMissing, hasNoConversation, homeHasTheSend, isInEarlierHistory, reduceSentMessages, sentMessageNote,
   type SentMessage, type SentMessageFate, type SentMessageInput, type SentMessageState
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
@@ -53,8 +53,7 @@ describe('one input moves one fate', () => {
       { kind: 'owner_send', messageId: 'm', outcome: { message_id: 'm', conversation_id: 'c', outcome: 'pending', refusal_reason: null, refusal_code: null, reason: null, conversation_removed: false } }, { kind: 'accepted' }],
     ['home dropped a message on purpose', { kind: 'accepted' },
       { kind: 'owner_send', messageId: 'm', outcome: { message_id: 'm', conversation_id: 'c', outcome: 'discarded', refusal_reason: null, refusal_code: null, reason: null, conversation_removed: false } }, null],
-    ['the record has its prompt', { kind: 'accepted' }, { kind: 'receipts', receipts: [{ sender_message_id: 'm', fate: 'prompt' }] }, { kind: 'delivered' }],
-    ['the record discarded it', { kind: 'accepted' }, { kind: 'receipts', receipts: [{ sender_message_id: 'm', fate: 'prompt_discarded' }] }, null],
+    ['the record discarded it', { kind: 'accepted' }, { kind: 'receipts', receipts: [{ sender_message_id: 'm', source_sequence: 1, fate: 'prompt_discarded' }] }, null],
     ['its conversation\'s record was read', { kind: 'checking' }, { kind: 'record_read', conversationId: 'c' }, { kind: 'no_answer', neverArrived: true }],
     ['another conversation\'s record was read', { kind: 'checking' }, { kind: 'record_read', conversationId: 'other' }, { kind: 'checking' }],
     ['a failed upload is tried again', { kind: 'refused', reason: 'Upload failed', local: true }, { kind: 'retry', messageId: 'm' }, { kind: 'waiting' }],
@@ -88,6 +87,27 @@ it('a message whose row says refused stays only when home says that its conversa
   expect(rows(answered(null)).messages.map(entry => entry.messageId)).toEqual(['first', 'second']);
   expect(answered(false).messages).toEqual([]);
   expect(answered(false, 'pending').messages).toEqual([]);
+});
+
+it('a delivered message leaves the end of the thread only when the loaded rows start after its own row', async () => {
+  const sent = new SentMessageLedger('earlier-history', { kind: 'chief', id: 'chief' });
+  for (const [messageId, fate] of [['old', { kind: 'delivered' }], ['queued', { kind: 'accepted' }], ['failed', { kind: 'refused', reason: 'No' }], ['unsure', { kind: 'uncertain' }]] as const)
+    sent.apply({ kind: 'add', message: message(fate, { messageId }) }, false);
+  const atTheEnd = (loadedFrom: number | null) => sent.messages.filter(entry => !isInEarlierHistory(entry, loadedFrom)).map(entry => entry.messageId);
+  // Home did not say yet where the message is, so it stays and is asked about.
+  expect(atTheEnd(900)).toEqual(['old', 'queued', 'failed', 'unsure']);
+  expect(sent.receiptCandidates('c')).toEqual(['old', 'queued']);
+  await sent.takeReceipts([{ sender_message_id: 'old', source_sequence: 837, fate: 'prompt' }]);
+  expect(sent.receiptCandidates('c')).toEqual(['queued']);
+  expect(atTheEnd(null)).toContain('old');
+  expect(atTheEnd(836)).toContain('old');
+  // The page can start with the turn that the message opened, which has the same sequence.
+  expect(atTheEnd(837)).toEqual(['queued', 'failed', 'unsure']);
+  expect(atTheEnd(900)).toEqual(['queued', 'failed', 'unsure']);
+  // A message that home only accepted learns its delivery and its place from the same receipt.
+  await sent.takeReceipts([{ sender_message_id: 'queued', source_sequence: 850, fate: 'prompt' }]);
+  expect(sent.find('queued')?.fate).toEqual({ kind: 'delivered' });
+  expect(atTheEnd(900)).toEqual(['failed', 'unsure']);
 });
 
 describe('the server\'s held and pending lists', () => {
@@ -248,7 +268,7 @@ describe('the ledger', () => {
     // asked, so Try again does not send a second copy that a missing saved session refuses too.
     const refusal = (id: string, missing: boolean): OwnerSendOutcome => ({ message_id: id, conversation_id: 'c', outcome: 'refused',
       refusal_reason: 'backend_did_not_start', refusal_code: null, reason: `Reason for ${id}`, conversation_removed: false, ...(missing ? { saved_session_missing: true as const } : {}) });
-    const receipts = (...ids: string[]) => ids.map(id => ({ sender_message_id: id, fate: 'prompt_refused' as const }));
+    const receipts = (...ids: string[]) => ids.map(id => ({ sender_message_id: id, source_sequence: 1, fate: 'prompt_refused' as const }));
     const owned = new SentMessageLedger('receipts', { kind: 'chief', id: 'chief' });
     for (const id of ['missing', 'ordinary', 'unread', 'arrived']) await owned.add(message({ kind: 'accepted' }, { messageId: id }));
     let answerEarlyRead!: () => void;
@@ -262,7 +282,7 @@ describe('the ledger', () => {
     // This read leaves home before the refusal, and its answer comes after the receipt.
     void owned.check(['missing']);
     await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
-    await owned.takeReceipts([...receipts('missing', 'ordinary', 'unread', 'another-tab'), { sender_message_id: 'arrived', fate: 'prompt' }]);
+    await owned.takeReceipts([...receipts('missing', 'ordinary', 'unread', 'another-tab'), { sender_message_id: 'arrived', source_sequence: 1, fate: 'prompt' }]);
     // Only this tab's refused messages are read.
     await vi.waitFor(() => expect(read.mock.calls.map(([, id]) => id)).toEqual(['missing', 'ordinary', 'unread']));
     // A press now does not take the early answer as its own. It asks again, then stops.
