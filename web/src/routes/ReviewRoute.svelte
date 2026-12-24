@@ -222,9 +222,11 @@
     return lastArrivals;
   });
   const ticketParts = $derived.by(() => {
-    if (currentItem?.review_item_type !== 'ticket' || !arrivals) return [];
+    // Read first: a derived value that nothing reads does not forget the card that left.
+    const order = arrivals;
+    if (currentItem?.review_item_type !== 'ticket' || !order) return [];
     const parts = new Map(partsOf(currentItem).map((part) => [part.id, part]));
-    return numberParts(arrivals.groups.flat().flatMap((id) => parts.get(id) ?? []));
+    return numberParts(order.groups.flat().flatMap((id) => parts.get(id) ?? []));
   });
   const topPart = $derived(ticketParts.at(0));
   // The key hints stand below the parts that arrived with the top part.
@@ -550,18 +552,20 @@
     const isCovered = Boolean(artifact.shown);
     untrack(() => {
       if (wasCovered && !isCovered) coverEpoch += 1;
-      if (!wasCovered && isCovered) layerOpening += 1;
+      if (!wasCovered && isCovered) {
+        layerOpening += 1;
+        partsBeforeFile = new Set(ticketParts.map(({ id }) => id));
+      }
       wasCovered = isCovered;
     });
   });
 
   // A part that arrives behind an open file gets no controls in the bar of the file.
-  let partsBeforeFile: ReadonlySet<string> | null = null;
+  let partsBeforeFile = $state.raw<ReadonlySet<string>>(new Set());
   const barPart = $derived.by<Pick<TicketPart, "message" | "proposal"> | null>(() => {
-    if (!artifact.shown) { partsBeforeFile = null; return null; }
+    if (!artifact.shown) return null;
     if (currentItem?.review_item_type === 'message') return { message: currentItem };
-    partsBeforeFile ??= new Set(ticketParts.map(({ id }) => id));
-    const parts = ticketParts.filter(({ id }) => partsBeforeFile!.has(id));
+    const parts = ticketParts.filter(({ id }) => partsBeforeFile.has(id));
     return parts.find(({ origin }) => origin === artifact.origin) ?? parts[0] ?? null;
   });
 
