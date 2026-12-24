@@ -7,14 +7,101 @@
  * and the status opens the Manager's page. Prove last that Delete sends the agreement of its
  * dialog. No cheaper test opens that dialog.
  *
+ * Prove the black and white choice too: a Manager with the same drawing keeps its colour, a refused
+ * save keeps the draft, and a reload and an older client keep the choice. Escape drops the draft,
+ * Reset brings the colour back, and Done stays in reach in a short window. jsdom has no canvas.
+ *
  * A row's link behaviour (a modifier click opens a new tab), its contextmenu event, and the
  * avatar's opacity, room and hover card are the browser's own, so jsdom tests cannot
  * see them. Set PANELS_UI_PROOF_DIR to save screenshots of the right-click menus and the new tab.
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
-import { api, expect, openPage, test, WAIT_MS } from './support/fixtures.ts';
+import type { BrowserContext, Page } from '@playwright/test';
+import { api, expect, openPage, test, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+
+const look = { avatar: { character: 'racer', eyes: 'round' }, colour: 'colour-6' };
+
+/** Two Managers with one drawing: only the one with the choice turns black and white. */
+async function proveBlackAndWhite(server: ServerHandle, newContext: () => Promise<BrowserContext>) {
+  const project = await api.post(server, '/api/projects', { name: 'Garden proof' });
+  const create = async (title: string) => {
+    const { id } = await api.post(server, '/api/managers', { title, project_id: project.id });
+    await api.patch(server, `/api/managers/${id}`, look);
+    return id as string;
+  };
+  const calm = await create('Coastal wildflower distribution survey'), bright = await create('Bright');
+  const saved = async (id = calm) => (await api.get(server, '/api/avatars')).managers
+    .find((manager: { id: string }) => manager.id === id);
+
+  const context = await newContext();
+  const page = await openPage(context, server, `#/workspace/manager/${calm}`, '[data-manager-view]');
+  page.setDefaultTimeout(WAIT_MS);
+  // The most colourful pixel that the canvas shows, 0 for grey.
+  const chroma = (selector: string) => page.locator(selector).evaluate((canvas: HTMLCanvasElement) => {
+    const shown = document.createElement('canvas');
+    shown.width = shown.height = canvas.width;
+    const context = shown.getContext('2d')!;
+    context.filter = getComputedStyle(canvas).filter;
+    context.drawImage(canvas, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let most = 0;
+    for (let i = 0; i < pixels.length; i += 4)
+      if (pixels[i + 3] === 255) most = Math.max(most, Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) - Math.min(pixels[i], pixels[i + 1], pixels[i + 2]));
+    return most;
+  });
+  const card = (id: string) => `.manager-card[data-manager="${id}"] .item-title canvas[data-felt]`;
+  const head = '.avatar-trigger canvas[data-felt]';
+  const inColour = async (selector: string) => expect.poll(() => chroma(selector)).toBeGreaterThan(40);
+  const inGrey = async (selector: string) => expect.poll(() => chroma(selector)).toBeLessThan(3);
+  const editor = page.locator('[data-avatar-editor]');
+  const open = async () => {
+    await page.locator('.avatar-trigger').click();
+    await expect(editor).toBeVisible();
+  };
+  const choice = editor.getByRole('checkbox', { name: 'Black and white' });
+  const done = editor.getByRole('button', { name: 'Done' });
+  await inColour(card(calm));
+
+  await open();
+  await choice.focus();
+  await page.keyboard.press('Space');
+  for (const selector of [card(calm), head, '.avatar-editor-hero']) await inGrey(selector);
+  await inColour(card(bright));
+  expect(await editor.locator('.avatar-editor-pick canvas').evaluateAll((tiles) => tiles.every((tile) => getComputedStyle(tile).filter === 'grayscale(1)'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await inColour(card(calm));
+
+  await open();
+  await choice.check();
+  await page.route(`**/api/managers/${calm}`, (route) => route.abort());
+  await done.click();
+  await expect(editor.locator('.avatar-editor-error')).toBeVisible();
+  await expect(choice).toBeChecked();
+  await inGrey(card(calm));
+  await page.unroute(`**/api/managers/${calm}`);
+  await done.click();
+  await expect(editor).toHaveCount(0);
+  expect(await saved()).toMatchObject({ ...look, black_and_white: true });
+  expect(await saved(bright)).toMatchObject({ ...look, black_and_white: false });
+
+  await api.patch(server, `/api/managers/${calm}`, { avatar: { character: 'ghost', eyes: 'joy' }, colour: 'colour-2' });
+  await page.setViewportSize({ width: 1280, height: 540 });
+  await page.reload();
+  await inGrey(card(calm));
+  await inGrey(head);
+  await inColour(card(bright));
+  await open();
+  await expect(choice).toBeChecked();
+  await expect(done).toBeInViewport({ ratio: 1 });
+  await editor.getByRole('button', { name: 'Reset avatar' }).click();
+  await expect(choice).not.toBeChecked();
+  await done.click();
+  await expect(editor).toHaveCount(0);
+  expect((await saved()).black_and_white).toBe(false);
+  await inColour(card(calm));
+}
 
 const INPUTS = [
   { name: 'desktop', viewport: { width: 1280, height: 800 }, hasTouch: false },
@@ -180,6 +267,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
         dialog.getByRole('button', { name: 'Delete Manager and 1 Worker' }).click(),
       ]);
       expect(new URL(asked.url()).searchParams.get('confirmation')).toBe(confirmation);
+      await proveBlackAndWhite(server, () => newContext({ viewport: { width: 1280, height: 900 } }));
     }
   });
 }

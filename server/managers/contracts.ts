@@ -64,6 +64,7 @@ export interface AvatarEntry {
   colour_default: AvatarColour;
 }
 export interface ManagerAvatarEntry extends AvatarEntry {
+  black_and_white: boolean;
   settled: boolean;
   id: string;
 }

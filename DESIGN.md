@@ -159,6 +159,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   Steel is the Chief's default. The check mark is dark on Bubblegum, Lime and Lavender. A pointer or keyboard focus previews a swatch throughout the frame.
   Done saves the avatar and colour together. Cancel, Escape or an outside press restores both.
   Shuffle keeps the colour. Reset restores all defaults.
+- **A Manager's character can be black and white.** The checkbox under the portrait changes only the character: charcoal felt, white accents and neutral eyes. The Manager colour stays on the page, the sidebar card with its scene and crew, and Review. The final Review portrait keeps the choice of the Manager it draws. The Boss, the User and package art have no such choice.
 - **Charts use the shared series palette.** For a split by project, each stack segment, line or grouped bar takes the next series colour.
   A press names the parts. These charts have no legend.
 - **One solid colour.** The seams show one step of one colour. A layer on top replaces the colour

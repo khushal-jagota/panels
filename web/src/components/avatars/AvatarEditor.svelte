@@ -25,14 +25,16 @@
   // The editor starts from what the screen shows; later reads do not move the draft.
   let draft = $state<Avatar | null>(untrack(() => shownAvatar(source.data, owner)?.avatar ?? null));
   let chosenColour = $state(untrack(() => entry?.colour));
+  let blackAndWhite = $state(untrack(() => entry?.black_and_white ?? false));
   let preview = $state<AvatarColour>();
   const visibleColour = $derived(preview ?? chosenColour);
   const colours = MANAGER_COLOURS;
   const colourColumns = $derived(colours.length / 2);
+  const colourLabel = $derived(owner.kind === "manager" ? "Manager colour" : "Colour");
   const swatches: HTMLButtonElement[] = [];
 
   $effect(() => {
-    if (draft && visibleColour) setDraft(owner, { avatar: draft, colour: visibleColour });
+    if (draft && visibleColour) setDraft(owner, { avatar: draft, colour: visibleColour, black_and_white: blackAndWhite });
   });
 
   function chooseColour(colour: AvatarColour) {
@@ -60,7 +62,7 @@
   const indexOf = (avatar: Avatar, field: number) => field === 0 ? CHARACTERS_SHOWN.indexOf(avatar.character) : EYES_SHOWN.indexOf(avatar.eyes);
   const withChoice = (avatar: Avatar, field: number, index: number): Avatar =>
     field === 0 ? { ...avatar, character: CHARACTERS_SHOWN[index] } : { ...avatar, eyes: EYES_SHOWN[index] };
-  const atDefault = $derived(!!draft && !!entry && sameAvatar(draft, entry.avatar_default) && chosenColour === entry.colour_default);
+  const atDefault = $derived(!blackAndWhite && !!draft && !!entry && sameAvatar(draft, entry.avatar_default) && chosenColour === entry.colour_default);
 
   function adjust(next: Avatar) {
     if (!draft) return;
@@ -81,6 +83,7 @@
   }
   function reset() {
     if (!entry || atDefault) return;
+    blackAndWhite = false;
     chooseColour(entry.colour_default);
     adjust(entry.avatar_default);
   }
@@ -92,10 +95,10 @@
   }
   async function done() {
     if (!draft || !entry || !chosenColour || saving) return;
-    if (sameAvatar(draft, entry.avatar) && chosenColour === entry.colour) { clearDraft(owner); onClose(false, true); return; }
+    if (sameAvatar(draft, entry.avatar) && chosenColour === entry.colour && blackAndWhite === (entry.black_and_white ?? false)) { clearDraft(owner); onClose(false, true); return; }
     saving = true; error = null;
     try {
-      await saveAvatar(owner, draft, chosenColour, entry);
+      await saveAvatar(owner, { avatar: draft, colour: chosenColour, black_and_white: blackAndWhite }, entry);
       clearDraft(owner);
       onClose(true, true);
     } catch (failure) {
@@ -126,7 +129,7 @@
     for (let field = 0; field < 2; field++) for (const [index, el] of tiles[field].entries()) {
       if (!el) continue;
       const look = withChoice(draft, field, index);
-      paintFelt(el, TILE, field === 1 ? "eyes" : "choice", { character: AVATAR_CHARACTERS.indexOf(look.character), eyes: AVATAR_EYES.indexOf(look.eyes), colour });
+      paintFelt(el, TILE, field === 1 ? "eyes" : "choice", { character: AVATAR_CHARACTERS.indexOf(look.character), eyes: AVATAR_EYES.indexOf(look.eyes), colour, blackAndWhite });
     }
   });
 
@@ -213,7 +216,7 @@
       </button>
     </div>
   </div>
-  <div class="avatar-editor-portrait">
+  <div class="avatar-editor-portrait" class:above-choice={owner.kind === "manager"}>
     <button type="button" class="avatar-editor-play" aria-label="Play avatar motion" disabled={reducedMotion}
       onclick={(event) => { if (event.detail === 0 && hero) playAvatar(hero); }}
       onpointerenter={() => { if (hero) windAvatar(hero); }}
@@ -227,9 +230,12 @@
   </div>
   {#if draft}
     <div class="avatar-editor-controls">
+      {#if owner.kind === "manager"}
+        <label class="black-and-white"><input type="checkbox" bind:checked={blackAndWhite} /><span>Black and white</span></label>
+      {/if}
       <div class="avatar-editor-field">
-        <div class="avatar-editor-line"><span>Colour</span><span class="avatar-editor-current">{AVATAR_COLOUR_NAMES[colourIndex(visibleColour)]}</span></div>
-        <div class="avatar-editor-set swatches" style:--columns={colourColumns} role="radiogroup" aria-label="Colour">
+        <div class="avatar-editor-line"><span>{colourLabel}</span><span class="avatar-editor-current">{AVATAR_COLOUR_NAMES[colourIndex(visibleColour)]}</span></div>
+        <div class="avatar-editor-set swatches" style:--columns={colourColumns} role="radiogroup" aria-label={colourLabel}>
           {#each colours as colour, index (colour)}
             {@const label = AVATAR_COLOUR_NAMES[colourIndex(colour)]}
             <button type="button" class="swatch" bind:this={swatches[index]} role="radio" aria-label={label} title={label}
@@ -338,5 +344,12 @@
     .avatar-editor-head { flex-wrap:wrap; gap:var(--space-1); }
     .avatar-editor-tools { margin-left:auto; }
   }
-  @media (prefers-reduced-motion: reduce) { .avatar-editor-tool, .avatar-editor .button { transition:none; } .avatar-editor-play { cursor:default; } }
+  .avatar-editor .above-choice { margin-bottom:0; }
+  @media (min-height:526px) and (max-height:805px) { .avatar-editor .above-choice { height:calc(var(--portrait) - var(--space-6)); } }
+  .black-and-white { display:flex; align-items:center; justify-content:center; gap:var(--space-2); width:fit-content; min-height:var(--window-control-size); margin-inline:auto; padding-inline:var(--space-2);
+    border-radius:var(--radius-md); color:var(--tone-primary); font-size:var(--type-small); font-weight:var(--weight-small); cursor:pointer; transition:background-color var(--motion-fast); }
+  .black-and-white:focus-within { background:var(--segment-hover-fill); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .black-and-white:hover { background:var(--segment-hover-fill); } }
+  .black-and-white input { width:var(--space-4); height:var(--space-4); margin:0; accent-color:var(--tone-primary); cursor:pointer; }
+  @media (prefers-reduced-motion: reduce) { .black-and-white, .avatar-editor-tool, .avatar-editor .button { transition:none; } .avatar-editor-play { cursor:default; } }
 </style>

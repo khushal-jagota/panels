@@ -8,13 +8,13 @@ const clamp = (v: number, l = 0, h = 1) => max(l, min(h, v));
 export type AvatarRole = "mini" | "peek" | "head" | "settled" | "still" | "hero" | "choice" | "eyes";
 export interface AvatarPose { x: number; y: number; gx: number; gy: number; progress: number; hit: number; blink: number; spin: number; }
 export const restingPose = (): AvatarPose => ({ x: 0, y: 0, gx: 0, gy: 0, progress: 1, hit: 0, blink: 0, spin: 0 });
-export interface FeltLook { character: number; eyes: number; colour: number; markStep?: "rest" | "lit"; }
+export interface FeltLook { character: number; eyes: number; colour: number; blackAndWhite?: boolean; markStep?: "rest" | "lit"; }
 const GOLD = AVATAR_COLOURS.indexOf("colour-gold");
 export function colourIndex(family: string | null | undefined): number {
   return Math.max(0, AVATAR_COLOURS.findIndex(key => key === family));
 }
-export function feltLook(avatar: Avatar, colour: string | null | undefined): FeltLook {
-  return { character: AVATAR_CHARACTERS.indexOf(avatar.character), eyes: AVATAR_EYES.indexOf(avatar.eyes), colour: colourIndex(colour) };
+export function feltLook(avatar: Avatar, colour: string | null | undefined, blackAndWhite = false): FeltLook {
+  return { character: AVATAR_CHARACTERS.indexOf(avatar.character), eyes: AVATAR_EYES.indexOf(avatar.eyes), colour: colourIndex(colour), blackAndWhite };
 }
 
 const KINDS = [21, 22, 20, 19, 23, 18, 6, 7, 9, 10, 11, 12, 13, 14, 16, 5, 2, 4];
@@ -83,6 +83,15 @@ function tissue(d: Uint8Array): HTMLCanvasElement {
   for (let i = 0, j = 0; i < AREA; i++, j += 4) { raw[j] = d[i]; raw[j + 1] = d[i + AREA]; raw[j + 2] = d[i + AREA * 2]; raw[j + 3] = d[i + AREA * 3]; }
   const c = slab(EDGE); c.getContext("2d")!.putImageData(image, 0, 0); return c;
 }
+function blackAndWhiteDye(mini: boolean, key: number): Uint8ClampedArray {
+  const cached = dyes.get(key); if (cached) return cached;
+  const d = new Uint8ClampedArray(512 * 4);
+  for (let i = 0; i < 256; i++) {
+    d.fill((mini ? 102 : 88) * i / 109 + max(0, i - 127) * .58, i * 4, i * 4 + 3);
+    d.fill(246 * i / 179, 1024 + i * 4, 1024 + i * 4 + 3);
+  }
+  dyes.set(key, d); return d;
+}
 function dye(col: number, mini: boolean, markStep: FeltLook["markStep"], key: number): Uint8ClampedArray {
   const cached = dyes.get(key); if (cached) return cached;
   const [R, G, B] = Array.from(tint(col, 3), (v, i) => mix(v, tint(col, 4)[i], col === GOLD ? .40 : .12));
@@ -101,13 +110,13 @@ function dye(col: number, mini: boolean, markStep: FeltLook["markStep"], key: nu
   dyes.set(key, d); return d;
 }
 function layer(kind: number, look: FeltLook, mini: boolean, full: boolean): HTMLCanvasElement {
-  const { colour: col, markStep } = look;
-  const dyeKey = col * 4 + (markStep === "lit" ? 3 : markStep === "rest" ? 2 : mini ? 1 : 0);
-  const key = kind * AVATAR_COLOURS.length * 4 + dyeKey, cache = full ? large : layers, limit = full ? 3 : 40;
+  const { colour: col, markStep, blackAndWhite } = look, colourDyes = AVATAR_COLOURS.length * 4;
+  const dyeKey = blackAndWhite ? colourDyes + (mini ? 1 : 0) : col * 4 + (markStep === "lit" ? 3 : markStep === "rest" ? 2 : mini ? 1 : 0);
+  const key = kind * (colourDyes + 2) + dyeKey, cache = full ? large : layers, limit = full ? 3 : 40;
   const cached = cache.get(key);
   if (cached) { cache.delete(key); cache.set(key, cached); return cached; }
   const { scratch, brush, image } = workspace();
-  const raw = tiles.get(kind)!, table = dye(col, mini, markStep, dyeKey), d = image.data;
+  const raw = tiles.get(kind)!, table = blackAndWhite ? blackAndWhiteDye(mini, dyeKey) : dye(col, mini, markStep, dyeKey), d = image.data;
   for (let i = 0, j = 0; i < AREA; i++, j += 4) {
     const alpha = raw[i + AREA * 3];
     d[j + 3] = alpha;
@@ -156,6 +165,8 @@ export function paintFelt(el: HTMLCanvasElement, px: number, role: AvatarRole, l
   sampleTokens();
   const ctx = el.getContext("2d")!, size = el.width;
   ctx.clearRect(0, 0, size, size);
+  // The cream eyes and the drawn details keep their colour in the canvas.
+  el.style.filter = look.blackAndWhite ? "grayscale(1)" : "";
   const offset = role === "mini" ? railOffset(ctx, px, look) : 0;
   ctx.save(); ctx.translate(size / 2 + offset, size / 2);
   const scale = size / 100 * (1 - .024 * pose.hit);

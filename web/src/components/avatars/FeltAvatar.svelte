@@ -10,7 +10,7 @@
   let { owner, look: given, size, role, markStep, class: className = "", changeMode = "quiet", onMotion, onPaint }: {
     owner?: AvatarOwner;
     /** The look of a character that belongs to nobody here, such as the one of a package. */
-    look?: { avatar: Avatar; colour: string };
+    look?: { avatar: Avatar; colour: string; black_and_white?: boolean };
     size: number;
     role: AvatarRole;
     markStep?: FeltLook["markStep"];
@@ -29,7 +29,7 @@
   $effect(() => {
     if (!shown || !canvas) return;
     const character = shown.avatar.character;
-    const look = { ...feltLook(shown.avatar, shown.colour), markStep }, el = canvas, mode = changeMode, pixels = size;
+    const look = { ...feltLook(shown.avatar, shown.colour, shown.black_and_white), markStep }, el = canvas, mode = changeMode, pixels = size;
     latest = look;
     loadFelt(look.character).then(() => {
       if (latest !== look || !el.isConnected) return;
