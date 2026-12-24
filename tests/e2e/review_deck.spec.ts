@@ -469,6 +469,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await question.locator('[data-review-ask-own-words]').last().fill('Recorded replay');
   await question.locator('[data-review-ask-send]').click();
   await expect(question).toHaveCount(0);
+  await expect(page.locator('[data-deck-part][data-deck-leaving]')).toHaveCount(0);
   await expect(accept).toBeVisible();
   await expect(front.locator('.review-keys')).toContainText('send back');
 });
