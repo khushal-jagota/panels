@@ -48,11 +48,11 @@ Otherwise the command gets the reason, for example "This command stage does not 
 
 ## Keys that an agent prints
 
-Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`) and AWS (`AKIA…`) keys, and private key blocks. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also writes `[redacted:PLAN_EXECUTOR_CAPABILITY]` in place of the value that Regular Staff gives each agent process. The text of a failed delivery gets the check for the forms too.
+Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`) and AWS (`AKIA…`) keys, and private key blocks. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces two exact values. `[redacted:PLAN_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. The text of a failed delivery gets the check for the forms too.
 
 These stay as they are:
 
-- a key with no form in the list, such as a password;
+- a key with no form in the list, such as a password or the access key of another machine;
 - a key that arrives in two pieces in the live view. The finished message is one text, and it is clean;
 - a piece of a key that an agent adapter cut before the check, such as the end of a long error text;
 - the agent's own files on the machine;

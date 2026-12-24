@@ -31,6 +31,11 @@ export type HeldPage = {
     older: ViewPageCursor | null;
     newer: ViewPageCursor | null;
 };
+export async function readMessageReceipts(conversationId: string, ids: readonly string[], signal?: AbortSignal): Promise<ViewMessageReceipts> {
+    const response = await clientFetch(`/api/conversation/conversations/${encodeURIComponent(conversationId)}/view/receipts?${new URLSearchParams({ message_ids: JSON.stringify(ids.slice(0, 64)) })}`, { signal });
+    if (!response.ok) throw new Error(`Conversation view: ${response.status}`);
+    return await response.json() as ViewMessageReceipts;
+}
 export class ConversationViewReader {
     pages = $state.raw<readonly HeldPage[]>([]);
     status = $state.raw<ConversationViewStatus | null>(null);
@@ -773,7 +778,7 @@ export class ConversationViewReader {
             stream.releaseLock();
         }
     }
-    async receipts(ids: readonly string[]): Promise<ViewMessageReceipts> { return this.get('/receipts', { message_ids: JSON.stringify(ids.slice(0, 64)) }); }
+    async receipts(ids: readonly string[]): Promise<ViewMessageReceipts> { return readMessageReceipts(this.id, ids, this.abort.signal); }
     close(): void { if (!this.disposed) this.keep(); this.restorationOperation++; this.disposed = true; this.generation++; this.releaseSource(); this.source = null; this.abort.abort(); this.cancelPages(); if (this.retry !== null)
         clearTimeout(this.retry); this.retry = null; this.pages = []; this.status = null; this.requests.clear(); if (this.rangeTimer !== null)
         clearTimeout(this.rangeTimer); this.rangeTimer = null; }

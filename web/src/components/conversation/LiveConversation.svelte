@@ -28,7 +28,7 @@
   import { onMount, setContext, tick, untrack, type Snippet } from "svelte";
   import ConversationPane from "./ConversationPane.svelte";
   import { statusForAsks } from "../../lib/conversation/askEntrance";
-  import {ConversationViewReader,type ViewReaderAnchor} from "../../lib/conversation/view/reader.svelte";
+  import {ConversationViewReader,readMessageReceipts,type ViewReaderAnchor} from "../../lib/conversation/view/reader.svelte";
   import {copyViewReaderAnchor} from "../../lib/conversation/view/copyAnchor";
   import {pageCover,returningConversationAnchor,sayConversationPlace} from "../../lib/pageSwipe/pagePlace.svelte";
   import {rowForBody} from "../../lib/conversation/view/presentation";
@@ -56,9 +56,9 @@
   import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
-  import { hasNoConversation, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
+  import { hasNoConversation, isInEarlierHistory, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
   import { messageUploads, requestContent } from "../../lib/conversation/sentMessages/parts";
-  import { sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
+  import { ASK_FIRST_WAIT_MILLISECONDS, sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
     liveAskFrom,
     liveUserInputFrom
@@ -464,6 +464,7 @@
     .flatMap(item => item.kind === "row" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
   const refusedRowIds = $derived(new Set(reader?.pages.flatMap(page => page.items)
     .flatMap(item => item.kind === "row" && item.row_kind === "prompt_refused" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
+  const loadedFromSequence = $derived(reader?.pages.find(page => page.scope.kind === "timeline")?.items[0]?.order.sequence ?? null);
   /** What the ledger holds for the conversation on screen, in the lens on screen. A send still
    *  in this tab, from this composer or Review, shows wherever the composer is, so it can be acted on. */
   const shownSentMessages = $derived(ledger.messages.filter(message => {
@@ -473,6 +474,7 @@
     // Its row is on screen, so its copy waits here only for an answer from home.
     if (admittedMessageIds.has(message.messageId) && (isKnownFromItsRowOnly(message) || hasNoConversation(message))) return false;
     if (!readOnly && hasNoConversation(message)) return true;
+    if (!admittedMessageIds.has(message.messageId) && isInEarlierHistory(message, loadedFromSequence)) return false;
     if (openedId !== null) return message.conversationId === openedId;
     return !message.fromServer && (message.conversationId === null || message.conversationId === awaitingConversation);
   }));
@@ -614,8 +616,8 @@
 
   function closeStream(): void {reader?.close();reader=null;}
 
-  /** Ask the record which of the messages still unanswered it has rows for. */
-  async function reconcileReceipts(local:ConversationViewReader):Promise<void>{
+  /** Ask the record which of the messages without a drawn row it has rows for, and where. */
+  async function reconcileReceipts(local:Pick<ConversationViewReader,"id"|"receipts">,isCurrent=()=>reader===local):Promise<void>{
     const target = ledger;
     // The reader publishes rows before Svelte runs the ledger effect.
     const drawn = admittedMessageIds;
@@ -623,12 +625,22 @@
     for (let offset = 0; offset < ids.length; offset += 64) {
       // A replacement reader cancels this request and reconciles its own snapshot.
       const receipts = await local.receipts(ids.slice(offset, offset + 64)).catch(error => {
-        if (reader !== local) return null;
+        if (!isCurrent()) return null;
         throw error;
       });
-      if (!receipts || reader !== local) return;
+      if (!receipts || !isCurrent()) return;
       await target.takeReceipts(receipts.receipts);
     }
+  }
+  let receiptsAgain:ReturnType<typeof setTimeout>|undefined;
+  /** A quiet conversation has no later frame that would ask again after a failed read. */
+  function followReceipts(local:ConversationViewReader):void{
+    clearTimeout(receiptsAgain);
+    void reconcileReceipts(local).catch(()=>{
+      if(reader!==local)return;
+      clearTimeout(receiptsAgain);
+      receiptsAgain=setTimeout(()=>{if(reader===local)followReceipts(local);},ASK_FIRST_WAIT_MILLISECONDS);
+    });
   }
   /** The conversation whose open failed at its tail. The reader keeps retrying on its own, and
    *  opening the pane can replace it, so the first good snapshot of any reader of that
@@ -653,7 +665,7 @@
       if(local.status && frame)followRecord(local.status, frame === "first");
       if(local.coverage!==lastCoverage){
         lastCoverage=local.coverage;
-        void reconcileReceipts(local).catch(()=>undefined);
+        followReceipts(local);
       }
     },viewAnchor,viewFolds,openTools,useKept);
     reader=local;
@@ -683,7 +695,8 @@
     opening=true;
     // The record supplies the queue and controls even if the socket never opens.
     // It has no revision shared with the feed, so the first frame still checks the gap.
-    await refreshView(id);
+    // The receipts come first too, or the first rows would show with old sends after them.
+    await Promise.all([refreshView(id),reconcileReceipts({id,receipts:ids=>readMessageReceipts(id,ids)},()=>openedId===id).catch(()=>undefined)]);
     if(openedId!==id)return;
     const local=attachReader(id);
     try{
@@ -1092,6 +1105,7 @@
     return () => {
       stopWatchingTheConnection();
       document.removeEventListener("visibilitychange", onVisible);
+      clearTimeout(receiptsAgain);
       closeStream();
     };
   });

@@ -216,6 +216,7 @@ export class MachineHostService {
       incarnation: identity.executor_incarnation,
       journal,
       outbox,
+      machine_credential: () => this.client.machine_credential,
       supports_agent_turns: () => this.presence.agent_started_turns,
       supports_native_timers: () => this.presence.native_timers,
       confirm_agent_turn: async (submission_id, cancelled) => {

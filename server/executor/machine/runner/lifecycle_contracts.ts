@@ -42,6 +42,8 @@ export interface MachineEventsDependencies {
   readonly state: MachineChildStateContract;
   readonly sources: MachineSourceWorkContract;
   readonly publication: MachineOutputPublication;
+  /** Null until the machine has read its saved key. */
+  readonly machine_credential: () => string | null;
   readonly supports_agent_turns?: () => boolean;
   /** The home decodes `NativeTimersReported` and the timer mark on an agent-started turn. */
   readonly supports_native_timers?: () => boolean;
@@ -97,6 +99,7 @@ export interface MachineRunnerOptions {
   readonly child_processes: OwnedChildProcesses;
   readonly journal: MachineCommandDependencies['journal'];
   readonly outbox: OutboxStore;
+  readonly machine_credential: MachineEventsDependencies['machine_credential'];
   readonly supports_agent_turns?: MachineEventsDependencies['supports_agent_turns'];
   readonly supports_native_timers?: MachineEventsDependencies['supports_native_timers'];
   readonly confirm_agent_turn?: MachineEventsDependencies['confirm_agent_turn'];

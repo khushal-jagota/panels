@@ -423,9 +423,10 @@ struct ConversationTailWaits {
     /// The newest page starts after a settled message's row: more rows came after it than one
     /// page holds. The row is in the history and will not arrive, so the bubble must not wait
     /// for it. A later row alone proves nothing: an opened turn can load one before the page does.
+    /// A turn has the sequence of the message that opened it, and a page can start between the two.
     private func passedWithoutRow(_ id: String) -> Bool {
         guard let sequence = settledSequences[id], let newestPageStart else { return false }
-        return newestPageStart > sequence
+        return newestPageStart >= sequence
     }
     static let settledMessageLifetime = 2 * OutgoingStore.finishedLifetime
     private static let settledKind = OutgoingStore.settledMessagesKind

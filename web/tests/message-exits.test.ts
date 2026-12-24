@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 const animation = vi.hoisted(() => ({ finishFade: () => {}, finishCollapse: () => {} }));
 vi.mock('../src/lib/conversation/surfaceMotion', () => ({
   fadeConversationExit: vi.fn((_node: HTMLElement, signal: AbortSignal) => new Promise<void>(resolve => {
@@ -14,7 +14,9 @@ import { MessageExits } from '../src/lib/conversation/messageExits';
 import { collapseConversationRow, fadeConversationExit } from '../src/lib/conversation/surfaceMotion';
 const slot = {key:'local',local:{messageId:'send'},item:null};
 describe('message exit ownership',()=>{
-  beforeEach(()=>vi.clearAllMocks());
+  let visibility='visible';
+  beforeEach(()=>{vi.clearAllMocks();visibility='visible';vi.stubGlobal('getComputedStyle',()=>({visibility}));});
+  afterAll(()=>vi.unstubAllGlobals());
   it('cancels a fading removal immediately when retry restoration returns the same slot',async()=>{
     const exits=new MessageExits<typeof slot>(); const changed=vi.fn();
     exits.register(slot.key,{style:{cssText:''}} as HTMLElement);
@@ -48,5 +50,9 @@ describe('message exit ownership',()=>{
     animation.finishCollapse(); await Promise.resolve();
     expect(changed).toHaveBeenCalledTimes(1);
     expect(exits.retain([],retained,changed)).toEqual([]);
+    // A thread that opens is still hidden, so a bubble that leaves it must not fade once it shows.
+    visibility='hidden';
+    expect(exits.retain([],[slot],changed)).toEqual([]);
+    expect(fadeConversationExit).toHaveBeenCalledTimes(1);
   });
 });
