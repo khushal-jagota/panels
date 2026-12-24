@@ -1,83 +1,222 @@
 /**
  * What a free text proposal shows beside its words: HTML that stands in the text, and files on an
- * image line of their own. Code stays code. The command and the home both read a text with this.
+ * image line of their own. Code, Markdown between tags and a sentence about a tag stay text. The
+ * command and the home both read a text with this. The time grows with the length of the text.
  */
 
-/** HTML that can start a piece. A placeholder such as `<ticket-id>` is not in this list. */
-const STARTS = new Set(
+/** A placeholder such as `<ticket-id>` is not in this list. */
+const ELEMENTS = new Set(
   (
-    'a abbr address article aside audio b blockquote body button canvas caption center cite code col ' +
-    'colgroup data datalist dd del details dfn dialog div dl dt em fieldset figcaption figure font ' +
-    'footer form h1 h2 h3 h4 h5 h6 head header hgroup html i iframe img input ins kbd label legend li ' +
-    'link main map mark menu meta meter nav object ol optgroup option output p picture pre progress q ' +
-    's samp search section select small span strong style sub summary sup svg table tbody td template ' +
-    'textarea tfoot th thead time title tr u ul var video script noscript'
+    'a abbr address area article aside audio b base blockquote body br button canvas caption center ' +
+    'cite code col colgroup data datalist dd del details dfn dialog div dl dt em embed fieldset ' +
+    'figcaption figure font footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe img ' +
+    'input ins kbd label legend li link main map mark menu meta meter nav noscript object ol ' +
+    'optgroup option output p param picture pre progress q s samp script search section select small ' +
+    'source span strong style sub summary sup svg table tbody td template textarea tfoot th thead ' +
+    'time title tr track u ul var video wbr'
   ).split(' '),
 );
-/** These hold text only. A `<` in them starts nothing. */
-const RAW = new Set(['script', 'style', 'textarea', 'title']);
+/** What stands in these is not Markdown and holds no tags that count. */
+const RAW = new Set(['script', 'style', 'textarea', 'title', 'pre', 'code']);
 const VOID = new Set(
   'area base br col embed hr img input link meta param source track wbr'.split(' '),
 );
 /** Alone these show nothing, so a text that only holds them stays text. */
-const SHOWS_NOTHING = new Set(['br', 'head', 'hr', 'link', 'meta', 'style', 'title', 'wbr']);
+const SHOWS_NOTHING = new Set(
+  '!-- !doctype area base br col head hr link meta param source style title track wbr'.split(' '),
+);
+/** A text with one of these is HTML, also with a line that looks like Markdown. */
+const CODED = new Set(['!doctype', 'html', 'script', 'style']);
 
-interface HtmlRun {
+interface Tag {
+  readonly name: string;
+  readonly start: number;
+  /** After the tag, or after the whole element when nothing in it counts. */
+  end: number;
+  /** `<select> is broken on Safari.` */
+  readonly in_sentence: boolean;
+  /** The place of its closing tag in the list. Its own place when it needs none, -1 without one. */
+  closed_at: number;
+}
+/** A line, with the lines that a tag, a comment or a script in it reaches over. */
+interface Line {
+  readonly start: number;
   readonly end: number;
-  readonly shows: boolean;
+  readonly next: number;
+  readonly in_fence: boolean;
+  readonly first_tag: number;
+  readonly after_tags: number;
+  /** How many lines with Markdown and how many tags with code the text has up to here. */
+  readonly markdown: number;
+  readonly coded: number;
 }
-/** From a line that starts with a tag to the end of the line that closes it, or null. */
-function html_run(text: string, from: number): HtmlRun | null {
-  const open: string[] = [];
-  const tag = /<!--|<!doctype\b|<(\/?)([a-z][a-z0-9:-]*)|\n/gi;
-  tag.lastIndex = from;
-  let shows = false;
-  let whole_page = false;
-  for (let found = tag.exec(text); found; found = tag.exec(text)) {
-    if (found[0] === '\n') {
-      if (!open.length) return { end: found.index, shows };
-      continue;
+
+const FENCE = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}|~{3,})(.*)$/;
+const IMAGE_LINE =
+  /^( {0,3})!\[((?:\\.|[^\]\\])*)\]\(\s*(?:<([^<>]+)>|([^\s()<>]+))(?:\s+"[^"]*")?\s*\)\s*$/;
+/** A list, a heading, a quotation, a link, bold text. */
+const MARKDOWN = /^(?:#{1,6}|[-*+>]|\d{1,9}[.)])[ \t]+\S|\]\(\s*[^\s)]|\*\*[^\s*][^*]*\*\*/;
+const TABLE_RULE = /^[\s|:-]*$/;
+const has_markdown = (line: string) =>
+  MARKDOWN.test(line) || (TABLE_RULE.test(line) && line.includes('|') && line.includes('-'));
+
+/** One pass over the text. */
+function read_lines(text: string): { lines: Line[]; tags: Tag[] } {
+  const lines: Line[] = [];
+  const tags: Tag[] = [];
+  const open: number[] = [];
+  const open_names = new Map<string, number>();
+  /** Searches that found nothing up to a place. */
+  const absent = new Map<string, number>();
+  let markdown = 0;
+  let coded = 0;
+  let fence: string | null = null;
+  let after_empty = true;
+  for (let start = 0; start < text.length;) {
+    const newline = text.indexOf('\n', start);
+    const physical_end = newline < 0 ? text.length : newline;
+    const first_tag = tags.length;
+    const mark = FENCE.exec(text.slice(start, physical_end));
+    const opens = !!mark && !(mark[1]![0] === '`' && mark[2]!.includes('`'));
+    let end = physical_end;
+    const in_fence = fence !== null || opens;
+    if (in_fence) {
+      if (fence === null) fence = mark![1]!;
+      else if (mark?.[1]!.startsWith(fence) && !mark[2]!.trim()) fence = null;
+      markdown += 1;
+      after_empty = false;
+    } else {
+      const read = read_line(start, physical_end);
+      end = read.end;
+      // A Markdown paragraph starts after an empty line. In HTML a backtick is only a character.
+      const prose: boolean = after_empty && /^ {0,3}[^\s<]/.test(read.words);
+      if (has_markdown(read.words) || read.tag_in_code || (prose && read.has_code)) markdown += 1;
+      after_empty = prose || !read.words.trim();
     }
-    if (found[0] === '<!--') {
-      const end = text.indexOf('-->', tag.lastIndex);
-      if (end < 0) return null;
-      tag.lastIndex = end + 3;
-      continue;
-    }
-    const name = found[2]?.toLowerCase();
-    const end = tag_end(text, tag.lastIndex);
-    if (end < 0) return null;
-    tag.lastIndex = end;
-    if (name === undefined) {
-      // A whole page can leave out its last closing tags.
-      whole_page = true;
-      continue;
-    }
-    if (found[1]) {
-      const at = open.lastIndexOf(name);
-      if (at >= 0) open.length = at;
-      continue;
-    }
-    if (!SHOWS_NOTHING.has(name)) shows = true;
-    if (VOID.has(name) || text[end - 2] === '/') continue;
-    if (RAW.has(name)) {
-      const close = new RegExp(`</${name}[^>]*>`, 'gi');
-      close.lastIndex = end;
-      if (!close.exec(text)) return null;
-      tag.lastIndex = close.lastIndex;
-      continue;
-    }
-    if (open.at(-1) === name && /^(?:p|li|option|t[dhr]|d[dt])$/.test(name)) open.pop();
-    open.push(name);
+    const next = Math.min(end + 1, text.length);
+    lines.push({
+      start,
+      end,
+      next,
+      in_fence,
+      first_tag,
+      after_tags: tags.length,
+      markdown,
+      coded,
+    });
+    start = next;
   }
-  return !open.length || whole_page ? { end: text.length, shows } : null;
+  return { lines, tags };
+
+  function read_line(start: number, physical_end: number) {
+    const part = /\n|`+|<!--|<!doctype(?=\s)|<(\/?)([a-z][a-z0-9:-]*)(?=[\s/>])/gi;
+    part.lastIndex = start;
+    let words = '';
+    let from = start;
+    let line_end = physical_end;
+    let only_tags = true;
+    let has_code = false;
+    let tag_in_code = false;
+    const pass = (found: number, end: number) => {
+      const passed = text.slice(from, found);
+      only_tags &&= !passed.trim();
+      words += passed + '<';
+      from = part.lastIndex = end;
+      if (end > line_end) {
+        const newline = text.indexOf('\n', end);
+        line_end = newline < 0 ? text.length : newline;
+      }
+    };
+    for (let found = part.exec(text); found; found = part.exec(text)) {
+      const at = found.index;
+      if (found[0] === '\n') break;
+      if (found[0][0] === '`') {
+        const end = code_end(found[0].length, part.lastIndex, line_end);
+        if (end < 0) continue;
+        has_code = true;
+        tag_in_code ||= /<\/?[a-z]/i.test(text.slice(at, end));
+        pass(at, end);
+        continue;
+      }
+      if (found[0] === '<!--') {
+        const end = place_of('-->', /-->/g, at + 4);
+        if (end < 0) continue;
+        pass(at, end);
+        tags.push({ name: '!--', start: at, end, in_sentence: false, closed_at: tags.length });
+        continue;
+      }
+      const name = found[2]?.toLowerCase() ?? '!doctype';
+      const known = name === '!doctype' || ELEMENTS.has(name);
+      const end = tag_end(text, part.lastIndex);
+      if (end < 0 || (!known && end > line_end)) continue;
+      pass(at, end);
+      if (!known) continue;
+      if (found[1]) {
+        if (open_names.get(name)) {
+          for (;;) {
+            const last = open.pop()!;
+            const last_name = tags[last]!.name;
+            open_names.set(last_name, open_names.get(last_name)! - 1);
+            if (last_name !== name) continue;
+            tags[last]!.closed_at = tags.length;
+            break;
+          }
+        }
+        tags.push({ name: '/', start: at, end, in_sentence: false, closed_at: tags.length });
+        continue;
+      }
+      const in_sentence =
+        (name === '!doctype' || end === at + name.length + 2) &&
+        /^ [a-z]/.test(text.slice(end, end + 2)) &&
+        text[line_end - 1] !== '>';
+      const tag: Tag = { name, start: at, end, in_sentence, closed_at: -1 };
+      const place = tags.push(tag) - 1;
+      if (CODED.has(name) && !in_sentence) coded += 1;
+      if (VOID.has(name) || name === '!doctype' || text[end - 2] === '/') {
+        tag.closed_at = place;
+        continue;
+      }
+      if (RAW.has(name) && only_tags && !in_sentence) {
+        const close = place_of(name, new RegExp(`</${name}\\s*>`, 'gi'), end);
+        if (close >= 0) {
+          tag.end = close;
+          tag.closed_at = place;
+          pass(end, close);
+          continue;
+        }
+      }
+      open.push(place);
+      open_names.set(name, (open_names.get(name) ?? 0) + 1);
+    }
+    return { end: line_end, words: words + text.slice(from, line_end), has_code, tag_in_code };
+  }
+  /** After the next match, or -1. The text is searched to its end only once for each key. */
+  function place_of(key: string, pattern: RegExp, from: number): number {
+    if (absent.has(key)) return -1;
+    pattern.lastIndex = from;
+    if (pattern.exec(text)) return pattern.lastIndex;
+    absent.set(key, text.length);
+    return -1;
+  }
+  /** After the backticks that close inline code on the same line, or -1. */
+  function code_end(length: number, from: number, line_end: number): number {
+    const key = '`'.repeat(Math.min(length, 4));
+    if (length > 3 || (absent.get(key) ?? 0) > from) return -1;
+    const ticks = /`+|\n/g;
+    ticks.lastIndex = from;
+    for (let found = ticks.exec(text); found && found[0] !== '\n'; found = ticks.exec(text))
+      if (found[0].length === length) return ticks.lastIndex;
+    absent.set(key, line_end);
+    return -1;
+  }
 }
-/** Just after the `>` of a tag. A quoted value can hold `>` and megabytes of a picture. */
+/** After the `>` of a tag, or -1. A quoted value can hold `>` and megabytes of a picture. */
 function tag_end(text: string, from: number): number {
-  const part = /["'>]/g;
+  const part = /["'<>]/g;
   part.lastIndex = from;
   for (let found = part.exec(text); found; found = part.exec(text)) {
     if (found[0] === '>') return part.lastIndex;
+    if (found[0] === '<') return -1;
     // An apostrophe opens a value only after `=`.
     if (!/=\s*$/.test(text.slice(Math.max(from, found.index - 8), found.index))) continue;
     const end = text.indexOf(found[0], part.lastIndex);
@@ -87,16 +226,107 @@ function tag_end(text: string, from: number): number {
   return -1;
 }
 
-const HTML_START = /^ {0,3}<(?:!--|!doctype\s+html\b|([a-z][a-z0-9]*)(?=[\s/>]))/i;
-const starts_html = (line: string) => {
-  const found = HTML_START.exec(line);
+/** Elements that close, from the start of a line to the end of a line. */
+interface Piece {
+  readonly first: number;
+  readonly last: number;
+  readonly is_html: boolean;
+  readonly shows: boolean;
+}
+/** The pieces from this line on that have only empty lines between them. */
+function read_pieces(
+  text: string,
+  lines: Line[],
+  tags: Tag[],
+  from: number,
+  /** Tags from which another start already met one that never closes. */
+  failed: Set<number>,
+): Piece[] {
+  const pieces: Piece[] = [];
+  /** Pieces without an empty line between them. Code in one makes all of them HTML. */
+  let block: Piece[] = [];
+  let block_coded = false;
+  const end_block = () => {
+    for (const piece of block) pieces.push(block_coded ? { ...piece, is_html: true } : piece);
+    block = [];
+    block_coded = false;
+  };
+  for (let at = from; at < lines.length;) {
+    const line = lines[at]!;
+    if (!line.in_fence && !text.slice(line.start, line.end).trim()) {
+      end_block();
+      at += 1;
+      continue;
+    }
+    const piece = starts_html(text, line, tags) ? read_piece(at) : null;
+    if (!piece) break;
+    block.push(piece);
+    at = piece.last + 1;
+  }
+  end_block();
+  return pieces;
+
+  function read_piece(first: number): Piece | null {
+    const { start, first_tag } = lines[first]!;
+    const before = first ? lines[first - 1]! : { markdown: 0, coded: 0 };
+    const whole_page = tags[first_tag]!.name === '!doctype';
+    const passed: number[] = [];
+    const fail = () => {
+      for (const place of passed) failed.add(place);
+      return null;
+    };
+    let last = first;
+    let from_text = start;
+    let words = false;
+    let shows = false;
+    for (let at = first_tag; at < lines[last]!.after_tags;) {
+      if (failed.has(at)) return fail();
+      const tag = tags[at]!;
+      passed.push(at);
+      words ||= has_words(text.slice(from_text, tag.start));
+      shows ||= tag.name !== '/' && !SHOWS_NOTHING.has(tag.name);
+      if (tag.closed_at < 0) {
+        if (!whole_page && !block_whole_page()) return fail();
+        // A whole page can leave out its last closing tags.
+        block_coded = true;
+        return { first, last: lines.length - 1, is_html: true, shows: true };
+      }
+      from_text = tags[tag.closed_at]!.end;
+      at = tag.closed_at + 1;
+      last = line_at(lines, from_text, last);
+    }
+    const end = lines[last]!;
+    words ||= has_words(text.slice(from_text, end.end));
+    block_coded ||= end.coded > before.coded;
+    return { first, last, is_html: !words && end.markdown === before.markdown, shows };
+  }
+  function block_whole_page() {
+    return block.length > 0 && tags[lines[block[0]!.first]!.first_tag]!.name === '!doctype';
+  }
+}
+/** The line that holds this place, at or after another one. */
+function line_at(lines: Line[], place: number, from: number): number {
+  if (place <= lines[from]!.end) return from;
+  let last = lines.length - 1;
+  while (from < last) {
+    const middle = (from + last) >> 1;
+    if (lines[middle]!.end < place) from = middle + 1;
+    else last = middle;
+  }
+  return from;
+}
+const has_words = (text: string) => /[\p{L}\p{N}]/u.test(text.replace(/&#?\w{1,10};/g, ''));
+function starts_html(text: string, line: Line, tags: Tag[]): boolean {
+  const tag = line.first_tag < line.after_tags ? tags[line.first_tag]! : null;
   return (
-    !!found && (!found[1] || STARTS.has(found[1].toLowerCase()) || VOID.has(found[1].toLowerCase()))
+    !!tag &&
+    !line.in_fence &&
+    tag.name !== '/' &&
+    !tag.in_sentence &&
+    tag.start - line.start <= 3 &&
+    !text.slice(line.start, tag.start).trim()
   );
-};
-const FENCE = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}|~{3,})(.*)$/;
-const IMAGE_LINE =
-  /^( {0,3})!\[((?:\\.|[^\]\\])*)\]\(\s*(?:<([^<>]+)>|([^\s()<>]+))(?:\s+"[^"]*")?\s*\)\s*$/;
+}
 
 /**
  * Give each piece of shown content another text. Everything else stays as it is, to the letter.
@@ -109,55 +339,49 @@ export function map_shown_content(
     file: (reference: string, name: string, line: string) => string;
   },
 ): string {
+  const { lines, tags } = read_lines(text);
+  const failed = new Set<number>();
   const out: string[] = [];
-  let fence: string | null = null;
-  let at = 0;
-  while (at < text.length) {
-    const newline = text.indexOf('\n', at);
-    const end = newline < 0 ? text.length : newline;
-    const line = text.slice(at, end);
-    const next = newline < 0 ? end : end + 1;
-    const mark = FENCE.exec(line);
-    if (fence !== null) {
-      if (mark && mark[1]!.startsWith(fence) && !mark[2]!.trim()) fence = null;
-    } else if (mark && !(mark[1]![0] === '`' && mark[2]!.includes('`'))) fence = mark[1]!;
-    else if (starts_html(line)) {
-      const run = joined_run(text, at);
-      if (run?.shows) {
-        out.push(change.html(text.slice(at, run.end)));
-        at = run.end;
-        continue;
-      }
-    } else {
-      const image = IMAGE_LINE.exec(line);
-      if (image) {
-        out.push(change.file(image[3] ?? image[4]!, image[2]!, line), text.slice(end, next));
-        at = next;
-        continue;
-      }
+  const keep = (first: number, last: number) => {
+    for (const { start, end, next, in_fence } of lines.slice(first, last + 1)) {
+      const image = in_fence ? null : IMAGE_LINE.exec(text.slice(start, end));
+      if (image)
+        out.push(
+          change.file(image[3] ?? image[4]!, image[2]!, text.slice(start, end)),
+          text.slice(end, next),
+        );
+      else out.push(text.slice(start, next));
     }
-    out.push(text.slice(at, next));
-    at = next;
+  };
+  for (let at = 0; at < lines.length;) {
+    const pieces = starts_html(text, lines[at]!, tags)
+      ? read_pieces(text, lines, tags, at, failed)
+      : [];
+    if (!pieces.length) {
+      keep(at, at);
+      at += 1;
+      continue;
+    }
+    for (let from = 0; from < pieces.length;) {
+      let after = from + 1;
+      while (after < pieces.length && pieces[after]!.is_html === pieces[from]!.is_html) after += 1;
+      const run = pieces.slice(from, after);
+      const last = run.at(-1)!.last;
+      keep(at, run[0]!.first - 1);
+      if (run[0]!.is_html && run.some((piece) => piece.shows)) {
+        const { end, next } = lines[last]!;
+        out.push(change.html(text.slice(lines[run[0]!.first]!.start, end)), text.slice(end, next));
+      } else keep(run[0]!.first, last);
+      at = last + 1;
+      from = after;
+    }
   }
   return out.join('');
-}
-function joined_run(text: string, from: number): HtmlRun | null {
-  let run = html_run(text, from);
-  while (run) {
-    const rest = /\s*\n(?=([^\n]*))/y;
-    rest.lastIndex = run.end;
-    const gap = rest.exec(text);
-    if (!gap || !starts_html(gap[1]!)) return run;
-    const more = html_run(text, rest.lastIndex);
-    if (!more) return run;
-    run = { end: more.end, shows: run.shows || more.shows };
-  }
-  return run;
 }
 
 /** The name of a page for its image line, or nothing. */
 export function page_name(html: string): string {
-  const title = /<title[^>]*>([^<]*)<\/title/i.exec(html)?.[1] ?? '';
+  const title = /<title[^<>]*>([^<]*)<\/title/i.exec(html)?.[1] ?? '';
   const named: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
   return title
     .replace(/&(amp|lt|gt|quot|#39);/g, (_, name: string) => named[name]!)

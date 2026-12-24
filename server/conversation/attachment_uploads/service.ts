@@ -181,7 +181,7 @@ export class AttachmentUploadService {
     return sql ? read(sql) : this.database.read(read);
   }
 
-  /** A complete upload that something other than a message takes. Its bytes stay here until expiry. */
+  /** A complete upload that something other than a message takes. Its bytes stay here until `release`. */
   ready_file(
     sql: ReadSql,
     upload_id: string,
@@ -194,6 +194,14 @@ export class AttachmentUploadService {
       media_type: row.media_type,
       byte_count: row.byte_count,
     };
+  }
+
+  /** The taker has its own copy when this commits. The next cleanup removes the bytes here. */
+  release(tx: TransactionSql, upload_id: string): void {
+    tx.run(
+      "UPDATE conversation_video_uploads SET state='cancelled',expires_at=? WHERE upload_id=? AND state='ready'",
+      [this.now(), upload_id],
+    );
   }
 
   /** The shape of a stored picture or video, or null when it cannot be read. */

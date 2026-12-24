@@ -99,6 +99,7 @@ export interface ShownPage {
 /** The live pages of a free text, in its order. */
 export function shown_pages(sql: ReadSql, ticket_id: string, field: string, text: string) {
   const pages: ShownPage[] = [];
+  if (!text.includes(`/files/tickets/${ticket_id}/filed/`)) return pages;
   let sizes: Map<string, number> | null = null;
   map_shown_content(text, {
     html: (page) => page,
