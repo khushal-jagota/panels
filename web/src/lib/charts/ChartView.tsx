@@ -10,7 +10,7 @@ import { Gauge } from './components/gauge';
 import { ProgressCard, TimeBudgetCard, AllocationCard, seriesColor } from './components/indicators';
 import { SeriesLegend } from './components/series-legend';
 import { Bars } from './components/bar-chart';
-import { chartData, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatWrittenReading, writtenFormat, writtenNumber, formatAxisTick, hasWholeAxis, chartReadings, measureHeadlineLabel, frameDays, missingReadingText, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
+import { chartData, chartWeeks, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatWrittenReading, writtenFormat, writtenNumber, formatAxisTick, hasWholeAxis, chartReadings, measureHeadlineLabel, frameDays, missingReadingText, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
 import { usePhoneLayout } from './phoneLayout';
 import './theme.css';
 
@@ -21,6 +21,7 @@ export type ChartViewProps = { block: ChartBlock; values: MeasureValue[]; projec
   today?: string;
   loading?: boolean };
 
+const THINNEST_COLUMN = 6;
 const PLOT_HEIGHT = { compact: 120, regular: 216, wide: 216 };
 
 export function Range({ value, onChange, choices }: { value: string; onChange: (v: string) => void; choices: [string, string][] }) {
@@ -29,12 +30,13 @@ export function Range({ value, onChange, choices }: { value: string; onChange: (
   </button>)}</div>;
 }
 
-function Comparison({ block, data, headline, supporting = false }: { block: ChartBlock; data: LineChartDatum[]; headline: ReturnType<typeof chartHeadline>; supporting?: boolean }) {
+function Comparison({ block, data, headline, supporting = false, note }: { note?: string; block: ChartBlock; data: LineChartDatum[]; headline: ReturnType<typeof chartHeadline>; supporting?: boolean }) {
   const { value, target, label, missingCount } = headline;
   const text = value === undefined ? supporting ? 'Current reading unavailable' : missingReadingText(data, label) : block.expectation && target === undefined ? 'Expected reading unavailable' : comparisonText(block, value, target, headline.point, headline.categorySummary);
   const tone = !block.binding && block.kind === 'progress' && value !== undefined && target !== undefined && value < target ? 'var(--accent-bright)' : colors[chartTone(block, value, target, headline.point, headline.categorySummary)];
   return <div className="comparison" style={{ color: tone }}>{headline.figureLabel && <><span>{headline.figureLabel}</span>{text && ' · '}</>}{text}
     {block.aggregate === 'sum' && !label && value !== undefined && missingCount > 0 && <span className="partial-reading"> · {missingCount} missing {missingCount === 1 ? 'reading' : 'readings'}</span>}
+    {note && <span className="week-note">{(text || headline.figureLabel) && ' · '}{note}</span>}
   </div>;
 }
 
@@ -56,15 +58,24 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   const compact = small || block.placement === 'supporting', foldable = block.placement === 'supporting' && narrow;
   const data = useMemo(() => chartData(block, values, drawn, projection), [block, values, drawn, projection]);
   const authoredSeries = useMemo(() => selectedSeries(block, drawn, projection), [block, drawn, projection]);
-  if (activeKey !== null && !data.some(item => item.key === activeKey)) setActiveKey(null);
+  const daysKey = `${drawn}:${data.length}`;
+  const [thinDays, setThinDays] = useState<{ key: string; width: number } | null>(null);
+  const weeks = useMemo(() => block.kind === 'bar' && thinDays?.key === daysKey ? chartWeeks(block, data, drawn, projection) : undefined, [block, data, drawn, projection, thinDays, daysKey]);
+  const weekNote = weeks && (weeks.averaged ? 'shown by week, average day' : 'shown by week');
+  const columnWidth = (column: number, plot: number) => {
+    if (!weeks && column < THINNEST_COLUMN && thinDays?.key !== daysKey) setThinDays({ key: daysKey, width: plot });
+    else if (weeks && plot > thinDays!.width) setThinDays(null);
+  };
+  const shownData = weeks?.data ?? data;
+  if (activeKey !== null && !shownData.some(item => item.key === activeKey)) setActiveKey(null);
   const selectedRange = categoryRange(projection, drawn);
   const named = (reading: ReturnType<typeof chartHeadline>) => reading.figureLabel ? reading : { ...reading, figureLabel: measureHeadlineLabel(block, reading, today) };
-  const headline = named(chartHeadline(block, data, activeKey, projection, drawn)), summary = named(chartHeadline(block, data, null, projection, drawn));
-  const { value, target } = headline;
+  const headline = named(weeks && activeKey ? chartHeadline(weeks.block, weeks.data, activeKey, projection, weeks.range) : chartHeadline(block, data, activeKey, projection, drawn)), summary = named(chartHeadline(block, data, null, projection, drawn));
+  const { value, target } = headline, headlineBlock = weeks && activeKey ? weeks.block : block;
   const displayBlock = useMemo(() => ({ ...block, target: block.binding || block.measure_id || block.expectation ? target : selectedTarget(block, drawn), domain: selectedDomain(block, drawn) }), [block, drawn, target]);
   // The bar block keeps one identity while the pointer moves, so inspection never redraws the
   // bars.
-  const barBlock = useMemo(() => ({ ...block, domain: selectedDomain(block, drawn) }), [block, drawn]);
+  const barBlock = useMemo(() => ({ ...(weeks?.block ?? block), domain: weeks && !weeks.averaged ? undefined : selectedDomain(block, drawn) }), [block, drawn, weeks]);
   const title = linkLabels(block.title ?? 'Reading');
   const hasRange = !chatSnapshot && choices.length > 1;
   const rangeBelow = usePhoneLayout();
@@ -117,7 +128,7 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
     if (chatSnapshot || block.format?.decimals === undefined) return formatWrittenReading(block, reading);
     return foldable ? formatTrimmedReading(block, reading) : formatReading(block, reading);
   };
-  const counter = (number: number | undefined) => number === undefined ? <span className="missing-value">—</span> : <AnimatedCounter value={number} prefix={block.format?.prefix} suffix={readingSuffix(block)} decimals={block.kind === 'line' ? block.format?.decimals : block.format?.decimals ?? 0} />;
+  const counter = (number: number | undefined) => number === undefined ? <span className="missing-value">—</span> : <AnimatedCounter value={number} prefix={block.format?.prefix} suffix={readingSuffix(block)} decimals={block.kind === 'line' ? block.format?.decimals : headlineBlock.format?.decimals ?? 0} />;
   const range = <Range value={selectedRange?.id ?? drawn} onChange={range => preference({ range })} choices={choices} />;
   let chart: React.ReactNode;
   if (block.kind === 'allocation') chart = <AllocationCard block={block} data={data} series={authoredSeries} range={block.binding ? selectedRange : undefined} activeKey={activeKey} />;
@@ -130,7 +141,7 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
       { from: displayBlock.target! + (block.direction === 'atmost' ? .00001 : 0), tone: block.direction === 'atmost' ? 'danger' : 'success', label: block.direction === 'atmost' ? 'Above limit' : 'On target' },
     ]} />;
   else if (readingless && !chatSnapshot) chart = <LineChart data={loading ? [] : frameDays(block, data, projection, drawn, today)} series={[]} label={title} height={block.kind === 'bar' ? (compact ? PLOT_HEIGHT.compact : PLOT_HEIGHT.regular) : block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} loading={loading} emptyLabel="No data yet" />;
-  else if (block.kind === 'bar') chart = <Bars loading={loading} showLegend={chatSnapshot} block={barBlock} data={data} series={authoredSeries} compact={compact} activeKey={activeKey} onActive={setActive} projection={projection} range={drawn} dateAxis={hasDateAxis(block, data, projection, drawn)} />;
+  else if (block.kind === 'bar') chart = <Bars loading={loading} showLegend={chatSnapshot} block={barBlock} data={shownData} series={authoredSeries} compact={compact} activeKey={activeKey} onActive={setActive} projection={projection} range={weeks?.range ?? drawn} onColumnWidth={columnWidth} dateAxis={!!weeks || hasDateAxis(block, data, projection, drawn)} />;
   else if (block.kind === 'number') chart = null;
   else chart = <LineChart data={data} series={series} label={title} height={block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} domain={displayBlock.domain} integerTicks={hasWholeAxis(block, data, projection, drawn)} markers={data.length <= 14} loading={loading} formatValue={lineValue} formatTick={v => formatAxisTick(block, v)} onActiveChange={(_, datum) => setActive(datum)} emptyLabel="No data yet" hiddenSeries={toggles ? preferences.hidden : undefined} />;
   const toggleLine = (key: string) => preference({ hidden: preferences.hidden.includes(key) ? preferences.hidden.filter(item => item !== key) : [...preferences.hidden, key] });
@@ -142,7 +153,7 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
     const visible = preferences.expanded ? headline : summary;
     const allocation = allocationData(data, authoredSeries, block.binding ? selectedRange : undefined, preferences.expanded ? activeKey : null);
     return <section ref={root} {...trackFocus} className={integrated ? 'integrated-supporting' : undefined}><SupportingMetric title={title} reading={block.kind === 'allocation' && visible.value !== undefined ? formatReading(block, visible.value) : loading ? null : counter(visible.value)}
-      status={loading ? null : <>{block.kind === 'allocation' && visible.value !== undefined && !block.binding ? <><span style={{ color: 'var(--accent-bright)' }}>{allocationSummary(allocation.series, allocation.reading, allocation.summary)}</span></> : <Comparison block={block} data={data} headline={visible} supporting />}</>}
+      status={loading ? null : <>{block.kind === 'allocation' && visible.value !== undefined && !block.binding ? <><span style={{ color: 'var(--accent-bright)' }}>{allocationSummary(allocation.series, allocation.reading, allocation.summary)}</span></> : <Comparison block={headlineBlock} data={data} headline={visible} supporting note={preferences.expanded ? weekNote : undefined} />}</>}
       open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{hasRange && !rangeBelow && <div className="metric-top support-ranges">{range}</div>}{plot}{hasRange && rangeBelow && <div className="range-below">{range}</div>}</SupportingMetric></section>;
   }
   return <article ref={root} {...trackFocus} className={`metric-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact ' : ''}${block.emphasis === 'hero' ? 'hero-card ' : ''}${block.kind === 'gauge' ? 'gauge-card ' : ''}${indicator || block.kind === 'progress' ? `indicator-card ${block.kind}-card` : ''}`}>
@@ -150,8 +161,10 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
     {!chatSnapshot && block.kind !== 'gauge' && !indicator && <div className="headline">
       {block.kind === 'progress' && <div className="caption">Completed</div>}
       <div className={block.kind === 'progress' ? 'meter-value' : 'metric-value'} data-current={loading ? 'loading' : value ?? 'missing'}>{loading ? null : counter(value)}{block.kind === 'progress' && displayBlock.target !== undefined && displayBlock.target > 0 && <span className="meter-denominator">of {formatReading(block, displayBlock.target)}</span>}</div>
-      {(!block.stacked || !!block.binding) && (readingless ? <div className="comparison" /> : <Comparison block={block} data={data} headline={headline} />)}
+      {(!block.stacked || !!block.binding) ? readingless ? <div className="comparison" /> : <Comparison block={headlineBlock} data={data} headline={headline} note={weekNote} />
+        : weekNote && <div className="comparison week-note">{weekNote}</div>}
     </div>}
+    {chatSnapshot && weekNote && <div className="comparison week-note">{weekNote}</div>}
     {plot}
     {(indicator || block.kind === 'gauge') && <>{block.binding && <Comparison block={block} data={data} headline={headline} />}</>}
     {hasRange && rangeBelow && <div className="range-below">{range}</div>}

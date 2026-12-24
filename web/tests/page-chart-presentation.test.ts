@@ -1,5 +1,6 @@
 import {describe,it,expect,vi} from 'vitest';
-import {chartData,hasDateAxis,chartHeadline,chartTone,comparisonText,missingReadingText,readingSuffix,formatReading,formatTrimmedReading,formatAxisTick,inspectedReading,hasWholeAxis,measureHeadlineLabel,frameDays} from '../src/lib/charts/presentation';
+import {chartData,hasDateAxis,chartHeadline,chartTone,comparisonText,missingReadingText,readingSuffix,formatReading,formatTrimmedReading,formatAxisTick,inspectedReading,hasWholeAxis,measureHeadlineLabel,frameDays,chartWeeks} from '../src/lib/charts/presentation';
+import {roundTop} from '../src/lib/charts/components/bar-chart';
 import {updatePageBlock,deadlineTone,deadlineColor} from '../src/lib/pageKit/presentation';
 import type {ChartBlock,MeasureValue,Block} from '../src/lib/pageKit/contracts';
 const chart:ChartBlock={type:'chart',id:'balance',kind:'line',placement:'primary',measure_id:'balance',target:0,direction:'atleast',format:{prefix:'€',decimals:2}};
@@ -290,7 +291,7 @@ it('gives the sidebar tag and tint from a holder headline, and none for a neutra
  expect(headlineTag(null)).toBeNull();
 });
 
-it('keeps the whole card for a chart with no readings or only zeros, and names the parts of a stacked chart',()=>{
+it('keeps the whole card for a chart with no readings or only zeros, and draws a stacked chart without a legend',()=>{
  const authored=(values:(number|null)[][]):ChartBlock=>({type:'chart',id:'parts',kind:'bar',placement:'primary',stacked:true,series:values.map((points,index)=>({name:`Project ${index}`,points:points.map((reading,at)=>({label:`P${at}`,value:reading}))}))});
  const draw=(block:ChartBlock,props:{loading?:boolean}={})=>renderToStaticMarkup(createElement(ChartView,{block,values:[],narrow:false,preferenceKey:`quiet-${block.kind}`,...props}));
  const linked=draw({...chart,title:'[Distance](/files/title)',caption:'[Route](/files/route.html)'});
@@ -317,7 +318,36 @@ it('keeps the whole card for a chart with no readings or only zeros, and names t
  expect(small(true)).not.toMatch(/Current reading unavailable|missing-value/);
  const filled=draw(authored([[3,0],[1,2]]));
  expect(filled).not.toMatch(/No data yet/);
- expect(filled).toMatch(/aria-label="Chart legend"[\s\S]*Project 0[\s\S]*Project 1/);
+ expect(filled).not.toContain('Chart legend');
+ expect(filled).toContain('<canvas');
+});
+
+it('draws named things as rows, with written order, a short list and target verdicts',()=>{
+ const named=(count:number,extra:Partial<ChartBlock>={}):ChartBlock=>({type:'chart',id:'named',kind:'bar',placement:'primary',series:[{name:'Count',points:Array.from({length:count},(_,at)=>({label:`Item ${at}`,value:at}))}],...extra});
+ const draw=(block:ChartBlock)=>renderToStaticMarkup(createElement(ChartView,{block,values:[],narrow:false,preferenceKey:'named'}));
+ const names=(markup:string)=>[...markup.matchAll(/bar-row-name" title="([^"]+)"/g)].map(match=>match[1]);
+ expect(names(draw(named(9)))).toHaveLength(9);
+ const long=draw(named(12));
+ expect(names(long)).toEqual(Array.from({length:8},(_,at)=>`Item ${at}`));
+ expect(long).toContain('Show all 12');
+ expect([...draw(named(3,{target:1})).matchAll(/data-verdict="(\w+)"/g)].map(match=>match[1])).toEqual(['missed','met','met']);
+ expect(draw(named(3,{series:[{name:'Net',points:[{label:'A',value:-1}]}]}))).toContain('<canvas');
+});
+
+it('groups days that do not fit into weeks with a sum or an average day',()=>{
+ const values=(readings:Record<string,number>)=>Object.entries(readings).map(([date,value])=>({measure_id:'m',date,value,status:'value'})) as unknown as MeasureValue[];
+ const days=values({'2026-12-06':1,'2026-12-07':2,'2026-12-08':4});
+ const weeks=(block:ChartBlock)=>{const found=chartWeeks(block,chartData(block,days,'all'),'all')!;return found.data.map(week=>[week.label,week.values.actual,week.values.target]);};
+ const daily:ChartBlock={type:'chart',id:'daily',kind:'bar',placement:'primary',measure_id:'m',target:2};
+ expect(weeks({...daily,aggregate:'sum'})).toEqual([['Week of Nov 30',1,2],['Week of Dec 7',6,4]]);
+ expect(weeks(daily)).toEqual([['Week of Nov 30',1,2],['Week of Dec 7',3,2]]);
+ expect(chartWeeks({...daily,format:{decimals:0}},chartData(daily,values({'2026-12-07':0,'2026-12-08':1,'2026-12-09':0}),'all'),'all')).toMatchObject({block:{format:{decimals:1}},data:[{values:{actual:.3}}]});
+ const weekly=chartData(daily,values({'2026-12-07':2,'2026-12-14':4}),'all');
+ expect(chartWeeks(daily,weekly,'all')).toBeUndefined();
+});
+
+it('puts the top guide line at a tight round number',()=>{
+ expect([0,.3,1,7,43,120,1300].map(roundTop)).toEqual([1,expect.closeTo(.3),1,8,50,120,1500]);
 });
 
 it('gives whole-number axes to whole readings, fits small ones, and says what a measure headline is',()=>{
