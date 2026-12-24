@@ -26,6 +26,8 @@ A message that was only read on its own page counts as read, and leaves the queu
 
 The first visit opens on the summary. Review new and Review skipped each start a pass. The current card stays until the owner acts or the card leaves the queue. Review then chooses the first card left in that pass: the cards that The Boss placed, and then the oldest. The summary stays until the owner starts another pass.
 
+In the browser and desktop app, the top line shows **Refresh** only while the open queue is out of date. That is when another device skipped the open card, which stays on screen, when the last read of the queue failed, or when the server has not answered a check or a read for two seconds, for example after sleep. A press reads the queue in place and starts the pass again at the first card that waits. On the summary it only reads the queue again. The button goes away when the queue is current.
+
 In the browser and desktop app, Skip and the three dots stay together at the right of every card’s top line. The dots open the actions from the Ticket, Manager or Chief page. On narrow panels, the pass switch and then Open move into that menu. Delete asks for confirmation. After deletion or backlog, Review advances to the next card or the summary.
 
 Decisions, replies, read marks and answers use the same commands as their own pages. Each clears only what the card showed. A card takes one snapshot of its messages when it appears. Later messages stay new after Mark read, a reply or Skip, even from the bar under a file.
