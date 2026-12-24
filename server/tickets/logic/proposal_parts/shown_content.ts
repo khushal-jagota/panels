@@ -68,6 +68,8 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[] } {
   const open_names = new Map<string, number>();
   /** Searches that found nothing up to a place. */
   const absent = new Map<string, number>();
+  /** The end of the tag, by each quote that a search met outside a value. */
+  const known_ends = new Map<number, number>();
   let markdown = 0;
   let coded = 0;
   let fence: string | null = null;
@@ -147,7 +149,7 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[] } {
       }
       const name = found[2]?.toLowerCase() ?? '!doctype';
       const known = name === '!doctype' || ELEMENTS.has(name);
-      const end = tag_end(text, part.lastIndex);
+      const end = tag_end(part.lastIndex, line_end);
       if (end < 0 || (!known && end > line_end)) continue;
       pass(at, end);
       if (!known) continue;
@@ -198,6 +200,33 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[] } {
     absent.set(key, text.length);
     return -1;
   }
+  /** After the `>` of a tag, or -1. A quoted value can hold `>` and megabytes of a picture. */
+  function tag_end(from: number, line_end: number): number {
+    const part = /["'<>]/g;
+    part.lastIndex = from;
+    const quotes: number[] = [];
+    let end = -1;
+    for (let found = part.exec(text); found && found[0] !== '<'; found = part.exec(text)) {
+      if (found[0] === '>') {
+        end = part.lastIndex;
+        break;
+      }
+      const known = known_ends.get(found.index);
+      if (known !== undefined) {
+        end = known;
+        break;
+      }
+      quotes.push(found.index);
+      // An apostrophe opens a value only after `=`.
+      if (!/=\s*$/.test(text.slice(Math.max(from, found.index - 8), found.index))) continue;
+      const close = text.indexOf(found[0], part.lastIndex);
+      if (close < 0) break;
+      part.lastIndex = close + 1;
+    }
+    // The pass goes on after a tag that ends on its line, and meets its quotes no more.
+    if (end < 0 || end > line_end) for (const quote of quotes) known_ends.set(quote, end);
+    return end;
+  }
   /** After the backticks that close inline code on the same line, or -1. */
   function code_end(length: number, from: number, line_end: number): number {
     const key = '`'.repeat(Math.min(length, 4));
@@ -210,22 +239,6 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[] } {
     return -1;
   }
 }
-/** After the `>` of a tag, or -1. A quoted value can hold `>` and megabytes of a picture. */
-function tag_end(text: string, from: number): number {
-  const part = /["'<>]/g;
-  part.lastIndex = from;
-  for (let found = part.exec(text); found; found = part.exec(text)) {
-    if (found[0] === '>') return part.lastIndex;
-    if (found[0] === '<') return -1;
-    // An apostrophe opens a value only after `=`.
-    if (!/=\s*$/.test(text.slice(Math.max(from, found.index - 8), found.index))) continue;
-    const end = text.indexOf(found[0], part.lastIndex);
-    if (end < 0) return -1;
-    part.lastIndex = end + 1;
-  }
-  return -1;
-}
-
 /** Elements that close, from the start of a line to the end of a line. */
 interface Piece {
   readonly first: number;

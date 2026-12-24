@@ -60,17 +60,25 @@ test('HTML and image lines are found, and code and placeholders stay text', () =
 
 // Risk: a text that a Worker can file by accident blocks the server for a minute. A scan that starts
 // again at each line took 82 seconds for 400 KB of list items.
-test.each(['<li>Item\n', '<div>\n', '<b ', '<!-- x\n', '<style> ', '<br>\n', '<b a="\n', '` `` '])(
-  'a long text of %j is read in one pass',
-  (piece) => {
-    const text = piece.repeat(1_000_000 / piece.length);
-    const start = performance.now();
-    expect(map_shown_content(text, { html: String, file: (_reference, _name, line) => line })).toBe(
-      text,
-    );
-    expect(performance.now() - start).toBeLessThan(10_000);
-  },
-);
+test.each([
+  '<li>Item\n',
+  '<div>\n',
+  '<b ',
+  '<!-- x\n',
+  '<style> ',
+  '<br>\n',
+  '<b a="\n',
+  '` `` ',
+  `<div class="a' title='b\n`,
+  "<p '='",
+])('a long text of %j is read in one pass', (piece) => {
+  const text = piece.repeat(1_000_000 / piece.length);
+  const start = performance.now();
+  expect(map_shown_content(text, { html: String, file: (_reference, _name, line) => line })).toBe(
+    text,
+  );
+  expect(performance.now() - start).toBeLessThan(10_000);
+});
 
 // Risk: the User reads another version than the Worker proposed, a page runs with the login of the
 // User, or the iPhone app shows a dead name. Gap: free text kept no copies. The real upload
