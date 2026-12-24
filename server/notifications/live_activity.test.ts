@@ -558,7 +558,7 @@ test('HTTP reports require the new inventory contract and only the owner and Chi
     expect(history.statusCode).toBe(200);
     expect(chief.json()).toEqual(history.json());
     expect(history.json().events[0]).toMatchObject({ kind: 'report', count: 1 });
-    expect(history.body).not.toContain('ab12');
+    expect(history.body).not.toContain(JSON.stringify(device.device_token));
   } finally {
     await app.close();
   }
