@@ -28,7 +28,7 @@ final class ShareNoteTextView: UITextView {
         addSubview(placeholder)
     }
 
-    /// Reads lines only until the box is full, so a long note costs the same as a short one.
+    /// Reads paragraphs only until the box is full, never the whole note.
     func measure() {
         placeholder.isHidden = hasText
         measuredWidth = textContainer.size.width

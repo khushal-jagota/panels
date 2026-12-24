@@ -1462,8 +1462,10 @@ comes with it, in the message text.
 
 The photos of one share have the same 3 MiB limit as in the composer. The extension copies them
 to disk first. Then it prepares the smallest first, and each photo gets an equal part of what is left.
-A photo that fits stays as it is. For another photo it chooses the size from its part and reduces the
-source once. The preview comes from the same reduction. It draws the source in strips to limit peak memory.
+A photo that fits stays as it is. For another photo it chooses the size from its part, with the
+JPEG qualities of the composer, and decodes the source once. The preview comes from the same copy, and so does a
+smaller size for a detailed photo that does not fit. It draws the source in strips to limit peak memory.
+Until its turn, a photo shows the small picture that its file holds. A file without one shows an empty dimmed tile.
 An item that cannot be prepared shows a warning and stays out; the rest still send.
 
 The sheet sends while it is open and closes once the server accepts the message. It does
@@ -1481,7 +1483,7 @@ The extension keeps its own client identity and update latch, so the server list
 second iPhone client.
 
 `PanelsShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
-and covers the Try again rule, the updates of a letter and the single reduction of each photo.
+and covers the Try again rule, the updates of a letter and the single read of each photo.
 `ShareNoteTests` runs in the Simulator and covers the height of the note box. `ShareMemoryTests` in `ShareRetryTests.swift` proves that memory does not
 grow with the size of a file. The one-off `ShareTargetTests` walk in `PanelsReview`
 shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to

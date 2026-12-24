@@ -320,8 +320,9 @@ import XCTest
         XCTAssertEqual(updates, 1, "The note is empty again")
     }
 
-    /// Risk: the sheet decodes a photo again for its preview, for each size or for the shared budget.
-    func testEachOfTenPhotosIsShrunkOnceAndTheyFitTogether() async throws {
+    /// Risk: the sheet reads a photo again for its preview, for each size or for the shared budget.
+    /// The noise makes the first size too large.
+    func testEachOfTenPhotosIsReadOnceAndTheyFitTogether() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder); ShareFiles.clear() }
@@ -338,7 +339,7 @@ import XCTest
         let pieces = try items.map { try XCTUnwrap($0.piece) }
         let sizes = try pieces.map { Int(try XCTUnwrap($0.savedFile).byteCount) }
         XCTAssertLessThanOrEqual(sizes.reduce(0, +), ConversationImagePreparation.maximumImageBytes)
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(pieces[0].width), 1600)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(pieces[0].width), 800)
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(pieces[5].savedFile).fileURL(in: ShareFiles.directory)), try Data(contentsOf: small),
                        "A photo that fits stays as it is")
     }
@@ -355,7 +356,7 @@ import XCTest
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
         for y in 0..<height { for x in 0..<width {
-            let at = (y * width + x) * 4, shade = (x / 9 ^ y / 7) & 63
+            let at = (y * width + x) * 4, shade = ((x / 9 ^ y / 7) & 31) + (x &* 7919 ^ y &* 104729 ^ x &* y) % 32
             pixels[at] = UInt8(60 + shade); pixels[at + 1] = UInt8(80 + shade + y * 60 / height); pixels[at + 2] = UInt8(180 - shade)
         } }
         let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil))

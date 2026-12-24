@@ -9,9 +9,7 @@ enum ConversationImagePreparation {
     private static let maximumWorkingDimension = 4096
     private static let validationDimension = 64
     private static let jpegQualities = [0.85, 0.65, 0.45]
-    /// The last one lets almost every photo fit at its first size.
-    private static let sharedQualities = jpegQualities + [0.3]
-    /// Ordinary photos need less than this at the lower qualities, so the first size fits.
+    /// An ordinary photo needs about this at the lowest quality, so its first size fits.
     private static let sharedBytesPerPixel = 0.08
     private static let downscaleNumerator = 3
     private static let downscaleDenominator = 4
@@ -95,10 +93,13 @@ enum ConversationImagePreparation {
         let longest = Double(max(size.width, size.height))
         let fitting = longest * min(1, (Double(budget) / sharedBytesPerPixel / Double(size.width * size.height)).squareRoot())
         var reduced: CGImage?
-        let data = try jpeg(from: max(1, min(maximumWorkingDimension, Int(fitting))), budget: budget, qualities: sharedQualities) { side in
-            imageWorkStarted()
-            // A photo that still does not fit is reduced from the copy, not decoded again.
-            reduced = if let copy = reduced { drawInStrips(copy, orientation: 1, side: side) } else { shareImage(source, side: side) }
+        let data = try jpeg(from: max(1, min(maximumWorkingDimension, Int(fitting))), budget: budget, nextSide: { side, bytes in
+            // A detailed photo does not fit. Its bytes show the size that does.
+            min(side - 1, Int(Double(side) * pow(Double(budget) / Double(bytes), 0.6) * 0.97))
+        }) { side in
+            // The next size comes from the copy, so the photo is not decoded again.
+            if let copy = reduced { reduced = drawInStrips(copy, orientation: 1, side: side) }
+            else { imageWorkStarted(); reduced = shareImage(source, side: side) }
             return reduced
         }
         guard let reduced, let preview = drawInStrips(reduced, orientation: 1, side: min(previewPixels, max(reduced.width, reduced.height)))
@@ -214,7 +215,10 @@ enum ConversationImagePreparation {
     static func shareImage(_ source: CGImageSource, side: Int) -> CGImage? {
         guard let raw = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        return drawInStrips(raw, orientation: properties?[kCGImagePropertyOrientation] as? Int32 ?? 1, side: side)
+        let orientation = properties?[kCGImagePropertyOrientation] as? Int32 ?? 1
+        // The encoder reads this one in parts, so it is never whole in memory.
+        if orientation == 1, max(raw.width, raw.height) == side { return raw }
+        return drawInStrips(raw, orientation: orientation, side: side)
     }
 
     private static func drawInStrips(_ raw: CGImage, orientation: Int32, side: Int) -> CGImage? {
@@ -261,25 +265,27 @@ enum ConversationImagePreparation {
 
     private static func jpeg(_ source: CGImageSource, budget: Int) throws -> Data {
         let size = try pixelSize(source)
-        return try jpeg(from: min(maximumWorkingDimension, max(size.width, size.height)), budget: budget, qualities: jpegQualities) { thumbnail(source, side: $0) }
+        return try jpeg(from: min(maximumWorkingDimension, max(size.width, size.height)), budget: budget, nextSide: { side, _ in side * downscaleNumerator / downscaleDenominator }) { thumbnail(source, side: $0) }
     }
 
-    private static func jpeg(from firstSide: Int, budget: Int, qualities: [Double], render: (Int) -> CGImage?) throws -> Data {
+    private static func jpeg(from firstSide: Int, budget: Int, nextSide: (_ side: Int, _ bytes: Int) -> Int, render: (Int) -> CGImage?) throws -> Data {
         var side = firstSide
         while side > 0 {
+            var bytes = 0
             let encoded: Data? = try autoreleasepool {
                 guard let image = render(side) else { throw Failure.unreadable }
-                for quality in qualities {
+                for quality in jpegQualities {
                     let data = NSMutableData()
                     guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { throw Failure.unreadable }
                     CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
                     guard CGImageDestinationFinalize(destination) else { throw Failure.unreadable }
                     if data.length <= budget { return data as Data }
+                    bytes = data.length
                 }
                 return nil
             }
             if let encoded { return encoded }
-            side = side > 1 ? max(1, side * downscaleNumerator / downscaleDenominator) : 0
+            side = side > 1 ? max(1, nextSide(side, bytes)) : 0
         }
         throw Failure.cannotFit
     }

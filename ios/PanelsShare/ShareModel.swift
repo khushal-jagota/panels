@@ -12,7 +12,7 @@ import Observation
         didSet {
             let hasNote = message.contains { !$0.isWhitespace }
             if hasNote != self.hasNote { self.hasNote = hasNote }
-            startNewMessage()
+            if message != oldValue { startNewMessage() }
         }
     }
     private(set) var hasNote = false
