@@ -20,6 +20,7 @@
     {:else if section === "backends"}<rect x="4" y="5" width="16" height="14" rx="2.75" /><path d="M8 10l2.5 2L8 14M13 14h3" />
     {:else if section === "github"}<circle cx="7" cy="6" r="2.25" /><circle cx="7" cy="18" r="2.25" /><circle cx="17" cy="8.5" r="2.25" /><path d="M7 8.25v7.5M17 10.75c0 3.25-4 3-7 4" />
     {:else if section === "diagnostics"}<path d="M3.5 12h4l2-5 4 10 2-5h5" />
+    {:else if section === "stickers"}<path d="M20 13V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h6z" /><path d="M13 20v-4a3 3 0 0 1 3-3h4M9 9.5v.5M15 9.5v.5" />
     {:else}<rect x="7" y="3.5" width="10" height="17" rx="2.5" /><path d="M11 17.5h2" />{/if}
   </svg>
 {/if}
