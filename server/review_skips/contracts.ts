@@ -35,6 +35,8 @@ export interface ReviewPlace {
   id: string;
   place: number;
   skipped: boolean;
+  /** The proposal on the card when it got its place. */
+  proposal_id: number | null;
   placed_at_ms: number;
 }
 

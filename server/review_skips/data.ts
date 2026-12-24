@@ -6,7 +6,7 @@ import { is_record } from '../core/records.ts';
 import { reviewQueueKey } from '../navigation/views/review.ts';
 import { REVIEW_SKIP_LIMIT } from './contracts.ts';
 import type { ReviewPlace, ReviewSkipEntry, ReviewSkipMarks } from './contracts.ts';
-import { merge_entry } from './logic/marks.ts';
+import { merge_entry, shows_newer } from './logic/marks.ts';
 
 interface Row {
   entry_kind: 'ticket' | 'conversation';
@@ -34,7 +34,7 @@ export function read_review_skips(sql: ReadSql): ReviewSkipEntry[] {
 export function read_review_places(sql: ReadSql): ReviewPlace[] {
   return sql
     .all<Omit<ReviewPlace, 'skipped'> & { skipped: number }>(
-      'SELECT entry_kind AS kind,entry_id AS id,place,skipped,placed_at_ms FROM review_places',
+      'SELECT entry_kind AS kind,entry_id AS id,place,skipped,proposal_id,placed_at_ms FROM review_places',
     )
     .map((row) => ({ ...row, skipped: row.skipped === 1 }));
 }
@@ -45,14 +45,15 @@ export function write_review_skips(tx: TransactionSql, sent: readonly ReviewSkip
   const held = new Map(read_review_skips(tx).map((item) => [key(item), item]));
   for (const item of sent) {
     if (!reviewQueueKey(tx, item, null)) continue;
+    const before = held.get(key(item));
+    const already_skipped = before !== undefined && !shows_newer(before.marks, item.marks);
     // Without this, a card that leaves its pile and returns takes its old place again.
-    if (item.whole)
+    if (item.whole && !already_skipped)
       tx.run('DELETE FROM review_places WHERE entry_kind=? AND entry_id=? AND placed_at_ms<=?', [
         item.kind,
         item.id,
         item.at,
       ]);
-    const before = held.get(key(item));
     const next = before ? merge_entry(before, item) : item;
     held.set(key(item), next);
     tx.run(

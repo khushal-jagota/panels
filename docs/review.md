@@ -89,7 +89,7 @@ The queue comes whole, with no windows and no tail reads, so the counts are exac
 
 The Boss puts cards first with `panels order-review-cards <ID>...`, in the order that he names them. An ID is a Ticket ID, a Manager ID or `chief`. New and skipped cards each go first in their own pile. Cards that already have a place follow the named cards, and all other cards follow oldest first, so a new card goes behind the placed cards. The command changes nothing if one card is not in Review. `--oldest-first` removes every place. `panels review` marks the placed cards.
 
-A Ticket or a conversation has one place, so the message and the question of a Manager move together. A place ends when the wait ends: the owner answers, or the agent replaces its proposal. It also ends when the card moves to the other pile. A card that comes back after an answer goes to its place by waiting time.
+A Ticket or a conversation has one place, so the message and the question of a Manager move together. A place ends when the wait ends: the owner answers, or the agent replaces its proposal. It also ends when the card moves to the other pile. Skip on a card that is already skipped keeps its place. A card that comes back after an answer goes to its place by waiting time.
 
 The server keeps the places in `review_places` and sends the queue in this order. The iPhone shows the entries as they come. The browser sorts its cards with the same rule in `logic/review_cards.ts`.
 

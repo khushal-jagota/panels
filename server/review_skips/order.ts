@@ -39,8 +39,15 @@ export function order_review_cards(
   tx.run('DELETE FROM review_places');
   [...new Set([...named.flatMap(({ entries }) => entries), ...placed])].forEach((entry, place) =>
     tx.run(
-      'INSERT INTO review_places (entry_kind,entry_id,place,skipped,placed_at_ms) VALUES (?,?,?,?,?)',
-      [entry.kind, entry.id, place, entry.skipped ? 1 : 0, now_ms],
+      'INSERT INTO review_places (entry_kind,entry_id,place,skipped,proposal_id,placed_at_ms) VALUES (?,?,?,?,?,?)',
+      [
+        entry.kind,
+        entry.id,
+        place,
+        entry.skipped ? 1 : 0,
+        (entry.kind === 'ticket' && entry.proposal?.proposal_id) || null,
+        now_ms,
+      ],
     ),
   );
 }

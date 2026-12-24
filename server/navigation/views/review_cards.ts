@@ -86,7 +86,11 @@ function combinedMark(parts: readonly ReviewSkipMarks[]): ReviewSkipMarks {
 // A place belongs to one wait in one pile. A later wait starts after the card got its place.
 function keepsPlace(entry: ReviewQueueEntry, held: ReviewPlace): boolean {
   const waited_from = entry.waiting_since === Number.MAX_SAFE_INTEGER ? 0 : entry.waiting_since;
-  return held.skipped === entry.skipped && waited_from * 1000 <= held.placed_at_ms;
+  // An older unread message hides a replaced proposal from the waiting time.
+  const proposal = entry.kind === 'ticket' ? entry.proposal : null;
+  const replaced =
+    proposal !== null && held.proposal_id !== null && proposal.proposal_id !== held.proposal_id;
+  return held.skipped === entry.skipped && !replaced && waited_from * 1000 <= held.placed_at_ms;
 }
 
 function buildEntry(

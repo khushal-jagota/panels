@@ -984,9 +984,30 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
     expect(shown()).toEqual(oldestFirst);
     move('skipped', ticketCard);
     expect(shown()).toEqual(oldestFirst);
+    // Skip on a card that is already skipped keeps its place.
+    order([ticket.id]);
+    move('skipped', ticketCard);
+    skip([{ ...proposal(placed), at: 70_000 }]);
+    expect(shown()).toEqual(ticketFirst);
     // The proposal began to wait at 20 seconds, after this order.
     order([ticket.id], 19_000);
     expect(shown()).toEqual(oldestFirst);
+    // An older unread message keeps the card waiting, but a replaced proposal still ends the place.
+    f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES('parked','codex','fixture','/synthetic','full',0)",
+      );
+      tx.run(
+        "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('parked',1,'message_to_owner','{}',5)",
+      );
+      start_conversation(tx, ticket.id, 'parked');
+    });
+    order(['chief', ticket.id]);
+    const place = () =>
+      f.database.read(read_review_queue).entries.find((entry) => entry.id === ticket.id)!.place;
+    expect(place()).toBe(1);
+    propose(f.database, ticket, 'Replaced proposal', 70);
+    expect(place()).toBe(null);
   } finally {
     await f.app.close();
     f.navigation.close();
