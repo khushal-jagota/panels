@@ -106,9 +106,9 @@ export function createArtifactOnThePage(host: {
     });
   }
 
-  function close(): Promise<void> {
+  function close(fades = true): Promise<void> {
     if (!host.shown()) return Promise.resolve();
-    if (!revealed) {
+    if (!revealed || !fades) {
       show(null);
       return Promise.resolve();
     }

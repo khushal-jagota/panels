@@ -131,11 +131,11 @@ export function deckLayerOut(node: HTMLElement, { deck }: DeckParams): Transitio
   // The card and its parts under the file have left by now. What leaves next is seen. A file that
   // opened on a phone can close on a wide window, so this comes first.
   deck.covering = false;
-  if (viewerFades()) return { duration: 0 };
-  node.setAttribute(LEAVING, "");
-  const tokens = readDeckTokens(node);
   const under = deck.layerExit === "under";
   deck.layerExit = "drop";
+  if (!under && viewerFades()) return { duration: 0 };
+  node.setAttribute(LEAVING, "");
+  const tokens = readDeckTokens(node);
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
   if (under) {
     node.style.zIndex = "-1";

@@ -178,7 +178,7 @@
 
   // A card that leaves the queue by itself gives way to the next one in the same step. A step with
   // no card would put an empty page on the deck.
-  // Under a file the card stays until the file has gone (see afterTheFile).
+  // Under a file the card stays until the file goes (see afterTheFile).
   const shownNow = $derived(queueAvailable && !heldFile && !landing ? reconcileShown(shown, choiceQueue(), (key) => cardsByKey.has(key)) : shown);
   const currentCard = $derived.by<WebReviewCard | null>(() => {
     if (!queueAvailable || shownNow.kind !== 'card') return null;
@@ -292,15 +292,15 @@
     }
   }
 
-  // A decision, reply or Skip made under a file. The file fades back to the card first and the
-  // card holds still for a moment, so the reader sees what they decided on.
-  async function afterTheFile(apply: () => void, phoneExit: 'under' | 'drop'): Promise<void> {
+  // A decision, reply or Skip made under a file. If it finished the card, the file goes under the
+  // next one. If not, the file goes back to the card, which holds still before a part leaves.
+  async function afterTheFile(apply: () => void, exit: 'under' | 'drop'): Promise<void> {
     if (!heldFile || landing) { apply(); return; }
-    if (!viewerFades() || !currentItem) {
-      deck.layerExit = phoneExit;
-      // The file goes under the next card, and the card behind it must not show.
-      if (phoneExit === 'under') screenElement?.querySelector<HTMLElement>("[data-deck-item]:not([data-deck-leaving])")?.style.setProperty("visibility", "hidden");
-      void artifact.close();
+    if (exit === 'under' || !viewerFades() || !currentItem) {
+      deck.layerExit = exit;
+      // The card behind the file must not show.
+      if (exit === 'under') screenElement?.querySelector<HTMLElement>("[data-deck-item]:not([data-deck-leaving])")?.style.setProperty("visibility", "hidden");
+      void artifact.close(exit === 'drop');
       apply();
       return;
     }
@@ -384,18 +384,17 @@
 
   function proposalResolved(identity: string, waits: boolean): void {
     const item = currentItem;
+    const leaves =
+      item?.review_item_type === 'ticket' &&
+      item.proposal !== null &&
+      reviewProposalIdentity(item.proposal) === identity &&
+      item.messages.length === 0 &&
+      !item.ask;
     void afterTheFile(() => {
       keysOn = null;
-      if (
-        item?.review_item_type === 'ticket' &&
-        item.proposal &&
-        reviewProposalIdentity(item.proposal) === identity &&
-        item.messages.length === 0 &&
-        !item.ask
-      )
-        chooseNext(itemKey(item));
+      if (item && leaves) chooseNext(itemKey(item));
       if (!waits) void reviewQueueQuery.refetch();
-    }, item?.review_item_type === 'ticket' && item.messages.length === 0 && !item.ask ? 'under' : 'drop');
+    }, leaves ? 'under' : 'drop');
   }
 
   const artifact = createArtifactOnThePage({

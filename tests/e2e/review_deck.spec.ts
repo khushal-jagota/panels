@@ -490,13 +490,13 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   await expect(file).toHaveCount(0);
   await open();
   await page.evaluate(() => {
-    const state = window as unknown as { __lastCard: { fading: number; hidden: boolean } };
-    state.__lastCard = { fading: 0, hidden: false };
+    const state = window as unknown as { __lastCard: { overFile: boolean; faded: boolean; oldCardSeen: boolean } };
+    state.__lastCard = { overFile: false, faded: false, oldCardSeen: false };
     const frame = () => {
       const leaving = document.querySelector('[data-deck-item][data-deck-leaving]');
-      if (document.querySelector('[data-review-empty]') && document.getAnimations().some((animation) =>
-        (animation.effect as KeyframeEffect).pseudoElement?.startsWith('::view-transition'))) state.__lastCard.fading += 1;
-      if (leaving && getComputedStyle(leaving).visibility === 'hidden') state.__lastCard.hidden = true;
+      if (document.querySelector('[data-review-empty]') && document.querySelector('[data-review-artifact][data-deck-leaving]')) state.__lastCard.overFile = true;
+      if (document.documentElement.hasAttribute('data-artifact-viewer-fade')) state.__lastCard.faded = true;
+      if (leaving ? getComputedStyle(leaving).visibility !== 'hidden' : !document.querySelector('[data-review-artifact], [data-review-empty]')) state.__lastCard.oldCardSeen = true;
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -505,7 +505,7 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   await file.locator('[data-send-back]').click();
   await expect(reviewFront(page).locator('[data-review-empty]')).toBeVisible();
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
-  const last = await page.evaluate(() => (window as unknown as { __lastCard: { fading: number; hidden: boolean } }).__lastCard);
-  // The final page waits until the file has faded, and the card leaves on screen.
-  expect(last).toEqual({ fading: 0, hidden: false });
+  const last = await page.evaluate(() => (window as unknown as { __lastCard: object }).__lastCard);
+  // The final page comes in over the open file, and the card behind the file does not show again.
+  expect(last).toEqual({ overFile: true, faded: false, oldCardSeen: false });
 });

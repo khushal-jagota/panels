@@ -4330,7 +4330,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* The open conversation runs to the panel's top, under the top line, which names it and
    * holds its options; its transcript scrolls away under the line's fade. */
   [data-conversation-dock-state="opened"] > .conversation-layer { padding-top: var(--stage-card-height); }
-  .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting])):not(:has([data-conversation-dock-state="opened"])) > .stage-top-line { visibility: hidden; }
+  .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting], [data-deck-leaving] *)):not(:has([data-conversation-dock-state="opened"])) > .stage-top-line { visibility: hidden; }
   :is(.ticket-reading, .manager-reading) > .ticket-artifact { top: calc(-1 * var(--stage-card-height)); }
   .ticket-artifact-bar {
     flex: none;
