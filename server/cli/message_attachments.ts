@@ -7,6 +7,10 @@ import {
   MESSAGE_ATTACHMENT_PATH,
   message_attachment_path,
 } from '../message_delivery/attachment_transport.ts';
+import {
+  repeated_file_name,
+  repeated_file_sentence,
+} from '../message_delivery/owner_message_files.ts';
 import { with_message_attachment } from '../message_delivery/local_attachment.ts';
 import { MAX_ATTACHMENT_BYTES } from '../conversation/attachment_policy.ts';
 import type { Invocation } from './contracts.ts';
@@ -20,7 +24,10 @@ export async function upload_message_files(
   paths: readonly string[],
 ): Promise<string[]> {
   if (!paths.length) return [];
-  if (target.kind === 'owner') fail_validation(inv, 'Files require an agent recipient.');
+  if (target.kind === 'owner') {
+    const repeated = repeated_file_name(paths.map((path) => basename(path)));
+    if (repeated !== null) fail_validation(inv, repeated_file_sentence(repeated));
+  }
   const machine = executor_client_settings(inv.environment).root;
   const ids = [];
   for (const spec of paths) {

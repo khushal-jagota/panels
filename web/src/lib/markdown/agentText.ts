@@ -84,6 +84,12 @@ export function ticketAddress(id: string): string {
   return `#/workspace/${id}`;
 }
 
+/** The Panels address of a file that an agent named by its path on disk. */
+export function fileAddressOnDisk(address: string): string | null {
+  const file = DISK_FILE.exec(address);
+  return file ? `/files/${file[1]}` : null;
+}
+
 function bareFileHref(path: string): string | null {
   try {
     const target = targetFromHref(path);
@@ -100,12 +106,12 @@ export function linksThroughPanels(source: string): string {
     if (start === undefined || end === undefined) return;
     if (node.type === "link" || node.type === "image") {
       const url = node.url ?? "";
-      const disk = DISK_FILE.exec(url);
+      const disk = fileAddressOnDisk(url);
       const ticket = TICKET_ADDRESS.exec(url);
       const token = source.slice(start, end);
       const open = token.lastIndexOf("](");
       if ((disk || ticket) && open >= 0 && token.endsWith(")")) {
-        edits.push({ start: start + open + 2, end: end - 1, value: disk ? `/files/${disk[1]}` : ticketAddress(ticket![1]) });
+        edits.push({ start: start + open + 2, end: end - 1, value: disk ?? ticketAddress(ticket![1]) });
       } else if (node.type === "link" && /^file:/i.test(url)) {
         const words = (node.children ?? []).map((child) => child.value ?? "").join("").replace(/`/g, "");
         if (words) edits.push({ start, end, value: "`" + words + "`" });

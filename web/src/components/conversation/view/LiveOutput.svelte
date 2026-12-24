@@ -2,7 +2,7 @@
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import type { ThreadOutput } from '../../../lib/conversation/threadOutput';
   import { DiagnosticExpiredError, DIAGNOSTIC_EXPIRED_MESSAGE } from "../../../lib/conversation/diagnosticExpiry";
-  import MarkdownBlock from '../../MarkdownBlock.svelte';
+  import MessagePieces from '../MessagePieces.svelte';
   import { setContext, untrack } from 'svelte';
   import { markdownLinkHrefs } from '../../../lib/markdownPipeline';
   import { targetFromHref } from '../../../lib/filePreview';
@@ -78,6 +78,6 @@
 </script>
 {#if expired}<p class="c2-live-expired" role="status">{DIAGNOSTIC_EXPIRED_MESSAGE}</p>{/if}
 {#if firstTextPending && !text}<span class="c2-live-pending" aria-busy="true" data-conversation-live-output-pending></span>{/if}
-{#if text}<article class="chat-a c2-streaming" data-conversation-row="streaming" data-conversation-stream-arrival={arriving ? "true" : "false"}><MarkdownBlock {text}/></article>{/if}
+{#if text}<article class="chat-a c2-streaming" data-conversation-row="streaming" data-conversation-stream-arrival={arriving ? "true" : "false"}><MessagePieces content={[{ piece: 'text', text }]} conversationId={reader.id} growing/></article>{/if}
 <style>.c2-live-pending { display: none; }
 .c2-live-expired { margin: 0; color: var(--cv-t3); font-family: var(--cv-font); font-size: var(--cv-type-meta); line-height: var(--cv-leading-meta); }</style>

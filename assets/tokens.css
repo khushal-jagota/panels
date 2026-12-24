@@ -137,6 +137,13 @@
   --media-duration-fill: rgb(0 0 0 / 60%);
   --media-duration-pad-block: 2px;
   --media-duration-line-height: 1.5;
+  /* One picture, video or card in a message. A narrow screen has its own sizes, below. */
+  --msg-box-w: 360px;
+  --msg-box-h: 320px;
+  --msg-card-w: 360px;
+  --msg-part-gap: 4px;
+  --msg-gap: 14px;
+  --msg-radius: 18px;
   --media-edge: color-mix(in srgb, var(--text-strong) 10%, transparent);
   --media-viewer-fill: rgb(0 0 0 / 96%);
   --media-viewer-blur: 12px;
@@ -1278,4 +1285,8 @@
   --cv-spinner-track: var(--paper-edge);
   --cv-data-1: #385598;
   --cv-data-2: #b07a1f;
+}
+
+@media (max-width: 720px) {
+  :root { --msg-box-w: 264px; --msg-box-h: 300px; --msg-card-w: 264px; }
 }

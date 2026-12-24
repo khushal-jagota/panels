@@ -63,15 +63,17 @@ export function watchFocusMotion(content: HTMLElement, allowed: (before: Row[], 
       working.node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: fade, delay: duration, fill: 'backwards' });
     }
     for (const row of previous) {
-      const { node, height } = row;
+      const { node } = row;
       const from = old.get(node);
       const dy = travel + oldEdge - edge;
-      if (working && row === reply) {
-        node.animate([
-          { transform: `scale(${working.width / row.width}, ${working.height / height})` },
+      // The bubble of the clock becomes the first bubble of the reply. A reply that starts with a picture fades in.
+      const firstPart = node.querySelector<HTMLElement>('.message-part');
+      if (working && row === reply && firstPart?.matches('.message-words')) {
+        firstPart.animate([
+          { transform: `scale(${working.width / firstPart.offsetWidth}, ${working.height / firstPart.offsetHeight})` },
           { transform: 'none' }
         ], { duration, easing, pseudoElement: '::before' });
-        for (const child of node.querySelectorAll('.markdown-block, .file-preview')) {
+        for (const child of firstPart.querySelectorAll('.markdown-block')) {
           child.animate([{ opacity: 0 }, { opacity: 1 }], { duration: fade, delay: duration * .35, fill: 'backwards' });
         }
       } else if (!from) {
