@@ -521,7 +521,13 @@ function linked(world: World, ticket: string, text: string): string {
 async function each_round_keeps_its_text_files_and_note(world: World) {
   const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
   await world.settle();
-  const text = (round: number) => `Round ${round}. [The plan](artifacts/plan.md)`;
+  // Each way to link to one file. The second is the address of its preview page.
+  const links = [
+    './artifacts/plan.md',
+    `/#/preview?source=ticket&ticket=${ticket}&path=artifacts%2Fplan.md`,
+  ];
+  const text = (round: number) =>
+    `Round ${round}. [The plan](${links[round - 1] ?? 'artifacts/plan.md'})`;
   for (const [index, note] of ['First note.', 'Second note.', null].entries()) {
     write(world, ticket, 'artifacts/plan.md', `Plan ${index + 1}`);
     await world.work(ticket, text(index + 1) + (index === 1 ? ' [Gone](artifacts/gone.md)' : ''));

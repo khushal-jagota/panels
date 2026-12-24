@@ -78,6 +78,8 @@ export interface SentBackProposal {
   copies_due?: true;
   /** Files that the proposal links to and that have no copy. */
   files_without_copy?: string[];
+  /** The address of each copy, by the path that the proposal links to. */
+  copies?: Record<string, string>;
   /** The files that came with the note. */
   note_files?: SentBackNoteFile[];
 }

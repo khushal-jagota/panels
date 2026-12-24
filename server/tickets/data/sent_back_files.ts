@@ -4,8 +4,8 @@ import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { Ticket } from '../contracts.ts';
 import * as codec from '../logic/fields_codec.ts';
 import { filed_address } from '../logic/proposal_parts/addresses.ts';
-import { move_links } from '../logic/proposal_parts/linked_files.ts';
-import { has_current_filed_text, read_filed_texts, stage_structure } from './filed_texts.ts';
+import { linked_files, move_links } from '../logic/proposal_parts/linked_files.ts';
+import { has_current_filed_text, stage_structure } from './filed_texts.ts';
 
 /** The round that the send back ended, right before the present one. */
 export function sent_back_round(ticket: Ticket) {
@@ -31,11 +31,7 @@ export function tickets_with_copies_due(sql: ReadSql): string[] {
 /** A quick look, so that the decision reads no file and does not parse a long text. */
 export function may_need_copies(sql: ReadSql, ticket: Ticket): boolean {
   const { field, body } = ticket.pending_proposal!;
-  return (
-    body.includes('artifacts/') ||
-    body.includes(`/files/tickets/${ticket.id}/`) ||
-    keeps_parts(sql, ticket, field)
-  );
+  return body.includes('artifacts') || body.includes(ticket.id) || keeps_parts(sql, ticket, field);
 }
 function keeps_parts(sql: ReadSql, ticket: Ticket, field: string): boolean {
   const stage = ticket.workflow.stages.find((s) => s.gating_field === field)!;
@@ -77,18 +73,17 @@ export function record_sent_back_files(
     o.copies.map((c) => [c.path, filed_address(ticket.id, c.stored_file_id, c.path)]),
   );
   const plain = move_links(ticket.id, ticket.field_values[field]!, addresses);
+  // A link that still opens the file of the Worker has no copy, whatever the reason.
+  const files_without_copy = [
+    ...new Set([...o.files_without_copy, ...linked_files(ticket.id, plain)]),
+  ];
   const kept = [...o.copies, ...o.note_files];
   if (kept.length) {
-    const filed = read_filed_texts(tx, ticket.id).get(field);
+    // A filed text with parts stays as it was: its parts have limits, and name their files by path.
     tx.run(
       `INSERT INTO ticket_filed_texts(ticket_id,field,filed_text,plain_sha256,edited_at) VALUES(?,?,?,?,NULL)
-       ON CONFLICT DO UPDATE SET filed_text=excluded.filed_text,plain_sha256=excluded.plain_sha256`,
-      [
-        ticket.id,
-        field,
-        filed ? move_links(ticket.id, filed.text, addresses) : plain,
-        createHash('sha256').update(plain).digest('hex'),
-      ],
+       ON CONFLICT DO UPDATE SET plain_sha256=excluded.plain_sha256`,
+      [ticket.id, field, plain, createHash('sha256').update(plain).digest('hex')],
     );
     for (const copy of kept)
       tx.run('INSERT INTO ticket_filed_files VALUES(?,?,?,?,?,?)', [
@@ -119,9 +114,8 @@ export function record_sent_back_files(
           ...approval,
           sent_back: {
             operation_id: o.operation_id,
-            ...(o.files_without_copy.length
-              ? { files_without_copy: [...o.files_without_copy] }
-              : {}),
+            ...(files_without_copy.length ? { files_without_copy } : {}),
+            ...(o.copies.length ? { copies: Object.fromEntries(addresses) } : {}),
             ...(o.note_files.length
               ? {
                   note_files: o.note_files.map((file) => ({
