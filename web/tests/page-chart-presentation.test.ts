@@ -1,5 +1,6 @@
 import {describe,it,expect,vi} from 'vitest';
 import {chartData,hasDateAxis,chartHeadline,chartTone,comparisonText,missingReadingText,readingSuffix,formatReading,formatTrimmedReading,formatAxisTick,inspectedReading,hasWholeAxis,measureHeadlineLabel,frameDays,chartWeeks} from '../src/lib/charts/presentation';
+import {mergeParts,type ChartPart} from '../src/lib/pageKit/chartParts';
 import {roundTop} from '../src/lib/charts/components/bar-chart';
 import {updatePageBlock,deadlineTone,deadlineColor} from '../src/lib/pageKit/presentation';
 import type {ChartBlock,MeasureValue,Block} from '../src/lib/pageKit/contracts';
@@ -344,6 +345,29 @@ it('groups days that do not fit into weeks with a sum or an average day',()=>{
  expect(chartWeeks({...daily,format:{decimals:0}},chartData(daily,values({'2026-12-07':0,'2026-12-08':1,'2026-12-09':0}),'all'),'all')).toMatchObject({block:{format:{decimals:1}},data:[{values:{actual:.3}}]});
  const weekly=chartData(daily,values({'2026-12-07':2,'2026-12-14':4}),'all');
  expect(chartWeeks(daily,weekly,'all')).toBeUndefined();
+});
+
+it('averages a stacked snapshot by week, so its total stays the size of a day',()=>{
+ const day=(at:number)=>`2026-12-${String(7+at).padStart(2,'0')}`;
+ const open=(name:string,readings:(number|null)[])=>({name,points:readings.map((reading,at)=>({label:day(at),value:reading}))});
+ const snapshot=(series:ChartBlock['series'],extra:Partial<ChartBlock>={}):ChartBlock=>({type:'chart',id:'open',kind:'bar',placement:'primary',stacked:true,series,...extra});
+ const week=(block:ChartBlock)=>chartWeeks(block,chartData(block,[],'all'),'all')!.data[0].values;
+ const steady=[open('A',Array(7).fill(30)),open('B',Array(7).fill(12))];
+ expect(week(snapshot(steady))).toEqual({actual:30,B:12});
+ expect(week(snapshot(steady,{aggregate:'sum'}))).toEqual({actual:210,B:84});
+ expect(week(snapshot([open('A',[30,30,null]),open('B',[null,10,null])]))).toEqual({actual:30,B:5});
+});
+
+it('groups a live stacked chart saved as Daily when its weekly readings arrive, and never named things',()=>{
+ const read=(quantity:number)=>({status:'value',value:quantity,numerator:null,denominator:null,partial:false,missing_dates:[],reasons:[]});
+ const range=(id:string,dates:(string|null)[])=>({id,label:id,first_date:'2026-12-06',last_date:'2026-12-09',axis:dates[0]===null?'category':'date',summary:{actual:read(1)},point_summaries:[],series:[{key:'a',label:'A',summary:read(1),points:dates.map((date,at)=>({key:date??`k${at}`,label:date??`Name ${at}`,date,actual:read(at+1)}))}]});
+ const part=(...ranges:ReturnType<typeof range>[])=>({values:[],sources:[],charts:{live:{kind:'category',today:'2026-12-09',timezone:'UTC',range_choices:['daily','weekly','monthly'],ranges,dataset_results:[],measure_values:[]}}}) as unknown as ChartPart;
+ const live:ChartBlock={type:'chart',id:'live',kind:'bar',placement:'primary',stacked:true,binding:{} as never};
+ const weeks=(id:string,...parts:ChartPart[])=>{const projection=mergeParts(parts,()=>undefined)!.charts.live;return chartWeeks(live,chartData(live,[],id,projection),id,projection)?.data.map(item=>[item.label,item.values.a]);};
+ const daily=part(range('daily',['2026-12-06','2026-12-07','2026-12-08','2026-12-09'])),rest=part(range('weekly',['2026-11-23','2026-11-30','2026-12-07']));
+ expect(weeks('daily',daily)).toBeUndefined();
+ expect(weeks('daily',daily,rest)).toEqual([['Week of Nov 30',2],['Week of Dec 7',3]]);
+ expect(weeks('month',part(range('month',[null,null,null])),rest)).toBeUndefined();
 });
 
 it('puts the top guide line at a tight round number',()=>{

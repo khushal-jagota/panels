@@ -267,7 +267,7 @@ export function chartWeeks(block: ChartBlock, data: LineChartDatum[], range: str
     const since = weekStart(days.first_date), weeks = chartData(block, [], 'weekly', projection).filter(week => week.key >= since);
     return weeks.length && weeks.length < data.length ? { block, data: weeks, range: 'weekly', averaged: false } : undefined;
   }
-  const averaged = block.aggregate !== 'sum' && !block.stacked, grouped = new Map<string, LineChartDatum[]>();
+  const averaged = block.aggregate !== 'sum', grouped = new Map<string, LineChartDatum[]>();
   for (const datum of data) grouped.set(weekStart(datum.key), [...grouped.get(weekStart(datum.key)) ?? [], datum]);
   if (grouped.size >= data.length) return undefined;
   const keys = [...new Set(data.flatMap(datum => Object.keys(datum.values)))];
@@ -277,8 +277,10 @@ export function chartWeeks(block: ChartBlock, data: LineChartDatum[], range: str
   const weeks = [...grouped].map(([monday, days]): LineChartDatum => ({
     key: `week:${monday}`, ...periodLabels('weekly', monday),
     values: Object.fromEntries(keys.map(key => {
+      // The parts of a stacked chart share the same days, so they still add up to the average total.
+      const read = days.filter(day => block.stacked && key !== 'target' ? chartReadings([day]).length > 0 : day.values[key] !== undefined).length;
       const known = days.flatMap(day => day.values[key] === undefined ? [] : [day.values[key]!]), sum = known.reduce((total, value) => total + value, 0);
-      return [key, !known.length ? undefined : averaged ? Number((sum / known.length).toFixed(decimals)) : sum];
+      return [key, !known.length ? undefined : averaged ? Number((sum / read).toFixed(decimals)) : sum];
     })),
   }));
   // The verdict of a week compares its own reading with its own target.

@@ -22,7 +22,7 @@ export function NamedRows({ data, valueKey, sorted, domain, toneOf, activeKey, o
       const value = datum.values[valueKey], target = datum.values.target, tone = toneOf(datum), reading = value === undefined ? '—' : format(value);
       return <button type="button" className="bar-row" key={datum.key} data-active={datum.key === activeKey || undefined}
         aria-label={`${datum.label}: ${value === undefined ? 'No reading' : reading}${target === undefined ? '' : `, target ${format(target)}`}`}
-        onPointerEnter={() => onActive(datum)} onPointerLeave={event => { if (event.pointerType === 'mouse') onActive(null); }} onFocus={() => onActive(datum)} onBlur={() => onActive(null)}>
+        onPointerEnter={event => { if (event.pointerType !== 'touch') onActive(datum); }} onPointerLeave={event => { if (event.pointerType !== 'touch') onActive(null); }} onClick={event => event.currentTarget.focus()} onFocus={() => onActive(datum)} onBlur={() => onActive(null)}>
         <span className="bar-row-name" title={datum.label}>{datum.label}</span>
         <span className="bar-row-track">
           <motion.span className="bar-row-fill" data-verdict={tone === 'good' ? 'met' : tone === 'neutral' ? 'unknown' : 'missed'}
@@ -32,9 +32,9 @@ export function NamedRows({ data, valueKey, sorted, domain, toneOf, activeKey, o
         </span>
         <span className="bar-row-value">{reading}</span>
       </button>;
-    })}</div>
+    })}
     {domain && <div className="bar-rows-scale" aria-hidden="true"><span /><span><i style={{ left: 0 }}>{formatScale(low)}</i>
-      {scaleTarget !== undefined && <i style={{ left: `${share(scaleTarget)}%` }}>target {formatScale(scaleTarget)}</i>}</span><span /></div>}
+      {scaleTarget !== undefined && <i style={{ left: `${share(scaleTarget)}%` }}>target {formatScale(scaleTarget)}</i>}</span><span /></div>}</div>
     {long && <button type="button" className="bar-rows-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${items.length}`}</button>}
   </>;
 }
