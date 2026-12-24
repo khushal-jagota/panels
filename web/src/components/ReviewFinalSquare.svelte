@@ -46,6 +46,7 @@
 
   import type { AvatarsResponse } from "../../../server/managers/contracts";
   import { canvasPixels, feltLook, loadFelt } from "../lib/avatars/felt";
+  import { characterTone } from "../lib/avatars/tone";
   import { followPointer, registerAvatar, releaseAvatar } from "../lib/avatars/motion";
   import { fitPortrait, placeSquare, squarePortrait } from "../lib/review/finalSquare";
 
@@ -62,7 +63,7 @@
   let square = $state<HTMLElement | null>(null);
   let canvas: HTMLCanvasElement;
   const drawn = $derived(avatars && squarePortrait(avatars, portraitDraw));
-  const portrait = $derived(drawn && feltLook(drawn.avatar, place.dye, drawn.black_and_white));
+  const portrait = $derived(drawn && { ...feltLook(drawn.avatar, place.dye, drawn.black_and_white), tone: characterTone() });
 
   $effect(() => {
     if (square && finalPage) return placeSquare(square, finalPage, spot, place.size);

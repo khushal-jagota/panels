@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { AVATAR_CHARACTERS, AVATAR_EYES, CHARACTERS_SHOWN, EYES_SHOWN, MANAGER_COLOURS, type AvatarColour } from "../../../../server/managers/logic/avatar";
   import { saveAvatar, setDraft, shownAvatar } from "../../lib/avatars/avatars.svelte";
+  import { characterTone } from "../../lib/avatars/tone";
   import { canvasPixels, colourIndex, loadFelt, paintFelt } from "../../lib/avatars/felt";
   import { AVATAR_COLOUR_NAMES, avatarLabel, BRIGHT_COLOURS } from "../../lib/avatars/labels";
   import { queries } from "../../lib/queryCatalogue";
@@ -41,7 +42,7 @@
   onMount(() => { void Promise.all(AVATAR_CHARACTERS.map(character => loadFelt(character))).then(() => { artReady = true; }, () => undefined); });
   $effect(() => {
     if (!artReady || !look) return;
-    const now = { character: AVATAR_CHARACTERS.indexOf(look.avatar.character), eyes: AVATAR_EYES.indexOf(look.avatar.eyes), colour: colourIndex(look.colour) };
+    const now = { character: AVATAR_CHARACTERS.indexOf(look.avatar.character), eyes: AVATAR_EYES.indexOf(look.avatar.eyes), colour: colourIndex(look.colour), tone: characterTone() };
     AVATAR_CHARACTERS.forEach((key, character) => paintFelt(canvases[key]!, TILE, "choice", { ...now, character }));
     AVATAR_EYES.forEach((key, eyes) => paintFelt(canvases[key]!, TILE, "eyes", { ...now, eyes }));
   });

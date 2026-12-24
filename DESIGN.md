@@ -181,7 +181,8 @@ character lives in the frame (the seams, the dark ground between the panels) and
   The phone layout keeps larger sizes: an 18/24 name at a 72 px inset, a 60 px header, a 96 px card with a 104 or 88 px avatar (72 px above a name), a 4 px gap and foot, and cards 8 px apart.
 - **Each device chooses how strong the colour is.** Settings → Appearance → Colour offers Full, Calm (the default) and Still. It applies on screens over 720 px. The phone layout and the iPhone app do not have it.
   The frame shows 100% of its colour in Full, 70% in dark and 45% in light in Calm, and none in Still. Still thus shows no fade, pulse or colour preview in the frame.
-  The background of a big card that is pointed at or selected takes 80% of the scene colour in Full and 45% in Calm and Still. Its picture is a little less saturated. Avatars, crews, marks and the Review count keep their full colour.
+  The background of a big card that is pointed at or selected takes 80% of the scene colour in Full and 45% in Calm and Still. Its picture is a little less saturated. Marks and the Review count keep their full colour.
+  The characters and crews also tone down (`lib/avatars/tone.ts`): slightly in Full, and one step more in Calm and Still. Each keeps all its own colours, and a loud colour comes down the most. Black and white wins over the tone. The phone layout and the website show the felt as it is drawn.
 - **The User is the plainest member of the staff family.** One still drawing (`lib/avatars/user.ts`): Pale oat
   in dark mode, warm gray in light mode. It has no colour family, and the Manager editor does not offer it. It shows only
   where someone can change or choose a Reviewer: 20 px on the Reviewer key of an unfinished stage, in its list and in the
