@@ -44,7 +44,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertEqual(actions.menu, [.switchAccount, .signOut])
         XCTAssertEqual(BackendRowActions([machines[1]], signsOut: true).menu, [])
         XCTAssertEqual(BackendWords.logins(machines.map { ($0.name, $0.available, $0.card) }),
-                       "Signed in as ana@work.example on in, Signed out on out, Sign-in not confirmed on unsure, away is away")
+                       "Signed in as ana@work.example on in. Signed out on out. Sign-in not confirmed on unsure. away is away")
         // With `readiness`, the login is the home's: a clean model list proves none.
         func card(_ state: String) throws -> BackendCard {
             let json = #"{"backend_key":"codex","installed":true,"can_sign_in":true,"available_models":[{"model_id":"a"}],"diagnoses":[],"identity":null,"readiness":{"selectable":true,"reason":null,"login":{"state":"\#(state)","last_good_at":null,"stale":false,"reason":null},"models":{"last_good_at":null,"stale":false,"reason":null}}}"#

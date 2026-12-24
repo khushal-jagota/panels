@@ -319,7 +319,7 @@ final class ReviewQueueTests: XCTestCase {
         let outbox = Outbox(store: store)
         let gone = TicketProposal(field: "plan", body: "Gone", proposedBy: "worker", createdAt: 9, proposalID: 3)
         let retried = TicketProposal(field: "plan", body: "Again", proposedBy: "worker", createdAt: 1, proposalID: 1)
-        try outbox.save(PendingWork(id: "refused", created: .now, kind: .approval, state: .failed, note: "Not sent. Moved", ticketID: "z", proposal: gone), server: "a")
+        try outbox.save(PendingWork(id: "refused", created: .now, kind: .approval, state: .failed, note: "Not sent · moved", ticketID: "z", proposal: gone), server: "a")
         try outbox.save(PendingWork(id: "first", created: .now, kind: .approval, state: .failed, note: "Not sent", ticketID: "a", proposal: retried), server: "a")
         try outbox.save(PendingWork(id: "second", created: .now, kind: .approval, ticketID: "a", proposal: retried), server: "a")
         let refusals = ReviewSavedWork.refusals(outbox.reviewSummaries("a"), live: [proposal], title: { $0.ticketID == "z" ? "Moved Ticket" : nil }, waits: { _ in true })

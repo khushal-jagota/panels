@@ -59,7 +59,7 @@ enum BackendWords {
             parts.append(status)
         }
         if let readAt = card?.readAt { parts.append("Read at " + readTime(readAt, now: now)) }
-        return parts.joined(separator: ", ")
+        return parts.dropFirst().reduce(parts[0]) { $0 + ($0.hasSuffix(".") ? " " : ", ") + $1 }
     }
 
     static func readFailure(_ label: String, machine: String, readAt: String?, now: Date = .now) -> String {
@@ -90,7 +90,7 @@ enum BackendWords {
         guard !groups.isEmpty else { return nil }
         return groups.map { text, names in
             text == "away" ? "\(SavedSchedule.list(names)) \(names.count > 1 ? "are" : "is") away" : "\(text) on \(SavedSchedule.list(names))"
-        }.joined(separator: ", ")
+        }.joined(separator: ". ")
     }
 }
 

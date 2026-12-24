@@ -99,7 +99,7 @@ struct VPSView: View {
             if groups.count > shownGroups {
                 Button("Load more processes") { shownGroups += Self.page }.listRowBackground(PanelsTheme.raised)
             }
-        } header: { SettingsHeading("\(processes.map { "\($0.total) processes" } ?? "Processes") by share of the machine") }
+        } header: { SettingsHeading("\(processes.map { "\($0.total) \($0.total == 1 ? "process" : "processes")" } ?? "Processes") by share of the machine") }
     }
 
     private func workload(_ name: String, detail: String?, values: [String], share: Double) -> some View {

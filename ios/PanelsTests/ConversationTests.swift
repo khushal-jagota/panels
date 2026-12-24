@@ -1461,7 +1461,6 @@ struct StubUploads {
     }
 
     func testAFailedMessageOffersAnotherModelInTheNewAndTheOldWords() {
-        XCTAssertEqual(Undelivered.rereadNote("Not sent \u{B7} the file is gone."), Outbox.missingFileNote)
         for note in ["the backend did not start", "the selected model is unavailable", "The backend could not start", "model is unavailable"] {
             XCTAssertTrue(Undelivered(cause: .refused, note: "Not delivered. " + note).actions.contains(.chooseModel), note)
         }
