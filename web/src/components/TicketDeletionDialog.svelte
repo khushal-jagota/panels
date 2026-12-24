@@ -25,6 +25,8 @@
   const heading = $props.id();
   let dialog: HTMLDialogElement;
   let view = $state.raw<State>({ kind: "pending", label: "" });
+  // What a screen reader hears while the confirmation stays up and its button spins.
+  let deleting = $state("");
   let ticketId: string;
   let managerId: string | null;
 
@@ -36,12 +38,13 @@
     if (dialog.open) return;
     ticketId = id;
     managerId = manager;
+    deleting = "";
     openDialog(dialog, { away: POP_AWAY });
     void read("initial");
   }
 
   function cancel(): void {
-    if (view.kind !== "pending") void closeDialog(dialog, { away: POP_AWAY });
+    if (view.kind !== "pending" && !deleting) void closeDialog(dialog, { away: POP_AWAY });
   }
 
   function finish(): void {
@@ -51,6 +54,7 @@
 
   async function present(next: State): Promise<void> {
     view = next;
+    deleting = "";
     await tick();
     dialog.querySelector("button")?.focus();
   }
@@ -62,7 +66,7 @@
   }
 
   async function read(reason: "initial" | "changed" | "check"): Promise<void> {
-    view = { kind: "pending", label: "Checking task…" };
+    if (!deleting) view = { kind: "pending", label: "Checking task…" };
     try {
       if (!navigator.onLine) return present(reason === "check" ? { kind: "unknown" } : { kind: "error", message: offline });
       const preview = await fetchJson<TicketDeletionPreview>(path() + "/deletion", {
@@ -82,10 +86,10 @@
   }
 
   async function remove(): Promise<void> {
-    if (view.kind !== "confirm") return;
+    if (view.kind !== "confirm" || deleting) return;
     if (!navigator.onLine) return present({ kind: "error", message: offline });
     const { stop_required, confirmation } = view.preview;
-    view = { kind: "pending", label: stop_required ? "Stopping and deleting task…" : "Deleting task…" };
+    deleting = stop_required ? "Stopping and deleting task…" : "Deleting task…";
     const query = new URLSearchParams({ confirmation });
     try {
       const result = await mutateJson<TicketDeletion & { ok: true }>(path() + "?" + query, {
@@ -126,13 +130,18 @@
       {/if}
     </div>
     <footer>
-      <Button variant="ghost" onclick={cancel}>{view.kind === "error" ? "Close" : "Cancel"}</Button>
+      <Button variant="ghost" disabled={!!deleting} onclick={cancel}>{view.kind === "error" ? "Close" : "Cancel"}</Button>
       {#if view.kind === "confirm"}
-        <Button class="delete-ticket" onclick={remove}>{view.preview.stop_required ? "Stop and delete" : "Delete"}</Button>
+        <!-- Not `disabled`: the button keeps the focus while it spins. -->
+        <Button class="delete-ticket" aria-disabled={!!deleting} onclick={remove}>
+          <span class:hidden={deleting}>{view.preview.stop_required ? "Stop and delete" : "Delete"}</span>
+          {#if deleting}<span class="spinner" aria-hidden="true"></span>{/if}
+        </Button>
       {:else if view.kind === "unknown"}
         <Button variant="primary" onclick={() => read("check")}>Check again</Button>
       {/if}
     </footer>
+    <span class="sr-only" role="status">{deleting}</span>
   {/if}
 </dialog>
 
@@ -144,4 +153,10 @@
   .warning { color:var(--accent-attention); }
   footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-2); margin-top:var(--space-5); }
   footer :global(.button.delete-ticket) { color:var(--accent-error); background-color:var(--error-surface); }
+  footer :global(.button.delete-ticket) { position:relative; }
+  footer :global(.button.delete-ticket[aria-disabled="true"]) { cursor:default; }
+  .hidden { visibility:hidden; }
+  .sr-only { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+  .spinner { position:absolute; inset:0; margin:auto; width:12px; height:12px; box-sizing:border-box; border:1.5px solid currentColor; border-right-color:transparent; border-radius:var(--radius-pill); animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation:none; } }
 </style>
