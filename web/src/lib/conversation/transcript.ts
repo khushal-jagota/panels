@@ -270,9 +270,6 @@ export type TranscriptStatus = {
    *  It is said, not offered as a control: only things the person can actually do. */
   next?: string | null;
   brief?: string | null;
-  /** Whether the backend's own words are shown open. They are when the sentence above
-   *  could not name a cause, so the words are the only explanation there is. */
-  detailOpen?: boolean;
   /** The one real next step the status offers as a control, when there is one the person
    *  can take from the thread. "choose-model" opens the composer's model picker.
    *  "new-conversation" is in the conversation's own menu, so a failed turn says `next` under
@@ -345,8 +342,7 @@ export function turnEndingStatus(
       detail: said,
       next: cause ? cause[2](said ?? "") : "Send a message to try again.",
       action: cause?.[3] ?? null,
-      brief: cause?.[3] === "choose-model" ? rateLimitBrief(said ?? "") : null,
-      detailOpen: cause === undefined
+      brief: cause?.[3] === "choose-model" ? rateLimitBrief(said ?? "") : null
     };
   }
   if (ending === "interrupted") {

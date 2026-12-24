@@ -5,9 +5,11 @@ import UIKit
 @MainActor @Observable final class ConversationOpenedRows {
     private var changed: Set<String> = []
     func isOpen(_ row: ConversationRow) -> Binding<Bool> {
-        let id = row.id, arrivesOpen = row.presentation == .credential
-        return Binding(get: { self.changed.contains(id) != arrivesOpen },
-                       set: { if $0 != arrivesOpen { self.changed.insert(id) } else { self.changed.remove(id) } })
+        isOpen(row.id, arrivesOpen: row.presentation == .credential)
+    }
+    func isOpen(_ id: String, arrivesOpen: Bool = false) -> Binding<Bool> {
+        Binding(get: { self.changed.contains(id) != arrivesOpen },
+                set: { if $0 != arrivesOpen { self.changed.insert(id) } else { self.changed.remove(id) } })
     }
 
     private(set) var fullOutputs: [Int: String] = [:]
@@ -326,17 +328,17 @@ struct ConversationTranscriptRow: View {
                 let line = ConversationItemPresentation.ask(body, current: row.item.map { model.isCurrentRequest(body, rowKey: $0.key) } == true,
                                                             activityUnknown: activityUnknown, machine: machineName)
                 let command = body.kind == "permission_ask" ? body.detail?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+                let words = ConversationItemPresentation.askRecord(body, machine: machineName)
+                let waiting = body.state == "live" && body.answerFate == nil
                 VStack(alignment: .leading, spacing: 0) {
-                    if let command, !command.isEmpty {
-                        ConversationItemRow(line: line, turning: !activityUnknown, open: $open) {
-                            ConversationItemWords(command)
+                    ConversationItemRow(line: line, turning: !activityUnknown,
+                                        opens: command?.isEmpty == false || (!waiting && words != nil), open: $open) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if !waiting, let words { ConversationItemWords { InlineProse(words) } }
+                            if let command, !command.isEmpty { ConversationItemWords(command) }
                         }
-                    } else {
-                        ConversationItemRow(line: line, turning: !activityUnknown)
                     }
-                    if let words = ConversationItemPresentation.askRecord(body, machine: machineName) {
-                        InlineProse(words).font(ConversationTypography.body).conversationNote()
-                    }
+                    if waiting, let words { InlineProse(words).font(ConversationTypography.body).conversationNote() }
                 }
                 .accessibilityIdentifier("conversation-ask")
             case "turn_ended" where body.ending == "failed":
@@ -361,13 +363,12 @@ struct ConversationTranscriptRow: View {
     }
 
     @ViewBuilder private func itemWithWords(_ line: ConversationItemLine, words: String?, copies: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let words, !words.isEmpty {
-                ConversationItemRow(line: line, turning: !activityUnknown, copyText: copies ? { words } : nil)
-                InlineProse(words).conversationNote()
-            } else {
-                ConversationItemRow(line: line, turning: !activityUnknown)
+        if let words, !words.isEmpty {
+            ConversationItemRow(line: line, turning: !activityUnknown, open: $open, copyText: copies ? { words } : nil) {
+                ConversationItemWords { InlineProse(words) }
             }
+        } else {
+            ConversationItemRow(line: line, turning: !activityUnknown)
         }
     }
 
@@ -413,9 +414,8 @@ struct ConversationTranscriptRow: View {
             agentMessage(ConversationItemPresentation.messageSent(body, name: agentName(body.recipient, label: nil)), body: body,
                          failure: ConversationItemPresentation.sentFailureSentence(body.deliveryFailure), principal: body.recipient)
         } else if let body = row.body, body.isPrompt, !row.own, body.isFromPanels {
-            VStack(alignment: .leading, spacing: 0) {
-                ConversationItemRow(line: ConversationItemPresentation.panelsMessage())
-                pieces.conversationNote()
+            ConversationItemRow(line: ConversationItemPresentation.panelsMessage(), open: $open) {
+                ConversationItemWords { pieces }
             }
             .accessibilityIdentifier("conversation-panels-message")
         } else if let body = row.body, body.isPrompt, !row.own {
@@ -431,34 +431,32 @@ struct ConversationTranscriptRow: View {
     @ViewBuilder private func workerStep(_ opener: ConversationBody.WorkerStep) -> some View {
         let shown = ConversationItemPresentation.workerStep(opener, lens: model.lens, failed: row.drawnNote != nil)
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(shown.decisions.enumerated()), id: \.offset) { _, decision in
-                ConversationItemRow(line: ConversationItemPresentation.stepDecision(decision))
-                    .accessibilityIdentifier("conversation-step-decision")
-                let note = decision.note.flatMap { $0.isEmpty ? nil : ConversationBody.Piece(piece: "text", text: $0, fileName: nil) }
-                let said = (note.map { [$0] } ?? []) + decision.attachments
-                if !said.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(Array(said.enumerated()), id: \.offset) { _, piece in
-                            if piece.piece == "text" { markdown(piece.text ?? "") }
-                            else { ConversationMediaTile(.attached(piece, conversationID: model.conversationID)) }
-                        }
-                    }
-                    .conversationNote()
-                    .accessibilityIdentifier("conversation-step-decision-note")
+            ForEach(Array(shown.decisions.enumerated()), id: \.offset) { index, decision in
+                let note = decision.note ?? ""
+                // One step can carry several decisions, so each keeps its own open state.
+                ConversationItemRow(line: ConversationItemPresentation.stepDecision(decision),
+                                    opens: !note.isEmpty || !decision.attachments.isEmpty,
+                                    open: openedRows?.isOpen("\(row.id)|decision-\(index)") ?? .constant(false)) {
+                    stepWords(note, attachments: decision.attachments)
                 }
+                .accessibilityIdentifier("conversation-step-decision")
             }
             if let brief = shown.brief {
                 ConversationItemRow(line: ConversationItemPresentation.workerBrief(brief), open: $open, copyText: { brief }) {
-                    ConversationItemWords {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if !brief.isEmpty { PanelsMarkdown(source: brief, baseURL: store.baseURL, textSize: .compact, chatMedia: true) }
-                            ForEach(Array(opener.briefAttachments.enumerated()), id: \.offset) { _, piece in
-                                ConversationMediaTile(.attached(piece, conversationID: model.conversationID))
-                            }
-                        }
-                    }
+                    stepWords(brief, attachments: opener.briefAttachments)
                 }
                 .accessibilityIdentifier("conversation-worker-brief")
+            }
+        }
+    }
+
+    private func stepWords(_ text: String, attachments: [ConversationBody.Piece]) -> some View {
+        ConversationItemWords {
+            VStack(alignment: .leading, spacing: 8) {
+                if !text.isEmpty { PanelsMarkdown(source: text, baseURL: store.baseURL, textSize: .compact, chatMedia: true) }
+                ForEach(Array(attachments.enumerated()), id: \.offset) { _, piece in
+                    ConversationMediaTile(.attached(piece, conversationID: model.conversationID))
+                }
             }
         }
     }

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import LinkedText from "../../LinkedText.svelte";
   import { copyToClipboard } from "../../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../../lib/copiedMark";
   import { linkLabels } from "../../../lib/markdownLinks";
@@ -42,7 +41,8 @@
     open?: boolean;
     onToggle?: () => void;
     details?: Snippet;
-    note?: Snippet | string | null;
+    /** Words that people or agents said, always in view. The words of a system line are `details`. */
+    note?: Snippet | null;
     detailsOutput?: string;
     copyText?: () => string;
     href?: string;
@@ -93,9 +93,7 @@
     <div class="cv-item-row is-still" bind:this={element}>{@render sentence()}</div>
   {/if}
   {#if note}
-    <ConversationNote>
-      {#if typeof note === "string"}<div class="cv-note-text"><LinkedText text={note} /></div>{:else}{@render note()}{/if}
-    </ConversationNote>
+    <ConversationNote>{@render note()}</ConversationNote>
   {/if}
   {#if opens}
     <div id={detailsId} class="cv-item-details" role="region" aria-label={label} inert={!open}>
@@ -250,7 +248,6 @@
   }
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-item-copy:hover { background: var(--cv-control); color: var(--cv-t1); } }
   .cv-item-copy:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
-  .cv-note-text { white-space: pre-wrap; }
   .cv-item.has-copy > .cv-item-row { padding-right: 40px; }
   .cv-item.has-copy > .cv-item-copy, .cv-item.is-open > .cv-item-copy { opacity: 1; visibility: visible; }
   @media (pointer: coarse) {

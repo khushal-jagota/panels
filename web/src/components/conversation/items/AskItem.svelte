@@ -93,6 +93,7 @@
   const answers = $derived(row.kind === "user_input" && row.state === "answered" ? row.answers : null);
   const words = $derived([deadSentence, failure, fateSentence].filter((line): line is string => line !== null));
 
+  const hasRecord = $derived(answers !== null || words.length > 0);
   const showCommand = $derived(!waiting && command !== null);
 </script>
 
@@ -111,8 +112,9 @@
   {#each words as line (line)}<div>{line}</div>{/each}
 {/snippet}
 
-{#snippet commandDetails()}
-  <pre data-conversation-ask-detail>{command}</pre>
+{#snippet details()}
+  {#if hasRecord}<div class="cv-item-words">{@render record()}</div>{/if}
+  {#if command !== null}<pre data-conversation-ask-detail>{command}</pre>{/if}
 {/snippet}
 
 <ConversationItem
@@ -124,8 +126,7 @@
   {ended}
   {open}
   onToggle={() => (open = !open)}
-  note={!waiting && (answers || words.length) ? record : undefined}
-  details={showCommand ? commandDetails : undefined}
+  details={showCommand || (!waiting && hasRecord) ? details : undefined}
   copyText={showCommand ? () => command ?? "" : undefined}
   data-conversation-row={row.kind}
   data-conversation-ask-state={row.kind === "permission_ask" ? row.state : undefined}

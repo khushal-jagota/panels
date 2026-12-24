@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
+import { flushSync, mount, unmount } from 'svelte';
+import ConversationTranscript from '../src/components/conversation/ConversationTranscript.svelte';
+import { rowForBody } from '../src/lib/conversation/view/presentation';
 import { dockPreviewText, latestUnreadReply } from '../src/lib/conversation/dockPresentation';
 import type { TranscriptRow } from '../src/lib/conversation/transcript';
 import { conversationDock, dockEdgeOpacity, DOCK_EDGE_FADE_SHARE, DOCK_TRANSITION_END } from '../src/lib/conversation/layout/dock';
@@ -56,4 +59,57 @@ it('ends its move when a file opens over a conversation that is still opening', 
   document.documentElement.removeAttribute('data-artifact-viewer-swap');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("opens and closes a file-only answer, drawn as the existing file card with the conversation file address", () => {
+  const row = rowForBody(
+    { key: "answer", source_sequence: 4, created_at: 4 },
+    {
+      kind: "user_input",
+      request_id: "request",
+      state: "answered",
+      dead_reason: null,
+      failure_detail: null,
+      answer_fate: "applied",
+      questions: [
+        {
+          question_id: "proof",
+          header: "Proof",
+          question: "Show the evidence",
+          options: [],
+          multi_select: false,
+          allow_other: true,
+        },
+      ],
+      answers: [
+        {
+          question_id: "proof",
+          answers: [],
+          attachments: [
+            {
+              piece: "file",
+              stored_file_id: "f_answer",
+              file_name: "evidence.txt",
+              media_type: "text/plain",
+              byte_count: 13,
+            },
+          ],
+        },
+      ],
+    },
+  );
+  const thread = mount(ConversationTranscript, {
+    target: document.body,
+    props: { lens: "focus", conversationId: "question-conversation", projectedItems: [{ kind: "row", key: row.key, row, behindTheFoldOf: null }] },
+  });
+  const line = document.querySelector<HTMLButtonElement>('[data-conversation-row="user_input"] > button')!;
+  const press = () => { line.click(); flushSync(); return line.getAttribute("aria-expanded"); };
+  expect(document.body.innerHTML).not.toContain("evidence.txt");
+  expect(press()).toBe("true");
+  const answers = document.querySelector("[data-conversation-user-input-answers]")!;
+  expect(answers.innerHTML).toContain("evidence.txt");
+  expect(answers.innerHTML).toContain("/conversations/question-conversation/files/f_answer");
+  expect(press()).toBe("false");
+  expect(answers.closest("[inert]")).not.toBeNull();
+  void unmount(thread);
 });

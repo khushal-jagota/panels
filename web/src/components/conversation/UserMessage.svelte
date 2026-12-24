@@ -8,6 +8,7 @@
   import QueuedMessageActions from './composer/QueuedMessageActions.svelte';
   import ConversationItem from './items/ConversationItem.svelte';
   import AgentMessageItem from './items/AgentMessageItem.svelte';
+  import MessageWords from './items/MessageWords.svelte';
   import { type MessageMenuAction } from './items/MessageMenu.svelte';
   import UndeliveredLine from './UndeliveredLine.svelte';
   import { sentByPanels } from './items/principalName.svelte';
@@ -70,6 +71,7 @@
   // copy.
   const resendRecorded = getContext<ResendRecordedMessage | undefined>(RESEND_RECORDED_MESSAGE);
   let resent = $state(false);
+  let panelsMessageOpen = $state(false);
   let resendFailed = $state(false);
   let edited = $state(false);
   let editFailed = $state(false);
@@ -190,7 +192,7 @@
     {#if editFailed}<p class="c2-undelivered-note" role="status">An attachment could not be restored.</p>{/if}
   {/if}
 {/snippet}
-{#snippet panelsMessageWords()}<MessagePieces {content} {conversationId} />{/snippet}
+{#snippet panelsMessageWords()}<MessageWords {content} {conversationId} />{/snippet}
 {#snippet bubbleFooter()}
   {#each uploadLines as file}
     <div class="c2-outgoing-attachment">
@@ -208,7 +210,8 @@
 <article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:restored={local?.restored && !row} data-undelivered={undelivered ? "" : undefined} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
   data-conversation-held-row={held ? (held.heldPromptId ? `held:${held.heldPromptId}` : `local:${local?.messageId}`) : undefined} data-local-video-send={upload ? local?.messageId : undefined}>
   {#if fromPanels}
-    <ConversationItem icon="panels" label="Regular Staff system" note={panelsMessageWords} data-conversation-message-from="panels"/>
+    <ConversationItem icon="panels" label="Regular Staff system" details={panelsMessageWords} open={panelsMessageOpen}
+      onToggle={() => (panelsMessageOpen = !panelsMessageOpen)} data-conversation-message-from="panels"/>
   {:else if label !== null}
     <AgentMessageItem {lens} direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}
       failure={agentOutcome !== null && status ? [status.title, status.detail].filter(Boolean).join(" ") : null} data-conversation-message-from="agent"/>

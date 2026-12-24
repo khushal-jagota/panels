@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import type { TranscriptStatus } from "../../lib/conversation/transcript";
@@ -21,7 +21,7 @@
   } = $props();
 
   const busyModel = $derived(focus && /overloaded_error|model (?:was|is) busy/i.test(status.detail ?? ""));
-  let detailsOpen = $state(untrack(() => !busyModel && status.detailOpen === true));
+  let detailsOpen = $state(false);
   let root = $state<HTMLElement | null>(null);
   const uid = $props.id();
   const detailsId = `c2-status-details-${uid}`;
@@ -29,7 +29,7 @@
   let turnFailed = $derived(align === "start" && status.tone === "error");
   let hasActions = $derived(messageActions !== undefined || status.action != null || status.detail !== null);
   let mark = $derived(align === "end" ? null : status.tone === "error" ? "failure" as const : status.tone === "stopped" ? "stop" as const : null);
-  let detailsDrawn = $state(untrack(() => detailsOpen));
+  let detailsDrawn = $state(false);
   $effect.pre(() => { if (detailsOpen) detailsDrawn = true; });
   let copied = $state(false);
   async function copyDetails(): Promise<void> {
