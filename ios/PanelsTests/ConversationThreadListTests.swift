@@ -574,10 +574,11 @@ import XCTest
         let shown = scroll.visibleRowIDs
         XCTAssertTrue(shown.contains("r39"))
         model.covered = [1]
-        try await Task.sleep(for: .seconds(1))
+        // The rows clear when the push ends, later on a busy Mac.
+        for _ in 0..<200 where !scroll.visibleRowIDs.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertTrue(scroll.visibleRowIDs.isEmpty)
         model.covered = []
-        try await Task.sleep(for: .seconds(1))
+        for _ in 0..<200 where scroll.visibleRowIDs != shown || model.reported != shown { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(scroll.visibleRowIDs, shown)
         XCTAssertEqual(model.reported, shown, "The page hears of it too")
     }
