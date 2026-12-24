@@ -31,6 +31,7 @@ import { assert_test_database_path } from '../core/test_paths.ts';
 import { observe_conversation_operation, ConversationStartAborted } from './abort.ts';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
+import { agentReviewerChoice } from '../shared/agentReviewer.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -75,6 +76,7 @@ import {
   resolve_worker_conversation_start,
   resolve_agent_conversation_start,
   resolve_manager_conversation_start,
+  resolve_reviewer_conversation_start,
 } from './logic/conversation_start_resolution.ts';
 import type { ConversationStartValues } from './logic/conversation_start_resolution.ts';
 export type { ConversationStartValues } from './logic/conversation_start_resolution.ts';
@@ -284,6 +286,22 @@ export function worker_resolve(
     );
   return values;
 }
+export function reviewer_resolve(
+  database: Database,
+  ticket: Ticket,
+  agent: Principal,
+): ConversationStartValues {
+  const choice = agentReviewerChoice(agent.id)!;
+  const [workspace_folder, workspace_path_policy] = worker_workspace(database);
+  return resolve_reviewer_conversation_start({
+    ticket_id: ticket.id,
+    project_id: ticket.project_id,
+    choice: { ...choice, backend_key: require_conversation_backend_key(choice.backend_key) },
+    workspace_folder,
+    workspace_path_policy,
+    machine_id: ticket.machine_id,
+  });
+}
 export function agent_resolve_from_sql(
   sql: ReadSql,
   pick: RunChoice | null,
@@ -347,6 +365,21 @@ export interface LinkedConversation {
 export interface DeliveredMessage {
   conversation_id: string | null;
   fate: PromptDeliveryFate;
+}
+/** Why the conversation did not take its last message. */
+export function refusal_words(
+  database: Database,
+  conversation_id: string,
+  { refusal_reason }: PromptDeliveryRefused,
+): string {
+  const refused = database.read((sql) =>
+    sql.get<{ detail: string | null }>(
+      "SELECT json_extract(payload,'$.refusal_detail') AS detail FROM conversation_events " +
+        "WHERE conversation_id=? AND kind='prompt_delivery_refused' ORDER BY sequence DESC LIMIT 1",
+      [conversation_id],
+    ),
+  );
+  return refused?.detail ?? refusal_reason;
 }
 export function conversation_message_files(database: Database): ConversationMessageFiles {
   return new ConversationMessageFiles(context(database).db_path);

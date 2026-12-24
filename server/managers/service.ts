@@ -8,6 +8,7 @@ import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { with_agents_stopped } from '../runtime/forced_stop.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_deletion_subject } from '../tickets/data/index.ts';
+import { review_agents } from '../tickets/data/review_agents.ts';
 import {
   archive_manager_rows,
   delete_manager_rows,
@@ -130,11 +131,14 @@ export function delete_manager(
         );
       return [
         manager,
-        ...manager_ticket_ids(sql, id).map((ticket_id) => ({
-          kind: 'ticket' as const,
-          id: ticket_id,
-          conversation_id: read_deletion_subject(sql, ticket_id).conversation_id,
-        })),
+        ...manager_ticket_ids(sql, id).flatMap((ticket_id): AgentToStop[] => [
+          {
+            kind: 'ticket',
+            id: ticket_id,
+            conversation_id: read_deletion_subject(sql, ticket_id).conversation_id,
+          },
+          ...review_agents(sql, ticket_id),
+        ]),
       ];
     });
     const agreed = agents.flatMap((agent) => (agent.kind === 'ticket' ? [agent.id] : []));
@@ -150,7 +154,10 @@ export function delete_manager(
       for (const ticket_id of agreed) {
         // A Ticket that moved to another holder stays with it.
         if (!tx.get('SELECT 1 FROM tickets WHERE id=? AND manager_id=?', [ticket_id, id])) continue;
-        conversation_ids.push(read_deletion_subject(tx, ticket_id).conversation_id);
+        conversation_ids.push(
+          read_deletion_subject(tx, ticket_id).conversation_id,
+          ...review_agents(tx, ticket_id).map((agent) => agent.conversation_id),
+        );
         hand_over_sources(tx, { kind: 'ticket', id: ticket_id }, CHIEF, o.now);
         apply(tx, 'delete', ticket_id, o);
         deleted_ticket_ids.push(ticket_id);

@@ -23,6 +23,8 @@ import * as data from './data/index.ts';
 import { read_machine } from '../machines/data.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_decision } from './data/step_attempts.ts';
+import { review_agents } from './data/review_agents.ts';
+import { reviewedStage } from '../shared/agentReviewer.ts';
 import { filed_card, filed_texts_for_agents } from './data/filed_texts.ts';
 import { shown_pages } from './data/shown_content.ts';
 import { isDeepStrictEqual } from 'node:util';
@@ -232,6 +234,18 @@ function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
     delivery: null,
   };
 }
+function review_conversations(sql: ReadSql, ticket_id: string) {
+  return review_agents(sql, ticket_id)
+    .map(({ id, conversation_id }) => {
+      const { stage, agent } = reviewedStage(id);
+      const { created_at } = sql.get<{ created_at: number }>(
+        'SELECT created_at FROM conversations WHERE conversation_id=?',
+        [conversation_id],
+      )!;
+      return { stage, reviewer: agent, conversation_id, created_at };
+    })
+    .sort((a, b) => a.created_at - b.created_at);
+}
 export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Principal): Json {
   const broken = broken_ticket(sql, id);
   if (broken) return broken;
@@ -263,6 +277,8 @@ export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Pri
       'SELECT tc.conversation_id,c.created_at FROM ticket_conversations tc JOIN conversations c ON c.conversation_id=tc.conversation_id WHERE tc.ticket_id=? ORDER BY c.created_at,tc.conversation_id',
       [id],
     ),
+    /** Oldest first. A stage has two when its review moved from one agent to another. */
+    review_conversations: review_conversations(sql, id),
   };
   return summary.blocked ? { ...result, blocker_summary: blocker_summary_json(summary) } : result;
 }

@@ -12,7 +12,7 @@ import type { MachineRunnerContract, MachineRunnerOptions } from './lifecycle_co
 import type { MachineSourceWorkContract } from './retirement_contracts.ts';
 import { RetainedWorkspaceReporter } from '../../../ticket_workspaces/reporting.ts';
 import { npm_dependency_cache_root } from '../../../ticket_workspaces/npm_dependency_cache.ts';
-import { child_ticket_id } from './logic/child_owner.ts';
+import { child_ticket_id, workspace_ticket_id } from './logic/child_owner.ts';
 
 export function same_workspace(
   left: WorkspaceIdentity | null,
@@ -69,7 +69,7 @@ export class MachineWorkspaceCleanup {
     if (
       this.dependencies.native_children
         .retained_children()
-        .some((child) => child_ticket_id(child.owner) === ticket_id && this.busy(child))
+        .some((child) => workspace_ticket_id(child.owner) === ticket_id && this.busy(child))
     )
       return 'Worker is busy';
     return null;
@@ -141,7 +141,7 @@ export class MachineWorkspaceCleanup {
           .retained_children()
           .filter((child) => this.busy(child))
           .flatMap((child) => {
-            const ticket_id = child_ticket_id(child.owner);
+            const ticket_id = workspace_ticket_id(child.owner);
             return ticket_id === null ? [] : [ticket_id];
           }),
       ),

@@ -1,9 +1,12 @@
+import { agentReviewerName, reviewedStage } from './agentReviewer.ts';
+
 export interface PrincipalValue {
   kind: string;
   id: string;
 }
 export interface Principal extends PrincipalValue {
-  kind: 'owner' | 'chief' | 'manager' | 'ticket' | 'unidentified';
+  /** An `agent` is a chosen Reviewer. A `reviewer` is that agent at work on one stage of one Ticket. */
+  kind: 'owner' | 'chief' | 'manager' | 'ticket' | 'agent' | 'reviewer' | 'unidentified';
 }
 
 export const CHIEF_LABEL = 'The Boss';
@@ -16,6 +19,10 @@ export function reviewerLabel(value: PrincipalValue): string {
       return CHIEF_LABEL;
     case 'ticket':
       return 'Worker';
+    case 'agent':
+      return agentReviewerName(value.id);
+    case 'reviewer':
+      return agentReviewerName(reviewedStage(value.id).agent.id);
     default:
       return 'Manager';
   }

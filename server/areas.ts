@@ -31,6 +31,7 @@ import {
 } from './credentials/requests/data.ts';
 import { pre_dispatch_validate, is_notice_submission } from './needs/data.ts';
 import { report_ticket_turns } from './tickets/turn_reports.ts';
+import { report_review_turns } from './tickets/review_turns.ts';
 import { PromptDispatchDecision } from './conversation/contracts.ts';
 import type { OwnedAreaContext } from './core/authority/register.ts';
 import { routes as managers } from './managers/routes.ts';
@@ -91,8 +92,10 @@ export function createAreasRuntime(
         sender_message_ids.every(is_notice_submission),
       may_start_turn,
       is_memory_notice: is_memory_notice_sender_message_id,
-      transaction_participant: (tx, transition) =>
-        report_ticket_turns(tx, transition, clock.nowUnix()),
+      transaction_participant: (tx, transition) => {
+        report_ticket_turns(tx, transition, clock.nowUnix());
+        report_review_turns(tx, transition, clock.nowUnix());
+      },
       pre_dispatch_validate: (tx, sender_message_id, now) =>
         new PromptDispatchDecision({
           sender_message_id,

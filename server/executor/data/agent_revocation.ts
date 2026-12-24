@@ -6,10 +6,10 @@ import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { ChildReference } from '../../conversation/backends/contracts.ts';
 import { STOP_REPEAT_SECONDS } from '../configuration.ts';
 
-/** Every process that can still act for this Ticket or Manager loses its rights. */
+/** Every process that can still act for this Ticket, Manager or review loses its rights. */
 export function revoke_agents(
   tx: TransactionSql,
-  owner: { kind: 'ticket' | 'manager'; id: string; conversation_id: string | null },
+  owner: { kind: 'ticket' | 'manager' | 'reviewer'; id: string; conversation_id: string | null },
   now: number,
 ): void {
   tx.run(

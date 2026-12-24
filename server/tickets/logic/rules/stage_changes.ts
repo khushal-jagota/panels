@@ -38,7 +38,11 @@ function stage_input(
   given: Record<string, unknown>,
   replaced: StageDefinition | undefined,
 ) {
-  const { review_note: _note, ...kept } = replaced ?? {
+  const {
+    review_note: _note,
+    review_note_by: _by,
+    ...kept
+  }: Partial<StageDefinition> = replaced ?? {
     gating_field: String(id).replace(/^needs_/, ''),
     is_terminal: false,
     ownership_mode: 'worker',
@@ -134,7 +138,7 @@ export function change_stages(
       const holder = named[stage.id];
       if (holder && !eligible_holder(holder, supervisor.id))
         problem(
-          `the Reviewer must be the User, this Ticket's supervisor (${JSON.stringify(supervisor)}) or null.`,
+          `the Reviewer must be the User, this Ticket's supervisor (${JSON.stringify(supervisor)}), an agent or null.`,
         );
     }
     added.push(stage);

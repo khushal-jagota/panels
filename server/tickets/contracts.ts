@@ -11,7 +11,7 @@ export class StoredTicketIntegrityError extends PlannerError {
   }
 }
 export type ProposalId = number | bigint;
-export type DecisionHolder = Principal & { kind: 'owner' | 'chief' | 'manager' };
+export type DecisionHolder = Principal & { kind: 'owner' | 'chief' | 'manager' | 'agent' };
 export type StageReviewers = Record<string, Principal | null>;
 export interface DecisionCommand {
   expected_stage_reviewers?: StageReviewers;

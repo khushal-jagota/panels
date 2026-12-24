@@ -1,4 +1,5 @@
-import { approvalWords, isAgentOwnedStatus } from './status_presentation.ts';
+import type { PrincipalValue } from '../../shared/identity.ts';
+import { approvalWords, isAgentOwnedStatus, staffReviewLabel } from './status_presentation.ts';
 
 /** The words that an agent reads. "Your review" on a screen means the User, not the agent. */
 export const AGENT_STATUS_WORDS = {
@@ -11,11 +12,9 @@ export const AGENT_STATUS_WORDS = {
   user_reply: 'Needs User reply',
 } as const;
 
-export function ticketStatusLabel(status: string, reviewer?: string): string {
+export function ticketStatusLabel(status: string, reviewer?: PrincipalValue | null): string {
   if (status === 'awaiting_approval' && reviewer)
-    return reviewer === 'owner'
-      ? AGENT_STATUS_WORDS.user_review
-      : AGENT_STATUS_WORDS.manager_review;
+    return reviewer.kind === 'owner' ? AGENT_STATUS_WORDS.user_review : staffReviewLabel(reviewer);
   if (isAgentOwnedStatus(status)) return AGENT_STATUS_WORDS.worker_owned;
   const text = String(status).replace(/_/g, ' ');
   return text ? text[0].toUpperCase() + text.slice(1) : '';

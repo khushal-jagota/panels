@@ -85,6 +85,8 @@ const INTENTS = {
   decide: intent(decide.apply, ([id, , , actor, now]) => ({ ticket_ids: [id], now, actor })),
   sent_back_files_copied: intent(data.finish_sent_back_files, ticket_and_options),
   edit: intent(data.edit_ticket, ticket_options_and_actor),
+  /** The agent that reviews ended without a decision, or could not start. */
+  review_handed_over: intent(data.hand_over_review, ticket_and_options),
   backlog: intent(data.set_ticket_backlog, ticket_and_options),
   classify: intent(data.classify_ticket, ticket_options_and_actor),
   unclassify: intent(data.unclassify_ticket, ticket_options_and_actor),
@@ -232,6 +234,7 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
     reconcile_ticket_needs(tx, ticket.ticket_id, change.now, {
       turn_stop_origin: change.turn_stop_origin,
       handoff: review_handoff(before, after, change.actor),
+      actor: change.actor,
     });
     if (before === null || after === null) continue;
     const from = assignee(before);

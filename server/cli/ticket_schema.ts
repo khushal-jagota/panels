@@ -29,10 +29,10 @@ const CREATE: Record<TicketCreateKey, string> = {
     'Who supervises it: {"kind":"manager","id":"MANAGER_ID"} or {"kind":"chief","id":"chief"}. Default: The Boss.',
   blocked_by_ticket_ids: 'Ticket ids this Ticket waits for.',
   stage_reviewers:
-    'Instead of ceiling and ceiling_holder, give every nonterminal stage id a principal (User or direct supervisor) or null for None. Include at least one review. Workers must use the Brief review path.',
+    'Instead of ceiling and ceiling_holder, give every nonterminal stage id a principal (User, direct supervisor or agent) or null for None. An agent is {"kind":"agent","id":"BACKEND/MODEL/REASONING"}, for example claude/claude-opus-5-6/high. Include at least one review. Workers must use the Brief review path.',
   ceiling: 'The first Stage that needs review. Default: Brief.',
   ceiling_holder:
-    'Use {"kind":"owner","id":"owner"} or the direct supervisor from manager. The creator is the default only if eligible. Otherwise set ceiling_holder explicitly.',
+    'Use {"kind":"owner","id":"owner"} or the direct supervisor from manager, or an agent as in stage_reviewers. The creator is the default only if eligible. Otherwise set ceiling_holder explicitly.',
 };
 const EDIT: Record<TicketEditKey, string> = {
   title: 'A new title.',
@@ -55,12 +55,13 @@ const EDIT: Record<TicketEditKey, string> = {
   remove_stages:
     'Ids of stages to remove, ahead of the current one. If a removed stage has a review, it moves to the next stage, or to a new stage in its place.',
   stage_reviewers:
-    'Map unfinished stage ids to Reviewer principals or null. Only the named stages change. A pending review cannot be removed.',
+    'Map unfinished stage ids to Reviewer principals or null. An agent is {"kind":"agent","id":"BACKEND/MODEL/REASONING"}. Only the named stages change. A pending review cannot be removed.',
   expected_stage_reviewers: 'Optional plan from ticket show. An edit fails if reviews changed.',
   ceiling: 'A new review stage.',
-  ceiling_holder: 'Reviewer: User, The Boss, or a Manager, as {"kind","id"}.',
+  ceiling_holder:
+    'Reviewer: User, The Boss, a Manager or an agent, as {"kind","id"}. The id of an agent is BACKEND/MODEL/REASONING.',
   review_note:
-    'Only the User. Goes with a move of the waiting review to The Boss or a Manager. Each line is one more review question.',
+    'Only the User and an agent that reviews. Goes with a move of the waiting review. Each line is one more review question.',
 };
 const PRESET_EXAMPLE = {
   worker_type: 'ID from panels worker-type list',

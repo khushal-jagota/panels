@@ -2,6 +2,7 @@ import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { is_brief_field } from '../../shared/workflow.ts';
 import { requireAbove } from '../../core/authority/service.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { agentReviewerChoice } from '../../shared/agentReviewer.ts';
 import { is_record } from '../../core/records.ts';
 import {
   JsonNumber,
@@ -42,14 +43,16 @@ function holder(value: unknown): DecisionHolder | null {
     throw validation('next_holder must name kind and id');
   if (
     typeof value.kind !== 'string' ||
-    !['owner', 'chief', 'manager'].includes(value.kind) ||
+    !['owner', 'chief', 'manager', 'agent'].includes(value.kind) ||
     typeof value.id !== 'string'
   )
-    throw validation('next_holder must name owner, chief, or manager with a text id');
+    throw validation('next_holder must name owner, chief, manager, or agent with a text id');
   if (!value.id || value.id !== value.id.trim())
     throw validation('principal id must be non-empty and must not contain outer whitespace');
   if ((value.kind === 'owner' || value.kind === 'chief') && value.id !== value.kind)
     throw validation(`${value.kind} principal id must be ${value.kind}`);
+  if (value.kind === 'agent' && agentReviewerChoice(value.id) === null)
+    throw validation('An agent id must be BACKEND/MODEL/REASONING');
   return { kind: value.kind as DecisionHolder['kind'], id: value.id };
 }
 /** The command body keeps whole numbers as JsonNumber; a piece's size is read as a plain number. */
@@ -130,7 +133,7 @@ const response = (receipt_json: string | null): DecisionOperationResponse => ({
 function require_ticket(sql: ReadSql, ticket_id: string, actor: Principal): void {
   if (!sql.get('SELECT 1 FROM tickets WHERE id=?', [ticket_id]))
     throw new PlannerError('not_found', 'ticket not found', { ticket_id });
-  requireAbove(sql, actor, { kind: 'ticket', id: ticket_id });
+  requireAbove(sql, actor, { kind: 'review', id: ticket_id });
 }
 export function lookup(
   sql: ReadSql,
@@ -234,6 +237,14 @@ export function apply(
     return response(saved.receipt_json);
   }
   const current = data.load_ticket_for_write(tx, ticket_id);
+  if (actor.kind === 'reviewer') {
+    data.require_held_review(current, actor);
+    if (command.next_ceiling || command.next_holder || command.kickoff_title !== undefined)
+      throw new PlannerError(
+        'agent_forbidden',
+        'You can approve or send back. You cannot change the plan of the Ticket.',
+      );
+  }
   const receipt: DecisionReceipt = {
     operation_id,
     ticket_id,

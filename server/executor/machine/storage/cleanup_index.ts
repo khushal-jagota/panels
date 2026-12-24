@@ -94,6 +94,9 @@ export class CleanupIndex {
               ticket_id = pair[1];
             }
           }
+          // An agent that reviews is not the Worker, so the next Worker does not wait for its cleanup.
+          if (identity.some(([name, value]) => name === 'PLAN_ACTOR' && value === 'reviewer'))
+            ticket_id = null;
         }
       }
       if (

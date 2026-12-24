@@ -43,7 +43,12 @@ import { MachineChildAdmissionRefused, MachinePermissionDenied } from './contrac
 import { remember_model_catalog_failure } from '../../../conversation/backends/catalog_cleanup.ts';
 import { workspace_identity } from '../../../ticket_workspaces/filesystem.ts';
 import { same_workspace } from './workspaces.ts';
-import { child_owner, child_owner_start_key, child_ticket_id } from './logic/child_owner.ts';
+import {
+  child_owner,
+  child_owner_start_key,
+  child_ticket_id,
+  workspace_ticket_id,
+} from './logic/child_owner.ts';
 import type { MachineChildOwner } from './logic/child_owner.ts';
 const FRESH_COPY_TEXT =
   'The old Ticket checkout is gone. This is a fresh copy. Check the work against the Ticket artifacts before the next step.';
@@ -210,6 +215,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     let release_launch: import('./backend_launch_guard.ts').LaunchLease | undefined;
     const capability = randomBytes(32).toString('base64url');
     const ticket_id = child_ticket_id(entry.owner);
+    const workspace_ticket = workspace_ticket_id(entry.owner);
     // This machine declares a Worker's setup to the home server. Reports go in order and never hold
     // the start back. The home server ignores a report after this start settles, and an
     // older home server refuses the route, so a failed report only costs the display.
@@ -249,7 +255,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       }
       // Join a speculative fetch outside the machine-wide lock. Other workspaces stay available.
       const repository_url = input.workspace_repository?.repository_url;
-      if (ticket_id && repository_url) {
+      if (workspace_ticket && repository_url) {
         const pending = this.options.workspace_git.pending_mirror?.(repository_url);
         if (pending) await pending;
       }
@@ -270,8 +276,8 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         delete entry.preparation;
       }
       const move = requested_move(input);
-      if (ticket_id !== null && move !== null)
-        await this.bring_ticket_files(entry, ticket_id, move);
+      if (workspace_ticket !== null && move !== null)
+        await this.bring_ticket_files(entry, workspace_ticket, move);
       if (input.home_list !== undefined) await this.bring_home(entry, input, input.home_list);
       let fresh_copy_delivered: (() => void) | undefined;
       const pending: { clone?: (signal: AbortSignal) => Promise<void> } = {};
@@ -300,7 +306,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
             },
             on_default_branch: (words) =>
               add_arrival_notice(
-                ticket_folder(this.options.paths.ticket_folders, ticket_id!),
+                ticket_folder(this.options.paths.ticket_folders, workspace_ticket!),
                 words,
               ),
             ...(overlap
@@ -346,7 +352,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       const arrival_folder =
         ticket_id !== null
           ? ticket_folder(this.options.paths.ticket_folders, ticket_id)
-          : entry.owner.kind === 'conversation'
+          : entry.owner.kind === 'conversation' || entry.owner.kind === 'reviewer'
             ? null
             : prepared.localized_start.workspace_folder;
       const arrival = arrival_folder === null ? null : await read_arrival_notice(arrival_folder);

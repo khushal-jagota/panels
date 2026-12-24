@@ -6,6 +6,7 @@ import type {
 } from '../../conversation/backends/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { reviewedStage } from '../../shared/agentReviewer.ts';
 import { machine_unavailable_reason } from '../../tickets/locale_configuration.ts';
 import { current_incarnation, require_incarnation_owner } from '../home_presence_store.ts';
 import { ExecutorValidationError, decode_json } from '../protocol.ts';
@@ -18,8 +19,14 @@ import {
 } from './child_custody.ts';
 
 export interface ChildOwner {
-  readonly kind: 'ticket' | 'chief' | 'manager' | 'conversation';
+  readonly kind: 'ticket' | 'chief' | 'manager' | 'reviewer' | 'conversation';
   readonly id: string;
+}
+
+/** The Ticket whose folder this child works in: its Worker, or an agent that reviews it. */
+export function workspace_ticket(owner: ChildOwner): string | null {
+  if (owner.kind === 'reviewer') return reviewedStage(owner.id).ticket_id;
+  return owner.kind === 'ticket' ? owner.id : null;
 }
 
 export class ExecutorStore {

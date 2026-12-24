@@ -12,6 +12,7 @@ import type {
 } from './contracts.ts';
 import { MAX_COMMAND_TIME_LIMIT_SECONDS } from './contracts.ts';
 import { MAX_NAME_LENGTH as MAX_CREDENTIAL_NAME_LENGTH } from '../credentials/configuration.ts';
+import { isStageReviewerSetting } from '../shared/agentReviewer.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
 import { review_questions, require_review_stage } from '../tickets/logic/review_questions.ts';
 import { problem_lines } from '../tickets/logic/proposal_parts/filing.ts';
@@ -85,6 +86,7 @@ function stage(raw: unknown): StageDefinition {
       'instructions',
       'review_questions',
       ...(command_stage ? ['command'] : []),
+      ...(record(raw) && 'reviewer' in raw ? ['reviewer'] : []),
     ],
     'stage',
   );
@@ -95,6 +97,12 @@ function stage(raw: unknown): StageDefinition {
     return fail('stage is_terminal must be a boolean', { stage: payload.id });
   const questions = review_questions(payload.review_questions);
   if (questions.length) require_review_stage(payload.is_terminal);
+  const reviewer = payload.reviewer;
+  if (reviewer !== undefined && (payload.is_terminal || !isStageReviewerSetting(reviewer)))
+    return fail(
+      'stage reviewer must be none, owner, supervisor or an agent as BACKEND/MODEL/REASONING, on a stage before Done',
+      { stage: payload.id, reviewer: JSON.stringify(reviewer) ?? String(reviewer) },
+    );
   const ownership = payload.ownership_mode;
   if (ownership !== null && ownership !== 'worker' && ownership !== 'user' && !command_stage)
     return fail('stage ownership_mode must be worker, user, command, or null', {
@@ -109,6 +117,7 @@ function stage(raw: unknown): StageDefinition {
     instructions: payload.instructions,
     ...(command_stage ? { command: command_declaration(payload.command, payload.id) } : {}),
     ...(questions.length ? { review_questions: questions } : {}),
+    ...(reviewer === undefined ? {} : { reviewer }),
   };
 }
 /** One refusal names every mistake in the structure and the design. */
@@ -144,7 +153,7 @@ export function stage_from_author(raw: unknown): StageDefinition {
  */
 function saved_stage(raw: unknown): StageDefinition {
   if (!record(raw)) return stage(raw);
-  const { review_note, repeats, structure, design, ...rest } = raw;
+  const { review_note, review_note_by, repeats, structure, design, ...rest } = raw;
   if (structure !== undefined && !Array.isArray(structure))
     return fail('stage structure must be a list of parts', { stage: rest.id });
   if (design !== undefined && !record(design))
@@ -152,6 +161,9 @@ function saved_stage(raw: unknown): StageDefinition {
   return {
     ...stage(rest),
     ...(review_note === undefined ? {} : { review_note: text(review_note, 'review note') }),
+    ...(review_note_by === undefined
+      ? {}
+      : { review_note_by: text(review_note_by, 'review note author') }),
     ...(repeats === undefined ? {} : { repeats: text(repeats, 'first round') }),
     ...(structure === undefined ? {} : { structure }),
     ...(design === undefined ? {} : { design }),
@@ -199,6 +211,7 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       instructions: s.instructions,
       ...(s.command ? { command: s.command } : {}),
       review_questions: s.review_questions,
+      reviewer: s.reviewer,
       structure: s.structure,
       design: s.design,
     })),
