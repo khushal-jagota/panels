@@ -904,9 +904,8 @@
 
   --cv-surface: #1c1c1c;
   --cv-bubble: #242424;
-  --cv-bubble-own: #2a55c9;
-  --cv-bubble-own-ink: #ffffff;
-  --cv-queued-ink: #c6d3f6;
+  --cv-bubble-own: #3b3b3b;
+  --cv-bubble-own-ink: var(--cv-t1);
   --cv-surface-edge: #2a2a2a;
   --cv-code-surface: #1a1a1a;
   --cv-control-edge: #3a3a3a;
@@ -1228,9 +1227,8 @@
   --cv-inline-code-ink: #2c261f;
   --cv-surface: var(--paper-card);
   --cv-bubble: var(--paper-card);
-  --cv-bubble-own: #254fc3;
-  --cv-bubble-own-ink: #fff;
-  --cv-queued-ink: #254fc3;
+  --cv-bubble-own: var(--paper-selected);
+  --cv-bubble-own-ink: var(--cv-t1);
   --cv-surface-edge: rgb(var(--lift-rgb) / 13%);
   --cv-code-surface: var(--paper-well);
   --cv-control-edge: var(--paper-edge);

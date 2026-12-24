@@ -257,7 +257,7 @@ starts at speed and slows to a stop on its target.
 ## Applied so far
 
 - **The conversation** (`web/src/components/conversation/`, `web/src/lib/conversation/`,
-  `assets/app.css`) — Web Focus pairs blue owner bubbles on the right with gray replies
+  `assets/app.css`) — Web Focus pairs quiet gray owner bubbles on the right with replies
   on the left (`web/src/components/conversation/focus.css`). Team and Full keep plain
   agent prose. All three share permissions and a recessed composer with the model and effort
   in force plus Steer, Send Now, run-when-free, Stop and New when applicable.

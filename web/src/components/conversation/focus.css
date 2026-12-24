@@ -97,7 +97,7 @@
     line-height: 1.4;
     color: inherit;
   }
-  .chat-u .markdown :not(pre) > code { background: rgb(255 255 255 / 16%); }
+  .chat-u .markdown :not(pre) > code { background: rgb(var(--lift-rgb) / 10%); }
   .chat-a .markdown :is(ul, ol) { padding-inline-start: 18px; }
   .chat-a .markdown .markdown-code { background: var(--cv-code-surface); border-radius: 10px; }
   .chat-a .markdown .markdown-code > pre { padding: 10px 12px; font-size: 12.5px; line-height: 20px; overflow-x: auto; }
