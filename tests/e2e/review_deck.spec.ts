@@ -7,12 +7,14 @@ import {
   api,
   decide,
   bindConversation,
+  captureSuccess,
   connectedMessage,
   expect,
   openReviewPass,
   proposeAsWorker,
   reviewFront,
   settleAnimations,
+  startReviewNew,
   test,
   ticketPrincipal,
   WAIT_MS,
@@ -418,6 +420,39 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
     if (drew(exit, 'the card midway')) expect(exit.some(frame => frame.left < rest - 2 && frame.left > away + 2), action).toBe(true);
     expect(exit.at(-1)!.left, action).toBeCloseTo(away, 0);
   }
+
+  // A proposal that arrives goes below the message on screen, and the half-typed reply stays.
+  const late = await reviewTicket(server, String(project.id), 'Late proposal');
+  await addMessage(late, 'late');
+  await startReviewNew(page);
+  const message = front.locator('[data-review-item-type="message"]');
+  const reply = message.locator('[data-review-reply]');
+  await message.locator('input[type=file]').setInputFiles({ name: 'map.txt', mimeType: 'text/plain', buffer: Buffer.from('A map.') });
+  await reply.pressSequentially('Half a reply');
+  await expect(message.getByText('map.txt')).toBeVisible();
+  await settleAnimations(page);
+  const top = () => message.evaluate((node) => node.getBoundingClientRect().top);
+  const messageTop = await top();
+  await captureSuccess(page, 'late-proposal-1-message.png');
+  await proposeAsWorker(server, late, LONG_PROPOSAL);
+  const accept = front.locator('[data-accept]');
+  await expect(accept).toBeVisible();
+  await settleAnimations(page);
+  await captureSuccess(page, 'late-proposal-2-arrived.png');
+  expect(await top()).toBeCloseTo(messageTop, 0);
+  expect((await accept.boundingBox())!.y).toBeGreaterThan(messageTop);
+  await expect(reply).toBeFocused();
+  await page.keyboard.type(', then the rest');
+  await expect(reply).toHaveValue('Half a reply, then the rest');
+  await expect(message.getByText('map.txt')).toBeVisible();
+  // From the page, the key still sends the reply and does not approve what is out of sight.
+  await reply.evaluate((node) => (node as HTMLElement).blur());
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(message).toHaveCount(0);
+  await settleAnimations(page);
+  await captureSuccess(page, 'late-proposal-3-replied.png');
+  await expect(accept).toBeVisible();
+  await expect(front.locator('.review-keys')).toContainText('send back');
 });
 
 test('a pasted proposal note keeps the artifact decisions at the bottom', async ({ railServer, newContext }) => {
