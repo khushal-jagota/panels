@@ -355,9 +355,9 @@ test('an agent reviews each round in its own conversation and cannot hold a revi
   });
   expect(chosen.status).toBe(200);
   await world.settle();
+  expect(world.take().at(-1)!.text).toContain(`panels send-message --manager ${manager}`);
   expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
   await world.end_turn(ticket);
-  world.take();
   await world.settle({ busy_supervisors: true });
   const first = `${ticket}/needs_what_changes/${agent.id}`;
   const [asked, ...more] = world.take();
