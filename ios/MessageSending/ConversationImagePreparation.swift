@@ -12,7 +12,7 @@ enum ConversationImagePreparation {
     /// The last one lets almost every photo fit at its first size.
     private static let sharedQualities = jpegQualities + [0.3]
     /// Ordinary photos need less than this at the lower qualities, so the first size fits.
-    private static let sharedBytesPerPixel = 0.1
+    private static let sharedBytesPerPixel = 0.08
     private static let downscaleNumerator = 3
     private static let downscaleDenominator = 4
     enum Failure: LocalizedError {
