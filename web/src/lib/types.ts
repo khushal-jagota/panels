@@ -203,6 +203,8 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   ticket_status?: string;
   conversation_id: string | null;
   conversation_history?: TicketConversationHistoryEntry[];
+  /** The conversations of the agents that reviewed, oldest first. */
+  review_conversations?: { stage: string; reviewer: Principal; conversation_id: string; created_at: number }[];
   blocked?: boolean;
   blocker_summary?: BlockerSummary;
   recap?: string | null;

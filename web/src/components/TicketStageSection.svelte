@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { reviewDone, holderValue } from "../lib/ceilingHolder";
+  import { reviewDone, holderValue, reviewerLabel } from "../lib/ceilingHolder";
+  import ReviewerFace from "./ReviewerFace.svelte";
   import ReviewerName from "./ReviewerName.svelte";
   import { linkLabels } from "../lib/markdownLinks";
   import { BACKLOGGED, approvalLabel as labelForApproval } from "../../../server/tickets/logic/status_presentation";
@@ -19,13 +20,13 @@
   import { fold } from "../lib/motion/fold";
   import TicketFieldBody from "./TicketFieldBody.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
-  import type { TicketFieldApproval } from "../lib/types";
+  import type { TicketDetail, TicketFieldApproval } from "../lib/types";
   import type { FieldStageVisualState } from "../lib/ui";
   import { fieldIsPassedFor, fieldLabelFor, finalApprovalFor, gatingFieldFor, type Lifecycle } from "../lib/lifecycle";
 
   let {
     name, value, ticketId, draft, ticketStage, approval, note, lifecycle = null, stageState = "upcoming",
-    live, reviewer, proposalCard, work, onSaveValue, onSaveParts
+    live, reviewer, proposalCard, work, reviews = [], onOpenReview, onSaveValue, onSaveParts
   }: {
     name: string;
     value?: string;
@@ -41,6 +42,9 @@
     reviewer: Snippet;
     proposalCard?: ComponentProps<typeof WorkerProposalCard>;
     work?: Snippet;
+    /** The conversations of the agents that reviewed this stage. */
+    reviews?: NonNullable<TicketDetail["review_conversations"]>;
+    onOpenReview?: (conversation_id: string) => void;
     onSaveValue?: (raw: string, replaced: string) => Promise<unknown>;
     /** The same for a result with parts, whose text has a line for each part. */
     onSaveParts?: (raw: string, replaced: string) => Promise<unknown>;
@@ -122,6 +126,13 @@
               approvalLabel={passed && !sentBack ? approvalLabel : null} editable={passed && !sentBack} onSave={onSaveValue} onSaveParts={onSaveParts} />
           </div>
         {/if}
+        {#if reviews.length}
+          <div class="reviews">
+            {#each reviews as { conversation_id, reviewer: agent } (conversation_id)}
+              <button type="button" data-open-review={conversation_id} onclick={() => onOpenReview?.(conversation_id)}><ReviewerFace value={agent.id} size={18} />Open the review of {reviewerLabel(agent)}</button>
+            {/each}
+          </div>
+        {/if}
       </div>
     </div>
   </div>
@@ -141,6 +152,9 @@
   .blocked { width:var(--space-2); height:var(--space-2); border-radius:var(--radius-pill); background:var(--accent-error); }
   .current .page-name { font-weight:var(--cv-weight-label); color:var(--cv-narration-ink); }
   .step .page-meta { flex-shrink:0; max-width:50%; text-align:right; }
+  .reviews { display:flex; flex-wrap:wrap; gap:var(--space-1); padding:0 var(--list-pad) var(--section-pad) calc(var(--list-inset) - var(--space-2)); }
+  .reviews button { display:inline-flex; align-items:center; gap:var(--space-1); min-height:32px; padding:0 var(--space-2); border:0; border-radius:var(--radius-md); background:none; color:var(--tone-secondary); font:inherit; font-size:var(--type-small); cursor:pointer; }
+  .reviews button:hover { background:var(--state-step); color:var(--tone-strong); }
   .missing { margin:0 0 var(--section-pad); }
   .note { margin-bottom:var(--section-pad); padding-left:var(--cv-s3); border-left:var(--border-strong) solid rgb(var(--lift-rgb) / 14%); color:var(--tone-secondary); }
   .work:not(:empty), .detail { padding:var(--section-pad) var(--list-pad) var(--section-pad) var(--list-inset); }

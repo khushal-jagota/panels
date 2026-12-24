@@ -3,7 +3,7 @@ import { hold_agents_that_stop, type AgentToStop } from '../message_delivery/dat
 import { review_again } from '../needs/data.ts';
 import { stageReviewer } from '../shared/agentReviewer.ts';
 import { read_ticket } from '../tickets/data/index.ts';
-import { forget_review_agent, review_agents } from '../tickets/data/review_agents.ts';
+import { forget_review_agent, review_agents } from '../agent_identity/review_agents.ts';
 
 /**
  * The agents that reviewed this Ticket work in its folder, so they stop before it moves. One that

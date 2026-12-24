@@ -159,7 +159,7 @@ test('command admission preserves integer digits and holder kinds, and refuses a
   for (const proposal_id of [true, null, '1', 0, new JsonNumber('1.0')])
     expect(() => parse_command({ ...base, proposal_id })).toThrow('positive integer');
   expect(() => parse_command({ ...base, next_holder: { kind: 'ticket', id: 't' } })).toThrow(
-    'owner, chief, or manager',
+    'owner, chief, manager, or agent',
   );
   expect(() => parse_command({ ...base, edited_body: 'Edited proposal' })).toThrow(
     'unknown decision command fields',

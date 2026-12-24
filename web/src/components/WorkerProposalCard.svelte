@@ -21,7 +21,7 @@
 
 <script lang="ts">
   import { is_brief_field } from "../../../server/shared/workflow";
-  import { reviewerLabel } from "../lib/ceilingHolder";
+  import { ownAgentValue, reviewerLabel } from "../lib/ceilingHolder";
   import Button from "./Button.svelte";
   import BriefConfiguration from "./BriefConfiguration.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
@@ -209,7 +209,7 @@
 
 {#snippet picker()}
   <CeilingPicker externalTrigger newStage={stage} {lifecycle} {ceiling} {holder} {manager} below={!composerOnly} pendingStage={stage}
-    reviewers={plan} approvalCeiling={nextCeiling} bind:controller={scopePicker}
+    reviewers={plan} agent={briefDetail && ownAgentValue(briefDetail)} approvalCeiling={nextCeiling} bind:controller={scopePicker}
     holderLabel={(value) => value && value.kind !== "owner" ? reviewerLabel(value) : "You"} onComplete={(change) => void sendApproval(change)} />
 {/snippet}
 

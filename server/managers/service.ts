@@ -8,7 +8,7 @@ import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { with_agents_stopped } from '../runtime/forced_stop.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_deletion_subject } from '../tickets/data/index.ts';
-import { review_agents } from '../tickets/data/review_agents.ts';
+import { review_agents } from '../agent_identity/review_agents.ts';
 import {
   archive_manager_rows,
   delete_manager_rows,

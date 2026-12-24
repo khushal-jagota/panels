@@ -51,7 +51,7 @@ import {
   keep_filed_text,
   stage_structure,
 } from './filed_texts.ts';
-import { forget_review_agent, review_agents } from './review_agents.ts';
+import { forget_review_agent, review_agents } from '../../agent_identity/review_agents.ts';
 import { keep_shown_content } from './shown_content.ts';
 import type { FiledParts } from '../logic/proposal_parts/contracts.ts';
 import * as admission from '../logic/admission.ts';
@@ -958,8 +958,8 @@ export function set_ticket_backlog(
   return load_ticket_for_write(tx, id);
 }
 /** A note belongs to one Reviewer's review, so a move or the end of the review replaces it. */
-function workflow_after_review(t: Ticket, note = '', by?: string): string {
-  return workflow_to_json(with_review_note(t.workflow, t.stage, note, by));
+function workflow_after_review(t: Ticket): string {
+  return workflow_to_json(with_review_note(t.workflow, t.stage, ''));
 }
 /** What a Worker gets of the stages, as its conversation remembers them. */
 export const stages_for_worker = (workflow: WorkflowDefinition): string =>
@@ -1028,21 +1028,34 @@ function write_ticket_edit(
       review_holder(tx, p, t.id, manager_id);
       if (!equal(p, t.stage_reviewers[stage])) usable_agent(tx, p, t.machine_id);
     }
-  const review_moved = !equal(plan.stage_reviewers[t.stage], t.stage_reviewers[t.stage]);
+  const moved = Object.keys(plan.stage_reviewers).filter(
+    (stage) => !equal(plan.stage_reviewers[stage], t.stage_reviewers[stage]),
+  );
+  const review_moved = moved.includes(t.stage);
+  const named = Object.keys(edit.stage_reviewers ?? {});
+  const noted = named.length === 1 ? named[0]! : t.stage;
+  const next = plan.stage_reviewers[noted];
   if (
     edit.review_note &&
-    !(
-      t.pending_proposal &&
-      review_moved &&
-      (note_by !== undefined || plan.stage_reviewers[t.stage]?.kind !== 'owner')
-    )
+    !(moved.includes(noted) && next && (note_by !== undefined || next.kind !== 'owner'))
   )
     throw new PlannerError(
       'validation',
-      'A review note goes with a move of a waiting review to The Boss, a Manager or an agent.',
+      'A review note goes with a move of one review to The Boss, a Manager or an agent.',
     );
-  if (review_moved)
-    changes.workflow_json = workflow_after_review(planned, edit.review_note, note_by);
+  if (moved.length)
+    changes.workflow_json = workflow_to_json(
+      moved.reduce(
+        (workflow, stage) =>
+          with_review_note(
+            workflow,
+            stage,
+            stage === noted ? (edit.review_note ?? '') : '',
+            note_by,
+          ),
+        planned.workflow,
+      ),
+    );
   else if (planned !== t) changes.workflow_json = workflow_to_json(planned.workflow);
   // A stage that only moves can change which review is next.
   if (!equal(plan.stage_reviewers, t.stage_reviewers) || plan.ceiling !== t.ceiling) {

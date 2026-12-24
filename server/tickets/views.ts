@@ -23,7 +23,7 @@ import * as data from './data/index.ts';
 import { read_machine } from '../machines/data.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_decision } from './data/step_attempts.ts';
-import { review_agents } from './data/review_agents.ts';
+import { review_agents } from '../agent_identity/review_agents.ts';
 import { reviewedStage } from '../shared/agentReviewer.ts';
 import { filed_card, filed_texts_for_agents } from './data/filed_texts.ts';
 import { shown_pages } from './data/shown_content.ts';

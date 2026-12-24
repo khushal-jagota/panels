@@ -8,6 +8,7 @@
   import { ProposalEditor } from "../../../lib/settings/proposalEditor.svelte";
   import { htmlOf } from "../../../lib/settings/proposalEdits";
   import { ProposalTalk } from "../../../lib/settings/proposalTalk.svelte";
+  import { ownAgentValue } from "../../../lib/ceilingHolder";
   import { EVERY_STAGE, type StageField } from "../../../lib/settings/workflowEdits";
   import { queryClient } from "../../../lib/queryClient";
   import type { WorkerTypeRecord, WorkerTypeRecordStage } from "../../../lib/types";
@@ -83,6 +84,9 @@
     // The page reads the changed Worker type on the same signal.
     if (change) void queryClient.invalidateQueries({ queryKey: queries.workerTypeRecord(type).queryKey, exact: true }).then(() => tick()).then(() => editor.light(change.before, change.after));
   });
+
+  const worker = createQuery(() => queries.worker(type));
+  const startAgent = $derived(worker.data ? ownAgentValue(worker.data.settings.launch_defaults) : "claude//");
 
   const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
   let sideways = $state(media.matches);
@@ -170,7 +174,7 @@
   {#snippet stage(id)}
     {@const index = indexOf(id)}
     {@const shownStage = stages[index]}
-    <OpenStage {saves} stage={shownStage} guidance={(id === EVERY_STAGE ? shown.guidance : shownStage?.instructions) ?? ""} isNew={fresh?.stage.id === id} {sideways}
+    <OpenStage {saves} stage={shownStage} guidance={(id === EVERY_STAGE ? shown.guidance : shownStage?.instructions) ?? ""} isNew={fresh?.stage.id === id} {sideways} {startAgent}
       earlier={index > 1 ? stages[index - 1]?.id : undefined}
       later={stages[index + 1]?.is_terminal ? undefined : stages[index + 2]?.id}
       onTypeName={(name) => { typedName = name; }} onNamed={named} onMove={(before) => saves.move(id, before)} onRemove={() => remove(id)}>

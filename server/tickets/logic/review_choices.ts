@@ -28,15 +28,20 @@ export function reviewChoices(ticket: Ticket, reader: Principal) {
   const start = stageOrder.indexOf(ticket.stage);
   const approves = (stage: string, intent: PendingCeilingIntent) =>
     pendingCeilingApproves({ stageOrder }, ticket.stage, ticket.ceiling, stage, true, intent);
-  const note = ['owner', 'chief', 'manager', 'reviewer'].includes(reader.kind)
-    ? ticket.workflow.stages[start]
-    : undefined;
+  const reads_notes = ['owner', 'chief', 'manager', 'reviewer'].includes(reader.kind);
+  const note = reads_notes ? ticket.workflow.stages[start] : undefined;
   const receipt = reader.kind === 'owner' ? approvalLabel : agentApprovalLabel;
   return {
     /** What the last Reviewer asked the one of this stage to check. No Worker reads it. */
     review_note: note?.review_note ?? null,
     /** Null for the User. */
     review_note_by: note?.review_note_by ?? null,
+    /** The same by stage, because a review can move before its proposal is there. */
+    review_notes: Object.fromEntries(
+      ticket.workflow.stages.flatMap((s) =>
+        reads_notes && s.review_note ? [[s.id, s.review_note]] : [],
+      ),
+    ),
     review_choices: stageOrder.slice(start).map((stage) => ({
       stage,
       approve: approves(stage, 'approve'),

@@ -12,7 +12,7 @@ import type { TicketDeletion, TicketDeletionPreview } from './contracts.ts';
 import { apply } from './core/apply.ts';
 import { read_deletion_subject } from './data/index.ts';
 import { deletion_blocks } from './data/blocks.ts';
-import { review_agents } from './data/review_agents.ts';
+import { review_agents } from '../agent_identity/review_agents.ts';
 
 function inspect(
   sql: ReadSql,

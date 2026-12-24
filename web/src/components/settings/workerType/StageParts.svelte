@@ -4,7 +4,7 @@
 
   /* How an open stage looks: its name, its guidance and its review questions. The page of a Worker
      type puts fields in it, and the page of a package puts plain text in it. */
-  let { name = "", nameField, aside, problem, ended = false, afterEnd = false, command, guidanceTitle = "Guidance", guidance, guidanceProblem, questions, last }: {
+  let { name = "", nameField, aside, problem, ended = false, afterEnd = false, command, guidanceTitle = "Guidance", guidance, guidanceProblem, reviewer, questions, last }: {
     name?: string;
     nameField?: Snippet;
     aside?: Snippet;
@@ -16,6 +16,7 @@
     guidanceTitle?: string | null;
     guidance: Snippet;
     guidanceProblem?: Snippet;
+    reviewer?: Snippet;
     questions?: Snippet;
     /** Stands under the questions. */
     last?: Snippet;
@@ -44,6 +45,12 @@
     <div class="guidance worker-type-text">{@render guidance()}</div>
     {@render guidanceProblem?.()}
   </section>
+  {#if reviewer}
+    <section class="part" data-stage-reviewer>
+      <h3>Reviewer</h3>
+      {@render reviewer()}
+    </section>
+  {/if}
   {#if questions}
     <section class="part">
       <h3>Review questions</h3>

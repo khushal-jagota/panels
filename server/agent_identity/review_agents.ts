@@ -1,6 +1,6 @@
-import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import type { AgentToStop } from '../../message_delivery/data/lifecycles.ts';
-import { REVIEWER_KEY_PREFIX, reviewer_agent_key } from '../../agent_identity/data.ts';
+import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { AgentToStop } from '../message_delivery/data/lifecycles.ts';
+import { REVIEWER_KEY_PREFIX, reviewer_agent_key } from './data.ts';
 
 /** Each agent that has a conversation about a review of this Ticket, in no order. */
 export function review_agents(

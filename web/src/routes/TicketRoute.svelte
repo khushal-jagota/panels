@@ -445,6 +445,8 @@
                   canReturn: canSendBack(detail), briefDetail: detail,
                   onAccept: async () => {}, onReturn: async () => {}
                 } : undefined}
+                reviews={detail.review_conversations?.filter((review) => review.stage === lc.gatedStage[name])}
+                onOpenReview={(id) => { selectedPastConversationId = id; conversationState = "opened"; }}
                 {reviewer} live={current && sectionFacts ? {...sectionFacts, stage_display:sidebarRow?.stage === detail.stage && sidebarRow.group === sectionFacts.group ? sidebarRow.stage_display : undefined, id:detail.id, title:detail.title, stage:detail.stage, is_backlogged:sectionFacts.group === "backlog", blocked:sectionFacts.group === "blocked", conversation_id:conversationId, machine_id:detail.machine_id, locale:detail.locale} : undefined}
                 onSaveValue={(raw, replaced) => saveSettled(settledFieldEdit(name, raw, replaced))}
                 onSaveParts={(raw, replaced) => saveSettled(settledPartsEdit(name, raw, replaced))} />
