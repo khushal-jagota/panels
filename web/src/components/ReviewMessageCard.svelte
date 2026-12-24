@@ -17,12 +17,14 @@
   import SkeletonRegion from './SkeletonRegion.svelte';
   import ErrorLine from './ErrorLine.svelte';
 
-  let { item, onSkip, onResolved, onBusy, onShown, shownThrough, footer, decisionActions, embedded=false, replyOnly=false }: {
+  let { item, onSkip, onResolved, onBusy, onShown, shownThrough, kept, footer, decisionActions, embedded=false, replyOnly=false }: {
     decisionActions?:Snippet;
     embedded?:boolean;
     replyOnly?:boolean;
     /** The card reports the newest message it shows, or null while it shows none. */
-    onShown?:(through:number|null)=>void;
+    onShown?:(through:number|null, messages?:OwnerMessage[])=>void;
+    /** Messages that were read on their own page. The server's unread list no longer has them. */
+    kept?:OwnerMessage[];
     /** The bar's bound: the newest message the card showed. The bar reads nothing itself, so
      *  Mark read and a reply from under a file never cover a message the card did not show. */
     shownThrough?:number;
@@ -72,13 +74,19 @@
 
   async function load(): Promise<void> {
     error = null;
+    if (kept) {
+      messages = kept;
+      cardLoaded = true;
+      onShown?.(through, kept);
+      return;
+    }
     try {
       const unread = await queryClient.fetchQuery(reviewMessages(item));
       if (destroyed) return;
       messages = unread.messages;
       cardLoaded = true;
       ownerReadThrough = unread.owner_read_through_sequence;
-      onShown?.(through);
+      onShown?.(through, messages);
     } catch (problem) { if (!destroyed) error = problem; }
   }
 

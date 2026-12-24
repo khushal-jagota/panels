@@ -222,4 +222,15 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question three?');
   await skipUnderFile();
   await expect(final).toHaveText('1 new. Ready to review.');
+
+  // Read on its own page, the message leaves the queue, and the card still shows it on the way back.
+  await startReviewNew(page);
+  await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
+  await page.keyboard.press('o');
+  await page.locator('[data-conversation-expand]').first().click();
+  await expect.poll(async () => latestSequence(await api.get(server, '/api/review/queue'), conversation), { timeout: WAIT_MS }).toBe(0);
+  await page.goBack();
+  await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
+  await reviewFront(page).locator('[data-review-mark-read]').click();
+  await expect(final).toHaveText('All clear. Nothing to review.');
 });

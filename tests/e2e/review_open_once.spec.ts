@@ -31,7 +31,7 @@ async function waitingTicket(server: ServerHandle, projectId: string, title: str
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });
-  await proposeAsWorker(server, id, 'Proposal body.');
+  await proposeAsWorker(server, id, Array.from({ length: 40 }, (_, line) => `Line ${line}.`).join('\n\n'));
 }
 
 type Shown = { items: number; ready: boolean };
@@ -82,6 +82,21 @@ for (const queue of ['empty', 'items'] as const) {
         await captureSuccess(page, 'review-summary-desktop.png');
         await startReviewNew(page);
         await expect(page.locator('[data-review-ticket-card]')).toBeVisible();
+
+        // Risk: Review forgets the card, or draws the summary first and moves to the card.
+        await settleAnimations(page);
+        const scroll = page.locator('[data-deck-scroll]');
+        const title = await page.locator('.review-ticket-title').innerText();
+        await scroll.evaluate((node) => { node.scrollTop = 300; });
+        await page.keyboard.press('o');
+        await expect(scroll).toHaveCount(0);
+        await page.evaluate(() => { (window as unknown as { __shown: Shown[] }).__shown.length = 0; });
+        await page.goBack();
+        await expect(page.locator('.review-ticket-title')).toHaveText(title);
+        await expect.poll(() => scroll.evaluate((node) => node.scrollTop)).toBe(300);
+        const returned = await page.evaluate(() => (window as unknown as { __shown: Shown[] }).__shown);
+        expect(Math.max(...returned.map((frame) => frame.items)), 'the card alone on every frame').toBe(1);
+
         await review.click();
         await expect(finalCount.first()).toBeVisible();
       }

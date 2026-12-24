@@ -10,9 +10,9 @@ export type PageCopy = {
 };
 
 /** A page with one of these gets no copy. A copied field keeps what was typed in it, so a secret
- *  would stay in memory and show again. A file in a frame cannot be copied. Review always opens on
- *  its summary, so a copy of a card would show what does not come back. */
-const NOT_COPIED = `${PRIVATE_PLACES}, iframe, [data-screen='review']`;
+ *  would stay in memory and show again. A file in a frame cannot be copied. Review
+ *  comes back without the file that was open on its card. */
+const NOT_COPIED = `${PRIVATE_PLACES}, iframe, [data-review-artifact]`;
 
 /** An element out of sight keeps its exact box and loses its content. Whole pixels would add up
  *  over many paragraphs, and the page would step as it takes its copy's place. Inline text and table parts
