@@ -5,7 +5,10 @@ import { FILED_FOLDER } from './addresses.ts';
 /** The path inside the Ticket folder, or null for any other link and for a copy that Panels keeps. */
 function own_file(ticket_id: string, reference: string): string | null {
   const folder = `/files/tickets/${ticket_id}/`;
-  const address = reference.replace(/^https?:\/\/[^/]+(?=\/files\/)/i, '');
+  const address = reference
+    .replaceAll('&amp;', '&')
+    .replace(/^https?:\/\/[^/]+(?=\/files\/|\/#)/i, '')
+    .replace(/^(\.\/)+/, '');
   try {
     const target = managed_href(
       address.startsWith('artifacts/') ? folder + address : address,
@@ -43,6 +46,8 @@ export function move_links(
     const address = path === null ? undefined : addresses.get(path);
     if (address === undefined) return whole;
     const in_markdown = address.replaceAll('(', '%28').replaceAll(')', '%29');
-    return groups[at]! + in_markdown + (/[?#].*$/.exec(target)?.[0] ?? '');
+    // The address of a preview page holds the file, so its end is no place inside the file.
+    const place = /#\/preview\b/.test(target) ? '' : (/[?#].*$/.exec(target)?.[0] ?? '');
+    return groups[at]! + in_markdown + place;
   });
 }

@@ -11,6 +11,7 @@ import {
   local_reference,
   open_text_links,
 } from '../logic/proposal_parts/addresses.ts';
+import { move_links } from '../logic/proposal_parts/linked_files.ts';
 import { card_values } from '../logic/proposal_parts/card.ts';
 import {
   type FiledFile,
@@ -114,6 +115,17 @@ const size = (bytes: number) =>
       ? `${Math.round(bytes / 1000)} KB`
       : `${(bytes / 1e6).toFixed(1)} MB`;
 
+/** After a send back, a link in the old text opens the copy. */
+const text_links = (ticket: Ticket, field: string, text: string) =>
+  open_text_links(
+    ticket.id,
+    move_links(
+      ticket.id,
+      text,
+      new Map(Object.entries(ticket.field_approvals[field]?.sent_back?.copies ?? {})),
+    ),
+  );
+
 interface FiledTextForAgents {
   readonly text: string;
   readonly edited_at: number | null;
@@ -141,7 +153,7 @@ export function filed_texts_for_agents(
       },
     });
     result[field] = {
-      text: open_text_links(ticket.id, text),
+      text: text_links(ticket, field, text),
       edited_at: filed.edited_at,
       html,
     };
@@ -170,7 +182,7 @@ export function filed_card(
       structure,
       design: design && 'html' in design ? { html: design_address(design.html) } : design,
       values: card_values(structure, filed_values(structure, filed.text), {
-        text: (value) => open_text_links(ticket.id, value),
+        text: (value) => text_links(ticket, field, value),
         address: (path) => links.get(path) ?? '',
         byte_count: (path) => sizes.get(path) ?? 0,
       }),
@@ -209,10 +221,15 @@ export function keep_filed_text(
       : null;
   const last_html = new Map(last?.html.map((h) => [h.path, h]));
   const last_files = new Map(last?.files.map((f) => [f.path, f]));
+  // A kept copy of an earlier round never changes, so it comes one time.
+  const sent_file = (path: string) =>
+    filed_reference(path) && (last_files.has(path) || last_html.has(path))
+      ? undefined
+      : o.files?.get(path);
   const new_html = new Map<string, string>();
   const html_problem = (path: string) => {
     let html = new_html.get(path);
-    const sent = o.files?.get(path);
+    const sent = sent_file(path);
     if (html === undefined) new_html.set(path, (html = sent!.text()));
     return /<[a-z!]/i.test(html) ? null : `${path} holds no HTML.`;
   };
@@ -234,7 +251,7 @@ export function keep_filed_text(
     },
     take_html: (html) => html.forEach((value, path) => new_html.set(path, value)),
     find(path, kind) {
-      const sent = o.files?.get(path);
+      const sent = sent_file(path);
       if (kind === 'html') {
         if (new_html.has(path) || sent) return html_problem(path);
         if (last_html.has(path) && !did_not_come.has(path)) return null;
@@ -265,11 +282,11 @@ export function keep_filed_text(
     ['ticket_filed_files', last_files.keys()],
   ] as const)
     for (const path of paths)
-      if (!named.has(path) || new_html.has(path) || o.files?.has(path))
+      if (!named.has(path) || new_html.has(path) || sent_file(path))
         tx.run(`DELETE FROM ${table} WHERE ticket_id=? AND field=? AND path=?`, [...key, path]);
   for (const path of named) {
     const html = new_html.get(path);
-    const sent = o.files?.get(path);
+    const sent = sent_file(path);
     if (html !== undefined)
       tx.run('INSERT INTO ticket_filed_html VALUES(?,?,?,?,?,?)', [
         ...key,
