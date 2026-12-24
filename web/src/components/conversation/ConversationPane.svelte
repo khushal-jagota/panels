@@ -282,7 +282,7 @@
    *  name a tool or command, so it reads the same in Focus and Full. */
   function stateFacts() {
     return {
-      readOnly,
+      readOnly: readOnly && !running,
       activityUncertain,
       activity,
       waitingFor: askWaitingFor(reader?.status),

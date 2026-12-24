@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { reviewerLabel } from "../lib/ceilingHolder";
   import { BACKLOGGED } from "../../../server/tickets/logic/status_presentation";
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
@@ -144,9 +145,10 @@
   let shownConversationId=$derived(selectedPastConversationId ?? conversationId);
   // The Ticket owns its conversations, so its conversation menu offers the earlier ones.
   let historyOwner=$derived({ kind: "ticket" as const, id: stableId });
+  let openReview=$derived(healthyTicket?.review_conversations?.find((review) => review.conversation_id === selectedPastConversationId));
   const askForRow = () => navigation.owner.setDemand("ticket", {
     selected: historyOwner,
-    selected_conversation_id: selectedPastConversationId, windows: []
+    selected_conversation_id: openReview ? null : selectedPastConversationId, windows: []
   });
   // Asked before the last page goes, so that the sidebar keeps the row that this page starts from.
   untrack(askForRow);
@@ -320,6 +322,7 @@
 
 </script>
 
+{#snippet reviewNotice()}{reviewerLabel(openReview!.reviewer)} reviews in this conversation · read only{/snippet}
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
 <!-- The catcher for links to managed files sits on the whole screen, so a file opens in
@@ -497,6 +500,7 @@
             workerSetup={selectedPastConversationId === null ? masthead.worker_setup : null}
             runningCommand={selectedPastConversationId === null && sectionFacts?.agent_state === "running_command"}
             readOnly={selectedPastConversationId !== null}
+            readOnlyNotice={openReview ? reviewNotice : undefined}
             persistenceKey={messageDraftKey(historyOwner)}
             uploadOwner={historyOwner}
             label={mastheadTypeLabel}
