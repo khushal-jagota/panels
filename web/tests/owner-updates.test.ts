@@ -51,15 +51,7 @@ function setupRequests(press: () => void) {
 }
 
 describe("the update cover and sidebar", () => {
-  it("offers stickers after two weeks, for one day, and again after two months", () => {
-    const day = 86_400_000, start = 100 * day;
-    const left = (days: number, shown: number | null = null, managers = 2) =>
-      offerTimeLeft({ now: start + days * day, oldestManager: start, managers, shownAt: shown === null ? null : start + shown * day }) / day;
-    expect([left(13), left(14), left(14, null, 1)]).toEqual([0, 1, 0]);
-    expect([left(14.25, 14), left(15, 14), left(73, 14), left(74, 14)]).toEqual([.75, 0, 0, 1]);
-  });
-
-  it("shows one sidebar card through an outage, an update, dismissal and completion on another device", () => {
+  it("shows one sidebar card through an outage, an update, dismissal and completion on another device, and dates the sticker offer", () => {
     const failed = at("failed", { attempt, allowed_actions: ["retry"] });
     expect(updatePresentation({ ...base, status: undefined }).state).toBeNull();
     expect(updatePresentation({ ...base, status: at("not_checked") }).state).toBeNull();
@@ -111,6 +103,13 @@ describe("the update cover and sidebar", () => {
     const third = open();
     third.show([old, computer]);
     expect(get(third)).toBe(computer);
+
+    // The sticker offer: after two weeks, for one day, and again after two months.
+    const day = 86_400_000, start = 100 * day;
+    const left = (days: number, shown: number | null = null, managers = 2) =>
+      offerTimeLeft({ now: start + days * day, oldestManager: start, managers, shownAt: shown === null ? null : start + shown * day }) / day;
+    expect([left(13), left(14), left(14, null, 1)]).toEqual([0, 1, 0]);
+    expect([left(14.25, 14), left(15, 14), left(73, 14), left(74, 14)]).toEqual([.75, 0, 0, 1]);
   });
 
   it("keeps a known restart covered after connection loss, an expired deadline, and screen replacement", () => {
