@@ -15,9 +15,10 @@ extension Principal {
     var agentName: String? {
         guard kind == "agent" else { return nil }
         guard let run = agentRun else { return "Agent" }
-        let name = ModelName.format(run.model.isEmpty ? run.backend : run.model)
-        if name.hasPrefix("Claude ") { return String(name.dropFirst("Claude ".count)) }
-        return name == "Gpt" || name.hasPrefix("Gpt ") ? "GPT" + name.dropFirst(3) : name
+        var words = ModelName.format(run.model.isEmpty ? run.backend : run.model).split(separator: " ").map(String.init)
+        if words.count > 1, words[0].lowercased() == run.backend { words.removeFirst() }
+        else if words.first == "Gpt" { words[0] = "GPT" }
+        return words.joined(separator: " ")
     }
 }
 enum UserAttentionLabel {

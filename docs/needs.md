@@ -1,6 +1,6 @@
 # Needs and the mover
 
-A **need** is one thing a runner must do because of a change: send a Worker its next step, tell a Manager that a proposal waits for it, or tell a supervisor that a Worker errored. Needs say *what* must happen. One loop, the **mover**, decides *when*, and hands each need to delivery.
+A **need** is one thing a runner must do because of a change: send a Worker its next step, tell a Manager that a proposal waits for it, start an agent that reviews, or tell a supervisor that a Worker errored. Needs say *what* must happen. One loop, the **mover**, decides *when*, and hands each need to delivery.
 
 ## Where needs come from
 
@@ -31,6 +31,8 @@ For notices, it takes every open notice for one recipient and sends them as one 
 - delivered, or uncertain: the notices are done, so a notice that might have arrived is not sent twice;
 - refused, dropped or failed before anything was sent: the notices open again and wait;
 - held behind a running turn or in a Mac mailbox: they stay in flight until the record of the message settles.
+
+A proposal that waits for [an agent](tickets.md#an-agent-as-reviewer) starts a new conversation. If that start is refused, the review moves to the Ticket's supervisor instead of a new try.
 
 The recipient waits, not the single notice: each failure in a row makes the wait longer, up to a limit, and a new notice for that recipient joins it. Other recipients carry on. The wait ends early when something the next try depends on changes, such as the recipient's saved model, its conversation or a message that reached it. A step whose opener did not arrive waits by the same rule, one Ticket at a time.
 

@@ -8,7 +8,7 @@
   import { ProposalEditor } from "../../../lib/settings/proposalEditor.svelte";
   import { htmlOf } from "../../../lib/settings/proposalEdits";
   import { ProposalTalk } from "../../../lib/settings/proposalTalk.svelte";
-  import { ownAgentValue } from "../../../lib/ceilingHolder";
+  import { agentReviewer } from "../../../lib/ceilingHolder";
   import { EVERY_STAGE, type StageField } from "../../../lib/settings/workflowEdits";
   import { queryClient } from "../../../lib/queryClient";
   import type { WorkerTypeRecord, WorkerTypeRecordStage } from "../../../lib/types";
@@ -85,8 +85,7 @@
     if (change) void queryClient.invalidateQueries({ queryKey: queries.workerTypeRecord(type).queryKey, exact: true }).then(() => tick()).then(() => editor.light(change.before, change.after));
   });
 
-  const worker = createQuery(() => queries.worker(type));
-  const startAgent = $derived(worker.data ? ownAgentValue(worker.data.settings.launch_defaults) : "claude//");
+  const startAgent = $derived(agentReviewer({ backend_key: record.profile.default_backend, model: record.profile.default_model, reasoning_effort: record.profile.default_reasoning_effort }).id);
 
   const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
   let sideways = $state(media.matches);

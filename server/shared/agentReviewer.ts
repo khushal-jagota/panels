@@ -29,9 +29,10 @@ export function agentReviewerChoice(id: string): AgentReviewerChoice | null {
 export function agentReviewerName(id: string): string {
   const choice = agentReviewerChoice(id);
   if (choice === null) return 'Agent';
-  return model_name(choice.model || choice.backend_key)
-    .replace(/^Claude (?=\S)/, '')
-    .replace(/^Gpt\b/, 'GPT');
+  const [first, ...rest] = model_name(choice.model || choice.backend_key).split(' ');
+  // A model name that starts with the name of its tool says it twice, next to the tool's mark.
+  if (rest.length && first!.toLowerCase() === choice.backend_key) return rest.join(' ');
+  return [first === 'Gpt' ? 'GPT' : first, ...rest].join(' ');
 }
 
 /**

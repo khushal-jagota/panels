@@ -12,4 +12,6 @@ A home can be new enough for the app and too old for one action. Then only that 
 
 The app does not show live HTML in a proposal yet, so the home sends it an ordinary link to the sealed copy of each page (`server/ios_compatibility/shown_pages.ts`). The end of the address says that the link was a page. So when a person edits such a result in the app, the home turns back exactly these links. The read of one Ticket also lists the address, name and size in bytes of each page, for the app that will show them.
 
+The app cannot read the receipt of a decision that names an agent as the next Reviewer. The home names the User there instead (`server/ios_compatibility/agent_reviewers.ts`). The app does not use that name.
+
 The code is in `server/ios_compatibility/`, `ios/MessageSending/` and `ios/Panels/Core/Networking/`. The review record is `server/ios_compatibility/review.json`.

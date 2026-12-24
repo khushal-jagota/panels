@@ -206,7 +206,6 @@
   button { box-sizing:border-box; margin:0; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:-2px; }
   .line { position:relative; display:flex; align-items:center; width:100%; height:46px; padding:0 14px 0 13px; overflow:clip; border-radius:var(--radius-lg); color:var(--tone-strong); font-size:var(--type-row); transition:background-color var(--timing-state-duration) var(--timing-ease); }
-  .line:hover:not(:disabled) { background-color:rgb(var(--lift-rgb) / 3%); }
   .said { display:flex; align-items:center; min-width:0; line-height:20px; white-space:pre; }
   .provider { display:flex; width:26px; }
   .provider :global(.part) { display:flex; }

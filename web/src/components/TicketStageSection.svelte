@@ -154,7 +154,7 @@
   .step .page-meta { flex-shrink:0; max-width:50%; text-align:right; }
   .reviews { display:flex; flex-wrap:wrap; gap:var(--space-1); padding:0 var(--list-pad) var(--section-pad) calc(var(--list-inset) - var(--space-2)); }
   .reviews button { display:inline-flex; align-items:center; gap:var(--space-1); min-height:32px; padding:0 var(--space-2); border:0; border-radius:var(--radius-md); background:none; color:var(--tone-secondary); font:inherit; font-size:var(--type-small); cursor:pointer; }
-  .reviews button:hover { background:var(--state-step); color:var(--tone-strong); }
+  .reviews button:hover { color:var(--tone-strong); }
   .missing { margin:0 0 var(--section-pad); }
   .note { margin-bottom:var(--section-pad); padding-left:var(--cv-s3); border-left:var(--border-strong) solid rgb(var(--lift-rgb) / 14%); color:var(--tone-secondary); }
   .work:not(:empty), .detail { padding:var(--section-pad) var(--list-pad) var(--section-pad) var(--list-inset); }
