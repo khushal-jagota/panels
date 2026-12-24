@@ -73,8 +73,14 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     await expect(shown.getByText('The answer was refused.', { exact: true })).toBeVisible();
     await expect(words).toHaveValue('First draft');
     await words.fill('Recorded replay');
+    // The next question comes while the answered one still leaves. The slowed clock holds that moment.
+    const clock = await page.context().newCDPSession(page);
+    // Only a button that stands still can be pressed under the slowed clock.
+    await sendAnswer.click({ trial: true });
+    await clock.send('Animation.setPlaybackRate', { playbackRate: 0.02 });
     await sendAnswer.click();
     await expect(shown.locator('[data-review-ask="question"]')).toHaveCount(0);
+    await expect(shown.locator('[data-deck-leaving]')).toHaveCount(1);
     // A question that can be declined asks first when the answer has words. Cancel and a refusal keep
     // them. An empty answer declines with one press.
     await post(server, '/api/test/signals/review-ask-question/backend-news', {
@@ -83,6 +89,8 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
         multi_select: false, allow_other: true, text_only: true,
       }] } } }],
     });
+    await expect(shown.locator('[data-review-ask="question"]')).toBeVisible();
+    await clock.send('Animation.setPlaybackRate', { playbackRate: 1 });
     const declines: string[] = [];
     page.on('request', (sent) => { if (sent.method() === 'POST' && sent.url().endsWith('/user-input-declines')) declines.push(sent.url()); });
     const decline = shown.locator('[data-review-ask-decline]');
