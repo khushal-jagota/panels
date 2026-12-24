@@ -23,7 +23,7 @@ import type { RecordParts } from './record_projection.ts';
 import { numeric_value } from '../core/http/numeric_json.ts';
 import { scalar_text as scalar } from './text.ts';
 import { ticket_argument } from './parser.ts';
-import { is_brief_field } from '../tickets/logic/admission.ts';
+import { is_brief_field } from '../shared/workflow.ts';
 import { recap_preview } from '../tickets/logic/recap.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
 import { need_counts_display, need_display } from './needs.ts';

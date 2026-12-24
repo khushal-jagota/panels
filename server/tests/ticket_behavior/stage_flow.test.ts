@@ -195,13 +195,13 @@ test('a send back returns the Ticket to the same step with the full long note, a
   expect((await world.owner.send_back(ticket, guidance)).status).toBe(200);
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
-    stage: 'needs_what_changes',
+    stage: 'needs_what_changes_2',
     pending_proposal: null,
     ticket_status: 'agent_owned',
   });
   const [opener, ...rest] = world.take();
   expect(rest).toEqual([]);
-  expect(opener).toMatchObject({ kind: 'step_opener', stage: 'needs_what_changes' });
+  expect(opener).toMatchObject({ kind: 'step_opener', stage: 'needs_what_changes_2' });
   expect(opener!.text).toContain(guidance);
 
   // A send back with a note needs no Worker conversation: the note goes with the next opener,
@@ -215,7 +215,7 @@ test('a send back returns the Ticket to the same step with the full long note, a
   await world.settle();
   const after_reset = world.take();
   expect(after_reset, 'after a conversation reset').toMatchObject([
-    { how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' },
+    { how: 'turn', kind: 'step_opener', stage: 'needs_what_changes_3' },
   ]);
   expect(after_reset[0]!.text).toContain('Start from the note.');
   expect((await world.ticket(ticket)).conversation_id).not.toBeNull();
@@ -296,7 +296,7 @@ test('a holder move hands the parked proposal to the new holder', async () => {
       to: `manager:${manager}`,
       kind: 'notice',
       text: expect.stringContaining(
-        `User took over the What Changes review of Ticket \`${ticket}\` (Behavior Ticket). You no longer decide whether to approve this stage.`,
+        `User took over the What Changes 2 review of Ticket \`${ticket}\` (Behavior Ticket). You no longer decide whether to approve this stage.`,
       ),
     },
   ]);

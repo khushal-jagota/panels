@@ -9,6 +9,7 @@ import { blocker_summary } from '../data/blocks.ts';
 import { filed_card, filed_text_sha256 } from '../data/filed_texts.ts';
 import { shown_pages } from '../data/shown_content.ts';
 import { broken_ticket, blocker_summary_json, ticket_json, ticket_machine_name } from '../views.ts';
+import { read_decision } from '../data/decision_messages.ts';
 import * as step_attempts from '../data/step_attempts.ts';
 import { actor_name } from '../../agent_identity/data.ts';
 import type { Principal } from '../../core/contracts.ts';
@@ -99,6 +100,20 @@ export function workspace_ticket(
     record_sha256: data.ticket_record_sha256(sql, ticket_id),
     blocked: summary.blocked,
     blocker_summary: blocker_summary_json(summary),
+    sent_back_notes: Object.fromEntries(
+      Object.entries(ticket.field_approvals).flatMap(([field, { sent_back }]) => {
+        if (!sent_back) return [];
+        const note = [
+          read_decision(sql, ticket, sent_back.operation_id)?.message ?? '',
+          ...(sent_back.note_files ?? []).map(
+            ({ address, name, media_type }) =>
+              (/^(image|video)\//.test(media_type) ? '!' : '') +
+              `[${name.replace(/[\\[\]]/g, '\\$&')}](${address})`,
+          ),
+        ];
+        return note.some(Boolean) ? [[field, note.filter(Boolean).join('\n\n')]] : [];
+      }),
+    ),
     ...reviewChoices(ticket, reader),
     employee_configuration_editable: data.employee_configuration_editable(ticket),
     unresolved_decision_feedback: step_attempts

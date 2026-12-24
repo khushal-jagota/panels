@@ -52,6 +52,8 @@ export interface SentBackCopies {
   /** The decision that these copies belong to. */
   readonly operation_id: string;
   readonly copies: readonly FileCopy[];
+  /** The files of the note. The path is the file name. */
+  readonly note_files: readonly FileCopy[];
   readonly files_without_copy: readonly string[];
   /** Second names of the files that the parts have, by the stored ID of the first. */
   readonly next_round_files: ReadonlyMap<string, string>;
@@ -75,7 +77,8 @@ export function record_sent_back_files(
     o.copies.map((c) => [c.path, filed_address(ticket.id, c.stored_file_id, c.path)]),
   );
   const plain = move_links(ticket.id, ticket.field_values[field]!, addresses);
-  if (o.copies.length) {
+  const kept = [...o.copies, ...o.note_files];
+  if (kept.length) {
     const filed = read_filed_texts(tx, ticket.id).get(field);
     tx.run(
       `INSERT INTO ticket_filed_texts(ticket_id,field,filed_text,plain_sha256,edited_at) VALUES(?,?,?,?,NULL)
@@ -87,7 +90,7 @@ export function record_sent_back_files(
         createHash('sha256').update(plain).digest('hex'),
       ],
     );
-    for (const copy of o.copies)
+    for (const copy of kept)
       tx.run('INSERT INTO ticket_filed_files VALUES(?,?,?,?,?,?)', [
         ticket.id,
         field,
@@ -118,6 +121,16 @@ export function record_sent_back_files(
             operation_id: o.operation_id,
             ...(o.files_without_copy.length
               ? { files_without_copy: [...o.files_without_copy] }
+              : {}),
+            ...(o.note_files.length
+              ? {
+                  note_files: o.note_files.map((file) => ({
+                    address: filed_address(ticket.id, file.stored_file_id, file.path),
+                    name: file.path,
+                    media_type: file.media_type,
+                    byte_count: file.byte_count,
+                  })),
+                }
               : {}),
           },
         },

@@ -14,6 +14,7 @@
   import PageIcon from "./pageKit/PageIcon.svelte";
   import { railMark } from "../lib/railMark";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
+  import ItemIcon from "./conversation/items/ItemIcon.svelte";
   import StageMark from "./StageMark.svelte";
   import { fold } from "../lib/motion/fold";
   import TicketFieldBody from "./TicketFieldBody.svelte";
@@ -23,7 +24,7 @@
   import { fieldIsPassedFor, fieldLabelFor, finalApprovalFor, gatingFieldFor, type Lifecycle } from "../lib/lifecycle";
 
   let {
-    name, value, ticketId, draft, ticketStage, approval, lifecycle = null, stageState = "upcoming",
+    name, value, ticketId, draft, ticketStage, approval, note, lifecycle = null, stageState = "upcoming",
     live, reviewer, proposalCard, work, onSaveValue, onSaveParts
   }: {
     name: string;
@@ -32,6 +33,8 @@
     draft?: InlineEditDraft;
     ticketStage: string;
     approval?: TicketFieldApproval;
+    /** Why this proposal was sent back, with the files of the note as links. */
+    note?: string;
     lifecycle?: Lifecycle | null;
     stageState?: FieldStageVisualState;
     live?: WorkItemTicketFacts;
@@ -48,7 +51,9 @@
   let card = $state<ReturnType<typeof WorkerProposalCard>>();
   const approvalLabel = $derived(approval ? labelForApproval(approval, finalApprovalFor(lifecycle, lifecycle?.gatedStage[name] ?? "")) : null);
   const reviewedBy = $derived(approval?.method === "auto_accept" ? null : approval?.principal ?? null);
-  const reviewed = $derived(approval ? (approval.method !== "auto_accept" && !approval.principal ? "Reviewed" : reviewDone(reviewedBy)) : null);
+  const sentBack = $derived(approval?.method === "sent_back");
+  const missing = $derived(approval?.sent_back?.files_without_copy ?? []);
+  const reviewed = $derived(approval ? (approval.method !== "auto_accept" && !approval.principal ? "Reviewed" : approval.principal ? approvalLabel : reviewDone(null)) : null);
   const current = $derived(gatingFieldFor(lifecycle, ticketStage) === name);
   const passed = $derived(stageState === "completed" || fieldIsPassedFor(lifecycle, name, ticketStage));
   let open = $derived(current);
@@ -76,6 +81,8 @@
             <span class="blocked" role="img" aria-label="Blocked" title="Blocked"></span>
           {:else if live && railMark(live)}
             <TicketMark ticket={live} />
+          {:else if sentBack}
+            <ItemIcon name="send-back" />
           {:else}
             <StageMark state={live ? "current-waiting" : stageState} />
           {/if}
@@ -105,8 +112,14 @@
           <div class="work">{@render work()}</div>
         {:else if open || visited}
           <div class="detail" class:page-meta={!passed}>
+            {#if sentBack && note}
+              <div class="note" data-sent-back-note><MarkdownBlock text={note} /></div>
+            {/if}
+            {#if missing.length}
+              <p class="page-meta missing" data-files-without-copy>No copy was kept of {missing.join(", ")}. A link to it can open a newer file, or none.</p>
+            {/if}
             <TicketFieldBody {ticketId} {name} {value} {draft} emptyText="Not written yet."
-              approvalLabel={passed ? approvalLabel : null} editable={passed} onSave={onSaveValue} onSaveParts={onSaveParts} />
+              approvalLabel={passed && !sentBack ? approvalLabel : null} editable={passed && !sentBack} onSave={onSaveValue} onSaveParts={onSaveParts} />
           </div>
         {/if}
       </div>
@@ -128,6 +141,8 @@
   .blocked { width:var(--space-2); height:var(--space-2); border-radius:var(--radius-pill); background:var(--accent-error); }
   .current .page-name { font-weight:var(--cv-weight-label); color:var(--cv-narration-ink); }
   .step .page-meta { flex-shrink:0; max-width:50%; text-align:right; }
+  .missing { margin:0 0 var(--section-pad); }
+  .note { margin-bottom:var(--section-pad); padding-left:var(--cv-s3); border-left:var(--border-strong) solid rgb(var(--lift-rgb) / 14%); color:var(--tone-secondary); }
   .work:not(:empty), .detail { padding:var(--section-pad) var(--list-pad) var(--section-pad) var(--list-inset); }
   @media (max-width:359px) { .step .page-meta { font-size:var(--cv-type-caption); } }
 </style>

@@ -1,6 +1,6 @@
 /**
- * Copies the files that a sent back proposal links to, so that the next round can change them. It
- * runs after the decision, and the next step waits for it. A file that cannot be copied is named on
+ * Copies the files that a sent back proposal links to, so that the next round can change them, and
+ * the files of the note. It runs after the decision, and the next step waits for it. A file that cannot be copied is named on
  * the old proposal, and never holds the Ticket.
  */
 import { randomUUID } from 'node:crypto';
@@ -8,6 +8,7 @@ import { constants } from 'node:fs';
 import { copyFile, link, mkdir, rm, stat, statfs } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { Database } from '../core/database/contracts.ts';
+import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { ATTACHMENT_UPLOAD_LIMITS } from '../conversation/attachment_uploads/configuration.ts';
 import { resolveFile } from '../files/logic/paths.ts';
 import { file_type } from '../files/mime.ts';
@@ -24,6 +25,7 @@ const new_id = () => 'f_' + randomUUID().replaceAll('-', '');
 export async function copy_sent_back_files(
   database: Database,
   db_path: string,
+  uploads: AttachmentUploadService | undefined,
   ticket_id: string,
   now: () => number,
   save: (write: () => void) => Promise<void>,
@@ -33,8 +35,15 @@ export async function copy_sent_back_files(
     const round = sent_back_round(ticket);
     if (!round || !copies_due(ticket)) return null;
     const { field } = round;
+    const { operation_id } = ticket.field_approvals[field]!.sent_back!;
+    const { command_json } = sql.get<{ command_json: string }>(
+      'SELECT command_json FROM api_operations WHERE operation_id=? AND ticket_id=?',
+      [operation_id, ticket_id],
+    )!;
+    const { attachments } = JSON.parse(command_json) as { attachments?: { upload_id: string }[] };
     return {
-      operation_id: ticket.field_approvals[field]!.sent_back!.operation_id,
+      operation_id,
+      note_uploads: (attachments ?? []).map((file) => file.upload_id),
       paths: linked_files(ticket_id, ticket.field_values[field]!),
       parts: round.stage.structure
         ? (read_filed_texts(sql, ticket_id).get(field)?.files ?? [])
@@ -56,12 +65,11 @@ export async function copy_sent_back_files(
       return null;
     }
   };
-  const copies: FileCopy[] = [];
   const files_without_copy: string[] = [];
-  for (const path of work.paths) {
+  const copy = async (path: string, media_type: string, find: () => string) => {
     let byte_count = 0;
     const id = await make(basename(path), async (target) => {
-      const source = resolveFile(db_path, 'ticket', ticket_id, path);
+      const source = find();
       const disk = await statfs(folder(''));
       if (
         disk.bavail * disk.bsize - (await stat(source)).size <
@@ -71,8 +79,26 @@ export async function copy_sent_back_files(
       await copyFile(source, target, constants.COPYFILE_FICLONE);
       byte_count = (await stat(target)).size;
     });
-    if (id === null) files_without_copy.push(path);
-    else copies.push({ path, stored_file_id: id, media_type: file_type(path).mime, byte_count });
+    if (id !== null) return [{ path, stored_file_id: id, media_type, byte_count }];
+    files_without_copy.push(path);
+    return [];
+  };
+  const copies: FileCopy[] = [];
+  for (const path of work.paths)
+    copies.push(
+      ...(await copy(path, file_type(path).mime, () =>
+        resolveFile(db_path, 'ticket', ticket_id, path),
+      )),
+    );
+  const note_files: FileCopy[] = [];
+  for (const upload_id of work.note_uploads) {
+    try {
+      const file = uploads!.decision_file(upload_id);
+      note_files.push(...(await copy(basename(file.filename), file.media_type, () => file.path)));
+    } catch (error) {
+      console.error(`a file of a note is gone (ticket=${ticket_id})`, error);
+      files_without_copy.push('a file of the note');
+    }
   }
   const next_round_files = new Map<string, string>();
   for (const { stored_file_id, path } of work.parts) {
@@ -84,6 +110,7 @@ export async function copy_sent_back_files(
   const result: SentBackCopies = {
     operation_id: work.operation_id,
     copies,
+    note_files,
     files_without_copy,
     next_round_files,
   };

@@ -872,7 +872,7 @@ export function reject_proposal(
       method: 'sent_back',
       sent_back: {
         operation_id: o.decision_id,
-        ...(may_need_copies(tx, t) ? { copies_due: true } : {}),
+        ...(o.has_attachments || may_need_copies(tx, t) ? { copies_due: true } : {}),
       },
     },
   });

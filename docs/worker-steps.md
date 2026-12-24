@@ -49,6 +49,8 @@ Automatic admission carries the same stable machine ID as the Ticket. A rename n
 
 Regular Staff saves the decision and opens a step in one write. Review returns once that write commits. The step opener carries the full attributed guidance and its attachments. With a running Worker, the opener of a decision with a note uses Steer. It is the same for an approval and a send-back. With an idle Worker, it starts the next step. If a steer must wait, the same prompt remains in the queue.
 
+A send back opens a [new round of the stage](tickets.md). Its step stays queued until the mover has copied the files of the old proposal.
+
 **A proposal counts only when the agent has read the note of the last decision.** The agent program takes a steer at once, but the agent reads it only when its running command ends. So delivery alone proves nothing. A note is read when one of these is true:
 
 - Its message started a turn.

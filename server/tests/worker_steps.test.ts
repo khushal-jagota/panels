@@ -1,4 +1,6 @@
 import { setup as core_setup } from './conversation_core_fixture.ts';
+import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
+import { read_filed_file } from '../tickets/proposal_files.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { settle_message } from '../message_delivery/data/messages.ts';
 import { VendorSessionCursorRebound } from '../conversation/backends/contracts.ts';
@@ -644,7 +646,7 @@ test('a later send-back carries stranded feedback in order and Done gets no wake
   system.complete_running_turn(id);
   const original = propose(db, read(db, ticket.id), 'First revision.');
   db.write((tx) => {
-    const send_back = (operation: string, proposal_id: number, message: string) =>
+    const send_back = (operation: string, field: string, proposal_id: number, message: string) =>
       apply(
         tx,
         'decide',
@@ -652,21 +654,25 @@ test('a later send-back carries stranded feedback in order and Done gets no wake
         operation,
         {
           decision: 'send_back',
-          field: 'what_changes',
+          field,
           proposal_id,
           message,
         },
         OWNER,
         now,
       ).receipt?.outcome;
-    expect(send_back('first-note', original.proposal_id, 'First reason.')).toBe('applied');
+    expect(send_back('first-note', 'what_changes', original.proposal_id, 'First reason.')).toBe(
+      'applied',
+    );
     // Simulate the already parked refile from the old server.
     tx.run('UPDATE tickets SET pending_proposal=?,proposal_id=proposal_id+1 WHERE id=?', [
-      JSON.stringify(original.pending_proposal),
+      JSON.stringify({ ...original.pending_proposal, field: 'what_changes_2' }),
       ticket.id,
     ]);
     step_attempts.close_open_attempt(tx, ticket.id, now);
-    expect(send_back('second-note', original.proposal_id + 1, 'Second reason.')).toBe('applied');
+    expect(
+      send_back('second-note', 'what_changes_2', original.proposal_id + 1, 'Second reason.'),
+    ).toBe('applied');
   });
   const attempt_id = read(db, ticket.id).step_attempt!.attempt_id;
   const pending = db.read((sql) => step_attempts.decision_notes(sql, attempt_id));
@@ -1300,6 +1306,23 @@ test('an attachment-only send-back retains streamed files through refusal, TTL, 
   expect(
     db.write((tx) => apply_decision(tx, ticket.id, 'op-streams', command, OWNER, now, uploads)),
   ).toEqual(first);
+  // The Worker's start takes the upload, so the old proposal keeps its own copy first.
+  expect((await start_ready_worker_step(ticket.id, files)).started).toBe(false);
+  await copy_sent_back_files(
+    db,
+    fixture_path(db),
+    uploads,
+    ticket.id,
+    () => now,
+    async (save) => save(),
+  );
+  const { note_files } = read(db, ticket.id).field_approvals.what_changes!.sent_back!;
+  expect(note_files!.map((file) => file.name)).toEqual([...expected].map(([name]) => name));
+  for (const [i, [, bytes]] of [...expected].entries()) {
+    const stored = note_files![i]!.address.split('/').at(-2)!;
+    const copy = db.read((sql) => read_filed_file(sql, fixture_path(db), ticket.id, stored));
+    expect(readFileSync((copy as { file: string }).file)).toEqual(bytes);
+  }
   system.arm_backend_write_failure(id);
   const refused = await start_ready_worker_step(ticket.id, files);
   expect(refused.delivery_fate).toBe('refused');

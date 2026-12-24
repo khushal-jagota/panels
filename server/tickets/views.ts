@@ -276,8 +276,10 @@ export function list_tickets(
   const clauses: string[] = [],
     params: string[] = [];
   if (stage !== null) {
-    clauses.push('t.stage=?');
-    params.push(stage);
+    clauses.push(
+      "(t.stage=? OR EXISTS(SELECT 1 FROM json_each(t.workflow_json,'$.stages') s WHERE json_extract(s.value,'$.id')=t.stage AND json_extract(s.value,'$.repeats')=?))",
+    );
+    params.push(stage, stage);
   }
   if (project_id !== null) {
     clauses.push('t.project_id=?');

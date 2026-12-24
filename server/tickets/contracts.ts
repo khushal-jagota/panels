@@ -78,6 +78,14 @@ export interface SentBackProposal {
   copies_due?: true;
   /** Files that the proposal links to and that have no copy. */
   files_without_copy?: string[];
+  /** The files that came with the note. */
+  note_files?: SentBackNoteFile[];
+}
+export interface SentBackNoteFile {
+  address: string;
+  name: string;
+  media_type: string;
+  byte_count: number;
 }
 export interface TicketFieldApproval {
   method: TicketApprovalMethod;

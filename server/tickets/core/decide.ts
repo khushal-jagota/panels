@@ -1,4 +1,5 @@
 import { PlannerError, type Principal } from '../../core/contracts.ts';
+import { is_brief_field } from '../../shared/workflow.ts';
 import { requireAbove } from '../../core/authority/service.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { is_record } from '../../core/records.ts';
@@ -20,11 +21,7 @@ import * as data from '../data/index.ts';
 import { sent_upload_piece } from '../../conversation/http.ts';
 import type { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { check_expected_reviews } from '../logic/rules/review_plan.ts';
-import {
-  has_revision_attachments,
-  is_brief_field,
-  validate_revision_guidance,
-} from '../logic/admission.ts';
+import { has_revision_attachments, validate_revision_guidance } from '../logic/admission.ts';
 
 const business_refusals = new Set([
   'validation',

@@ -99,6 +99,8 @@ export interface ValidWorkspaceTicket
   field_values: Record<string, string>;
   field_summaries: Record<string, WorkspaceFieldSummary>;
   field_approvals: Record<string, TicketFieldApproval>;
+  /** The note of each proposal that was sent back, with its files as Markdown links, by field. */
+  sent_back_notes: Record<string, string>;
   unresolved_decision_feedback: Array<UnresolvedDecisionFeedback>;
   pending_proposal: WorkspaceProposal | null;
   created_at: number;
@@ -108,9 +110,14 @@ export interface ValidWorkspaceTicket
 export type { Principal };
 
 export interface TicketFieldApproval {
-  method: 'explicit_accept' | 'auto_accept' | 'unknown';
+  method: 'explicit_accept' | 'auto_accept' | 'sent_back' | 'unknown';
   principal: Principal | null;
   display_label: string;
+  sent_back?: {
+    copies_due?: true;
+    /** Files of the proposal or the note that have no copy. */
+    files_without_copy?: string[];
+  };
 }
 
 export interface WorkspaceFieldBody {

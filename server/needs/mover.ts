@@ -468,6 +468,7 @@ export class Mover {
       const work = copy_sent_back_files(
         owned_database(database, this.options.assert_database_owned),
         workspace_context.db_path,
+        this.options.steps?.upload_service,
         ticket_id,
         () => clock.nowUnix(),
         (write) =>
