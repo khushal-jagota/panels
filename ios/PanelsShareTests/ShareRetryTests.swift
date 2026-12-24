@@ -293,6 +293,31 @@ import XCTest
         XCTAssertNotEqual(try identity(ShareRequestStub.sends[0]), try identity(ShareRequestStub.sends[1]))
     }
 
+    /// Risk: the button stays on "Preparing", and the share cannot be sent.
+    func testNewTextWhileItemsPrepareLeavesTheSheetReadyToSend() async throws {
+        let (model, session) = await model { }
+        defer { session.invalidateAndCancel(); ShareFiles.clear() }
+        let provider = NSItemProvider()
+        let (asked, ask) = AsyncStream<@Sendable () -> Void>.makeStream()
+        provider.registerDataRepresentation(for: .plainText, visibility: .all) { done in
+            nonisolated(unsafe) let done = done
+            ask.yield { done(Data("Shared words".utf8), nil) }
+            return nil
+        }
+        await model.load([provider])
+        model.message = "First"
+        let send = Task { await model.send() }
+        var requests = asked.makeAsyncIterator()
+        let finish = await requests.next()
+        while model.phase != .waiting { await Task.yield() }
+        model.message = "Second"
+        finish?()
+        await send.value
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertTrue(model.canSend)
+        XCTAssertTrue(ShareRequestStub.sends.isEmpty)
+    }
+
     /// Risk: a letter that updates the rest of the sheet makes typing slow.
     func testALetterChangesNothingOutsideTheNote() async throws {
         let (model, session) = await model { }

@@ -139,7 +139,10 @@ import Observation
             let requested = senderMessageID
             phase = .waiting
             await preparation?.value
-            guard senderMessageID == requested else { return }
+            guard senderMessageID == requested else {
+                if phase == .waiting { phase = .ready }
+                return
+            }
             phase = .ready
             guard canSend else { return }
         }

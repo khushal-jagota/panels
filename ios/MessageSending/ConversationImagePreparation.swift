@@ -102,8 +102,10 @@ enum ConversationImagePreparation {
             else { imageWorkStarted(); reduced = shareImage(source, side: side) }
             return reduced
         }
-        guard let reduced, let preview = drawInStrips(reduced, orientation: 1, side: min(previewPixels, max(reduced.width, reduced.height)))
-        else { throw Failure.unreadable }
+        // The copy can still be the undecoded photo, so the preview comes from the small JPEG.
+        reduced = nil
+        guard let finished = CGImageSourceCreateWithData(data as CFData, nil),
+              let preview = autoreleasepool(invoking: { thumbnail(finished, side: previewPixels) }) else { throw Failure.unreadable }
         return (try jpegPiece(.init(piece: "image", fileName: url.lastPathComponent), data: data, in: root), preview)
     }
 
