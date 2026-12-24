@@ -615,8 +615,24 @@ export async function prove_message_attachment_delivery(
     }
 
     const store = new ConversationStore(database, { integer_now: () => 100 });
-    const to_owner = ['--owner', '--message', 'Before\n![](image.png)\nAfter'];
-    const attached_to_owner = paths.slice(1).flatMap((path) => ['--file', path]);
+    const spaced = join(sender_root, 'load times.csv');
+    await writeFile(spaced, 'a,b');
+    // Only a line that holds nothing but the name of a waiting file takes that file out of the words.
+    const unplaced = [
+      'See ![](second.html) here',
+      '[other](other.csv)',
+      '- ![](second.html)',
+      '```',
+      '![](second.html)',
+      '```',
+      '![](image.png)',
+    ].join('\n');
+    const to_owner = [
+      '--owner',
+      '--message',
+      `Before\n![](image.png)\n[data](load%20times.csv)\n${unplaced}`,
+    ];
+    const attached_to_owner = [...paths.slice(1), spaced].flatMap((path) => ['--file', path]);
     for (const environment of [machine_environment, direct]) {
       await cli(['send-message', ...to_owner, ...attached_to_owner], environment);
       const event = store.read_events_after(sender_id, 0).at(-1)!;
@@ -624,7 +640,8 @@ export async function prove_message_attachment_delivery(
       expect(pieces).toMatchObject([
         { text: 'Before' },
         { file_name: 'image.png', media_size: { width: 1, height: 1 } },
-        { text: 'After' },
+        { file_name: 'load times.csv' },
+        { text: unplaced },
         { file_name: 'second.html' },
       ]);
     }
