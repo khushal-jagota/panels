@@ -385,7 +385,7 @@ import XCTest
         XCTAssertTrue(saved, "The reply counts at once")
         try await waitForReply(decision, state: .failed, api: api)
         XCTAssertEqual(decision.attempt?.state, .failed)
-        XCTAssertEqual(decision.attempt?.note, "Not sent · unsupported or invalid conversation image")
+        XCTAssertEqual(decision.attempt?.note, "Not sent. Unsupported or invalid conversation image")
         XCTAssertEqual(decision.attempt?.message?.content.last?.mediaType, "image/jpeg")
         let preparedPhoto = decision.composer.attachments.first
         let originalID = try XCTUnwrap(decision.attemptID)
@@ -709,7 +709,7 @@ import XCTest
         XCTAssertEqual(chat.composer.attachments.first?.data, "YWJj")
         let sent = await reopened.sendAnswer(api: api)
         XCTAssertTrue(sent)
-        XCTAssertEqual(reopened.foldedAnswer(banner: .offline), "Dark, Blue, Ochre, sample.txt, photo.png · Goes when you’re back online")
+        XCTAssertEqual(reopened.foldedAnswer(banner: .offline), "Dark, Blue, Ochre, sample.txt, photo.png. Goes when you’re back online.")
         let duplicate = await decision.sendAnswer(api: api)
         XCTAssertFalse(duplicate)
         let deadline = ContinuousClock.now + .seconds(5)
@@ -772,7 +772,7 @@ import XCTest
 
         XCTAssertFalse(decision.decline(.init(requestId: "earlier", questions: [colour], canDecline: true), api: api))
         XCTAssertTrue(decision.decline(input, api: api))
-        XCTAssertEqual(decision.foldedAnswer(banner: nil), "Declined · Answered")
+        XCTAssertEqual(decision.foldedAnswer(banner: nil), "Declined. Answered.")
         XCTAssertFalse(decision.decline(input, api: api))
         let deadline = ContinuousClock.now + .seconds(5)
         while ReviewMessageProtocol.state.bodies.isEmpty, ContinuousClock.now < deadline {

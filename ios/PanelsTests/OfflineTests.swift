@@ -727,7 +727,7 @@ import UserNotifications
         let server = LocalStore.server(api.baseURL)
         defer { try? LocalStore.shared.remove(server: server, kind: "outbox", ids: Outbox.shared.entries(server).map(\.id)) }
         func message(_ id: String, _ state: PendingWork.State, note: String? = nil) -> PendingWork {
-            PendingWork(id: id, created: .now.addingTimeInterval(-120), kind: .message, state: state, note: note ?? (state == .failed ? "Not delivered · the backend did not start" : ""), owner: .chief,
+            PendingWork(id: id, created: .now.addingTimeInterval(-120), kind: .message, state: state, note: note ?? (state == .failed ? "Not delivered. The backend did not start" : ""), owner: .chief,
                 message: ConversationSend(conversationId: "c", content: [.init(text: id)], senderMessageId: id, sentAtUnixMilliseconds: 1))
         }
         try Outbox.shared.save(message("waiting", .waiting), server: server)
@@ -1253,7 +1253,7 @@ import UserNotifications
         OfflineProtocol.state.refusedFile = ("large.pdf", 507, "The disk is full. Free some disk space, then try again.")
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "full")?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: "full")?.note, "Not sent · The disk is full. Free some disk space, then try again.")
+        XCTAssertEqual(outbox.work(server, id: "full")?.note, "Not sent. The disk is full. Free some disk space, then try again.")
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "behind")?.state, .sent)
 
@@ -1264,7 +1264,7 @@ import UserNotifications
         defer { try? FileManager.default.removeItem(at: other) }
         try store.outgoing.enqueue(second, server: server)
         await outbox.drain(api: old)
-        XCTAssertEqual(outbox.work(server, id: "old-home")?.note, "Not sent · " + HomeNeed.message)
+        XCTAssertEqual(outbox.work(server, id: "old-home")?.note, "Not sent. " + HomeNeed.message)
         XCTAssertEqual(OfflineProtocol.state.uploadReservations, 0)
         let model = ConversationModel(outbox: outbox)
         model.restore(owner: .ticket("ticket"), api: old)
@@ -1433,7 +1433,7 @@ import UserNotifications
         OfflineProtocol.state.refuseMessageIDs = ["refused"]
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "refused")?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: "refused")?.note, "Not delivered · the backend did not start")
+        XCTAssertEqual(outbox.work(server, id: "refused")?.note, "Not delivered. The backend did not start")
         XCTAssertEqual(store.draft(server: server, id: draftID), "", "The words stay in the bubble")
         store.saveDraft("edited after refusal", server: server, id: draftID)
         XCTAssertEqual(store.draft(server: server, id: draftID), "edited after refusal")
@@ -2045,7 +2045,7 @@ import UserNotifications
         let writes = OfflineProtocol.state.writes
         await outbox.readOpenResults(api: api)
         XCTAssertEqual(outbox.work(server, id: "review")?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: "review")?.note, "Not delivered · " + ConversationDelivery.refusalText("attachment_not_supported"))
+        XCTAssertEqual(outbox.work(server, id: "review")?.note, Undelivered.note("Not delivered", ConversationDelivery.refusalText("attachment_not_supported")))
         XCTAssertEqual(try store.outgoing.summary(server: server, id: "doubt")?.possiblyArrived, false)
         XCTAssertTrue(try store.outgoing.openResults(server: server).isEmpty)
         XCTAssertEqual(OfflineProtocol.state.writes, writes)
@@ -2169,7 +2169,7 @@ import UserNotifications
         let (model, _) = chat()
         model.applyHeldChange(try APIClient.decoder().decode(ConversationHeldChange.self,
             from: Data(#"{"promoted":true,"fate":"suppressed","reason":"no longer current"}"#.utf8)), senderID: "desk")
-        XCTAssertEqual(model.composer.sendError, "Not delivered · no longer current")
+        XCTAssertEqual(model.composer.sendError, "Not delivered. No longer current")
     }
 
     /// A message whose row reached the screen once must never draw again by itself, even with no
@@ -2390,7 +2390,7 @@ import UserNotifications
         try LocalStore.shared.outgoing.enqueue(message("first", conversation: nil, at: 3), server: shared)
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(Outbox.shared.work(shared, id: "first")?.message?.conversationId, "C1", "Acceptance names the new conversation")
-        XCTAssertEqual(try LocalStore.shared.outgoing.reopenRefused(server: shared, id: "first", note: "Not delivered · the backend did not start"), true)
+        XCTAssertEqual(try LocalStore.shared.outgoing.reopenRefused(server: shared, id: "first", note: "Not delivered. The backend did not start"), true)
         OfflineProtocol.state.viewReceipts = ["first": "prompt_refused"]
         OfflineProtocol.state.viewReceiptSequences = ["first": 4]
         let retried = await Outbox.shared.retry("first", api: api)
@@ -2546,7 +2546,7 @@ import UserNotifications
         await model.refresh(using: api, transcript: true)
         XCTAssertEqual(model.rows.first?.undelivered?.actions, [.edit, .copyMessage, .copyError, .dismiss], "Each copy is refused too")
         XCTAssertNil(model.rows.first?.undelivered?.sign.action)
-        XCTAssertEqual(model.rows.first?.undelivered?.error, sentence)
+        XCTAssertEqual(model.rows.first?.undelivered?.error, "Original session ID is missing")
         store = LocalStore(url: storeURL)
         (model, outbox) = chat()
         XCTAssertEqual(model.outgoing.first?.undelivered?.cause, .savedSessionMissing, "Saved with the message")
@@ -2565,7 +2565,7 @@ import UserNotifications
         XCTAssertEqual(OfflineProtocol.state.writes, writes, "Nothing went out")
         let stopped = try XCTUnwrap(model.outgoing.last)
         XCTAssertEqual(stopped.undelivered?.cause, .savedSessionMissing)
-        XCTAssertEqual(stopped.undelivered?.error, sentence)
+        XCTAssertEqual(stopped.undelivered?.error, "Original session ID is missing")
         XCTAssertEqual(outbox.work(server, id: stopped.id)?.state, .failed)
 
         // The row can come after a receipt that saved no reason.
@@ -2575,7 +2575,7 @@ import UserNotifications
         XCTAssertEqual(outbox.work(server, id: late)?.note, "Not delivered")
         OfflineProtocol.state.viewItems = [refusal(late, missing: true)]
         await model.refresh(using: api, transcript: true)
-        XCTAssertEqual(relaunch().work(server, id: late)?.note, "Not delivered · " + sentence)
+        XCTAssertEqual(relaunch().work(server, id: late)?.note, Undelivered.note("Not delivered", sentence))
 
         let turn = ConversationItemPresentation.turnFailure("rate limit", savedSessionMissing: true)
         XCTAssertEqual(turn.reason, "The saved session is missing. Start a new conversation to go on.")
@@ -2719,7 +2719,7 @@ import UserNotifications
         await outbox.drain(api: api)
         await controller.syncReplyAlerts(for: api.baseURL)
         XCTAssertEqual(outbox.work(server, id: refused)?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: refused)?.note, "Not delivered · The request expired")
+        XCTAssertEqual(outbox.work(server, id: refused)?.note, "Not delivered. The request expired")
         XCTAssertEqual(alerts, ["reply-failed-" + refused])
     }
 
@@ -2763,7 +2763,7 @@ import UserNotifications
         outbox = relaunch()
         OfflineProtocol.state.replyOutcome = "refused"
         await outbox.drain(api: api)
-        XCTAssertEqual(outbox.work(server, id: id)?.note, "Not delivered · the selected model is unavailable")
+        XCTAssertEqual(outbox.work(server, id: id)?.note, "Not delivered. The selected model is unavailable")
         XCTAssertNil(outbox.retryDelay(server: server))
         await controller(outbox).syncReplyAlerts(for: api.baseURL)
         XCTAssertEqual(notices.count, 1)
@@ -2966,7 +2966,7 @@ import UserNotifications
         await outbox.drain(api: api); clock += 60
         let first = try XCTUnwrap(outbox.work(server, id: "first"))
         XCTAssertEqual(first.state, .failed)
-        XCTAssertEqual(first.note, "Not sent · Server returned HTTP 503.")
+        XCTAssertEqual(first.note, "Not sent. Server returned HTTP 503.")
         OfflineProtocol.state.messageStatus = 200
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "second")?.state, .sent, "The lane moves on past the failed item")
@@ -3171,7 +3171,7 @@ import UserNotifications
         OfflineProtocol.state.bumpProposalID()
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.entries(server).map(\.state), [.failed, .failed])
-        XCTAssertEqual(outbox.entries(server).first?.note, "Not sent · Proposal changed")
+        XCTAssertEqual(outbox.entries(server).first?.note, "Not sent. Proposal changed")
         let frozen = try XCTUnwrap(outbox.entries(server).last?.protectedDecisionBody)
         XCTAssertEqual(try APIClient.decoder().decode(DecisionCommand.self, from: frozen).message, "Keep these exact words")
     }
@@ -3328,7 +3328,7 @@ import UserNotifications
         let declined = try outbox.enqueueAskAnswer(decline(draftID: "answer:colour"), owner: .ticket("ticket"), api: api)
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: declined)?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: declined)?.note, "Not sent · The decline was not taken. The question still waits.")
+        XCTAssertEqual(outbox.work(server, id: declined)?.note, "Not sent. The decline was not taken. The question still waits.")
         XCTAssertEqual(store.draft(server: server, id: "answer:colour"), "Blue")
         OfflineProtocol.state.answerFate = "applied"
         let answered = try outbox.enqueueAskAnswer(question, owner: .ticket("ticket"), api: api)
@@ -3364,7 +3364,7 @@ import UserNotifications
         await outbox.drain(api: api)
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty, "Another waiting ask may hide this one")
         XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent · The answer was not taken. The question still waits.")
+        XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent. The answer was not taken. The question still waits.")
         XCTAssertEqual(store.draft(server: server, id: draftID), "  Blue  ")
         store.saveDraft("A newer draft", server: server, id: draftID)
 
@@ -3399,7 +3399,7 @@ import UserNotifications
         let operation = try outbox.enqueueAskAnswer(question, owner: .ticket("ticket"), api: api)
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent · the conversation is not the Ticket's active conversation")
+        XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent. The conversation is not the Ticket's active conversation")
         XCTAssertEqual(OfflineProtocol.state.answers, [operation])
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
     }

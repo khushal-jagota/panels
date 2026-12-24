@@ -24,7 +24,7 @@ struct ConversationCredentialCard: View {
             if let threadOpen { threadItem(current, draft: draft, open: threadOpen) }
             else if current.state != "pending" { settled(current, draft: draft) }
             else if readOnly {
-                quietLine("\(current.provider ?? "API") API key · \(current.name ?? "") · Requested")
+                quietLine("\(current.provider ?? "API") API key, \(current.name ?? ""), requested")
             } else { pending(current, draft: draft) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,7 +59,7 @@ struct ConversationCredentialCard: View {
         let replacement = CredentialRequestEntry.isReplacement(current)
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                Text([UserAttentionLabel.input, requester].compactMap { $0 }.joined(separator: " · ")).conversationMetadata().foregroundStyle(PanelsTheme.accent)
+                Text([UserAttentionLabel.input, requester].compactMap { $0 }.joined(separator: ", ")).conversationMetadata().foregroundStyle(PanelsTheme.accent)
                 Text(InlineMarkdown.label(CredentialRequestEntry.title(current))).font(.headline).foregroundStyle(PanelsTheme.strong)
                 if let use = current.use, !use.isEmpty {
                     InlineProse(use).font(ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
@@ -112,7 +112,7 @@ struct ConversationCredentialCard: View {
                     .accessibilityIdentifier("credential-review")
             }
             if draft.reviewed {
-                Text("Current key · updated just now").conversationMetadata().foregroundStyle(PanelsTheme.faint)
+                Text("Current key, updated just now").conversationMetadata().foregroundStyle(PanelsTheme.faint)
             }
             HStack(spacing: PanelsTheme.Space.sm) {
                 Button("Decline") { keyWrite(draft) { await draft.act(.reject, current, row: request, using: store.client) } }
@@ -326,7 +326,7 @@ extension ConversationCredentialCard {
                     .accessibilityIdentifier("credential-review")
             }
             if draft.reviewed {
-                Text("Current key · updated just now").conversationMetadata().foregroundStyle(PanelsTheme.Item.system)
+                Text("Current key, updated just now").conversationMetadata().foregroundStyle(PanelsTheme.Item.system)
             }
             let stacked = dynamicTypeSize.isAccessibilitySize
             let actions = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))

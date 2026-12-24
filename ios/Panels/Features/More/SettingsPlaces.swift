@@ -41,7 +41,7 @@ struct SettingsPlaces: View {
         }
         let host = store.baseURL.host ?? store.baseURL.absoluteString
         return Button { showingServer = true } label: {
-            SettingsRow("Regular Staff server", symbol: "server.rack", detail: "\(state) · \(host)") { SettingsChevron() }
+            SettingsRow("Regular Staff server", symbol: "server.rack", detail: "\(state), \(host)") { SettingsChevron() }
                 .contentShape(Rectangle())
         }
         .foregroundStyle(PanelsTheme.text)
@@ -56,7 +56,7 @@ struct SettingsPlaces: View {
     private var updatesRow: some View {
         let status = store.updateStatus
         let detail = status?.settingsDetail ?? (status?.state == "up_to_date" ? "Up to date" : nil)
-        return SettingsLink(route: .updates, copies: ["Updates", detail].compactMap { $0 }.joined(separator: " · ")) {
+        return SettingsLink(route: .updates, copies: ["Updates", detail].compactMap { $0 }.joined(separator: ", ")) {
             SettingsRow("Updates", symbol: "arrow.clockwise") {
                 if let detail {
                     Text(detail).font(PanelsTheme.TypeScale.small)

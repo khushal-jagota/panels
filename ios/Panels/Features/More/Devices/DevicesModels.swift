@@ -36,7 +36,7 @@ struct DeviceEntry: Decodable, Sendable, Hashable, Identifiable {
         }
     }
     func line(now: Date = .now) -> String {
-        (thisDevice ? "This device" : "Last used \(AgeText.ago(lastUsed, now: now))") + " · " + kindLabel
+        (thisDevice ? "This device" : "Last used \(AgeText.ago(lastUsed, now: now))") + ", " + kindLabel
     }
     var lastUsedLabel: String {
         if thisDevice { return "Now, on this device" }

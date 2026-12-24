@@ -35,8 +35,8 @@ import os
     /// moves on. A server restart does not count.
     nonisolated static let unsettledAttemptBound = 5
     nonisolated static let refusalQuestionTimeoutBound = 2
-    nonisolated static let droppedUploadNote = "Not sent · the upload kept dropping."
-    nonisolated static let missingFileNote = "Not sent · the file is gone."
+    nonisolated static let droppedUploadNote = "Not sent. The upload kept dropping."
+    nonisolated static let missingFileNote = "Not sent. The file is gone."
     /// Foreground memory only: a relaunch or a regained network path tries again at once.
     @ObservationIgnored private var backoff: [String: [String: Backoff]] = [:]
     /// While the connection is lost these items go when the server answers one of the
@@ -347,7 +347,7 @@ import os
                     // The home never took it. A request that is still on its way has a minute.
                     if row.mayHaveReachedServer, now() >= (row.completed ?? row.created).addingTimeInterval(MessageState.unconfirmedNotice) {
                         try await store.writeOutgoing(server: server) {
-                            _ = try $0.reopenRefused(server: server, id: row.id, note: "Not delivered · Your home could not be reached")
+                            _ = try $0.reopenRefused(server: server, id: row.id, note: "Not delivered. Your home could not be reached")
                         }
                     }
                     continue
@@ -549,14 +549,14 @@ import os
         if let error = error as? APIError {
             if error.isUpdateRequired { return .updateRequired }
             if didNotReachHome(error) { return .later }
-            if isRefusal(error) { return .refused("Not sent · " + error.message) }
-            return error.status == 0 ? .refused(error.message) : .unsettled("Not sent · " + error.message)
+            if isRefusal(error) { return .refused(Undelivered.note("Not sent", error.message)) }
+            return error.status == 0 ? .refused(error.message) : .unsettled(Undelivered.note("Not sent", error.message))
         }
         if error is MissingSavedFile { return .refused(missingFileNote) }
         if error is DecisionResponseError { return .refused("The server returned an invalid decision response. Refresh and review again.") }
         if error is DecodingError { return .unreadable }
         if didNotReachHome(error) { return .later }
-        return .unsettled("Not sent · " + error.localizedDescription)
+        return .unsettled(Undelivered.note("Not sent", error.localizedDescription))
     }
     /// Dropped or timed-out file uploads count toward the bound so they leave the line; no
     /// network, unreachable server and cancel wait without limit.
@@ -578,7 +578,7 @@ import os
             }
         case .unreadable:
             _ = try? await store.writeOutgoing(server: server) { try $0.countUnsettledAttempt(server: server, id: id, bound: 1,
-                note: "Not sent · the server's reply could not be read.") }
+                note: "Not sent. The server's reply could not be read.") }
         case .refused(let note):
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: id, state: .failed, note: note, restoreRejectedMessageDraft: restoreMessageDraft) }
         }
@@ -858,16 +858,16 @@ import os
             let waits: Bool
             do { waits = try await Self.askStillWaits(answer, api: api) }
             catch {
-                await settleFailure(Self.didNotReachHome(error) ? .later : .unsettled("Not sent · " + error.localizedDescription), id: work.id, server: server)
+                await settleFailure(Self.didNotReachHome(error) ? .later : .unsettled(Undelivered.note("Not sent", error.localizedDescription)), id: work.id, server: server)
                 return
             }
             if waits {
-                await settleFailure(.refused("Not sent · " + refusalReason), id: work.id, server: server)
+                await settleFailure(.refused(Undelivered.note("Not sent", refusalReason)), id: work.id, server: server)
                 return
             }
             // Never turn a grant, a decline or an attached file into a separate prompt.
             guard case .userInput = answer.request, !answer.hasAttachments else {
-                await settleFailure(.refused("Not sent · This request is no longer open."), id: work.id, server: server)
+                await settleFailure(.refused("Not sent. This request is no longer open."), id: work.id, server: server)
                 return
             }
             let messageID = Self.lateAnswerMessageID(operationID: work.id)
@@ -947,12 +947,12 @@ import os
         } catch is OutgoingStore.StoreError {
         } catch let error as DecisionResponseError where error == .unsupported {
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
-                note: "Not sent · Update the server before you approve or send back.") }
+                note: "Not sent. Update the server before you approve or send back.") }
         } catch let error as APIError where [401, 403].contains(error.status) {
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
-                note: "Not sent · sign in or check your access to this Worker, then review again.") }
+                note: "Not sent. Sign in or check your access to this Worker, then review again.") }
         } catch let error as APIError where Self.isRefusal(error) {
-            let note = error.meansTicketDeleted ? ReturnedDecision.deleted : "Not sent · " + error.message
+            let note = error.meansTicketDeleted ? ReturnedDecision.deleted : Undelivered.note("Not sent", error.message)
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed, note: note) }
         } catch { await settleFailure(Self.classify(error), id: fact.id, server: server) }
     }
@@ -968,7 +968,7 @@ import os
                 attachmentVersion: work.decisionAttachmentVersion) }
         } else {
             try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: id, state: .failed,
-                note: "Not sent · " + (receipt.error?.message ?? "This decision was refused. Review again.")) }
+                note: Undelivered.note("Not sent", receipt.error?.message ?? "This decision was refused. Review again.")) }
         }
     }
 }

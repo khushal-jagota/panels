@@ -200,7 +200,7 @@ struct ShareItem: Identifiable, Sendable {
         let kind = type.preferredFilenameExtension?.uppercased() ?? url.pathExtension.uppercased()
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { $0 }
         let parts = [kind.isEmpty ? nil : kind, size.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }]
-        return parts.compactMap { $0 }.joined(separator: " · ")
+        return parts.compactMap { $0 }.joined(separator: " ")
     }
 
     private static func linkSummary(_ url: URL) async -> (title: String?, icon: CGImage?) {

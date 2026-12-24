@@ -161,7 +161,7 @@ struct ExecutorHealth: Codable, Sendable {
             let applicationRevision: String
             let protocolVersion: Int
             let spoolFormatVersion: Int
-            var text: String { "\(applicationRevision.prefix(12)) · protocol \(protocolVersion) · outbox \(spoolFormatVersion)" }
+            var text: String { "\(applicationRevision.prefix(12)), protocol \(protocolVersion), outbox \(spoolFormatVersion)" }
         }
         let reason: String
         let peerIdentity: Version?
@@ -176,7 +176,7 @@ struct ExecutorHealth: Codable, Sendable {
     }
     var contactSentence: String {
         guard let lastContactAtMs else { return "Last contact: unknown." }
-        return "Last contact: \(Date(timeIntervalSince1970: lastContactAtMs / 1000).formatted(date: .abbreviated, time: .standard)) · \(TimeZone.current.identifier)."
+        return "Last contact: \(Date(timeIntervalSince1970: lastContactAtMs / 1000).formatted(date: .abbreviated, time: .standard)), \(TimeZone.current.identifier)."
     }
 }
 struct MachineCatalog: Decodable, Sendable {

@@ -196,7 +196,7 @@ import Observation
             }
         } catch {
             if mayHaveArrived { fail(.unconfirmed(sameID: true), "", .mayHaveArrived) }
-            else { fail(.refused, "Not delivered · " + (ServerConnectionFailure(error) == nil ? error.localizedDescription : "Your home could not be reached"), .neverLeft) }
+            else { fail(.refused, Undelivered.note("Not delivered", ServerConnectionFailure(error) == nil ? error.localizedDescription : "Your home could not be reached"), .neverLeft) }
         }
     }
 

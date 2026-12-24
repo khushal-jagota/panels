@@ -15,7 +15,7 @@ private struct ApprovalSheet: View {
         guard let plan = ticket.stageReviewers else { return "Keep saved plan" }
         for choice in choices {
             if let person = plan[choice.id] ?? nil {
-                return "Review at \(InlineMarkdown.label(choice.label)) · \(ticket.reviewerRole(person))"
+                return "Review at \(InlineMarkdown.label(choice.label)), \(ticket.reviewerRole(person))"
             }
         }
         return "Keep saved plan"

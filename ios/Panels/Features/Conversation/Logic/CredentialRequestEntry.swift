@@ -93,7 +93,7 @@ enum CredentialRequestEntry {
     static func settledLine(_ body: ConversationBody) -> String {
         let provider = body.state == "rejected" || body.state == "replaced" ? title(body) : body.provider
         return [provider, body.credential?.reference.name ?? body.name, outcome(body, compact: true)]
-            .compactMap { $0 }.joined(separator: " · ")
+            .compactMap { $0 }.joined(separator: ", ")
     }
     static func deliveryNote(_ body: ConversationBody) -> (text: String, caution: Bool)? {
         switch body.delivery?.status {
@@ -114,7 +114,7 @@ enum CredentialRequestEntry {
         if saved != trimmed { removed.append("the \"Bearer \" prefix") }
         let count = saved.unicodeScalars.count
         let length = "\(count) \(count == 1 ? "character" : "characters")"
-        return removed.isEmpty ? (length, false) : ("\(length) · Removes \(removed.joined(separator: " and "))", true)
+        return removed.isEmpty ? (length, false) : ("\(length). Removes \(removed.joined(separator: " and "))", true)
     }
     @MainActor static func canSave(_ body: ConversationBody, draft: CredentialRequestDraft) -> Bool {
         hasSecret(body, draft: draft) && (isReplacement(body) || !draft.name.trimmingCharacters(in: .whitespaces).isEmpty)

@@ -330,7 +330,7 @@ enum LaunchModelOwner: Hashable, Sendable {
 @MainActor final class LaunchModelSave {
     enum Refusal: LocalizedError {
         case changedElsewhere, refused
-        var errorDescription: String? { self == .changedElsewhere ? "Not saved · This changed somewhere else." : "Not saved" }
+        var errorDescription: String? { self == .changedElsewhere ? "Not saved. This changed somewhere else." : "Not saved" }
     }
     let owner: LaunchModelOwner
     private(set) var opened: EmployeeConfiguration

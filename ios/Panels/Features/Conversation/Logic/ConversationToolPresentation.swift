@@ -230,7 +230,7 @@ enum ConversationToolPresentation {
         default: break
         }
         if let mcp = title.firstMatch(ToolPattern.mcpTool) {
-            return Line(title: "Used", summary: shortened("\(mcp[1]) · \(mcp[2])"), literal: true)
+            return Line(title: "Used", summary: shortened("\(mcp[1]) \(mcp[2])"), literal: true)
         }
         return nil
     }
@@ -259,7 +259,7 @@ enum ConversationToolPresentation {
         let counted = "\(done) of \(entries.count) done"
         let current = entries.first { $0.status == "in_progress" }
         let marks = ["completed": "✓", "in_progress": "→", "pending": "○"]
-        return Line(title: "Updated to-dos", summary: shortened(current.map { "\(counted) · \(InlineMarkdown.label($0.active ?? $0.content))" } ?? counted),
+        return Line(title: "Updated to-dos", summary: shortened(current.map { "\(counted). \(InlineMarkdown.label($0.active ?? $0.content))" } ?? counted),
                     detail: .some(entries.map { "\(marks[$0.status] ?? "○") \($0.content)" }.joined(separator: "\n")))
     }
 

@@ -29,7 +29,7 @@ struct ConversationControls: View {
     private var messageLabel: String? {
         guard let request, !requestLoads, decision?.saved != true else { return nil }
         if isPage, request.kind == "user_input", decision?.loaded != true {
-            return "Message only · Question unavailable"
+            return "Message only. Question unavailable"
         }
         return model.effectiveDeliveryMode == "send_now" ? "Send this message now" : "Hold this message until the turn ends"
     }

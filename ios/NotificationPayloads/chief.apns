@@ -1,7 +1,7 @@
 {
   "aps": {
     "alert": {
-      "title": "Chief of Staff \u00b7 Message",
+      "title": "Chief of Staff",
       "body": "There is an unread message. Open Chief to read and reply."
     },
     "sound": "default",
