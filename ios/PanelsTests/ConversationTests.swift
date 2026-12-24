@@ -1173,13 +1173,14 @@ struct StubUploads {
         png.count = ConversationImagePreparation.maximumImageBytes / 2 + 1
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         try png.write(to: file)
-        let photo = try await ConversationImagePreparation.readSharedPhoto(file)
+        let shared = try await ConversationImagePreparation.prepareSharedPhoto(file,
+            budget: ConversationImagePreparation.maximumImageBytes / 2, previewPixels: 270, in: LocalStore.directory)
         try FileManager.default.removeItem(at: file)
-        let shared = try await ConversationImagePreparation.prepareSharedPhotos([photo, photo], in: LocalStore.directory)
+        let photo = ConversationImagePreparation.Photo(data: png, mediaType: "image/png", fileName: "Photo.png")
         let composer = try await ConversationImagePreparation.prepare(
             [photo.piece(in: LocalStore.directory), photo.piece(in: LocalStore.directory)], in: LocalStore.directory)
-        XCTAssertEqual(shared.count, 2)
-        let result = try Self.readJPEG(XCTUnwrap(shared.first))
+        XCTAssertEqual(shared.preview.width, 270)
+        let result = try Self.readJPEG(shared.piece)
         XCTAssertEqual(result.width, 4096)
         let actual = try Self.pixels(result)
         let expected = try Self.pixels(Self.readJPEG(XCTUnwrap(composer.first)))

@@ -120,7 +120,14 @@ targets:
   PanelsTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [PanelsTests, PanelsShare/ShareClient.swift, PanelsShare/ShareItems.swift]
+    sources:
+      - PanelsTests
+      - PanelsShare/ShareClient.swift
+      - PanelsShare/ShareItems.swift
+      - PanelsShare/ShareItemsView.swift
+      - PanelsShare/ShareModel.swift
+      - PanelsShare/ShareNoteEditor.swift
+      - PanelsShare/ShareSheetView.swift
     dependencies:
       - target: Panels
     settings:

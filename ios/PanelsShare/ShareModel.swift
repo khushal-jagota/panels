@@ -7,7 +7,15 @@ import Observation
 
     let client: ShareClient?
     var items: [ShareItem] = []
-    var message = "" { didSet { if message != oldValue { startNewMessage() } } }
+    /// The note changes with each letter, so no view observes it. Views read `hasNote`.
+    @ObservationIgnored var message = "" {
+        didSet {
+            let hasNote = message.contains { !$0.isWhitespace }
+            if hasNote != self.hasNote { self.hasNote = hasNote }
+            if message != oldValue { startNewMessage() }
+        }
+    }
+    private(set) var hasNote = false
     private(set) var managers: [ShareManager] = []
     private(set) var managersNote: String?
     private var pendingSuggestion: String?
@@ -21,7 +29,8 @@ import Observation
     private(set) var phase: Phase = .ready
     /// One identity for this message at this destination, so Try Again cannot send it twice.
     private var senderMessageID = UUID().uuidString
-    private var sentAt = Date()
+    /// Set at the first try to send. Without a try, an edit has no message to replace.
+    private var sentAt: Date?
     /// Uploads are kept through a failed transfer.
     private var uploads: [String: String] = [:]
     /// Try Again reuses the first POST body, because the server can already hold the message.
@@ -43,10 +52,6 @@ import Observation
         self.saved = saved
         self.failedShares = failedShares
         self.finish = finish
-        // Earlier builds kept a list for each home here, where the app cannot erase it.
-        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("panels.share.managers.") {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
         guard let client else { return }
         if let suggestion, suggestion != ShareSuggestion.identifier(home: client.baseURL, owner: .chief) {
             // A cached row cannot establish that a suggested Manager is still active.
@@ -54,6 +59,13 @@ import Observation
             pendingSuggestion = suggestion
         } else {
             managers = saved.managers(for: client.baseURL)
+        }
+    }
+
+    /// Earlier builds kept a list for each home here, where the app cannot erase it.
+    nonisolated static func removeEarlierManagerLists() {
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("panels.share.managers.") {
+            UserDefaults.standard.removeObject(forKey: key)
         }
     }
 
@@ -69,28 +81,24 @@ import Observation
 
     var canSend: Bool {
         guard client != nil, destination != .choose, !isBusy else { return false }
-        return !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || items.contains { $0.error == nil }
+        return hasNote || items.contains { $0.error == nil }
     }
 
     func load(_ providers: [NSItemProvider], titles: [String?] = []) async {
         guard let client else { return }
-        let placeholders = ShareItems.placeholders(providers)
-        items = placeholders
-        let preparation = Task { [weak self] in
-            await ShareItems.prepare(providers, as: placeholders, titles: titles) { index, item in self?.items[index] = item }
-        }
-        self.preparation = preparation
-        async let refreshed: Void = refreshManagers(client)
-        await preparation.value
-        await refreshed
+        let items = ShareItems.placeholders(providers, titles: titles)
+        self.items = items
+        // Typing comes first. `send` waits for this task, which raises its priority.
+        preparation = Task(priority: .utility) { await ShareItems.prepare(providers, for: items) }
+        await refreshManagers(client)
     }
 
     private func refreshManagers(_ client: ShareClient) async {
         do {
             let client = try await client.current()
             let fresh = try await client.activeManagers()
-            managers = fresh
-            managersNote = nil
+            if managers != fresh { managers = fresh }
+            if managersNote != nil { managersNote = nil }
 #if os(iOS)
             // The app can erase or change the home while the sheet is open.
             if SharedServerAddress.read() == client.baseURL { saved.save(fresh, for: client.baseURL) }
@@ -103,7 +111,7 @@ import Observation
                 if match == nil { managersNote = "That suggestion is unavailable. Choose a recipient." }
             } else if phase != .sending, case .manager(let chosen) = destination {
                 if let current = fresh.first(where: { $0.id == chosen.id }) {
-                    if phase == .ready { destination = .manager(current) }
+                    if phase == .ready, current != chosen { destination = .manager(current) }
                 } else {
                     destination = .choose
                     phase = .ready
@@ -125,11 +133,16 @@ import Observation
 
     func send() async {
         guard canSend, let client else { return }
+        let sentAt = sentAt ?? Date()
+        self.sentAt = sentAt
         if items.contains(where: \.preparing) {
             let requested = senderMessageID
             phase = .waiting
             await preparation?.value
-            guard senderMessageID == requested else { return }
+            guard senderMessageID == requested else {
+                if phase == .waiting { phase = .ready }
+                return
+            }
             phase = .ready
             guard canSend else { return }
         }
@@ -227,12 +240,12 @@ import Observation
 
     private func startNewMessage() {
         if case .failed = phase { phase = .ready }
-        resetDelivery()
+        if sentAt != nil { resetDelivery() }
     }
 
     private func resetDelivery() {
         senderMessageID = UUID().uuidString
-        sentAt = Date()
+        sentAt = nil
         uploads = [:]
         frozenBody = nil
         mayHaveArrived = false

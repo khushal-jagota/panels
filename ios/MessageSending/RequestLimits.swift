@@ -1,7 +1,6 @@
 import Foundation
 
 enum RequestLimits {
-    static let linkMetadata: TimeInterval = 4
     static let homeCheck: TimeInterval = 8
     static let short: TimeInterval = 10
     static let standard: TimeInterval = 25
