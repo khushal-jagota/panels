@@ -1,5 +1,13 @@
+import { COMPACT_LAYOUT_MEDIA_QUERY } from "./compactLayout";
 import type { HeaderPlacement } from "./crew/logic/places";
 import { isMoving, move, release, type MotionValues } from "./motion/engine";
+
+/** In pixels. `wide` is the portrait of a big card over 290px, `narrow` of one up to 290px, and
+ *  `stack` of one whose name stands below it. */
+const SIZES = {
+  desktop: { head: 48, avatar: 38, full: 76, wide: 80, narrow: 64, stack: 60, line: 20, x: 60, air: 12 },
+  phone: { head: 60, avatar: 52, full: 96, wide: 104, narrow: 88, stack: 72, line: 24, x: 72, air: 8 },
+};
 
 export function sidebarHeader(header: HTMLElement, { large, marked, title, onPlace }: { large: boolean; marked: boolean; title: string; onPlace?: (placement: HeaderPlacement) => void }) {
   const name = header.querySelector<HTMLElement>(".item-name")!;
@@ -21,7 +29,7 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
     range.selectNodeContents(name);
     const text = range.getBoundingClientRect();
     const right = x + text.width;
-    if (right < width - 80 && text.height <= 24) {
+    if (right < width - 80 && text.height <= parseFloat(getComputedStyle(name).lineHeight)) {
       header.style.removeProperty("--print-mask");
       return;
     }
@@ -38,8 +46,10 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
     width = header.clientWidth;
     if (!width) return;
     const portrait = header.querySelector<HTMLElement>(".rail-avatar");
+    const phone = matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches;
+    const sizes = phone ? SIZES.phone : SIZES.desktop;
     const small = width <= 290;
-    const inlineSize = small ? 88 : 104;
+    const inlineSize = small ? sizes.narrow : sizes.wide;
     let stack = large && marked && width < 240;
     if (large && marked && !stack) {
       // min-content excludes emergency breaks, so the longest word sets the width.
@@ -47,16 +57,17 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
       stack = name.offsetWidth > width - inlineSize - 12 - 36;
     }
     header.toggleAttribute("data-stacked", stack);
-    const size = !large ? 52 : stack ? 72 : inlineSize;
-    const x = !marked ? 0 : stack ? 12 : large ? size + 12 : 72;
+    const size = !large ? sizes.avatar : stack ? sizes.stack : inlineSize;
+    const x = !marked ? 0 : stack ? 12 : large ? size + 12 : sizes.x;
     const available = width - (marked ? 0 : 12);
-    const compactWidth = available - 72 - 30;
+    const compactWidth = available - sizes.x - 30;
     if (stack) name.style.width = compactWidth + "px";
-    const bend = marked && width < 240 && (!stack || name.offsetHeight === 24);
+    const bend = marked && width < 240 && (!stack || name.offsetHeight === sizes.line);
     name.style.width = available - x - (stack ? 12 : large ? 36 : 30) + "px";
     textHeight = name.offsetHeight;
-    header.toggleAttribute("data-wrapped", large && textHeight > 24);
-    const height = stack ? 104 + textHeight : large ? Math.max(96, textHeight + 24) : Math.max(60, textHeight + 8);
+    header.toggleAttribute("data-wrapped", large && textHeight > sizes.line);
+    const height = stack ? size + 32 + textHeight
+      : large ? Math.max(sizes.full, textHeight + 24) : Math.max(sizes.head, textHeight + sizes.air);
     const px = !large || stack ? 12 : small ? 0 : 4;
     const py = stack ? 12 : large ? height - size + (small ? 8 : 12) : (height - size) / 2;
     if (large) header.style.setProperty("--art-height", height + "px");
@@ -69,17 +80,18 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
       goals.delete(signal);
       signal.style.transform = "";
     } else {
-      place(signal, { x: available - (large ? 28 : 30), y: (height - 24) / 2 }, instant);
+      place(signal, { x: available - (large ? 28 : 30), y: (height - sizes.line) / 2 }, instant);
     }
-    name.toggleAttribute("data-bend", bend && textHeight === 24);
+    name.toggleAttribute("data-bend", bend && textHeight === sizes.line);
     if (name.hasAttribute("data-bend")) {
       release(name);
       goals.delete(name);
       name.style.transform = "";
     } else {
-      place(name, { x, y: stack ? 92 : (height - textHeight) / 2 }, instant);
+      place(name, { x, y: stack ? size + 20 : (height - textHeight) / 2 }, instant);
     }
-    if (large && marked) onPlace?.({ width, height, nameHeight: textHeight, stacked: stack });
+    if (large && marked) onPlace?.({ width, height, nameHeight: textHeight, stacked: stack, portrait: size,
+      crewLeft: stack ? size + 18 : (phone ? sizes.wide : size) + 8 });
   }
 
   const observer = new ResizeObserver(() => {

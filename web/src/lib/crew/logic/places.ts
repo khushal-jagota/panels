@@ -1,6 +1,6 @@
 import { MOST_FIGURES, ROWS } from "../config";
 
-export type HeaderPlacement = { width: number; height: number; nameHeight: number; stacked: boolean };
+export type HeaderPlacement = { width: number; height: number; nameHeight: number; stacked: boolean; portrait: number; crewLeft: number };
 export type CrewPlace = { left: number; bottom: number; size: number; depth: number };
 /** `clip` is the height below the ground of the picture, where the crew never shows. */
 export type CrewPlaces = { places: CrewPlace[]; clip: number };
@@ -13,11 +13,10 @@ export function crewSerial(id: string): number {
 }
 
 /** Whole pixels keep the pictures sharp. */
-export function crewPlaces({ width, height, nameHeight, stacked }: HeaderPlacement, serial: number): CrewPlaces {
-  // On the narrowest cards the name stands under the picture, whose ground is 84 px down.
-  const clip = stacked ? height - 84 : 0;
-  const edge = stacked ? 90 : 112;
-  const room = width - edge - 14;
+export function crewPlaces({ width, height, nameHeight, stacked, portrait, crewLeft }: HeaderPlacement, serial: number): CrewPlaces {
+  // On the narrowest cards the name stands under the picture, whose ground is 12 px below it.
+  const clip = stacked ? height - (portrait + 12) : 0;
+  const room = width - crewLeft - 14;
   const free = stacked ? 34 : (height - nameHeight) / 2;
   const rows = ROWS.find((choice) => free >= choice.free)!.rows;
   const places: CrewPlace[] = [];
@@ -31,7 +30,7 @@ export function crewPlaces({ width, height, nameHeight, stacked }: HeaderPlaceme
     for (let i = 0; i < count; i += 1) {
       const shift = ((places.length * 37 + serial * 11) % 10) / 10 - .5;
       places.push({
-        left: Math.round(edge + 6 + (i + (row % 2) * .5) * pitch + (pitch > 12 ? shift * 4 : 0) - size / 2),
+        left: Math.round(crewLeft + 6 + (i + (row % 2) * .5) * pitch + (pitch > 12 ? shift * 4 : 0) - size / 2),
         bottom: Math.round(clip + up - size * .16 + Math.abs(shift) * 2),
         size,
         depth: 3 - row,
