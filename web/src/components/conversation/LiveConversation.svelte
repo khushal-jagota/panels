@@ -6,7 +6,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { machineName, machineActivityKnown, EXTERNAL_LOCALE, type TicketLocale } from "../../lib/ticketMachines";
   import { executorAnswerAvailable, executorAnswerSentence, executorAskUncertain } from "../../lib/conversation/executorEvidence";
-  import { answeredOnItsPage, readOnItsPage } from "../../lib/review/returnPlace";
+  import { answeredOnItsPage, readOnItsPage, repliedOnItsPage } from "../../lib/review/returnPlace";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
   /** A conversation, bound to the system that runs it.
    *
@@ -798,8 +798,8 @@
       errorNote = refusal;
       return "refused";
     }
-    const answered = conversationTarget ?? openedId ?? conversationId;
-    if (answered) answeredOnItsPage(answered);
+    const repliedIn = conversationTarget ?? openedId ?? conversationId;
+    if (repliedIn) repliedOnItsPage(repliedIn);
     if (waits) {
       void target.pump();
       return "accepted";

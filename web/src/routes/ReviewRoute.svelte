@@ -38,7 +38,6 @@
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, reviewPlaceOwner, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
   import { leaveReview, returnToReview, scrollBackTo, withKeptMessages, withoutMessages, type KeptMessages } from "../lib/review/returnPlace";
-  import type { OwnerMessage } from "../lib/conversation/wire";
   import type { ReviewSummary } from "../lib/navigation/contracts";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
   import { isTextBox, shortcutCaps, type ShortcutId } from "../lib/keyboard/shortcuts";
@@ -64,7 +63,10 @@
   const back = returnToReview();
   let shown = $state.raw<ReviewShown>(back?.place.shown ?? { kind: 'end' });
   let kept = $state.raw<KeptMessages | null>(back?.kept ?? null);
-  const keptHere = $derived(kept && shown.kind === 'card' && shown.key === kept.card.key ? kept : null);
+  const keptReads = createQueries(() => ({ queries: Object.entries(kept?.from ?? {}).map(([conversationId, from]) => queries.unansweredMessages(conversationId, from)) }));
+  // A reply on another device finishes a kept message, and so does the end of its Ticket. The queue cannot tell.
+  const keptOpen = $derived(keptReads.reduce((rest, { data }) => data && !data.messages.length ? withoutMessages(rest, data.conversationId) : rest, kept));
+  const keptHere = $derived(keptOpen && shown.kind === 'card' && shown.key === keptOpen.card.key ? keptOpen : null);
 
   // Cards skipped in this pass. They stay hidden until the next pass starts.
   let skippedInVisit = $state<Record<string, boolean>>(back?.place.skippedInVisit ?? {});
@@ -76,9 +78,10 @@
   // The newest message each message card on screen showed. Skip and the bar under a file act
   // only on what the card showed, though the queue can already hold a newer message.
   let shownThrough = $state<Record<string, number>>({});
-  let messagesShown: Record<string, OwnerMessage[]> = {};
-  function messageShown(conversationId: string, through: number | null, messages: OwnerMessage[] = []): void {
-    messagesShown[conversationId] = messages;
+  let shownFrom: Record<string, number> = {};
+  function messageShown(conversationId: string, through: number | null, from?: number): void {
+    if (from === undefined) delete shownFrom[conversationId];
+    else shownFrom[conversationId] = from;
     if (through === null) {
       if (conversationId in shownThrough) shownThrough = Object.fromEntries(Object.entries(shownThrough).filter(([id]) => id !== conversationId));
     } else if (shownThrough[conversationId] !== through) shownThrough = { ...shownThrough, [conversationId]: through };
@@ -456,7 +459,7 @@
   });
   onDestroy(() => {
     stopReturn?.();
-    leaveReview({ shown: shownNow, card: currentCard, messages: messagesShown, scroll: cardScroll, pass, passKeys, skippedInVisit }, keptHere);
+    leaveReview({ shown: shownNow, card: currentCard, shownFrom, scroll: cardScroll, pass, passKeys, skippedInVisit }, keptHere);
   });
 
   // Character (DESIGN.md): the count of cards left, top right; the seams show what is on screen
@@ -683,8 +686,8 @@
             {#if currentItem.review_item_type === "message"}
               {@const message = currentItem}
               {#key itemKey(message)}
-                <ReviewMessageCard item={message} kept={keptHere?.messages[message.conversation_id]} onSkip={()=>skip(message)} onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)}
-                  onShown={(through, messages)=>messageShown(message.conversation_id,through,messages)}
+                <ReviewMessageCard item={message} keptFrom={keptHere?.from[message.conversation_id]} onSkip={()=>skip(message)} onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)}
+                  onShown={(through, from)=>messageShown(message.conversation_id,through,from)}
                   onBusy={messageBusyChanged} footer={messageKeys}/>
               {/key}
             {:else if currentItem.review_item_type === "ask"}
@@ -710,10 +713,10 @@
                     <div data-deck-part out:deckPartOut={{ deck }}>{@render proposalCard(proposal, false)}</div>
                   {/if}
                   <!-- A part that was read stays when a newer message waits: it reads again and shows it.
-                       A kept message shows the same words whatever the outbox still holds. -->
-                  {#each ticket.messages as message (`${message.conversation_id}:${keptHere?.messages[message.conversation_id] ? "kept" : outbox.reads[message.conversation_id]?.through ?? ""}`)}
+                       A kept message does not read again when the outbox changes. -->
+                  {#each ticket.messages as message (`${message.conversation_id}:${message.conversation_id in (keptHere?.from ?? {}) ? "kept" : outbox.reads[message.conversation_id]?.through ?? ""}`)}
                     <div data-deck-part out:deckPartOut={{ deck }}>
-                      <ReviewMessageCard item={message} kept={keptHere?.messages[message.conversation_id]} embedded onSkip={()=>skip(ticket)} onShown={(through, messages)=>messageShown(message.conversation_id,through,messages)}
+                      <ReviewMessageCard item={message} keptFrom={keptHere?.from[message.conversation_id]} embedded onSkip={()=>skip(ticket)} onShown={(through, from)=>messageShown(message.conversation_id,through,from)}
                         onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)} onBusy={messageBusyChanged}/>
                     </div>
                   {/each}

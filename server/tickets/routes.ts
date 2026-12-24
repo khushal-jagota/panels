@@ -21,6 +21,7 @@ import { keep_stage_designs } from '../worker_types/stage_designs.ts';
 import { custom_workflow_from_dict } from '../worker_types/store.ts';
 import * as data from './data/index.ts';
 import { discover_model } from '../conversation/backend_state.ts';
+import { read_unanswered_messages } from '../conversation/reads.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { resolve_destination } from '../machines/data.ts';
 import { TITLE_MAX_CHARS } from './contracts.ts';
@@ -37,6 +38,7 @@ import type { Json } from './views.ts';
 import { TicketCreatedEventPayload } from '../conversation/events.ts';
 import { proposal_filed_event } from './logic/proposal_events.ts';
 import { read_note_of } from './logic/admission.ts';
+import { conversationIsReviewed } from '../navigation/views/review.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
 import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
@@ -554,6 +556,20 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   );
   app.get('/review', async () => services.database.read(review_body));
   app.get('/review/queue', async () => services.database.read(read_review_queue));
+  app.get<{ Params: { conversation_id: string }; Querystring: { from?: string } }>(
+    '/review/unanswered-messages/:conversation_id',
+    async (request) => {
+      const { conversation_id } = request.params;
+      const from_sequence = Number(request.query.from);
+      if (!Number.isSafeInteger(from_sequence))
+        throw new PlannerError('validation', 'from must be the sequence of a message.');
+      return services.database.read((sql) => ({
+        messages: conversationIsReviewed(sql, conversation_id)
+          ? read_unanswered_messages(sql, { conversation_id, from_sequence })
+          : [],
+      }));
+    },
+  );
   app.get<{ Params: { ticket_id: string } }>('/tickets/:ticket_id/workspace', async (request) => {
     const response = services.database.read((sql) =>
       workspace_ticket(sql, request.params.ticket_id, requestContext(request, sql).principal),

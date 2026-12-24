@@ -5,7 +5,7 @@ import { machineUpdateInProgress } from "./machines/machineUpdateStatus";
 import { queryOptions } from "@tanstack/svelte-query";
 import { fetchJson, PlannerFetchError } from "./api";
 import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query";
-import type { ConversationStartValues } from "./conversation/wire";
+import type { ConversationStartValues, OwnerMessage } from "./conversation/wire";
 import { backendQuery } from "./conversation/backendQuery";
 import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
 import { readDrivers } from "./drivers/read";
@@ -117,6 +117,14 @@ export const queries = {
   reviewQueue: () => ({
     ...versionedJsonQuery<ReviewQueueResponse>(["review-queue"], "/api/review/queue"),
     select: ({ body, readStartedAt }: ResourceQueryData<ReviewQueueResponse>) => ({ ...body, readStartedAt })
+  }),
+  /** The messages that Review still shows from this one on. None are left after a reply on any device,
+   *  or when their owner takes no more messages. */
+  unansweredMessages: (conversationId: string, fromSequence: number) => ({
+    ...jsonQuery<{ messages: OwnerMessage[] }>(["unanswered-messages", conversationId, fromSequence],
+      `/api/review/unanswered-messages/${encodeURIComponent(conversationId)}?from=${fromSequence}`),
+    gcTime: 0,
+    select: ({ body }: ResourceQueryData<{ messages: OwnerMessage[] }>) => ({ ...body, conversationId })
   }),
   archivedManagers: () => jsonQuery<ManagersResponse>(["managers", "archived"], "/api/managers?detail=full&archived=true"),
   managerWorkspaceContent: (itemId: string) =>

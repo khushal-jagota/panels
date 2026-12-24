@@ -102,6 +102,40 @@ export function read_conversation_state(
   };
 }
 
+interface OwnerMessageRow {
+  sequence: number;
+  payload: string;
+}
+
+function owner_message({ sequence, payload }: OwnerMessageRow) {
+  const message = conversation_event_payload_from_canonical_json('message_to_owner', payload);
+  return {
+    sequence,
+    ...message_content_json_entries((message as MessageToOwnerEventPayload).content),
+  };
+}
+
+/** The messages to the User from this sequence on, read or not, that the User did not reply to.
+ * A reply can wait in the queue, where it has no sequence yet. */
+export function read_unanswered_messages(
+  sql: ReadSql,
+  input: { conversation_id: string; from_sequence: number },
+) {
+  return sql
+    .all<OwnerMessageRow>(
+      `SELECT sequence,payload FROM conversation_events e
+        WHERE conversation_id=? AND kind='message_to_owner' AND sequence>=?
+        AND NOT EXISTS (SELECT 1 FROM conversation_events reply WHERE reply.conversation_id=e.conversation_id
+          AND reply.kind='prompt' AND reply.sequence>e.sequence AND json_extract(reply.payload,'$.sender.kind')='owner')
+        AND NOT EXISTS (SELECT 1 FROM messages reply WHERE reply.conversation_id=e.conversation_id
+          AND reply.sender_kind='owner' AND reply.state IN ('waiting','sending')
+          AND json_extract(reply.payload,'$.accepted_at_unix_milliseconds')>=e.created_at*1000)
+        ORDER BY sequence`,
+      [input.conversation_id, input.from_sequence],
+    )
+    .map(owner_message);
+}
+
 /** The messages to the User after the User's read mark, oldest first. */
 export function read_unread_messages(sql: ReadSql, input: { conversation_id: string }) {
   const mark = sql.get<{ owner_read_through_sequence: number }>(
@@ -112,22 +146,12 @@ export function read_unread_messages(sql: ReadSql, input: { conversation_id: str
   return {
     owner_read_through_sequence: mark.owner_read_through_sequence,
     messages: sql
-      .all<{ sequence: number; payload: string }>(
+      .all<OwnerMessageRow>(
         "SELECT sequence,payload FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner' " +
           'AND sequence>? ORDER BY sequence',
         [input.conversation_id, mark.owner_read_through_sequence],
       )
-      .map(({ sequence, payload }) => ({
-        sequence,
-        ...message_content_json_entries(
-          (
-            conversation_event_payload_from_canonical_json(
-              'message_to_owner',
-              payload,
-            ) as MessageToOwnerEventPayload
-          ).content,
-        ),
-      })),
+      .map(owner_message),
   };
 }
 
