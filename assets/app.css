@@ -1103,7 +1103,7 @@ select {
   color: var(--text-faintest);
 }
 
-/* A late proposal stands under these keys. */
+/* A part that arrived later stands under these keys. */
 [data-deck-part] > .review-keys {
   padding-bottom: var(--space-5);
 }
