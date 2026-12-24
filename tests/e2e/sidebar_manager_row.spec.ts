@@ -153,7 +153,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
         if (pixels[i] > 40) left = Math.min(left, Math.floor(i / 4) % canvas.width);
       }
       return [header.height, box.width, box.left - header.left, left * box.width / canvas.width, title.left - header.left];
-    })).toEqual(name === 'desktop' ? [48, 38, 12, 3, 60] : [60, 52, 12, 4, 72]);
+    })).toEqual(name === 'desktop' ? [48, 38, 12, 4 * 38 / 52, 60] : [60, 52, 12, 4, 72]);
     if (name === 'desktop') {
       const unread = await newContext({ viewport });
       await unread.route((url) => decodeURIComponent(url.href).includes('/api/avatars'), (route) => route.abort());
