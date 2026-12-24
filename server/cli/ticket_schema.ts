@@ -32,7 +32,7 @@ const CREATE: Record<TicketCreateKey, string> = {
     'Instead of ceiling and ceiling_holder, give every nonterminal stage id a principal (User, direct supervisor or agent) or null for None. An agent is {"kind":"agent","id":"BACKEND/MODEL/REASONING"}. MODEL and REASONING can be empty. Include at least one review. Workers must use the Brief review path.',
   ceiling: 'The first Stage that needs review. Default: Brief.',
   ceiling_holder:
-    'Use {"kind":"owner","id":"owner"} or the direct supervisor from manager, or an agent as in stage_reviewers. The creator is the default only if eligible. Otherwise set ceiling_holder explicitly.',
+    'Use {"kind":"owner","id":"owner"} or the direct supervisor from manager, or an agent as in stage_reviewers. The creator is the default only if eligible. Otherwise set ceiling_holder explicitly. It replaces the Reviewers of the Worker type. From a Worker, it replaces only the Reviewer of the Brief.',
 };
 const EDIT: Record<TicketEditKey, string> = {
   title: 'A new title.',

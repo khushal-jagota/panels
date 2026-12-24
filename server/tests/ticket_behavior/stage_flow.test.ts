@@ -396,7 +396,108 @@ test('an agent reviews each round in its own conversation and cannot hold a revi
   expect(shown.approval_labels.what_changes).toBe('Sent back by GPT 5.5');
   expect(new Set(review_conversations.map((review: any) => review.conversation_id)).size).toBe(2);
   expect((await world.reviewer(second).approve(ticket)).body.error.code).toBe('agent_forbidden');
+  await a_review_that_an_agent_cannot_finish(world, manager);
+  await two_decisions_and_a_backlog(world);
 });
+
+/** A proposal that waits for an agent which did not start yet. */
+async function waits_for_agent(world: World, supervisor: 'chief' | { manager: string }) {
+  const ticket = await world.create({ supervisor, ceiling: 'needs_what_changes' });
+  const note = { review_note: 'Check it on a phone.\nThen on a Mac.' };
+  const id = 'codex/gpt-5.5/high';
+  const chosen = await world.owner.edit(ticket, {
+    stage_reviewers: { needs_what_changes: { kind: 'agent', id } },
+    ...note,
+  });
+  expect(chosen.status).toBe(200);
+  await world.settle({ busy_supervisors: true });
+  await world.work(ticket);
+  world.take();
+  return { ticket, reviewer: `${ticket}/needs_what_changes/${id}` };
+}
+
+async function a_review_that_an_agent_cannot_finish(world: World, manager: string) {
+  const { ticket, reviewer } = await waits_for_agent(world, { manager });
+  // Older machine code would start the agent as the Worker, so the review waits for its update.
+  world.machine_starts_reviewers(false);
+  for (let hour = 0; hour < 3; hour++) {
+    await world.settle({ busy_supervisors: true });
+    world.advance(3600);
+  }
+  expect(world.take()).toEqual([]);
+  world.machine_starts_reviewers(true);
+  await world.settle({ busy_supervisors: true });
+  expect(world.take()).toMatchObject([{ to: `reviewer:${reviewer}` }]);
+
+  const pass_on = (next: object) =>
+    world.reviewer(reviewer).edit(ticket, { stage_reviewers: { needs_what_changes: next } });
+  const other_agent = await pass_on({ kind: 'agent', id: 'codex/gpt-5.5/low' });
+  expect(other_agent.body.error.message).toContain('only to the User or to the Manager');
+  // The Manager gets the reason and what the User asked.
+  await world.end_reviewer_turn(reviewer, 'failed');
+  await world.settle({ busy_supervisors: true });
+  const [notice, ...more] = world.take();
+  expect(more).toEqual([]);
+  expect(notice!.to).toBe(`manager:${manager}`);
+  expect(notice!.text).toContain('GPT 5.5 did not finish this review. Its turn failed');
+  expect(notice!.text).toContain('From the User: Check it on a phone.');
+  expect(notice!.text).toContain('From the User: Then on a Mac.');
+
+  const broken = await waits_for_agent(world, { manager });
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const repair = world.break_starts('disk full');
+  for (let failed = 0; failed < 5; failed++) {
+    expect((await world.ticket(broken.ticket)).ceiling_holder.kind).toBe('agent');
+    await expect(world.settle({ busy_supervisors: true })).rejects.toThrow('disk full');
+    world.advance(60);
+  }
+  repair();
+  errors.mockRestore();
+  await world.settle({ busy_supervisors: true });
+  expect(world.take()).toMatchObject([
+    { to: `manager:${manager}`, text: expect.stringContaining('It could not start. disk full') },
+  ]);
+}
+
+async function two_decisions_and_a_backlog(world: World) {
+  const { ticket, reviewer } = await waits_for_agent(world, 'chief');
+  expect((await world.owner.backlog(ticket)).status).toBe(200);
+  world.advance(3600);
+  await world.settle({ busy_supervisors: true });
+  expect(world.take()).toEqual([]);
+  expect((await world.owner.resume(ticket)).status).toBe(200);
+  await world.settle({ busy_supervisors: true });
+  expect(world.take()).toMatchObject([{ to: `reviewer:${reviewer}` }]);
+
+  // The User and the agent decide in the same moment. One decision counts, whoever is first.
+  await one_of_two_decisions(world, { ticket, reviewer }, 'owner');
+  const next = await waits_for_agent(world, 'chief');
+  await world.settle({ busy_supervisors: true });
+  world.take();
+  await one_of_two_decisions(world, next, 'agent');
+}
+
+async function one_of_two_decisions(
+  world: World,
+  { ticket, reviewer }: { ticket: string; reviewer: string },
+  first: 'owner' | 'agent',
+) {
+  const approve = () => world.owner.approve(ticket);
+  const send_back = () => world.reviewer(reviewer).send_back(ticket, 'Too big.');
+  const [approved, sent_back] =
+    first === 'owner'
+      ? await Promise.all([approve(), send_back()])
+      : (await Promise.all([send_back(), approve()])).reverse();
+  expect([approved!.status === 200, sent_back!.status === 200].sort()).toEqual([false, true]);
+  await world.settle({ busy_supervisors: true });
+  expect(world.take()).toMatchObject([{ to: `ticket:${ticket}`, kind: 'step_opener' }]);
+  const agent_won = sent_back!.status === 200;
+  expect((await world.ticket(ticket)).stage).toBe(
+    agent_won ? 'needs_what_changes_2' : 'needs_implementation',
+  );
+  // The agent that lost stops. The one that won ends its own turn.
+  expect(await world.reviewer_turn_running(reviewer)).toBe(agent_won);
+}
 
 test('a Ticket move with a parked proposal returns it to the owner (#3)', async () => {
   const world = await open_world();

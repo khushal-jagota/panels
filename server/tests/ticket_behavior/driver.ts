@@ -226,6 +226,12 @@ export interface World {
   worker(ticket: string): Actor;
   /** The agent that `to` of a delivery names. */
   reviewer(id: string): Actor;
+  end_reviewer_turn(id: string, ending: 'completed' | 'failed'): Promise<void>;
+  reviewer_turn_running(id: string): Promise<boolean>;
+  /** Whether the home's machine code can start an agent that reviews. */
+  machine_starts_reviewers(able: boolean): void;
+  /** Every new conversation fails with an unexpected error, until the answer is called. */
+  break_starts(message: string): () => void;
   create_manager(title?: string): Promise<string>;
   archive_manager(id: string): Promise<Response>;
   /** Create a Ticket as the owner. Its Brief is approved at creation. */
@@ -876,6 +882,22 @@ export async function open_world(): Promise<World> {
     reviewer: (id) =>
       actor(() => token(agent_conversation(reviewer_agent_key(id)), `Reviewer ${id}`)),
     worker: (ticket) => actor(() => token(ticket_conversation(ticket), `the Worker of ${ticket}`)),
+    end_reviewer_turn: (id, ending) => end(agent_conversation(reviewer_agent_key(id)), ending),
+    reviewer_turn_running: (id) => running(agent_conversation(reviewer_agent_key(id))),
+    machine_starts_reviewers(able) {
+      current.context.database.write((tx) =>
+        tx.run(
+          "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.starts_reviewers',json(?)) WHERE machine_id=?",
+          [String(able), HOME_MACHINE_ID],
+        ),
+      );
+    },
+    break_starts(message) {
+      const start = vi
+        .spyOn(current.context.conversationSystem!, 'start_conversation')
+        .mockRejectedValue(new Error(message));
+      return () => start.mockRestore();
+    },
     async create_manager(title = 'Behavior Manager') {
       const body = ok(
         await call(

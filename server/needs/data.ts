@@ -785,22 +785,24 @@ function finish(tx: TransactionSql, submission_id: string, now: number): void {
  * The submission did not arrive: its needs are open again. Every notice that fails, is refused or
  * is dropped comes back through here, so this holds the one rule for the wait: it is `longer`
  * each time. An offline machine is no failure, and its wait is always `short`. Without a wait,
- * the needs can go at once. Needs whose occasion ended go.
+ * the needs can go at once. Needs whose occasion ended go. Returns the seconds of the wait.
  */
 export function return_submission(
   tx: TransactionSql,
   submission_id: string,
   now: number,
   options: { wait?: 'longer' | 'short' } = {},
-): void {
+): number {
   tx.run("DELETE FROM needs WHERE submission_id=? AND state='stopping'", [submission_id]);
+  let wait = 0;
   if (options.wait !== undefined) {
     const last = tx.get<{ wait: number | null }>(
       `SELECT MAX(${LAST_WAIT}) AS wait FROM needs WHERE submission_id=?`,
       [submission_id],
     )!.wait;
+    wait = options.wait === 'longer' ? next_wait(last) : FIRST_WAIT_SECONDS;
     tx.run('UPDATE needs SET not_before=?,updated_at=? WHERE submission_id=?', [
-      now + (options.wait === 'longer' ? next_wait(last) : FIRST_WAIT_SECONDS),
+      now + wait,
       now,
       submission_id,
     ]);
@@ -809,18 +811,25 @@ export function return_submission(
     "UPDATE needs SET state='open',submission_id=NULL WHERE submission_id=? AND state='in_flight'",
     [submission_id],
   );
+  return wait;
 }
 
 /**
  * The send of a notice submission failed. With a ledger row it may have arrived, so it is not
- * sent again. Without one nothing was sent, and the notices wait for another try.
+ * sent again, and the answer is null. Without one nothing was sent, and the answer is the seconds
+ * that the notices wait for another try.
  */
-export function submission_failed(tx: TransactionSql, submission_id: string, now: number): void {
+export function submission_failed(
+  tx: TransactionSql,
+  submission_id: string,
+  now: number,
+): number | null {
   const handed_over = tx.get(`SELECT 1 FROM needs WHERE submission_id=? AND ${IN_LEDGER}`, [
     submission_id,
   ]);
-  if (handed_over) finish(tx, submission_id, now);
-  else return_submission(tx, submission_id, now, { wait: 'longer' });
+  if (!handed_over) return return_submission(tx, submission_id, now, { wait: 'longer' });
+  finish(tx, submission_id, now);
+  return null;
 }
 
 /**
