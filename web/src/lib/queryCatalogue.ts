@@ -12,6 +12,7 @@ import { readDrivers } from "./drivers/read";
 import type { DriversResponse } from "./drivers/contracts";
 import type { WorkspaceTicket } from "./ticketWorkspace/contracts";
 import type { WorkerTypesResponse } from "./lifecycle";
+import type { ReviewQueueResponse } from "../../../server/navigation/views/review_queue_contracts";
 import type {
   ChiefPageSettings,
   EmployeeConfigurationSnapshot,
@@ -113,7 +114,10 @@ export const queries = {
   }),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
   avatars: () => versionedJsonQuery<import("../../../server/managers/contracts").AvatarsResponse>(["avatars"], "/api/avatars"),
-  reviewQueue: () => versionedJsonQuery<import("../../../server/navigation/views/review_queue_contracts").ReviewQueueResponse>(["review-queue"], "/api/review/queue"),
+  reviewQueue: () => ({
+    ...versionedJsonQuery<ReviewQueueResponse>(["review-queue"], "/api/review/queue"),
+    select: ({ body, readStartedAt }: ResourceQueryData<ReviewQueueResponse>) => ({ ...body, readStartedAt })
+  }),
   archivedManagers: () => jsonQuery<ManagersResponse>(["managers", "archived"], "/api/managers?detail=full&archived=true"),
   managerWorkspaceContent: (itemId: string) =>
     versionedJsonQuery<ManagerWorkspaceContent>(

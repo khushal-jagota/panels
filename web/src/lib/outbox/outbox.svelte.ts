@@ -39,6 +39,8 @@ export class Outbox<Entry extends { at: number }> {
   #server: string | null = null;
   #waiting = new Map<string, Entries<Entry>>();
   #accepted = new Map<string, Entries<Entry>>();
+  /** When the server accepted each entry, by storage name. */
+  #acceptedAt = new Map<string, number>();
   /** Failures on this connection. The ones before it say nothing about it. */
   #failures = new Map<string, number>();
   #failuresOf: Connection | null = null;
@@ -98,15 +100,22 @@ export class Outbox<Entry extends { at: number }> {
 
   /** The server has this from another request, and the screen does not show it yet. */
   accept(server: string, target: string, entry: Entry): void {
-    this.#accepted.set(server, this.#merged(this.#accepted.get(server) ?? NONE, { [target]: entry }));
+    this.#accept(server, { [target]: entry });
     this.#version += 1;
   }
 
+  #accept(server: string, entries: Entries<Entry>): void {
+    this.#accepted.set(server, this.#merged(this.#accepted.get(server) ?? NONE, entries));
+    for (const target of Object.keys(entries)) this.#acceptedAt.set(this.#name(server, target), Date.now());
+  }
+
   /** Forget the accepted entries that the screen shows now. */
-  settle(server: string, shown: (entry: Entry) => boolean): void {
+  settle(server: string, shown: (entry: Entry, acceptedAt: number) => boolean): void {
     const accepted = Object.entries(this.#accepted.get(server) ?? NONE) as [string, Entry][];
-    const left = accepted.filter(([, entry]) => !shown(entry));
+    const left = accepted.filter(([target, entry]) => !shown(entry, this.#acceptedAt.get(this.#name(server, target))!));
     if (left.length === accepted.length) return;
+    for (const [target] of accepted)
+      if (!left.some(([kept]) => kept === target)) this.#acceptedAt.delete(this.#name(server, target));
     if (left.length) this.#accepted.set(server, Object.fromEntries(left));
     else this.#accepted.delete(server);
     this.#version += 1;
@@ -135,7 +144,7 @@ export class Outbox<Entry extends { at: number }> {
       this.#sender.sendAfter(sent.map(([target]) => target), retryDelay(failures));
       return;
     }
-    this.#accepted.set(server, this.#merged(this.#accepted.get(server) ?? NONE, Object.fromEntries(sent)));
+    this.#accept(server, Object.fromEntries(sent));
     this.#forget(server, sent);
   }
 
