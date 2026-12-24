@@ -164,7 +164,13 @@ describe('unsent review skip buffer', () => {
     // Keep an accepted skip in the mask until a queue read shows it, or the card counts as new in
     // between.
     expect(Object.keys(tab.store.unseen('server-1'))).toEqual([skipKey({ kind: 'ticket', id: 'x' })]);
-    tab.store.settle('server-1', () => false);
+    const accepted: number[] = [];
+    tab.store.settle('server-1', (entry, acceptedAt) => {
+      accepted.push(acceptedAt - entry.at);
+      return false;
+    });
+    expect(accepted).toEqual([expect.any(Number)]);
+    expect(accepted[0]).toBeGreaterThanOrEqual(0);
     expect(Object.keys(tab.store.unseen('server-1'))).toHaveLength(1);
     tab.store.settle('server-1', () => true);
     expect(tab.store.unseen('server-1')).toEqual({});
@@ -539,7 +545,7 @@ describe('projectWebReviewQueue', () => {
     const withPendingSkip = projectWebReviewQueue(response, pendingWhole);
     expect(withPendingSkip.summary).toEqual({ new: 0, skipped: 2 });
     expect(withPendingSkip.cards[0].skipped).toBe(true);
-    expect(skipShownByQueue(response, wholeSkip)).toBe(false);
+    expect(skipShownByQueue(response, wholeSkip, 1)).toBe(false);
     const ticket = response.entries[0];
     if (ticket.kind !== 'ticket' || !ticket.proposal) throw new Error('Expected a proposal');
     const message = ticket.messages[0];
@@ -550,8 +556,12 @@ describe('projectWebReviewQueue', () => {
       proposal: { ...ticket.proposal, skipped: true },
       messages: [skippedMessage],
     };
-    expect(skipShownByQueue({ ...response, entries: [caughtUp] }, wholeSkip)).toBe(true);
-    expect(skipShownByQueue({ ...response, entries: [response.entries[1]] }, wholeSkip)).toBe(true);
+    expect(skipShownByQueue({ ...response, entries: [caughtUp] }, wholeSkip, 1)).toBe(true);
+    expect(skipShownByQueue({ ...response, entries: [response.entries[1]] }, wholeSkip, 1)).toBe(true);
+    // Risk: The Boss moves the card back to new before this page reads the skip, and the accepted
+    // skip then hides the card until a reload.
+    expect(skipShownByQueue({ ...response, readStartedAt: 5 }, wholeSkip, 5)).toBe(false);
+    expect(skipShownByQueue({ ...response, readStartedAt: 6 }, wholeSkip, 5)).toBe(true);
 
     const mixed = { ...ticket, messages: [skippedMessage] };
     const beforeRefresh = { ...response, entries: [mixed] };
@@ -568,8 +578,8 @@ describe('projectWebReviewQueue', () => {
 
     const messageSkip = skipEntry('t1', 1, message.skip_mark);
     const pending = emptyOutbox({ decisions, skips: { [skipKey(messageSkip)]: messageSkip } });
-    expect(skipShownByQueue(response, messageSkip)).toBe(false);
-    expect(skipShownByQueue(beforeRefresh, messageSkip)).toBe(true);
+    expect(skipShownByQueue(response, messageSkip, 1)).toBe(false);
+    expect(skipShownByQueue(beforeRefresh, messageSkip, 1)).toBe(true);
     expect(projectWebReviewQueue({ ...response, entries: [ticket] }, pending).summary).toEqual(decided.summary);
 
     const newerMessage = { ...message, latest_sequence: 6, skip_mark: emptyMarks({ messages: { c1: 6 } }) };

@@ -155,10 +155,16 @@ export function heldByQueue({ entries }: Extract<ReviewQueueResponse, { availabl
   return { proposals, conversations };
 }
 
+/**
+ * A read that began after the server accepted the skip is right even when it shows the card as
+ * new, because The Boss can move a card back to new before this page reads the skip.
+ */
 export function skipShownByQueue(
-  response: Extract<ReviewQueueResponse, { available: true }>,
+  response: Extract<ReviewQueueResponse, { available: true }> & { readStartedAt?: number },
   skip: ReviewSkipEntry,
+  acceptedAt: number,
 ): boolean {
+  if (response.readStartedAt !== undefined && response.readStartedAt > acceptedAt) return true;
   const entry = response.entries.find((item) => item.kind === skip.kind && item.id === skip.id);
   if (!entry) return true;
   const parts = entry.kind === 'ticket'

@@ -922,11 +922,32 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   });
   command(
     'review',
-    'Show what waits on the User, oldest first, as Review shows it.',
+    'Show what waits on the User, oldest first, and which cards are new or skipped.',
     [json_output()],
     {
       audience: 'supervisor',
     },
+  );
+  command(
+    'move-review-cards',
+    "Move cards in the User's Review to new or to skipped. Only The Boss can do this.",
+    [
+      argument('to', '<new|skipped>', choice(['new', 'skipped'])),
+      option('ticket_ids', '--ticket <TICKET_ID>', text, {
+        description: 'Move the card of this Ticket. Repeat for each Ticket.',
+        repeat: true,
+      }),
+      option('manager_ids', '--manager <MANAGER_ID>', text, {
+        description: 'Move the cards of this Manager. Repeat for each Manager.',
+        repeat: true,
+      }),
+      option('chief', '--chief', boolean, {
+        default: false,
+        description: "Move The Boss's own cards.",
+      }),
+      json_output(),
+    ],
+    { audience: 'supervisor' },
   );
 
   command(

@@ -88,7 +88,7 @@
     if (skipScope === null || !queue?.available) return;
     const held = heldByQueue(queue);
     untrack(() => {
-      reviewSkips.settle(skipScope, (skip) => skipShownByQueue(queue, skip));
+      reviewSkips.settle(skipScope, (skip, acceptedAt) => skipShownByQueue(queue, skip, acceptedAt));
       readMarks.settle(skipScope, ({ conversationId }) => !held.conversations.has(conversationId));
       decisions.settle((identity) => held.proposals.has(identity));
     });
