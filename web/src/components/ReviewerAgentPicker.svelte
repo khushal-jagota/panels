@@ -79,7 +79,8 @@
     const row = activeRow();
     if (!row || !thumb) return;
     thumb.style.height = `${row.offsetHeight}px`;
-    move(thumb, { y: row.offsetTop }, "move", { from: before === null ? { y: row.offsetTop } : undefined, hold: true });
+    const y = row.getBoundingClientRect().top - rail.getBoundingClientRect().top + rail.scrollTop;
+    move(thumb, { y }, "move", { from: before === null ? { y } : undefined, hold: true });
   }
   async function change(act: () => void): Promise<void> {
     const before = box?.getBoundingClientRect().height ?? null;
@@ -94,7 +95,12 @@
     untrack(() => settle(open ? box?.getBoundingClientRect().height ?? null : null));
   });
 
-  function toggle(): void { if (!disabled) open = !open; }
+  function toggle(): void {
+    if (disabled) return;
+    // The window was not on the screen yet when this mounted, so nothing had a height then.
+    if (!open) settle(null);
+    open = !open;
+  }
   export function close(): boolean {
     if (!open) return false;
     open = false;
@@ -203,6 +209,7 @@
   .line:hover:not(:disabled) { background-color:rgb(var(--lift-rgb) / 3%); }
   .said { display:flex; align-items:center; min-width:0; line-height:20px; white-space:pre; }
   .provider { display:flex; width:26px; }
+  .provider :global(.part) { display:flex; }
   .name :global(.part), .effort :global(.part) { vertical-align:top; }
   .effort { color:var(--tone-secondary); }
   .chevron { flex:none; width:16px; height:16px; margin-left:auto; fill:none; stroke:var(--tone-secondary); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; transition:transform var(--timing-move-duration) var(--timing-ease); }

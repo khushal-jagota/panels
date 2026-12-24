@@ -171,7 +171,7 @@
     in:arrive={{ from: { opacity: 0, y: 14 }, timing: "state" }} out:leave={{ to: { opacity: 0, y: -14 } }}><ReviewerName value={shown} name={shownName} close={!start} after={!start} /></span>{/key}</span></button>
 
 {#if open}
-  <div {id} class="review-move popover-panel" role="dialog" aria-modal="true" aria-label={`Who reviews ${stageLabel}`} tabindex="-1" popover="manual"
+  <div {id} class="review-move popover-panel" class:wide={options.length > 2} role="dialog" aria-modal="true" aria-label={`Who reviews ${stageLabel}`} tabindex="-1" popover="manual"
     data-ceiling-picker-panel bind:this={panel} {onkeydown} in:popoverIn={{ phone: { from: { ...SHEET_AWAY, scale: 0.96 } } }} out:popoverOut={{ phone: SHEET_AWAY }}
     {@attach floatingPanel(key, start ? "bottom-start" : "bottom-end", () => panel?.querySelector<HTMLInputElement>("input:checked, input")?.focus({ preventScroll: true }), 560)}>
     <div class="choice" role="radiogroup" aria-label="Reviewer" style:--places={options.length + 1} style:--place={place} class:four={options.length > 2} class:none={place < 0}>
@@ -219,6 +219,7 @@
   .name > :global([inert]) { position:absolute; left:0; top:0; }
   .reviewer-key:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   .review-move { outline:0; width:372px; max-width:calc(100vw - 2 * var(--space-2)); padding:var(--space-3); overflow:auto; background:var(--surface-raised); border-radius:calc(var(--radius-lg) + var(--space-1)); box-shadow:0 0 0 1px var(--border-raised),var(--shadow-float); font-family:var(--font-ui); transform-origin:calc(100% - 48px) 0; }
+  .wide { width:396px; }
   .choice { position:relative; display:grid; grid-template-columns:repeat(var(--places), minmax(0, 1fr)); padding:3px; border-radius:var(--radius-lg); background:var(--cv-well); }
   /* The fill slides to the choice. */
   .choice::before { content:""; position:absolute; inset:3px auto 3px 3px; width:calc((100% - 6px) / var(--places)); transform:translateX(calc(var(--place) * 100%)); border-radius:9px; background:var(--popover-choice-fill); box-shadow:var(--popover-choice-shadow); transition:transform var(--timing-move-duration) var(--timing-ease); }
