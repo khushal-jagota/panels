@@ -73,11 +73,13 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     await expect(shown.getByText('The answer was refused.', { exact: true })).toBeVisible();
     await expect(words).toHaveValue('First draft');
     await words.fill('Recorded replay');
-    // The next question comes while the answered one still leaves. The slowed clock holds that moment.
+    // The next question comes while the answered one still leaves. The slowed clock holds that moment,
+    // and it slows only while the answer is on its way, so no press waits on a slowed move.
     const clock = await page.context().newCDPSession(page);
-    // Only a button that stands still can be pressed under the slowed clock.
-    await sendAnswer.click({ trial: true });
-    await clock.send('Animation.setPlaybackRate', { playbackRate: 0.02 });
+    await page.route('**/user-input-answers', async (route) => {
+      await clock.send('Animation.setPlaybackRate', { playbackRate: 0.02 });
+      await route.continue();
+    }, { times: 1 });
     await sendAnswer.click();
     await expect(shown.locator('[data-review-ask="question"]')).toHaveCount(0);
     await expect(shown.locator('[data-deck-leaving]')).toHaveCount(1);
