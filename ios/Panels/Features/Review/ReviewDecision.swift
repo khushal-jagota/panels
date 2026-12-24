@@ -419,7 +419,7 @@ struct ReviewFailedRead: Equatable {
     func approve(_ captured: Snapshot, api: APIClient, ceiling: String? = nil, holder: Principal? = nil,
                  isCurrent: () -> Bool = { true }, didSave: () -> Void = {}) async -> Bool {
         if !captured.final && (ceiling != nil || holder != nil) {
-            guard let ceiling, let holder, ticket?.holders.contains(holder) == true,
+            guard let ceiling, let holder, ticket?.canReview(holder) == true,
                   manifest?.ceilingRange.contains(ceiling) == true,
                   manifest?.selectionApprovesPending(ceiling: ceiling, waitingStage: captured.ticket.stage) == true else { return false }
         }

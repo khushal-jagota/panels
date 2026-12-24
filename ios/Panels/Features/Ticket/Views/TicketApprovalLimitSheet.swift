@@ -8,6 +8,7 @@ struct StageReviewerSheet: View {
     let found: (TicketDetail, Principal?) async -> Void
     @State private var action = SheetAction()
     @State private var submitted: Principal??
+    @State private var choosingAgent = false
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
@@ -18,13 +19,20 @@ struct StageReviewerSheet: View {
             Section {
                 CheckRow(label: "None", selected: selected == nil, face: ReviewerAvatar.none) { choose(nil) }
                     .accessibilityIdentifier("decision.reviewer.none")
-                ForEach(ticket.holders, id: \.self) { person in
+                ForEach(ticket.holders(chosen: selected), id: \.self) { person in
                     CheckRow(label: ticket.reviewerRole(person), selected: selected == person, face: .forReviewer(person)) { choose(person) }
                         .accessibilityIdentifier("decision.reviewer.\(person.kind)")
+                }
+                if ticket.takesAgentReviewer {
+                    Button("Another agent…") { choosingAgent = true }
+                        .accessibilityIdentifier("decision.reviewer.another-agent")
                 }
             }
         }
         .presentationDetents([.medium])
+        .sheet(isPresented: $choosingAgent) {
+            if let start = ticket.holders(chosen: selected).last { ReviewerAgentSheet(ticket: ticket, start: start) { choose($0) } }
+        }
     }
 
     private func choose(_ reviewer: Principal?) {
@@ -48,17 +56,18 @@ struct ReviewMoveSheet: View {
     @State var ticket: TicketDetail
     let save: (TicketDetail, Principal, String) async throws -> Void
     let found: (TicketDetail, Principal) async -> Void
-    @State private var action = SheetAction(lostAnswer: "No answer yet. Press Save again.")
-    @State private var toAgent = true
+    @State private var action = SheetAction(lostAnswer: "No answer yet. Press Change again.")
+    @State private var picked: Principal?
+    @State private var choosingAgent = false
     @State private var note = ""
     @State private var saved = false
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
-    private var agent: Principal { ticket.manager }
-    private var choice: Principal { toAgent ? agent : Principal(kind: "owner", id: "owner") }
+    private var choice: Principal { picked ?? ticket.manager }
+    private var people: [Principal] { ticket.holders(chosen: choice.agentRun == nil ? ticket.currentReviewer : choice) }
     private var moves: Bool { choice != ticket.currentReviewer }
-    private var agentName: String { agent.kind == "chief" ? RoleName.boss : "the Manager" }
+    private var name: String { choice.agentName ?? (choice.kind == "chief" ? RoleName.boss : "the Manager") }
     private var server: String { LocalStore.server(store.baseURL) }
     /// The note belongs to the proposal that the person read. It outlives a closed sheet.
     private var draftID: String? {
@@ -71,7 +80,7 @@ struct ReviewMoveSheet: View {
     }
 
     var body: some View {
-        SheetForm(title: "Reviewer", confirmTitle: "Save", canConfirm: moves && !changed, action: action, confirm: submit) {
+        SheetForm(title: "Reviewer", confirmTitle: "Change", canConfirm: moves && !changed, action: action, confirm: submit) {
             if changed, action.error != DecisionScopeChange.changedMessage {
                 Section {
                     Text(DecisionScopeChange.changedMessage).textSelection(.enabled).foregroundStyle(PanelsTheme.error)
@@ -79,18 +88,34 @@ struct ReviewMoveSheet: View {
                 }
             }
             Section {
-                ReviewerChoice(agent: agent, agentName: ticket.reviewerRole(agent), toAgent: $toAgent)
+                ReviewerChoice(people: people, choice: choice) { picked = $0 }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             }
             // The check after a lost answer looks for the same move, so it cannot change now.
             .disabled(action.unconfirmed)
-            if toAgent {
+            if let run = choice.agentRun {
+                Section {
+                    Button { choosingAgent = true } label: {
+                        HStack {
+                            Text(name)
+                            if !run.effort.isEmpty { Text("· \(run.effort.capitalized)").foregroundStyle(PanelsTheme.muted) }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(PanelsTheme.faint)
+                        }.contentShape(Rectangle())
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityLabel("Model").accessibilityValue(run.effort.isEmpty ? name : "\(name), \(run.effort)")
+                    .accessibilityIdentifier("review-move.model")
+                }
+                .disabled(action.unconfirmed)
+            }
+            if choice.kind != "owner" {
                 if moves, ticket.canNoteReview {
                     Section {
-                        TextField("Any notes for \(agentName)'s review", text: $note, axis: .vertical)
+                        TextField("Any notes for \(name)'s review", text: $note, axis: .vertical)
                             .lineLimit(4...10)
                             .disabled(action.unconfirmed)
-                            .accessibilityLabel("Notes for \(agentName)")
+                            .accessibilityLabel("Notes for \(name)")
                             .accessibilityIdentifier("review-move.note")
                     }
                 } else if !moves, case .text(let text) = ticket.reviewNote {
@@ -99,6 +124,7 @@ struct ReviewMoveSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .sheet(isPresented: $choosingAgent) { ReviewerAgentSheet(ticket: ticket, start: choice) { picked = $0 } }
         .onAppear { if let draftID { note = LocalStore.shared.draft(server: server, id: draftID) ?? "" } }
         .onChange(of: note) { _, note in
             if let draftID, !saved { LocalStore.shared.saveDraft(note, server: server, id: draftID) }
@@ -127,9 +153,9 @@ struct ReviewMoveSheet: View {
 
 /// The system's segmented control does not show a character beside a name.
 private struct ReviewerChoice: View {
-    let agent: Principal
-    let agentName: String
-    @Binding var toAgent: Bool
+    let people: [Principal]
+    let choice: Principal
+    let choose: (Principal) -> Void
     /// The form clips its row to round ends, so smaller corners look cut off.
     private static let corner: CGFloat = 25
     @Namespace private var parts
@@ -138,39 +164,78 @@ private struct ReviewerChoice: View {
 
     var body: some View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        layout { part(false); part(true) }
+        layout { ForEach(people, id: \.kind) { part($0) } }
             .background {
                 RoundedRectangle(cornerRadius: Self.corner - 3).fill(PanelsTheme.Web.choiceFill).shadow(color: .black.opacity(0.12), radius: 1, y: 1)
-                    .matchedGeometryEffect(id: toAgent, in: parts, isSource: false)
+                    .matchedGeometryEffect(id: choice.kind, in: parts, isSource: false)
             }
             .padding(3)
             .background(PanelsTheme.Item.well, in: RoundedRectangle(cornerRadius: Self.corner))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Reviewer").accessibilityValue(toAgent ? agentName : RoleName.user)
-            .accessibilityAdjustableAction { choose($0 == .increment) }
-            .accessibilityAction { choose(!toAgent) }
+            .accessibilityLabel("Reviewer").accessibilityValue(label(choice))
+            .accessibilityAdjustableAction { step($0 == .increment ? 1 : -1) }
+            .accessibilityAction { step(1, around: true) }
             .accessibilityIdentifier("review-move.choice")
     }
 
-    private func part(_ isAgent: Bool) -> some View {
-        Button { choose(isAgent) } label: {
+    private func label(_ person: Principal) -> String {
+        person.kind == "agent" ? "Agent" : RoleName.title(person.kind, fallback: RoleName.manager)
+    }
+
+    private func part(_ person: Principal) -> some View {
+        let chosen = person.kind == choice.kind
+        return Button { pick(person) } label: {
             HStack(spacing: PanelsTheme.Space.sm) {
                 if !size.isAccessibilitySize {
-                    ReviewerFaceView(avatar: isAgent ? .forReviewer(agent) : .user, size: StageHeaderFit.sheetFaceSize)
-                        .opacity(toAgent == isAgent ? 1 : 0.6)
+                    ReviewerFaceView(avatar: .forReviewer(person), size: StageHeaderFit.sheetFaceSize).opacity(chosen ? 1 : 0.6)
                 }
-                Text(isAgent ? agentName : RoleName.user).font(.subheadline)
+                Text(label(person)).font(.subheadline).lineLimit(1)
             }
-            .foregroundStyle(toAgent == isAgent ? PanelsTheme.strong : PanelsTheme.muted)
+            .foregroundStyle(chosen ? PanelsTheme.strong : PanelsTheme.muted)
             .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .matchedGeometryEffect(id: isAgent, in: parts)
+        .matchedGeometryEffect(id: person.kind, in: parts)
     }
 
-    private func choose(_ next: Bool) {
-        guard next != toAgent else { return }
+    private func step(_ by: Int, around: Bool = false) {
+        guard let at = people.firstIndex(where: { $0.kind == choice.kind }) else { return }
+        let next = around ? (at + by) % people.count : at + by
+        if people.indices.contains(next) { pick(people[next]) }
+    }
+
+    private func pick(_ next: Principal) {
+        guard next.kind != choice.kind else { return }
         Haptics.play(.selection)
-        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { toAgent = next }
+        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { choose(next) }
+    }
+}
+
+/// The model and the reasoning of an agent Reviewer.
+private struct ReviewerAgentSheet: View {
+    let ticket: TicketDetail
+    let start: Principal
+    let choose: (Principal) -> Void
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var read = ModelListRead()
+    @State private var picks = ModelChoice()
+    private var saved: ModelChoice { start.agentRun ?? ModelChoice() }
+    private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(.ticket(ticket.id), machineID: ticket.machineId) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saved: saved.backend) { card in
+                    choose(.agent(backend: card.id, model: picks.model, effort: picks.effort))
+                    dismiss()
+                }
+            }
+            .panelsScreen().modifier(ServerConnectionBannerInset())
+            .navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, saved: saved.backend) { _ in saved })
+        }
+        .presentationDragIndicator(.visible)
     }
 }

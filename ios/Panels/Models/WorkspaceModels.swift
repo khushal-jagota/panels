@@ -1,6 +1,25 @@
 import Foundation
 
 struct Principal: Codable, Hashable, Sendable { let kind: String; let id: String }
+/// An agent Reviewer. Its ID is `backend/model/reasoning`, and a model name can hold a slash.
+extension Principal {
+    static func agent(backend: String, model: String, effort: String) -> Principal {
+        Principal(kind: "agent", id: "\(backend)/\(model)/\(effort)")
+    }
+    var agentRun: ModelChoice? {
+        guard kind == "agent", let first = id.firstIndex(of: "/"), let last = id.lastIndex(of: "/"), first < last else { return nil }
+        return ModelChoice(backend: String(id[..<first]), model: String(id[id.index(after: first)..<last]),
+                           effort: String(id[id.index(after: last)...]))
+    }
+    /// The port of `agentReviewerName` in server/shared/agentReviewer.ts.
+    var agentName: String? {
+        guard kind == "agent" else { return nil }
+        guard let run = agentRun else { return "Agent" }
+        let name = ModelName.format(run.model.isEmpty ? run.backend : run.model)
+        if name.hasPrefix("Claude ") { return String(name.dropFirst("Claude ".count)) }
+        return name == "Gpt" || name.hasPrefix("Gpt ") ? "GPT" + name.dropFirst(3) : name
+    }
+}
 enum UserAttentionLabel {
     static let review = "Needs User review"
     static let answer = "Needs User answer"

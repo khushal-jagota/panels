@@ -50,6 +50,9 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     var reviewChoices: [ReviewChoice]? = nil
     var approvalLabels: [String: String]? = nil
     var sentBackNotes: [String: String]? = nil
+    struct ReviewConversation: Codable, Sendable { let stage: String; let conversationId: String }
+    /// Nil only from a home that is older than agent Reviewers.
+    var reviewConversations: [ReviewConversation]? = nil
     let pendingProposal: TicketProposal?
     var reviewNote = TicketReviewNote.unsupported
     let agentState: String?

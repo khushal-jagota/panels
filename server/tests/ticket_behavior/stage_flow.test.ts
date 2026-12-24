@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test, vi } from 'vitest';
+import { readable_decision } from '../../ios_compatibility/agent_reviewers.ts';
 import { open_world, type World } from './driver.ts';
 
 const disk = vi.hoisted(() => ({ full: false }));
@@ -340,6 +341,61 @@ test('a holder move hands the parked proposal to the new holder', async () => {
     ceiling_holder: { kind: 'owner', id: 'owner' },
     review_note: null,
   });
+});
+
+test('an agent reviews each round in its own conversation and cannot hold a review', async () => {
+  const world = await open_world();
+  const manager = await world.create_manager();
+  const ticket = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
+  const agent = { kind: 'agent', id: 'codex/gpt-5.5/high' };
+  const note = 'Check it on a phone.';
+  const chosen = await world.owner.edit(ticket, {
+    stage_reviewers: { needs_what_changes: agent },
+    review_note: note,
+  });
+  expect(chosen.status).toBe(200);
+  await world.settle();
+  expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
+  await world.end_turn(ticket);
+  world.take();
+  await world.settle({ busy_supervisors: true });
+  const first = `${ticket}/needs_what_changes/${agent.id}`;
+  const [asked, ...more] = world.take();
+  expect(more).toEqual([]);
+  expect(asked).toMatchObject({ to: `reviewer:${first}`, how: 'turn' });
+  expect(asked!.text).toContain('First.');
+  expect(asked!.text).toContain(note);
+
+  expect((await world.reviewer(first).edit(ticket, { title: 'Mine' })).status).toBe(400);
+  const sent_back = await world.reviewer(first).send_back(ticket, 'Too big.');
+  expect(sent_back.status).toBe(200);
+  const next_reviewer = (kind: 'ios' | 'browser') =>
+    readable_decision({ kind, device_id: 'phone', version: '1' }, sent_back.body).receipt.transition
+      .ceiling_holder;
+  expect(next_reviewer('browser')).toEqual(agent);
+  // The released iPhone app refuses the whole receipt if it names an agent.
+  expect(next_reviewer('ios')).toEqual({ kind: 'owner', id: 'owner' });
+  await world.settle();
+  expect(world.take()).toMatchObject([
+    { to: `ticket:${ticket}`, text: expect.stringContaining('GPT 5.5 sent back') },
+  ]);
+
+  await world.work(ticket, 'Second.');
+  // The next agent ends its turn without a decision, so the Manager gets the review.
+  await world.settle();
+  const second = `${ticket}/needs_what_changes_2/${agent.id}`;
+  expect(world.take()).toMatchObject([
+    { to: `reviewer:${second}`, how: 'turn', text: expect.stringContaining('Second.') },
+    {
+      to: `manager:${manager}`,
+      text: expect.stringContaining('ended its turn without a decision'),
+    },
+  ]);
+  const { review_conversations, ...shown } = await world.ticket(ticket);
+  expect(shown.ceiling_holder).toEqual({ kind: 'manager', id: manager });
+  expect(shown.approval_labels.what_changes).toBe('Sent back by GPT 5.5');
+  expect(new Set(review_conversations.map((review: any) => review.conversation_id)).size).toBe(2);
+  expect((await world.reviewer(second).approve(ticket)).body.error.code).toBe('agent_forbidden');
 });
 
 test('a Ticket move with a parked proposal returns it to the owner (#3)', async () => {
