@@ -343,8 +343,8 @@ export function createManagedMarkdownSurface(
         target.mediaKind = media?.kind ?? null;
         if (media) mediaSize = mediaSizeOf(media);
       }
-      if (options.linksStay && !isImage && target.kind !== "external-link") {
-        const resolved = resolvePreview(target);
+      const resolved = resolvePreview(target);
+      if (options.linksStay && !isImage && target.kind !== "external-link" && resolved.kind !== "audio") {
         renderedTarget.setAttribute("href", resolved.previewHref ?? resolved.href);
         renderedTarget.classList.add("file-preview-artifact-link");
         continue;

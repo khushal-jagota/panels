@@ -54,6 +54,12 @@ describe("the parts of a message", () => {
     ]) expect(parts(text), text).toEqual([{ part: "words", texts: [{ at: 0, text }] }]);
   });
 
+  it("leaves the punctuation after a bare address out of the address", () => {
+    for (const end of [".", ",", "!"]) {
+      expect(parts(`Read this:\nhttps://example.com/a${end}`)[1], end).toMatchObject({ part: "card", card: { title: "https://example.com/a", open: "https://example.com/a" } });
+    }
+  });
+
   it("keeps a link by reference when its definition is on the other side of a picture", () => {
     expect(read("Read [the page][1].\n![](https://example.com/a.png)\nDone.\n\n[1]: https://example.com")).toEqual([
       "Read [the page][1].\n\n[1]: https://example.com", "image: a.png", "Done.\n\n[1]: https://example.com"

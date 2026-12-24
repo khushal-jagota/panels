@@ -46,6 +46,8 @@ type Links = (path: string) => LinkedMedia[string] | undefined;
 const CARD_START = /^(?:!?\[|<?https?:\/\/|\/files\/)/i;
 /** The last line of a reply can still become a card or a picture. */
 const UNFINISHED = /^(?:!(?:\[.*)?|\[[^\]]*(?:\](?:\([^)]*\)?\s*)?)?|<?https?:\/\/\S*|\/files\/\S*)$/i;
+/** Punctuation that Markdown leaves out of a bare address. */
+const SENTENCE_END = /[?!.,:*_~]+$/;
 const DEFINITION = /^ {0,3}\[[^\]]+\]:/;
 
 function media(href: string, kind: "image" | "video", label: string, size: MediaSize | null): MediaItem {
@@ -112,7 +114,7 @@ function linePart(line: string, links: Links): MessagePart | null {
   const link = line_reference(line);
   // A label with a picture in it is a linked picture, and it stays in the words.
   if (link) return link.label.includes("](") ? null : linkedPart(link.address, link.label, false, links);
-  const bare = /^<([^\s<>]+)>$/.exec(line)?.[1] ?? line;
+  const bare = /^<([^\s<>]+)>$/.exec(line)?.[1] ?? line.replace(SENTENCE_END, "");
   return /^[^\s<>[\]]+$/.test(bare) ? linkedPart(bare, "", false, links) : null;
 }
 

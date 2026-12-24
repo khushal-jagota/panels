@@ -43,7 +43,9 @@
     root.classList.add("media-viewer-open");
     closeButton?.focus();
     const onKey = (event: KeyboardEvent) => {
-      const move = !several ? null : event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : null;
+      // The browser goes back with a modifier, and a video that has the focus seeks.
+      const taken = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target instanceof HTMLVideoElement;
+      const move = !several || taken ? null : event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : null;
       if (event.key !== "Escape" && move === null) return;
       event.preventDefault();
       event.stopPropagation();
