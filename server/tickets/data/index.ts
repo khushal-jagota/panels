@@ -525,7 +525,9 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
     if (o.principal.kind === 'ticket')
       admission.validate_worker_creation(o.brief, cap, m, supervisor(tx, o.principal.id));
     plan = initial_reviews(workflow, cap, p);
-    if (o.stated_ceiling == null) Object.assign(plan, set_reviewers);
+    // A Worker must name who reviews its Brief, so its name decides nothing about later stages.
+    if (o.stated_ceiling == null && (o.stated_holder == null || o.principal.kind === 'ticket'))
+      Object.assign(plan, set_reviewers);
     // Somebody above a Worker always reviews the Brief that it wrote.
     if (o.principal.kind === 'ticket') plan[initial] = p;
   }
@@ -1129,8 +1131,15 @@ export function edit_ticket(
     e = o.edit;
   if (o.principal.kind === 'reviewer') {
     require_held_review(t, o.principal);
-    if (!e.stage_reviewers?.[t.stage] || Object.keys(e.stage_reviewers).length !== 1)
+    const next = e.stage_reviewers?.[t.stage];
+    if (!next || Object.keys(e.stage_reviewers!).length !== 1)
       throw new PlannerError('agent_forbidden', 'You can move only the review that waits for you.');
+    // Two agents could pass one review between them without end.
+    if (next.kind === 'agent')
+      throw new PlannerError(
+        'agent_forbidden',
+        `You can move this review only to the User or to ${supervisor_with_id(t.manager_id).kind === 'chief' ? 'The Boss' : 'the Manager'} of the Ticket.`,
+      );
   } else if (e.review_note && o.principal.kind !== 'owner')
     throw new PlannerError('agent_forbidden', 'Only the User can write a review note.');
   const title = e.title ?? t.title,
@@ -1236,6 +1245,8 @@ export function hand_over_review(
 ): void {
   const t = load_ticket_for_write(tx, id);
   if (!holds_review(t, o.reviewer)) return;
+  const { review_note, review_note_by } = t.workflow.stages[index(t.workflow, t.stage)]!;
+  const kept = (review_note ?? '').split(/\r?\n/).filter((line) => line.trim());
   write_ticket_edit(
     tx,
     t,
@@ -1244,7 +1255,10 @@ export function hand_over_review(
     t.manager_id,
     {
       stage_reviewers: { [t.stage]: supervisor_with_id(t.manager_id) },
-      review_note: `${reviewerLabel(o.reviewer)} did not finish this review. ${o.reason}`,
+      review_note: [
+        `${reviewerLabel(o.reviewer)} did not finish this review. ${o.reason}`,
+        ...kept.map((line) => `From ${review_note_by ?? 'the User'}: ${line.trim()}`),
+      ].join('\n'),
     },
     'Regular Staff',
   );

@@ -299,6 +299,42 @@ test('a36_onward_scope', () => {
   t2 = propose(db, t2, 'draft');
   expect(t2.pending_proposal).not.toBeNull();
   expect(t2.stage).toBe('needs_implementation');
+  // The Worker type sets who reviews, until the creator names someone.
+  const saved_preset = {
+    ...t.workflow,
+    stages: t.workflow.stages.map((s) =>
+      s.id === 'needs_implementation' ? { ...s, reviewer: 'none' as const } : s,
+    ),
+  };
+  const reviewed_by = (
+    principal: data.CreationOptions['principal'],
+    stated_holder?: typeof principal,
+  ) =>
+    db.read((sql) =>
+      data.resolve_ticket_creation_context(sql, {
+        title: 'Typed',
+        brief: 'Do it.',
+        worker_type: 'coding',
+        saved_preset,
+        principal,
+        stated_holder,
+        now,
+        title_max_chars: 80,
+      }),
+    ).plan;
+  const all = (p: typeof OWNER | typeof boss) => ({
+    needs_brief: p,
+    needs_what_changes: p,
+    needs_implementation: p,
+    needs_consequences: p,
+  });
+  expect(reviewed_by(OWNER)).toEqual({ ...all(OWNER), needs_implementation: null });
+  expect(reviewed_by(OWNER, boss)).toEqual(all(boss));
+  // A Worker must name who reviews its Brief, so that is no choice for the later stages.
+  expect(reviewed_by({ kind: 'ticket', id: t.id }, boss)).toEqual({
+    ...all(boss),
+    needs_implementation: null,
+  });
   let planned = propose(db, make(plan), 'Change');
   expect(() => edit(db, planned, { stage_reviewers: { needs_what_changes: null } })).toThrow(
     /pending/,

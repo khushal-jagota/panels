@@ -32,7 +32,7 @@ const DECIDE: Card[number] = [
 const REVIEWER_CARD: Card = [
   DECIDE,
   ['Read', ['ticket show', 'ticket history', 'ticket preview', 'file get']],
-  ['Look around', ['ticket list', 'conversation search', 'manager list', 'manager show']],
+  ['Look around', ['ticket list', 'manager list', 'manager show']],
 ];
 const STRUCTURES: Card[number] = [
   'Proposals with parts',
