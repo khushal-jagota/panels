@@ -1,4 +1,5 @@
 import { AVATAR_COLOURS, AVATAR_CHARACTERS, AVATAR_EYES, type Avatar, type AvatarCharacter } from "../../../../server/managers/logic/avatar";
+import { toner, tonePixels, type FeltTone } from "./oklab";
 
 const { PI, sin, cos, min, max } = Math;
 const TAU = 2 * PI;
@@ -8,7 +9,7 @@ const clamp = (v: number, l = 0, h = 1) => max(l, min(h, v));
 export type AvatarRole = "mini" | "peek" | "head" | "settled" | "still" | "hero" | "choice" | "eyes";
 export interface AvatarPose { x: number; y: number; gx: number; gy: number; progress: number; hit: number; blink: number; spin: number; }
 export const restingPose = (): AvatarPose => ({ x: 0, y: 0, gx: 0, gy: 0, progress: 1, hit: 0, blink: 0, spin: 0 });
-export interface FeltLook { character: number; eyes: number; colour: number; blackAndWhite?: boolean; markStep?: "rest" | "lit"; }
+export interface FeltLook { character: number; eyes: number; colour: number; blackAndWhite?: boolean; tone?: FeltTone; markStep?: "rest" | "lit"; }
 const GOLD = AVATAR_COLOURS.indexOf("colour-gold");
 export function colourIndex(family: string | null | undefined): number {
   return Math.max(0, AVATAR_COLOURS.findIndex(key => key === family));
@@ -22,22 +23,25 @@ const ORBIT = 14;
 const EDGE = 344, AREA = EDGE * EDGE;
 
 const sources = import.meta.glob<string>("./felt/*.felt", { query: "?url", import: "default", eager: true });
-const tiles = new Map<number | "moon", Uint8Array>();
+/** The artwork, one number for each pixel: red in the low byte and alpha in the high one. */
+const tiles = new Map<number, Uint32Array>();
 const loading = new Map<string, Promise<void>>();
-let moon: HTMLCanvasElement | null = null;
+let moon: Uint32Array | null = null;
 
 function slab(n: number): HTMLCanvasElement { const c = document.createElement("canvas"); c.width = c.height = n; return c; }
-async function fetchPlanes(name: string): Promise<Uint8Array> {
+async function fetchArtwork(name: string): Promise<Uint32Array> {
   const response = await fetch(sources[`./felt/${name}.felt`]);
   if (!response.ok || !response.body) throw new Error(`Avatar artwork ${name} did not load`);
   const data = new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
   if (data.length !== 4 * AREA) throw new Error(`Avatar artwork ${name} is incomplete`);
-  return data;
+  const pixels = new Uint32Array(AREA);
+  for (let i = 0; i < AREA; i++) pixels[i] = data[i] | data[i + AREA] << 8 | data[i + AREA * 2] << 16 | data[i + AREA * 3] << 24;
+  return pixels;
 }
-function load(name: string, done: (data: Uint8Array) => void): Promise<void> {
+function load(name: string, done: (data: Uint32Array) => void): Promise<void> {
   let pending = loading.get(name);
   if (!pending) {
-    pending = fetchPlanes(name).then(done);
+    pending = fetchArtwork(name).then(done);
     pending.catch(() => loading.delete(name));
     loading.set(name, pending);
   }
@@ -52,9 +56,10 @@ export function loadFelt(character: AvatarCharacter | number): Promise<void> {
   const name = AVATAR_CHARACTERS[index], kind = KINDS[index];
   const own = load(name, (data) => { tiles.set(kind, data); });
   if (kind !== ORBIT) return own;
-  return Promise.all([own, load("moon", (data) => { moon = tissue(data); })]).then(() => undefined);
+  return Promise.all([own, load("moon", (data) => { moon = data; })]).then(() => undefined);
 }
 
+const CREAM = "#f4ddac";
 const STEPS = ["deep", "rest", "lit", "fill", "light"] as const;
 const ACCENTS = [13, 13, 5, 1, 2, 13, 2, 5, 13, 5, 1, 3, 7, 1, GOLD, 2, 3, 7];
 let shades: Uint8ClampedArray | null = null;
@@ -72,27 +77,51 @@ function sampleTokens(): void {
 }
 const tint = (index: number, step: number) => shades!.subarray(4 * (index + AVATAR_COLOURS.length * step), 4 * (index + AVATAR_COLOURS.length * step) + 3);
 
-let work: { scratch: HTMLCanvasElement; brush: CanvasRenderingContext2D; image: ImageData } | null = null;
+/** `packed` is the same pixels as `image`, one number for each as in the artwork. */
+let work: { scratch: HTMLCanvasElement; brush: CanvasRenderingContext2D; image: ImageData; packed: Uint32Array } | null = null;
 function workspace() {
-  if (!work) { const scratch = slab(EDGE), brush = scratch.getContext("2d")!; work = { scratch, brush, image: brush.createImageData(EDGE, EDGE) }; }
+  if (!work) { const scratch = slab(EDGE), brush = scratch.getContext("2d")!, image = brush.createImageData(EDGE, EDGE); work = { scratch, brush, image, packed: new Uint32Array(image.data.buffer) }; }
   return work;
 }
-const layers = new Map<number, HTMLCanvasElement>(), large = new Map<number, HTMLCanvasElement>(), dyes = new Map<number, Uint8ClampedArray>();
-function tissue(d: Uint8Array): HTMLCanvasElement {
-  const { image } = workspace(), raw = image.data;
-  for (let i = 0, j = 0; i < AREA; i++, j += 4) { raw[j] = d[i]; raw[j + 1] = d[i + AREA]; raw[j + 2] = d[i + AREA * 2]; raw[j + 3] = d[i + AREA * 3]; }
-  const c = slab(EDGE); c.getContext("2d")!.putImageData(image, 0, 0); return c;
+const layers = new Map<number, HTMLCanvasElement>(), large = new Map<number, HTMLCanvasElement>(), dyes = new Map<number, Uint32Array>();
+function toneTable(plain: Uint32Array, tone: FeltTone, key: number): Uint32Array {
+  const cached = dyes.get(key); if (cached) return cached;
+  const d = plain.slice();
+  tonePixels(d, tone);
+  dyes.set(key, d); return d;
 }
-function blackAndWhiteDye(mini: boolean, key: number): Uint8ClampedArray {
+const creams = new Map<FeltTone | undefined, string>([[undefined, CREAM]]);
+function creamIn(tone: FeltTone | undefined): string {
+  let made = creams.get(tone);
+  if (!made) {
+    const packed = Uint32Array.of(0xacddf4);
+    tonePixels(packed, tone!);
+    creams.set(tone, made = `rgb(${new Uint8Array(packed.buffer).subarray(0, 3).join(" ")})`);
+  }
+  return made;
+}
+const moons = new Map<FeltTone | undefined, HTMLCanvasElement>();
+function moonIn(tone: FeltTone | undefined): HTMLCanvasElement {
+  const made = moons.get(tone);
+  if (made) return made;
+  const { image, packed } = workspace();
+  packed.set(moon!);
+  if (tone) tonePixels(packed, tone);
+  const drawn = slab(EDGE);
+  drawn.getContext("2d")!.putImageData(image, 0, 0);
+  moons.set(tone, drawn); return drawn;
+}
+function blackAndWhiteDye(mini: boolean, key: number): Uint32Array {
   const cached = dyes.get(key); if (cached) return cached;
   const d = new Uint8ClampedArray(512 * 4);
   for (let i = 0; i < 256; i++) {
     d.fill((mini ? 102 : 88) * i / 109 + max(0, i - 127) * .58, i * 4, i * 4 + 3);
     d.fill(246 * i / 179, 1024 + i * 4, 1024 + i * 4 + 3);
   }
-  dyes.set(key, d); return d;
+  const packed = new Uint32Array(d.buffer);
+  dyes.set(key, packed); return packed;
 }
-function dye(col: number, mini: boolean, markStep: FeltLook["markStep"], key: number): Uint8ClampedArray {
+function dye(col: number, mini: boolean, markStep: FeltLook["markStep"], key: number): Uint32Array {
   const cached = dyes.get(key); if (cached) return cached;
   const [R, G, B] = Array.from(tint(col, 3), (v, i) => mix(v, tint(col, 4)[i], col === GOLD ? .40 : .12));
   const shadow = markStep && tint(col, STEPS.indexOf(markStep));
@@ -107,25 +136,24 @@ function dye(col: number, mini: boolean, markStep: FeltLook["markStep"], key: nu
     d[j + 2] = (shadow ? mix(shadow[2], B, light) : B) * t + s;
     d[j + 1024] = AR * (i / 179); d[j + 1025] = AG * (i / 179); d[j + 1026] = AB * (i / 179);
   }
-  dyes.set(key, d); return d;
+  const packed = new Uint32Array(d.buffer);
+  dyes.set(key, packed); return packed;
 }
 function layer(kind: number, look: FeltLook, mini: boolean, full: boolean): HTMLCanvasElement {
-  const { colour: col, markStep, blackAndWhite } = look, colourDyes = AVATAR_COLOURS.length * 4;
-  const dyeKey = blackAndWhite ? colourDyes + (mini ? 1 : 0) : col * 4 + (markStep === "lit" ? 3 : markStep === "rest" ? 2 : mini ? 1 : 0);
-  const key = kind * (colourDyes + 2) + dyeKey, cache = full ? large : layers, limit = full ? 3 : 40;
+  const { colour: col, markStep, blackAndWhite } = look, tone = blackAndWhite ? undefined : look.tone, colourDyes = AVATAR_COLOURS.length * 4 + 2;
+  const plainKey = blackAndWhite ? colourDyes - 2 + (mini ? 1 : 0) : col * 4 + (markStep === "lit" ? 3 : markStep === "rest" ? 2 : mini ? 1 : 0);
+  const dyeKey = plainKey + colourDyes * (tone === "softer" ? 2 : tone ? 1 : 0);
+  const key = kind * colourDyes * 3 + dyeKey, cache = full ? large : layers, limit = full ? 3 : 40;
   const cached = cache.get(key);
   if (cached) { cache.delete(key); cache.set(key, cached); return cached; }
-  const { scratch, brush, image } = workspace();
-  const raw = tiles.get(kind)!, table = blackAndWhite ? blackAndWhiteDye(mini, dyeKey) : dye(col, mini, markStep, dyeKey), d = image.data;
-  for (let i = 0, j = 0; i < AREA; i++, j += 4) {
-    const alpha = raw[i + AREA * 3];
-    d[j + 3] = alpha;
-    if (!alpha) continue;
-    const r = raw[i], g = raw[AREA + i], b = raw[AREA * 2 + i];
-    if (!b && ((!r && g > (kind === 18 ? 15 : 7)) || (!g && r > 40))) {
-      const index = g ? g * 4 : 1024 + r * 4;
-      d[j] = table[index]; d[j + 1] = table[index + 1]; d[j + 2] = table[index + 2];
-    } else { d[j] = r; d[j + 1] = g; d[j + 2] = b; }
+  const { scratch, brush, image, packed } = workspace();
+  const raw = tiles.get(kind)!, plain = blackAndWhite ? blackAndWhiteDye(mini, plainKey) : dye(col, mini, markStep, plainKey), table = tone ? toneTable(plain, tone, dyeKey) : plain, toned = tone && toner(tone);
+  for (let i = 0; i < AREA; i++) {
+    const own = raw[i];
+    if (own < 0x1000000) { packed[i] = 0; continue; }
+    const r = own & 255, g = own >> 8 & 255;
+    if (!(own & 0xff0000) && ((!r && g > (kind === 18 ? 15 : 7)) || (!g && r > 40))) packed[i] = table[g || 256 + r] | own & 0xff000000;
+    else packed[i] = toned ? toned(own) : own;
   }
   const n = full ? EDGE : mini ? 84 : 144;
   const upper = slab(n), ctx = upper.getContext("2d")!;
@@ -184,7 +212,8 @@ const SOCKET = [
   [59, 164, 255], [51, 255, 242], [59, 227, 234], [42, 354, 256], [53, 245, 255], [42, 226, 250],
   [56, 235, 236], [40, 230, 257], [66, 254, 256], [55, 260, 264], [53, 362, 255], [67, 236, 257],
 ];
-const CREAM = "#f4ddac";
+/** The cream of the character that is being drawn. */
+let cream = CREAM;
 type Pen = CanvasRenderingContext2D;
 function polygon(p: Pen, points: number[]) { p.beginPath(); for (let j = 0; j < points.length; j += 2) p.lineTo(points[j], points[j + 1]); p.closePath(); }
 function fill(p: Pen, c: string, shape?: Path2D) { p.fillStyle = c; if (shape) p.fill(shape); else p.fill(); }
@@ -205,7 +234,8 @@ function spark(p: Pen, x: number, y: number, n: number, r: number, b: number, an
 }
 
 function felt(p: Pen, px: number, role: AvatarRole, look: FeltLook, a: AvatarPose, tiny: boolean) {
-  const kind = KINDS[look.character], col = look.colour, upper = layer(kind, look, tiny, px > 80), orbit = kind === ORBIT ? moon : null;
+  const kind = KINDS[look.character], col = look.colour, upper = layer(kind, look, tiny, px > 80), tone = look.blackAndWhite ? undefined : look.tone, orbit = kind === ORBIT ? moonIn(tone) : null;
+  cream = creamIn(tone);
   const { x, y, gx, hit, blink } = a;
   const [space, level, middle] = SOCKET[kind], object = kind >= 12 && kind !== 18 && kind !== 21, swatch = role === "eyes";
   const cx = (middle / 512 - .5) * 100;
@@ -231,8 +261,8 @@ function felt(p: Pen, px: number, role: AvatarRole, look: FeltLook, a: AvatarPos
   p.translate(cx + (object ? gx * 3 : 0), cy + (object ? a.gy * 3 : 0));
   if (kind === 12 && !tiny && !swatch) {
     p.save(); p.translate(-18, 12.4);
-    rect(p, 0, 0, 4.4, 1.15, .28, CREAM);
-    if (hit > .01) { p.globalAlpha = hit; for (let i = 0; i < 4; i++) rect(p, 6 + 3 * i, 0, 2, 1.15, .2, CREAM); }
+    rect(p, 0, 0, 4.4, 1.15, .28, cream);
+    if (hit > .01) { p.globalAlpha = hit; for (let i = 0; i < 4; i++) rect(p, 6 + 3 * i, 0, 2, 1.15, .2, cream); }
     p.restore();
   }
   if (kind === 16 && !tiny && !swatch) {
@@ -317,40 +347,40 @@ function drawEyes(p: Pen, role: AvatarRole, kind: number, eyes: number, a: Avata
     p.translate(s * (focus ? 10 : gap) + dx, dy + (focus ? .43 : 0));
     p.scale(scaleX * (focus ? .87 : 1), scaleY * (focus ? .93 : 1) * (eyes >= 10 ? 1 : opened));
     if (eyes === 0) {
-      const lid = path(p, "M-8.36 -3.48L8.36 -3.48C7.62 7.16 -7.62 7.16 -8.36 -3.48Z", CREAM);
+      const lid = path(p, "M-8.36 -3.48L8.36 -3.48C7.62 7.16 -7.62 7.16 -8.36 -3.48Z", cream);
       p.clip(lid);
       dot(p, clamp(-3.2 + gx * 8.15, -6.27, 6.27), -1.4 + gy * 1.65, 3.14, 3.51, ink);
     } else if (eyes === 1) {
-      dot(p, 0, 0, w, h, CREAM);
+      dot(p, 0, 0, w, h, cream);
       p.clip();
       const r = tiny ? 2.79 : 2.28;
       dot(p, gx * 3.91, -.33 + gy * 2.7, r, r, ink);
     } else if (eyes === 3) {
       p.scale(s, 1);
-      const lid = path(p, "M-7.03 -5.27Q-.56 -1.68 7.79 -.69C7.19 6.97 -7.87 8.32 -7.03 -5.27Z", CREAM);
+      const lid = path(p, "M-7.03 -5.27Q-.56 -1.68 7.79 -.69C7.19 6.97 -7.87 8.32 -7.03 -5.27Z", cream);
       p.clip(lid);
       dot(p, -1.7 + s * gx * 3.45, .59 + gy * 1.6, 2.88, 3.04, ink);
     } else if (eyes === 2) {
       p.scale(-s, tiny ? 1.22 : 1);
-      const lid = path(p, "M-8.95 -4.68L8.95 1.36Q-1.58 8.77 -8.95 -4.68Z", CREAM);
+      const lid = path(p, "M-8.95 -4.68L8.95 1.36Q-1.58 8.77 -8.95 -4.68Z", cream);
       p.clip(lid);
       const tx = -s * gx * 3.98 - .48;
       dot(p, tx, -1.47 + .31 * tx + gy * .61, 2.77, 2.93, ink);
     } else if (eyes === 4) {
-      rect(p, -w + gx * 2.85, -h + gy * .68, w * 2, h * 2, w, CREAM);
+      rect(p, -w + gx * 2.85, -h + gy * .68, w * 2, h * 2, w, cream);
     } else if (eyes === 5) {
       if (s < 0) {
         p.translate(0, -.8 + gy * .6); p.rotate(gx * .07);
-        dot(p, 0, 0, 5.59, 5.59, CREAM); p.clip();
+        dot(p, 0, 0, 5.59, 5.59, cream); p.clip();
         dot(p, 1 + gx * 2.78, gy * 2 + .85, 2.52, 2.9, ink);
       } else {
         p.rotate(.125 + gy * .13);
-        const lid = path(p, "M-7.5 -.33H7.62C6.33 6.36 -6.02 6.81 -7.5 -.33Z", CREAM);
+        const lid = path(p, "M-7.5 -.33H7.62C6.33 6.36 -6.02 6.81 -7.5 -.33Z", cream);
         p.clip(lid); dot(p, gx * 4.82 - .7, .45 + gy, 2.81, 2.86, ink);
       }
     } else if (eyes === 6) {
       p.scale(s, 1);
-      const lid = path(p, "M-8.57 .8Q-4.39 -6.73 8.57 -4.46C6.16 5.75 -1.23 7.1 -8.57 .8Z", CREAM);
+      const lid = path(p, "M-8.57 .8Q-4.39 -6.73 8.57 -4.46C6.16 5.75 -1.23 7.1 -8.57 .8Z", cream);
       p.clip(lid);
       p.translate(s * gx * 3.46 - .31, .28 + gy * 1.04);
       p.scale((tiny ? 1.26 : 1) + hit * .72, 1);
@@ -358,14 +388,14 @@ function drawEyes(p: Pen, role: AvatarRole, kind: number, eyes: number, a: Avata
     } else if (eyes === 7) {
       p.translate(gx * .86, -gy * .8);
       p.rotate(-s * .12);
-      path(p, "M-7.67 3.54C-6.41 -6.17 4.06 -8.93 7.67 3.54Q7.74 5.1 6.18 4.19Q.02 -2.52 -6.38 4.26Q-7.88 5.22 -7.67 3.54Z", CREAM);
+      path(p, "M-7.67 3.54C-6.41 -6.17 4.06 -8.93 7.67 3.54Q7.74 5.1 6.18 4.19Q.02 -2.52 -6.38 4.26Q-7.88 5.22 -7.67 3.54Z", cream);
     } else if (eyes === 8) {
       p.translate(gx * 1.35, gy * .68);
       p.rotate(gx * .34 + s * hit * .45);
-      path(p, "M0 -6.45Q1.44 -1.3 6.88 0Q1.46 1.46 0 6.45Q-1.6 1.44 -6.88 0Q-1.46 -1.66 0 -6.45Z", CREAM);
+      path(p, "M0 -6.45Q1.44 -1.3 6.88 0Q1.46 1.46 0 6.45Q-1.6 1.44 -6.88 0Q-1.46 -1.66 0 -6.45Z", cream);
     } else if (eyes === 9) {
       p.translate(gx * .37, gy * .24);
-      dot(p, 0, 0, w, h, CREAM);
+      dot(p, 0, 0, w, h, cream);
       p.clip();
       const reducedDetail = role === "choice" || role === "head";
       const tier = tiny ? 0 : reducedDetail ? 1 : 2;
@@ -386,7 +416,7 @@ function drawEyes(p: Pen, role: AvatarRole, kind: number, eyes: number, a: Avata
       p.rotate(.12 * s + .04 * gx);
       const size = (tiny ? .9 : .85) * (1 + hit * .072);
       p.scale(size, size);
-      path(p, "M0 -3.15C2.63 -7.88 8.44 -5.95 7.24 -1.32C6.45 1.65 2.45 4.65 0 6.37C-2.45 4.65 -6.45 1.65 -7.24 -1.32C-8.44 -5.95 -2.63 -7.88 0 -3.15Z", CREAM);
+      path(p, "M0 -3.15C2.63 -7.88 8.44 -5.95 7.24 -1.32C6.45 1.65 2.45 4.65 0 6.37C-2.45 4.65 -6.45 1.65 -7.24 -1.32C-8.44 -5.95 -2.63 -7.88 0 -3.15Z", cream);
     }
     p.restore();
   }
