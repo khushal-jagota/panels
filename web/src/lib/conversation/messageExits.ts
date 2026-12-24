@@ -26,7 +26,8 @@ export class MessageExits<T extends { key: string; local: unknown; item: unknown
       let exit = this.leaving.get(slot.key);
       if (!exit) {
         const node = this.nodes.get(slot.key);
-        if (!node) continue;
+        // A thread that opens is hidden until its rows are placed. Its fade would end on screen.
+        if (!node || getComputedStyle(node).visibility === 'hidden') continue;
         const focus = this.focus();
         if (focus && matchMedia('(prefers-reduced-motion: reduce)').matches) continue;
         exit = {slot, completed:false, abort:new AbortController()};

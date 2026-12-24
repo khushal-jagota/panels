@@ -55,6 +55,8 @@ export type SentMessage = {
   composerAttempt?: ComposerSendAttempt;
   postedAtUnixMilliseconds?: number;
   failedChecks?: number;
+  /** Where the conversation holds the delivered message, once a receipt said so. */
+  rowSequence?: number;
   fate: SentMessageFate;
 };
 
@@ -132,6 +134,14 @@ export function hasNoConversation(message: SentMessage): boolean {
     && ["sending", "checking", "no_answer", "refused"].includes(message.fate.kind);
 }
 
+/** The loaded rows start after the message's own row, so only the history above them brings it.
+ *  A turn has the sequence of the message that opened it, and a page can start between the two.
+ *  Ask only about a message whose row is not loaded. */
+export function isInEarlierHistory(message: SentMessage, loadedFromSequence: number | null): boolean {
+  return message.fate.kind === "delivered" && message.rowSequence !== undefined
+    && loadedFromSequence !== null && loadedFromSequence >= message.rowSequence;
+}
+
 const STEP: Record<SentMessageFate["kind"], number> = {
   waiting: 0, sending: 1, checking: 1, no_answer: 1, accepted: 2, held: 3, delivered: 4, refused: 4, uncertain: 4
 };
@@ -194,7 +204,7 @@ export type SentMessageInput =
   | { kind: "no_answer"; messageId: string }
   | { kind: "refused"; messageId: string; reason: string; detail?: string; machineOffline?: boolean; local?: boolean }
   | { kind: "owner_send"; messageId: string; outcome: OwnerSendOutcome | null }
-  | { kind: "receipts"; receipts: readonly { sender_message_id: string; fate: MessageOutcomeRowKind }[] }
+  | { kind: "receipts"; receipts: readonly { sender_message_id: string; source_sequence: number; fate: MessageOutcomeRowKind }[] }
   /** The rows drawn for one conversation. A message whose row is drawn leaves; without a
    *  transcript, a delivered message has nothing left to show. A row can go with its conversation,
    *  so a message in `refused` stays until home says that the conversation stays. */
@@ -306,7 +316,9 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         const message = next.messages[index]!;
         // A receipt gives no reason, so it adds nothing to a refusal home already explained.
         if (receipt.fate === "prompt_refused" && refusedByHome(message)) continue;
-        const moved = moveTo(message, fateOfReceipt(receipt.fate));
+        let moved = moveTo(message, fateOfReceipt(receipt.fate));
+        if (moved?.fate.kind === "delivered" && receipt.fate === "prompt" && moved.rowSequence !== receipt.source_sequence)
+          moved = { ...moved, rowSequence: receipt.source_sequence };
         if (moved === message) continue;
         const list = [...next.messages];
         if (moved === null) list.splice(index, 1); else list[index] = moved;

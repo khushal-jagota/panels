@@ -548,7 +548,8 @@ export class SentMessageLedger {
 
   receiptCandidates(conversationId: string): string[] {
     return this.#state.messages.filter(message => !message.fromServer && message.conversationId === conversationId
-      && ["sending", "checking", "no_answer", "accepted", "held"].includes(message.fate.kind)).map(message => message.messageId);
+      && (["sending", "checking", "no_answer", "accepted", "held"].includes(message.fate.kind)
+        || (message.fate.kind === "delivered" && message.rowSequence === undefined))).map(message => message.messageId);
   }
 
   #scheduleDeadline(): void {
