@@ -85,7 +85,7 @@ test('a proposal in parts keeps its content and its own files, and later filings
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, name), PNG);
   };
-  const file = (body: string, files: Record<string, string> = {}, ticket = id) =>
+  const file = (body: string, files: Record<string, string | null> = {}, ticket = id) =>
     database.write((tx) =>
       apply(tx, 'propose', ticket, {
         body,
@@ -313,6 +313,32 @@ test('a proposal in parts keeps its content and its own files, and later filings
     database.read((sql) => read_stage_example(sql, { worker_type: 'coding', stage: at }));
   expect(example(stage)).toEqual({ card: card().card, text: null });
   expect(example('needs_implementation')).toEqual({ card: null, text: null });
+
+  // Risk: HTML that a person adds takes the name of the HTML that stands there, and replaces it.
+  const notes = structured([
+    { id: 'sum', label: 'Sum', kind: 'text', guidance: '' },
+    { id: 'notes', label: 'Notes', kind: 'anything', guidance: '' },
+  ]);
+  edit(database, read(database, notes), { ceiling: 'needs_implementation' });
+  file('=== sum\nOne\n=== notes\n<p>ORIGINAL</p>', {}, notes);
+  const { editable_text: one_page } = database.read((sql) =>
+    filed_card(sql, data.read_ticket(sql, notes), field)!,
+  );
+  edit(database, read(database, notes), {
+    filed_texts: { [field]: `${one_page}\n\n<p>NEW</p>` },
+    replaced_filed_texts: { [field]: one_page },
+  });
+  const pages = [...read(database, notes).field_values[field]!.matchAll(/filed\/(\w+)\//g)];
+  expect(
+    pages.map(([, sha256]) =>
+      database.read((sql) =>
+        sql.get('SELECT html FROM ticket_filed_html WHERE ticket_id=? AND sha256=?', [
+          notes,
+          sha256!,
+        ]),
+      ),
+    ),
+  ).toEqual([{ html: '<p>ORIGINAL</p>' }, { html: '<p>NEW</p>' }]);
 
   // The HTML of a design stays while a Ticket, a schedule or a change of The Boss names it.
   const designs = () => database.read((sql) => sql.all('SELECT html FROM stage_designs')).length;

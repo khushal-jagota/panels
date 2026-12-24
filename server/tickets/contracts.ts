@@ -158,8 +158,11 @@ export interface SentFile {
   /** Keep a copy under this ID, which its row then names. */
   keep(stored_file_id: string, name: string): void;
 }
-/** By the path that the text gives, for example `artifacts/screen.png`. */
-export type SentFiles = ReadonlyMap<string, SentFile>;
+/**
+ * By the path that the text gives, for example `artifacts/screen.png`. Null when the command looked
+ * for the file and did not find it.
+ */
+export type SentFiles = ReadonlyMap<string, SentFile | null>;
 export interface TicketEdit {
   /** Stages that the Ticket has not reached: new ones as their author wrote them, and ids to remove. */
   add_stages?: readonly unknown[];

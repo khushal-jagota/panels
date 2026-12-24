@@ -36,7 +36,8 @@ function find_artifact(inv: Invocation, path: string): string | null {
 
 export interface ProposalToFile {
   readonly body: string;
-  readonly files?: Record<string, string>;
+  /** An upload ID for each path, or null for a file that was not found. */
+  readonly files?: Record<string, string | null>;
   /** Files that a page names and that did not go into it. */
   readonly missing?: readonly string[];
 }
@@ -70,7 +71,7 @@ export async function send_proposal_files(
   }
   const long = Buffer.byteLength(text) > FILE_PART_BYTES;
   if (!written.size && !named.size && !long) return { body };
-  const files: Record<string, string> = {};
+  const files: Record<string, string | null> = {};
   const missing = new Set<string>();
   const temporary = await mkdtemp(join(inv.environment.TMPDIR || tmpdir(), 'panels-proposal-'));
   const send_file = async (path: string, file: string) => {
@@ -104,8 +105,11 @@ export async function send_proposal_files(
       const bytes = own
         ? await readFile(own)
         : address && (await read_page_file(inv, ticket_id, address));
-      // The home says which files it does not have, together with every other problem.
-      if (!bytes) continue;
+      // The home names it together with every other problem.
+      if (!bytes) {
+        if (address) files[path] = null;
+        continue;
+      }
       // A longer text does not fit in memory here. Such a page goes as it is.
       const packs = is_page && address && bytes.length <= constants.MAX_STRING_LENGTH;
       await send_bytes(

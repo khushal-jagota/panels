@@ -65,6 +65,10 @@ export function html_is_found_and_sentences_code_and_markdown_stay_text() {
   ).toBe(
     'See ![P](#a.html), ![F](#f.mp4).\n\n- One\n  - ![P](#a.png)\n\n| ![T](#t.png) | b |\n|---|---|',
   );
+  // A reference that stands in a definition moves into its line, so every reader finds it there.
+  expect(found("![P](a(1).png 't') ![Q][r], ![r]\n\n[r]: q.png")[0]).toBe(
+    "![P](<#a(1).png> 't') ![Q](#q.png), ![r](#q.png)\n\n[r]: q.png",
+  );
   expect(page_name('<title>Rates &amp; [fees]\n</title>')).toBe('Rates \\& \\[fees\\]');
 }
 
@@ -84,6 +88,10 @@ export function a_long_text_is_read_in_one_pass() {
     "<p '='",
     '![',
     '![a](',
+    '![a [',
+    '![a][b]\n',
+    '`\nx ',
+    '- a\n\n      b\n',
   ]) {
     const text = piece.repeat(400_000 / piece.length);
     const start = performance.now();
@@ -111,7 +119,7 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
     await uploads.transfer(upload_id, Readable.from([bytes]));
     return upload_id;
   };
-  const file = (body: string, files: Record<string, string> = {}) => {
+  const file = (body: string, files: Record<string, string | null> = {}) => {
     database.write((tx) =>
       apply(tx, 'propose', id, {
         body,
@@ -147,9 +155,9 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
   expect(first).toBe(
     `![](${written})\n\n![Large](${from_file})\n[open](/files/tickets/${id}/artifacts/large.html)\n- See ![Shot](${shot}).`,
   );
-  // A command from before this check sends the text alone. A missing file stops only a new command.
-  const words = '![Gone](artifacts/gone.png)';
-  expect(() => file(words)).toThrow('artifacts/gone.png was not found');
+  // Only a new command says that a file is missing. An older one sends fewer files than the text names.
+  const words = 'See ![Gone](artifacts/gone.png) here.';
+  expect(() => file(words, { 'artifacts/gone.png': null })).toThrow('gone.png was not found');
   type Read = { pending_proposal: { pages: unknown } };
   const detail = database.read((sql) => ticket_detail(sql, id, now, OWNER)) as Read;
   // The Ticket page and Review of the apps read this one.
@@ -193,6 +201,12 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
 
   // A page that the next text names again stays. One that it leaves out goes.
   expect(file(`Better.\n\n![Large](${from_file})`)).toContain(from_file);
+  expect(kept()).toHaveLength(1);
+  const older = file(`![P](artifacts/p.png)\n\n${words}`, {
+    'artifacts/p.png': await upload('p.png', 'png'),
+  });
+  expect(older).toContain('/p.png)');
+  expect(older).toContain(`See ![Gone](/files/tickets/${id}/artifacts/gone.png) here.`);
   expect(kept()).toHaveLength(1);
   // Words alone need nothing beside the Ticket.
   file('Only words.');

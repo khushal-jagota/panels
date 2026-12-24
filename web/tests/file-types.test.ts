@@ -4,7 +4,9 @@ import { expect, it, vi } from 'vitest';
 import MarkdownBlock from '../src/components/MarkdownBlock.svelte';
 import ProposalCard from '../src/components/proposalCard/ProposalCard.svelte';
 import { conversationFileTarget, resolvePreview } from '../src/lib/filePreview';
+import { renderMarkdownToElement } from '../src/lib/markdownPipeline';
 import { friendlyFileType } from '../../server/shared/fileTypes.ts';
+import { map_content } from '../../server/tickets/logic/proposal_parts/content.ts';
 import { card_of_text } from '../../server/tickets/logic/proposal_parts/contracts.ts';
 
 const inChat = (fileName: string) => resolvePreview(conversationFileTarget('/api/conversation/conversations/c-1/files/f_1', fileName)!).kind;
@@ -23,6 +25,18 @@ it('names each file type, opens it the same way in chat and on a Ticket, and sho
   ]) expect([name, inChat(name!), onTicket(name!)]).toEqual([name, kind, kind]);
   // Only a page that a Ticket holds runs. A page from chat shows its source.
   expect([inChat('page.html'), onTicket('page.html')]).toEqual(['text', 'html']);
+
+  // The home keeps a copy of each picture that the page draws, and of no code. So both read a text the same.
+  for (const text of [
+    "![Q](a.png 't') ![Q](a\\(2\\).png) ![Q](a(1).png) ![a [b]](a.png) ![](<a b.png>)", '![Q][r] ![r][] ![r] ![Q][none]\n\n[r]: a.png',
+    '- a\n\n      ![x](a.png)\n\n  ![Q](b.png)', '1. a\n   - b\n\n         ![x](a.png)\n\n     ![Q](b.png)', 'a\n    ![Q](a.png)\n\n    ![x](b.png)',
+    'x `a\n![x](a.png) b` ![Q](b.png)', 'x `a\n\n![Q](a.png) b`', '# a ` b ![Q](a.png)\n![Q](b.png) ` c',
+  ]) {
+    const kept: string[] = [];
+    map_content(text, { html: (html) => html, file: (reference) => (kept.push(reference), null) });
+    const drawn = renderMarkdownToElement(text);
+    expect([...drawn.querySelectorAll('img')].map((image) => decodeURI(image.getAttribute('src')!)), text).toEqual(kept);
+  }
 
   // The image line of a page opens the page from a message. In a proposal it is live, also in a sentence and a list.
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });

@@ -3,7 +3,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import { file_address } from '../../files/cli/links.ts';
 import type { SentFiles, Ticket } from '../contracts.ts';
 import {
   design_address,
@@ -11,7 +10,6 @@ import {
   filed_reference,
   local_reference,
   open_text_links,
-  whole_reference,
 } from '../logic/proposal_parts/addresses.ts';
 import { move_links } from '../logic/proposal_parts/linked_files.ts';
 import { card_values } from '../logic/proposal_parts/card.ts';
@@ -250,7 +248,7 @@ export function keep_filed_text(
   const is_kept = (path: string) => last_files.has(path) || last_html.has(path);
   // A kept copy of an earlier round never changes, so it comes one time.
   const sent_file = (path: string) =>
-    filed_reference(path) && is_kept(path) ? undefined : o.files?.get(path);
+    filed_reference(path) && is_kept(path) ? undefined : (o.files?.get(path) ?? undefined);
   const named = new Set<string>();
   const new_html = new Map<string, string>();
   const html_problem = (path: string) => {
@@ -268,7 +266,7 @@ export function keep_filed_text(
       html(html, name) {
         let path = name;
         // A page of the last text that this one names again keeps its name.
-        if (is_one_text(structure)) while (is_kept(path)) path = `_${path}`;
+        while (is_kept(path)) path = `_${path}`;
         new_html.set(path, html);
         named.add(path);
         return path;
@@ -280,16 +278,15 @@ export function keep_filed_text(
           last?.files.find((f) => f.stored_file_id === stored) ??
           last?.html.find((h) => h.sha256 === stored);
         // Another file with the same name can come beside the copy.
-        const path = linked && !o.files?.has(linked.path) ? linked.path : local;
+        const path = linked && !o.files?.get(linked.path) ? linked.path : local;
         // The text of an edit names the files that the result has.
         const comes =
-          !!linked || o.files?.has(path) || (o.edited_at !== undefined && is_kept(path));
+          !!linked || !!o.files?.get(path) || (o.edited_at !== undefined && is_kept(path));
         if (part.kind === 'anything') {
           // A link to a copy of another round still opens it.
           if (!shown_kind(path) || (stored && !linked)) return null;
-          // An older command sends no files, and a picture of another site stays there.
-          if (!comes && (!o.files || !file_address(whole_reference(o.ticket_id, path))))
-            return null;
+          // An older command does not send each file, and a picture of another site stays there.
+          if (!comes && o.files?.get(path) !== null) return null;
           if (linked && 'sha256' in linked && path === local)
             new_html.set(path, o.files!.get(path)!.text());
         }

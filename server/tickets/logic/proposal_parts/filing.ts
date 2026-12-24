@@ -215,10 +215,15 @@ export function read_filing(
     };
   const of_html = (id: string) => structure.find((part) => part.id === id)?.kind === 'html';
   const problems: PartProblem[] = [...sent.problems];
+  // A person can edit a text from before Text took only words.
+  const before = new Set(o.edit && o.last !== null ? not_words(o.last) : []);
   const own = map_blocks(structure, sent.blocks, (part, body, address) => {
     const report = (what: string) =>
       void problems.push([address.replace(/\.(\d+)\./, ' $1, '), what]);
-    if (part.kind === 'text') not_words(body).forEach(report);
+    if (part.kind === 'text')
+      not_words(body)
+        .filter((what) => !before.has(what))
+        .forEach(report);
     return change_part(part, body, address, {
       html: o.change.html,
       file(reference) {

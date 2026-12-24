@@ -64,16 +64,30 @@ interface Line {
 }
 
 const FENCE = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}|~{3,})(.*)$/;
-const IMAGE =
-  /!\[((?:\\.|!(?!\[)|[^\]\\\n!])*)\]\(([ \t]*)(<[^<>\n]+>|[^\s()<>]+)(?:[ \t]+"[^"\n]*")?[ \t]*\)/y;
+const NAME = String.raw`!\[((?:\\.|\[(?:\\.|[^[\]\\\n])*\]|!(?!\[)|[^[\]\\\n!])*)\]`;
+const REFERENCE = String.raw`(<[^<>\n]+>|(?:\\.|\((?:\\.|[^\s()<>\\])*\)|[^\s()<>\\])+)`;
+const TITLE = String.raw`(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\((?:\\.|[^()\\\n])*\))`;
+const IMAGE = new RegExp(String.raw`${NAME}\(([ \t]*)${REFERENCE}(?:[ \t]+${TITLE})?[ \t]*\)`, 'y');
+/** `![Name][label]`, with `[label]: artifacts/name.png` on a line of its own. */
+const LABELED_IMAGE = new RegExp(String.raw`${NAME}(?:\[([^[\]\n]*)\])?`, 'y');
+const DEFINITION = new RegExp(
+  String.raw`^ {0,3}\[((?:\\.|[^[\]\\\n])+)\]:[ \t]*${REFERENCE}(?:[ \t]+${TITLE})?[ \t]*$`,
+  'gm',
+);
+const label_key = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
+const plain_reference = (written: string) =>
+  written.replace(/^<|>$/g, '').replace(/\\([!-/:-@[-`{-~])/g, '$1');
 /** A picture, film or page in the text, and the place of its reference. */
 interface Image {
   readonly start: number;
   readonly end: number;
   readonly name: string;
   readonly reference: string;
+  /** The reference stands in a definition, so a new one goes behind the name in brackets. */
+  readonly by_label: boolean;
 }
-const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+const LIST_ITEM = /^( *(?:[-*+]|\d{1,9}[.)]))( +|$)/;
 /** A list, a heading, a quotation, a link, bold text. */
 const MARKDOWN = /^(?:#{1,6}|[-*+>]|\d{1,9}[.)])[ \t]+\S|\]\(\s*[^\s)]|\*\*[^\s*][^*]*\*\*/;
 const TABLE_RULE = /^[\s|:-]*$/;
@@ -95,9 +109,13 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[]; images: Image[]
   let coded = 0;
   let fence: string | null = null;
   let after_empty = true;
-  let in_list = false;
+  /** Where the content of each open list item starts. */
+  const items: number[] = [];
   /** An indented line is code here, and not the rest of a paragraph. */
   let can_be_code = true;
+  /** The end of inline code that reaches over lines. */
+  let code_until = 0;
+  let definitions: Map<string, string> | null = null;
   for (let start = 0; start < text.length;) {
     const newline = text.indexOf('\n', start);
     const physical_end = newline < 0 ? text.length : newline;
@@ -113,12 +131,17 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[]; images: Image[]
       else if (mark?.[1]!.startsWith(fence) && !mark[2]!.trim()) fence = null;
       markdown += 1;
       after_empty = false;
+      can_be_code = true;
     } else {
       const is_empty = !line.trim();
-      if (LIST_ITEM.test(line)) in_list = true;
-      else if (can_be_code && /^\S/.test(line)) in_list = false;
-      const is_code: boolean = can_be_code && !in_list && /^(?: {4}|\t)/.test(line);
-      can_be_code = is_empty || is_code;
+      const spaced = line.slice(0, 200).replaceAll('\t', '    ');
+      const indent = spaced.search(/\S|$/);
+      const item = LIST_ITEM.exec(spaced);
+      if (!is_empty && (can_be_code || item)) while (indent < (items.at(-1) ?? 0)) items.pop();
+      const is_code: boolean = can_be_code && !is_empty && indent >= (items.at(-1) ?? 0) + 4;
+      if (item && !is_code)
+        items.push(item[1]!.length + (item[2]!.length < 5 ? item[2]!.length || 1 : 1));
+      can_be_code = is_empty || is_code || HEADING.test(line);
       const read = read_line(start, physical_end, is_code);
       end = read.end;
       // A Markdown paragraph starts after an empty line. In HTML a backtick is only a character.
@@ -165,28 +188,18 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[]; images: Image[]
       const at = found.index;
       if (found[0] === '\n') break;
       if (found[0] === '![') {
-        IMAGE.lastIndex = at;
-        const image = is_code || text[at - 1] === '\\' ? null : IMAGE.exec(text);
+        const image = is_code || at < code_until || text[at - 1] === '\\' ? null : read_image(at);
         if (!image) continue;
-        const [whole, name, space, reference] = image as unknown as [
-          string,
-          string,
-          string,
-          string,
-        ];
-        const from_reference = at + name.length + 4 + space.length;
-        part.lastIndex = at + whole.length;
-        images.push({
-          start: from_reference,
-          end: from_reference + reference.length,
-          name,
-          reference: reference.replace(/^<|>$/g, ''),
-        });
+        part.lastIndex = image.after;
+        images.push(image);
         continue;
       }
       if (found[0][0] === '`') {
-        const end = code_end(found[0].length, part.lastIndex, line_end);
-        if (end < 0) continue;
+        if (at < code_until || text[at - 1] === '\\') continue;
+        const end = code_end(found[0].length, part.lastIndex);
+        // A heading ends with its line.
+        if (end > line_end && !HEADING.test(text.slice(start, start + 9))) code_until = end;
+        if (end < 0 || end > line_end) continue;
         has_code = true;
         tag_in_code ||= /<\/?[a-z]/i.test(text.slice(at, end));
         pass(at, end);
@@ -244,6 +257,35 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[]; images: Image[]
     }
     return { end: line_end, words: words + text.slice(from, line_end), has_code, tag_in_code };
   }
+  function read_image(at: number): (Image & { readonly after: number }) | null {
+    IMAGE.lastIndex = LABELED_IMAGE.lastIndex = at;
+    const image = IMAGE.exec(text);
+    if (image) {
+      const [whole, name, space, reference] = image as unknown as [string, string, string, string];
+      const start = at + name.length + 4 + space.length;
+      return {
+        start,
+        end: start + reference.length,
+        name,
+        reference: plain_reference(reference),
+        by_label: false,
+        after: at + whole.length,
+      };
+    }
+    const labeled = LABELED_IMAGE.exec(text);
+    if (!labeled) return null;
+    if (!definitions) {
+      definitions = new Map();
+      for (const [, label, reference] of text.matchAll(DEFINITION))
+        if (!definitions.has(label_key(label!)))
+          definitions.set(label_key(label!), plain_reference(reference!));
+    }
+    const name = labeled[1]!;
+    const reference = definitions.get(label_key(labeled[2] || name));
+    const after = at + labeled[0].length;
+    if (reference === undefined) return null;
+    return { start: at + name.length + 3, end: after, name, reference, by_label: true, after };
+  }
   /** After the next match, or -1. The text is searched to its end only once for each key. */
   function place_of(key: string, pattern: RegExp, from: number): number {
     if (absent.has(key)) return -1;
@@ -279,15 +321,16 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[]; images: Image[]
     if (end < 0 || end > line_end) for (const quote of quotes) known_ends.set(quote, end);
     return end;
   }
-  /** After the backticks that close inline code on the same line, or -1. */
-  function code_end(length: number, from: number, line_end: number): number {
+  /** After the backticks that close inline code in the same paragraph, or -1. */
+  function code_end(length: number, from: number): number {
     const key = '`'.repeat(Math.min(length, 4));
     if (length > 3 || (absent.get(key) ?? 0) > from) return -1;
-    const ticks = /`+|\n/g;
+    const ticks = /`+|\n(?=[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|[#>|<]|`{3}|~{3}))/g;
     ticks.lastIndex = from;
-    for (let found = ticks.exec(text); found && found[0] !== '\n'; found = ticks.exec(text))
+    let found = ticks.exec(text);
+    for (; found && found[0] !== '\n'; found = ticks.exec(text))
       if (found[0].length === length) return ticks.lastIndex;
-    absent.set(key, line_end);
+    absent.set(key, found?.index ?? text.length);
     return -1;
   }
 }
@@ -414,15 +457,16 @@ export function map_content(
   const keep = (first: number, last: number) => {
     if (first > last) return;
     let from = lines[first]!.start;
-    const { next: end } = lines[last]!;
+    const { end: words_end, next: end } = lines[last]!;
     if (change.chart)
       for (const { opens_chart } of lines.slice(first, last + 1)) if (opens_chart) change.chart();
     // The images before this place stand in HTML.
     while (images[next_image] && images[next_image]!.start < from) next_image += 1;
-    for (let image; (image = images[next_image]) && image.start < end; next_image += 1) {
+    for (let image; (image = images[next_image]) && image.start <= words_end; next_image += 1) {
       const to = change.file(image.reference, image.name);
       if (to === null) continue;
-      out.push(text.slice(from, image.start), /[\s()<>]/.test(to) ? `<${to}>` : to);
+      const written = /[\s()<>]/.test(to) ? `<${to}>` : to;
+      out.push(text.slice(from, image.start), image.by_label ? `(${written})` : written);
       from = image.end;
     }
     out.push(text.slice(from, end));
