@@ -16,6 +16,8 @@ export type ReviewPlace = {
   pass: "new" | "skipped";
   passKeys: ReadonlySet<string>;
   skippedInVisit: Record<string, boolean>;
+  /** A proposal goes under the messages of the card. */
+  messagesFirst: boolean;
 };
 
 /** The messages of a card that were only read on their own page, from the first one that it showed.
