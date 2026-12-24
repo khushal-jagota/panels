@@ -36,6 +36,11 @@ final class ReviewerFaceTests: XCTestCase {
         XCTAssertEqual(ReviewerAvatar.forReviewer(manager), .staff(.manager("m_panels")))
         XCTAssertEqual(ReviewerAvatar.forReviewer(nil), .none)
         XCTAssertEqual(ReviewerAvatar.forReviewer(worker), .none)
+
+        let agent = Principal(kind: "agent", id: "claude/claude-opus-5-6/high")
+        XCTAssertEqual(ReviewerAvatar.forReviewer(agent), .agent("claude"))
+        XCTAssertEqual(agent.agentName, "Opus 5.6")
+        XCTAssertEqual(Principal.agent(backend: "hermes", model: "openai/gpt-5.5", effort: "").agentRun?.model, "openai/gpt-5.5")
     }
 
     /// Risk: a moved proposal returns only a name, so the card shows the User's face beside the

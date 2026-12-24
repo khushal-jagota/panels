@@ -268,7 +268,7 @@ function todoLine(started: string | null): ToolCallLine {
   const counted = `${done} of ${entries.length} done`;
   return {
     title: "Updated to-dos",
-    summary: shortened(current ? `${counted} · ${current.activeForm ?? current.content}` : counted),
+    summary: shortened(current ? `${counted}: ${current.activeForm ?? current.content}` : counted),
     detail: entries
       .map((entry) => `${TODO_MARKS[entry.status] ?? TODO_MARKS.pending} ${entry.content}`)
       .join("\n")
@@ -338,7 +338,7 @@ function knownToolLine(row: ToolCallRow, wholeDetail: string | null): ToolCallLi
       return { title: "Presented a plan", summary: null };
   }
   const mcp = /^mcp__(.+?)__(.+)$/.exec(title);
-  if (mcp) return { title: "Used", summary: shortened(`${mcp[1]} · ${mcp[2]}`), literal: true };
+  if (mcp) return { title: "Used", summary: shortened(`${mcp[1]} ${mcp[2]}`), literal: true };
   return null;
 }
 

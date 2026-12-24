@@ -887,6 +887,42 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { managers: 1, black_and_white: 0 },
     };
   },
+  ts_20270211_agent_reviewers(tx) {
+    // A notice that waits, and one that is on its way, go on after the update as they were.
+    const columns =
+      'need_key,kind,ticket_id,recipient_kind,recipient_id,summary,state,submission_id,not_before,created_at,updated_at,turn_stop_origin';
+    const needs = [
+      ['review_notice:t_fern:brief:chief:chief', 'chief', 'chief', 'open', null, 40],
+      ['error_alert:t_fern:1:worker', 'ticket', 't_fern', 'in_flight', 'notice_fern', null],
+    ].map(([key, kind, id, state, submission, wait]) => ({
+      need_key: key,
+      kind: String(key).split(':')[0],
+      ticket_id: 't_fern',
+      recipient_kind: kind,
+      recipient_id: id,
+      summary: 'Fern waits.',
+      state,
+      submission_id: submission,
+      not_before: wait,
+      created_at: 10,
+      updated_at: 20,
+      turn_stop_origin: null,
+    }));
+    // Other steps cover the notices of a release from before this shape.
+    const has_shape = !!tx.get(
+      "SELECT 1 FROM pragma_table_info('needs') WHERE name='turn_stop_origin'",
+    );
+    for (const need of has_shape ? needs : [])
+      tx.run(
+        `INSERT INTO needs(${columns}) VALUES(${columns.replace(/\w+/g, '?')})`,
+        Object.values(need),
+      );
+    return {
+      read: (sql) =>
+        sql.all(`SELECT ${columns} FROM needs WHERE ticket_id='t_fern' ORDER BY rowid`),
+      expected: has_shape ? needs : [],
+    };
+  },
   ts_20270210_review_places() {
     // Review stays oldest first after the update.
     return {

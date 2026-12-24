@@ -7,6 +7,7 @@ import {
   RETIRED_WORKER_TYPES,
   type WorkflowDefinition,
 } from '../../worker_types/contracts.ts';
+import { is_brief_field } from '../../shared/workflow.ts';
 import type { DecisionCommand, PendingTicketProposal } from '../contracts.ts';
 export function validate_manager(manager: Principal): void {
   if (!['chief', 'manager'].includes(manager.kind))
@@ -96,7 +97,9 @@ export function validate_body(body: string, what: string): void {
 }
 export function has_revision_attachments(command: DecisionCommand): boolean {
   return (
-    command.decision === 'send_back' && command.field !== 'brief' && !!command.attachments?.length
+    command.decision === 'send_back' &&
+    !is_brief_field(command.field) &&
+    !!command.attachments?.length
   );
 }
 /** The note that a proposal names. A missing field stays missing, because it marks an older CLI. */

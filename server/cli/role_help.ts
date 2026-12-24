@@ -25,7 +25,15 @@ const READS: Card[number] = [
     'manager show',
   ],
 ];
-const DECIDE: Card[number] = ['Decide', ['ticket approve', 'ticket send-back']];
+const DECIDE: Card[number] = [
+  'Decide',
+  ['ticket approve', 'ticket send-back', 'ticket move-review'],
+];
+const REVIEWER_CARD: Card = [
+  DECIDE,
+  ['Read', ['ticket show', 'ticket history', 'ticket preview', 'file get']],
+  ['Look around', ['ticket list', 'manager list', 'manager show']],
+];
 const STRUCTURES: Card[number] = [
   'Proposals with parts',
   ['structure schema', 'structure preview', 'structure save', 'structure show', 'structure answer'],
@@ -86,14 +94,21 @@ const CHIEF_CARD: Card = [
   ],
   ['Talk', ['send-message', 'message status', 'file get']],
 ];
-export const ROLE_CARDS: Record<'worker' | 'manager' | 'chief', Card> = {
+export const ROLE_CARDS: Record<'worker' | 'reviewer' | 'manager' | 'chief', Card> = {
   worker: WORKER_CARD,
+  reviewer: REVIEWER_CARD,
   manager: MANAGER_CARD,
   chief: CHIEF_CARD,
 };
+const CALLERS: Record<keyof typeof ROLE_CARDS, string> = {
+  worker: 'a Worker',
+  reviewer: 'an agent that reviews',
+  manager: 'a Manager',
+  chief: CHIEF_LABEL,
+};
 export function role_of(environment: NodeJS.ProcessEnv): keyof typeof ROLE_CARDS | null {
   const actor = environment.PLAN_ACTOR?.trim();
-  return actor === 'worker' || actor === 'manager' || actor === 'chief' ? actor : null;
+  return actor && Object.hasOwn(ROLE_CARDS, actor) ? (actor as keyof typeof ROLE_CARDS) : null;
 }
 /** The other groups an agent may use: not hidden, not only host commands, not all on the card. */
 function other_groups(root: CliCommand, card: Card): string[] {
@@ -116,9 +131,7 @@ export function role_card(root: CliCommand, role: keyof typeof ROLE_CARDS): stri
   const card = ROLE_CARDS[role];
   const rows = card.flatMap(([, paths]) => paths).map((path) => `panels ${path}`);
   const width = Math.max(...rows.map((row) => row.length)) + 2;
-  const lines = [
-    `Regular Staff commands for ${role === 'worker' ? 'a Worker' : role === 'chief' ? CHIEF_LABEL : 'a Manager'}.`,
-  ];
+  const lines = [`Regular Staff commands for ${CALLERS[role]}.`];
   for (const [job, paths] of card) {
     lines.push('', `${job}:`);
     for (const path of paths) {

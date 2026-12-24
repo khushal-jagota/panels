@@ -21,6 +21,7 @@ export function worker_stage({
   instructions,
   command,
   structure,
+  repeats,
 }: StageDefinition): Pick<
   StageDefinition,
   | 'id'
@@ -31,6 +32,7 @@ export function worker_stage({
   | 'instructions'
   | 'command'
   | 'structure'
+  | 'repeats'
 > {
   return {
     id,
@@ -41,6 +43,7 @@ export function worker_stage({
     instructions,
     ...(command === undefined ? {} : { command }),
     ...(structure ? { structure } : {}),
+    ...(repeats ? { repeats } : {}),
   };
 }
 
@@ -48,6 +51,12 @@ export function render_stage(stage: ReturnType<typeof worker_stage>): string[] {
   const sections = [
     `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage_owner_label(stage.ownership_mode)}. Result: \`${stage.gating_field || 'none'}\`.`,
   ];
+  if (stage.repeats) {
+    sections.push(
+      `A new round of \`${stage.repeats}\` after a send back. The same instructions apply.`,
+    );
+    return sections;
+  }
   if (stage.command)
     sections.push(
       `Regular Staff runs this command in the worktree, and its output is the proposal. Do not change the checkout while it runs.\n\n\`\`\`sh\n${stage.command.text}\n\`\`\``,
@@ -183,26 +192,29 @@ function guide_meaning(guide: string): string {
 // A specialist can be the source of the saved instructions or a later, different version.
 // Keep its complete text. Only omit a second copy if every saved stage matches.
 export function render_worker_guide(workflow: WorkflowDefinition, specialist: string): string {
-  const guide = render_workflow_guide(workflow);
-  let saved = guide;
+  let saved = render_workflow_guide(workflow);
+  // The specialist text describes each stage once.
+  const once = { ...workflow, stages: workflow.stages.filter((stage) => !stage.repeats) };
+  const guide = render_workflow_guide(once);
   if (specialist) {
     const [, body] = frontmatter_bounds(specialist);
     const structure = {
       ...workflow,
       guidance: '',
-      stages: workflow.stages.map((stage) => ({ ...stage, instructions: '' })),
+      stages: once.stages.map((stage) => ({ ...stage, instructions: '' })),
     };
     const converted = convert_existing_skill(structure, specialist);
     if (
       guide_meaning(body) === guide_meaning(guide) ||
       (converted.guidance === workflow.guidance &&
-        converted.stages.every(
-          (stage, i) => stage.instructions === workflow.stages[i].instructions,
-        ))
+        converted.stages.every((stage, i) => stage.instructions === once.stages[i].instructions))
     ) {
       saved =
         'The specialist text above supplies the saved instructions.\n' +
-        render_workflow_guide(structure);
+        render_workflow_guide({
+          ...structure,
+          stages: workflow.stages.map((stage) => ({ ...stage, instructions: '' })),
+        });
     }
   }
   return specialist + '\n\n[Ticket workflow guidance]\n' + saved + '\n[/Ticket workflow guidance]';

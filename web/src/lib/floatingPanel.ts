@@ -36,7 +36,10 @@ function followKeyboard(panel: HTMLElement): () => void {
 export function floatingPanel(
   trigger: Element | VirtualElement | null | undefined,
   placement: Placement = "bottom-start",
-  afterFirstPlacement?: () => void
+  afterFirstPlacement?: () => void,
+  /** The height that the panel can grow to while it is open. It then opens on the side that has the
+   *  most room, and stays there. */
+  growsTo?: number
 ): Attachment<HTMLElement> {
   return (panel) => {
     if (!trigger) return;
@@ -44,6 +47,11 @@ export function floatingPanel(
     const desktop = desktopPopovers();
     const stopKeyboard = followKeyboard(panel);
     let placed = false;
+    if (growsTo !== undefined) {
+      const { top, bottom } = trigger.getBoundingClientRect();
+      const below = window.innerHeight - bottom;
+      if (below < growsTo && top > below) placement = placement.replace("bottom", "top") as Placement;
+    }
     async function place(): Promise<void> {
       if (!trigger) return;
       // Measure the panel uncapped so an earlier cap does not decide the side; uncapped, inner
@@ -57,7 +65,7 @@ export function floatingPanel(
         placement,
         middleware: [
           offset(desktop ? TRIGGER_GAP : PHONE_TRIGGER_GAP),
-          flip({ padding: VIEWPORT_MARGIN }),
+          growsTo === undefined && flip({ padding: VIEWPORT_MARGIN }),
           shift({ padding: VIEWPORT_MARGIN }),
           size({
             padding: VIEWPORT_MARGIN,

@@ -6,31 +6,31 @@ import { ageText } from "../age";
 export function machineStatus(machine: Machine): { away: boolean; rest: string; text: string } {
   if (!machine.joined) return { away: false, rest: "Did not join yet", text: "Did not join yet" };
   const running = machine.running_workers === null ? "Running unknown" : `${machine.running_workers} ${machine.running_workers === 1 ? "task" : "tasks"} running`;
-  const waiting = machine.available ? "" : ` · ${machine.waiting_tickets} ${machine.waiting_tickets === 1 ? "task waits" : "tasks waiting"}`;
+  const waiting = machine.available ? "" : `, ${machine.waiting_tickets} ${machine.waiting_tickets === 1 ? "task waits" : "tasks waiting"}`;
   const rest = `${running}${waiting}`;
-  return { away: !machine.available, rest, text: `${machine.available ? "Available" : "Away"} · ${rest}` };
+  return { away: !machine.available, rest, text: `${machine.available ? "Available" : "Away"}, ${rest}` };
 }
 
-/** A backend row's description: "<installed> · <latest> available", "· Up to date",
- *  "· Checking…", and what an installation Panels cannot update needs. */
+/** A backend row's description: "<installed>, <latest> available", ", up to date",
+ *  ", checking…", and what an installation Panels cannot update needs. */
 export function backendStatus(
   snapshot: BackendSnapshot | undefined,
   check: { checksForUpdates: boolean; refreshing: boolean; refreshError: string | null }
 ): string {
   const parts = [snapshot?.machine_agent_name
-    ? `${snapshot.machine_agent_name} · ${snapshot.version ?? "Installed"}`
+    ? `${snapshot.machine_agent_name} ${snapshot.version ?? "Installed"}`
     : snapshot?.version ?? (snapshot?.installed === false ? "Not installed" : "Unknown")];
-  if (check.refreshing) parts.push("Checking…");
+  if (check.refreshing) parts.push("checking…");
   else if (snapshot?.installed && (check.checksForUpdates || snapshot.update_advisory)) {
     const advisory = snapshot.update_advisory;
     const latest = check.refreshError ? null : advisory?.latest_version ?? null;
-    let status = latest === null ? "Latest version unavailable." : advisory?.update_available ? `${latest} available` : "Up to date";
+    let status = latest === null ? "latest version unavailable." : advisory?.update_available ? `${latest} available` : "up to date";
     if (!advisory?.update_command) {
       status = `${status.endsWith(".") ? status : `${status}.`} ${advisory?.detail ?? "This installation needs a manual update."}`;
     }
     parts.push(status);
   }
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 const KIND_LABELS = { ios: "iPhone", desktop: "Mac app", browser: "Browser" } as const;
@@ -47,7 +47,7 @@ export function deviceText(
   return {
     title: device.name ?? kind,
     kind,
-    description: `${used} · ${kind}`,
+    description: `${used}, ${kind}`,
     added: dayLabel(new Date(device.added_at * 1000), now),
     lastUsed: lastUsed.charAt(0).toUpperCase() + lastUsed.slice(1),
   };
@@ -56,7 +56,7 @@ export function deviceText(
 /** When a Manager was archived, in Unix seconds, and the done Tickets that it keeps. */
 export function archivedText(archived_at: number, done: number, now: Date = new Date()): string {
   const day = archivedDay(archived_at, now);
-  return done ? `Archived ${day} · ${done} done ${done === 1 ? "task" : "tasks"}` : `Archived ${day}`;
+  return done ? `Archived ${day}, ${done} done ${done === 1 ? "task" : "tasks"}` : `Archived ${day}`;
 }
 export function archivedDay(archived_at: number, now: Date = new Date()): string {
   return dayLabel(new Date(archived_at * 1000), now);

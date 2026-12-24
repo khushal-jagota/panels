@@ -1,4 +1,4 @@
-import { readdirSync, utimesSync } from 'node:fs';
+import { mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { expect, test } from 'vitest';
@@ -21,6 +21,7 @@ import {
   sent_files,
   stored_proposal_files,
 } from '../tickets/proposal_files.ts';
+import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
 import { ticket_detail, ticket_json } from '../tickets/views.ts';
 import { field_revision } from '../tickets/workspace/views.ts';
 import { read_stage_example } from '../proposal_editor/example.ts';
@@ -69,7 +70,7 @@ test('a proposal in parts keeps its content and its own files, and later filings
   const id = structured();
   const other = structured();
   const { workflow, stage } = read(database, id);
-  const field = workflow.stages.find((s) => s.id === stage)!.gating_field!;
+  let field = workflow.stages.find((s) => s.id === stage)!.gating_field!;
   const upload = async (ticket: string) => {
     const { upload_id } = uploads.reserve(worker(ticket), {
       destination: { kind: 'ticket', id: ticket, expected_conversation_id: null },
@@ -78,6 +79,11 @@ test('a proposal in parts keeps its content and its own files, and later filings
     });
     await uploads.transfer(upload_id, Readable.from([PNG]));
     return upload_id;
+  };
+  const write_artifact = (ticket: string, name: string) => {
+    const folder = join(dirname(db_path), 'files', 'tickets', ticket, 'artifacts');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, name), PNG);
   };
   const file = (body: string, files: Record<string, string> = {}, ticket = id) =>
     database.write((tx) =>
@@ -144,23 +150,79 @@ test('a proposal in parts keeps its content and its own files, and later filings
   database.write((tx) =>
     apply(tx, 'decide', id, 'back', back, { kind: 'owner', id: 'owner' }, now),
   );
+  await copy_sent_back_files(
+    database,
+    db_path,
+    uploads,
+    id,
+    () => now,
+    async (save) => save(),
+  );
+  const sent_back = field;
+  field += '_2';
   expect(database.read((sql) => has_current_filed_text(sql, data.read_ticket(sql, id)))).toBe(true);
+  const [next_stored] = kept().filter((name) => name !== stored);
+  const next_picture = picture.replace(stored!, next_stored!);
   // A file that the Worker names again must come again. A link names the copy that Panels keeps.
   const again = '=== screens\n![Today](artifacts/a.png)\n=== demo\n@demo.html';
   expect(refusal(again)).toMatch(/artifacts\/a\.png was not found[^]*demo\.html was not/);
   const { parts } = file(
-    `=== question\nKeep [it](artifacts/map.html)?\n=== screens\n![Today](${picture})\n=== demo\n@${html.demo}`,
+    `=== question\nKeep [it](artifacts/map.html)?\n=== screens\n![Today](${next_picture})\n=== demo\n@${html.demo}`,
   );
   expect(parts).toEqual({ changed: ['screens', 'demo', 'question'], removed: [], kept: ['idea'] });
   expect(read(database, id).pending_proposal!.body).toBe(
-    `${plain}\n\n### Question\n\nKeep [it](/files/tickets/${id}/artifacts/map.html)?`,
+    `${plain.replace(picture, next_picture)}\n\n### Question\n\nKeep [it](/files/tickets/${id}/artifacts/map.html)?`,
   );
-  expect(kept()).toEqual([stored]);
+  expect(kept().sort()).toEqual([stored, next_stored].sort());
+  // The round that was sent back still shows its own text and its own picture.
+  expect(read(database, id).field_values[sent_back]).toBe(plain);
+  expect(
+    database.read((sql) => filed_card(sql, data.read_ticket(sql, id), sent_back))!.card.values,
+  ).toMatchObject({ screens: [{ caption: 'Today', address: picture }] });
+
+  // Risk: the card of an old round loses a part, because the address of a copy is longer than the
+  // limit of the text or no longer names the picture. Or a round refuses a picture of an old one.
+  const rounds = structured();
+  write_artifact(rounds, 'a.png');
+  const linked = whole.replace('One day at a time.', '[a](artifacts/a.png)');
+  file(linked, { 'artifacts/a.png': await upload(rounds) }, rounds);
+  const send_back = async (round_field: string) => {
+    const command = {
+      decision: 'send_back',
+      field: round_field,
+      proposal_id: read(database, rounds).proposal_id,
+    } as const;
+    database.write((tx) => apply(tx, 'decide', rounds, `back ${round_field}`, command, OWNER, now));
+    await copy_sent_back_files(
+      database,
+      db_path,
+      uploads,
+      rounds,
+      () => now,
+      async (save) => save(),
+    );
+  };
+  const card_of = (round_field: string) =>
+    database.read((sql) => filed_card(sql, data.read_ticket(sql, rounds), round_field))!.card
+      .values as { idea: string; screens: { address: string }[]; demo: { address: string } };
+  await send_back(sent_back);
+  const oldest = card_of(sent_back);
+  expect(oldest.idea).toMatch(/^\[a\]\(\/files\/tickets\/\w+\/filed\/f_\w+\/a\.png\)$/);
+  const old_picture = oldest.screens[0]!.address;
+  expect(old_picture).toMatch(/\/filed\/f_\w+\/a\.png$/);
+  file(`=== screens\n![Old](${old_picture})\n=== demo\n@${oldest.demo.address}`, {}, rounds);
+  const reused = card_of(`${sent_back}_2`);
+  expect(reused.screens[0]!.address).not.toBe(old_picture);
+  await send_back(`${sent_back}_2`);
+  // The next round starts with that picture, and files another part only.
+  file('=== idea\nShort.', {}, rounds);
 
   const config = loadConfig(undefined, { PLAN_DB_PATH: db_path, PLAN_TEST_MODE: '1' });
   const app = await createApp(config, { database, areas: [{ prefix: '', routes: file_routes }] });
   try {
     expect((await app.inject({ url: picture })).rawPayload).toEqual(PNG);
+    for (const values of [oldest, reused, card_of(`${sent_back}_3`)])
+      expect((await app.inject({ url: values.screens[0]!.address })).rawPayload).toEqual(PNG);
     expect((await app.inject({ url: picture.replace(id, other) })).statusCode).toBe(404);
     // HTML of an agent never runs as a page of Panels.
     const page = await app.inject({ url: html.demo });
@@ -181,6 +243,7 @@ test('a proposal in parts keeps its content and its own files, and later filings
   );
   expect(shown()).toBeUndefined();
 
+  field = sent_back;
   // Below the ceiling the parts settle at once. Then plain text cannot replace them, because the
   // card would still show the old parts.
   edit(database, read(database, other), { ceiling: 'needs_implementation' });
@@ -290,12 +353,12 @@ test('a proposal in parts keeps its content and its own files, and later filings
   const folder = join(dirname(db_path), 'files', 'proposal-files', id);
   const clean = () =>
     remove_unnamed_proposal_files(() => database.read(stored_proposal_files), db_path);
-  utimesSync(join(folder, stored!), 1000, 1000);
+  for (const name of [stored!, next_stored!]) utimesSync(join(folder, name), 1000, 1000);
   await clean();
-  expect(readdirSync(folder)).toEqual([stored]);
+  expect(readdirSync(folder).sort()).toEqual([stored, next_stored].sort());
   database.write((tx) => tx.run('DELETE FROM tickets WHERE id=?', [id]));
   await clean();
-  expect(readdirSync(dirname(folder))).toEqual([other]);
+  expect(readdirSync(dirname(folder)).sort()).toEqual([other, rounds].sort());
   // Its files stand in the same folder, so it comes after the checks of that folder.
   await a_free_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a_link();
 });

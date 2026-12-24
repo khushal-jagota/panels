@@ -4,6 +4,8 @@ import UIKit
 enum ReviewerAvatar: Equatable, Sendable {
     case user
     case staff(AvatarOwner)
+    /// The mark of the agent's provider.
+    case agent(String)
     case none
 
     static func forReviewer(_ principal: Principal?) -> ReviewerAvatar {
@@ -12,6 +14,7 @@ enum ReviewerAvatar: Equatable, Sendable {
         case "owner": return .user
         case "chief": return .staff(.chief)
         case "manager": return .staff(.manager(principal.id))
+        case "agent": return principal.agentRun.map { .agent($0.backend) } ?? .none
         default: return .none
         }
     }
@@ -52,6 +55,8 @@ struct ReviewerFaceView: View {
                 UserAvatarView(size: size)
             case .staff(let owner):
                 FeltAvatarView(owner: owner, size: size, role: .still)
+            case .agent(let backend):
+                ConversationBackendMark(backend: backend).frame(width: size, height: size)
             case .none:
                 if showDashForNone {
                     Capsule()

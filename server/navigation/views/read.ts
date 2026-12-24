@@ -24,6 +24,7 @@ import { compact, digest, ORDERING_GENERATION, rowText } from '../logic/json.ts'
 import { NavigationUnavailable } from '../logic/errors.ts';
 import { windowKey } from '../logic/view.ts';
 import { VIEW_CONFIG } from './configuration.ts';
+import { reviewedStage } from '../../shared/agentReviewer.ts';
 import type { Fact, Key, WindowPosition, WorkingTask, WorkingAgents } from './contracts.ts';
 import { project, ticket_presentation } from './logic.ts';
 import { binaryCompare } from './ordering.ts';
@@ -122,7 +123,12 @@ function ticketRow(id: string, raw: Fact, conversation: Fact | null, settled: bo
   const presentation = ticket_presentation(raw, conversation?.attention?.current ?? null, settled);
   Object.assign(row.value, presentation, {
     stage_display: {
-      label: currentStageLabel(presentation, raw.is_backlogged, conversation?.pending_ask?.kind),
+      label: currentStageLabel(
+        presentation,
+        raw.is_backlogged,
+        conversation?.pending_ask?.kind,
+        raw.ceiling_holder,
+      ),
       mark: currentStageMark(
         stageMarkerStatus(presentation.group, raw.ticket_status),
         !!raw.gating_field &&
@@ -490,10 +496,15 @@ export function workingAgents(sql: ReadSql): WorkingAgents {
   const agents = current.map(({ conversation_id }) => {
     const principal = canonical_principal(sql, conversation_id);
     const owner =
-      principal && principal.kind !== 'owner' && principal.kind !== 'unidentified'
-        ? { kind: principal.kind, id: principal.id }
-        : null;
-    const source = owner && record(sql, [owner.kind, owner.id]);
+      principal?.kind === 'reviewer'
+        ? { kind: principal.kind, id: reviewedStage(principal.id).ticket_id }
+        : principal?.kind === 'chief' ||
+            principal?.kind === 'manager' ||
+            principal?.kind === 'ticket'
+          ? { kind: principal.kind, id: principal.id }
+          : null;
+    const source =
+      owner && record(sql, [owner.kind === 'reviewer' ? 'ticket' : owner.kind, owner.id]);
     const title = (owner?.kind === 'chief' ? source?.label : source?.title) ?? null;
     const conversation = record(sql, ['conversation', conversation_id]);
     const activity = conversation?.attention?.current?.activity ?? null;

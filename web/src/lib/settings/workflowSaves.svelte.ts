@@ -1,4 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
+import type { StageReviewerSetting } from "../../../../server/shared/agentReviewer";
 import { PlannerFetchError } from "../api";
 import type { StageOwnershipMode, WorkerTypeRecord, WorkerTypeRecordStage } from "../types";
 import { isEmpty, partAt, typedPath, undoPatch, unchangedPieces, valuesAt, withOrderLeft, withRestored, withoutNewer, type ProposalPatch, type StageProposal } from "./proposalEdits";
@@ -171,6 +172,10 @@ export class WorkflowSaves {
 
   own(stage: string, value: StageOwnershipMode): void {
     this.#choose({ kind: "owner", stage, value });
+  }
+
+  review(stage: string, value: StageReviewerSetting | undefined): void {
+    this.#choose({ kind: "reviewer", stage, value });
   }
 
   move(stage: string, before: string): void {

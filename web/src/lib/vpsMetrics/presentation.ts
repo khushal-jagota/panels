@@ -27,7 +27,7 @@ export function freshness(latest: LatestResponse | null, now: number, failed: bo
   const timestamp = latest?.collection.last_sample_at;
   const age = timestamp == null ? null : Math.max(0, now - timestamp);
   const stale = failed || age === null || age > (latest?.collection.cadence_seconds ?? 2) * metricsConfig.staleCadences || latest?.collection.availability === 'unavailable';
-  return { stale, age, label: !stale ? 'Now' : age === null ? 'No feed' : `${age < 60 ? `${Math.floor(age)} s ago` : ageText(timestamp! * 1000, now * 1000)} · No feed` };
+  return { stale, age, label: !stale ? 'Now' : age === null ? 'No feed' : `${age < 60 ? `${Math.floor(age)} s ago` : ageText(timestamp! * 1000, now * 1000)}, no feed` };
 }
 export function instruments(sample: Sample): Instrument[] {
   const get = (key: string) => reading(sample.metrics, key);
@@ -39,7 +39,7 @@ export function instruments(sample: Sample): Instrument[] {
     const result: Instrument[] = [
     { id: 'cpu', title: 'CPU', ceiling: 100, primary: { ...cpu, unit: '%' }, secondary: null, waiting: cpuWait, details: [`of ${sample.core_count > 0 ? sample.core_count : 'unavailable'} cores`, ...(panelsCpu ? [`Regular Staff ${formatPercent(panelsCpu.value)}`] : [])], severity: (cpuWait.value ?? -Infinity) > thresholds.cpuWaiting ? 'wrong' : (cpu.value ?? -Infinity) > thresholds.cpuBusy ? 'raised' : 'normal', pill: null },
     { id: 'memory', title: 'Memory', ceiling: total.value, primary: memory, secondary: null, waiting: get('pressure.memory.some.avg10'), details: [`of ${formatBytes(total.value)}`, `${formatBytes(free.value)} free`, get('swap_total_bytes').value === 0 ? 'no swap' : `${formatBytes(get('swap_total_bytes').value)} swap`, ...(panels ? [`Regular Staff ${formatBytes(reading(panels.metrics, 'memory_bytes').value)}`] : [])], severity: free.value !== null && free.value < thresholds.memoryWrong ? 'wrong' : free.value !== null && free.value < thresholds.memoryRaised ? 'raised' : 'normal', pill: null },
-    { id: 'load', title: 'Load', primary: load, secondary: null, details: [`${get('load_5').value?.toFixed(2) ?? '—'} at 5 min · ${get('load_15').value?.toFixed(2) ?? '—'} at 15 min`, `${sample.core_count > 0 ? sample.core_count : '—'} cores`], severity: sample.core_count > 0 && load.value !== null && load.value > sample.core_count * thresholds.loadWrong ? 'wrong' : sample.core_count > 0 && load.value !== null && load.value > sample.core_count ? 'raised' : 'normal', pill: null },
+    { id: 'load', title: 'Load', primary: load, secondary: null, details: [`${get('load_5').value?.toFixed(2) ?? '—'} at 5 min, ${get('load_15').value?.toFixed(2) ?? '—'} at 15 min`, `${sample.core_count > 0 ? sample.core_count : '—'} cores`], severity: sample.core_count > 0 && load.value !== null && load.value > sample.core_count * thresholds.loadWrong ? 'wrong' : sample.core_count > 0 && load.value !== null && load.value > sample.core_count ? 'raised' : 'normal', pill: null },
     { id: 'disk', title: 'Disk', ceiling: 100, primary: diskFullness(get('filesystem.total_bytes'), get('filesystem.available_bytes')), secondary: null, details: [`${formatBytes(get('filesystem.available_bytes').value)} free of ${formatBytes(get('filesystem.total_bytes').value)}`], severity: 'normal', pill: null },
     { id: 'io', title: 'Disk I/O', primary: get('disk.write_bytes_per_second'), secondary: get('disk.read_bytes_per_second'), waiting: ioWait, details: [], severity: (ioWait.value ?? -Infinity) > thresholds.ioWrong ? 'wrong' : (ioWait.value ?? -Infinity) > thresholds.ioRaised ? 'raised' : 'normal', pill: null },
     { id: 'network', title: 'Network', primary: get('network.receive_bytes_per_second'), secondary: get('network.transmit_bytes_per_second'), details: ['in / out'], severity: 'normal', pill: null }
@@ -87,7 +87,7 @@ export function diskFullness(total: Reading, available: Reading): Reading {
 }
 export function machineDescription(sample: Sample): string {
   const get = (key: string) => reading(sample.metrics, key);
-  return `${sample.core_count > 0 ? sample.core_count : 'Unavailable'} cores · ${formatBytes(get('memory_total_bytes').value)} memory · ${formatBytes(get('filesystem.total_bytes').value)} disk · up ${formatUptime(get('uptime_seconds').value)}`;
+  return `${sample.core_count > 0 ? sample.core_count : 'Unavailable'} cores, ${formatBytes(get('memory_total_bytes').value)} memory, ${formatBytes(get('filesystem.total_bytes').value)} disk, up ${formatUptime(get('uptime_seconds').value)}`;
 }
 export function formatReading(read: Reading, digits?: number): { value: string; unit: string } {
   if (read.value === null) return { value: read.reason || 'Unavailable', unit: '' };

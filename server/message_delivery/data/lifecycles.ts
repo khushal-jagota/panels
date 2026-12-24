@@ -29,7 +29,7 @@ function conversation_is_orphaned(sql: ReadSql, target: { kind: string; id: stri
 }
 /** An agent that stops for good, until a restore, or while its home goes to another machine. */
 export interface AgentToStop {
-  readonly kind: 'ticket' | 'manager' | 'chief';
+  readonly kind: 'ticket' | 'manager' | 'chief' | 'reviewer';
   readonly id: string;
   readonly conversation_id: string | null;
 }

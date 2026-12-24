@@ -31,7 +31,7 @@ export interface DerivedNeed {
 }
 
 export interface NoticeRecipient {
-  readonly kind: 'chief' | 'manager' | 'ticket';
+  readonly kind: 'chief' | 'manager' | 'ticket' | 'reviewer';
   readonly id: string;
 }
 

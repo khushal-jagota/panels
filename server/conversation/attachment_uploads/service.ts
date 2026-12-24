@@ -196,6 +196,16 @@ export class AttachmentUploadService {
     };
   }
 
+  /** A file that came with a decision, before or after a conversation takes it. */
+  decision_file(upload_id: string): { path: string; filename: string; media_type: string } {
+    const row = this.database.read((sql) => this.row(sql, upload_id));
+    return {
+      path: this.path(row),
+      filename: row.filename,
+      media_type: row.media_type ?? 'application/octet-stream',
+    };
+  }
+
   /** The taker has its own copy when this commits. The next cleanup removes the bytes here. */
   release(tx: TransactionSql, upload_id: string): void {
     tx.run(

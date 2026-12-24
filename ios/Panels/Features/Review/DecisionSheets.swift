@@ -43,7 +43,7 @@ private struct ApprovalSheet: View {
                 }
                 if stage != nil {
                     Section(quiet: "Reviewer") {
-                        ForEach(ticket.holders, id: \.self) { person in
+                        ForEach(ticket.holders(chosen: reviewer ?? ticket.ceilingHolder), id: \.self) { person in
                             CheckRow(label: ticket.reviewerRole(person), selected: (reviewer ?? ticket.ceilingHolder) == person,
                                      face: .forReviewer(person)) {
                                 reviewer = person

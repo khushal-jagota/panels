@@ -15,7 +15,10 @@ export function read_stage_example(sql: ReadSql, place: ProposalStage): StageExa
     const field = sql.get<{ id: string }>(
       `SELECT json_extract(s.value,'$.gating_field') AS id FROM tickets t,json_each(t.workflow_json,'$.stages') s
         JOIN json_each(t.field_values) v ON v.key=json_extract(s.value,'$.gating_field')
-        WHERE t.id=? AND json_extract(s.value,'$.id')=? AND trim(coalesce(v.value,''))!=''`,
+        LEFT JOIN json_each(t.field_approvals) a ON a.key=v.key
+        WHERE t.id=? AND ? IN (json_extract(s.value,'$.id'),json_extract(s.value,'$.repeats'))
+          AND trim(coalesce(v.value,''))!='' AND coalesce(json_extract(a.value,'$.method'),'')!='sent_back'
+        ORDER BY s.key DESC LIMIT 1`,
       [id, place.stage],
     )?.id;
     if (!field) continue;

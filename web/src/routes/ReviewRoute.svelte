@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack, setContext } from "svelte";
+  import { is_brief_field } from "../../../server/shared/workflow";
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ViewerTarget } from "../lib/filePreview";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
@@ -630,7 +631,7 @@
 </script>
 
 {#snippet keyHints(hints: [ShortcutId, string][])}
-  <div class="review-keys">{#each hints as [id, words], index (id)}{#if index > 0}&nbsp;·&nbsp; {/if}{#each shortcutCaps(id) as cap (cap)}<kbd>{cap}</kbd>{/each}{words} {/each}</div>
+  <div class="review-keys">{#each hints as [id, words], index (id)}{#if index > 0}&emsp;{/if}{#each shortcutCaps(id) as cap (cap)}<kbd>{cap}</kbd>{/each}{words} {/each}</div>
 {/snippet}
 
 {#snippet messageKeys()}{@render keyHints([["approve", "send"], ["skip", "skip"], ["openTicket", "open"]])}{/snippet}
@@ -638,7 +639,7 @@
 {#snippet askKeys()}{@render keyHints([["skip", "skip"], ["openTicket", "open"]])}{/snippet}
 
 {#snippet proposalKeys(field: string)}
-  {@render keyHints([["approve", approvalWords(approvalEnds).action.toLowerCase()], ...(field === "brief" ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open task"]])}
+  {@render keyHints([["approve", approvalWords(approvalEnds).action.toLowerCase()], ...(is_brief_field(field) ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open task"]])}
 {/snippet}
 
 {#snippet proposalCard(proposal: import("../lib/types").NavigationReviewProposalItem, composerOnly: boolean)}

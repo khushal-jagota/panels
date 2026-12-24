@@ -45,7 +45,7 @@
     <button class="request" type="button" data-request-recap={`${target.kind}:${target.id}`} data-request-recap-action data-preview-tab-stop disabled={sending || uncertain} onclick={() => void ask()}>Ask for an update</button>
   {:else if target}
     <button class="action" class:waiting class:failed={note !== null} type="button" data-request-recap={`${target.kind}:${target.id}`} data-request-recap-action data-preview-tab-stop aria-disabled={waiting || sending || uncertain} aria-label={waiting ? "Writing a new update" : note ? `${note}${uncertain ? "" : " Try again"}` : "Ask for an update"} onclick={() => void ask()}>
-      <span class="content" class:no-room={lines === 0 && !!recap && !note} data-recap-text style:--recap-lines={lines}>{note ? `${note}${uncertain ? "" : " · Try again"}` : (linkLabels(recap) || "Ask for an update")}</span>
+      <span class="content" class:no-room={lines === 0 && !!recap && !note} data-recap-text style:--recap-lines={lines}>{note ? (uncertain ? note : `${note.replace(/\.$/, "")}. Try again`) : (linkLabels(recap) || "Ask for an update")}</span>
       {#if waiting}<span class="shimmer" aria-hidden="true"></span><span class="waiting-label">Writing a new update</span>
       {:else if recap && !note}<span class="ask-label" aria-hidden="true">Ask for an update</span>{/if}
     </button>

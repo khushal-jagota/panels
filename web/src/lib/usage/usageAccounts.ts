@@ -60,8 +60,8 @@ export function resetsIn(resetsAt: string | null, now: number): string {
 export function failureNote(account: Pick<UsageAccount, "failure" | "observed_at">, now: number): string | null {
   if (account.failure === null) return null;
   return account.observed_at === null
-    ? `Couldn’t refresh · ${account.failure.reason}`
-    : `Couldn’t refresh · figures from ${ageText(Date.parse(account.observed_at), now)}`;
+    ? `Couldn’t refresh: ${account.failure.reason}`
+    : `Couldn’t refresh, figures from ${ageText(Date.parse(account.observed_at), now)}`;
 }
 export function observedLine(value: UsageAccounts, now: number): string {
   if (value.refresh.running)

@@ -229,7 +229,7 @@
       {#if hasHelp && draft.helpOpen}<p class="k-help-text" id={`${uid}-help`}><LinkedText text={current.help ?? ''} /> {#if current.help_url}<a href={current.help_url} target="_blank" rel="noreferrer">{current.provider} guide ↗</a>{/if}</p>{/if}
       {#if draft.error}<p id={`${uid}-error`} class="k-error" role="alert">{draft.error}</p>{/if}
       {#if draft.stale}<button bind:this={reviewButton} type="button" class="k-btn second k-review" disabled={draft.busy} onclick={() => void action('review')}>Review current key</button>{/if}
-      {#if draft.reviewed}<p class="k-note">Current key · updated just now</p>{/if}
+      {#if draft.reviewed}<p class="k-note">Current key, updated just now</p>{/if}
       <div class="k-acts">
         {#if hasHelp}<button type="button" class="k-help" aria-expanded={draft.helpOpen} aria-controls={`${uid}-help`} onclick={() => draft.helpOpen = !draft.helpOpen}>How to get a key<ItemIcon name="chevron" size={14} /></button>{/if}
         <button type="button" class="k-btn second" data-credential-decline disabled={draft.busy} onclick={() => void action('reject')}>Decline</button>

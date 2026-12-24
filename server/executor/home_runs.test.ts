@@ -13,6 +13,7 @@ import {
 } from '../tests/ticket_fixture.ts';
 import { is_notice_submission, pre_dispatch_validate } from '../needs/data.ts';
 import { report_ticket_turns } from '../tickets/turn_reports.ts';
+import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
 import { add_decision_note, decision_notes } from '../tickets/data/step_attempts.ts';
 import { deployment_participants } from '../conversation/deploy_interruptions/participants.ts';
 import { PromptDispatchDecision } from '../conversation/contracts.ts';
@@ -3073,8 +3074,9 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       void send(`work ${turns}`, 'queue');
       await start_next(++turns);
       expect(file('Landed.', null)).toBe('filed');
-      const { proposal_id } = read(f.database, ticket.id);
-      const command = { decision: 'send_back', field: 'consequences', proposal_id, attachments };
+      const { proposal_id, pending_proposal } = read(f.database, ticket.id);
+      const { field } = pending_proposal!;
+      const command = { decision: 'send_back', field, proposal_id, attachments };
       f.database.write((tx) =>
         apply(
           tx,
@@ -3086,6 +3088,14 @@ test('an interrupt returns each steer that the agent did not read, one time and 
           100,
           uploads,
         ),
+      );
+      await copy_sent_back_files(
+        f.database,
+        uploads.db_path,
+        uploads,
+        ticket.id,
+        () => 100,
+        async (save) => save(),
       );
       await steer_opener(`redo ${turns}`, true);
       const cancels = f.cancels.length;
@@ -3117,6 +3127,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
           `clear${turns}`,
           {
             ...command,
+            field: read(f.database, ticket.id).pending_proposal!.field,
             proposal_id: read(f.database, ticket.id).proposal_id,
             attachments: [],
             message: null,

@@ -13,7 +13,7 @@ describe("holder role wording and identity", () => {
       { value:"chief", label:"The Boss" }
     ]);
     expect(holderOptionsFor(parent, {kind:"chief", id:"chief"}).map((option) => option.value)).toContain("chief");
-    expect(holderLabelFor(parent, {kind:"manager", id:"si_other"})).toBe("Manager · si_other");
+    expect(holderLabelFor(parent, {kind:"manager", id:"si_other"})).toBe("Manager, si_other");
     expect(holderOptionsFor(parent, {kind:"manager", id:"si_other"}).at(-1)).toEqual({value:"si_other", label:"Manager", detail:"si_other"});
     expect(holderOptionsFor(parent, {kind:"ticket", id:"t_other"}).map((option) => option.value)).not.toContain("t_other");
   });

@@ -7,6 +7,7 @@ export function agent_key(
 ) {
   if (actor === 'chief') return 'chief';
   if (actor === 'manager') return manager ? 'manager:' + manager : 'conversation:' + conversation;
+  if (actor === 'reviewer') return 'conversation:' + conversation;
   return undefined;
 }
 

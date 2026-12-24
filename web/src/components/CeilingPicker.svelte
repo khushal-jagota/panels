@@ -20,6 +20,7 @@
     ceiling = $bindable<string | null>(null),
     holder = $bindable<Principal | null>(null),
     manager = null,
+    agent,
     stageLocked = false,
     below = false,
     document = false,
@@ -42,6 +43,8 @@
     ceiling?: string | null;
     holder?: Principal | null;
     manager?: { id: string; title: string } | null;
+    /** The value of the agent that the list offers as a Reviewer. */
+    agent?: string;
     stageLocked?: boolean;
     below?: boolean;
     onComplete?: (change: { ceiling?: string; holder: Principal | null; approval?: boolean }) => void;
@@ -70,8 +73,11 @@
   let holderTouched = $state(false);
   let picker = $state<ListboxPickerController>(null!);
   let ceilingOptions = $derived(ceilingPickerChoices(lifecycle, pendingStage || newStage).filter(o=>intent!=="approve" || o.value!==pendingStage));
-  let holders = $derived(holderOptionsFor(manager, holder).map((option) => ({
-    value: option.value, name: pendingStage ? (holderLabel ? holderLabel(holderFromValue(option.value)) : option.label) : `${option.label}${option.detail ? ` · ${option.detail}` : ""}`, detail:pendingStage ? undefined : option.detail
+  // The agent that the plan has for the stage, or else the one that the Ticket itself runs with.
+  let planned = $derived(draftCeiling ? reviewers?.[draftCeiling] : null);
+  let offered = $derived(planned?.kind === "agent" ? planned.id : agent);
+  let holders = $derived(holderOptionsFor(manager, holder, offered).map((option) => ({
+    value: option.value, name: pendingStage ? (holderLabel ? holderLabel(holderFromValue(option.value)) : option.label) : `${option.label}${option.detail ? `, ${option.detail}` : ""}`, detail:pendingStage ? undefined : option.detail
   })));
   let rows = $derived((showing === "ceiling" ? ceilingOptions : holders) as readonly ListboxPickerItem[]);
   let draftHolderValue = $derived(holderValue(draftHolder ?? holder));
@@ -82,7 +88,7 @@
   let draftHolderName = $derived(holderLabel ? holderLabel(draftHolder ?? holder) : holderLabelFor(manager,draftHolder ?? holder));
   let resolvedTriggerLabel = $derived(stageLocked ? reviewWaiting(holder)
     : ceiling === "done" ? ceilingName
-    : ceiling === null ? `${ceilingName} · ${reviewWaiting(holder)}` : `${reviewWaiting(holder)} at ${ceilingName}`);
+    : ceiling === null ? `${ceilingName}, ${reviewWaiting(holder)}` : `${reviewWaiting(holder)} at ${ceilingName}`);
 
   function preferredCeiling(): string | null {
     return ceiling ?? preferredScopeCeilingFor(lifecycle, newStage);
@@ -173,7 +179,7 @@
 >
   {#snippet triggerContent()}
     {#if document}
-      <span>{#if ceiling === "done"}<b>{linkLabels(ceilingName)}</b>{:else}{#if ceiling === null}<b>{linkLabels(ceilingName)}</b> · {reviewWaiting(holder)}{:else}{reviewWaiting(holder)} at <b>{linkLabels(ceilingName)}</b>{/if}{/if}</span>
+      <span>{#if ceiling === "done"}<b>{linkLabels(ceilingName)}</b>{:else}{#if ceiling === null}<b>{linkLabels(ceilingName)}</b>, {reviewWaiting(holder)}{:else}{reviewWaiting(holder)} at <b>{linkLabels(ceilingName)}</b>{/if}{/if}</span>
     {:else}<span>{linkLabels(resolvedTriggerLabel)}</span>{/if}
   {/snippet}
   {#snippet beforeList()}
@@ -207,7 +213,7 @@
   {#snippet optionContent(choice)}
     {#if showing === "holder"}
       {@const option = holders.find((item) => item.value === choice.value)}
-      <ReviewerName value={choice.value} name={linkLabels(pendingStage ? choice.name : holderOptionsFor(manager,holder).find((item) => item.value === choice.value)?.label ?? choice.name)} />
+      <ReviewerName value={choice.value} name={linkLabels(pendingStage ? choice.name : holderOptionsFor(manager,holder,offered).find((item) => item.value === choice.value)?.label ?? choice.name)} />
       {#if option?.detail}<small class="holder-detail">{linkLabels(option.detail)}</small>{/if}
     {:else}<span>{linkLabels(choice.name)}</span>{/if}
   {/snippet}

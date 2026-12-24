@@ -1,4 +1,5 @@
-import { CHIEF_LABEL } from '../../shared/identity.ts';
+import { reviewerLabel } from '../../shared/identity.ts';
+import { agentReviewerChoice, reviewedStage } from '../../shared/agentReviewer.ts';
 import { CHIEF_ID, ORDINARY_MANAGERS, supervisor_with_id } from '../../managers/supervisors.ts';
 import { end_messages_without_conversation } from '../../message_delivery/data/messages.ts';
 import { randomUUID } from 'node:crypto';
@@ -50,6 +51,7 @@ import {
   keep_filed_text,
   stage_structure,
 } from './filed_texts.ts';
+import { forget_review_agent, review_agents } from '../../agent_identity/review_agents.ts';
 import { keep_shown_content } from './shown_content.ts';
 import type { FiledParts } from '../logic/proposal_parts/contracts.ts';
 import * as admission from '../logic/admission.ts';
@@ -65,6 +67,13 @@ import { stage_ownership_mode } from '../logic/rules/stages.ts';
 import * as turns from '../logic/rules/turns.ts';
 import * as codec from '../logic/fields_codec.ts';
 import * as decisions from '../logic/rules/decisions.ts';
+import * as rounds from '../logic/rules/rounds.ts';
+import {
+  copies_due,
+  may_need_copies,
+  record_sent_back_files,
+  type SentBackCopies,
+} from './sent_back_files.ts';
 import { gating_field } from '../logic/rules/stages.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
@@ -92,7 +101,7 @@ function stored_principal(value: unknown): Principal {
   const p = value as Record<string, unknown>,
     kind = String(p.kind),
     id = String(p.id);
-  if (!['owner', 'chief', 'manager', 'ticket'].includes(kind))
+  if (!['owner', 'chief', 'manager', 'agent', 'ticket'].includes(kind))
     throw new Error('unknown principal kind');
   if (!id || id !== id.trim())
     throw new Error('principal id must be non-empty and must not contain outer whitespace');
@@ -123,9 +132,15 @@ function review_holder(sql: ReadSql, p: Principal, id: string, manager_id: strin
   if (!review.eligible_holder(p, manager_id))
     throw new PlannerError(
       'validation',
-      "The Reviewer must be the User or the Ticket's direct supervisor (a Manager or The Boss).",
+      "The Reviewer must be the User, the Ticket's direct supervisor (a Manager or The Boss) or an agent.",
       { holder: p, ticket_id: id },
     );
+}
+/** A new choice of an agent. A saved one stays, also when its model goes away later. */
+function usable_agent(sql: ReadSql, p: Principal, machine_id: string) {
+  if (p.kind !== 'agent') return;
+  const { backend_key, model } = agentReviewerChoice(p.id)!;
+  require_usable_model(sql, require_conversation_backend_key(backend_key), model, machine_id);
 }
 export const TICKET_STORED_COLUMNS = [
   'id',
@@ -442,6 +457,29 @@ export function resolve_ticket_draft_context(
   require_manager_takes_tickets(sql, m);
   return { locale, machine_id, launch_configuration, project_id: p };
 }
+/** Who reviews each stage that the Worker type sets, for a Ticket of this supervisor. */
+function workflow_reviewers(
+  workflow: TicketWorkflowDefinition,
+  manager_id: string,
+): Record<string, Principal | null> {
+  const reviewers: Record<string, Principal | null> = {};
+  for (const { id, reviewer } of workflow.stages)
+    if (reviewer !== undefined)
+      reviewers[id] =
+        reviewer === 'none'
+          ? null
+          : reviewer === 'owner'
+            ? OWNER
+            : reviewer === 'supervisor'
+              ? supervisor_with_id(manager_id)
+              : { kind: 'agent', id: reviewer };
+  return reviewers;
+}
+/** The Ticket has its own review plan, so its stages do not name a Reviewer too. */
+function without_reviewers(workflow: TicketWorkflowDefinition): TicketWorkflowDefinition {
+  if (workflow.stages.every((s) => s.reviewer === undefined)) return workflow;
+  return { ...workflow, stages: workflow.stages.map(({ reviewer: _reviewer, ...s }) => s) };
+}
 /** Validate and resolve without inserting a Ticket. Creation rechecks these rules at run time. */
 export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions) {
   const m = o.manager_id ?? CHIEF_ID;
@@ -458,6 +496,8 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
     workflow = preset;
   } else if (workflow.specialist_skill !== null)
     throw new PlannerError('validation', 'a custom workflow cannot select a specialist skill');
+  const set_reviewers = workflow_reviewers(workflow, m);
+  workflow = without_reviewers(workflow);
   if (o.stage_review_questions) workflow = add_review_questions(workflow, o.stage_review_questions);
   validate_workflow(workflow, 'new');
   if (o.stated_ceiling != null) admission.validate_creation_ceiling(o.stated_ceiling);
@@ -485,10 +525,19 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
     if (o.principal.kind === 'ticket')
       admission.validate_worker_creation(o.brief, cap, m, supervisor(tx, o.principal.id));
     plan = initial_reviews(workflow, cap, p);
+    // A Worker must name who reviews its Brief, so its name decides nothing about later stages.
+    if (o.stated_ceiling == null && (o.stated_holder == null || o.principal.kind === 'ticket'))
+      Object.assign(plan, set_reviewers);
+    // Somebody above a Worker always reviews the Brief that it wrote.
+    if (o.principal.kind === 'ticket') plan[initial] = p;
   }
   const { ceiling, ceiling_holder } = review_plan(workflow, initial, plan);
   admission.validate_creation_ceiling(ceiling);
-  for (const p of Object.values(plan)) if (p) review_holder(tx, p, id, m);
+  for (const p of Object.values(plan))
+    if (p) {
+      review_holder(tx, p, id, m);
+      usable_agent(tx, p, context.machine_id);
+    }
   if (o.starting_branch != null) normalizeDefaultBranch(o.starting_branch);
   return { id, m, workflow, preset, context, initial, plan, ceiling, ceiling_holder };
 }
@@ -616,7 +665,11 @@ export function _apply_decision(
       d.ceiling,
       principal_to_json(d.ceiling_holder),
       now,
-      Number(t.recap_stage_changed || (d.stage !== t.stage && !!t.recap.trim())),
+      Number(
+        t.recap_stage_changed ||
+          // A send back leaves the work at the same stage, in a new round.
+          (rounds.newest_round_id(t.workflow, t.stage) !== d.stage && !!t.recap.trim()),
+      ),
       t.id,
     ],
   );
@@ -654,6 +707,11 @@ export function file_current_proposal(
 ): { ticket: Ticket; parts: FiledParts | null } {
   requireAbove(tx, o.principal, proposalTarget(id));
   const t = load_ticket_for_write(tx, id);
+  if (copies_due(t))
+    throw new PlannerError(
+      'retry_later',
+      'Not filed. Regular Staff still copies the files of the proposal that was sent back. File again in a moment.',
+    );
   const wrong_stage =
     o.expected_stage != null &&
     o.expected_stage !== t.stage &&
@@ -740,17 +798,14 @@ export function file_proposal_with_stage(
   const filed_stage = load_ticket_for_write(tx, id).stage;
   return { ...file_current_proposal(tx, id, o), filed_stage };
 }
-function explicit_approval(sql: ReadSql, p: Principal): TicketFieldApproval {
-  let name =
-    p.kind === 'owner'
-      ? 'User'
-      : p.kind === 'chief'
-        ? CHIEF_LABEL
-        : sql.get<{
-            title: string;
-          }>('SELECT title FROM managers WHERE id=?', [p.id])?.title;
+function explicit_approval(sql: ReadSql, p: Principal, done = 'Approved'): TicketFieldApproval {
+  const principal = p.kind === 'reviewer' ? reviewedStage(p.id).agent : p;
+  const name =
+    principal.kind === 'manager'
+      ? sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [p.id])?.title
+      : reviewerLabel(principal);
   if (!name) throw new PlannerError('not_found', 'approving manager not found');
-  return { method: 'explicit_accept', principal: p, display_label: `Approved by ${name}` };
+  return { method: 'explicit_accept', principal, display_label: `${done} by ${name}` };
 }
 /** A decision names the proposal it decides, and that proposal must still be parked. */
 function require_parked(t: Ticket, proposal_id: number | bigint): void {
@@ -796,13 +851,17 @@ export function accept_proposal(
     request_ceiling = alias.id;
   }
   require_parked(t, o.proposal_id);
-  if (o.next_holder) review_holder(tx, o.next_holder, id, t.manager_id);
+  if (o.next_holder) {
+    review_holder(tx, o.next_holder, id, t.manager_id);
+    usable_agent(tx, o.next_holder, t.machine_id);
+  }
+  const approval = explicit_approval(tx, o.principal);
   const d = decisions.decide_accept(t, {
     field,
     next_ceiling: request_ceiling,
     next_holder: o.next_holder ?? null,
     worker_type_definition: t.workflow,
-    approval: explicit_approval(tx, o.principal),
+    approval,
   });
   review_holder(tx, d.ceiling_holder, id, t.manager_id);
   if (o.kickoff_title !== undefined && o.kickoff_title !== t.title)
@@ -819,7 +878,7 @@ export function accept_proposal(
   record_approval(tx, {
     ticket_id: id,
     field,
-    principal: o.principal,
+    principal: approval.principal!,
     method: 'explicit_accept',
     now: o.now,
   });
@@ -847,10 +906,18 @@ export function reject_proposal(
       ticket_id: id,
       field: t.workflow.stages[index(t.workflow, t.stage)]!.gating_field,
     });
-  const d = decisions.decide_reject(t, {
+  const { planned, decision } = decisions.decide_reject(t, {
     principal: o.principal,
     worker_type_definition: t.workflow,
     has_attachments: o.has_attachments,
+    approval: {
+      ...explicit_approval(tx, o.principal, 'Sent back'),
+      method: 'sent_back',
+      sent_back: {
+        operation_id: o.decision_id,
+        ...(o.has_attachments || may_need_copies(tx, t) ? { copies_due: true } : {}),
+      },
+    },
   });
   const note = decision_messages.note_text(tx, t, {
     action: 'sent back',
@@ -859,10 +926,18 @@ export function reject_proposal(
     message: o.message,
     proposal_id: o.proposal_id,
   });
-  _apply_decision(tx, t, d, o.now);
-  step_attempts.open_next_attempt(tx, id, o.now);
+  // The new stage opens the attempt that brings the note.
+  _apply_decision(tx, planned, decision, o.now);
   step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
   return load_ticket_for_write(tx, id);
+}
+/** The copies of a sent back proposal are made, so its next round can start. */
+export function finish_sent_back_files(
+  tx: TransactionSql,
+  id: string,
+  o: SentBackCopies & { now: number },
+): boolean {
+  return record_sent_back_files(tx, load_ticket_for_write(tx, id), o, o.now);
 }
 export function set_ticket_backlog(
   tx: TransactionSql,
@@ -885,8 +960,8 @@ export function set_ticket_backlog(
   return load_ticket_for_write(tx, id);
 }
 /** A note belongs to one Reviewer's review, so a move or the end of the review replaces it. */
-function workflow_after_review(t: Ticket, note = ''): string {
-  return workflow_to_json(with_review_note(t.workflow, t.stage, note));
+function workflow_after_review(t: Ticket): string {
+  return workflow_to_json(with_review_note(t.workflow, t.stage, ''));
 }
 /** What a Worker gets of the stages, as its conversation remembers them. */
 export const stages_for_worker = (workflow: WorkflowDefinition): string =>
@@ -930,6 +1005,8 @@ function write_ticket_edit(
   changes: Record<string, SqlValue>,
   manager_id: string,
   edit: TicketEdit = {},
+  /** Who wrote the note. Absent for the User. */
+  note_by?: string,
 ): Ticket {
   if (manager_id !== t.manager_id) {
     require_manager_takes_tickets(tx, manager_id);
@@ -941,23 +1018,46 @@ function write_ticket_edit(
       ? with_changed_stages(tx, t, edit, supervisor_with_id(manager_id))
       : { planned: t, rest: edit };
   const plan = edit_reviews(planned, rest, manager_id);
-  if (edit.ceiling_holder) review_holder(tx, edit.ceiling_holder, t.id, manager_id);
+  if (edit.ceiling_holder) {
+    review_holder(tx, edit.ceiling_holder, t.id, manager_id);
+    usable_agent(tx, edit.ceiling_holder, t.machine_id);
+  }
   for (const [stage, p] of Object.entries(plan.stage_reviewers))
     if (
       p &&
       (Object.hasOwn(edit.stage_reviewers ?? {}, stage) || !equal(p, t.stage_reviewers[stage]))
-    )
+    ) {
       review_holder(tx, p, t.id, manager_id);
-  const review_moved = !equal(plan.stage_reviewers[t.stage], t.stage_reviewers[t.stage]);
+      if (!equal(p, t.stage_reviewers[stage])) usable_agent(tx, p, t.machine_id);
+    }
+  const moved = Object.keys(plan.stage_reviewers).filter(
+    (stage) => !equal(plan.stage_reviewers[stage], t.stage_reviewers[stage]),
+  );
+  const review_moved = moved.includes(t.stage);
+  const named = Object.keys(edit.stage_reviewers ?? {});
+  const noted = named.length === 1 ? named[0]! : t.stage;
+  const next = plan.stage_reviewers[noted];
   if (
     edit.review_note &&
-    !(t.pending_proposal && review_moved && plan.stage_reviewers[t.stage]?.kind !== 'owner')
+    !(moved.includes(noted) && next && (note_by !== undefined || next.kind !== 'owner'))
   )
     throw new PlannerError(
       'validation',
-      'A review note goes with a move of a waiting review to The Boss or a Manager.',
+      'A review note goes with a move of one review to The Boss, a Manager or an agent.',
     );
-  if (review_moved) changes.workflow_json = workflow_after_review(planned, edit.review_note);
+  if (moved.length)
+    changes.workflow_json = workflow_to_json(
+      moved.reduce(
+        (workflow, stage) =>
+          with_review_note(
+            workflow,
+            stage,
+            stage === noted ? (edit.review_note ?? '') : '',
+            note_by,
+          ),
+        planned.workflow,
+      ),
+    );
   else if (planned !== t) changes.workflow_json = workflow_to_json(planned.workflow);
   // A stage that only moves can change which review is next.
   if (!equal(plan.stage_reviewers, t.stage_reviewers) || plan.ceiling !== t.ceiling) {
@@ -1029,7 +1129,18 @@ export function edit_ticket(
 ): Ticket {
   const t = load_ticket_for_write(tx, id),
     e = o.edit;
-  if (e.review_note && o.principal.kind !== 'owner')
+  if (o.principal.kind === 'reviewer') {
+    require_held_review(t, o.principal);
+    const next = e.stage_reviewers?.[t.stage];
+    if (!next || Object.keys(e.stage_reviewers!).length !== 1)
+      throw new PlannerError('agent_forbidden', 'You can move only the review that waits for you.');
+    // Two agents could pass one review between them without end.
+    if (next.kind === 'agent')
+      throw new PlannerError(
+        'agent_forbidden',
+        `You can move this review only to the User or to ${supervisor_with_id(t.manager_id).kind === 'chief' ? 'The Boss' : 'the Manager'} of the Ticket.`,
+      );
+  } else if (e.review_note && o.principal.kind !== 'owner')
     throw new PlannerError('agent_forbidden', 'Only the User can write a review note.');
   const title = e.title ?? t.title,
     deadline = 'deadline' in e ? e.deadline! : t.deadline;
@@ -1097,7 +1208,60 @@ export function edit_ticket(
       field_ids(t),
     );
   }
-  return write_ticket_edit(tx, t, o.now, changes, manager_id, e);
+  return write_ticket_edit(
+    tx,
+    t,
+    o.now,
+    changes,
+    manager_id,
+    e,
+    o.principal.kind === 'reviewer' ? reviewerLabel(o.principal) : undefined,
+  );
+}
+/** Whether this review still waits for this agent. */
+export function holds_review(t: Ticket, reviewer: Principal): boolean {
+  const { ticket_id, stage, agent } = reviewedStage(reviewer.id);
+  return (
+    t.id === ticket_id &&
+    t.stage === stage &&
+    t.pending_proposal !== null &&
+    same_principal(t.ceiling_holder, agent)
+  );
+}
+/** An agent that reviews acts on the one proposal that waits for it, and on nothing else. */
+export function require_held_review(t: Ticket, reviewer: Principal): void {
+  if (!holds_review(t, reviewer))
+    throw new PlannerError(
+      'agent_forbidden',
+      'This review does not wait for you any more. Nothing changed. End your turn.',
+      { ticket_id: t.id },
+    );
+}
+/** The agent cannot review, so the Ticket's own supervisor takes the review with the reason. */
+export function hand_over_review(
+  tx: TransactionSql,
+  id: string,
+  o: { reviewer: Principal; reason: string; now: number },
+): void {
+  const t = load_ticket_for_write(tx, id);
+  if (!holds_review(t, o.reviewer)) return;
+  const { review_note, review_note_by } = t.workflow.stages[index(t.workflow, t.stage)]!;
+  const kept = (review_note ?? '').split(/\r?\n/).filter((line) => line.trim());
+  write_ticket_edit(
+    tx,
+    t,
+    o.now,
+    {},
+    t.manager_id,
+    {
+      stage_reviewers: { [t.stage]: supervisor_with_id(t.manager_id) },
+      review_note: [
+        `${reviewerLabel(o.reviewer)} did not finish this review. ${o.reason}`,
+        ...kept.map((line) => `From ${review_note_by ?? 'the User'}: ${line.trim()}`),
+      ].join('\n'),
+    },
+    'Regular Staff',
+  );
 }
 export function classify_ticket(
   tx: TransactionSql,
@@ -1429,6 +1593,10 @@ export function delete_ticket_records(
   capture_gate(tx, { ticket_id: id, active: false, now: o.now });
   // A Worker that did not stop yet can do nothing more in Panels.
   revoke_agents(tx, { kind: 'ticket', id, conversation_id: t.conversation_id }, o.now);
+  for (const agent of review_agents(tx, id)) {
+    revoke_agents(tx, agent, o.now);
+    forget_review_agent(tx, agent.id);
+  }
   end_messages_without_conversation(tx, { kind: 'ticket', id }, 'refused');
   tx.run('DELETE FROM tickets WHERE id=?', [id]);
   forget_notification_subject(tx, 'ticket', id);

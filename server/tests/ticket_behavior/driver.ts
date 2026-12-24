@@ -36,7 +36,11 @@ import { WAITS } from '../../stalls/registry.ts';
 import { Mover } from '../../needs/mover.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
 import { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
-import { issue_launch_token } from '../../agent_identity/data.ts';
+import {
+  issue_launch_token,
+  REVIEWER_KEY_PREFIX,
+  reviewer_agent_key,
+} from '../../agent_identity/data.ts';
 import { message_content_text } from '../../conversation/message_content.ts';
 import {
   BackendPromptRejected,
@@ -84,7 +88,8 @@ export const START = '2026-12-01T09:00:00+00:00';
 export type Holder = 'owner' | 'chief' | { manager: string };
 export type Supervisor = 'chief' | { manager: string };
 /** Who received a prompt. */
-export type Recipient = `ticket:${string}` | `manager:${string}` | 'chief' | 'unknown';
+export type Recipient =
+  `ticket:${string}` | `manager:${string}` | `reviewer:${string}` | 'chief' | 'unknown';
 /** What a prompt is for. Cases match kinds, so a reworded prompt changes `classify` only. */
 export type DeliveryKind =
   /** A Worker step: the stage's instruction, after any decision text. */
@@ -132,6 +137,8 @@ export interface Actor {
   ): Promise<Response>;
   /** The CLI's `ticket show` of the Worker's own Ticket. */
   show(ticket: string): Promise<Response>;
+  /** What the Ticket page reads. */
+  workspace(ticket: string): Promise<Response>;
   /** Approve the parked proposal. The final approval takes no ceiling. */
   approve(
     ticket: string,
@@ -192,6 +199,8 @@ export interface World {
   readonly command_stops: readonly CommandRunStopRequest[];
   /** The machine reports how the Ticket's newest run ended. By default: exit 0 with output. */
   end_command(ticket: string, ended?: Partial<CommandRunEnded>): void;
+  /** The path of a file in the Ticket folder. */
+  ticket_file(ticket: string, path: string): string;
   /** Give a stage of the Ticket parts. No command can do this yet. */
   set_structure(ticket: string, stage: string, structure: ProposalStructure): void;
   /** The owner saves a key in the home's credential store. */
@@ -215,6 +224,14 @@ export interface World {
   ): Promise<{ piece: SentPiece; check: (conversation: string) => Promise<void> }>;
   /** The Ticket's own Worker. It needs a conversation. */
   worker(ticket: string): Actor;
+  /** The agent that `to` of a delivery names. */
+  reviewer(id: string): Actor;
+  end_reviewer_turn(id: string, ending: 'completed' | 'failed'): Promise<void>;
+  reviewer_turn_running(id: string): Promise<boolean>;
+  /** Whether the home's machine code can start an agent that reviews. */
+  machine_starts_reviewers(able: boolean): void;
+  /** Every new conversation fails with an unexpected error, until the answer is called. */
+  break_starts(message: string): () => void;
   create_manager(title?: string): Promise<string>;
   archive_manager(id: string): Promise<Response>;
   /** Create a Ticket as the owner. Its Brief is approved at creation. */
@@ -434,6 +451,8 @@ function recipient_of(reader: ReadAccess, conversation_id: string): Recipient {
       [conversation_id],
     )?.agent_key;
     if (agent === 'manager_chief') return 'chief';
+    if (agent?.startsWith(REVIEWER_KEY_PREFIX))
+      return `reviewer:${agent.slice(REVIEWER_KEY_PREFIX.length)}` as const;
     if (agent?.startsWith('manager_')) return `manager:${agent.slice('manager_'.length)}` as const;
     return 'unknown';
   });
@@ -492,7 +511,7 @@ export async function open_world(): Promise<World> {
         : (/\b(t_[a-z0-9]{8})\b/.exec(text)?.[1] ?? null);
       const kind = classify(text);
       const stage =
-        kind === 'step_opener' ? (/It is at Stage '([a-z_]+)'/.exec(text)?.[1] ?? null) : null;
+        kind === 'step_opener' ? (/It is at Stage '([a-z0-9_]+)'/.exec(text)?.[1] ?? null) : null;
       deliveries.push({ to, how, kind, ticket, stage, text });
     } catch (error) {
       recorder_failures.push(error);
@@ -598,6 +617,7 @@ export async function open_world(): Promise<World> {
     };
     return {
       show: (ticket) => as('GET', `/tickets/${ticket}/worker-self`),
+      workspace: (ticket) => as('GET', `/tickets/${ticket}/workspace`),
       propose: (ticket, body = 'Proposal.', options = {}) =>
         as('POST', `/tickets/${ticket}/propose`, {
           body,
@@ -781,6 +801,8 @@ export async function open_world(): Promise<World> {
         ),
       );
     },
+    ticket_file: (ticket, path) =>
+      join(dirname(current.context.config.db_path), 'files', 'tickets', ticket, path),
     set_structure(ticket, stage, structure) {
       current.context.database.write((tx) => {
         const { workflow } = ticket_data.read_ticket(tx, ticket);
@@ -857,7 +879,25 @@ export async function open_world(): Promise<World> {
       };
     },
     manager: (id) => actor(() => token(agent_conversation(manager_agent_key(id)), `Manager ${id}`)),
+    reviewer: (id) =>
+      actor(() => token(agent_conversation(reviewer_agent_key(id)), `Reviewer ${id}`)),
     worker: (ticket) => actor(() => token(ticket_conversation(ticket), `the Worker of ${ticket}`)),
+    end_reviewer_turn: (id, ending) => end(agent_conversation(reviewer_agent_key(id)), ending),
+    reviewer_turn_running: (id) => running(agent_conversation(reviewer_agent_key(id))),
+    machine_starts_reviewers(able) {
+      current.context.database.write((tx) =>
+        tx.run(
+          "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.starts_reviewers',json(?)) WHERE machine_id=?",
+          [String(able), HOME_MACHINE_ID],
+        ),
+      );
+    },
+    break_starts(message) {
+      const start = vi
+        .spyOn(current.context.conversationSystem!, 'start_conversation')
+        .mockRejectedValue(new Error(message));
+      return () => start.mockRestore();
+    },
     async create_manager(title = 'Behavior Manager') {
       const body = ok(
         await call(

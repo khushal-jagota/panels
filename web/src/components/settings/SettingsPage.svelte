@@ -4,7 +4,7 @@
   import PageLine from "../pageHeader/PageLine.svelte";
   import "./settings.css";
 
-  /* The frame of every Settings page: the top line ("Settings", or "Settings · Staff" on a
+  /* The frame of every Settings page: the top line ("Settings", or "Settings, Staff" on a
      detail page), the title row with the page's own actions, the line under the title, then
      the page. A phone shows a back button instead of the place. */
   let { title, parent, head, actions, meta, sub, children }: {

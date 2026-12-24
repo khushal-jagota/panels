@@ -35,7 +35,7 @@ import { now_ms } from './clock.ts';
 import { CommandSettlementReason } from './contracts.ts';
 import type { WireValue } from './contracts.ts';
 import { ExecutorStore } from './data/runs.ts';
-import type { ChildOwner } from './data/runs.ts';
+import { workspace_ticket, type ChildOwner } from './data/runs.ts';
 import { agents_to_stop_again, is_revoked } from './data/agent_revocation.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import {
@@ -182,15 +182,17 @@ export class MachineRuns {
   ): WireValue<'WorkspaceRepository'> | null => {
     this.admit();
     const owner = this.require_current_owner(start);
-    if (owner.kind !== 'ticket') return null;
-    return this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
+    const ticket_id = workspace_ticket(owner);
+    if (ticket_id === null) return null;
+    return this.database.read((sql) => read_ticket_workspace_repository(sql, ticket_id));
   };
   /** After a move, each start brings the files or the home until the machine has them all. */
   private awaited_files = (start: ResolvedConversationStart) => {
     this.admit();
     const owner = this.require_current_owner(start);
     if (owner.kind === 'conversation') return {};
-    if (owner.kind !== 'ticket') {
+    const ticket_id = workspace_ticket(owner);
+    if (ticket_id === null) {
       const request = this.database.read((sql) => awaited_home_request(sql, owner.id));
       // Older machine code would start the agent in an empty home.
       if (request.home_list !== undefined && !this.presence.brings_homes())
@@ -199,7 +201,7 @@ export class MachineRuns {
         );
       return request;
     }
-    const request = this.database.read((sql) => moved_files_request(sql, owner.id));
+    const request = this.database.read((sql) => moved_files_request(sql, ticket_id));
     // Older machine code would start the Worker without the files.
     if (request.bring_ticket_files && !this.presence.brings_ticket_files())
       throw new BackendSpawnFailed(
@@ -247,6 +249,11 @@ export class MachineRuns {
           "Machine runs require the Ticket's current conversation identity",
         );
       return { kind: 'ticket', id: principal.id };
+    }
+    if (actor === 'reviewer') {
+      if (principal?.kind !== 'reviewer')
+        throw new BackendSpawnFailed('This review does not need its agent any more');
+      return { kind: 'reviewer', id: principal.id };
     }
     if (actor === 'chief') {
       if (principal?.kind !== 'chief')

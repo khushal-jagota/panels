@@ -146,7 +146,7 @@ function filePart(piece: Extract<DrawnPiece, { piece: "file" }>, at: number, con
   }
   return { part: "card", card: {
     icon: "file", title: piece.file_name, fileName: piece.file_name,
-    detail: `${friendlyFileType(piece.file_name, piece.media_type)} · ${byteSizeText(sent ? base64DecodedByteCount(piece.data) : piece.byte_count)}`,
+    detail: `${friendlyFileType(piece.file_name, piece.media_type)}, ${byteSizeText(sent ? base64DecodedByteCount(piece.data) : piece.byte_count)}`,
     open: kind === "download" || sent ? null : previewHashHref({ kind: "conversation-file", href, fileName: piece.file_name }),
     download: { href, fileName: piece.file_name }
   } };

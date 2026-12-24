@@ -163,7 +163,10 @@ export function unassociated_send(runtime: ConversationHttpRuntime, conversation
   );
   const record = runtime.record.store.read_conversation(conversation_id);
   const actor = new Map(record?.identity_environment_variables ?? []).get('PLAN_ACTOR');
-  if (associated || (actor !== undefined && ['worker', 'chief', 'manager'].includes(actor)))
+  if (
+    associated ||
+    (actor !== undefined && ['worker', 'reviewer', 'chief', 'manager'].includes(actor))
+  )
     throw new HttpError(409, 'employee conversations accept messages only through Send Message');
 }
 async function state_json(runtime: RecordedConversationHttpRuntime, conversation_id: string) {

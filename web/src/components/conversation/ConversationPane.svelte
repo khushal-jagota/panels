@@ -282,7 +282,7 @@
    *  name a tool or command, so it reads the same in Focus and Full. */
   function stateFacts() {
     return {
-      readOnly,
+      readOnly: readOnly && !running,
       activityUncertain,
       activity,
       waitingFor: askWaitingFor(reader?.status),
@@ -463,7 +463,7 @@
     const when = Number.isNaN(started.valueOf())
       ? "Unknown date"
       : started.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-    return `${when} · ${entry.conversation_id}`;
+    return `${when} (${entry.conversation_id})`;
   }
 
   function openConversation(event: Event): void {
@@ -555,7 +555,7 @@
               >
                 <option value={CURRENT_CONVERSATION}>
                   {selectedPastConversationId === null && !conversationExists
-                    ? "Current · new conversation"
+                    ? "Current (new conversation)"
                     : "Current conversation"}
                 </option>
                 {#each pastConversations as entry (entry.conversation_id)}
@@ -714,7 +714,7 @@
   {/snippet}
   {#if readOnly}
     <div class="conversation-read-only" data-conversation-read-only-notice>
-      {#if readOnlyNotice}{@render readOnlyNotice()}{:else}Past conversation · read only{/if}
+      {#if readOnlyNotice}{@render readOnlyNotice()}{:else}Past conversation, read only{/if}
     </div>
   {:else}
     <ConversationComposer

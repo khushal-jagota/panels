@@ -50,7 +50,7 @@ struct ReviewProposalCard: View {
                             .padding(.horizontal, -12).padding(.top, -10)
                         ProposalContent(proposal: proposal, lead: true, bleed: 14)
                         CommandRunLine(proposal: proposal, ticketID: ticket.id)
-                        if proposal.field == "brief" {
+                        if proposal.isBrief {
                             WorkerSetupLine(ticket: ticket, refresh: refresh)
                         }
                     }

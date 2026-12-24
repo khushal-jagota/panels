@@ -12,6 +12,7 @@ import type { TicketDeletion, TicketDeletionPreview } from './contracts.ts';
 import { apply } from './core/apply.ts';
 import { read_deletion_subject } from './data/index.ts';
 import { deletion_blocks } from './data/blocks.ts';
+import { review_agents } from '../agent_identity/review_agents.ts';
 
 function inspect(
   sql: ReadSql,
@@ -102,7 +103,10 @@ export function delete_ticket(
     return with_agents_stopped(
       conversations,
       {
-        agents: [{ kind: 'ticket', id, conversation_id }],
+        agents: [
+          { kind: 'ticket', id, conversation_id },
+          ...database.read((sql) => review_agents(sql, id)),
+        ],
         origin: { reason: 'ticket_deleted', principal },
         for_good: true,
       },
@@ -110,10 +114,11 @@ export function delete_ticket(
         database.write((tx) => {
           // A restart that ends during the stop changes the conversation. The delete goes on.
           const current = inspect(tx, id, principal, confirmation, { conversation_id }).ticket;
-          return {
-            value: apply(tx, 'delete', id, { principal, now: now() }),
-            conversation_ids: [current.conversation_id],
-          };
+          const conversation_ids = [
+            current.conversation_id,
+            ...review_agents(tx, id).map((agent) => agent.conversation_id),
+          ];
+          return { value: apply(tx, 'delete', id, { principal, now: now() }), conversation_ids };
         }),
     );
   });

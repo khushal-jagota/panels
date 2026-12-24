@@ -242,6 +242,7 @@ export class MachineLeaseLoop {
       manager_workspace_handoff: true,
       brings_ticket_files: true,
       brings_homes: true,
+      starts_reviewers: true,
       removes_itself: true,
       ...(this.options.holds_old_server ? { holds_old_server: true } : {}),
       ...(this.options.simulators

@@ -23,9 +23,13 @@ import * as data from './data/index.ts';
 import { read_machine } from '../machines/data.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_decision } from './data/step_attempts.ts';
+import { review_agents } from '../agent_identity/review_agents.ts';
+import type { ReviewConversation } from '../shared/ticketWorkspace.ts';
+import { reviewedStage } from '../shared/agentReviewer.ts';
 import { filed_card, filed_texts_for_agents } from './data/filed_texts.ts';
 import { shown_pages } from './data/shown_content.ts';
 import { isDeepStrictEqual } from 'node:util';
+import { stage_before } from './logic/rules/rounds.ts';
 import { stage_line } from './logic/rules/stage_changes.ts';
 import { stage_owner_label } from '../worker_types/guidance.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
@@ -215,8 +219,7 @@ export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number)
 function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
   const decision = current_decision(sql, ticket);
   if (decision !== null) return { ...decision };
-  const { stages } = ticket.workflow;
-  const before = stages[stages.findIndex((stage) => stage.id === ticket.stage) - 1];
+  const before = stage_before(ticket.workflow, ticket.stage);
   const field = before?.gating_field ?? null;
   const approval = field === null ? undefined : ticket.field_approvals[field];
   if (field === null || approval === undefined || approval.method === 'unknown') return null;
@@ -231,6 +234,18 @@ function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
     attachment_count: 0,
     delivery: null,
   };
+}
+export function review_conversations(sql: ReadSql, ticket_id: string): ReviewConversation[] {
+  return review_agents(sql, ticket_id)
+    .map(({ id, conversation_id }) => {
+      const { stage, agent } = reviewedStage(id);
+      const { created_at } = sql.get<{ created_at: number }>(
+        'SELECT created_at FROM conversations WHERE conversation_id=?',
+        [conversation_id],
+      )!;
+      return { stage, reviewer: agent, conversation_id, created_at };
+    })
+    .sort((a, b) => a.created_at - b.created_at);
 }
 export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Principal): Json {
   const broken = broken_ticket(sql, id);
@@ -263,6 +278,8 @@ export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Pri
       'SELECT tc.conversation_id,c.created_at FROM ticket_conversations tc JOIN conversations c ON c.conversation_id=tc.conversation_id WHERE tc.ticket_id=? ORDER BY c.created_at,tc.conversation_id',
       [id],
     ),
+    /** Oldest first. A stage has two when its review moved from one agent to another. */
+    review_conversations: review_conversations(sql, id),
   };
   return summary.blocked ? { ...result, blocker_summary: blocker_summary_json(summary) } : result;
 }
@@ -276,8 +293,10 @@ export function list_tickets(
   const clauses: string[] = [],
     params: string[] = [];
   if (stage !== null) {
-    clauses.push('t.stage=?');
-    params.push(stage);
+    clauses.push(
+      "(t.stage=? OR EXISTS(SELECT 1 FROM json_each(t.workflow_json,'$.stages') s WHERE json_extract(s.value,'$.id')=t.stage AND json_extract(s.value,'$.repeats')=?))",
+    );
+    params.push(stage, stage);
   }
   if (project_id !== null) {
     clauses.push('t.project_id=?');
@@ -400,6 +419,16 @@ function summary_row(row: SummaryRecord, v: Json): Json {
     recap_stage_changed: Boolean(v.recap_stage_changed),
   };
 }
+/** A Ticket in a new round of a stage is also at that stage. */
+function at_stage(sql: ReadSql, id: string, stage: string, named: readonly string[]): boolean {
+  if (named.includes(stage)) return true;
+  if (!/_\d+$/.test(stage)) return false;
+  const row = sql.get<{ repeats: string | null }>(
+    "SELECT json_extract(s.value,'$.repeats') AS repeats FROM tickets t,json_each(t.workflow_json,'$.stages') s WHERE t.id=? AND json_extract(s.value,'$.id')=t.stage",
+    [id],
+  );
+  return !!row?.repeats && named.includes(row.repeats);
+}
 function in_manager(filters: { manager: LegacyTicketListFilters['manager'] }, v: Json): boolean {
   return (
     !filters.manager ||
@@ -462,8 +491,9 @@ export function list_ticket_summaries_by_flags(
       continue;
     if (!filters.include_terminal && v.terminal) continue;
     if (
-      (filters.stages.length && !filters.stages.includes(String(v.stage))) ||
-      filters.excluded_stages.includes(String(v.stage))
+      (filters.stages.length && !at_stage(sql, row.id, String(v.stage), filters.stages)) ||
+      (filters.excluded_stages.length &&
+        at_stage(sql, row.id, String(v.stage), filters.excluded_stages))
     )
       continue;
     if (filters.search) {
@@ -560,8 +590,9 @@ export function list_ticket_summaries(
     if (filters.worker_types.length && !filters.worker_types.includes(String(v.worker_type)))
       continue;
     if (
-      (filters.stages.length && !filters.stages.includes(String(v.stage))) ||
-      filters.excluded_stages.includes(String(v.stage))
+      (filters.stages.length && !at_stage(sql, row.id, String(v.stage), filters.stages)) ||
+      (filters.excluded_stages.length &&
+        at_stage(sql, row.id, String(v.stage), filters.excluded_stages))
     )
       continue;
     const settled_need = settled_ticket_group(v);

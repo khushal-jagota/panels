@@ -67,7 +67,8 @@ export function conversation_machine_refusal(
   sql: ReadSql,
   conversation_id: string,
 ): PlannerError | null {
-  if (canonical_principal(sql, conversation_id)?.kind === 'ticket') return null;
+  const kind = canonical_principal(sql, conversation_id)?.kind;
+  if (kind === 'ticket' || kind === 'reviewer') return null;
   const machine_id = conversation_machine_id(sql, conversation_id);
   if (machine_id === null) return null;
   const never = machine_never_joins_refusal(machine_id, sql, { conversation_id });

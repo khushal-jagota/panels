@@ -20,7 +20,7 @@ import type { CancellationOrigin } from '../conversation/cancellations.ts';
  * recipient that a message cannot reach waits, longer each time, and holds up nobody else. Its
  * wait ends early when what the next try depends on changes.
  */
-import type { Database } from '../core/database/contracts.ts';
+import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
@@ -31,6 +31,7 @@ import {
 } from '../conversation/contracts.ts';
 import { AUTOMATIC_START_INTERVAL_SECONDS } from '../conversation/start_admission/config.ts';
 import { text_message_content } from '../conversation/message_content.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import {
@@ -45,7 +46,12 @@ import { manager_lifecycle_lock } from '../managers/service.ts';
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { automatic_ticket_admitted } from '../runtime/automatic_work.ts';
+import { reviewer_agent_key } from '../agent_identity/data.ts';
+import { reviewedStage } from '../shared/agentReviewer.ts';
+import { apply } from '../tickets/core/apply.ts';
 import * as tickets_data from '../tickets/data/index.ts';
+import { tickets_with_copies_due } from '../tickets/data/sent_back_files.ts';
+import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
 import {
   start_ready_worker_step,
@@ -65,6 +71,8 @@ import * as needs from './data.ts';
 export const NOTICE_SENDER_LABEL = 'Regular Staff';
 /** Each try has a new submission. The recipient keeps one place in the line of starts. */
 const NOTICE_PREPARATION_PREFIX = 'notice_preparation:';
+/** Waits double from 5 seconds, so the fifth failed start in a row hands the review over. */
+const LONGEST_REVIEW_WAIT_SECONDS = 40;
 
 export interface MoverOptions {
   database: Database;
@@ -113,7 +121,23 @@ interface NoticeRoute {
   readonly send: (current: string | null) => Promise<conversation_start.DeliveredMessage>;
 }
 
+const MAY_NOT_HAVE_ARRIVED = 'Its message can have failed to arrive.';
+
 type NoticeOutcome = 'sent' | 'not_sent' | 'no_start_place';
+
+/** An agent that cannot start does not decide, so the Ticket's supervisor takes its review. */
+function hand_over_review(
+  tx: TransactionSql,
+  recipient: NoticeRecipient,
+  reason: string,
+  now: number,
+): void {
+  if (recipient.kind !== 'reviewer') return;
+  const reviewer = { kind: recipient.kind, id: recipient.id };
+  const { ticket_id } = reviewedStage(recipient.id);
+  if (!tx.get('SELECT 1 FROM tickets WHERE id=?', [ticket_id])) return;
+  apply(tx, 'review_handed_over', ticket_id, { reviewer, reason, now });
+}
 
 /** Send one notice submission. A failure at any place returns its notices to wait. */
 async function deliver_notices(
@@ -124,9 +148,19 @@ async function deliver_notices(
     return await send_submission(submission, options);
   } catch (error) {
     if (!options.signal.aborted && !(error instanceof ConversationStartAborted))
-      owned_database(options.database, options.assert_database_owned).write((tx) =>
-        needs.submission_failed(tx, submission.submission_id, options.clock.nowUnix()),
-      );
+      owned_database(options.database, options.assert_database_owned).write((tx) => {
+        const now = options.clock.nowUnix();
+        const wait = needs.submission_failed(tx, submission.submission_id, now);
+        const hand_over = (reason: string) =>
+          hand_over_review(tx, submission.recipient, reason, now);
+        // Another try of the same choice fails too, such as one whose model is turned off now.
+        if (error instanceof PlannerError && error.code !== 'retry_later') hand_over(error.message);
+        else if (wait === null) hand_over(MAY_NOT_HAVE_ARRIVED);
+        else if (!(error instanceof PlannerError) && wait > LONGEST_REVIEW_WAIT_SECONDS)
+          hand_over(
+            `It could not start. ${error instanceof Error ? error.message : String(error)}`,
+          );
+      });
     throw error;
   }
 }
@@ -159,6 +193,7 @@ async function send_submission(
     signal,
     sender_message_id: submission.submission_id,
   };
+  const created_conversation_id = conversation_start.new_conversation_id();
   let route: NoticeRoute;
   try {
     if (recipient.kind === 'ticket') {
@@ -178,8 +213,31 @@ async function send_submission(
             {
               ...common,
               conversation_id: current,
-              created_conversation_id: conversation_start.new_conversation_id(),
+              created_conversation_id,
               now: now(),
+            },
+          ),
+      };
+    } else if (recipient.kind === 'reviewer') {
+      const { ticket_id, agent } = reviewedStage(recipient.id);
+      const agent_key = reviewer_agent_key(recipient.id);
+      const ticket = database.read((sql) => tickets_data.read_ticket(sql, ticket_id));
+      route = {
+        lock: `agent:${agent_key}`,
+        machine_id: ticket.machine_id,
+        work_class: 'worker',
+        current: () => conversation_start.read_agent_conversation(database, agent_key),
+        send: (current) =>
+          conversation_start.send_to_agent_conversation(
+            conversation_system,
+            database,
+            agent_key,
+            content,
+            conversation_start.reviewer_resolve(database, ticket, agent),
+            {
+              ...common,
+              conversation_id: current,
+              created_conversation_id,
             },
           ),
       };
@@ -216,7 +274,7 @@ async function send_submission(
             {
               ...common,
               conversation_id: current,
-              created_conversation_id: conversation_start.new_conversation_id(),
+              created_conversation_id,
               required_manager_id,
             },
           ),
@@ -230,7 +288,11 @@ async function send_submission(
       return 'not_sent';
     }
     // Saved settings name a backend this build lacks. The notices wait for a new choice.
-    if (error instanceof PlannerError && error.message === 'unknown agent backend') {
+    if (
+      recipient.kind !== 'reviewer' &&
+      error instanceof PlannerError &&
+      error.message === 'unknown agent backend'
+    ) {
       database.write((tx) => needs.submission_failed(tx, submission.submission_id, now()));
       return 'not_sent';
     }
@@ -246,6 +308,19 @@ async function send_submission(
         check();
         // A recipient that is about to stop refuses every message. Its notices wait: it can stay.
         if (database.read((sql) => recipient_lifecycle(sql, recipient).retiring)) {
+          database.write(
+            (tx) => needs.return_submission(tx, submission.submission_id, now(), { wait: 'short' }),
+            { changeSignal: 'silent' },
+          );
+          return 'not_sent';
+        }
+        // Older machine code would start the agent as the Ticket's Worker. The review waits for
+        // the machine's update.
+        if (
+          recipient.kind === 'reviewer' &&
+          database.read((sql) => read_presence(sql, route.machine_id))?.lease?.starts_reviewers !==
+            true
+        ) {
           database.write(
             (tx) => needs.return_submission(tx, submission.submission_id, now(), { wait: 'short' }),
             { changeSignal: 'silent' },
@@ -299,15 +374,24 @@ async function send_submission(
           starts?.uncertain(submission.submission_id);
         // The ledger settles a fate it recorded. These settle again harmlessly.
         if (fate instanceof PromptDeliveryRefused || fate instanceof PromptDeliverySuppressed) {
-          database.write((tx) =>
-            needs.settle_submission(tx, submission.submission_id, 'refused', now()),
-          );
+          const refusal =
+            fate instanceof PromptDeliveryRefused &&
+            conversation_start.refusal_words(
+              database,
+              delivered.conversation_id ?? created_conversation_id,
+              fate,
+            );
+          database.write((tx) => {
+            needs.settle_submission(tx, submission.submission_id, 'refused', now());
+            if (refusal) hand_over_review(tx, recipient, refusal, now());
+          });
           return 'not_sent';
         }
         if (fate instanceof PromptDeliveryUncertain) {
-          database.write((tx) =>
-            needs.settle_submission(tx, submission.submission_id, 'uncertain', now()),
-          );
+          database.write((tx) => {
+            needs.settle_submission(tx, submission.submission_id, 'uncertain', now());
+            hand_over_review(tx, recipient, MAY_NOT_HAVE_ARRIVED, now());
+          });
           return 'not_sent';
         }
         return 'sent';
@@ -378,6 +462,7 @@ export class Mover {
     if (this.options.steps) {
       await this.stop_turns();
       await this.stop_unowned_command_runs();
+      this.copy_sent_back_files();
       started.push(...this.start_steps());
       try {
         this.send_memory_notices();
@@ -454,6 +539,39 @@ export class Mover {
       } catch (error) {
         console.error(`a command run could not be stopped (ticket=${run.ticket_id})`, error);
       }
+    }
+  }
+  /** The next round of each of these Tickets waits for its copies. The write at the end wakes the mover. */
+  private copy_sent_back_files(): void {
+    const { database, clock, workspace_context, conversation_system } = this.options;
+    for (const ticket_id of database.read(tickets_with_copies_due)) {
+      const key = `sent_back_files:${ticket_id}`;
+      if (this.in_flight.has(key)) continue;
+      const work = copy_sent_back_files(
+        owned_database(database, this.options.assert_database_owned),
+        workspace_context.db_path,
+        this.options.steps?.upload_service,
+        ticket_id,
+        () => clock.nowUnix(),
+        (write) =>
+          conversation_system.write_admission.lease('save', async (admitted) => {
+            if (admitted) write();
+          }),
+      );
+      this.in_flight.set(key, work);
+      this.tasks.add(work);
+      void work
+        .catch((error) => {
+          if (!this.stopped)
+            console.error(
+              `files of a sent back proposal were not copied (ticket=${ticket_id})`,
+              error,
+            );
+        })
+        .finally(() => {
+          this.in_flight.delete(key);
+          this.tasks.delete(work);
+        });
     }
   }
   private ready_ticket_ids(destinations: Map<string, string>): string[] {
@@ -610,7 +728,9 @@ export class Mover {
         this.options.workspace_context.automatic_tickets_created_after,
     };
     const starts = conversation_system.start_admission;
-    const sending = [...this.in_flight.keys()].filter((key) => !key.startsWith('ticket:')).length;
+    const sending = [...this.in_flight.keys()].filter(
+      (key) => !key.startsWith('ticket:') && !key.startsWith('sent_back_files:'),
+    ).length;
     let remaining_starts = (starts?.limit ?? Infinity) - sending;
     const submissions: needs.NoticeSubmission[] = [];
     for (const recipient of database.read((sql) => needs.notice_recipients(sql, read_options))) {

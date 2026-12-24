@@ -20,7 +20,8 @@
 </script>
 
 <script lang="ts">
-  import { reviewerLabel } from "../lib/ceilingHolder";
+  import { is_brief_field } from "../../../server/shared/workflow";
+  import { ownAgentValue, reviewerLabel } from "../lib/ceilingHolder";
   import Button from "./Button.svelte";
   import BriefConfiguration from "./BriefConfiguration.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
@@ -168,7 +169,7 @@
     }), text, onAccept);
   }
   async function sendBack(message: string): Promise<void> {
-    if (proposal.field === "brief" || locked || !canReturn || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments)) return;
+    if (is_brief_field(proposal.field) || locked || !canReturn || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments)) return;
     await decide(buildProposalSendBackDecision({
       proposal: { proposal_id: proposal.proposal_id },
       message,
@@ -208,7 +209,7 @@
 
 {#snippet picker()}
   <CeilingPicker externalTrigger newStage={stage} {lifecycle} {ceiling} {holder} {manager} below={!composerOnly} pendingStage={stage}
-    reviewers={plan} approvalCeiling={nextCeiling} bind:controller={scopePicker}
+    reviewers={plan} agent={briefDetail && ownAgentValue(briefDetail)} approvalCeiling={nextCeiling} bind:controller={scopePicker}
     holderLabel={(value) => value && value.kind !== "owner" ? reviewerLabel(value) : "You"} onComplete={(change) => void sendApproval(change)} />
 {/snippet}
 
@@ -217,7 +218,7 @@
 {/snippet}
 
 {#snippet notices()}
-  {#if proposal.field !== "brief" && !canReturn}<p class="return-unavailable" data-return-unavailable>{returnUnavailableReason}</p>{/if}
+  {#if !is_brief_field(proposal.field) && !canReturn}<p class="return-unavailable" data-return-unavailable>{returnUnavailableReason}</p>{/if}
   {#if visibleError}<ErrorLine error={visibleError} />{/if}
 {/snippet}
 
@@ -233,12 +234,11 @@
   {#if !composerOnly && proposal.command_run}
     <p class="command-run" data-command-run>
       <span data-proposed-by>Proposed by the command</span>
-      <span aria-hidden="true">·</span>
       <a href={`/files/tickets/${encodeURIComponent(ticketId)}/artifacts/${proposal.command_run.run_record}/run.json`} target="_blank" rel="noopener">Run record</a>
       {#if proposal.command_run.checkout_changed}<span class="checkout-changed" data-checkout-changed>Checkout changed during the run</span>{/if}
     </p>
   {/if}
-  {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
+  {#if !composerOnly && is_brief_field(proposal.field) && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
   <div class="revision" hidden={!!made} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
@@ -255,7 +255,7 @@
         <span class="decision-made" role="status">{@render mark(made.command.decision)}<b>{madeWord(made)}</b><span>{offline ? "Goes when you're back online." : made.held ? "Waits to be sent." : "Sending…"}</span></span>
         {#if canUndo}<Button variant="secondary" data-undo-decision onclick={() => void undo()}>Undo</Button>{/if}
       {:else}
-      {#if proposal.field !== "brief"}
+      {#if !is_brief_field(proposal.field)}
         <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={locked || !canReturn || holdDecisions || attachmentReadBusy}
           onclick={() => void sendItBack()}>{@render mark("send_back")}Send back</Button>
       {/if}

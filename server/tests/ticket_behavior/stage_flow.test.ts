@@ -1,5 +1,18 @@
-import { expect, test } from 'vitest';
-import { open_world } from './driver.ts';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { expect, test, vi } from 'vitest';
+import { readable_decision } from '../../ios_compatibility/agent_reviewers.ts';
+import { open_world, type World } from './driver.ts';
+
+const disk = vi.hoisted(() => ({ full: false }));
+vi.mock('node:fs/promises', async (original) => {
+  const files = await original<typeof import('node:fs/promises')>();
+  return {
+    ...files,
+    statfs: async (path: string) =>
+      disk.full ? { bavail: 0, bsize: 4096 } : await files.statfs(path),
+  };
+});
 
 test('the Chief hears an early review move before the current stage auto-approves', async () => {
   const world = await open_world();
@@ -186,6 +199,8 @@ test('an approval opens the next step with the decision in one prompt (#23)', as
 
 test('a send back returns the Ticket to the same step with the full long note, also after a conversation reset', async () => {
   const world = await open_world();
+  await each_round_keeps_its_text_files_and_note(world);
+  world.take();
   const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
   await world.settle();
   await world.work(ticket, 'First try.');
@@ -195,13 +210,13 @@ test('a send back returns the Ticket to the same step with the full long note, a
   expect((await world.owner.send_back(ticket, guidance)).status).toBe(200);
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
-    stage: 'needs_what_changes',
+    stage: 'needs_what_changes_2',
     pending_proposal: null,
     ticket_status: 'agent_owned',
   });
   const [opener, ...rest] = world.take();
   expect(rest).toEqual([]);
-  expect(opener).toMatchObject({ kind: 'step_opener', stage: 'needs_what_changes' });
+  expect(opener).toMatchObject({ kind: 'step_opener', stage: 'needs_what_changes_2' });
   expect(opener!.text).toContain(guidance);
 
   // A send back with a note needs no Worker conversation: the note goes with the next opener,
@@ -215,7 +230,7 @@ test('a send back returns the Ticket to the same step with the full long note, a
   await world.settle();
   const after_reset = world.take();
   expect(after_reset, 'after a conversation reset').toMatchObject([
-    { how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' },
+    { how: 'turn', kind: 'step_opener', stage: 'needs_what_changes_3' },
   ]);
   expect(after_reset[0]!.text).toContain('Start from the note.');
   expect((await world.ticket(ticket)).conversation_id).not.toBeNull();
@@ -296,7 +311,7 @@ test('a holder move hands the parked proposal to the new holder', async () => {
       to: `manager:${manager}`,
       kind: 'notice',
       text: expect.stringContaining(
-        `User took over the What Changes review of Ticket \`${ticket}\` (Behavior Ticket). You no longer decide whether to approve this stage.`,
+        `User took over the What Changes 2 review of Ticket \`${ticket}\` (Behavior Ticket). You no longer decide whether to approve this stage.`,
       ),
     },
   ]);
@@ -327,6 +342,162 @@ test('a holder move hands the parked proposal to the new holder', async () => {
     review_note: null,
   });
 });
+
+test('an agent reviews each round in its own conversation and cannot hold a review', async () => {
+  const world = await open_world();
+  const manager = await world.create_manager();
+  const ticket = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
+  const agent = { kind: 'agent', id: 'codex/gpt-5.5/high' };
+  const note = 'Check it on a phone.';
+  const chosen = await world.owner.edit(ticket, {
+    stage_reviewers: { needs_what_changes: agent },
+    review_note: note,
+  });
+  expect(chosen.status).toBe(200);
+  await world.settle();
+  expect(world.take().at(-1)!.text).toContain(`panels send-message --manager ${manager}`);
+  expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
+  await world.end_turn(ticket);
+  await world.settle({ busy_supervisors: true });
+  const first = `${ticket}/needs_what_changes/${agent.id}`;
+  const [asked, ...more] = world.take();
+  expect(more).toEqual([]);
+  expect(asked).toMatchObject({ to: `reviewer:${first}`, how: 'turn' });
+  expect(asked!.text).toContain('First.');
+  expect(asked!.text).toContain(note);
+
+  expect((await world.reviewer(first).edit(ticket, { title: 'Mine' })).status).toBe(400);
+  const sent_back = await world.reviewer(first).send_back(ticket, 'Too big.');
+  expect(sent_back.status).toBe(200);
+  const next_reviewer = (kind: 'ios' | 'browser') =>
+    readable_decision({ kind, device_id: 'phone', version: '1' }, sent_back.body).receipt.transition
+      .ceiling_holder;
+  expect(next_reviewer('browser')).toEqual(agent);
+  // The released iPhone app refuses the whole receipt if it names an agent.
+  expect(next_reviewer('ios')).toEqual({ kind: 'owner', id: 'owner' });
+  await world.settle();
+  expect(world.take()).toMatchObject([
+    { to: `ticket:${ticket}`, text: expect.stringContaining('GPT 5.5 sent back') },
+  ]);
+
+  await world.work(ticket, 'Second.');
+  // The next agent ends its turn without a decision, so the Manager gets the review.
+  await world.settle();
+  const second = `${ticket}/needs_what_changes_2/${agent.id}`;
+  expect(world.take()).toMatchObject([
+    { to: `reviewer:${second}`, how: 'turn', text: expect.stringContaining('Second.') },
+    {
+      to: `manager:${manager}`,
+      text: expect.stringContaining('ended its turn without a decision'),
+    },
+  ]);
+  const { review_conversations, ...shown } = await world.ticket(ticket);
+  expect(shown.ceiling_holder).toEqual({ kind: 'manager', id: manager });
+  expect(shown.approval_labels.what_changes).toBe('Sent back by GPT 5.5');
+  expect(new Set(review_conversations.map((review: any) => review.conversation_id)).size).toBe(2);
+  expect((await world.reviewer(second).approve(ticket)).body.error.code).toBe('agent_forbidden');
+  await a_review_that_an_agent_cannot_finish(world, manager);
+  await two_decisions_and_a_backlog(world);
+});
+
+/** A proposal that waits for an agent which did not start yet. */
+async function waits_for_agent(world: World, supervisor: 'chief' | { manager: string }) {
+  const ticket = await world.create({ supervisor, ceiling: 'needs_what_changes' });
+  const note = { review_note: 'Check it on a phone.\nThen on a Mac.' };
+  const id = 'codex/gpt-5.5/high';
+  const chosen = await world.owner.edit(ticket, {
+    stage_reviewers: { needs_what_changes: { kind: 'agent', id } },
+    ...note,
+  });
+  expect(chosen.status).toBe(200);
+  await world.settle({ busy_supervisors: true });
+  await world.work(ticket);
+  world.take();
+  return { ticket, reviewer: `${ticket}/needs_what_changes/${id}` };
+}
+
+async function a_review_that_an_agent_cannot_finish(world: World, manager: string) {
+  const { ticket, reviewer } = await waits_for_agent(world, { manager });
+  // Older machine code would start the agent as the Worker, so the review waits for its update.
+  world.machine_starts_reviewers(false);
+  for (let hour = 0; hour < 3; hour++) {
+    await world.settle({ busy_supervisors: true });
+    world.advance(3600);
+  }
+  expect(world.take()).toEqual([]);
+  world.machine_starts_reviewers(true);
+  await world.settle({ busy_supervisors: true });
+  expect(world.take()).toMatchObject([{ to: `reviewer:${reviewer}` }]);
+
+  const pass_on = (next: object) =>
+    world.reviewer(reviewer).edit(ticket, { stage_reviewers: { needs_what_changes: next } });
+  const other_agent = await pass_on({ kind: 'agent', id: 'codex/gpt-5.5/low' });
+  expect(other_agent.body.error.message).toContain('only to the User or to the Manager');
+  // The Manager gets the reason and what the User asked.
+  await world.end_reviewer_turn(reviewer, 'failed');
+  await world.settle({ busy_supervisors: true });
+  const [notice, ...more] = world.take();
+  expect(more).toEqual([]);
+  expect(notice!.to).toBe(`manager:${manager}`);
+  expect(notice!.text).toContain('GPT 5.5 did not finish this review. Its turn failed');
+  expect(notice!.text).toContain('From the User: Check it on a phone.');
+  expect(notice!.text).toContain('From the User: Then on a Mac.');
+
+  const broken = await waits_for_agent(world, { manager });
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const repair = world.break_starts('disk full');
+  for (let failed = 0; failed < 5; failed++) {
+    expect((await world.ticket(broken.ticket)).ceiling_holder.kind).toBe('agent');
+    await expect(world.settle({ busy_supervisors: true })).rejects.toThrow('disk full');
+    world.advance(60);
+  }
+  repair();
+  errors.mockRestore();
+  await world.settle({ busy_supervisors: true });
+  expect(world.take()).toMatchObject([
+    { to: `manager:${manager}`, text: expect.stringContaining('It could not start. disk full') },
+  ]);
+}
+
+async function two_decisions_and_a_backlog(world: World) {
+  const { ticket, reviewer } = await waits_for_agent(world, 'chief');
+  expect((await world.owner.backlog(ticket)).status).toBe(200);
+  world.advance(3600);
+  await world.settle({ busy_supervisors: true });
+  expect(world.take()).toEqual([]);
+  expect((await world.owner.resume(ticket)).status).toBe(200);
+  await world.settle({ busy_supervisors: true });
+  expect(world.take()).toMatchObject([{ to: `reviewer:${reviewer}` }]);
+
+  // The User and the agent decide in the same moment. One decision counts, whoever is first.
+  await one_of_two_decisions(world, { ticket, reviewer }, 'owner');
+  const next = await waits_for_agent(world, 'chief');
+  await world.settle({ busy_supervisors: true });
+  world.take();
+  await one_of_two_decisions(world, next, 'agent');
+}
+
+async function one_of_two_decisions(
+  world: World,
+  { ticket, reviewer }: { ticket: string; reviewer: string },
+  first: 'owner' | 'agent',
+) {
+  const approve = () => world.owner.approve(ticket);
+  const send_back = () => world.reviewer(reviewer).send_back(ticket, 'Too big.');
+  const [approved, sent_back] =
+    first === 'owner'
+      ? await Promise.all([approve(), send_back()])
+      : (await Promise.all([send_back(), approve()])).reverse();
+  expect([approved!.status === 200, sent_back!.status === 200].sort()).toEqual([false, true]);
+  await world.settle({ busy_supervisors: true });
+  expect(world.take()).toMatchObject([{ to: `ticket:${ticket}`, kind: 'step_opener' }]);
+  const agent_won = sent_back!.status === 200;
+  expect((await world.ticket(ticket)).stage).toBe(
+    agent_won ? 'needs_what_changes_2' : 'needs_implementation',
+  );
+  // The agent that lost stops. The one that won ends its own turn.
+  expect(await world.reviewer_turn_running(reviewer)).toBe(agent_won);
+}
 
 test('a Ticket move with a parked proposal returns it to the owner (#3)', async () => {
   const world = await open_world();
@@ -409,6 +580,8 @@ test('an open workspace sees a Ticket edit and a blocker change at once', async 
 // The Worker's guide is sent once, so a change that no message carries never reaches the Worker.
 test('a Worker hears once of changed stages, with the next message of anyone, and never in a command', async () => {
   const world = await open_world();
+  await the_names_of_the_first_round_still_work(world);
+  world.take();
   const manager = await world.create_manager();
   const ticket = await world.create({
     supervisor: { manager },
@@ -484,3 +657,145 @@ test('a Worker hears once of changed stages, with the next message of anyone, an
   expect(again).not.toContain('Stage: `needs_release_note`');
   expect(again).not.toContain('[Stages changed]');
 });
+
+const OWNER = { kind: 'owner', id: 'owner' };
+function write(world: World, ticket: string, path: string, content: string) {
+  const file = world.ticket_file(ticket, path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, content);
+}
+/** The file behind the first link of a text. */
+function linked(world: World, ticket: string, text: string): string {
+  const [, stored_id, name] = /\/filed\/([^/]+)\/([^)]+)\)/.exec(text)!;
+  return readFileSync(
+    world.ticket_file(ticket, `../../proposal-files/${ticket}/${stored_id}/${name}`),
+    'utf8',
+  );
+}
+
+// Risk: a later round changes what an old round shows, or a file that cannot be copied holds the
+// Ticket. Gap: no other test sends back a proposal that links to a file, or the same stage 3 times.
+async function each_round_keeps_its_text_files_and_note(world: World) {
+  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
+  await world.settle();
+  // Each way to link to one file. The second is the address of its preview page.
+  const links = [
+    './artifacts/plan.md',
+    `/#/preview?source=ticket&ticket=${ticket}&path=artifacts%2Fplan.md`,
+  ];
+  const text = (round: number) =>
+    `Round ${round}. [The plan](${links[round - 1] ?? 'artifacts/plan.md'})`;
+  for (const [index, note] of ['First note.', 'Second note.', null].entries()) {
+    write(world, ticket, 'artifacts/plan.md', `Plan ${index + 1}`);
+    await world.work(ticket, text(index + 1) + (index === 1 ? ' [Gone](artifacts/gone.md)' : ''));
+    await world.settle();
+    disk.full = index === 2;
+    expect((await world.owner.send_back(ticket, note)).status).toBe(200);
+    await world.settle();
+    disk.full = false;
+    expect((await world.ticket(ticket)).stage).toBe(`needs_what_changes_${index + 2}`);
+  }
+  write(world, ticket, 'artifacts/plan.md', 'Plan 4');
+  await world.work(ticket, text(4));
+  await world.settle();
+  expect((await world.owner.approve(ticket)).status).toBe(200);
+  await world.settle();
+
+  const after = await world.ticket(ticket);
+  expect(after.stage).toBe('needs_implementation');
+  expect(after.workflow.fields.map((f: { label: string }) => f.label).slice(0, 6)).toEqual([
+    'Brief',
+    'What Changes',
+    'What Changes 2',
+    'What Changes 3',
+    'What Changes 4',
+    'Implementation',
+  ]);
+  const { field_values: texts, field_approvals: decided } = after;
+  expect(linked(world, ticket, texts.what_changes)).toBe('Plan 1');
+  expect(linked(world, ticket, texts.what_changes_2)).toBe('Plan 2');
+  expect(texts.what_changes_2).toContain('[Gone](artifacts/gone.md)');
+  expect(decided.what_changes_2).toMatchObject({
+    display_label: 'Sent back by User',
+    sent_back: { files_without_copy: ['artifacts/gone.md'] },
+  });
+  // A full disk loses the copy and not the send back.
+  expect(texts.what_changes_3).toBe(text(3));
+  expect(decided.what_changes_3.sent_back.files_without_copy).toEqual(['artifacts/plan.md']);
+  expect(decided.what_changes_4).toMatchObject({ display_label: 'Approved by User' });
+
+  const refused = await world.owner.edit(ticket, {
+    field_values: { what_changes: 'New.' },
+    replaced_field_values: { what_changes: texts.what_changes },
+  });
+  expect(refused.body.error.message).toContain('was sent back, so its text stays');
+  const { body } = await world.owner.workspace(ticket);
+  expect(body.sent_back_notes).toEqual({
+    what_changes: 'First note.',
+    what_changes_2: 'Second note.',
+  });
+}
+
+// Risk: a page or an agent that still names the first round changes the wrong stage, or is refused.
+// Gap: other tests edit the plan only before a send back.
+async function the_names_of_the_first_round_still_work(world: World) {
+  const manager = await world.create_manager('Procurement');
+  const ticket = await world.create({
+    supervisor: { manager },
+    ceiling: 'needs_what_changes',
+    holder: { manager },
+  });
+  await world.settle();
+  await world.work(ticket);
+  await world.settle();
+  const reviewer = { kind: 'manager', id: manager };
+  expect((await world.manager(manager).send_back(ticket, 'Again.')).status).toBe(200);
+  await world.settle();
+  const plan = async () => (await world.ticket(ticket)).stage_reviewers;
+  const before = await plan();
+  expect(before).toMatchObject({ needs_what_changes_2: reviewer });
+  expect(before).not.toHaveProperty('needs_what_changes');
+
+  // The review shortcut and one Reviewer, by the name in the Worker's guide.
+  const edit = async (body: Record<string, unknown>) => {
+    const response = await world.owner.edit(ticket, body);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+  };
+  await edit({ stage_reviewers: { needs_what_changes: OWNER } });
+  expect(await plan()).toEqual({ ...before, needs_what_changes_2: OWNER });
+  await edit({ ceiling: 'needs_what_changes', ceiling_holder: reviewer });
+  expect(await plan()).toMatchObject({ needs_what_changes_2: reviewer });
+
+  await edit({
+    add_stages: [{ before: 'needs_implementation', label: 'Security', instructions: 'Check it.' }],
+  });
+  expect(
+    (await world.ticket(ticket)).workflow.stages.map((s: { id: string }) => s.id).slice(0, 5),
+  ).toEqual([
+    'needs_brief',
+    'needs_what_changes',
+    'needs_what_changes_2',
+    'needs_security',
+    'needs_implementation',
+  ]);
+  // The new stage can be sent back too, and the first stage keeps its place.
+  await world.work(ticket);
+  await world.settle();
+  expect(
+    (
+      await world
+        .manager(manager)
+        .approve(ticket, { ceiling: 'needs_security', holder: { manager } })
+    ).status,
+  ).toBe(200);
+  await world.settle();
+  const wrong = await world
+    .worker(ticket)
+    .propose(ticket, 'Late.', { stage: 'needs_what_changes' });
+  expect(wrong.status).toBe(400);
+  await world.work(ticket);
+  await world.settle();
+  expect((await world.manager(manager).send_back(ticket, null)).status).toBe(200);
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({ stage: 'needs_security_2' });
+}

@@ -3,11 +3,16 @@ import { PlannerError, type Principal } from '../../../core/contracts.ts';
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
 import type { StageReviewers, Ticket } from '../../contracts.ts';
 import { approvalEndsTicket } from '../status_presentation.ts';
+import { newest_round_id } from './rounds.ts';
 import { advance_target, stage_definition, stage_index } from './stages.ts';
 
 export function eligible_holder(p: Principal, manager_id: string): boolean {
   const supervisor = supervisor_with_id(manager_id);
-  return p.kind === 'owner' || (p.kind === supervisor.kind && p.id === supervisor.id);
+  return (
+    p.kind === 'owner' ||
+    p.kind === 'agent' ||
+    (p.kind === supervisor.kind && p.id === supervisor.id)
+  );
 }
 
 function completion_follows(stage: string, definition: WorkflowDefinition): boolean {
@@ -15,9 +20,8 @@ function completion_follows(stage: string, definition: WorkflowDefinition): bool
 }
 
 export function resolve_ceiling(d: WorkflowDefinition, raw: string): string {
-  if (d.stages.some((s) => s.id === raw)) return raw;
-  const gate = d.stages.find((s) => s.gating_field === raw);
-  if (gate) return gate.id;
+  const stage = d.stages.find((s) => s.id === raw) ?? d.stages.find((s) => s.gating_field === raw);
+  if (stage) return newest_round_id(d, stage.id);
   throw new PlannerError('scope_invalid', 'unknown ceiling', { ceiling: raw });
 }
 

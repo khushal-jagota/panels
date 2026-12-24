@@ -75,19 +75,19 @@ function compacted_in(tx: TransactionSql, transition: LifecycleTransition): numb
     : null;
 }
 
-function continues_on_newer_model(tx: TransactionSql, conversation_id: string): boolean {
+export function continues_on_newer_model(tx: TransactionSql, conversation_id: string): boolean {
   return Boolean(
     tx.get<{ held: number }>(`SELECT ${model_notice_is_held('?')} AS held`, [conversation_id])!
       .held,
   );
 }
 
-function failure_reason(tx: TransactionSql, conversation_id: string): string {
+export function last_turn_error(tx: TransactionSql, conversation_id: string): string {
   const row = tx.get<{ summary: string | null }>(
     "SELECT json_extract(payload,'$.error_summary') AS summary FROM conversation_events WHERE conversation_id=? AND kind='turn_ended' ORDER BY sequence DESC LIMIT 1",
     [conversation_id],
   );
-  return `the turn failed: ${row?.summary ?? 'no reason given'}`;
+  return row?.summary ?? 'no reason given';
 }
 
 export function report_ticket_turns(
@@ -153,7 +153,7 @@ export function report_ticket_turns(
           'attempt_failed',
           attempt_id,
           turn.turn_number,
-          failure_reason(tx, transition.conversation_id),
+          `the turn failed: ${last_turn_error(tx, transition.conversation_id)}`,
           now,
         );
       return;

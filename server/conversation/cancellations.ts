@@ -17,6 +17,7 @@ export type CancellationReason =
   | 'ticket_sent_back'
   | 'ticket_completed'
   | 'ticket_step_stopped'
+  | 'review_ended'
   | 'conversation_start_cleanup'
   | 'conversation_save_failure'
   | 'failed_cancel_cleanup'

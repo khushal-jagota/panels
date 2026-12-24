@@ -13,6 +13,7 @@ struct TicketStepRow: View {
     private var current: Bool { field.id == presentation.currentField }
     private var expanded: Bool { disclosure ?? current }
     private var complete: Bool { presentation.isComplete(field.id) }
+    private var sentBack: Bool { ticket.fieldApprovals[field.id]?.wasSentBack == true }
     private var proposal: TicketProposal? {
         guard current, ticket.pendingProposal?.field == field.id else { return nil }
         return ticket.pendingProposal
@@ -39,6 +40,7 @@ struct TicketStepRow: View {
                         Text(ticket.approvalLabels?[field.id] ?? approval.displayLabel)
                             .foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 20)
                     }
+                    if sentBack { SentBackNote(ticket: ticket, field: field.id).padding(.leading, 20) }
                     if let proposal {
                         VStack(alignment: .leading, spacing: 12) {
                             ProposalContent(proposal: proposal, lead: false, bleed: 12)
@@ -46,7 +48,7 @@ struct TicketStepRow: View {
                         }
                             .modifier(ProseLinkNavigation(dock: .ticketProposal(ticketID: ticket.id, source: proposal)))
                             .padding(.leading, 20)
-                        if field.id == "brief" { WorkerSetupLine(ticket: ticket, refresh: refresh) }
+                        if proposal.isBrief { WorkerSetupLine(ticket: ticket, refresh: refresh) }
                         TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
                             .padding(.bottom, 8).id(DecisionNoteInSight.target).padding(.bottom, -8)
                     } else if current {
@@ -56,7 +58,7 @@ struct TicketStepRow: View {
                         }
                         WorkerSetupLine(ticket: ticket, refresh: refresh)
                     } else {
-                        StageResult(ticket: ticket, field: field, editable: complete, refresh: refresh).padding(.leading, 20)
+                        StageResult(ticket: ticket, field: field, editable: complete && !sentBack, refresh: refresh).padding(.leading, 20)
                     }
                 }
                 .padding(.horizontal, 12).padding(.bottom, 14)
@@ -89,11 +91,13 @@ struct TicketStepRow: View {
     }
 
     @ViewBuilder private var mark: some View {
-        let state = complete ? "completed" : current && decision.pending ? "current-decided" : current ? presentation.display?.mark ??
+        let state = sentBack ? "sent-back" : complete ? "completed" : current && decision.pending ? "current-decided" : current ? presentation.display?.mark ??
             (proposal == nil ? "current-waiting" : "current-awaiting-approval") : "upcoming"
         Group {
             switch state {
             case "completed": Circle().fill(PanelsTheme.Web.success).accessibilityLabel("Complete")
+            case "sent-back": Image(systemName: "arrow.uturn.backward").font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(PanelsTheme.Web.tertiary).accessibilityLabel("Sent back")
             case "errored": Circle().fill(PanelsTheme.Web.error).accessibilityLabel("Errored")
             case "current-running": RingSpinner(size: .compact, color: PanelsTheme.Web.accent).accessibilityLabel("Worker active")
             case "current-awaiting-approval": Circle().fill(PanelsTheme.Web.accent).accessibilityLabel("Needs review")
@@ -102,6 +106,26 @@ struct TicketStepRow: View {
             default: Circle().strokeBorder(PanelsTheme.Web.accent, lineWidth: 2).accessibilityLabel("Current stage")
             }
         }.frame(width: 9, height: 9)
+    }
+}
+
+/// Why the proposal was sent back. The note holds its files as links.
+private struct SentBackNote: View {
+    @Environment(AppStore.self) private var store
+    let ticket: TicketDetail
+    let field: String
+
+    var body: some View {
+        if let note = ticket.sentBackNotes?[field] {
+            PanelsMarkdown(source: note, baseURL: store.baseURL)
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) { Rectangle().fill(PanelsTheme.Web.tertiary.opacity(0.4)).frame(width: 2) }
+                .accessibilityIdentifier("ticket-sent-back-note")
+        }
+        if let missing = ticket.fieldApprovals[field]?.sentBack?.filesWithoutCopy, !missing.isEmpty {
+            Text("No copy was kept of \(missing.joined(separator: ", ")). A link to it can open a newer file, or none.")
+                .foregroundStyle(PanelsTheme.Web.tertiary)
+        }
     }
 }
 

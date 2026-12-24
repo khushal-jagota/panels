@@ -135,6 +135,7 @@ async function localize_ticket_folder(
   ticket_id: string,
   identity: ReadonlyMap<string, string>,
   options: LocalizationOptions,
+  review = false,
 ): Promise<LocalizedFolder> {
   const folder = ticket_folder(options.paths.ticket_folders, safe_component(ticket_id));
   const artifacts = ticket_artifacts_folder(folder);
@@ -167,27 +168,32 @@ async function localize_ticket_folder(
   const link = served_ticket_link(ticket_id, '<relative-path>');
   const open_file =
     'To open a file that your Brief or a message names, run `panels file get <link>`. ';
-  const role_text = managed
-    ? `\n\nRegular Staff starts you in the Ticket folder at ${folder}. ` +
-      'Regular Staff owns this Ticket workspace. ' +
-      `Use the supplied worktree at ${workspace}. ` +
-      'Do not create or remove worktrees. Keep dependencies inside it, and use TMPDIR for files that you can lose. ' +
-      `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
+  const role_text = review
+    ? `\n\nThe Ticket folder is ${folder}. The code is in ${workspace}. The artifacts are in ${artifacts}. ` +
       open_file +
-      'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +
-      'Remove your disposable build output after its last use. Keep only rebuildable files in build-cache/. ' +
-      'Regular Staff can clear that cache on backlog. Rebuild missing output on resume or reopen. ' +
-      'Before Done, check that origin holds your commits. ' +
-      'Regular Staff clears all but logs seven days after Done or on deletion.'
-    : `\n\nThis existing conversation keeps its original workspace at ${workspace}. ` +
-      'Continue the work there, including any unpublished changes. ' +
-      `Write reviewable output under ${artifacts}, and link it as ${link}. ` +
-      open_file.trimEnd();
+      'Read what you want there. The Worker continues in this folder, so change nothing in it. ' +
+      'If a check must write files, copy what it needs to TMPDIR first.'
+    : managed
+      ? `\n\nRegular Staff starts you in the Ticket folder at ${folder}. ` +
+        'Regular Staff owns this Ticket workspace. ' +
+        `Use the supplied worktree at ${workspace}. ` +
+        'Do not create or remove worktrees. Keep dependencies inside it, and use TMPDIR for files that you can lose. ' +
+        `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
+        open_file +
+        'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +
+        'Remove your disposable build output after its last use. Keep only rebuildable files in build-cache/. ' +
+        'Regular Staff can clear that cache on backlog. Rebuild missing output on resume or reopen. ' +
+        'Before Done, check that origin holds your commits. ' +
+        'Regular Staff clears all but logs seven days after Done or on deletion.'
+      : `\n\nThis existing conversation keeps its original workspace at ${workspace}. ` +
+        'Continue the work there, including any unpublished changes. ' +
+        `Write reviewable output under ${artifacts}, and link it as ${link}. ` +
+        open_file.trimEnd();
   return {
     workspace_folder: managed ? folder : workspace,
     role_text,
     ticket_artifacts: artifacts,
-    managed_ticket_folder: managed ? folder : null,
+    managed_ticket_folder: managed && !review ? folder : null,
   };
 }
 export type Supervisor = Extract<MachineChildOwner, { kind: 'chief' | 'manager' }>;
@@ -242,6 +248,8 @@ async function child_folder(
   switch (owner.kind) {
     case 'ticket':
       return localize_ticket_folder(input, owner.id, identity, options);
+    case 'reviewer':
+      return localize_ticket_folder(input, owner.ticket_id, identity, options, true);
     case 'chief':
     case 'manager':
       return {

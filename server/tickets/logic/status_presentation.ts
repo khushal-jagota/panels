@@ -1,3 +1,5 @@
+import { reviewerLabel, type PrincipalValue } from '../../shared/identity.ts';
+
 /** The status words on the screens. Agents read `agent_status_words.ts`. */
 export const WORKER_STATUS_LABEL = 'With staff';
 export const USER_REVIEW = 'Needs your review';
@@ -34,19 +36,21 @@ export function approvalWords(ends: boolean) {
 /** Old receipts keep the role labels that were current when the decision was made. */
 export function approvalLabel(
   approval: {
+    method?: string;
     principal?: { kind?: string } | null;
     display_label: string;
   },
   ends: boolean,
 ): string {
-  const { done } = approvalWords(ends);
+  const done =
+    approval.method === 'sent_back' ? 'sent it back' : approvalWords(ends).done.toLowerCase();
   switch (approval.principal?.kind) {
     case 'owner':
-      return `You ${done.toLowerCase()}`;
+      return `You ${done}`;
     case 'chief':
-      return `The Boss ${done.toLowerCase()}`;
+      return `The Boss ${done}`;
     case 'manager':
-      return `Manager ${done.toLowerCase()}`;
+      return `Manager ${done}`;
     default:
       return approval.display_label;
   }
@@ -195,18 +199,24 @@ export function decide_ticket_presentation(
   };
 }
 
+/** A review that does not wait for the User. */
+export function staffReviewLabel(holder?: PrincipalValue | null): string {
+  return holder?.kind === 'agent' ? `${reviewerLabel(holder)} review` : MANAGER_REVIEW;
+}
+
 /** The label that the server sends. A screen reads a waiting request with `waitingRequestLabel`. */
 export function currentStageLabel(
   facts: Pick<TicketPresentation, 'group' | 'agent_state'>,
   backlogged: boolean,
   questionKind?: string,
+  holder?: PrincipalValue | null,
 ): string {
   if (backlogged) return BACKLOGGED;
   switch (facts.group) {
     case 'awaiting_approval':
       return USER_REVIEW;
     case 'status_awaiting_approval':
-      return MANAGER_REVIEW;
+      return staffReviewLabel(holder);
     case 'awaiting_answer':
       return questionKind === 'permission' ? PERMISSION_WIRE_LABEL : USER_ANSWER;
     case 'blocked':

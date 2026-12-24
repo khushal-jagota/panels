@@ -1,3 +1,4 @@
+import { reviewerLabel } from '../shared/identity.ts';
 import type { CommandResult, Invocation } from '../cli/contracts.ts';
 import { send, emit, json } from '../cli/http.ts';
 import { read_json_input } from '../cli/input.ts';
@@ -39,7 +40,12 @@ function detail(row: ScheduleDetails, show: boolean) {
         lines.push('  ' + stage.label);
         continue;
       }
-      const label = reviewer === null ? 'None' : reviewer.kind === 'owner' ? 'User' : supervisor;
+      const label =
+        reviewer === null
+          ? 'None'
+          : reviewer.kind === 'manager'
+            ? supervisor
+            : reviewerLabel(reviewer);
       lines.push(
         '  ' +
           stage.label +

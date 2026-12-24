@@ -21,12 +21,12 @@
         {#each group.schedules as row (row.name)}
           {@const zone = row.timing.zone}
           {@const place = zone.split("/").at(-1)?.replaceAll("_", " ")}
-          {@const last = row.last_at === null ? null : when(row.last_at, zone, "date") + " · " + outcome(row)}
+          {@const last = row.last_at === null ? null : when(row.last_at, zone, "date") + ", " + outcome(row)}
           <SettingsRow
             label={row.name}
-            description={`${row.kind === "wake" ? "Manager wake" : "Task"} · ${cadence(row.timing)} · ${place}`}
+            description={`${row.kind === "wake" ? "Manager wake" : "Task"}, ${cadence(row.timing)}, ${place}`}
             value={{
-              text: row.next_at === null ? "No further runs" : "Next · " + when(row.next_at, zone),
+              text: row.next_at === null ? "No further runs" : "Next: " + when(row.next_at, zone),
               detail: last,
               failed: row.result === "failed",
             }}

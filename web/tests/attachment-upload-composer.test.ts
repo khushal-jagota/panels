@@ -52,7 +52,7 @@ describe("video attachment send intent", () => {
     const other = { ...video(), id: 2, fileKey: "other" };
     const first = entry(attachment); const second = entry(other, "second", 2);
     await ledger.add(first); await ledger.add(second);
-    expect(queuedMessageLabel(ledger.find(first.messageId)!.content)).toBe("captured words · recording.mp4");
+    expect(queuedMessageLabel(ledger.find(first.messageId)!.content)).toBe("captured words, recording.mp4");
     attachment.uploadId = "ready-token"; attachment.phase = "validating";
     await ledger.pump(); expect(ids()).toEqual([]);
     // Later edits are another draft and cannot change the queued snapshot.

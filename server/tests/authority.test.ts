@@ -113,6 +113,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       panels: { kind: 'panels', id: 'panels' },
       work: { kind: 'work', owner: { kind: 'ticket', id: 't' } },
       author: { kind: 'author', author: { kind: 'ticket', id: 't' } },
+      review: { kind: 'review', id: 't' },
     };
     for (const caller of [CHIEF, OWNER])
       for (const target of Object.values(targets))

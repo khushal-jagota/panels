@@ -97,7 +97,7 @@
 {:else if part.kind === "file"}
   <a class="sp-file" href={file.address} tabindex={card.editing ? -1 : undefined}>
     <svg class="sp-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5L12.5 6v7.5H4zM9 2.5V6h3.5" /></svg>
-    <span>{part.label}</span><small>{file.name} · {byteSizeText(file.byte_count)}</small>
+    <span>{part.label}</span><small>{file.name}, {byteSizeText(file.byte_count)}</small>
   </a>
 {:else if part.kind === "html"}
   {@const address = (value as { address: string }).address}

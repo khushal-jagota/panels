@@ -120,7 +120,7 @@ describe("queued messages in the pane", () => {
     const tray = body.slice(stack, body.indexOf("data-conversation-box"));
     expect(tray).toContain("After that, log each 429");
     expect(tray).not.toContain("c2-bubble");
-    expect(tray).not.toContain("Queued ·");
+    expect(tray).not.toContain("Queued,");
     expect(tray).not.toContain("data-conversation-held-more");
   });
 
@@ -133,7 +133,7 @@ describe("queued messages in the pane", () => {
     const { body } = render(PaneWithQueryClient, {
       props: { ...base, conversationState: "opened", running: true, outgoingMessages, onDiscardHeldPrompt: async () => true }
     });
-    expect(body).toContain("Trail · East.png");
+    expect(body).toContain("Trail, East.png");
     expect(body).toContain("West.png");
     expect(body).not.toContain("0 images");
     expect(body).toContain("data-conversation-held-edit");

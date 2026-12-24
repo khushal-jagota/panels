@@ -1,3 +1,4 @@
+import type { StageReviewerSetting } from './agentReviewer.ts';
 import type { ProposalStructure, StageDesign } from '../tickets/logic/proposal_parts/contracts.ts';
 /**
  * A worker stage runs on its own. A user stage is a discussion with a person that files after
@@ -15,12 +16,16 @@ export interface CommandStageDeclaration {
   /** An interrupted run starts again on its own. Off for a command that sends or deploys. */
   readonly safe_to_rerun: boolean;
 }
+/** The Brief, or a new round of it. */
+export const is_brief_field = (field: string) => /^brief(_\d+)?$/.test(field);
 export interface ManifestStage {
   id: string;
   label: string;
   gating_field: string | null;
   is_terminal: boolean;
   ownership_mode: StageOwnershipMode | null;
+  /** On a new round after a send back: the ID of the first round. Only a Ticket's own stage has it. */
+  repeats?: string;
   instructions?: string;
 }
 export interface StageDefinition extends Readonly<ManifestStage> {
@@ -32,8 +37,12 @@ export interface StageDefinition extends Readonly<ManifestStage> {
   readonly structure?: readonly unknown[];
   /** How the card of those parts looks. The Worker does not get it. */
   readonly design?: Readonly<Record<string, unknown>>;
-  /** What the User asked the Reviewer to check in this review. Only a saved Ticket workflow has it. */
+  /** Who reviews it on a new Ticket. Absent leaves it to the creator. A Ticket's own stage never has it. */
+  readonly reviewer?: StageReviewerSetting;
+  /** What the last Reviewer asked the present one to check. Only a saved Ticket workflow has it. */
   readonly review_note?: string;
+  /** Who wrote the note. Absent for the User. */
+  readonly review_note_by?: string;
 }
 export interface FieldDefinition {
   readonly id: string;
@@ -86,6 +95,8 @@ export interface WorkerTypeManifest extends WorkflowManifest {
 // back unchanged otherwise.
 export type WorkerTypeRecordStage = ManifestStage & {
   review_questions?: string[];
+  /** Who reviews it on a new Ticket. Absent leaves it to the creator. */
+  reviewer?: StageReviewerSetting;
   /** The parts of its proposal, and how the card looks. Absent for free text. */
   structure?: ProposalStructure;
   design?: StageDesign;

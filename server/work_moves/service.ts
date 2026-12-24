@@ -56,6 +56,7 @@ import type {
   WorkMoveSource,
 } from './contracts.ts';
 import { read_work, write_work_destination } from './data.ts';
+import { restart_review } from './reviews.ts';
 
 export interface WorkMoveServices {
   database: Database;
@@ -104,20 +105,6 @@ function move_note(source: WorkMoveSource, machine: string): string | undefined 
   return parts.length ? parts.join(' ') : undefined;
 }
 /** The record holds the full reason, such as the file of a home that did not arrive. */
-function refusal_words(
-  database: Database,
-  conversation_id: string,
-  { refusal_reason }: PromptDeliveryRefused,
-): string {
-  const refused = database.read((sql) =>
-    sql.get<{ detail: string | null }>(
-      "SELECT json_extract(payload,'$.refusal_detail') AS detail FROM conversation_events " +
-        "WHERE conversation_id=? AND kind='prompt_delivery_refused' ORDER BY sequence DESC LIMIT 1",
-      [conversation_id],
-    ),
-  );
-  return refused?.detail ?? refusal_reason;
-}
 /** A stopped command ends within its machine's own stop budget. */
 const COMMAND_STOP_LIMIT_MS = 30_000;
 /**
@@ -251,6 +238,13 @@ export async function move_work(
     });
   let home_move: HomeMove | undefined;
   let release_agent = () => {};
+  let release_review = () => {};
+  const stop_reviews = (): readonly string[] => {
+    if (owner.kind !== 'ticket') return [];
+    const stopped = restart_review(database, owner.id);
+    release_review = stopped.release;
+    return stopped.conversation_ids;
+  };
   let stays_on: string | undefined;
   let stopped_conversation: string | null = null;
   const recipient = owner.kind === 'ticket' ? owner : supervisor_with_id(supervisor_id(owner));
@@ -273,6 +267,8 @@ export async function move_work(
         if (previous.machine_id !== machine_id && source_removed) {
           progress('recording');
           const branches = await pushed_branches(database, [owner]);
+          for (const id of stop_reviews())
+            await system.leave_removed_machine(id, { for_good: true });
           database.write((tx) => {
             requireAbove(tx, services.principal, workTarget(owner));
             leave_removed_machine(tx, owner, machine_id, branches, now());
@@ -303,8 +299,11 @@ export async function move_work(
               principal: services.principal,
             });
           }
-          if (owner.kind === 'ticket')
+          if (owner.kind === 'ticket') {
+            for (const id of stop_reviews())
+              await system.kill(id, { reason: 'work_moved', principal: services.principal });
             await stop_command_run(database, owner.id, previous.machine_id, now);
+          }
           // The stop is proven, so the stored block ends here. A move that fails later, or a server
           // that stops, leaves the agent on its machine, ready for a message. A command stage keeps
           // the block: without it, the stopped command starts again there by itself.
@@ -384,7 +383,7 @@ export async function move_work(
           if (fate instanceof PromptDeliveryRefused)
             throw new PlannerError(
               'validation',
-              `The work moved, but its new conversation refused the recovery prompt: ${refusal_words(database, conversation_id, fate)}`,
+              `The work moved, but its new conversation refused the recovery prompt: ${conversations.refusal_words(database, conversation_id, fate)}`,
             );
         } else {
           const values =
@@ -415,7 +414,7 @@ export async function move_work(
           if (delivered.fate instanceof PromptDeliveryRefused)
             throw new PlannerError(
               'validation',
-              `The work moved, but its new conversation refused the recovery prompt: ${refusal_words(database, created_conversation_id, delivered.fate)}`,
+              `The work moved, but its new conversation refused the recovery prompt: ${conversations.refusal_words(database, created_conversation_id, delivered.fate)}`,
             );
         }
         return {
@@ -452,6 +451,7 @@ export async function move_work(
     };
   } finally {
     release_agent();
+    release_review();
     if (stopped_conversation !== null) {
       const conversation_id: string = stopped_conversation;
       system.end_move(conversation_id, { moved });

@@ -61,13 +61,28 @@ extension TicketDetail {
     }
     var reviewerRole: String { reviewerRole(ceilingHolder) }
     func reviewerRole(_ principal: Principal) -> String {
-        RoleName.title(principal.kind, fallback: RoleName.worker)
+        principal.agentName ?? RoleName.title(principal.kind, fallback: RoleName.worker)
     }
     var currentReviewer: Principal { (stageReviewers?[stage] ?? nil) ?? ceilingHolder }
-    /// A note goes only with a move from the User to another Reviewer, and only to a home that knows it.
-    var canNoteReview: Bool { reviewNote != .unsupported && currentReviewer.kind == "owner" }
+    var takesAgentReviewer: Bool { reviewConversations != nil }
+    /// A note goes only to a home that knows it. A home without agent Reviewers takes it only with
+    /// a move from the User.
+    var canNoteReview: Bool { reviewNote != .unsupported && (takesAgentReviewer || currentReviewer.kind == "owner") }
+    /// The first agent on offer runs like the Worker of this Ticket.
+    var firstAgentReviewer: Principal? {
+        guard takesAgentReviewer else { return nil }
+        return .agent(backend: employeeBackend, model: employeeLaunchModel ?? "", effort: employeeLaunchReasoningEffort ?? "")
+    }
     var holders: [Principal] {
-        [Principal(kind: "owner", id: "owner"), manager]
+        [Principal(kind: "owner", id: "owner"), manager] + (firstAgentReviewer.map { [$0] } ?? [])
+    }
+    /// The people, the agent that is chosen now, or else the first agent on offer.
+    func holders(chosen: Principal?) -> [Principal] {
+        guard takesAgentReviewer, let chosen, chosen.agentRun != nil else { return holders }
+        return holders.filter { $0.kind != "agent" } + [chosen]
+    }
+    func canReview(_ person: Principal) -> Bool {
+        holders.contains(person) || (takesAgentReviewer && person.agentRun != nil)
     }
 }
 

@@ -12,7 +12,7 @@
   import { failureNote, limitHasReset, refreshUsageAccounts, RESET_LIMIT, resetsIn } from "../../lib/usage/usageAccounts";
   import { usageSourceColor, usageSourceLabel } from "../../lib/usage/usageProviders";
   import { usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
-  import { usageWindowGroups } from "../../lib/usage/usageWindowGroups";
+  import { usageWindowGroups, usageWindowName } from "../../lib/usage/usageWindowGroups";
   import { driverFor } from "../../lib/drivers/presentation";
   import { settingsHref } from "../../lib/settings/address";
 
@@ -69,7 +69,7 @@
               {@const reset = hasReset ? RESET_LIMIT.time : resetsIn(window.resets_at, now)}
               <div class="usage-card-window" class:is-spent={!account.checking && !hasReset && usageIsNearlySpent(window.used_percent)}>
                 <span class="usage-card-label">{label}</span>
-                <span class="usage-card-meter" role="meter" aria-label={`${window.label} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left} aria-valuetext={hasReset ? RESET_LIMIT.spoken : reset ? `${left}% left, resets in ${reset}` : `${left}% left`}><span class="usage-card-fill" style:width={`${left}%`}></span></span>
+                <span class="usage-card-meter" role="meter" aria-label={`${usageWindowName(window)} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left} aria-valuetext={hasReset ? RESET_LIMIT.spoken : reset ? `${left}% left, resets in ${reset}` : `${left}% left`}><span class="usage-card-fill" style:width={`${left}%`}></span></span>
                 <b class:is-none={!reset} aria-hidden="true" data-usage-card-reset>{reset || "—"}</b>
               </div>
             {/each}

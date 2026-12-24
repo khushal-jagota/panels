@@ -40,6 +40,8 @@ Ticket             Work belonging to the Ticket
 
 A Ticket sits under its supervisor. Its Worker can file a proposal and cannot approve it. The [Reviewer](tickets.md#reviewers-and-assignment) receives the review. The User, The Boss and the assigned Manager can decide the proposal, even when it needs User review.
 
+An [agent Reviewer](tickets.md#an-agent-as-reviewer) stands above nothing. It can approve, send back or move the one proposal that waits for it, and read what a Worker of the Ticket can read. Its right ends with the review.
+
 A Worker can submit a [new Ticket at Brief](tickets.md#how-a-stage-advances) to the Chief or its own Manager. Creation gives the Worker no authority over the new Ticket. Other creators need authority over the selected supervisor’s work.
 
 A handoff acts on the Ticket under its current supervisor. Its Manager can hand it away and immediately loses control. The new Manager gains control. A machine move changes where the work runs and leaves that relationship intact.

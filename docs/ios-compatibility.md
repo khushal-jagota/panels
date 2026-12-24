@@ -12,4 +12,6 @@ A home can be new enough for the app and too old for one action. Then only that 
 
 The home sends the iPhone app an ordinary link in place of the image line of each live page in a proposal, because older builds show a dead name for such a line (`server/ios_compatibility/shown_pages.ts`). The end of the address says that the link was a page. A newer build reads this mark, and also the image line itself, and shows the page. When a person edits such a result in the app, the home turns back exactly these links. The read of one Ticket also lists the address, name and size in bytes of each page, so that the app loads the small ones first.
 
+The app cannot read the receipt of a decision that names an agent as the next Reviewer. The home names the User there instead (`server/ios_compatibility/agent_reviewers.ts`). The app does not use that name.
+
 The code is in `server/ios_compatibility/`, `ios/MessageSending/` and `ios/Panels/Core/Networking/`. The review record is `server/ios_compatibility/review.json`.

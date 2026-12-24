@@ -82,7 +82,7 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
   await page.locator('[data-review-send]').click();
   await expect(page.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
-  await expect(page.locator('[data-review-reply-note]')).toHaveText('Not delivered · The agent is not taking messages.');
+  await expect(page.locator('[data-review-reply-note]')).toHaveText('Not delivered. The agent is not taking messages.');
   await expect(page.locator('[data-review-send]')).not.toHaveClass(/sent|failed|unsure|is-sending/);
   await expect(page.locator('[data-review-card]')).toBeVisible();
   await page.locator('a[href*="reply.md"]').first().click();
@@ -91,7 +91,7 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await bar.locator('[data-review-reply]').fill('Use Postgres 16, please.');
   await expect(bar.locator('[data-review-reply-note]')).toHaveCount(0);
   await bar.locator('[data-review-send]').click();
-  await expect(bar.locator('[data-review-reply-note]')).toHaveText('Not delivered · The agent is not taking messages.');
+  await expect(bar.locator('[data-review-reply-note]')).toHaveText('Not delivered. The agent is not taking messages.');
   await expect(bar.locator('[data-review-reply]')).toHaveValue('Use Postgres 16, please.');
   await expect(page.locator('[data-review-artifact] [data-ticket-artifact]')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __seen: { outgoing: number } }).__seen.outgoing)).toBe(0);

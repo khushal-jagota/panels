@@ -2,6 +2,7 @@ import { OWNER, PlannerError, type Principal } from '../../../core/contracts.ts'
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
 import type { StageReviewers, Ticket, TicketEdit } from '../../contracts.ts';
 import { edited_ceiling, eligible_holder } from './review.ts';
+import { newest_round_id } from './rounds.ts';
 import { stage_index } from './stages.ts';
 
 function remaining(d: WorkflowDefinition, stage: string) {
@@ -76,7 +77,8 @@ export function edit_reviews(t: Ticket, edit: TicketEdit, manager: string) {
   if (edit.stage_reviewers) {
     if (edit.ceiling !== undefined || edit.ceiling_holder)
       throw new PlannerError('validation', 'Use either stage_reviewers or the ceiling shortcut.');
-    plan = { ...plan, ...edit.stage_reviewers };
+    for (const [stage, p] of Object.entries(edit.stage_reviewers))
+      plan[newest_round_id(t.workflow, stage)] = p;
   } else if (edit.ceiling !== undefined || edit.ceiling_holder) {
     const target =
       edit.ceiling === undefined

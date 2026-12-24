@@ -10,7 +10,7 @@ The server defines sender roles, workflows, navigation and page records in `serv
 
 - **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow. Both can include review questions. The stages that the Ticket has not reached [can change](#change-the-stages-ahead).
 - **Stage text.** Each stage before Done has one blank. Filling it, and having that fill settle, moves the Ticket one stage forward. Brief holds the intake: the original ask, its boundaries, and advice that should stay readable beside the later stages.
-- **A Reviewer for each unfinished stage.** None accepts the proposal automatically. The User or the direct supervisor can review it.
+- **A Reviewer for each unfinished stage.** None accepts the proposal automatically. The User, the direct supervisor or [an agent](#an-agent-as-reviewer) can review it.
 - **An assignment** to Chief or one ordinary Manager. This is who the work sits under.
 - **A conversation**, the Worker's only input. Workers send ordinary messages to an explicit recipient, independent of the Reviewer. See [Conversations](conversations.md).
 - **A launch setup**: backend, model, and reasoning, copied from a selected preset or explicitly chosen for custom work, and fixed once the conversation exists.
@@ -21,7 +21,7 @@ The server defines sender roles, workflows, navigation and page records in `serv
 A recap is 80 characters at most. The server refuses a recap that names an internal ID: a Ticket or Manager ID, a Git commit hash, or a UUID. The refusal is one line that says what to rewrite. Manager and Chief recaps follow the same rule. Recaps stored before the rule stay as they are, and an empty recap is always allowed.
 
 The Ticket page shows one row per result on desktop and iPhone. The current row opens first.
-The stage name opens or closes the row. On web and desktop, the left mark shows status. The right side shows Reviewer even when the row is closed. On an unfinished stage, a small face stands beside the role: the User, The Boss or the assigned Manager. Select a Reviewer to change only that stage. The Review card has the same header. For a pending review, the picker opens with the current Reviewer selected and focused. Choose another Reviewer to show Save.
+The stage name opens or closes the row. On web and desktop, the left mark shows status. The right side shows Reviewer even when the row is closed. On an unfinished stage, a small face stands beside the name: the User, The Boss, the assigned Manager or the mark of an agent's tool. Select a Reviewer to change only that stage. The Review card has the same header. The window opens with the current Reviewer selected and focused. Choose another Reviewer to show **Change**.
 Each completed result opens for review or correction.
 
 ## How a stage advances
@@ -39,17 +39,21 @@ Worker files a proposal for the current stage
 
 A proposal waits briefly for a busy database before it changes the record. If that wait expires, the sender receives a retryable refusal. Regular Staff never repeats a proposal commit after an uncertain result.
 
-After creation, only the Ticket’s Worker files proposals. The User, The Boss and the current Manager can decide them. Only the proposal resolver records approved text and advances stages.
+After creation, only the Ticket’s Worker files proposals. The User, The Boss and the current Manager can decide them. An [agent](#an-agent-as-reviewer) decides only the review that waits for it. Only the proposal resolver records approved text and advances stages.
 
 Approve advances one stage and keeps the remaining plan. The approval shortcut can choose the next review instead. It sets earlier unfinished stages to None and preserves all choices after the target. On web and desktop, the shortcut lists only stages that can review. If no later stage has a Reviewer, Approve keeps the plan and asks nothing. On iPhone and in the CLI, No further review clears all later reviews. If the shortcut names no Reviewer, the one that the plan names for the chosen stage stays, or else the present one. On the final stage, acceptance completes the Ticket, so the button says Finish and the saved decision says who finished it. A later stage with no Reviewer still runs, so approval before it stays Approve.
 
 Every new workflow starts at Brief. When a Worker creates a Ticket, it must supply a written Brief and request its review. The new Ticket defaults to the same supervisor. A Worker under a Manager can explicitly assign the Ticket to The Boss. The Worker names the User or the new Ticket’s supervisor as Reviewer. The Brief identifies the source Ticket. The source conversation records the new Ticket. Until the Reviewer decides the Brief, even a direct message cannot start the new Worker.
 
-Other creators can leave the Brief blank for the Worker to draft. They can set all Reviewers at creation. At least one stage must require review. The default requests review at every stage. A creation ceiling sets earlier stages to None and applies the same Reviewer from the chosen stage onward.
+Other creators can leave the Brief blank for the Worker to draft. They can set all Reviewers at creation. At least one stage must require review. The default requests review at every stage. A creation ceiling sets earlier stages to None and applies the same Reviewer from the chosen stage onward. A Reviewer or ceiling that the creator names replaces the Reviewers of the Worker type. A Worker names only who reviews its Brief, so the later stages keep them.
 
-A Manager or The Boss gets the stage’s review questions with the proposal notice, even after a transfer. They require no answers. User Review omits them. When the User moves a waiting review to a Manager or The Boss, a note can go with it. Each line of the note joins those questions as “(from the User)”. The Worker does not see it. The note stays when that Reviewer sends the work back, and ends when the review moves or the stage is approved. It is part of the Ticket's own copy of the workflow.
+A Manager or The Boss gets the stage’s review questions with the proposal notice, even after a transfer. They require no answers. User Review omits them. When the User moves a review to a Manager, The Boss or an agent, a note can go with it, also before the proposal exists. Each line of the note joins those questions as “(from the User)”. The Worker does not see it. The note stays when that Reviewer sends the work back, and ends when the review moves or the stage is approved. It is part of the Ticket's own copy of the workflow.
 
 Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send back**, a file alone can explain what to change. The Worker receives the file with the revision request. A [command stage](worker-steps.md#command-stages) takes text only and refuses files.
+
+**A send back keeps the stage.** The old stage stays in the Ticket with its proposal, its note and the name of the person who sent it back. Nobody can edit it. A copy of the stage follows it with the next number, such as Implementation 2, and the same instructions and Reviewer. The Worker continues there. `repeats` on the copy names the first round. A review plan, a list filter or an old command that names the first round means the newest one. Later stages use the newest result. A Ticket keeps the rounds only from send backs after this release.
+
+Regular Staff then copies each file of this Ticket that the old proposal links to, and the files of the note. The copies do not use the space for attachments. The decision does not wait for them, but the next step does, so the Worker cannot change a file first. If a file is missing or the disk is almost full, the send back still counts, and the old proposal names the file that has no copy. Files that a linked page or the HTML of a proposal links to are not copied. The iPhone app shows the note from its next build.
 
 The browser, iPhone and CLI use `decide` for approval and send-back. In the browser and on iPhone, one tap on Approve is enough when no later stage has a Reviewer. The server rejects stale proposal IDs. When stages move, appear or disappear, the waiting proposal keeps its text and gets a new ID. The Reviewer must read the new order before deciding again. Each proposal gets a new ID, which changes once per handoff, even an automatic one. If Brief approval includes a new title, Regular Staff saves both changes together or leaves the title and proposal unchanged.
 
@@ -84,6 +88,16 @@ After each writer, `apply()` hands a change list to its observers, in order, in 
 The assignment identifies the Manager or The Boss responsible for the Ticket. The first stage with a Reviewer from the current stage onward gives the next review. Paired stages still require User participation, even with None.
 
 Only a pending proposal requests review. The User sees it in [Review](review.md). The Manager or The Boss receives a request in the conversation. A transfer keeps the proposal and changes its revision. A row edit cannot skip a pending proposal. After reassignment the User takes each ineligible review unless the move specifies a replacement. See [Who may act](authority.md).
+
+## An agent as Reviewer
+
+An agent that did not do the work can review a stage. The choice names a backend, a model and a reasoning level. Everyone who can choose a Reviewer can choose an agent, and there is no default one. A [Worker type](worker-types.md) can also name one for a stage.
+
+When the proposal waits, the mover starts the agent in its own conversation, on the Ticket's machine and in the Ticket's folder. The first message holds the instructions of the stage, the proposal, the review questions and the note. The agent can read what it wants. It must change nothing, but only the message says so. Each proposal gets a new agent, so an agent never judges its own earlier advice. There is no limit on the rounds.
+
+The agent has three commands: approve, send back, and `panels ticket move-review` to the User or the supervisor. Each one works only while the review waits for that agent. If the agent cannot start, fails, asks a question or ends its turn without a decision, the review moves to the Ticket's supervisor with the reason and the note. An unexpected start error gets five tries. While the machine is away, or its code is too old to start such an agent, the review waits, as a stage does. After a server restart, the agent gets the review again.
+
+While an agent reviews, the Ticket stays under **With staff** and out of [Review](review.md). The stage says, for example, “Opus 5.6 review”, and later “Approved by Opus 5.6” or “Sent back by Opus 5.6”. A link on the stage opens the conversation, read-only.
 
 ## How status is read
 
@@ -164,7 +178,7 @@ The Workspace rail and each Manager page list Tickets by the attention they need
 - **Each stage has its own review choice.** A person decides, Ticket by Ticket and gate by gate, how much the Worker may do alone.
 - **One door changes a Ticket.** `apply()` is the only way in, and the resolver behind it moves the Ticket through its saved stages. A preset amendment never moves an existing Ticket.
 - **Status is derived, not stored.** The open attempt, a parked proposal, and live blockers are enough to say what a Ticket is doing.
-- **Holding a review is not authority.** The Reviewer identifies who receives the request. It grants no private approval route, and a Worker, which stands above nothing, can never decide its own proposal.
+- **Holding a review is not authority.** The Reviewer identifies who receives the request. It grants no private approval route, and a Worker, which stands above nothing, can never decide its own proposal. The one exception is an agent Reviewer, whose only right is the review that waits for it.
 
 ## Code
 

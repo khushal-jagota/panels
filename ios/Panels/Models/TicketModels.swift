@@ -49,6 +49,10 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     struct ReviewChoice: Codable, Sendable { let stage: String; let approve: Bool; let scope: Bool }
     var reviewChoices: [ReviewChoice]? = nil
     var approvalLabels: [String: String]? = nil
+    var sentBackNotes: [String: String]? = nil
+    struct ReviewConversation: Codable, Sendable { let stage: String; let conversationId: String }
+    /// Nil only from a home that is older than agent Reviewers.
+    var reviewConversations: [ReviewConversation]? = nil
     let pendingProposal: TicketProposal?
     var reviewNote = TicketReviewNote.unsupported
     let agentState: String?
@@ -87,9 +91,16 @@ extension KeyedEncodingContainer {
 struct BlockerSummary: Codable, Sendable { let blockedBy: [TicketBlocker] }
 struct TicketBlocker: Codable, Sendable { let ticketId: String; let title: String; let stage: String; let href: String }
 struct FieldSummary: Codable, Sendable { let byteCount: Int; let revision: String }
-struct FieldApproval: Codable, Sendable { let method: String; let principal: Principal?; let displayLabel: String }
+struct FieldApproval: Codable, Sendable {
+    let method: String; let principal: Principal?; let displayLabel: String
+    var sentBack: SentBack? = nil
+    var wasSentBack: Bool { method == "sent_back" }
+    struct SentBack: Codable, Sendable { var filesWithoutCopy: [String]? = nil }
+}
 struct TicketProposal: Codable, Sendable, Hashable {
-    var allowsSendBack: Bool { field != "brief" }
+    /// The Brief, or a new round of it.
+    var isBrief: Bool { field.wholeMatch(of: /brief(_\d+)?/) != nil }
+    var allowsSendBack: Bool { !isBrief }
     /// A reviewer handoff changes only the decision number, never the text under review.
     func sameContent(as other: Self) -> Bool {
         field == other.field && createdAt == other.createdAt && proposedBy == other.proposedBy && body == other.body
