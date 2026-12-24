@@ -20,7 +20,7 @@ describe('Ticket field approval presentation', () => {
       {method: 'unknown', principal: null, display_label: 'Approval unknown'},
     ];
     const labels = ['You approved', 'The Boss approved', 'Manager approved', 'Auto-accepted', 'Approval unknown'];
-    const reviews = ["You reviewed", "The Boss reviewed", "Manager reviewed", "Not reviewed", "Reviewed"];
+    const reviews = ["You approved", "The Boss approved", "Manager approved", "Not reviewed", "Reviewed"];
     approvals.forEach((approval, index) => {
       const html = field(approval);
       expect(html).toContain('aria-expanded="false"');
@@ -31,6 +31,11 @@ describe('Ticket field approval presentation', () => {
       expect(html).not.toContain('Project release');
       expect(html).not.toContain('item-private-id');
     });
+    // Risk: a stage that was sent back reads as approved. The Worker's mark for Done must not show on it.
+    const back = field({method: 'sent_back', principal: {kind: 'chief', id: 'chief'}, display_label: 'Sent back by Chief'});
+    expect(back).toContain('The Boss sent it back');
+    expect(back).not.toContain('stage-mark--completed');
+    expect(back).not.toContain('approved');
     expect(field()).not.toContain('page-meta');
     expect(field()).not.toContain('Approval unknown');
   });

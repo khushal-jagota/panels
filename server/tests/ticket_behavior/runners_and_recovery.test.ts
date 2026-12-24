@@ -83,7 +83,7 @@ test('restart Worker after a send back starts one fresh step (incident #26)', as
   await world.settle();
   expect(restarted.body).toMatchObject({ revision_restarted_in_fresh_conversation: false });
   expect(world.take()).toMatchObject([
-    { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_what_changes' },
+    { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_what_changes_2' },
   ]);
 });
 

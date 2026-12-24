@@ -238,7 +238,7 @@ test('a fail stops the stage and tells the supervisor once, and a rerun that exi
 
   // Risk: a stage with parts keeps an output that does not fill them, so its card has no words. The
   // output passes the check of a Worker's proposal, or the run fails and says why.
-  world.set_structure(ticket, 'needs_checks', [
+  world.set_structure(ticket, 'needs_checks_2', [
     { id: 'verdict', kind: 'text', label: 'Verdict', guidance: 'One line.', max_characters: 20 },
     { id: 'slow', kind: 'text', label: 'Slow checks', guidance: 'If any.', optional: true },
   ]);

@@ -20,6 +20,7 @@
 </script>
 
 <script lang="ts">
+  import { is_brief_field } from "../../../server/shared/workflow";
   import { reviewerLabel } from "../lib/ceilingHolder";
   import Button from "./Button.svelte";
   import BriefConfiguration from "./BriefConfiguration.svelte";
@@ -168,7 +169,7 @@
     }), text, onAccept);
   }
   async function sendBack(message: string): Promise<void> {
-    if (proposal.field === "brief" || locked || !canReturn || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments)) return;
+    if (is_brief_field(proposal.field) || locked || !canReturn || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments)) return;
     await decide(buildProposalSendBackDecision({
       proposal: { proposal_id: proposal.proposal_id },
       message,
@@ -217,7 +218,7 @@
 {/snippet}
 
 {#snippet notices()}
-  {#if proposal.field !== "brief" && !canReturn}<p class="return-unavailable" data-return-unavailable>{returnUnavailableReason}</p>{/if}
+  {#if !is_brief_field(proposal.field) && !canReturn}<p class="return-unavailable" data-return-unavailable>{returnUnavailableReason}</p>{/if}
   {#if visibleError}<ErrorLine error={visibleError} />{/if}
 {/snippet}
 
@@ -238,7 +239,7 @@
       {#if proposal.command_run.checkout_changed}<span class="checkout-changed" data-checkout-changed>Checkout changed during the run</span>{/if}
     </p>
   {/if}
-  {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
+  {#if !composerOnly && is_brief_field(proposal.field) && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
   <div class="revision" hidden={!!made} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
@@ -255,7 +256,7 @@
         <span class="decision-made" role="status">{@render mark(made.command.decision)}<b>{madeWord(made)}</b><span>{offline ? "Goes when you're back online." : made.held ? "Waits to be sent." : "Sending…"}</span></span>
         {#if canUndo}<Button variant="secondary" data-undo-decision onclick={() => void undo()}>Undo</Button>{/if}
       {:else}
-      {#if proposal.field !== "brief"}
+      {#if !is_brief_field(proposal.field)}
         <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={locked || !canReturn || holdDecisions || attachmentReadBusy}
           onclick={() => void sendItBack()}>{@render mark("send_back")}Send back</Button>
       {/if}

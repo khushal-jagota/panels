@@ -170,7 +170,7 @@ test('a user-owned stage opens once per entry, and again after a send back', asy
   await world.settle();
   const [opener, ...rest] = world.take();
   expect(rest).toEqual([]);
-  expect(opener).toMatchObject({ kind: 'step_opener', stage: 'needs_understanding' });
+  expect(opener).toMatchObject({ kind: 'step_opener', stage: 'needs_understanding_2' });
   expect(opener!.text).toContain('Not yet.');
 });
 

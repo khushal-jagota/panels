@@ -13,8 +13,12 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { server_files_folder } from '../files/logic/paths.ts';
 import type { SentFile, SentFiles } from './contracts.ts';
+import { filed_address, local_reference } from './logic/proposal_parts/addresses.ts';
 
 const root = (db_path: string) => join(server_files_folder(dirname(db_path)), 'proposal-files');
+
+export const proposal_file_folder = (db_path: string, ticket_id: string, stored_file_id: string) =>
+  join(root(db_path), ticket_id, stored_file_id);
 
 /** The files that came with one proposal, by the path that its text gives. */
 export function sent_files(
@@ -42,16 +46,68 @@ export function sent_files(
       byte_count: upload.byte_count,
       text: () => readFileSync(upload.path, 'utf8'),
       keep(stored_file_id, name) {
-        const folder = join(root(uploads.db_path), ticket_id, stored_file_id);
+        const folder = proposal_file_folder(uploads.db_path, ticket_id, stored_file_id);
         mkdirSync(folder, { recursive: true });
         // A second name for the same bytes. The upload leaves at the next cleanup.
         linkSync(upload.path, join(folder, name));
       },
     });
   }
+  add_kept_files(tx, files, uploads.db_path, ticket_id);
   // Filed files must not use the space for unsent attachments. A refused filing undoes this.
   for (const upload_id of new Set(Object.values(raw) as string[])) uploads.release(tx, upload_id);
   return files;
+}
+
+/** A new round can name what an earlier round of its Ticket kept, by the address of the copy. */
+function add_kept_files(
+  tx: TransactionSql,
+  files: Map<string, SentFile>,
+  db_path: string,
+  ticket_id: string,
+): void {
+  const add = (stored_id: string, path: string, file: SentFile) =>
+    files.set(local_reference(ticket_id, filed_address(ticket_id, stored_id, path)), file);
+  for (const file of tx.all<{
+    path: string;
+    stored_file_id: string;
+    media_type: string;
+    byte_count: number;
+  }>('SELECT path,stored_file_id,media_type,byte_count FROM ticket_filed_files WHERE ticket_id=?', [
+    ticket_id,
+  ])) {
+    const source = join(
+      proposal_file_folder(db_path, ticket_id, file.stored_file_id),
+      basename(file.path),
+    );
+    add(file.stored_file_id, file.path, {
+      media_type: file.media_type,
+      byte_count: file.byte_count,
+      text: () => readFileSync(source, 'utf8'),
+      keep(stored_file_id, name) {
+        const folder = proposal_file_folder(db_path, ticket_id, stored_file_id);
+        mkdirSync(folder, { recursive: true });
+        linkSync(source, join(folder, name));
+      },
+    });
+  }
+  for (const { path, sha256, byte_count } of tx.all<{
+    path: string;
+    sha256: string;
+    byte_count: number;
+  }>('SELECT path,sha256,byte_count FROM ticket_filed_html WHERE ticket_id=?', [ticket_id]))
+    add(sha256, path, {
+      media_type: 'text/html',
+      byte_count,
+      text: () =>
+        tx.get<{ html: string }>(
+          'SELECT html FROM ticket_filed_html WHERE ticket_id=? AND sha256=? LIMIT 1',
+          [ticket_id, sha256],
+        )!.html,
+      keep() {
+        throw new Error('HTML stays in the database');
+      },
+    });
 }
 
 /** The copy behind a link to a filed file, or the HTML of a filed part. */

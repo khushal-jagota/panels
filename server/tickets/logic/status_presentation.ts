@@ -34,19 +34,21 @@ export function approvalWords(ends: boolean) {
 /** Old receipts keep the role labels that were current when the decision was made. */
 export function approvalLabel(
   approval: {
+    method?: string;
     principal?: { kind?: string } | null;
     display_label: string;
   },
   ends: boolean,
 ): string {
-  const { done } = approvalWords(ends);
+  const done =
+    approval.method === 'sent_back' ? 'sent it back' : approvalWords(ends).done.toLowerCase();
   switch (approval.principal?.kind) {
     case 'owner':
-      return `You ${done.toLowerCase()}`;
+      return `You ${done}`;
     case 'chief':
-      return `The Boss ${done.toLowerCase()}`;
+      return `The Boss ${done}`;
     case 'manager':
-      return `Manager ${done.toLowerCase()}`;
+      return `Manager ${done}`;
     default:
       return approval.display_label;
   }

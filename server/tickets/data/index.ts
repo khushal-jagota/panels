@@ -65,6 +65,13 @@ import { stage_ownership_mode } from '../logic/rules/stages.ts';
 import * as turns from '../logic/rules/turns.ts';
 import * as codec from '../logic/fields_codec.ts';
 import * as decisions from '../logic/rules/decisions.ts';
+import * as rounds from '../logic/rules/rounds.ts';
+import {
+  copies_due,
+  may_need_copies,
+  record_sent_back_files,
+  type SentBackCopies,
+} from './sent_back_files.ts';
 import { gating_field } from '../logic/rules/stages.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
@@ -616,7 +623,11 @@ export function _apply_decision(
       d.ceiling,
       principal_to_json(d.ceiling_holder),
       now,
-      Number(t.recap_stage_changed || (d.stage !== t.stage && !!t.recap.trim())),
+      Number(
+        t.recap_stage_changed ||
+          // A send back leaves the work at the same stage, in a new round.
+          (rounds.newest_round_id(t.workflow, t.stage) !== d.stage && !!t.recap.trim()),
+      ),
       t.id,
     ],
   );
@@ -654,6 +665,11 @@ export function file_current_proposal(
 ): { ticket: Ticket; parts: FiledParts | null } {
   requireAbove(tx, o.principal, proposalTarget(id));
   const t = load_ticket_for_write(tx, id);
+  if (copies_due(t))
+    throw new PlannerError(
+      'retry_later',
+      'Not filed. Regular Staff still copies the files of the proposal that was sent back. File again in a moment.',
+    );
   const wrong_stage =
     o.expected_stage != null &&
     o.expected_stage !== t.stage &&
@@ -740,7 +756,7 @@ export function file_proposal_with_stage(
   const filed_stage = load_ticket_for_write(tx, id).stage;
   return { ...file_current_proposal(tx, id, o), filed_stage };
 }
-function explicit_approval(sql: ReadSql, p: Principal): TicketFieldApproval {
+function explicit_approval(sql: ReadSql, p: Principal, done = 'Approved'): TicketFieldApproval {
   let name =
     p.kind === 'owner'
       ? 'User'
@@ -750,7 +766,7 @@ function explicit_approval(sql: ReadSql, p: Principal): TicketFieldApproval {
             title: string;
           }>('SELECT title FROM managers WHERE id=?', [p.id])?.title;
   if (!name) throw new PlannerError('not_found', 'approving manager not found');
-  return { method: 'explicit_accept', principal: p, display_label: `Approved by ${name}` };
+  return { method: 'explicit_accept', principal: p, display_label: `${done} by ${name}` };
 }
 /** A decision names the proposal it decides, and that proposal must still be parked. */
 function require_parked(t: Ticket, proposal_id: number | bigint): void {
@@ -847,10 +863,18 @@ export function reject_proposal(
       ticket_id: id,
       field: t.workflow.stages[index(t.workflow, t.stage)]!.gating_field,
     });
-  const d = decisions.decide_reject(t, {
+  const { planned, decision } = decisions.decide_reject(t, {
     principal: o.principal,
     worker_type_definition: t.workflow,
     has_attachments: o.has_attachments,
+    approval: {
+      ...explicit_approval(tx, o.principal, 'Sent back'),
+      method: 'sent_back',
+      sent_back: {
+        operation_id: o.decision_id,
+        ...(o.has_attachments || may_need_copies(tx, t) ? { copies_due: true } : {}),
+      },
+    },
   });
   const note = decision_messages.note_text(tx, t, {
     action: 'sent back',
@@ -859,10 +883,18 @@ export function reject_proposal(
     message: o.message,
     proposal_id: o.proposal_id,
   });
-  _apply_decision(tx, t, d, o.now);
-  step_attempts.open_next_attempt(tx, id, o.now);
+  // The new stage opens the attempt that brings the note.
+  _apply_decision(tx, planned, decision, o.now);
   step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
   return load_ticket_for_write(tx, id);
+}
+/** The copies of a sent back proposal are made, so its next round can start. */
+export function finish_sent_back_files(
+  tx: TransactionSql,
+  id: string,
+  o: SentBackCopies & { now: number },
+): boolean {
+  return record_sent_back_files(tx, load_ticket_for_write(tx, id), o, o.now);
 }
 export function set_ticket_backlog(
   tx: TransactionSql,

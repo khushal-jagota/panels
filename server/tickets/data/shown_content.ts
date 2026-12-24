@@ -44,7 +44,7 @@ export function keep_shown_content(
       const local = local_reference(o.ticket_id, reference);
       const stored = filed_reference(local);
       if (stored) named.add(stored);
-      if (o.files?.has(local) && is_shown_file(local)) {
+      if (!stored && o.files?.has(local) && is_shown_file(local)) {
         const id = files.get(local) ?? 'f_' + randomUUID().replaceAll('-', '');
         files.set(local, id);
         return image_line(name, in_markdown(filed_address(o.ticket_id, id, local)));

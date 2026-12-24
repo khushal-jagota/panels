@@ -221,7 +221,7 @@ test('an agent that takes no steer reads a waiting note in the refusal, and its 
   const { proposal_id } = (await world.ticket(ticket)).pending_proposal;
   expect((await owner.approve(ticket)).status).toBe(200);
   expect(await world.decision_line(ticket)).toBe(
-    `User approved the Implementation proposal #${proposal_id}, without a note.`,
+    `User approved the Implementation 2 proposal #${proposal_id}, without a note.`,
   );
   expect((await propose()).status).toBe(200);
   await world.end_turn(ticket);
@@ -252,7 +252,7 @@ test('a stop retried after the next step began leaves that step running (found b
   await world.settle();
   const [opener, ...rest] = world.take();
   expect(rest).toEqual([]);
-  expect(opener).toMatchObject({ how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' });
+  expect(opener).toMatchObject({ how: 'turn', kind: 'step_opener', stage: 'needs_what_changes_2' });
   world.interrupts_fail(false);
   await world.settle();
   expect(await world.turn_running(ticket)).toBe(true);
@@ -287,7 +287,11 @@ test('a second send back stops its own turn while an older stop still waits (fou
   await world.settle();
   const [opener, ...rest] = world.take();
   expect(rest).toEqual([]);
-  expect(opener).toMatchObject({ how: 'turn', kind: 'step_opener', stage: 'needs_understanding' });
+  expect(opener).toMatchObject({
+    how: 'turn',
+    kind: 'step_opener',
+    stage: 'needs_understanding_3',
+  });
 });
 
 test('#28: a step queued behind a running turn opens the stage the Ticket is at', async () => {

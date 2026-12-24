@@ -1,4 +1,5 @@
 import { PlannerError, type Principal } from '../../core/contracts.ts';
+import { is_brief_field } from '../../shared/workflow.ts';
 import { requireAbove } from '../../core/authority/service.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { is_record } from '../../core/records.ts';
@@ -87,7 +88,8 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
   if (typeof raw.field !== 'string') throw validation('field must be text');
   identity(raw.field, 'field');
   if (Object.hasOwn(raw, 'kickoff_title')) {
-    if (raw.field !== 'brief') throw validation('kickoff_title only applies to Brief approval');
+    if (!is_brief_field(raw.field))
+      throw validation('kickoff_title only applies to Brief approval');
     if (typeof raw.kickoff_title !== 'string') throw validation('kickoff_title must be text');
   }
   const supplied = raw.proposal_id;

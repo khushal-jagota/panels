@@ -83,6 +83,7 @@ const INTENTS = {
   ),
   propose: intent(data.file_proposal_with_stage, ticket_and_options),
   decide: intent(decide.apply, ([id, , , actor, now]) => ({ ticket_ids: [id], now, actor })),
+  sent_back_files_copied: intent(data.finish_sent_back_files, ticket_and_options),
   edit: intent(data.edit_ticket, ticket_options_and_actor),
   backlog: intent(data.set_ticket_backlog, ticket_and_options),
   classify: intent(data.classify_ticket, ticket_options_and_actor),

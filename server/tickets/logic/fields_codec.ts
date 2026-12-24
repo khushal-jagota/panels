@@ -100,8 +100,20 @@ export function approvals_from_json(raw: string, values: TicketFieldValues): Tic
   require(object(obj));
   const approvals: TicketFieldApprovals = {};
   for (const [key, item] of Object.entries(obj)) {
-    require(object(item) && exact(item, ['method', 'principal', 'display_label']));
-    require(['explicit_accept', 'auto_accept', 'unknown'].includes(String(item.method)));
+    require(
+      object(item) &&
+        exact(item, [
+          'method',
+          'principal',
+          'display_label',
+          ...(item.method === 'sent_back' ? ['sent_back'] : []),
+        ]),
+    );
+    require(
+      ['explicit_accept', 'auto_accept', 'sent_back', 'unknown'].includes(String(item.method)),
+    );
+    if (item.method === 'sent_back')
+      require(object(item.sent_back) && typeof item.sent_back.operation_id === 'string');
     let principal: Principal | null = null;
     if (item.principal !== null) {
       require(object(item.principal) && exact(item.principal, ['kind', 'id']));
@@ -113,12 +125,13 @@ export function approvals_from_json(raw: string, values: TicketFieldValues): Tic
     }
     require(
       typeof item.display_label === 'string' &&
-        (item.method === 'explicit_accept') === (principal !== null),
+        (item.method === 'explicit_accept' || item.method === 'sent_back') === (principal !== null),
     );
     approvals[key] = {
       method: item.method,
       principal,
       display_label: item.display_label,
+      ...(item.sent_back ? { sent_back: item.sent_back } : {}),
     } as TicketFieldApproval;
   }
   return Object.fromEntries(
