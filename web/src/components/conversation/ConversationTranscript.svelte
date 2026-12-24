@@ -61,7 +61,7 @@
   function runValuesLine(model: string | null, reasoningEffort: string | null): string {
     const parts = [modelDisplayName(models, model) ?? "the backend's own model"];
     if (reasoningEffort) parts.push(reasoningEffort.charAt(0).toUpperCase() + reasoningEffort.slice(1));
-    return `Model changed to ${parts.join(" · ")}`;
+    return `Model changed to ${parts.join(" ")}`;
   }
 
   /** Which items the reader opened, by row key. Each row draws its own transcript, so this

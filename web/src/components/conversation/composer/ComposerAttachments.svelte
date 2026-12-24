@@ -32,7 +32,7 @@
         class:file={!item.previewUrl}
         class:video={item.mediaType.startsWith("video/")}
         class:failed={uploadFailed}
-        title={uploadFailed ? `${item.fileName} · ${uploadProgress(item)}` : `${item.fileName || "pasted image"} · ${attachmentKindLabel(item.fileName, item.mediaType)} · ${byteSizeText(item.byteCount)}`}
+        title={uploadFailed ? `${item.fileName}, ${uploadProgress(item)}` : `${item.fileName || "pasted image"}, ${attachmentKindLabel(item.fileName, item.mediaType)}, ${byteSizeText(item.byteCount)}`}
       >
         {#if item.previewUrl}
           <img src={item.previewUrl} alt={item.fileName} />

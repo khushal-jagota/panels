@@ -34,9 +34,9 @@ function Comparison({ block, data, headline, supporting = false, note }: { note?
   const { value, target, label, missingCount } = headline;
   const text = value === undefined ? supporting ? 'Current reading unavailable' : missingReadingText(data, label) : block.expectation && target === undefined ? 'Expected reading unavailable' : comparisonText(block, value, target, headline.point, headline.categorySummary);
   const tone = !block.binding && block.kind === 'progress' && value !== undefined && target !== undefined && value < target ? 'var(--accent-bright)' : colors[chartTone(block, value, target, headline.point, headline.categorySummary)];
-  return <div className="comparison" style={{ color: tone }}>{headline.figureLabel && <><span>{headline.figureLabel}</span>{text && ' · '}</>}{text}
-    {block.aggregate === 'sum' && !label && value !== undefined && missingCount > 0 && <span className="partial-reading"> · {missingCount} missing {missingCount === 1 ? 'reading' : 'readings'}</span>}
-    {note && <span className="week-note">{(text || headline.figureLabel) && ' · '}{note}</span>}
+  return <div className="comparison" style={{ color: tone }}>{headline.figureLabel && <><span>{headline.figureLabel}</span>{text && ', '}</>}{text}
+    {block.aggregate === 'sum' && !label && value !== undefined && missingCount > 0 && <span className="partial-reading">, {missingCount} missing {missingCount === 1 ? 'reading' : 'readings'}</span>}
+    {note && <span className="week-note">{(text || headline.figureLabel) && ', '}{note}</span>}
   </div>;
 }
 

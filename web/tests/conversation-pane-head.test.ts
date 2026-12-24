@@ -28,7 +28,7 @@ describe("the opened pane's top bar", () => {
       expect(paneHeadStatus({ ...quiet, ...facts, activityUncertain: true }))
         .toEqual({ state: "offline", text: "Machine offline", mark: "dot" });
     }
-    expect(paneHeadStatus({ ...quiet, activity: "working", readOnly: true })?.text).toBe("Past conversation · read only");
+    expect(paneHeadStatus({ ...quiet, activity: "working", readOnly: true })?.text).toBe("Past conversation, read only");
   });
 
   it("says a failure honestly, from what last happened", () => {
@@ -72,7 +72,7 @@ describe("the dock's status line", () => {
   it("says the agent's activity, whatever else waits", () => {
     expect(status({ workerSetup: true })).toEqual({ kind: "setting-up", clock: null });
     const firstCopy = dockStatusFrom({ ...clocks, setupClock: "1m 12s", conversation: { ...quiet, workerSetup: true, firstCopy: true } });
-    expect(rest(firstCopy)).toContain("Getting the code for the first time · ");
+    expect(rest(firstCopy)).toContain("Getting the code for the first time for ");
     expect(rest(firstCopy)).toContain("1m 12s");
     expect(rest(firstCopy)).toContain('data-conversation-system-mark="spinner"');
     expect(status({ activity: "working" })).toEqual({ kind: "working", clock: "2m 14s" });

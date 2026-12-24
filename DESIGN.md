@@ -74,6 +74,8 @@ recessed composer).
    chrome, and "helpful" text. The owner built this — don't explain it back to him ("remembers
    the thread", session ids, hint bars: gone).
 
+   Do not join two texts with a middle dot. Write them as one phrase ("Opus 5.6 Medium"), use a
+   comma or a sentence, or separate different kinds of text with space and tone.
 2. **Content only.** Strip per-item decoration. No avatars, name labels, timestamps, counts, or
    action buttons unless they do real work. A conversation turn *is* its text; a ticket field *is* its
    value.

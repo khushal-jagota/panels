@@ -326,11 +326,11 @@ export function allocationSummary(series: ChartSeries[], reading: LineChartDatum
   const total = summary ? categoryNumber(summary.actual) : values.reduce((sum, item) => sum + item.value!, 0);
   if (total === undefined) return 'Current reading unavailable';
   if (total <= 0) return '';
-  if (summary) return [...values].sort((a, b) => b.value! - a.value! || a.index - b.index).map(item => `${(item.value! / total * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}% ${item.name.toLowerCase()}`).join(' · ');
+  if (summary) return [...values].sort((a, b) => b.value! - a.value! || a.index - b.index).map(item => `${(item.value! / total * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}% ${item.name.toLowerCase()}`).join(', ');
   const shares = values.map(item => ({ ...item, exact: item.value! / total * 100, percent: Math.floor(item.value! / total * 100) }));
   const remaining = 100 - shares.reduce((sum, item) => sum + item.percent, 0);
   [...shares].sort((a, b) => (b.exact - b.percent) - (a.exact - a.percent) || a.index - b.index).slice(0, remaining).forEach(item => item.percent++);
-  return shares.sort((a, b) => b.exact - a.exact || a.index - b.index).map(item => `${item.percent}% ${item.name.toLowerCase()}`).join(' · ');
+  return shares.sort((a, b) => b.exact - a.exact || a.index - b.index).map(item => `${item.percent}% ${item.name.toLowerCase()}`).join(', ');
 }
 
 export interface ChartHeadline { figureLabel?: string; value: number | undefined; target: number | undefined; label: string | undefined; day?: string; missingCount: number; point?: ScalarChartPoint; categorySummary?: CategoryChartSummary; coverage_status?: MeasureValue['coverage_status'] }
@@ -341,7 +341,7 @@ export function chartHeadline(block: ChartBlock, data: LineChartDatum[], activeK
     const inspected = activeKey ? selected?.point_summaries.find(item => item.key === activeKey) : undefined;
     const summary = inspected?.summary ?? selected?.summary;
     return {
-      figureLabel: inspected ? data.find(item => item.key === inspected.key)?.label : selected?.headline_label ? selected.headline_label + (block.headline === 'most_recent' && summary?.date ? ` · ${periodLabels(selected.headline_label === 'Most recent week' ? 'weekly' : selected.headline_label === 'Most recent month' ? 'monthly' : 'daily', summary.date).label}` : '') + (summary?.actual.partial ? ' · Some readings missing' : '') : undefined,
+      figureLabel: inspected ? data.find(item => item.key === inspected.key)?.label : selected?.headline_label ? selected.headline_label + (block.headline === 'most_recent' && summary?.date ? `, ${periodLabels(selected.headline_label === 'Most recent week' ? 'weekly' : selected.headline_label === 'Most recent month' ? 'monthly' : 'daily', summary.date).label}` : '') + (summary?.actual.partial ? ', some readings missing' : '') : undefined,
       value: categoryNumber(summary?.actual), target: categoryNumber(summary?.comparison),
       label: inspected ? data.find(item => item.key === inspected.key)?.label : summary?.date ?? undefined,
       missingCount: summary?.actual.missing_dates.length ?? 0, categorySummary: summary, coverage_status: categoryCoverage(summary),

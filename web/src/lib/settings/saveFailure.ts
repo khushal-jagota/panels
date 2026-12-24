@@ -2,7 +2,7 @@ import { PlannerFetchError, serverRefused } from "../api";
 import { errorMessage } from "../ui";
 
 export const NO_CLEAR_ANSWER = "The server did not answer. The change can still be saved.";
-export const CHANGED_ELSEWHERE = "Not saved · This changed somewhere else.";
+export const CHANGED_ELSEWHERE = "Not saved. This changed somewhere else.";
 const EDIT_IS_KEPT = "Your edit is still here. Cancel shows the saved version.";
 
 /** The line under a control whose save failed. `refused` says that nothing changed. A `form` keeps

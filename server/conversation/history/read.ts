@@ -55,7 +55,7 @@ export function read_history_page(sql: ReadSql, input: HistoryPageInput): Conver
     const entry = (row: HistoryRow): ConversationHistoryEntry => ({
       conversation_id: row.conversation_id,
       created_at: row.created_at,
-      label: format.format(row.created_at) + ' · ' + row.conversation_id,
+      label: `${format.format(row.created_at)} (${row.conversation_id})`,
     });
     let active: number | null = null;
     if (selected) {

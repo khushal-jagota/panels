@@ -34,7 +34,7 @@ export function holderLabelFor(
 ): string {
   const option = holderOptionsFor(manager, holder).find((candidate) => candidate.value === holderValue(holder));
   if (!option) return holder?.id || "You";
-  return option.detail && option.value !== manager?.id ? `${option.label} · ${option.detail}` : option.label;
+  return option.detail && option.value !== manager?.id ? `${option.label}, ${option.detail}` : option.label;
 }
 
 export function holderFromValue(

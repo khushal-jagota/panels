@@ -97,8 +97,8 @@
     ? visibleProviders.flatMap((backend) => {
         const usage = snapshotFor(backend.key)?.cached_usage;
         const note = usage && !usage.checking ? failureNote(usage, Date.now()) : null;
-        return note && showsBackendUsage(backend.key) ? [`${backend.name}: ${note}`] : [];
-      }).join(" · ") || null
+        return note && showsBackendUsage(backend.key) ? [`${backend.name}: ${note.replace(/\.$/, "")}`] : [];
+      }).join(". ") || null
     : null);
   let foot = $derived(feedback ?? readError ?? (showing === "models" ? view.emptyReason : null) ?? usageFailures ?? view.incompleteReason);
   let pickerBusy = $derived(disabled);

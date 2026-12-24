@@ -163,7 +163,7 @@
             <span class="machine-mark" data-machine-color={editingThis ? color : machine.color} data-machine-id={machine.machine_id}><MachineSymbol icon={editingThis ? icon : machine.icon} /></span>
           {/snippet}
           {#snippet description()}
-            <div>{#if !machine.joined}{status.rest}{:else}{#if status.away}<span class="machine-away">Away</span>{:else}Available{/if} · {status.rest}{/if}</div>
+            <div>{#if !machine.joined}{status.rest}{:else}{#if status.away}<span class="machine-away">Away</span>{:else}Available{/if}, {status.rest}{/if}</div>
             {#if presence}<div data-machine-presence>{presence}</div>{/if}
           {/snippet}
           {#snippet actions()}

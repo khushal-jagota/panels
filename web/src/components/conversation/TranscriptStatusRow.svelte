@@ -56,7 +56,7 @@
   {#if status.detail}<BackendWords id={detailsId} detail={status.detail} open={detailsOpen} />{/if}
 {/snippet}
 
-{#snippet failedWords()}This turn failed<span aria-hidden="true">{" · "}</span><span data-conversation-status-next>{busyModel ? "The model was busy" : statusReason(status)}</span>{/snippet}
+{#snippet failedWords()}This turn failed.{" "}<span data-conversation-status-next>{busyModel ? "The model was busy" : statusReason(status)}</span>{/snippet}
 
 {#if turnFailed}
 <div class="c2-status" bind:this={root} data-conversation-status-tone={status.tone} {...attributes}>
@@ -88,7 +88,7 @@
 <div class="c2-status" class:c2-status--end={align === "end"} bind:this={root}>
   <SystemLine {mark} {align} actions={hasActions ? lineActions : undefined} below={status.detail ? backendWords : undefined}
     data-conversation-status-tone={status.tone} {...attributes}>
-    {status.title}{#if status.next}<span aria-hidden="true">{" · "}</span><span data-conversation-status-next>{status.next}</span>{/if}
+    {status.title}{#if status.next}{(/[.!?]$/).test(status.title) ? " " : ". "}<span data-conversation-status-next>{status.next}</span>{/if}
   </SystemLine>
 </div>
 {/if}

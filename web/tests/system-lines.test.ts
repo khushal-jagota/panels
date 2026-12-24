@@ -57,7 +57,7 @@ describe("a turn's status line", () => {
   it("a failed turn is one line that opens onto the backend's words, with its next step under it", () => {
     const html = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", rateLimited)!, role: "alert" } }).body;
     expect(html).toContain('data-conversation-status-tone="error"');
-    expect(html).toMatch(/This turn failed<span aria-hidden="true">( · )<\/span><span data-conversation-status-next="">The model's rate limit was reached\. It resets in 41m<\/span>/);
+    expect(html).toMatch(/This turn failed\. <span data-conversation-status-next="">The model's rate limit was reached\. It resets in 41m<\/span>/);
     expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*data-conversation-status-details/);
     expect(html).not.toMatch(/>Details</);
     expect(html).not.toMatch(/<pre data-conversation-status-detail/);
@@ -105,13 +105,13 @@ describe("a message's system lines", () => {
     expect(bubble).not.toContain("c2-undelivered");
     const line = html.slice(html.indexOf('class="c2-undelivered'));
     expect(line).toContain('role="alert"');
-    expect(line).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The backend did not start<\/span>/);
+    expect(line).toMatch(/Not delivered. The backend did not start<\/span>/);
     // A missing agent has its name and the next step in the line. Another model helps only where
     // the machine has another agent.
     const missing = (refusalCode: "agent_not_installed" | "no_agent_installed") => {
       const row = { ...base, kind: "prompt_refused" as const, reason: "backend_did_not_start" as const, refusalCode,
         sentence: "Codex is not installed on this machine. Install it in Settings, Backends." };
-      expect(draw(row)).toMatch(/ · <\/span>Codex is not installed on this machine\. Install it in Settings, Backends<\/span>/);
+      expect(draw(row)).toMatch(/\. Codex is not installed on this machine\. Install it in Settings, Backends<\/span>/);
       return promptOutcomeStatus(row).action;
     };
     expect(missing("agent_not_installed")).toBe("choose-model");
@@ -127,7 +127,7 @@ describe("a message's system lines", () => {
       fate: { kind: "refused", reason: "The machine is offline", detail: "Waiting for Build host", machineOffline: true } };
     const html = render(UserMessage, { props: { lens: "full", local, conversationId: "c", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
     expect(html).not.toContain("is-failed");
-    expect(html).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The machine is offline/);
+    expect(html).toMatch(/Not delivered. The machine is offline/);
     expect(html).toMatch(/data-conversation-held-send-again="m1"[^>]*>Try again</);
     expect(html).not.toContain("data-conversation-held-stop-drawing");
     expect(html).toContain('title="Waiting for Build host"');

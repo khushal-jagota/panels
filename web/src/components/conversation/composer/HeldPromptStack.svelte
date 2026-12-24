@@ -47,7 +47,7 @@
       {@const idle = actionInFlight === null}
       {@const actionable = heldPromptId !== null}
       <li class="chat-qrow" data-conversation-held-row={message.messageId} data-open={openLine === message.messageId || undefined}>
-        {#snippet words()}{#if from}<span class="chat-qrow-from">{from}{" · "}</span>{/if}{queuedMessageLabel(message.content)}{#if isHeldAfterStop(message)}<span class="chat-qrow-state">{" · On hold"}</span>{/if}{/snippet}
+        {#snippet words()}{#if from}<span class="chat-qrow-from">{from}:</span>{" "}{/if}{queuedMessageLabel(message.content)}{#if isHeldAfterStop(message)}{" "}<span class="chat-qrow-state">(on hold)</span>{/if}{/snippet}
         {#if actionable}
           <button type="button" class="chat-qrow-txt" aria-expanded={openLine === message.messageId}
             onclick={() => (openLine = openLine === message.messageId ? null : message.messageId)}>{@render words()}</button>

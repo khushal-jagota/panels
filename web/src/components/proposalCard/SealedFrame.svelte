@@ -302,7 +302,7 @@
     {#if stopped || failure}
       <div class="sp-stopped" class:held={part} data-frame-stopped style:min-height={part ? `${expected}px` : undefined}>
       {#if part && (failure || stopped === "did not answer")}
-        <p class="sp-note" role="alert"><span>Did not load</span><span aria-hidden="true">·</span><button type="button" class="again" onclick={run}>Try again</button></p>
+        <p class="sp-note" role="alert"><span>Did not load</span><button type="button" class="again" onclick={run}>Try again</button></p>
       {:else if stopped}
         <p class="sp-note"><span>{part ? "This HTML" : "The design"} {stopped}.</span>
           <Button variant="ghost" onclick={run}>Run it</Button></p>

@@ -40,7 +40,7 @@
   <div class="c2-rest-row">
     <span class="c2-rest-status">
       {#if !saidAbove}
-        <SystemLine mark={live ? "spinner" : "dot"} data-conversation-rest-line="">{words}{#if status.clock !== null}{status.kind === "working" ? " for " : " · "}<span data-conversation-rest-clock>{status.clock}</span>{/if}</SystemLine>
+        <SystemLine mark={live ? "spinner" : "dot"} data-conversation-rest-line="">{words}{#if status.clock !== null}{" for "}<span data-conversation-rest-clock>{status.clock}</span>{/if}</SystemLine>
       {/if}
     </span>
     {#if opened}

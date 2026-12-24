@@ -105,7 +105,7 @@ describe("sending again a message that was not delivered", () => {
     const html = drawWith(refused, { available: () => true, resend });
     expect(html).toContain('data-conversation-resend-refused="e7"');
     expect(html).toContain(">Try again</button>");
-    expect(html).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The backend did not start/);
+    expect(html).toMatch(/Not delivered. The backend did not start/);
     expect(html).not.toContain("Try again, or choose another model in the composer first.");
   });
 
@@ -116,7 +116,7 @@ describe("sending again a message that was not delivered", () => {
     expect(drawWith(refused, null)).not.toContain("data-conversation-resend-refused");
     const missing = drawWith({ ...refused, savedSessionMissing: true }, { available: () => true, resend: async () => true });
     expect(missing).not.toContain("Try again");
-    expect(missing).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The saved session is missing/);
+    expect(missing).toMatch(/Not delivered. The saved session is missing/);
     // The browser's own copy, before the recorded row replaces it.
     const fate = fateOfOwnerSend({ message_id: "m1", conversation_id: "c1", outcome: "refused", refusal_reason: "backend_did_not_start", refusal_code: null, reason: "gone", conversation_removed: false, saved_session_missing: true })!;
     const local: SentMessage = { messageId: "m1", restored: false, conversationId: "c1", content: withFiles, senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1, fate };

@@ -31,7 +31,7 @@
       {@const isProject = repository.project_id !== null}
       <button type="button" role="checkbox" aria-checked={isProject || chosen.includes(repository.full_name)} disabled={isProject}
         onclick={() => toggle(repository.full_name)} data-github-repository={repository.full_name}>
-        <b>{name}</b><span>{owner}{isProject ? " · project already" : ""}</span>
+        <b>{name}</b><span>{owner}{isProject ? " (project already)" : ""}</span>
         <i>{#if isProject || chosen.includes(repository.full_name)}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 8.4 2.7 2.7 5.3-6" /></svg>{/if}</i>
       </button>
     {:else}

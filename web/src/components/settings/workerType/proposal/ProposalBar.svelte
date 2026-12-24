@@ -116,7 +116,7 @@
   /** Two that wait show both. Of more, the last one shows, and how many others wait. */
   const shownLines = $derived(waiting.length > 2 ? lines.filter((line) => line.state !== "waiting" || line === waiting.at(-1)) : lines);
   const answers = $derived(talk.answers);
-  const flat = (text: string): string => text.replace(/\s*\n\s*/g, " · ");
+  const flat = (text: string): string => text.replace(/\s*\n\s*/g, " ");
   // The words stay while their room closes.
   type Said = { lines: TalkLine[]; more: number; answer: string; canUndo: boolean; error: string | null };
   const said = $derived.by((): Said | null => (lines.length || answers.length || talk.error

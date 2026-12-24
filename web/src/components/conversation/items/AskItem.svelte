@@ -15,7 +15,7 @@
       if (label === "always allow") return "Permission always allowed";
       if (label === "deny" || label === "reject") return "Permission denied";
     }
-    return `Permission · ${answeredLabel}`;
+    return `Permission: ${answeredLabel}`;
   }
 </script>
 
@@ -102,7 +102,7 @@
       {#each row.questions as question (question.question_id)}
         {@const answer = answers[question.question_id]}
         <div class="cv-ask-answer">
-          <span><LinkedText text={question.header || question.question} /></span>{#if answer?.answers.length}<span>{" · "}<LinkedText text={answer.answers.join(", ")} /></span>{/if}
+          <span><LinkedText text={question.header || question.question} /></span>{#if answer?.answers.length}{" "}<span class="cv-ask-given"><LinkedText text={answer.answers.join(", ")} /></span>{/if}
           {#if answer?.attachments?.length}<MessagePieces content={answer.attachments} {conversationId} />{/if}
         </div>
       {/each}
@@ -133,5 +133,6 @@
 />
 
 <style>
+  .cv-ask-given { margin-inline-start: var(--cv-s2); color: var(--cv-t2); }
   .cv-ask-answer + .cv-ask-answer { margin-top: var(--cv-s1); }
 </style>

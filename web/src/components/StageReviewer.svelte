@@ -41,7 +41,7 @@
   <div class="stage-reviewer">
     {#if pending}<ReviewMovePopover {stage} {stageLabel} {detail} {save} />{:else}
     <ListboxPicker {items} selectedValue={selected} bind:controller={picker} chevron="none" disabled={saving}
-      align="right" below label={stageLabel+" · "+name} listLabel="Reviewer"
+      align="right" below label={stageLabel+", "+name} listLabel="Reviewer"
       triggerAttributes={{"data-reviewer-heading":stage,title:managerTitle(selected)}}
       panelAttributes={{"data-ceiling-picker-panel":""}}
       optionAttributes={(choice)=>({"data-scope-holder":choice.value,title:managerTitle(choice.value)})}

@@ -233,7 +233,6 @@
   {#if !composerOnly && proposal.command_run}
     <p class="command-run" data-command-run>
       <span data-proposed-by>Proposed by the command</span>
-      <span aria-hidden="true">·</span>
       <a href={`/files/tickets/${encodeURIComponent(ticketId)}/artifacts/${proposal.command_run.run_record}/run.json`} target="_blank" rel="noopener">Run record</a>
       {#if proposal.command_run.checkout_changed}<span class="checkout-changed" data-checkout-changed>Checkout changed during the run</span>{/if}
     </p>

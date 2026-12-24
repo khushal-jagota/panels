@@ -753,7 +753,7 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   await card.getByRole('textbox', { name: 'Key name', exact: true }).fill(requestedName + '_edited');
   await card.getByLabel('API key', { exact: true }).fill(secret + '  ');
   await expect(card.locator('[data-credential-key-note]')).toHaveText(
-    `${secret.length} characters · Removes spaces at the ends`,
+    `${secret.length} characters, removes spaces at the ends`,
   );
   await captureSuccess(page, 'credential-request-connected-pasted.png');
   const savedResponse = page.waitForResponse(

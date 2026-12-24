@@ -115,7 +115,7 @@ describe("who is signed in, across machines, and what a row offers", () => {
       { name: "Mini", available: true, snapshot: snapshot() },
       { name: "Old laptop", available: false, snapshot: undefined },
       { name: "Pi", available: true, snapshot: undefined }
-    ])).toBe("Signed in as ana@work.example on Studio server and MacBook · Signed out on Mini · Old laptop is away");
+    ])).toBe("Signed in as ana@work.example on Studio server and MacBook. Signed out on Mini. Old laptop is away");
     expect(machineLogin(snapshot({ readiness: readiness("unconfirmed") })).state).toBe("unconfirmed");
     const local = { ...acp(1), backend_key: "letta", can_sign_in: false };
     expect(backendCanBeSignedIn(local)).toBe(false);
