@@ -24,6 +24,7 @@ import { read_machine } from '../machines/data.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_decision } from './data/step_attempts.ts';
 import { review_agents } from '../agent_identity/review_agents.ts';
+import type { ReviewConversation } from '../shared/ticketWorkspace.ts';
 import { reviewedStage } from '../shared/agentReviewer.ts';
 import { filed_card, filed_texts_for_agents } from './data/filed_texts.ts';
 import { shown_pages } from './data/shown_content.ts';
@@ -234,7 +235,7 @@ function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
     delivery: null,
   };
 }
-function review_conversations(sql: ReadSql, ticket_id: string) {
+export function review_conversations(sql: ReadSql, ticket_id: string): ReviewConversation[] {
   return review_agents(sql, ticket_id)
     .map(({ id, conversation_id }) => {
       const { stage, agent } = reviewedStage(id);

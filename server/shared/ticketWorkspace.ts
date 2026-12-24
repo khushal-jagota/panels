@@ -59,6 +59,13 @@ export interface TicketState extends TicketPresentation {
   worker_setup: WorkerSetup | null;
 }
 
+export interface ReviewConversation {
+  stage: string;
+  reviewer: Principal;
+  conversation_id: string;
+  created_at: number;
+}
+
 export interface ValidWorkspaceTicket
   extends TicketState, Partial<ReviewChoices>, LaunchConfiguration<string, string | null> {
   machine_name?: string | null;
@@ -101,6 +108,8 @@ export interface ValidWorkspaceTicket
   field_approvals: Record<string, TicketFieldApproval>;
   /** The note of each proposal that was sent back, with its files as Markdown links, by field. */
   sent_back_notes: Record<string, string>;
+  /** The conversations of the agents that reviewed, oldest first. */
+  review_conversations: ReviewConversation[];
   unresolved_decision_feedback: Array<UnresolvedDecisionFeedback>;
   pending_proposal: WorkspaceProposal | null;
   created_at: number;
