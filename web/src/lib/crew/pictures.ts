@@ -1,35 +1,14 @@
 import type { AvatarCharacter } from "../../../../server/managers/logic/avatar";
 import type { Theme } from "../appearance.svelte";
 import { feltLook, loadFelt, paintFelt } from "../avatars/felt";
+import { readLab, tonePixels, writeLab, type FeltTone } from "../avatars/oklab";
 import { KEPT, TONES, type CREW_EYES } from "./config";
 import { draw, hurry, type Drawing, type Turn, type Urgency } from "./drawingLine";
 
-export type CrewLook = { character: AvatarCharacter; colour: string; eyes: (typeof CREW_EYES)[number] };
+export type CrewLook = { character: AvatarCharacter; colour: string; eyes: (typeof CREW_EYES)[number]; tone?: FeltTone };
 export type CrewInk = "rest" | "lit";
 
-/** sRGB to linear light, for each byte. */
-const LINEAR = Float64Array.from({ length: 256 }, (_, byte) => {
-  const v = byte / 255;
-  return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
-});
-const gamma = (v: number) => 255 * (v <= .0031308 ? 12.92 * v : 1.055 * Math.max(0, v) ** (1 / 2.4) - .055);
 const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-type Lab = [lightness: number, a: number, b: number];
-function readLab(d: Uint8ClampedArray, i: number): Lab {
-  const r = LINEAR[d[i]], g = LINEAR[d[i + 1]], b = LINEAR[d[i + 2]];
-  const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b);
-  const m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b);
-  const s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
-  return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s];
-}
-function writeLab(d: Uint8ClampedArray, i: number, lightness: number, a: number, b: number): void {
-  const l = (lightness + .3963377774 * a + .2158037573 * b) ** 3;
-  const m = (lightness - .1055613458 * a - .0638541728 * b) ** 3;
-  const s = (lightness - .0894841775 * a - 1.291485548 * b) ** 3;
-  d[i] = gamma(4.0767416621 * l - 3.3077115913 * m + .2309699292 * s);
-  d[i + 1] = gamma(-1.2684380046 * l + 2.6097574011 * m - .3413193965 * s);
-  d[i + 2] = gamma(-.0041960863 * l - .7034186147 * m + 1.707614701 * s);
-}
 function canvas(pixels: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const element = document.createElement("canvas");
   element.width = element.height = pixels;
@@ -62,6 +41,7 @@ function* onDark(look: CrewLook, ink: CrewInk): Drawing {
   yield;
   context.drawImage(source, 0, 0);
   const image = context.getImageData(0, 0, 84, 84), d = image.data, [low, high] = TONES.dark[ink], color = ink === "lit" ? 1 : 0;
+  if (look.tone) tonePixels(new Uint32Array(d.buffer), look.tone);
   for (let i = 0; i < d.length; i += 4) {
     if (!d[i + 3]) continue;
     const [lightness, a, b] = readLab(d, i);
@@ -80,6 +60,7 @@ function* onPaper(look: CrewLook, ink: CrewInk, pixels: number): Drawing {
   const image = context.getImageData(0, 0, wide, wide), d = image.data, area = wide * wide;
   const tones = new Float32Array(area), as = new Float32Array(area), bs = new Float32Array(area);
   const [low, high] = TONES.light[ink], color = ink === "lit" ? 1 : 0;
+  if (look.tone) tonePixels(new Uint32Array(d.buffer), look.tone);
   for (let i = 0; i < area; i += 1) {
     if (!d[i * 4 + 3]) continue;
     const [lightness, a, b] = readLab(d, i * 4);
@@ -114,10 +95,12 @@ function* onPaper(look: CrewLook, ink: CrewInk, pixels: number): Drawing {
 }
 
 /** `size` is in CSS pixels. */
-export function crewPicture(look: CrewLook, ink: CrewInk, theme: Theme, size: number, density: number, urgency: Urgency): Promise<string> {
+export function crewPicture(wanted: CrewLook, ink: CrewInk, theme: Theme, size: number, density: number, urgency: Urgency): Promise<string> {
+  // The gray picture is the same in every tone.
+  const look = ink === "lit" ? wanted : { ...wanted, tone: undefined };
   // The dark picture has one size, and the browser scales it.
   const pixels = theme === "dark" ? 84 : Math.round(size * Math.min(3, Math.max(1, density)));
-  const key = `${theme} ${look.character} ${look.colour} ${look.eyes} ${ink} ${pixels}`;
+  const key = `${theme} ${look.character} ${look.colour} ${look.eyes} ${look.tone} ${ink} ${pixels}`;
   const { turn, url } = recall(pictures, KEPT.pictures, key, () => {
     const turn: Turn = { urgency };
     const url = loadFelt(look.character).then(() => draw(turn, theme === "dark" ? onDark(look, ink) : onPaper(look, ink, pixels)));

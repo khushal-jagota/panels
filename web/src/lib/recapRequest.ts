@@ -45,7 +45,7 @@ export async function requestRecap(target: RecapTarget, writtenAt: RecapWrittenA
     const refused = fate.fate === "refused" || fate.fate === "suppressed";
     return { sent: !refused, note: refused ? fateSentence(fate) : null };
   } catch (problem) {
-    const said = problem instanceof Error ? problem.message : "The recap request was not delivered.";
+    const said = problem instanceof Error ? problem.message : "The update request wasn’t delivered.";
     if (theServerRefusedTheSend(problem)) return { sent: false, note: said };
     // The words for a write with no answer in time already end with the advice.
     holdUnanswered(target, writtenAt, said.endsWith(CHECK_FIRST) ? said : `${said.replace(/\.$/, "")}. ${CHECK_FIRST}`);

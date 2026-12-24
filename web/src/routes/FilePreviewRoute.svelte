@@ -71,7 +71,7 @@
     else shownFile = file;
   }
   async function sendMessage(body: OwnerSendBody): Promise<DeliveredMessage> {
-    if (!owner || ownerError) throw new Error("The artifact's conversation is unavailable.");
+    if (!owner || ownerError) throw new Error("This file’s conversation can’t load.");
     return postOwnerSend(ownerSendPath(owner), body);
   }
 </script>
@@ -95,9 +95,9 @@
               senderLabel="owner" {sendMessage} />
           {/key}
         {:else if ownerError || ownerLoaded}
-          <p data-artifact-owner-unavailable>The artifact's conversation is unavailable.</p>
+          <p data-artifact-owner-unavailable>This file’s conversation can’t load.</p>
           {#if shownReadError(ownerError, owner !== null)}<ErrorLine error={ownerError} />{/if}
-        {:else}<p>Loading the artifact's conversation…</p>{/if}
+        {:else}<p>Loading the file’s conversation…</p>{/if}
       {/snippet}
     </ManagerFrame>
   {:else}<div class="quiet-line">file preview not found</div>{/if}

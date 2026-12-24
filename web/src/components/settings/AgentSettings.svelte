@@ -23,7 +23,7 @@
 
   /* Staff: The Boss, the Manager role and the skill every Worker shares. The list shows each
      one's model; a detail page holds the model picker, then the skill. The
-     Manager and Worker skill rows appear only while their skill rows exist. */
+     Manager and Staff skill rows appear only while their skill rows exist. */
   let { detail }: { detail: string | null } = $props();
   let id = $derived(detail as SettingsAgentId | null);
 
@@ -42,16 +42,16 @@
       bodyPlaceholder: "Write the complete Manager skill body..."
     },
     "worker-skill": {
-      name: "Worker skill", skill: "panels-worker",
-      descriptionAriaLabel: "Worker skill description",
-      bodyAriaLabel: "Worker skill Markdown body",
-      bodyPlaceholder: "Write the complete shared Worker skill body..."
+      name: "Staff skill", skill: "panels-worker",
+      descriptionAriaLabel: "Staff skill description",
+      bodyAriaLabel: "Staff skill Markdown body",
+      bodyPlaceholder: "Write the complete shared Staff skill body..."
     }
   } as const;
 
   let skills = $derived(new Map((skillsHome.data?.skills ?? []).map((skill) => [skill.name, skill])));
   let chief = $derived(boss.data);
-  let title = $derived(id === null ? "Managers and Workers" : id === "chief-of-staff" ? (chief?.label ?? CHIEF_LABEL) : profiles[id].name);
+  let title = $derived(id === null ? "Managers and staff" : id === "chief-of-staff" ? (chief?.label ?? CHIEF_LABEL) : profiles[id].name);
 
   function model(value: EmployeeConfigurationSnapshot | undefined): { text: string; quiet?: string } {
     if (!value) return { text: "" };
@@ -74,10 +74,10 @@
   }
 </script>
 
-<SettingsPage {title} parent={id === null ? undefined : { label: "Managers and Workers", href: settingsHref("agents") }}>
+<SettingsPage {title} parent={id === null ? undefined : { label: "Managers and staff", href: settingsHref("agents") }}>
   {#if id === null}
     {@const staff = resourceStateForQueries(boss, skillsHome)}
-    <SettingsRead error={staff.error} hasData={staff.hasData} onRetry={() => Promise.all([boss.refetch(), skillsHome.refetch()])} loadingText="Loading Managers and Workers…">
+    <SettingsRead error={staff.error} hasData={staff.hasData} onRetry={() => Promise.all([boss.refetch(), skillsHome.refetch()])} loadingText="Loading Managers and staff…">
       {#if chief}
         <SettingsSection first>
           <SettingsRow label={chief.label} href={settingsHref("agents", "chief-of-staff")} value={model(chief.launch_defaults)} rowId="agents:chief-of-staff">
@@ -89,7 +89,7 @@
             </SettingsRow>
           {/if}
           {#if skills.has("panels-worker")}
-            <SettingsRow label="Worker skill" href={settingsHref("agents", "worker-skill")} value={{ quiet: "Shared by every Worker" }} rowId="agents:worker-skill">
+            <SettingsRow label="Staff skill" href={settingsHref("agents", "worker-skill")} value={{ quiet: "Shared by all staff" }} rowId="agents:worker-skill">
               {#snippet lead()}<SettingsSectionIcon section="workers" />{/snippet}
             </SettingsRow>
           {/if}
@@ -100,13 +100,13 @@
       loadingText="Loading Dangerous mode…" failure="Could not read Dangerous mode." rows={1} switches>
       <SettingsSection title="Permissions">
         <SettingsSwitchRow label="Dangerous mode" danger rowId="agents:dangerous-mode"
-          description="The Boss, all Managers and all Workers get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
+          description="The Boss, all Managers and all staff get full access on every machine. Regular Staff grants every permission without asking you. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
           checked={dangerousMode.data?.enabled ?? false} save={saveDangerousMode}
           failureText="Could not save. Regular Staff did not change Dangerous mode." />
       </SettingsSection>
     </SettingsRead>
   {:else if id === "chief-of-staff"}
-    <SettingsRead error={boss.error} hasData={boss.data !== undefined} onRetry={() => boss.refetch()} loadingText="Loading Managers and Workers…">
+    <SettingsRead error={boss.error} hasData={boss.data !== undefined} onRetry={() => boss.refetch()} loadingText="Loading Managers and staff…">
       {#if chief}
         <SettingsSection first>
           <SettingsModelRow rowId="agents:chief-of-staff:model" value={chief.launch_defaults} door={bossModel} />

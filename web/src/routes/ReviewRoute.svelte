@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack, setContext } from "svelte";
+  import { onDestroy, untrack, setContext } from "svelte";
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ViewerTarget } from "../lib/filePreview";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
@@ -37,6 +37,7 @@
   import { queryClient } from "../lib/queryClient";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, reviewPlaceOwner, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
+  import { leaveReview, returnToReview, scrollBackTo, withKeptMessages, withoutMessages, type KeptMessages } from "../lib/review/returnPlace";
   import type { ReviewSummary } from "../lib/navigation/contracts";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
   import { isTextBox, shortcutCaps, type ShortcutId } from "../lib/keyboard/shortcuts";
@@ -58,17 +59,29 @@
   // Single server-owned Review queue, kept live by the shared change signal and revision check.
   const reviewQueueQuery = createQuery(() => queries.reviewQueue());
 
-  // Cards skipped on this visit. They stay hidden until the next pass starts.
-  let skippedInVisit = $state<Record<string, boolean>>({});
+  // Review is one page, so every way back to it opens where the owner left it.
+  const back = returnToReview();
+  let shown = $state.raw<ReviewShown>(back?.place.shown ?? { kind: 'end' });
+  let kept = $state.raw<KeptMessages | null>(back?.kept ?? null);
+  const keptReads = createQueries(() => ({ queries: Object.entries(kept?.from ?? {}).map(([conversationId, from]) => queries.unansweredMessages(conversationId, from)) }));
+  // A reply on another device finishes a kept message, and so does the end of its Ticket. The queue cannot tell.
+  const keptOpen = $derived(keptReads.reduce((rest, { data }) => data && !data.messages.length ? withoutMessages(rest, data.conversationId) : rest, kept));
+  const keptHere = $derived(keptOpen && shown.kind === 'card' && shown.key === keptOpen.card.key ? keptOpen : null);
+
+  // Cards skipped in this pass. They stay hidden until the next pass starts.
+  let skippedInVisit = $state<Record<string, boolean>>(back?.place.skippedInVisit ?? {});
   // Which pass this is, and for the skipped pass, the cards it holds. The set stays as it was when the pass began.
-  let pass = $state<'new' | 'skipped'>('new');
-  let passKeys = $state<ReadonlySet<string>>(new Set());
+  let pass = $state<'new' | 'skipped'>(back?.place.pass ?? 'new');
+  let passKeys = $state<ReadonlySet<string>>(back?.place.passKeys ?? new Set());
 
   let busyConversations = $state<Record<string, boolean>>({});
   // The newest message each message card on screen showed. Skip and the bar under a file act
   // only on what the card showed, though the queue can already hold a newer message.
   let shownThrough = $state<Record<string, number>>({});
-  function messageShown(conversationId: string, through: number | null): void {
+  let shownFrom: Record<string, number> = {};
+  function messageShown(conversationId: string, through: number | null, from?: number): void {
+    if (from === undefined) delete shownFrom[conversationId];
+    else shownFrom[conversationId] = from;
     if (through === null) {
       if (conversationId in shownThrough) shownThrough = Object.fromEntries(Object.entries(shownThrough).filter(([id]) => id !== conversationId));
     } else if (shownThrough[conversationId] !== through) shownThrough = { ...shownThrough, [conversationId]: through };
@@ -103,7 +116,7 @@
 
   // A decision that came back is the next card. The card on screen stays.
   const cameBack = $derived(new Set($returnedDecisions.map(({ ticketId }) => `ticket:${ticketId}`)));
-  const cards = $derived([...projected.cards].sort((a, b) => Number(cameBack.has(b.key)) - Number(cameBack.has(a.key))));
+  const cards = $derived([...withKeptMessages(projected.cards, keptHere)].sort((a, b) => Number(cameBack.has(b.key)) - Number(cameBack.has(a.key))));
   const cardsByKey = $derived(new Map(cards.map((card) => [card.key, card])));
   // The working count is global and lives on the navigation stream. It shows only while that stream is current.
   const navigation = navigationApplication();
@@ -150,10 +163,10 @@
       : [...messagesOf(item).map((message) => message.conversation_id), ...(item.review_item_type === 'ticket' && item.ask ? [item.ask.conversation_id] : [])];
   }
 
-  // Review opens on its summary. Only a pass selection starts the queue.
-  let shown = $state.raw<ReviewShown>({ kind: 'end' });
+  // Review pressed on Review shows the summary. Only a pass selection starts the queue.
+  const openedAt = untrack(() => selection);
   $effect(() => {
-    void selection;
+    if (selection === openedAt) return;
     shown = { kind: 'end' };
     returnError = null;
   });
@@ -339,6 +352,7 @@
       // A reply marks its messages as read on the server.
       if (skipScope !== null) readMarks[marked ? "add" : "accept"](skipScope, conversationId, readMark(conversationId, through));
       if (item && leaves) chooseNext(itemKey(item));
+      kept = withoutMessages(kept, conversationId);
       busyConversations = { ...busyConversations, [conversationId]: false };
       void reviewQueueQuery.refetch();
     }, leaves ? 'under' : 'drop');
@@ -426,6 +440,27 @@
   const viewKey = $derived(showFinal ? FINAL_VIEW : currentItem ? itemKey(currentItem) : 'none');
   let opened = $state(false);
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
+
+  let rootElement = $state<HTMLElement | null>(null);
+  let cardScroll = 0;
+  $effect.pre(() => { void viewKey; cardScroll = 0; });
+  function cardScrolled({ target }: Event): void {
+    if (target instanceof HTMLElement && target.matches("[data-deck-scroll]") && !target.closest("[data-deck-place]")?.querySelector("[data-deck-leaving]")) cardScroll = target.scrollTop;
+  }
+  let stopReturn: (() => void) | null = null;
+  let lastView: string | null = null;
+  $effect(() => {
+    if (viewKey === 'none') return;
+    untrack(() => {
+      stopReturn?.();
+      stopReturn = back?.place.scroll && lastView === null && viewKey === back.place.card?.key ? scrollBackTo(rootElement!, back.place.scroll) : null;
+      lastView = viewKey;
+    });
+  });
+  onDestroy(() => {
+    stopReturn?.();
+    leaveReview({ shown: shownNow, card: currentCard, shownFrom, scroll: cardScroll, pass, passKeys, skippedInVisit }, keptHere);
+  });
 
   // Character (DESIGN.md): the count of cards left, top right; the seams show what is on screen
   // (lib/stage/seams.ts decides their colour, crossfade and pulse); the final page has a cut-out
@@ -603,7 +638,7 @@
 {#snippet askKeys()}{@render keyHints([["skip", "skip"], ["openTicket", "open"]])}{/snippet}
 
 {#snippet proposalKeys(field: string)}
-  {@render keyHints([["approve", approvalWords(approvalEnds).action.toLowerCase()], ...(field === "brief" ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open Worker"]])}
+  {@render keyHints([["approve", approvalWords(approvalEnds).action.toLowerCase()], ...(field === "brief" ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open task"]])}
 {/snippet}
 
 {#snippet proposalCard(proposal: import("../lib/types").NavigationReviewProposalItem, composerOnly: boolean)}
@@ -633,7 +668,7 @@
   <ReviewProposalRead ticketId={proposal.ticket_id} />
 {/each}
 
-<div class="review-root" data-review-root>
+<div class="review-root" data-review-root bind:this={rootElement} onscrollcapture={cardScrolled}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <section class="review-pages" data-screen="review" inert={Boolean(artifact.shown && artifact.revealed) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
@@ -651,8 +686,8 @@
             {#if currentItem.review_item_type === "message"}
               {@const message = currentItem}
               {#key itemKey(message)}
-                <ReviewMessageCard item={message} onSkip={()=>skip(message)} onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)}
-                  onShown={through=>messageShown(message.conversation_id,through)}
+                <ReviewMessageCard item={message} keptFrom={keptHere?.from[message.conversation_id]} onSkip={()=>skip(message)} onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)}
+                  onShown={(through, from)=>messageShown(message.conversation_id,through,from)}
                   onBusy={messageBusyChanged} footer={messageKeys}/>
               {/key}
             {:else if currentItem.review_item_type === "ask"}
@@ -677,10 +712,11 @@
                     {@const proposal = ticket.proposal}
                     <div data-deck-part out:deckPartOut={{ deck }}>{@render proposalCard(proposal, false)}</div>
                   {/if}
-                  <!-- A part that was read stays when a newer message waits: it reads again and shows it. -->
-                  {#each ticket.messages as message (`${message.conversation_id}:${outbox.reads[message.conversation_id]?.through ?? ""}`)}
+                  <!-- A part that was read stays when a newer message waits: it reads again and shows it.
+                       A kept message does not read again when the outbox changes. -->
+                  {#each ticket.messages as message (`${message.conversation_id}:${message.conversation_id in (keptHere?.from ?? {}) ? "kept" : outbox.reads[message.conversation_id]?.through ?? ""}`)}
                     <div data-deck-part out:deckPartOut={{ deck }}>
-                      <ReviewMessageCard item={message} embedded onSkip={()=>skip(ticket)} onShown={through=>messageShown(message.conversation_id,through)}
+                      <ReviewMessageCard item={message} keptFrom={keptHere?.from[message.conversation_id]} embedded onSkip={()=>skip(ticket)} onShown={(through, from)=>messageShown(message.conversation_id,through,from)}
                         onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)} onBusy={messageBusyChanged}/>
                     </div>
                   {/each}

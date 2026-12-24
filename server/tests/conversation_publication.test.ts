@@ -160,7 +160,7 @@ test('runtime, asks, background work, unread, and a failure share committed fact
   const alerts: Parameters<typeof queue_deliveries>[2] = [];
   f.saved((tx) => queue_deliveries(tx, 0, alerts));
   expect(alerts.map(({ intent }) => intent)).toMatchObject([
-    { title: 'Regular Staff', body: 'The Boss needs User permission.' },
+    { title: 'Regular Staff', body: 'The Boss needs your permission.' },
   ]);
   f.producer.save_attempt(
     'c',
@@ -240,7 +240,7 @@ test('a Chief key request keeps attention and one alert active until it is settl
   const allowed: Parameters<typeof queue_deliveries>[2] = [];
   f.saved((tx) => queue_deliveries(tx, 0, allowed));
   expect(allowed.map(({ edge }) => edge.notification_type)).toEqual(['awaiting_answer']);
-  expect(allowed[0]!.intent.body).toBe('The Boss needs User answer.');
+  expect(allowed[0]!.intent.body).toBe('The Boss needs your answer.');
   const current = () => f.database.read((sql) => delivery_is_current(sql, allowed[0]!.edge, 1));
   f.saved((tx) => {
     reconcile_attention(tx);

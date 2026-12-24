@@ -5,7 +5,7 @@ import { expect, test, vi } from 'vitest';
 import { run } from './main.ts';
 import * as http from './http.ts';
 import { parse_numeric_json } from '../core/http/numeric_json.ts';
-import { WORKER_STATUS_LABEL } from '../tickets/logic/status_presentation.ts';
+import { AGENT_STATUS_WORDS } from '../tickets/logic/agent_status_words.ts';
 
 const SERVER = { PLAN_SERVER_URL: 'http://127.0.0.1:19020', PLAN_ACTOR: '' };
 const complete_page = (count: number) => ({
@@ -126,7 +126,7 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
     expect(output.stdout.split('\n').slice(0, 6)).toEqual([
       'Recap',
       '  Current recap (recap 0s old, stage changed since)',
-      `  ticket_status: ${WORKER_STATUS_LABEL} | Worker: idle`,
+      `  ticket_status: ${AGENT_STATUS_WORDS.worker_owned} | Worker: idle`,
       '  machine_id: mac | blocked: false',
       '  stage: needs_implementation | needs: Needs Manager review',
       '  id: t_recap',
@@ -211,7 +211,7 @@ test('CLI validates missing native values and skips an absent optional page cont
     });
     const held = await run(['ticket', 'show', 't_held', 'recap'], SERVER);
     expect(held.stdout).toContain(
-      `  ticket_status: ${WORKER_STATUS_LABEL}\n  worker: idle\n  stage: needs_implementation`,
+      `  ticket_status: ${AGENT_STATUS_WORDS.worker_owned}\n  worker: idle\n  stage: needs_implementation`,
     );
     expect(held.stdout).toContain('  awaiting_answer: true');
     expect(held.stdout).toContain('  blocked_by: Dependency (t_dependency, plan)');
@@ -635,7 +635,7 @@ test('manager show defaults to the caller and names its page commands', async ()
     expect(request.mock.lastCall?.[3]).toEqual({ params: { detail: 'full', id: 'si_me' } });
     expect(own.stdout).toContain('  page_edit: panels page edit --manager si_me\n');
     expect(own.stdout).toContain(
-      `  tickets: 1 Needs User review, 2 ${WORKER_STATUS_LABEL}; 4 done\n`,
+      `  tickets: 1 Needs User review, 2 ${AGENT_STATUS_WORDS.worker_owned}; 4 done\n`,
     );
     expect(own.stdout).toContain('parts:\n  recap:\n    value: Recap');
     const page = await run(['manager', 'show', 'si_me', 'page'], SERVER);

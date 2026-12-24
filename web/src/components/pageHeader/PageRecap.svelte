@@ -51,13 +51,13 @@
   <RecapSlot>
     {#snippet children()}
       {#if awaited && !typing}
-        <div class="page-recap-pending" role="status" data-recap-pending>Writing a new recap</div>
+        <div class="page-recap-pending" role="status" data-recap-pending>Writing a new update</div>
       {:else}
         <div class:page-recap-arrived={waited && written}
           onfocusin={() => (typing = Boolean(onSave))} onfocusout={() => (typing = false)}>
           {#if onSave}
             <ClampedText contentKey={recap} moreControl={false} bind:expanded bind:canExpand data-recap>
-              <InlineEdit value={recap} markdown multiline placeholder="+ add orientation" {onSave} />
+              <InlineEdit value={recap} markdown multiline placeholder="+ Add a summary" {onSave} />
             </ClampedText>
           {:else if written}
             <ClampedText class="manager-workspace-recap" contentKey={recap} moreControl={false} bind:expanded bind:canExpand data-manager-recap>
@@ -75,7 +75,7 @@
         {#if times.updatedAt !== null}<span data-recap-age>{ageText(times.updatedAt * 1000, now)}</span>{/if}
         {#if stageChanged}<span data-recap-stage-changed>stage changed since</span>{/if}
       {:else if !onSave}
-        <span>No recap yet</span>
+        <span>No update yet</span>
       {/if}
       {#if canAsk}<span><RequestRecapAction {kind} {id} updatedAt={times.updatedAt} class="page-recap-ask" bind:note noteInline={false} /></span>{/if}
     </div>

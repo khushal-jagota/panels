@@ -1,4 +1,4 @@
-import { TICKET_GROUPS, USER_REVIEW, MANAGER_REVIEW, ERRORED, USER_ANSWER } from "../../../server/tickets/logic/status_presentation";
+import { TICKET_GROUPS, USER_REVIEW, MANAGER_REVIEW, ERRORED, PAIRED, waitingRequestLabel } from "../../../server/tickets/logic/status_presentation";
 import type { WorkItemTicketFacts } from "./workItemPresentation";
 
 export type RailMarkKind = "review" | "message" | "answer" | "paired" | "errored" | "working" | "running_command" | "setting_up" | "agent_review";
@@ -25,8 +25,8 @@ export function railMark(ticket: WorkItemTicketFacts): RailMark | null {
   const live = ticket.stage !== "done";
   if (signal?.message_for_owner) return { kind: "message", name: "Unread message", place: ticket.awaiting_approval ? "approval_message" : "dot" };
   if (ticket.awaiting_approval) return { kind: "review", name: USER_REVIEW, place: "review" };
-  if (ticket.group === "awaiting_answer") return { kind: "answer", name: ticket.stage_display?.label ?? USER_ANSWER, place: "dot" };
-  if (ticket.group === "assigned") return { kind: "paired", name: "Paired", place: "paired" };
+  if (ticket.group === "awaiting_answer") return { kind: "answer", name: waitingRequestLabel(ticket.stage_display?.label), place: "dot" };
+  if (ticket.group === "assigned") return { kind: "paired", name: PAIRED, place: "paired" };
   if (ticket.group === "errored") return { kind: "errored", name: ERRORED, place: "errored" };
   if (ticket.awaiting_agent_approval && !(live && signal?.working)) return { kind: "agent_review", name: MANAGER_REVIEW, place: "agent_review" };
   if (live && signal?.working) return { kind: "working", name: "Working", place: "working" };

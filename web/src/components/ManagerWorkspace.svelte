@@ -181,7 +181,7 @@
           <div class:page-arrives={bodyComesLate}>
 
           {#snippet tickets()}
-            <section class="manager-workers" aria-label="Workers">
+            <section class="manager-workers" aria-label="Tasks">
               <PageTickets principal={{ kind: "manager", id: itemId }} />
             </section>
           {/snippet}

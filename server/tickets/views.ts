@@ -17,7 +17,8 @@ import type {
   TicketFieldApproval,
   TicketNeed,
 } from './contracts.ts';
-import { approvalLabel, settled_ticket_group } from './logic/status_presentation.ts';
+import { settled_ticket_group } from './logic/status_presentation.ts';
+import { agentApprovalLabel } from './logic/agent_status_words.ts';
 import * as data from './data/index.ts';
 import { read_machine } from '../machines/data.ts';
 import { blocker_summary } from './data/blocks.ts';
@@ -89,7 +90,7 @@ export function blocker_summary_json(summary: ReturnType<typeof blocker_summary>
 function approval_label(approval: TicketFieldApproval): string {
   return approval.principal?.kind === 'manager'
     ? approval.display_label
-    : approvalLabel(approval, false);
+    : agentApprovalLabel(approval, false);
 }
 /** Also of a removed machine, which is on no list any more. */
 export function ticket_machine_name(sql: ReadSql, ticket: Pick<Ticket, 'machine_id'>): string {

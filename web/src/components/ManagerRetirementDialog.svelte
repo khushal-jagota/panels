@@ -33,8 +33,8 @@
 
   const total = $derived(facts ? facts.open + facts.done : 0);
   const removesTickets = $derived(action === "delete" && fate === "delete" && total > 0);
-  const tickets = (count: number, kind = "") => `${count} ${kind ? kind + " " : ""}${count === 1 ? "Worker" : "Workers"}`;
-  const ticketFacts = $derived(!facts ? "" : facts.open && facts.done ? `It has ${facts.open} unfinished and ${facts.done} done Workers.`
+  const tickets = (count: number, kind = "") => `${count} ${kind ? kind + " " : ""}${count === 1 ? "task" : "tasks"}`;
+  const ticketFacts = $derived(!facts ? "" : facts.open && facts.done ? `It has ${facts.open} unfinished and ${facts.done} done tasks.`
     : facts.open ? `It has ${tickets(facts.open, "unfinished")}.` : `It has ${tickets(facts.done, "done")}.`);
 
   const NAMED_BLOCKS = 3;
@@ -98,7 +98,7 @@
     const path = `/api/managers/${encodeURIComponent(managerId)}`;
     const options = { transport: "http" as const };
     message = null;
-    pending = action === "archive" ? "Stopping Manager…" : removesTickets ? (facts.open ? (total === 1 ? "Stopping and deleting Worker…" : "Stopping and deleting Workers…") : (total === 1 ? "Deleting Worker…" : "Deleting Workers…")) : "Deleting Manager…";
+    pending = action === "archive" ? "Stopping Manager…" : removesTickets ? (facts.open ? (total === 1 ? "Stopping and deleting task…" : "Stopping and deleting tasks…") : (total === 1 ? "Deleting task…" : "Deleting tasks…")) : "Deleting Manager…";
     try {
       if (action === "archive") {
         await mutateJson(path + "/archive", { ...options, method: "POST", body: { tickets_to: holder } });
@@ -141,7 +141,7 @@
         {#if action === "archive"}
           <p>It stops and leaves the sidebar. Its chat, page{facts.done ? "," : " and"} files{facts.done ? ` and ${tickets(facts.done, "done")}` : ""} stay. You can restore it from Settings.</p>
           {#if facts.open}
-            <div class="choice"><span>Move {tickets(facts.open, "unfinished")} to</span>{@render destination("Who takes the unfinished Workers")}</div>
+            <div class="choice"><span>Move {tickets(facts.open, "unfinished")} to</span>{@render destination("Who takes the unfinished tasks")}</div>
             <p class="note">{facts.open === 1 ? "It keeps" : "They keep"} going.</p>
           {/if}
         {:else}
@@ -150,9 +150,9 @@
             <p>{ticketFacts}</p>
             <div class="choice">
               <label><input type="radio" name={heading + "-fate"} value="move" bind:group={fate} disabled={pending !== null} />Move {total === 1 ? "it" : "them"} to</label>
-              {@render destination("Who takes the Workers")}
+              {@render destination("Who takes the tasks")}
             </div>
-            {#if fate === "move" && facts.open}<p class="note nested">Unfinished Workers keep going.</p>{/if}
+            {#if fate === "move" && facts.open}<p class="note nested">Unfinished tasks keep going.</p>{/if}
             <div class="choice">
               <label><input type="radio" name={heading + "-fate"} value="delete" bind:group={fate} disabled={pending !== null} />Delete {total === 1 ? "it" : "them"} too</label>
             </div>

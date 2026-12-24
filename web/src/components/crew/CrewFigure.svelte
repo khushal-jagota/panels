@@ -1,5 +1,6 @@
 <script lang="ts">
   import { devicePixelRatio } from "svelte/reactivity/window";
+  import { characterTone } from "../../lib/avatars/tone";
   import { appearance } from "../../lib/appearance.svelte";
   import { URGENCY, type Urgency } from "../../lib/crew/drawingLine";
   import type { CrewPlace } from "../../lib/crew/logic/places";
@@ -16,7 +17,7 @@
   type Wanted = CrewLook & { theme: typeof appearance.theme; size: number; density: number };
   const { size } = $derived(place);
   // The figure keeps its old picture until the new one is ready.
-  const wanted = $derived<Wanted | null>(look && { ...look, theme: appearance.theme, size, density: devicePixelRatio.current ?? 1 });
+  const wanted = $derived<Wanted | null>(look && { ...look, tone: characterTone(), theme: appearance.theme, size, density: devicePixelRatio.current ?? 1 });
   let gray = $state.raw<string | null>(null);
   let color = $state.raw<{ of: Wanted; url: string } | null>(null);
   function drawn(ink: CrewInk, urgency: Urgency, take: (url: string, of: Wanted) => void): (() => void) | undefined {

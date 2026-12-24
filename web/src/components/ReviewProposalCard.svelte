@@ -178,7 +178,7 @@
 
 <!-- The queue's own actions about this item: Open ticket and Skip (when the queue gives it). -->
 {#snippet queueActions()}
-  <Button variant="ghost" data-open-ticket {...shortcutAttributes("openTicket")} href={ticketHref}>Open Worker</Button>
+  <Button variant="ghost" data-open-ticket {...shortcutAttributes("openTicket")} href={ticketHref}>Open task</Button>
   {#if onSkip}
     <Button variant="ghost" data-skip="" {...shortcutAttributes("skip")} onclick={onSkip}>Skip</Button>
   {/if}
@@ -197,7 +197,7 @@
   {@const ticketDetail = healthyDetail}
   <div data-review-manifest-error>
     <ErrorLine
-      error={{ code: "invalid_workflow", message: "The Worker’s workflow is unavailable." }}
+      error={{ code: "invalid_workflow", message: "This task’s steps can’t load." }}
     />
     {#if embedded}{:else if decisionActions}{@render decisionActions()}{:else}
     <div class="review-card-actions">{@render queueActions()}</div>
@@ -264,7 +264,7 @@
             bind:value={note.text}
             bind:intakeBusy={attachmentReadBusy}
             attachmentsHidden={isCommandStage(cardDetail)}
-            placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}
+            placeholder={askingForNote ? "Add a note to send back" : "Add a note…"}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}
             {voice}

@@ -13,6 +13,11 @@ export function stageLabel(value: string): string {
   return String(value).replace(/_/g, " ");
 }
 
+/** Agents read the saved name "New Worker type" in the `panels` command. */
+export function workerTypeName(label: string): string {
+  return label === "New Worker type" ? "New task type" : label;
+}
+
 export function labelize(value: string, options?: { capitalize?: boolean }): string {
   if (options?.capitalize === false) return String(value).replace(/_/g, " ");
   const text = String(value).replace(/_/g, " ").trim();

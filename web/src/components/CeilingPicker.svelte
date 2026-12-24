@@ -9,7 +9,7 @@
   import PickerRail from "./conversation/PickerRail.svelte";
   import PickerRailRow from "./conversation/PickerRailRow.svelte";
   import { ceilingPickerChoices, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
-  import { holderOptionsFor, holderValue, holderFromValue, holderLabelFor } from "../lib/ceilingHolder";
+  import { holderOptionsFor, reviewWaiting, holderValue, holderFromValue, holderLabelFor } from "../lib/ceilingHolder";
   import { pendingCeilingApproves, type PendingCeilingIntent } from "../lib/pendingCeiling";
   import { ceilingLabelFor } from "../lib/ceilingPresentation";
   import type { Principal } from "../lib/types";
@@ -80,9 +80,9 @@
   let holderName = $derived(holderLabel ? holderLabel(holder) : holderLabelFor(manager, holder));
   let draftCeilingName = $derived(ceilingLabelFor(lifecycle,draftCeiling));
   let draftHolderName = $derived(holderLabel ? holderLabel(draftHolder ?? holder) : holderLabelFor(manager,draftHolder ?? holder));
-  let resolvedTriggerLabel = $derived(stageLocked ? `Reviewer ${holderName}`
+  let resolvedTriggerLabel = $derived(stageLocked ? reviewWaiting(holder)
     : ceiling === "done" ? ceilingName
-    : `${ceiling === null ? "" : "Review at "}${ceilingName} · Reviewer ${holderName}`);
+    : ceiling === null ? `${ceilingName} · ${reviewWaiting(holder)}` : `${reviewWaiting(holder)} at ${ceilingName}`);
 
   function preferredCeiling(): string | null {
     return ceiling ?? preferredScopeCeilingFor(lifecycle, newStage);
@@ -173,7 +173,7 @@
 >
   {#snippet triggerContent()}
     {#if document}
-      <span>{#if ceiling === "done"}<b>{linkLabels(ceilingName)}</b>{:else}{ceiling === null ? "" : "Review at "}<b>{linkLabels(ceilingName)}</b> · Reviewer <b>{linkLabels(holderName)}</b>{/if}</span>
+      <span>{#if ceiling === "done"}<b>{linkLabels(ceilingName)}</b>{:else}{#if ceiling === null}<b>{linkLabels(ceilingName)}</b> · {reviewWaiting(holder)}{:else}{reviewWaiting(holder)} at <b>{linkLabels(ceilingName)}</b>{/if}{/if}</span>
     {:else}<span>{linkLabels(resolvedTriggerLabel)}</span>{/if}
   {/snippet}
   {#snippet beforeList()}

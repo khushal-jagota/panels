@@ -50,6 +50,7 @@
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
   import { startPageSwipe } from "../lib/pageSwipe/pageSwipe";
+  import { reviewCopyStands } from "../lib/review/returnPlace";
   import FeltAvatar from "../components/avatars/FeltAvatar.svelte";
 
   import type { Snippet } from "svelte";
@@ -219,6 +220,7 @@
   const sidebarMotion = createSidebarMotion(() => shellElement, () => pageFrame);
   // The two-finger swipe through the visited pages, in the Mac app alone.
   onMount(() => isDesktopWindow() ? startPageSwipe({ frame: pageFrame!, page: pageElement!, layer: pageCopies!,
+    copyStands: (hash) => !hash.startsWith("#/review") || reviewCopyStands(),
     readAhead: (hash) => { const place = parseWorkspaceAddress(hash); if (place) readPage(whatTheAddressOpens(place), navigation); } }) : undefined);
   let railHiddenBefore: boolean | null = null;
   $effect.pre(() => {
@@ -550,7 +552,7 @@
           </LazyRegion>
           {:else}
             <div class="board-workspace-empty-inspector">
-              <span>Select a manager or Worker to inspect it.</span>
+              <span>Select a Manager or task to open it.</span>
             </div>
           {/if}
           {#if wideLayout.current}<StageTopLine />{/if}

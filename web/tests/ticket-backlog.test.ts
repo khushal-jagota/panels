@@ -12,26 +12,26 @@ const labels = (terminal: boolean, backlogged: boolean): string[][] => ticketMen
 describe("the Ticket's menu", () => {
   it("offers deferral or resume with the move, the branch and the cleanup check", () => {
     expect(labels(false, false)).toEqual([
-      ["Move to backlog", "Move machine… (VPS 1)", "Starting branch (Project default)"],
-      ["Recheck cleanup"], ["Delete Worker…"]
+      ["Save for later", "Move machine… (VPS 1)", "Starting branch (Project default)"],
+      ["Recheck cleanup"], ["Delete task…"]
     ]);
     expect(labels(false, true)[0][0]).toBe("Resume");
     expect([staffWorking(0), staffWorking(1), staffWorking(2)]).toEqual([
-      "No Workers running", "1 Worker running", "2 Workers running"
+      "No staff working", "1 staff working", "2 staff working"
     ]);
     const away = { machine_id: "m1", name: "Mac", icon: "laptop" as const, color: "jade" as const, is_home: false, available: false, running_workers: 1, joined: true, waiting_tickets: 1 };
-    expect(machineStatus(away).rest).toBe("1 Worker running · 1 Worker waits");
-    expect(machineStatus({ ...away, waiting_tickets: 2 }).rest).toBe("1 Worker running · 2 Workers waiting");
-    expect(archivedText(1700000000, 1, new Date(1700000000 * 1000))).toContain("1 done Worker");
-    expect(archivedText(1700000000, 2, new Date(1700000000 * 1000))).toContain("2 done Workers");
-    expect(managerDeleteWarning(0, 1)).toBe("This deletes the Worker. Its files and any unpushed work are gone for good.");
-    expect(managerDeleteWarning(1, 0)).toBe("This stops and deletes the Worker. Its files and any unpushed work are gone for good.");
-    expect(managerDeleteWarning(0, 2)).toBe("This deletes the Workers. Their files and any unpushed work are gone for good.");
-    expect(managerDeleteWarning(2, 1)).toBe("This stops and deletes the Workers. Their files and any unpushed work are gone for good.");
+    expect(machineStatus(away).rest).toBe("1 task running · 1 task waits");
+    expect(machineStatus({ ...away, waiting_tickets: 2 }).rest).toBe("1 task running · 2 tasks waiting");
+    expect(archivedText(1700000000, 1, new Date(1700000000 * 1000))).toContain("1 done task");
+    expect(archivedText(1700000000, 2, new Date(1700000000 * 1000))).toContain("2 done tasks");
+    expect(managerDeleteWarning(0, 1)).toBe("This deletes the task. Its files and any unpushed work are gone for good.");
+    expect(managerDeleteWarning(1, 0)).toBe("This stops and deletes the task. Its files and any unpushed work are gone for good.");
+    expect(managerDeleteWarning(0, 2)).toBe("This deletes the tasks. Their files and any unpushed work are gone for good.");
+    expect(managerDeleteWarning(2, 1)).toBe("This stops and deletes the tasks. Their files and any unpushed work are gone for good.");
   });
 
   it("keeps only what a done or cancelled Ticket can still do, and its starting branch", () => {
-    expect(labels(true, true)).toEqual([["Starting branch (Project default)"], ["Recheck cleanup"], ["Delete Worker…"]]);
+    expect(labels(true, true)).toEqual([["Starting branch (Project default)"], ["Recheck cleanup"], ["Delete task…"]]);
   });
 });
 

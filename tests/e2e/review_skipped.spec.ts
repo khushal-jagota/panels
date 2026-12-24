@@ -222,4 +222,40 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question three?');
   await skipUnderFile();
   await expect(final).toHaveText('1 new. Ready to review.');
+
+  // Read on its own page, the message leaves the queue, and the card still shows it on the way back.
+  const readOnItsPage = async (text: string) => {
+    await startReviewNew(page);
+    await expect(page.locator(FRONT).getByText(text)).toBeVisible();
+    await page.keyboard.press('o');
+    await page.locator('[data-conversation-expand]').first().click();
+    await expect.poll(async () => latestSequence(await api.get(server, '/api/review/queue'), conversation), { timeout: WAIT_MS }).toBe(0);
+  };
+  await readOnItsPage('Unseen question three?');
+  await page.goBack();
+  await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
+  // A message that comes while another page is open shows beside it.
+  await page.goto(`${server.base}/#/backlog`);
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), 'Unseen question four?');
+  await page.locator('a[href="#/review"]').first().click();
+  await expect(page.locator(FRONT).getByText('Unseen question four?')).toBeVisible();
+  await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
+  await reviewFront(page).locator('[data-review-mark-read]').click();
+  await expect(final).toHaveText('All clear. Nothing to review.');
+
+  // Finished elsewhere, the card does not come back: by a reply from another device that still waits
+  // for the busy Worker, and by the backlog.
+  const reply = { content: [{ piece: 'text', text: 'From the phone.' }], sender_label: 'User', mode: 'queue', sender_message_id: 'phone-reply' };
+  await post(server, `/api/test/signals/${conversation}/start`);
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), 'Unseen question five?');
+  await readOnItsPage('Unseen question five?');
+  await post(server, `/api/tickets/${ticket}/conversation/send`, reply);
+  expect((await api.get(server, `/api/conversation/conversations/${conversation}`)).held_prompts).toHaveLength(1);
+  await page.goBack();
+  await expect(final).toHaveText('All clear. Nothing to review.');
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), 'Unseen question six?');
+  await readOnItsPage('Unseen question six?');
+  await post(server, `/api/tickets/${ticket}/backlog`);
+  await page.goBack();
+  await expect(final).toHaveText('All clear. Nothing to review.');
 });

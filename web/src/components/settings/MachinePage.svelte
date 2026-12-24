@@ -73,7 +73,7 @@
     finally { sending = false; }
   }
   const workHref = (work: MachineWork) => work.kind === "schedule" ? settingsHref("schedules") : workspaceAddress(work.kind === "chief" ? { kind: "chief" } : { kind: work.kind, id: work.id });
-  const workKind = (work: MachineWork) => [work.kind === "ticket" ? "Worker" : work.kind === "manager" ? "Manager" : work.kind === "schedule" ? "Schedule" : CHIEF_LABEL, work.note].filter(Boolean).join(" · ");
+  const workKind = (work: MachineWork) => [work.kind === "ticket" ? "Task" : work.kind === "manager" ? "Manager" : work.kind === "schedule" ? "Schedule" : CHIEF_LABEL, work.note].filter(Boolean).join(" · ");
 </script>
 
 <SettingsPage title={machine?.name ?? "Machine"} parent={{ label: "Machines", href: settingsHref("machines") }}>

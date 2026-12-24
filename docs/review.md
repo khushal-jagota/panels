@@ -4,7 +4,7 @@ Review shows everything waiting on the owner, oldest first. The Boss can [put ca
 
 ## What it holds
 
-- **Needs User review.** Only the current proposal and its Reviewer determine where it appears. The User, The Boss and the current Manager can decide it. See [Ticket lifecycle](tickets.md).
+- **Needs your review.** Only the current proposal and its Reviewer determine where it appears. The User, The Boss and the current Manager can decide it. See [Ticket lifecycle](tickets.md).
 - **Unread messages to the owner** from a Ticket’s current conversation, a Manager, or Chief.
 - **Asks for the owner.** Anyone above the work can answer a question or permission request. Both end with the turn. A [key request](credentials.md) can outlast it.
 
@@ -20,7 +20,11 @@ One server read supplies the queue to all devices and the command line. The navi
 
 The browser applies decisions, read marks and skips from the outbox to that queue for both the cards and the summary. After an answer or a confirmed change to a proposal, the browser reads the queue again.
 
-Review opens on the summary. Review new and Review skipped each start a pass. The current card stays until the owner acts or the card leaves the queue. Review then chooses the first card left in that pass: the cards that The Boss placed, and then the oldest. The summary stays until the owner starts another pass.
+In the browser and the desktop app, Review is one page that remembers its place. Every way back to it, by a swipe, Back, Forward or the sidebar, opens the card where the owner left it, in the same pass and at the same scroll position. Back from Review leaves it in one step, because cards are not pages of their own. If the owner finished the card on its own page, or it left the queue, Review shows the next card in the pass, or the summary when none is left. Review pressed on Review shows the summary. The place lasts as long as the window, so after a reload or a restart Review opens on the summary. An open file does not come back. `web/src/lib/review/returnPlace.ts` holds the place.
+
+A message that was only read on its own page counts as read, and leaves the queue and the badge. If the owner then returns, the card still shows it, with any newer message, until the owner skips it, replies or marks it read. A reply finishes it on any device, and so does the end or the backlog of its Ticket. The server answers that in `/api/review/unanswered-messages`, because the queue no longer holds the message. The big count on the card still includes this card.
+
+The first visit opens on the summary. Review new and Review skipped each start a pass. The current card stays until the owner acts or the card leaves the queue. Review then chooses the first card left in that pass: the cards that The Boss placed, and then the oldest. The summary stays until the owner starts another pass.
 
 In the browser and desktop app, Skip and the three dots stay together at the right of every card’s top line. The dots open the actions from the Ticket, Manager or Chief page. On narrow panels, the pass switch and then Open move into that menu. Delete asks for confirmation. After deletion or backlog, Review advances to the next card or the summary.
 

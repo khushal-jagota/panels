@@ -7,6 +7,7 @@
   import { onMount, untrack, type Snippet } from 'svelte';
   import type { ReviewMessageItem } from '../lib/types';
   import { queryClient } from '../lib/queryClient';
+  import { queries } from '../lib/queryCatalogue';
   import { reviewMessages } from '../lib/review/prepare';
   import { messageContentOf, type OwnerMessage } from '../lib/conversation/wire';
   import ReviewReplyInput from './ReviewReplyInput.svelte';
@@ -17,12 +18,14 @@
   import SkeletonRegion from './SkeletonRegion.svelte';
   import ErrorLine from './ErrorLine.svelte';
 
-  let { item, onSkip, onResolved, onBusy, onShown, shownThrough, footer, decisionActions, embedded=false, replyOnly=false }: {
+  let { item, onSkip, onResolved, onBusy, onShown, shownThrough, keptFrom, footer, decisionActions, embedded=false, replyOnly=false }: {
     decisionActions?:Snippet;
     embedded?:boolean;
     replyOnly?:boolean;
-    /** The card reports the newest message it shows, or null while it shows none. */
-    onShown?:(through:number|null)=>void;
+    /** The card reports the newest and the first message it shows, or null while it shows none. */
+    onShown?:(through:number|null, from?:number)=>void;
+    /** The first message to show, when it was read on its own page. The unread list no longer has it. */
+    keptFrom?:number;
     /** The bar's bound: the newest message the card showed. The bar reads nothing itself, so
      *  Mark read and a reply from under a file never cover a message the card did not show. */
     shownThrough?:number;
@@ -73,12 +76,21 @@
   async function load(): Promise<void> {
     error = null;
     try {
+      if (keptFrom !== undefined) {
+        const { body } = await queryClient.fetchQuery(queries.unansweredMessages(conversationId, keptFrom));
+        // With none left, the route takes the card away.
+        if (destroyed || !body.messages.length) return;
+        messages = body.messages;
+        cardLoaded = true;
+        onShown?.(through, messages[0].sequence);
+        return;
+      }
       const unread = await queryClient.fetchQuery(reviewMessages(item));
       if (destroyed) return;
       messages = unread.messages;
       cardLoaded = true;
       ownerReadThrough = unread.owner_read_through_sequence;
-      onShown?.(through);
+      onShown?.(through, messages[0]?.sequence);
     } catch (problem) { if (!destroyed) error = problem; }
   }
 

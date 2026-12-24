@@ -5,8 +5,8 @@ import { ageText } from "../age";
 /** A machine row's status, which search lists as the row's value too. */
 export function machineStatus(machine: Machine): { away: boolean; rest: string; text: string } {
   if (!machine.joined) return { away: false, rest: "Did not join yet", text: "Did not join yet" };
-  const running = machine.running_workers === null ? "Running unknown" : `${machine.running_workers} ${machine.running_workers === 1 ? "Worker" : "Workers"} running`;
-  const waiting = machine.available ? "" : ` · ${machine.waiting_tickets} ${machine.waiting_tickets === 1 ? "Worker waits" : "Workers waiting"}`;
+  const running = machine.running_workers === null ? "Running unknown" : `${machine.running_workers} ${machine.running_workers === 1 ? "task" : "tasks"} running`;
+  const waiting = machine.available ? "" : ` · ${machine.waiting_tickets} ${machine.waiting_tickets === 1 ? "task waits" : "tasks waiting"}`;
   const rest = `${running}${waiting}`;
   return { away: !machine.available, rest, text: `${machine.available ? "Available" : "Away"} · ${rest}` };
 }
@@ -56,7 +56,7 @@ export function deviceText(
 /** When a Manager was archived, in Unix seconds, and the done Tickets that it keeps. */
 export function archivedText(archived_at: number, done: number, now: Date = new Date()): string {
   const day = archivedDay(archived_at, now);
-  return done ? `Archived ${day} · ${done} done ${done === 1 ? "Worker" : "Workers"}` : `Archived ${day}`;
+  return done ? `Archived ${day} · ${done} done ${done === 1 ? "task" : "tasks"}` : `Archived ${day}`;
 }
 export function archivedDay(archived_at: number, now: Date = new Date()): string {
   return dayLabel(new Date(archived_at * 1000), now);
@@ -65,7 +65,7 @@ export function archivedDay(archived_at: number, now: Date = new Date()): string
 /** Warning sentence when deleting a Manager together with its Workers. */
 export function managerDeleteWarning(open: number, done: number): string {
   const total = open + done;
-  const noun = total === 1 ? "Worker" : "Workers";
+  const noun = total === 1 ? "task" : "tasks";
   const whose = total === 1 ? "Its" : "Their";
   return `${open ? `This stops and deletes the ${noun}.` : `This deletes the ${noun}.`} ${whose} files and any unpushed work are gone for good.`;
 }

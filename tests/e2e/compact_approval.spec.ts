@@ -65,21 +65,21 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   const mover = review.locator('[data-ceiling-picker-panel]:visible');
   // The key's face, word and accessible name are one Reviewer, and follow the choice before it is saved.
   const key = review.locator('[data-review-card] [data-reviewer-heading]');
-  const showsReviewer = async (name: string, face: string): Promise<void> => {
-    await expect(key).toHaveAccessibleName(`What Changes · Reviewer ${name}`);
-    await expect(key.locator('.name > :not([inert])')).toHaveText(name);
+  const showsReviewer = async (words: string, face: string): Promise<void> => {
+    await expect(key).toHaveAccessibleName(`What Changes · ${words}`);
+    await expect(key.locator('.name > :not([inert])')).toHaveText(words);
     await expect(key.locator(`.name > :not([inert]) ${face}`)).toBeVisible();
   };
-  await showsReviewer('User', '[data-user-avatar]');
+  await showsReviewer('Your review', '[data-user-avatar]');
   await key.click();
   const user = mover.locator('[data-scope-holder="owner"] input');
   await expect(user).toBeChecked();
   await expect(user).toBeFocused();
-  await showsReviewer('User', '[data-user-avatar]');
+  await showsReviewer('Your review', '[data-user-avatar]');
   await review.keyboard.press('ArrowRight');
-  await showsReviewer('Manager', '[data-felt]');
+  await showsReviewer('Manager review', '[data-felt]');
   await review.keyboard.press('ArrowLeft');
-  await showsReviewer('User', '[data-user-avatar]');
+  await showsReviewer('Your review', '[data-user-avatar]');
   await review.keyboard.press('ArrowRight');
   await expect(mover.locator(`[data-scope-holder="${item.id}"] input`)).toBeFocused();
   let refuse = (): void => {};
