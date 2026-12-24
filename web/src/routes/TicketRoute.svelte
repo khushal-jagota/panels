@@ -53,6 +53,7 @@
   import WorkerProposalCard from "../components/WorkerProposalCard.svelte";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { artifactForPressOnThePage } from "../lib/managedArtifactPress";
+  import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { proposalContentIdentity } from "../lib/review/proposalState";
   import { type ViewerTarget } from "../lib/filePreview";
   import PageLine from "../components/pageHeader/PageLine.svelte";
@@ -472,6 +473,8 @@
           onClose={() => void artifact.close()}
           revealed={artifact.revealed}
           onReveal={artifact.reveal}
+          answersTo={artifact.origin === "proposal" && pageProposal ? proposalAnswers(stableId, pageProposal)
+            : artifact.origin === "conversation" || artifact.shown.kind === "conversation-file" ? { kind: "ticket", id: stableId } : null}
           bar={artifact.origin === "proposal" && pageProposal && !proposalBarDetached ? proposalBar : undefined}
         />
       {/if}
@@ -489,6 +492,7 @@
       <div
         class="conversation-layer"
         data-conversation-layer-host
+        data-artifact-origin="conversation"
       >
         <div class="conversation-column">
           <LiveConversation savedMachineName={ticket.data?.machine_name} machineId={masthead.machine_id} locale={masthead.locale}

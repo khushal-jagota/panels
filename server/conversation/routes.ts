@@ -7,11 +7,14 @@ import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { sendFile } from '../core/http/static.ts';
 import { preview_missing } from '../files/chat_previews.ts';
+import { send_sealed_page } from '../files/sealed_page.ts';
+import { SEALED_PAGE_QUERY } from './logic/file_address.ts';
 import { body_fields, Fields, object } from './http/intake.ts';
 import {
   answer_attachments,
@@ -463,6 +466,11 @@ export function createConversationRoutes(
               reply.header('x-media-height', size.height);
             }
           }
+          // A sent file has no media type of its own, so the address says that this is a page.
+          if (SEALED_PAGE_QUERY in (request.query as object))
+            return send_sealed_page(reply, createReadStream(path, { encoding: 'utf8' }));
+          // The plain address is the download. A page must not run with the login of the User there.
+          if (/^text\/html\b/i.test(media_type)) reply.header('content-security-policy', 'sandbox');
           if (media_type.startsWith('text/') && !media_type.toLowerCase().includes('charset='))
             media_type += '; charset=utf-8';
           reply.header('x-content-type-options', 'nosniff');

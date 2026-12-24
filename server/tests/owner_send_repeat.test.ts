@@ -300,6 +300,26 @@ test('a repeated first message reaches each owner once and the repeat is answere
       expect(children, owner.kind).toHaveLength(1);
     }
     expect(snapshot).not.toHaveBeenCalled();
+    // Gap: an HTML file of a message can run with the login of the User. It opens as a page only in
+    // a sealed frame, also when it was sent without a media type.
+    const chief_conversation = owners[0]!.link()!;
+    const message_files = new ConversationMessageFiles(path);
+    for (const media_type of ['text/html', 'application/octet-stream']) {
+      const kept = await message_files.keep(chief_conversation, Buffer.from('<p>"Hi"</p>'), {
+        media_type,
+      });
+      const address = `${server.address}/api/conversation/conversations/${chief_conversation}/files/${kept.stored_file_id}`;
+      const page = await fetch(address + '?sealed_page');
+      expect(page.headers.get('content-security-policy')).toBe('sandbox allow-scripts allow-forms');
+      expect(await page.text()).toMatch(
+        /<iframe sandbox="allow-scripts allow-forms" srcdoc="[^"]*<p>&quot;Hi&quot;<\/p>"/,
+      );
+      const plain = await fetch(address);
+      expect(await plain.text()).toBe('<p>"Hi"</p>');
+      expect(plain.headers.get('content-security-policy')).toBe(
+        media_type === 'text/html' ? 'sandbox' : null,
+      );
+    }
     // A list can lose a model that still runs, as Claude's did after an account switch. Each
     // owner route must still deliver to an agent on that model.
     for (const owner of owners) {

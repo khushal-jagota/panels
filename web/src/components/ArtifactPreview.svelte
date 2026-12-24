@@ -24,6 +24,10 @@
   import ManagedHtmlDocument from "./ManagedHtmlDocument.svelte";
   import FileDocument from "./FileDocument.svelte";
   import type { FramePage } from "../lib/framePage";
+  import type { SendOwner } from "../lib/conversation/ownerSend";
+  import { fileOwner } from "../lib/sendAnswers";
+  import { watchFileAnswers } from "../lib/htmlAnswersKept.svelte";
+  import AnswersBar from "./AnswersBar.svelte";
 
   let {
     target,
@@ -34,6 +38,7 @@
     onRefresh,
     onClose,
     bar,
+    answersTo,
     revealed = true,
     onReveal
   }: {
@@ -45,6 +50,9 @@
     onRefresh: () => void;
     onClose: () => void;
     bar?: Snippet;
+    /** Where the answers in a page go: with a proposal, named by its scope, or to an agent. Without
+     *  one they go to the agent that owns the file. */
+    answersTo?: string | SendOwner | null;
     revealed?: boolean;
     /** The file is ready or, for an HTML page, asked for, or the viewer has waited long enough: bring it on screen. */
     onReveal?: () => void;
@@ -64,6 +72,10 @@
     return () => { previewReports.delete(element); };
   }
   let frameState = $state<FrameState>(EMPTY_FRAME_STATE);
+  const answersGo = $derived(answersTo ?? fileOwner(target));
+  const answersScope = $derived(typeof answersGo === "string" ? answersGo : answersGo ? `send:${answersGo.kind}:${answersGo.id}` : "");
+  /** The open page has a form that wants answers. */
+  let answersPage = $state<string | null>(null);
   // A new artifact is a new frame. The host can hand over a new object for the same file.
   $effect(() => {
     resolved.href;
@@ -73,7 +85,8 @@
 
   let canGoBack = $derived(containedHref !== null || frameState.canGoBack || Boolean(history?.canGoBack));
   let canGoForward = $derived(frameState.canGoForward || Boolean(history?.canGoForward));
-  let page = $derived(frameState.outside ? "outside page"
+  // The viewer cannot read a sealed page, but such a page also cannot leave.
+  let page = $derived(frameState.outside && target.kind !== "conversation-file" ? "outside page"
     : framePageLabel(new URL(resolved.href, window.location.href), frameState.url));
 
   function back(): void {
@@ -141,10 +154,14 @@
         else forward();
       }
     });
+    const stopAnswers = target.kind === "app-preview" ? null
+      : watchFileAnswers(element, () => answersScope, (page) => { if (frame === element) answersPage = page; });
     return () => {
       stopWatching();
       stopShared?.();
+      stopAnswers?.();
       if (frame === element) {
+        answersPage = null;
         remote = null;
         frame = null;
         frameState = EMPTY_FRAME_STATE;
@@ -280,6 +297,9 @@
       {/each}
     </div>
   </div>
+  {#if answersPage && answersGo && typeof answersGo !== "string"}
+    {#key answersPage}<AnswersBar scope={answersScope} page={answersPage} owner={answersGo} />{/key}
+  {/if}
   {#if bar}
     <div class="ticket-artifact-footer" data-artifact-bar>
       <div class="ticket-artifact-footer-column">{@render bar()}</div>
