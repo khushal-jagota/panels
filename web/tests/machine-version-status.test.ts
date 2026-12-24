@@ -113,7 +113,7 @@ it("keeps mapped cleanup and legacy evidence visible while the executor is prese
   expect(html).toContain("Cleanup not proven");
   expect(html).toContain("Recorded tool remains");
   expect(html).toContain("#/workspace/affected-ticket");
-  expect(html).toContain("Affected Worker");
+  expect(html).toContain("Affected task");
   expect(html).toContain("An older process record needs operator review");
   // The Ticket moved away. Settings names both machines. The page of another Ticket stays quiet.
   const cached = (body: unknown) => ({ body, epoch: null, revision: null, decodedBytes: 0 });
@@ -132,7 +132,7 @@ it("keeps mapped cleanup and legacy evidence visible while the executor is prese
     { ticket_id: "", conversation_id: "b", reason: "Worker stop deadline expired", agent: { kind: "chief", id: "chief" } },
   ] } } }).body;
   expect(agents).toMatch(/href="#\/workspace\/manager\/m_one"[^]*Code health[^]*href="#\/workspace\/chief-of-staff"[^]*The Boss/);
-  expect(agents).not.toContain("Affected Worker");
+  expect(agents).not.toContain("Affected task");
   queryClient.clear();
 });
 

@@ -36,7 +36,7 @@ export function dockPreviewText(source: string | null | undefined): string | nul
 }
 
 type PaneRole = 'Worker' | 'Manager' | 'Chief';
-const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Worker', Manager: 'Manager', Chief: CHIEF_LABEL };
+const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Task', Manager: 'Manager', Chief: CHIEF_LABEL };
 export function paneTitleFor(title: string | null | undefined, role: PaneRole): string {
   return linkLabels(title?.trim() || ROLE_TITLES[role]);
 }
@@ -119,7 +119,7 @@ export function askWaitingFor(status: Pick<ConversationViewStatus, 'pending_perm
 export function waitingWords(kind: AskWaitingFor): string {
   return kind === 'approval' ? USER_PERMISSION
     : kind === 'answer' ? USER_ANSWER
-    : 'Needs User input';
+    : 'Needs your input';
 }
 
 const HEAD_STATES: ReadonlySet<ConversationStateKind> = new Set(['working', 'running-command', 'setting-up', 'offline', 'read-only']);

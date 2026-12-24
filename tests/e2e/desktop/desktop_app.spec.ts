@@ -715,7 +715,7 @@ test('the native side shows a notification from the server, and a click opens it
         ),
       );
     await expect.poll(shown, { timeout: WAIT_MS }).toEqual([
-      { title: 'Ticket that waits on Khushal', body: expect.stringContaining('needs User review') },
+      { title: 'Ticket that waits on Khushal', body: expect.stringContaining('is ready for your review') },
     ]);
 
     await desktop.app.evaluate(() =>

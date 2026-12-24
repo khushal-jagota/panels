@@ -74,7 +74,7 @@
     {/snippet}
   </OfficeStep>
 {:else}
-  <OfficeStep name="github" title="Connect GitHub." lead="The Boss, Managers and Workers can then read and change your code on GitHub." {onback}>
+  <OfficeStep name="github" title="Connect GitHub." lead="The Boss, Managers and staff can then read and change your code on GitHub." {onback}>
     {#if withoutGit}
       <p class="looks" role="status">
         {#if installing}<StageMark state="current-running" aria-hidden="true" />Installing Git

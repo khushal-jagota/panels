@@ -92,7 +92,7 @@
     recap={chiefSettings.data && {text: chiefSettings.data.recap, updatedAt: chiefSettings.data.recap_updated_at, requestedAt: chiefSettings.data.recap_requested_at}}>
     {#snippet title()}{CHIEF_LABEL}{/snippet}
   </HolderPageHeader>
-  <section class="manager-workers" aria-label="Workers">
+  <section class="manager-workers" aria-label="Tasks">
     <PageTickets principal={{ kind: "chief", id: "chief" }} />
   </section>
   {#if chiefPage.data?.page}<div class="manager-content"><HolderDocument holder={{kind:"chief",id:"chief"}}/></div>{/if}

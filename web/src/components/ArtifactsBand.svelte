@@ -22,12 +22,12 @@
   });
 </script>
 
-<PageCardRow icon="folder" name="Artifacts" bind:open data-artifacts-band
+<PageCardRow icon="folder" name="Files" bind:open data-artifacts-band
   meta={count !== undefined && (count || !truncated) ? `${count}${truncated ? "+" : ""} ${count === 1 && !truncated ? "file" : "files"}` : undefined}
   onToggle={(opened) => { if (opened) void summary.refetch(); }}>
-  <nav aria-label="Artifacts" data-artifact-strip>
+  <nav aria-label="Files" data-artifact-strip>
     {#if count === 0 && !truncated}
-      <p class="page-meta empty">No artifacts yet.</p>
+      <p class="page-meta empty">No files yet.</p>
     {/if}
     <PagedArtifacts {owner} bind:preview {observeRoot} onFolderChange={() => void summary.refetch()} />
   </nav>

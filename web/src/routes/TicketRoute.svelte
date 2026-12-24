@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { BACKLOGGED } from "../../../server/tickets/logic/status_presentation";
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
@@ -21,7 +22,7 @@
   import { rowAheadOfRead, settledFieldEdit, settledPartsEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from "../lib/ticketSection";
 
   import { workspaceAddress } from "../lib/workspaceAddress";
-  import { errorCode, labelize } from "../lib/ui";
+  import { errorCode, labelize, workerTypeName } from "../lib/ui";
   import { canSendBack, isCommandStage } from "../lib/lifecycle";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import { conversationDock } from "../lib/conversation/layout/dock";
@@ -311,7 +312,7 @@
       headerError = err;
     }
   }
-  let mastheadTypeLabel=$derived(masthead ? masthead.workflow_label ?? (healthyTicket?.worker_type === masthead.worker_type ? healthyTicket?.workflow?.label : null) ?? (masthead.worker_type ? labelize(masthead.worker_type) : 'Custom workflow') : '');
+  let mastheadTypeLabel=$derived(masthead ? workerTypeName(masthead.workflow_label ?? (healthyTicket?.worker_type === masthead.worker_type ? healthyTicket?.workflow?.label : null) ?? (masthead.worker_type ? labelize(masthead.worker_type) : 'Custom workflow')) : '');
 
   // The pointer footprint belongs to the mounted pane, independent of section controls.
 
@@ -339,18 +340,18 @@
     <div class="ticket-page" data-broken-ticket>
       <main class="ticket-doc" data-page-scroll>
         <header class="ticket-head">
-          <p class="worker-eyebrow">Broken Worker</p>
+          <p class="worker-eyebrow">Broken task</p>
           <h1 class="ticket-title">{linkLabels(brokenTicket.title)}</h1>
         </header>
         <ErrorLine error={{message:brokenTicket.integrity_error.reason}} />
       </main>
     </div>
   {:else}
-  <ResourceState shape="document" layout="fill" error={ticket.error} loading={!masthead} hasData={Boolean(masthead)} loadingText="Loading Worker...">
+  <ResourceState shape="document" layout="fill" error={ticket.error} loading={!masthead} hasData={Boolean(masthead)} loadingText="Loading task...">
     {#if healthyTicket && manifestMissingWorkerType}
       <div class="ticket-page" data-ticket-manifest-error>
         <ErrorLine
-          error={{ code: "invalid_workflow", message: "The Worker’s workflow is unavailable." }}
+          error={{ code: "invalid_workflow", message: "This task’s steps can’t load." }}
         />
       </div>
     {:else if masthead}
@@ -360,7 +361,7 @@
         <header bind:this={mastheadElement} class="ticket-head" data-ticket-masthead-id={masthead.id} data-ticket-locale={masthead.locale}>
           <!-- Every page has one line above its title: where it lives, and its menu. -->
           <PageLine facts={[masthead.manager, mastheadTypeLabel]} factOwner={masthead.managerOwner}
-            stateFact={pageState?.group === "backlog" ? "Backlogged" : null}>
+            stateFact={pageState?.group === "backlog" ? BACKLOGGED : null}>
             <!-- Where the Ticket runs leads the line, as its icon alone; the machine's name is
                  the mark's accessible name and tooltip. -->
             {#snippet mark()}<MachineIdentity savedName={ticket.data?.machine_name} machineId={masthead.machine_id} locale={masthead.locale} />{/snippet}
@@ -418,7 +419,7 @@
           {:else if ticket.error && !whole}<ErrorLine error={ticket.error} />{/if}
         </header>
 
-        {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading Worker..." />{/if}
+        {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading task..." />{/if}
         {#if section && whole}
         {@const detail=section.detail}
         {@const lc=section.lifecycle}

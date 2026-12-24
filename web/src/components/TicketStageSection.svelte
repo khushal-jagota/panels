@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { reviewerLabel } from "../lib/ceilingHolder";
+  import { reviewDone, holderValue } from "../lib/ceilingHolder";
+  import ReviewerName from "./ReviewerName.svelte";
   import { linkLabels } from "../lib/markdownLinks";
-  import { approvalLabel as labelForApproval } from "../../../server/tickets/logic/status_presentation";
+  import { BACKLOGGED, approvalLabel as labelForApproval } from "../../../server/tickets/logic/status_presentation";
   import type { ComponentProps, Snippet } from "svelte";
   import "./pageKit/pageList.css";
   import { timingProgress } from "../lib/motion/timings";
@@ -46,7 +47,8 @@
   const proposalKey = $derived(proposal ? proposalContentIdentity(proposal) : null);
   let card = $state<ReturnType<typeof WorkerProposalCard>>();
   const approvalLabel = $derived(approval ? labelForApproval(approval, finalApprovalFor(lifecycle, lifecycle?.gatedStage[name] ?? "")) : null);
-  const approvedBy = $derived(approval?.method === "auto_accept" ? "None" : approval?.principal ? reviewerLabel(approval.principal) : approval ? "Unknown" : null);
+  const reviewedBy = $derived(approval?.method === "auto_accept" ? null : approval?.principal ?? null);
+  const reviewed = $derived(approval ? (approval.method !== "auto_accept" && !approval.principal ? "Reviewed" : reviewDone(reviewedBy)) : null);
   const current = $derived(gatingFieldFor(lifecycle, ticketStage) === name);
   const passed = $derived(stageState === "completed" || fieldIsPassedFor(lifecycle, name, ticketStage));
   let open = $derived(current);
@@ -69,7 +71,7 @@
         title={passed ? approvalLabel : null} aria-controls={bodyId} onclick={() => open = !open}>
         <span class="page-slot">
           {#if live?.is_backlogged}
-            <span role="img" aria-label="Backlog" title="Backlog"><PageIcon name="box" /></span>
+            <span role="img" aria-label={BACKLOGGED} title={BACKLOGGED}><PageIcon name="box" /></span>
           {:else if live?.blocked || live?.group==="blocked"}
             <span class="blocked" role="img" aria-label="Blocked" title="Blocked"></span>
           {:else if live && railMark(live)}
@@ -79,8 +81,8 @@
           {/if}
         </span>
         <span class="page-name">{linkLabels(fieldLabelFor(lifecycle, name))}</span>
-        {#if passed && approvedBy}
-          <span class="page-meta">Reviewer {approvedBy}</span>
+        {#if passed && reviewed}
+          <span class="page-meta"><ReviewerName value={reviewedBy ? holderValue(reviewedBy) : "none"} name={reviewed} close after /></span>
         {/if}
       </button>
       {#if !passed}{@render reviewer()}{/if}

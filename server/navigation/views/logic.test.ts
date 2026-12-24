@@ -2,6 +2,7 @@
 import {
   currentStageLabel,
   USER_PERMISSION,
+  waitingRequestLabel,
   USER_ANSWER,
   IDLE,
   ERRORED,
@@ -213,7 +214,11 @@ test('Ticket labels distinguish tool permission from a proposal and identify its
 
   const request = ticket_presentation(live, asking);
   expect(request.group).toBe('awaiting_answer');
-  expect(currentStageLabel(request, false, 'permission')).toBe(USER_PERMISSION);
+  // The released iPhone app compares this exact text to tell a permission request from a question.
+  const permission = currentStageLabel(request, false, 'permission');
+  expect(permission).toBe('Needs User permission');
+  expect(waitingRequestLabel(permission)).toBe(USER_PERMISSION);
+  expect(waitingRequestLabel(currentStageLabel(request, false, 'user_input'))).toBe(USER_ANSWER);
   expect(currentStageLabel(request, false, 'user_input')).toBe(USER_ANSWER);
   expect(currentStageLabel(ticket_presentation(live, quiet), false)).toBe(IDLE);
   expect(currentStageLabel(ticket_presentation(live, failed), false)).toBe(ERRORED);

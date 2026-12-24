@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { PAIRED, WORKER_STATUS_LABEL } from "../../../../../server/tickets/logic/status_presentation";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import type { InlineEditDraft } from "../../../lib/inlineEditDraft";
   import { renderMarkdownToElement, serializeMarkdownDomToSource } from "../../../lib/markdownPipeline";
@@ -38,7 +39,7 @@
   const isGone = $derived(saves.isGone(id));
   const canChange = $derived(stage !== undefined && !stage.is_terminal && !isGone);
   const draft: InlineEditDraft = { value: null, error: null, saving: false };
-  const OWNERS: readonly { value: StageOwnershipMode; label: string }[] = [{ value: "worker", label: "Worker owned" }, { value: "user", label: "Paired" }];
+  const OWNERS: readonly { value: StageOwnershipMode; label: string }[] = [{ value: "worker", label: WORKER_STATUS_LABEL }, { value: "user", label: PAIRED }];
 
   function saveGuidance(value: string, from: string): void {
     // The editor writes Markdown in its own style. Words that nobody changed stay as they are.

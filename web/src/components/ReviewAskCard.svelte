@@ -98,7 +98,7 @@
   let permission = $derived(shown.permission);
   let userInput = $derived(shown.userInput);
   let credentialRequest = $derived(item.pending_ask?.kind === "credential_request" ? item.pending_ask.request : null);
-  let from = $derived(item.owner_kind === "ticket" ? "the Worker" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
+  let from = $derived(item.owner_kind === "ticket" ? "the task" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
   let available = $derived(
     permission
       ? executorAnswerAvailable(view, "permission", permission.ask_id)
@@ -268,7 +268,7 @@
   <SkeletonRegion shape="block" loading={!loaded && !error} loadingText="Loading question...">
     {#if permission || userInput}
       <section class="ask" data-review-card data-review-ask={permission ? "permission" : "question"} data-artifact-origin={`ask:${conversationId}`} class:ask--alone={!embedded}>
-        <div class="ask-line"><h2>{permission ? "Permission" : "Question"}</h2><span class="ask-sep" aria-hidden="true">·</span><span>From {from}</span></div>
+        <div class="ask-line"><h2>{permission ? "Permission" : "Question"}</h2></div>
         {#if permission}
           <p class="ask-lead"><LinkedText text={permission.title} /></p>
           {#if detail}<pre class="ask-detail" data-review-ask-detail>{detail}</pre>{/if}
@@ -310,7 +310,7 @@
                       (text) => editAnswer(withOwnAnswer(draft, question, text), step)
                     }
                     placeholder={question.options.length ? "Or type an answer…" : "Type an answer…"}
-                    label="User answer"
+                    label="Your answer"
                     disabled={busy || !available}
                     inputAttributes={{ "data-review-ask-own-words": question.question_id }} />
                 </div>
@@ -340,7 +340,7 @@
       <ErrorLine {error} />
       <div class="ask-actions"><Button variant="secondary" onclick={() => void load()}>Retry</Button></div>
     {:else}
-      <p class="ask-note" data-review-ask-unshown>{from[0].toUpperCase() + from.slice(1)} needs User input. Open the conversation to see what it asks.</p>
+      <p class="ask-note" data-review-ask-unshown>{from[0].toUpperCase() + from.slice(1)} needs your input. Open the conversation to see what it asks.</p>
     {/if}
   </SkeletonRegion>
   {#if !embedded}{@render footer?.()}{/if}
@@ -353,7 +353,6 @@
   .ask-credential:not(.ask--alone) { margin-top:var(--space-4); }
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }
-  .ask-sep { padding-inline:var(--space-2); color:var(--tone-tertiary); }
   /* The question fills the card, as the proposal text does (owner's choice). */
   .ask-lead { margin:var(--space-2) 0 0; color:var(--tone-primary); font-size:var(--type-body); line-height:var(--leading-body); overflow-wrap:anywhere; }
   .ask-header { margin-top:var(--space-4); color:var(--tone-tertiary); font-size:var(--type-small); }

@@ -92,7 +92,7 @@ export function notification_content_proof(
   ).find((row) => row.notification_type === 'awaiting_approval')!;
   if (
     approval.title !== '📋'.repeat(59) + '…' ||
-    approval.body === 'Later stage label needs User review.'
+    approval.body === 'Later stage label is ready for your review.'
   )
     throw new Error('approval snapshot contract failed');
   return {

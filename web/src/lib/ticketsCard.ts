@@ -1,3 +1,4 @@
+import { BACKLOGGED } from "../../../server/tickets/logic/status_presentation";
 import { WORK_ITEM_TICKET_GROUPS, type WorkItemTicketFacts, type WorkItemTicketGroupKey } from "./workItemPresentation";
 import type { ViewOwner, ViewWindowRequest } from "./navigation/contracts";
 import { viewWindow } from "./navigation/views/owner";
@@ -42,7 +43,7 @@ export function ticketsCardGroups<T extends WorkItemTicketFacts, W>(
     const group = byKey.get(definition.key);
     return group ? [{ ...group, label: definition.label }] : [];
   });
-  groups.push({ key: "backlog", label: "Backlogged", ...backlog });
+  groups.push({ key: "backlog", label: BACKLOGGED, ...backlog });
   groups.push({ key: "done", label: "Done", ...done });
   return groups.filter((group) => group.total > 0);
 }

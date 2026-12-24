@@ -1,6 +1,7 @@
 import type { Principal } from '../../core/contracts.ts';
 import type { Ticket } from '../contracts.ts';
 import { approvalEndsTicket, approvalLabel } from './status_presentation.ts';
+import { agentApprovalLabel } from './agent_status_words.ts';
 
 export type PendingCeilingIntent = 'scope' | 'approve';
 
@@ -27,6 +28,7 @@ export function reviewChoices(ticket: Ticket, reader: Principal) {
   const start = stageOrder.indexOf(ticket.stage);
   const approves = (stage: string, intent: PendingCeilingIntent) =>
     pendingCeilingApproves({ stageOrder }, ticket.stage, ticket.ceiling, stage, true, intent);
+  const receipt = reader.kind === 'owner' ? approvalLabel : agentApprovalLabel;
   return {
     /** What the User asked the Reviewer of this stage to check. No Worker reads it. */
     review_note: ['owner', 'chief', 'manager'].includes(reader.kind)
@@ -40,7 +42,7 @@ export function reviewChoices(ticket: Ticket, reader: Principal) {
     approval_labels: Object.fromEntries(
       Object.entries(ticket.field_approvals).map(([field, approval]) => [
         field,
-        approvalLabel(
+        receipt(
           approval,
           ticket.workflow.stages.some(
             (s) => s.gating_field === field && approvalEndsTicket(ticket.workflow.stages, s.id),
