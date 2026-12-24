@@ -1,5 +1,6 @@
+/** Checks of what a free text proposal shows. `proposal_parts.test.ts` runs them. */
 import { Readable } from 'node:stream';
-import { expect, test } from 'vitest';
+import { expect } from 'vitest';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
@@ -16,7 +17,7 @@ import { create, fixture, fixture_path, now, read, worker } from './ticket_fixtu
 
 // Risk: ordinary text becomes a live page, or HTML of a Worker shows as raw text. Gap: only stages
 // with parts read HTML before, and there its place is marked.
-test('HTML and image lines are found, and code and placeholders stay text', () => {
+export function html_is_found_and_sentences_code_and_markdown_stay_text() {
   const found = (text: string) => {
     const pages: string[] = [];
     const rest = map_shown_content(text, {
@@ -56,34 +57,35 @@ test('HTML and image lines are found, and code and placeholders stay text', () =
     '#artifacts/a b.html\n[link](artifacts/a.html)',
   );
   expect(page_name('<title>Rates &amp; [fees]\n</title>')).toBe('Rates \\& \\[fees\\]');
-});
+}
 
 // Risk: a text that a Worker can file by accident blocks the server for a minute. A scan that starts
 // again at each line took 82 seconds for 400 KB of list items.
-test.each([
-  '<li>Item\n',
-  '<div>\n',
-  '<b ',
-  '<!-- x\n',
-  '<style> ',
-  '<br>\n',
-  '<b a="\n',
-  '` `` ',
-  `<div class="a' title='b\n`,
-  "<p '='",
-])('a long text of %j is read in one pass', (piece) => {
-  const text = piece.repeat(1_000_000 / piece.length);
-  const start = performance.now();
-  expect(map_shown_content(text, { html: String, file: (_reference, _name, line) => line })).toBe(
-    text,
-  );
-  expect(performance.now() - start).toBeLessThan(10_000);
-});
+export function a_long_text_is_read_in_one_pass() {
+  for (const piece of [
+    '<li>Item\n',
+    '<div>\n',
+    '<b ',
+    '<!-- x\n',
+    '<style> ',
+    '<br>\n',
+    '<b a="\n',
+    '` `` ',
+    `<div class="a' title='b\n`,
+    "<p '='",
+  ]) {
+    const text = piece.repeat(400_000 / piece.length);
+    const start = performance.now();
+    const same = map_shown_content(text, { html: String, file: (_reference, _name, line) => line });
+    expect(same === text, piece).toBe(true);
+    expect(performance.now() - start, piece).toBeLessThan(2_000);
+  }
+}
 
 // Risk: the User reads another version than the Worker proposed, a page runs with the login of the
 // User, or the iPhone app shows a dead name. Gap: free text kept no copies. The real upload
 // service, writer and file route run here.
-test('a free text keeps its own copy of what it shows, sealed, and the iPhone gets a link', async () => {
+export async function a_free_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a_link() {
   const database = fixture();
   const db_path = fixture_path(database);
   const uploads = new AttachmentUploadService(database, db_path, { now: () => now });
@@ -185,10 +187,10 @@ test('a free text keeps its own copy of what it shows, sealed, and the iPhone ge
   ])
     expect(links_as_pages(ios, seen(text))).toBe(text);
   expect(pages_as_links(null, first)).toBe(first);
-});
+}
 
 // Risk: a packed page loses text or its files. Gap: `panels file get` only lists the links.
-test('the files that a page names go into the page', async () => {
+export async function the_files_that_a_page_names_go_into_the_page() {
   const html =
     '<img src=a.png alt="a.png"><img srcset="a.png 1x, b.png?v=1&amp;w=2 2x"><style>p{background:url( "a.png" )}</style>' +
     '<p style="background:url(a.png)">a.png</p><video src="a.png#t=1"></video><a href="a.png">x</a><img src="https://x.example/a.png"><img src="/files/tickets/t_other234/artifacts/c.png">';
@@ -205,4 +207,4 @@ test('the files that a page names go into the page', async () => {
   );
   // The command names it, because the page shows without it.
   expect(refused).toEqual(['/files/tickets/t_other234/artifacts/c.png']);
-});
+}
