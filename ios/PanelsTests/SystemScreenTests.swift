@@ -375,6 +375,7 @@ final class SystemScreenTests: XCTestCase {
         let groups = UsagePresentation.windowGroups(claude.windows)
         XCTAssertEqual(groups.map(\.modelScope), [nil, "Fable"])
         XCTAssertEqual(groups.flatMap { $0.rows.map(\.label) }, ["7 days", "7 days"])
+        XCTAssertEqual(claude.windows.map(\.name), ["7 days", "7 days Fable"])
         XCTAssertNil(UsagePresentation.failureNote(claude, now: now))
         XCTAssertEqual(UsagePresentation.failureNote(antigravity, now: now), "Couldn’t refresh. Figures from 3 h ago")
         XCTAssertEqual(UsagePresentation.observedLine(value, now: now), "Checking 1 of 2 accounts…")

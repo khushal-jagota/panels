@@ -349,7 +349,7 @@ struct UsageLedgerAccount: View {
         let limit = UsagePresentation.limit(window, now: now)
         let spent = !account.checking && limit.nearlySpent
         let names = VStack(alignment: .leading, spacing: 2) {
-            Text(window.label).font(rowFont).foregroundStyle(PanelsTheme.muted).lineLimit(1)
+            Text(window.name).font(rowFont).foregroundStyle(PanelsTheme.muted).lineLimit(1)
             if let reset = limit.fullTime {
                 Text(reset).font(noteFont).foregroundStyle(PanelsTheme.faint).monospacedDigit()
             }
@@ -371,7 +371,7 @@ struct UsageLedgerAccount: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(window.label)
+        .accessibilityLabel(window.name)
         .accessibilityValue(limit.voiceOver)
     }
 

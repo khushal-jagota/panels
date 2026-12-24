@@ -193,6 +193,9 @@ struct UsageAccounts: Decodable, Sendable {
         let resetsAt: String?
         let modelScope: String?
 
+        /// The server's label keeps a dot before the model, and `windowGroups` reads it there.
+        var name: String { label.replacingOccurrences(of: " \u{B7} ", with: " ") }
+
         /// Older homes and saved responses carry only the percentage used, so the fallback must
         /// stay.
         var displayedPercentLeft: Int {
