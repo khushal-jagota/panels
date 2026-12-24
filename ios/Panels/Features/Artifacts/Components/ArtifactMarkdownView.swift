@@ -1,3 +1,4 @@
+import AVFoundation
 import Charts
 import SwiftUI
 import UIKit
@@ -175,7 +176,7 @@ struct PanelsMarkdown: View {
             if chatMedia {
                 ConversationMediaTile(.folder(target), nearbyOnly: focus == .agent).id(baseURL)
             } else {
-                ArtifactInlineMediaPreview(target: target).id(baseURL)
+                ArtifactInlineMediaPreview(target: target, takesShape: inPlace).id(baseURL)
             }
         }
     }
@@ -558,21 +559,25 @@ private struct ArtifactChartView: View {
 /// This view never receives a non-media file, so prose cannot open one in full.
 private struct ArtifactInlineMediaPreview: View {
     let target: ArtifactTarget
+    /// In a proposal, a picture or film has the height of its own shape at the width of the card.
+    let takesShape: Bool
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
     @State private var document: ArtifactDocument?
     @State private var image: UIImage?
+    @State private var shape: CGSize?
     @State private var wait = FileWait()
     /// Set once this preview read the server's file. Until then a failed read runs again after the next connection.
     @State private var isFresh = false
     @State private var playing = false
     private var video: Bool { ArtifactInlineMedia.isVideo(target) }
 
-    private var limit: CGFloat { PanelsTheme.inlineArtifactMediaHeight }
+    private var limit: CGFloat { shape == nil ? PanelsTheme.inlineArtifactMediaHeight : SealedFrame.partHeight }
     private var hasPicture: Bool { image != nil || (video && document != nil) }
 
     var body: some View {
-        ConversationMediaBox(limit: limit) {
+        let box = ConversationMediaBox(limit: limit, shape: shape)
+        box {
             if let image {
                 Button {
                     if video { playing = true } else { follow() }
@@ -590,7 +595,7 @@ private struct ArtifactInlineMediaPreview: View {
                     .accessibilityIdentifier(video ? "inline-artifact-video" : "inline-artifact-image")
             } else if let document, video {
                 ArtifactMediaView(url: document.localURL)
-                    .frame(height: limit)
+                    .frame(height: shape == nil ? limit : nil)
                     .modifier(ReviewStrip(always: true))
                     .accessibilityLabel(target.title)
                     .accessibilityIdentifier("inline-artifact-video")
@@ -598,6 +603,7 @@ private struct ArtifactInlineMediaPreview: View {
         }
         .fileWait($wait, place: hasPicture ? nil : wait.place, name: target.title, quietInLoss: true) { wait.readAgain() }
         .clipped()
+        .background { if takesShape { ReadingPlace(shape: shape, box: box) } }
         .task(id: "\(store.baseURL)|\(target.id)|\(isFresh ? 0 : wait.read)") { await load() }
         .fullScreenCover(isPresented: $playing) {
             ConversationMediaViewer(name: target.title, opening: .video) { arriving in
@@ -621,6 +627,9 @@ private struct ArtifactInlineMediaPreview: View {
                 if photo, loaded == nil {
                     throw APIError(status: 0, message: "This image could not be opened.")
                 }
+                let size = !takesShape ? nil : photo ? loaded?.size : await ArtifactInlineMedia.filmSize(result.localURL)
+                try Task.checkCancellation()
+                shape = size.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
                 image = loaded; document = result
             }
             isFresh = true
@@ -629,5 +638,35 @@ private struct ArtifactInlineMediaPreview: View {
             if (error as? APIError)?.status == 404 { image = nil; document = nil; isFresh = false }
             if !Task.isCancelled { wait.fail(error) }
         }
+    }
+}
+
+private struct ReadingPlace: UIViewRepresentable {
+    let shape: CGSize?
+    let box: ConversationMediaBox
+
+    func makeCoordinator() -> Shown { Shown() }
+    func makeUIView(context: Context) -> ReadingPlaceView {
+        let view = ReadingPlaceView()
+        view.isUserInteractionEnabled = false
+        context.coordinator.shape = shape
+        return view
+    }
+    func updateUIView(_ view: ReadingPlaceView, context: Context) {
+        guard context.coordinator.shape != shape else { return }
+        context.coordinator.shape = shape
+        view.noteReadingPlace(next: box.height(width: view.bounds.width))
+    }
+
+    final class Shown { var shape: CGSize? }
+}
+
+private extension ArtifactInlineMedia {
+    /// The size at which a film plays, with its rotation.
+    static func filmSize(_ file: URL) async -> CGSize? {
+        guard let track = try? await AVURLAsset(url: file).loadTracks(withMediaType: .video).first,
+              let (size, turn) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
+        let shown = CGRect(origin: .zero, size: size).applying(turn)
+        return shown.size
     }
 }

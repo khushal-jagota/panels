@@ -62,8 +62,8 @@ struct SealedHTMLView<Instead: View>: View {
 
     /// In the place of the page, so nothing moves.
     private var failure: some View {
-        HStack(spacing: 6) {
-            Text("Did not load ·").foregroundStyle(PanelsTheme.Web.tertiary)
+        HStack(spacing: 10) {
+            Text("Did not load.").foregroundStyle(PanelsTheme.Web.tertiary)
             Button { if stopped != nil { frame.runAgain() } else { wait.readAgain() } } label: { Text("Try again").underline().frame(minHeight: 44) }
                 .buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.strong)
         }
@@ -128,6 +128,34 @@ extension EnvironmentValues {
     @Entry var pageSizes: [String: Int] = [:]
 }
 
+/// A page or picture above the text that the person reads can change its height when it shows. The
+/// text stays where it is.
+class ReadingPlaceView: UIView {
+    /// The height and the scroll before the change.
+    private var before: (height: CGFloat, offset: CGFloat)?
+
+    private var scroll: UIScrollView? {
+        var above = superview
+        while let view = above, !(view is UIScrollView) { above = view.superview }
+        return above as? UIScrollView
+    }
+
+    /// iOS moves the scroll itself when the content gets shorter near its end, so the old place counts.
+    func noteReadingPlace(next: CGFloat) {
+        if next != bounds.height { before = scroll.map { (bounds.height, $0.contentOffset.y) } }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let before, bounds.height != before.height else { return }
+        self.before = nil
+        guard let scroll else { return }
+        let top = scroll.adjustedContentInset.top
+        guard convert(bounds.origin, to: scroll).y < before.offset + top else { return }
+        scroll.contentOffset.y = max(before.offset + bounds.height - before.height, -top)
+    }
+}
+
 /// The web view moves to the full screen and back, so its page keeps its state.
 private struct SealedWebHost: UIViewRepresentable {
     let web: WKWebView
@@ -144,18 +172,16 @@ private struct SealedWebHost: UIViewRepresentable {
             view.addSubview(web)
         }
         view.height = height
-        if isShown, !view.isShown, height != view.bounds.height { view.noteReadingPlace() }
+        if isShown, !view.isShown, let height { view.noteReadingPlace(next: height) }
         view.isShown = isShown
         view.fades = fades
         view.setNeedsLayout()
     }
 
-    final class Host: UIView {
+    final class Host: ReadingPlaceView {
         var height: CGFloat?
         var fades = false
         var isShown = true
-        /// The height of the place and the scroll before the page showed.
-        private var before: (height: CGFloat, offset: CGFloat)?
         private let fade = CAGradientLayer()
 
         init(_ touched: @escaping () -> Void) {
@@ -168,30 +194,10 @@ private struct SealedWebHost: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            keepReadingPlace()
             subviews.first?.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height ?? bounds.height)
             fade.frame = bounds
             fade.locations = [0, NSNumber(value: Double(1 - 72 / max(bounds.height, 72))), 1]
             layer.mask = fades ? fade : nil
-        }
-
-        private var scroll: UIScrollView? {
-            var above = superview
-            while let view = above, !(view is UIScrollView) { above = view.superview }
-            return above as? UIScrollView
-        }
-
-        /// iOS moves the scroll itself when the content gets shorter near its end, so the old place counts.
-        func noteReadingPlace() { before = scroll.map { (bounds.height, $0.contentOffset.y) } }
-
-        /// A page above the text that the person reads can close its space. The text stays where it is.
-        private func keepReadingPlace() {
-            guard let before, bounds.height != before.height else { return }
-            self.before = nil
-            guard let scroll else { return }
-            let top = scroll.adjustedContentInset.top
-            guard convert(bounds.origin, to: scroll).y < before.offset + top else { return }
-            scroll.contentOffset.y = max(before.offset + bounds.height - before.height, -top)
         }
     }
 
