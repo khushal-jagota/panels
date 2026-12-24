@@ -20,7 +20,7 @@
     const timer = setTimeout(() => longUpload = true, Math.max(0, message.sentAtUnixMilliseconds + 3000 - Date.now()));
     return () => clearTimeout(timer);
   });
-  const note = $derived(unknown ? "Not confirmed · It may have arrived" :
+  const note = $derived(unknown ? "Not confirmed. It may have arrived" :
     waiting ? ($shownConnection === "offline" ? "Goes when you’re back online" :
       $shownConnection === "unreachable" ? "Goes when it’s back" : longUpload ? "Sending…" : null) : null);
 </script>

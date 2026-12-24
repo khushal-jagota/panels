@@ -54,8 +54,8 @@ describe("Mac version evidence", () => {
   it("shows both versions and labels refusal as historical, disconnected contact", () => {
     const html = render(MachineStatus, { props: { health: refused } }).body;
     expect(html).toContain("Machine needs an update");
-    expect(html).toContain("Machine: old-mac-revi · protocol 18 · outbox 5");
-    expect(html).toContain("Server: new-server-r · protocol 19 · outbox 5");
+    expect(html).toContain("Machine: old-mac-revi, protocol 18, outbox 5");
+    expect(html).toContain("Server: new-server-r, protocol 19, outbox 5");
     expect(html).toContain("Last refusal:");
     expect(html).toContain("Machine is not connected.");
     expect(html).toContain("Last contact:");
@@ -64,7 +64,7 @@ describe("Mac version evidence", () => {
     const html = render(MachineStatus, { props: { health: { ...refused, refusal: { ...refused.refusal!, peer_identity: null } } } }).body;
     expect(html).toContain("Machine needs an update");
     expect(html).not.toContain("Mac: ");
-    expect(html).toContain("Server: new-server-r · protocol 19 · outbox 5");
+    expect(html).toContain("Server: new-server-r, protocol 19, outbox 5");
   });
   it("shows a Mac Ticket paused while the Mac is away, not as an update refusal", () => {
     const ticket = { locale: "external" as const, group: "agent" as const, conversation_signal: { working: true } };

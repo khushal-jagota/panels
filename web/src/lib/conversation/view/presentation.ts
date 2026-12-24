@@ -83,7 +83,7 @@ export function happened(event: ViewRestEvent | null, sender: string): {
     if (event.kind === 'tool_call')
         return event.body.kind === 'inline' ? whatThisRowSays(rowForBody({ key: 'rest', source_sequence: 0, created_at: 0 }, event.body.value), sender) : { who: null, text: event.title };
     if (event.kind === 'prompt_refused' || event.kind === 'prompt_uncertain' || event.kind === 'prompt_discarded') {
-        const text = event.kind === 'prompt_refused' ? messageNotDelivered(refusalSentence(event.refusal_reason!)) : event.kind === 'prompt_uncertain' ? 'delivery uncertain · do not resend' : 'discarded';
+        const text = event.kind === 'prompt_refused' ? messageNotDelivered(refusalSentence(event.refusal_reason!)) : event.kind === 'prompt_uncertain' ? 'delivery uncertain, do not resend' : 'discarded';
         return { who: senderOf(event.sender_label, sender), text };
     }
     if (event.kind === 'turn_ended' || event.kind === 'context_compacted' || event.kind === 'turn_stopped')

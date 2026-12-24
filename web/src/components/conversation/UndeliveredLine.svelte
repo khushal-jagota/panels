@@ -14,7 +14,7 @@
 
 <div class="c2-undelivered" class:c2-undelivered--start={align === "start"} role="alert" data-conversation-message-status="error">
   <span class="c2-undelivered-dot" aria-hidden="true"></span>
-  <span class="c2-undelivered-reason" data-conversation-status-next title={detail ?? undefined}>{outcome}<span aria-hidden="true">{" · "}</span>{reason}</span>
+  <span class="c2-undelivered-reason" data-conversation-status-next title={detail ?? undefined}>{outcome}.{" "}{reason.charAt(0).toUpperCase() + reason.slice(1)}</span>
   {#if primary}
     <button type="button" class="c2-undelivered-act" {...primary.attributes} title={primary.title} disabled={busy} onclick={() => primary.run()}>{busy ? primary.busyLabel : primary.label}</button>
   {/if}

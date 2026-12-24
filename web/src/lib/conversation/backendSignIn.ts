@@ -87,7 +87,7 @@ function names(list: readonly string[]): string {
 }
 /**
  * Who a backend is signed in as, across machines, said once per state: "Signed in as
- * ana@work.example on Studio server and MacBook · Old laptop is away". Machines that do not
+ * ana@work.example on Studio server and MacBook. Old laptop is away". Machines that do not
  * run the backend, and cards that cannot say, add nothing. A backend that no machine is known
  * to run says nothing about an away machine either. Null when nothing is known.
  */
@@ -105,7 +105,7 @@ export function loginSummary(entries: readonly MachineLoginEntry[]): string | nu
   }
   const parts = [...groups].map(([text, list]) =>
     text === "away" ? `${names(list)} ${list.length > 1 ? "are" : "is"} away` : `${text} on ${names(list)}`);
-  return parts.length > 0 ? parts.join(" · ") : null;
+  return parts.length > 0 ? parts.join(". ") : null;
 }
 
 /** One machine a backend row can act on: Regular Staff can sign the backend in there, or install

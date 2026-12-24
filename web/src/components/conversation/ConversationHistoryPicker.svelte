@@ -21,7 +21,7 @@
   const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   let path=$derived(`/api/conversation-history/${owner.kind}/${encodeURIComponent(owner.id)}?limit=${CATALOG_PAGE_SIZE}&offset=${offset}&locale=${encodeURIComponent(locale)}&timezone=${encodeURIComponent(timezone)}${selectedSeek ? `&selected=${encodeURIComponent(selectedSeek)}`:''}${prefix ? `&prefix=${encodeURIComponent(prefix)}&after=${after}`:''}`);
   const page=createQuery(()=>({...jsonQuery<ConversationHistoryPage>(['conversation-history',owner.kind,owner.id,path],path),placeholderData:keepPreviousData}));
-  let currentLabel=$derived(!conversationExists && selected===null ? 'Current · new conversation':'Current conversation');
+  let currentLabel=$derived(!conversationExists && selected===null ? 'Current (new conversation)':'Current conversation');
   let items=$derived<ListboxPickerItem[]>([
     ...(page.data?.offset===0 ? [{value:CURRENT,name:currentLabel}]:[]),
     ...(page.data?.entries ?? []).map(entry=>({value:entry.conversation_id,name:linkLabels(entry.label)}))

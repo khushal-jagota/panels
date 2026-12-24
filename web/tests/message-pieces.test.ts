@@ -75,8 +75,8 @@ describe("the parts of a message", () => {
 
   it("puts the User's own attachments above the words, and an agent's pieces in their order", () => {
     const content: DrawnPiece[] = [{ piece: "text", text: "Use these." }, photo, csv];
-    expect(read(content)).toEqual(["Use these.", "image: photo.png", "file: export.csv | CSV · 1.7 KB"]);
-    expect(read(content, { attachmentsFirst: true })).toEqual(["image: photo.png", "file: export.csv | CSV · 1.7 KB", "Use these."]);
+    expect(read(content)).toEqual(["Use these.", "image: photo.png", "file: export.csv | CSV, 1.7 KB"]);
+    expect(read(content, { attachmentsFirst: true })).toEqual(["image: photo.png", "file: export.csv | CSV, 1.7 KB", "Use these."]);
   });
 
   // Risk: words that wait for the whole line make a live reply look stopped.

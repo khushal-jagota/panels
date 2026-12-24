@@ -631,7 +631,7 @@
 </script>
 
 {#snippet keyHints(hints: [ShortcutId, string][])}
-  <div class="review-keys">{#each hints as [id, words], index (id)}{#if index > 0}&nbsp;·&nbsp; {/if}{#each shortcutCaps(id) as cap (cap)}<kbd>{cap}</kbd>{/each}{words} {/each}</div>
+  <div class="review-keys">{#each hints as [id, words], index (id)}{#if index > 0}&emsp;{/if}{#each shortcutCaps(id) as cap (cap)}<kbd>{cap}</kbd>{/each}{words} {/each}</div>
 {/snippet}
 
 {#snippet messageKeys()}{@render keyHints([["approve", "send"], ["skip", "skip"], ["openTicket", "open"]])}{/snippet}

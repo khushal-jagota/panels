@@ -30,7 +30,7 @@ export function lastTurnFailedFrom(rows: readonly TranscriptRow[]): boolean {
 export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Happened | null {
   switch (row.kind) {
     case 'credential_request':
-      return { who: null, text: row.request.state === 'pending' ? `${row.request.provider} API key requested` : `${row.request.name} · ${row.request.state === 'reused' ? 'saved' : row.request.state}` };
+      return { who: null, text: row.request.state === 'pending' ? `${row.request.provider} API key requested` : `${row.request.name} ${row.request.state === 'reused' ? 'saved' : row.request.state}` };
     case "agent_turn_started":
       return { who: null, text: oneLine(row.reason) };
     case "background_task_started":
@@ -46,7 +46,7 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
     case "prompt_uncertain":
       return {
         who: senderOf(row.senderLabel, ownSenderLabel),
-        text: "delivery uncertain · do not resend"
+        text: "delivery uncertain, do not resend"
       };
     case "prompt_discarded":
       return { who: senderOf(row.senderLabel, ownSenderLabel), text: PROMPT_DISCARDED_SENTENCE };

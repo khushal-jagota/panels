@@ -66,7 +66,7 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   // The key's face, word and accessible name are one Reviewer, and follow the choice before it is saved.
   const key = review.locator('[data-review-card] [data-reviewer-heading]');
   const showsReviewer = async (words: string, face: string): Promise<void> => {
-    await expect(key).toHaveAccessibleName(`What Changes · ${words}`);
+    await expect(key).toHaveAccessibleName(`What Changes, ${words}`);
     await expect(key.locator('.name > :not([inert])')).toHaveText(words);
     await expect(key.locator(`.name > :not([inert]) ${face}`)).toBeVisible();
   };

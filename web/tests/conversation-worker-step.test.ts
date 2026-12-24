@@ -58,13 +58,13 @@ describe("a Worker step opener", () => {
     const html = drawRefused();
     expect(html).toContain("Approved Plan");
     expect(html).toContain("by The Boss");
-    expect(html).toMatch(/Not delivered<span[^>]*>[^<]*<\/span>the task did not start/);
+    expect(html).toMatch(/Not delivered\. The task did not start/);
     expect(html).not.toContain(">backend_did_not_start");
     expect(html).not.toContain("This turn failed");
     expect(html).not.toContain("Try again");
     const older = drawRefused({ ...opener.worker_step, decisions: [], brief: "Whole opener" });
     expect(older).toContain("Task brief");
-    expect(older).toContain("the task did not start");
+    expect(older).toContain("The task did not start");
 
     const bossApproval = (status: UnresolvedDecisionFeedback["status"]): UnresolvedDecisionFeedback => ({
       decision_id: "d1", status, message: "Chief approved the Brief proposal.",

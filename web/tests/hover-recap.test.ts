@@ -36,7 +36,7 @@ describe("a requested recap", () => {
       // The server behind the proxy possibly did the work.
       ["t_00000003", failed("HTTP 502", "http_error", { status: 502 }), `HTTP 502. ${advice}`],
       ["t_00000004", failed("HTTP 504", "http_error", { status: 504 }), `HTTP 504. ${advice}`],
-      ["t_00000005", () => Promise.resolve({ fate: "uncertain" }), "delivery uncertain · do not resend"],
+      ["t_00000005", () => Promise.resolve({ fate: "uncertain" }), "delivery uncertain, do not resend"],
     ] as const) {
       const target = { kind: "ticket", id } as const;
       vi.mocked(mutateJson).mockImplementation(answer as never);
@@ -64,7 +64,7 @@ describe("a requested recap", () => {
     expect(unansweredRecapNote(manager, undefined)).toBeNull();
 
     vi.mocked(mutateJson).mockResolvedValue({ fate: "suppressed", reason: "Staff are paused" });
-    expect(await requestRecap(manager, 100)).toEqual({ sent: false, note: "not sent · Staff are paused" });
+    expect(await requestRecap(manager, 100)).toEqual({ sent: false, note: "not sent: Staff are paused" });
     expect(unansweredRecapNote(manager, 100)).toBeNull();
     vi.mocked(mutateJson).mockImplementation(failed("Ask later.", "conflict", { status: 409 }) as never);
     expect(await requestRecap(manager, 100)).toEqual({ sent: false, note: "Ask later." });

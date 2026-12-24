@@ -38,7 +38,7 @@ describe("Usage card limit rows", () => {
     });
     const [fresh, saved] = body.split("</section>");
     expect(fresh).not.toContain("Couldn’t refresh");
-    expect(saved).toContain("Couldn’t refresh · figures from 3 h ago");
+    expect(saved).toContain("Couldn’t refresh, figures from 3 h ago");
     expect(body).toMatch(/data-usage-card-reset[^>]*>44m<\/b>/);
     expect(body).toContain('aria-valuetext="60% left, resets in 44m"');
     expect(body).not.toContain("% left</b>");
