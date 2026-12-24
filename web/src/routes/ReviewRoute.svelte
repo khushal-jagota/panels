@@ -9,7 +9,7 @@
   import { navigationWorkingAgentCount, reviewProposalIdentity } from "../lib/navigation/presentation";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { workspaceAddress } from "../lib/workspaceAddress";
-  import type { NavigationReviewItem as ReviewItem, NavigationReviewTicketItem, ReviewAskItem, ReviewMessageItem } from "../lib/types";
+  import type { NavigationReviewItem as ReviewItem, ReviewAskItem, ReviewMessageItem, NavigationReviewTicketItem } from "../lib/types";
   import ResourceState from "../components/ResourceState.svelte";
   import ReviewTicketCard from "../components/ReviewTicketCard.svelte";
   import ReviewProposalCard from "../components/ReviewProposalCard.svelte";
@@ -22,7 +22,7 @@
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
-  import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut } from "../lib/review/deckMotion";
+  import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut, partSlots } from "../lib/review/deckMotion";
   import { reviewItemHref } from "../lib/review/itemHref";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
   import { askKey, heldByQueue, itemKey, projectWebReviewQueue, skipShownByQueue, skipTargetShown, type WebReviewCard } from "../lib/review/queue";
@@ -192,6 +192,24 @@
     if (landingCard) return landingCard;
     if (currentCard) return lastItem = currentCard.item;
     return heldFile ? lastItem : null;
+  });
+  type TicketPart = { name: string; ask?: NavigationReviewTicketItem["ask"]; proposal?: NavigationReviewTicketItem["proposal"]; message?: ReviewMessageItem };
+  const numberParts = partSlots();
+  // A part that was read stays when a newer message waits: it reads again and shows it.
+  // A kept message does not read again when the outbox changes.
+  const ticketParts = $derived.by(() => {
+    if (currentItem?.review_item_type !== "ticket") return [];
+    const { ask, proposal, messages } = currentItem;
+    const proposalPart: TicketPart[] = proposal ? [{ name: "proposal", proposal }] : [];
+    return numberParts<TicketPart>([
+      ...(ask ? [{ name: "ask", ask }] : []),
+      ...(proposalBelow ? [] : proposalPart),
+      ...messages.map((message) => ({
+        name: `message:${message.conversation_id}:${message.conversation_id in (keptHere?.from ?? {}) ? "kept" : outbox.reads[message.conversation_id]?.through ?? ""}`,
+        message,
+      })),
+      ...(proposalBelow ? proposalPart : []),
+    ]);
   });
   const messageBusy = $derived(conversationsOf(currentItem).some((id) => busyConversations[id]));
   const showFinal = $derived(queueLoaded && !landing && (shownNow.kind === 'end' || !queueAvailable));
@@ -532,17 +550,6 @@
     });
   });
 
-  function ticketParts({ proposal, messages }: NavigationReviewTicketItem) {
-    const proposalPart = proposal ? [{ key: 'proposal', proposal, message: null }] : [];
-    // A part that was read stays when a newer message waits: it reads again and shows it.
-    // A kept message does not read again when the outbox changes.
-    const messageParts = messages.map((message) => {
-      const id = message.conversation_id;
-      return { key: `${id}:${id in (keptHere?.from ?? {}) ? 'kept' : outbox.reads[id]?.through ?? ''}`, proposal: null, message };
-    });
-    return proposalBelow ? [...messageParts, ...proposalPart] : [...proposalPart, ...messageParts];
-  }
-
   const barMessage = $derived.by(() => {
     if (!artifact.shown || !currentItem) return null;
     if (currentItem.review_item_type === 'message') return currentItem;
@@ -759,23 +766,21 @@
               {@const ticket = currentItem}
               {#key ticket.ticket_id}
                 <ReviewTicketCard item={ticket} onSkip={()=>skip(ticket)} busy={messageBusy}>
-                  {#if ticket.ask}
-                    {@const ask = ticket.ask}
+                  {#each ticketParts as part (part.slot)}
                     <div data-deck-part out:deckPartOut={{ deck }}>
-                      {#key askKey(ask)}
-                        <ReviewAskCard item={ask} embedded onSkip={()=>skip(ticket)} onResolved={()=>askResolved(ask)} onBusy={messageBusyChanged}/>
-                      {/key}
-                    </div>
-                  {/if}
-                  <!-- One list, so the parts that stay are not drawn again when the order changes. -->
-                  {#each ticketParts(ticket) as part (part.key)}
-                    <div data-deck-part out:deckPartOut={{ deck }}>
-                      {#if part.message}
+                      {#if part.ask}
+                        {@const ask = part.ask}
+                        {#key askKey(ask)}
+                          <ReviewAskCard item={ask} embedded onSkip={()=>skip(ticket)} onResolved={()=>askResolved(ask)} onBusy={messageBusyChanged}/>
+                        {/key}
+                      {:else if part.proposal}
+                        {@render proposalCard(part.proposal, false)}
+                      {:else if part.message}
                         {@const message = part.message}
                         <ReviewMessageCard item={message} keptFrom={keptHere?.from[message.conversation_id]} embedded onSkip={()=>skip(ticket)} onShown={(through, from)=>messageShown(message.conversation_id,through,from)}
                           onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)} onBusy={messageBusyChanged}
                           footer={ticket.proposal && proposalBelow && message === ticket.messages.at(-1) ? messageKeys : undefined}/>
-                      {:else}{@render proposalCard(part.proposal, false)}{/if}
+                      {/if}
                     </div>
                   {/each}
                   {#if ticket.proposal}{#if !proposalBelow}{@render proposalKeys(ticket.proposal.field)}{/if}{:else if ticket.messages.length}{@render messageKeys()}{:else}{@render askKeys()}{/if}
