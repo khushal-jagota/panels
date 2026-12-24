@@ -473,7 +473,7 @@
           onClose={() => void artifact.close()}
           revealed={artifact.revealed}
           onReveal={artifact.reveal}
-          answersTo={artifact.origin === "proposal" && pageProposal ? proposalAnswers(stableId, pageProposal)
+          answersTo={artifact.origin === "proposal" ? pageProposal ? proposalAnswers(stableId, pageProposal) : section && !oldCopy ? null : ""
             : artifact.origin === "conversation" || artifact.shown.kind === "conversation-file" ? { kind: "ticket", id: stableId } : null}
           bar={artifact.origin === "proposal" && pageProposal && !proposalBarDetached ? proposalBar : undefined}
         />

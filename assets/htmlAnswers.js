@@ -20,16 +20,31 @@
     return [...fields];
   };
 
+  /** Tells one version of the questions from the next, because the answers to old ones must go. */
+  const formOf = () => {
+    const shown = [...document.querySelectorAll("form[data-answers]")].map((form) => [form.textContent,
+      [...form.querySelectorAll("img")].map((one) => one.getAttribute("src"))]);
+    const asked = controls().map((one) => [one.name, one.type, isButton(one) || isTick(one) ? one.value : one.placeholder]);
+    let sum = 0;
+    for (const letter of JSON.stringify([shown, asked])) sum = (Math.imul(sum, 31) + letter.codePointAt(0)) | 0;
+    return sum;
+  };
+  const hiddenNames = () => {
+    const seen = new Set(controls().filter((one) => one.type !== "hidden").map((one) => one.name));
+    return [...new Set(controls().map((one) => one.name))].filter((name) => !seen.has(name));
+  };
+
   /** "asked" waits for the kept answers, so the first state of the page cannot replace them. */
   let state = "new";
   let initial = [];
+  let form = 0;
   let last = "";
   const say = (first) => {
     const fields = read();
     const text = JSON.stringify(fields);
     if (!first && text === last) return;
     last = text;
-    parent.postMessage({ panels: "answers", first, title: document.title, fields, initial }, "*");
+    parent.postMessage({ panels: "answers", first, title: document.title, fields, initial, form, hidden: hiddenNames() }, "*");
   };
   const look = () => {
     const found = controls();
@@ -42,6 +57,7 @@
     if (state === "open") return say(false);
     state = "asked";
     initial = read();
+    form = formOf();
     say(true);
   };
   const fill = (fields) => {
@@ -68,6 +84,8 @@
     if (source !== parent || data?.panels !== "fill" || data.part || state !== "asked") return;
     state = "open";
     if (data.fields) fill(data.fields);
+    // A kept answer can have no place in the page. What the page holds now is what counts.
+    last = "";
     look();
   });
   addEventListener("click", (event) => {

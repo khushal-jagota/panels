@@ -304,7 +304,12 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // a sealed frame, also when it was sent without a media type.
     const chief_conversation = owners[0]!.link()!;
     const message_files = new ConversationMessageFiles(path);
-    for (const media_type of ['text/html', 'application/octet-stream']) {
+    for (const media_type of [
+      'text/html',
+      'image/svg+xml',
+      'application/xhtml+xml',
+      'application/octet-stream',
+    ]) {
       const kept = await message_files.keep(chief_conversation, Buffer.from('<p>"Hi"</p>'), {
         media_type,
       });
@@ -317,7 +322,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
       const plain = await fetch(address);
       expect(await plain.text()).toBe('<p>"Hi"</p>');
       expect(plain.headers.get('content-security-policy')).toBe(
-        media_type === 'text/html' ? 'sandbox' : null,
+        media_type === 'application/octet-stream' ? null : 'sandbox',
       );
     }
     // A list can lose a model that still runs, as Claude's did after an account switch. Each

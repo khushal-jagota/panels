@@ -16,6 +16,10 @@ struct PageAnswers: Codable, Equatable, Sendable {
     let fields: [Field]
     /// The state of the page before the User used it.
     let initial: [Field]
+    /// Tells one version of the questions from the next.
+    let form: Int
+    /// The fields that the User cannot see.
+    let hidden: [String]
     /// The words that were last sent from this page in a chat.
     var sent: String? = nil
 
@@ -24,9 +28,17 @@ struct PageAnswers: Codable, Equatable, Sendable {
         let before = Dictionary(initial.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
         return fields.compactMap { field in
             let words = field.written
+            if hidden.contains(field.name), before[field.name]?.values == field.values { return nil }
             if words.isEmpty, before[field.name]?.written.isEmpty != false { return nil }
-            return "- \(field.name): " + (words.isEmpty ? "(empty)" : words.joined(separator: ", ").replacingOccurrences(of: "\n", with: "\n  "))
+            return "- \(Self.oneLine(field.name)): " + (words.isEmpty ? "(empty)" : Self.indented(words.joined(separator: ", ")))
         }
+    }
+    /// The page writes its names, and a line break in one would add a line that reads as the User's own.
+    fileprivate static func oneLine(_ text: String) -> String {
+        text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    private static func indented(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines).joined(separator: "\n  ")
     }
 
     struct Message: Equatable, Sendable {
@@ -35,6 +47,8 @@ struct PageAnswers: Codable, Equatable, Sendable {
         let title: String
         let fields: [Field]
         let initial: [Field]
+        let form: Int
+        let hidden: [String]
         /// Which frame in a design it is.
         let part: Int?
 
@@ -48,9 +62,10 @@ struct PageAnswers: Codable, Equatable, Sendable {
                 }
                 return fields.count == rows.count ? fields : nil
             }
-            guard let title = body["title"] as? String, let fields = read(body["fields"]), let initial = read(body["initial"]) else { return nil }
+            guard let title = body["title"] as? String, let fields = read(body["fields"]), let initial = read(body["initial"]),
+                  let form = body["form"] as? Int, let hidden = body["hidden"] as? [String] else { return nil }
             first = body["first"] as? Bool ?? false
-            self.title = title; self.fields = fields; self.initial = initial
+            self.title = title; self.fields = fields; self.initial = initial; self.form = form; self.hidden = hidden
             part = body["part"] as? Int
         }
     }
@@ -134,8 +149,8 @@ enum AnswersGo: Equatable {
         if let page { shown = all[page].map { [$0] } ?? [] }
         else { shown = all.sorted { $0.key < $1.key }.map(\.value) }
         let texts = shown.compactMap { page -> String? in
-            let lines = page.lines
-            return lines.isEmpty ? nil : (page.title.isEmpty ? "Answers" : "Answers in “\(page.title)”") + ":\n" + lines.joined(separator: "\n")
+            let lines = page.lines, title = PageAnswers.oneLine(page.title)
+            return lines.isEmpty ? nil : (title.isEmpty ? "Answers" : "Answers in “\(title)”") + ":\n" + lines.joined(separator: "\n")
         }
         return Summary(text: texts.joined(separator: "\n\n"), count: shown.reduce(0) { $0 + $1.lines.count },
                        changed: shown.contains(where: \.changed), sent: shown.first?.sent)
@@ -146,10 +161,11 @@ enum AnswersGo: Equatable {
     func hear(_ message: PageAnswers.Message, in scope: AnswersScope, page: String, name: String) -> [PageAnswers.Field]? {
         let key = message.part.map { "\(page)#\($0)" } ?? page
         var pages = saved(scope)
-        let before = pages[key]
+        // The agent can write the same file again with other questions. Then the old answers go.
+        let before = pages[key].flatMap { $0.form == message.form ? $0 : nil }
         let fields = message.first ? before?.fields : nil
         let title = message.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        pages[key] = PageAnswers(title: title.isEmpty ? name : title, fields: fields ?? message.fields, initial: message.initial, sent: before?.sent)
+        pages[key] = PageAnswers(title: title.isEmpty ? name : title, fields: fields ?? message.fields, initial: message.initial, form: message.form, hidden: message.hidden, sent: before?.sent)
         keep(pages, in: scope)
         return fields
     }

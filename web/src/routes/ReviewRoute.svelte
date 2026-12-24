@@ -534,7 +534,8 @@
   const answersTo = $derived.by(() => {
     if (barMessage) return { kind: barMessage.owner_kind, id: barMessage.owner_kind === "chief" ? "chief" : barMessage.owner_id };
     const proposal = proposalTicket.data && !isBrokenTicket(proposalTicket.data) ? proposalTicket.data.pending_proposal : null;
-    return currentItem?.review_item_type === "ticket" && currentItem.proposal && proposal ? proposalAnswers(currentItem.ticket_id, proposal) : null;
+    if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return null;
+    return proposal ? proposalAnswers(currentItem.ticket_id, proposal) : "";
   });
   const barMessage = $derived.by(() => {
     if (!artifact.shown || !currentItem) return null;

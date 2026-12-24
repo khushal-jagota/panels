@@ -469,8 +469,9 @@ export function createConversationRoutes(
           // A sent file has no media type of its own, so the address says that this is a page.
           if (SEALED_PAGE_QUERY in (request.query as object))
             return send_sealed_page(reply, createReadStream(path, { encoding: 'utf8' }));
-          // The plain address is the download. A page must not run with the login of the User there.
-          if (/^text\/html\b/i.test(media_type)) reply.header('content-security-policy', 'sandbox');
+          // The plain address is the download. The sender names the type, and HTML, XML and SVG can run
+          // scripts, so none may run with the login of the User there.
+          if (/html|xml/i.test(media_type)) reply.header('content-security-policy', 'sandbox');
           if (media_type.startsWith('text/') && !media_type.toLowerCase().includes('charset='))
             media_type += '; charset=utf-8';
           reply.header('x-content-type-options', 'nosniff');

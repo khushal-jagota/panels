@@ -142,8 +142,8 @@ struct SealedPage: Sendable {
               if (left <= 0) sayHeight(); else wait ||= setTimeout(sayHeight, left);
             }
             if (data.panels === "answers") {
-              const { first, title, fields, initial, part } = data;
-              try { say({ kind: "answers", first: first === true, title, fields, initial, part: part ?? null }); } catch {}
+              const { first, title, fields, initial, form, hidden, part } = data;
+              try { say({ kind: "answers", first: first === true, title, fields, initial, form, hidden, part: part ?? null }); } catch {}
             }
             // The first port is from our own script in the frame, which runs before the writer's.
             if (data.panels !== "start" || presses || !ports[0]) return;

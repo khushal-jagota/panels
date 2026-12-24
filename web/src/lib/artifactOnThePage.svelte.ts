@@ -3,6 +3,19 @@ import { fadeViewer } from "./artifactViewer.svelte";
 import { previewHashHref, type ViewerTarget } from "./filePreview";
 import type { ConversationState } from "./conversation/conversationState";
 
+type OpenedFrom = { file: string; origin: string };
+/** Kept by page and file, because a reload, Back and a new start of the Mac app open the file again. */
+const placeKey = (file: string) => `panels:file-opened-from:${window.location.hash.split("?")[0]}\n${file}`;
+function keepPlace({ file, origin }: { file: string; origin: string | null }): void {
+  try {
+    if (origin) localStorage.setItem(placeKey(file), origin);
+    else localStorage.removeItem(placeKey(file));
+  } catch { /* The place is known until the reload. */ }
+}
+function keptPlace(file: string): string | null {
+  try { return localStorage.getItem(placeKey(file)); } catch { return null; }
+}
+
 export function createArtifactOnThePage(host: {
   shown: () => ViewerTarget | null;
   keep: (file: ViewerTarget | null) => void;
@@ -12,7 +25,7 @@ export function createArtifactOnThePage(host: {
 }) {
   let reloadSignal = $state(0);
   let revealed = $state(false);
-  let openedFrom = $state<{ file: string; origin: string } | null>(null);
+  let openedFrom = $state<OpenedFrom | null>(null);
   let element = $state<HTMLElement | null>(null);
   let whatHadFocus: HTMLElement | null = null;
   let places = $state<ViewerTarget[]>([]);
@@ -75,6 +88,7 @@ export function createArtifactOnThePage(host: {
 
   function show(file: ViewerTarget | null, origin: string | null = null): void {
     openedFrom = file && origin ? { file: previewHashHref(file), origin } : null;
+    if (file) keepPlace({ file: previewHashHref(file), origin });
     if (file && !host.shown()) {
       whatHadFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     }
@@ -90,8 +104,17 @@ export function createArtifactOnThePage(host: {
     }
   }
 
+  function origin(): string | null {
+    const shown = host.shown();
+    if (!shown) return null;
+    const file = previewHashHref(shown);
+    return openedFrom?.file === file ? openedFrom.origin : keptPlace(file);
+  }
+
   function moveTo(file: ViewerTarget, index: number, next: ViewerTarget[]): void {
-    if (openedFrom) openedFrom = { file: previewHashHref(file), origin: openedFrom.origin };
+    const from = origin();
+    openedFrom = from ? { file: previewHashHref(file), origin: from } : null;
+    keepPlace({ file: previewHashHref(file), origin: from });
     places = next;
     placeIndex = index;
     host.keep(file);
@@ -150,8 +173,7 @@ export function createArtifactOnThePage(host: {
       return host.shown();
     },
     get origin(): string | null {
-      const shown = host.shown();
-      return shown && openedFrom?.file === previewHashHref(shown) ? openedFrom.origin : null;
+      return origin();
     },
     get revealed(): boolean {
       return revealed;

@@ -44,24 +44,29 @@ export function answersSent(scope: string, page: string, sent: string): void {
 export function hearAnswers(scope: string, page: string, name: string, data: unknown, reply: (message: object) => void): boolean {
   const message = readAnswersMessage(data);
   if (!message) return false;
-  const { first, part, title, fields, initial } = message;
+  const { first, part, title, fields, initial, form, hidden } = message;
   const key = part === undefined ? page : `${page}#${part}`;
   const pages = pagesOf(scope);
-  const kept: AnswerFields | null = first ? pages[key]?.fields ?? null : null;
-  keep(scope, { ...pages, [key]: { title: title.trim() || name, fields: kept ?? fields, initial, sent: pages[key]?.sent } });
+  // The agent can write the same file again with other questions. Then the old answers go.
+  const before = pages[key]?.form === form ? pages[key] : undefined;
+  const kept: AnswerFields | null = first ? before?.fields ?? null : null;
+  keep(scope, { ...pages, [key]: { title: title.trim() || name, fields: kept ?? fields, initial, form, hidden, sent: before?.sent } });
   if (first) reply({ panels: "fill", fields: kept, part });
   return true;
 }
 
 /** Ask each page that a frame of the file viewer shows. A sealed page brings the script itself.
- *  `at` hears which page has a form that wants answers. */
-export function watchFileAnswers(frame: HTMLIFrameElement, scope: () => string, at: (page: string | null) => void): () => void {
+ *  `at` hears which page has a form that wants answers. While the scope is empty, the page waits
+ *  for `placed`. */
+export function watchFileAnswers(frame: HTMLIFrameElement, scope: () => string, at: (page: string | null) => void): { stop: () => void; placed: () => void } {
   let page = "";
   let name = "";
+  let early: unknown = null;
   const stop = watchFrameDocuments(frame, () => {
     const inside = frame.contentDocument;
     const address = new URL(inside ? inside.URL : frame.src, location.href);
     if (address.pathname !== page) at(null);
+    early = null;
     page = address.pathname;
     name = decodeURIComponent(page.split("/").at(-1) ?? "");
     if (!inside?.head || address.protocol === "about:" || inside.contentType !== "text/html") return;
@@ -72,8 +77,19 @@ export function watchFileAnswers(frame: HTMLIFrameElement, scope: () => string, 
   });
   function hear({ source, data }: MessageEvent): void {
     if (source !== frame.contentWindow || !page) return;
+    if (!scope()) early = data;
+    else take(data);
+  }
+  function take(data: unknown): void {
     if (hearAnswers(scope(), page, name, data, (message) => frame.contentWindow?.postMessage(message, "*"))) at(page);
   }
   addEventListener("message", hear);
-  return () => { stop(); removeEventListener("message", hear); };
+  return {
+    stop() { stop(); removeEventListener("message", hear); },
+    placed() {
+      const data = early;
+      early = null;
+      if (data && scope()) take(data);
+    }
+  };
 }

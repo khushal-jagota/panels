@@ -233,8 +233,8 @@ extension PageAnswers {
     static let relay = """
     addEventListener("message", ({ source, data }) => {
       if (source !== window || data?.panels !== "answers") return;
-      const { first, title, fields, initial } = data;
-      try { webkit.messageHandlers.panelsAnswers.postMessage({ first: first === true, title, fields, initial }); } catch {}
+      const { first, title, fields, initial, form, hidden } = data;
+      try { webkit.messageHandlers.panelsAnswers.postMessage({ first: first === true, title, fields, initial, form, hidden }); } catch {}
     });
     globalThis.panelsFill = (fields) => window.postMessage({ panels: "fill", fields }, "*");
     """

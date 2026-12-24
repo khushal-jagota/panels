@@ -51,7 +51,7 @@
     onClose: () => void;
     bar?: Snippet;
     /** Where the answers in a page go: with a proposal, named by its scope, or to an agent. Without
-     *  one they go to the agent that owns the file. */
+     *  one they go to the agent that owns the file. Empty while the proposal still loads. */
     answersTo?: string | SendOwner | null;
     revealed?: boolean;
     /** The file is ready or, for an HTML page, asked for, or the viewer has waited long enough: bring it on screen. */
@@ -74,6 +74,8 @@
   let frameState = $state<FrameState>(EMPTY_FRAME_STATE);
   const answersGo = $derived(answersTo ?? fileOwner(target));
   const answersScope = $derived(typeof answersGo === "string" ? answersGo : answersGo ? `send:${answersGo.kind}:${answersGo.id}` : "");
+  let answersWatch: ReturnType<typeof watchFileAnswers> | null = null;
+  $effect(() => { if (answersScope) untrack(() => answersWatch?.placed()); });
   /** The open page has a form that wants answers. */
   let answersPage = $state<string | null>(null);
   // A new artifact is a new frame. The host can hand over a new object for the same file.
@@ -154,12 +156,14 @@
         else forward();
       }
     });
-    const stopAnswers = target.kind === "app-preview" ? null
+    const watch = target.kind === "app-preview" ? null
       : watchFileAnswers(element, () => answersScope, (page) => { if (frame === element) answersPage = page; });
+    answersWatch = watch;
     return () => {
       stopWatching();
       stopShared?.();
-      stopAnswers?.();
+      watch?.stop();
+      if (answersWatch === watch) answersWatch = null;
       if (frame === element) {
         answersPage = null;
         remote = null;

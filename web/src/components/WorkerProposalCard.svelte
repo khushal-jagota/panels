@@ -30,7 +30,7 @@
   import { card_of_text } from "../../../server/tickets/logic/proposal_parts/contracts.ts";
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
   import ErrorLine from "./ErrorLine.svelte";
-  import { noteWithAnswers, noteWithoutAnswers } from "../lib/htmlAnswers";
+  import { noteWithAnswers } from "../lib/htmlAnswers";
   import { answersIn, forgetAnswers, proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
   import { editUploads, resumeDraftUploads } from "../lib/conversation/attachmentUploads/messageDraft";
@@ -80,7 +80,7 @@
   }
   /** The note and files of a decision that did not go, back in their box. */
   async function restore(saved: SavedDecision): Promise<void> {
-    const message = noteWithoutAnswers(saved.command.message ?? "", answers.text);
+    const message = saved.noteAlone ?? saved.command.message ?? "";
     // Words written since then stay, under the note that did not go.
     if (message && !note.text.includes(message)) note.text = note.text ? `${message}\n\n${note.text}` : message;
     if (commandStage) return;
@@ -148,7 +148,7 @@
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     try {
-      const outcome = await submitReviewDecision(ticketId, proposal.field, decision);
+      const outcome = await submitReviewDecision(ticketId, proposal.field, decision, answers.count ? submitted : undefined);
       if (outcome === "came_back") return;
       submittedNote.clearSubmitted(submitted);
       if (outcome === "went_through") forgetAnswers(scope);
