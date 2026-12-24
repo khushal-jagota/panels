@@ -7,7 +7,7 @@ import type { ProposalStructure, StageDesign } from '../tickets/logic/proposal_p
 export type StageOwnershipMode = 'worker' | 'user' | 'command';
 /** What a command stage runs. It cannot change after the Ticket reaches the stage. */
 export interface CommandStageDeclaration {
-  /** Shell command text. Keep it short: the logic lives in a repository script or a ready command. */
+  /** Shell command text. Keep it short: the logic lives in a repository script. */
   readonly text: string;
   readonly time_limit_seconds: number;
   /** Names of the saved keys the command asks for at run time. Never a value. */

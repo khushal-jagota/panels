@@ -25,21 +25,6 @@ export const claude_manifest: DriverManifest = {
     pruned_paths: ['darwin-arm64', 'linux-x64', 'linux-x64-musl'].map((name) => `${SDK}-${name}`),
   },
   account_install: { kind: 'npm', package: '@anthropic-ai/claude-code', runs_own_script: true },
-  read_only_prompt_arguments: [
-    '--print',
-    // Restricted mode ignores settings files, so no hook from the checkout runs. Only tools that
-    // read exist in the session, no MCP server loads, and nothing may ask for more.
-    '--restricted',
-    '--tools',
-    'Read,Grep,Glob',
-    '--permission-mode',
-    'dontAsk',
-    '--strict-mcp-config',
-    '--no-session-persistence',
-    '--disable-slash-commands',
-    '--output-format',
-    'text',
-  ],
   status_recipe: {
     executable_name: 'claude',
     missing_binary_diagnosis: '`claude` is not installed or not on PATH.',
