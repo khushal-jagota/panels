@@ -93,8 +93,8 @@ describe("the permission ask in the thread", () => {
     expect(live).toContain(">Needs your permission<");
     expect(live).not.toContain("<button");
     const answered = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, answerFate: "saved" } } }).body;
-    // The delivery note must precede the command's hidden region.
-    expect(answered.split(" inert")[0]).toContain("Answer saved at home");
+    expect(answered).toContain(">Not delivered yet<");
+    expect(answered).not.toContain("Answer saved at home");
     expect(answered).toMatch(/data-conversation-ask-state="answered"/);
     expect(answered).toContain(`>${ask.title}<`);
     expect(answered).toMatch(/<button type="button" class="cv-item-row[^"]*" aria-expanded="false"/);

@@ -3,6 +3,7 @@
   import ConversationCredentialRequestCard from './ConversationCredentialRequestCard.svelte';
   import UserMessage from "./UserMessage.svelte";
   import WorkerStepMessage from "./WorkerStepMessage.svelte";
+  import LinkedText from "../LinkedText.svelte";
   import MessagePieces from "./MessagePieces.svelte";
   import MessageActions from "./MessageActions.svelte";
   import TranscriptStatusRow from "./TranscriptStatusRow.svelte";
@@ -78,6 +79,8 @@
 
 </script>
 
+{#snippet lineWords(text: string)}<div class="cv-item-words c2-line-words"><LinkedText {text} /></div>{/snippet}
+
 <div class="c2-transcript" data-conversation-transcript>
   {#each projectedItems as item (item.key)}
     {#if item.row.kind === "prompt" && item.row.workerStep}
@@ -122,11 +125,16 @@
            mentioning it would read as an agent that forgot. -->
       <SystemLine mark="compact" role="separator" data-conversation-row="context_compacted">{CONTEXT_COMPACTED_SENTENCE}</SystemLine>
     {:else if item.row.kind === "safety_check_refused"}
+      {@const reason = item.row.reason}
+      {#snippet reasonWords()}{@render lineWords(reason ?? "")}{/snippet}
       <ConversationItem icon="shield-x" label="Safety check blocked" preview={item.row.toolName} previewLiteral
-        note={item.row.reason} data-conversation-row="safety_check_refused"/>
+        details={reason ? reasonWords : undefined} open={openItems.has(item.key)} onToggle={() => toggleItem(item.key)}
+        data-conversation-row="safety_check_refused"/>
     {:else if item.row.kind === "system_notice"}
       {@const text = item.row.noticeText}
-      <ConversationItem icon="model" label="Model" note={text} copyText={() => text} data-conversation-row="system_notice"/>
+      {#snippet noticeWords()}{@render lineWords(text)}{/snippet}
+      <ConversationItem icon="model" label="Model" details={text ? noticeWords : undefined} open={openItems.has(item.key)} onToggle={() => toggleItem(item.key)}
+        copyText={() => text} data-conversation-row="system_notice"/>
     {:else if item.row.kind === "ticket_created"}
       <TicketCreatedRow ticketId={item.row.ticketId} title={item.row.title} />
     {:else if item.row.kind === "package_drafted"}
@@ -155,4 +163,5 @@
 <style>
   .c2-transcript { display: contents; }
   .chat-a { position: relative; }
+  .c2-line-words { white-space: pre-wrap; }
 </style>

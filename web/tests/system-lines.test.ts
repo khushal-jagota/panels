@@ -29,12 +29,10 @@ describe("what a status says", () => {
       detail: rateLimited,
       next: "The provider said the limit resets in 41m. Send a message after that, or choose another model.",
       action: "choose-model",
-      brief: "The model's rate limit was reached. It resets in 41m.",
-      detailOpen: false
+      brief: "The model's rate limit was reached. It resets in 41m."
     });
     expect(turnFailureSentence("codex app-server exited with code 1")).toBe("The turn stopped because the backend process exited.");
     expect(turnFailureSentence("something nobody has seen")).toBe("The turn stopped because of an error.");
-    expect(turnEndingStatus("failed", "something nobody has seen")?.detailOpen).toBe(true);
     expect(turnEndingStatus("failed", "429 Too Many Requests")?.next).toBe("Send a message once the limit resets, or choose another model.");
     const actions = (sentence: string) => [
       turnEndingStatus("failed", sentence)?.action,
@@ -72,10 +70,10 @@ describe("a turn's status line", () => {
     expect(signedOut).toMatch(/data-conversation-status-sign-in[^>]*>Sign in</);
   });
 
-  it("opens the backend's words at once when they are the only explanation", () => {
+  it("keeps the backend's words closed when they are the only explanation", () => {
     const html = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "something nobody has seen")! } }).body;
-    expect(html).toMatch(/aria-expanded="true"/);
-    expect(html).toMatch(/<pre data-conversation-status-detail[^>]*>something nobody has seen<\/pre>/);
+    expect(html).toMatch(/aria-expanded="false"/);
+    expect(html).not.toContain("something nobody has seen");
   });
 
   // The spinner follows the server's word that the turn runs, not the rhythm of live frames:
@@ -138,13 +136,12 @@ describe("a message's system lines", () => {
     expect(draw({ ...base, kind: "prompt", mode: "steer", sentAtUnixMilliseconds: 1000 })).not.toContain("data-conversation-system-line");
   });
 
-  it("a message from Panels is one item, \"Panels system\" and the message", () => {
+  it("a message from Panels is one closed item, \"Regular Staff system\"", () => {
     const html = draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000, senderLabel: "Panels" });
     expect(html).toContain('data-conversation-message-from="panels"');
     expect(html).toMatch(/cv-item-label[^>]*>Regular Staff system<\/span>/);
-    // The browser fills the Markdown host after mount.
-    expect(html).toMatch(/data-conversation-note[^]*class="markdown-host/);
-    expect(html).not.toContain("aria-expanded");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain("markdown-host");
     expect(html).not.toContain("c2-bubble");
   });
 

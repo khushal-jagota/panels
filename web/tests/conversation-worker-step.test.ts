@@ -36,12 +36,12 @@ function drawRefused(step = opener.worker_step): string {
 }
 
 describe("a Worker step opener", () => {
-  it("keeps the owner's decision and its note in Focus, and every decision and the folded brief in Full", () => {
+  it("keeps the owner's decision, with its note closed, in Focus, and every decision and the folded brief in Full", () => {
     const focus = draw("focus");
     expect(focus).toContain("Sent back Wireframe");
     expect(focus).toContain("by you");
-    // The note's words render through the markdown worker, so SSR shows their place.
-    expect(focus.match(/data-conversation-step-decision-note/g)).toHaveLength(1);
+    expect(focus.match(/aria-expanded="false"/g)).toHaveLength(1);
+    expect(focus).not.toContain("data-conversation-message-words");
     expect(focus).not.toContain("Approved Plan");
     expect(focus).not.toContain("Task brief");
     expect(focus).not.toContain("Message received");
