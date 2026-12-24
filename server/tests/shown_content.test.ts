@@ -31,19 +31,46 @@ test('HTML and image lines are found, and code and placeholders stay text', () =
   const page =
     "<!doctype html>\n<html><body><p>One<p>Two\n\n<script>if (a<b) x('</div>')</script>\n</html>";
   expect(found(`${page}\n\nText.`)).toEqual(['@\n\nText.', page]);
-  expect(found('<div>\n<div>\n\n**in**\n</div>\n</div>\n\n# Out')[0]).toBe('@\n\n# Out');
+  expect(found('<div>\n<div>\n\nin\n</div>\n</div>\n\n# Out')[0]).toBe('@\n\n# Out');
   for (const text of [
+    '<source> is copied to the folder.',
+    '<input> needs a label.',
+    '<b>Note:</b> see [plan](artifacts/p.md)',
+    '<select> is broken on Safari.\n\nText.\n\nClose it with `</select>`.',
+    '<details>\n<summary>More</summary>\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n</details>',
+    '<details>\n<summary>More</summary>\n\n```panels-chart\n{"kind":"bar"}\n```\n\n</details>',
     'Use `<div>` here.\n\n```html\n<div>no</div>\n![x](artifacts/a.html)\n```\n',
     '1. ~~~\n   <p>no</p>\n   ~~~\n    <p>indented code</p>',
     '<ticket-id> is the Ticket.\n<https://a.example>\n<div> never closes.',
     '<!-- a note -->\n<br>\nText <b>in a line</b>.\nSee ![x](artifacts/a.png) here.',
   ])
     expect(found(text)).toEqual([text]);
+  // The picture is copied, and HTML after it still shows.
+  expect(
+    found('<details>\n\n![P](artifacts/p.png)\n\n</details>\n\n<button>Send</button>'),
+  ).toEqual(['<details>\n\n#artifacts/p.png\n\n</details>\n\n@', '<button>Send</button>']);
+  // A script or a style says that its neighbors are HTML, whatever they look like.
+  const coded = '<div>\n- a [b](c)\n</div>\n<script>const a = "`<b>`"</script>';
+  expect(found(`${coded}\n\nText.`)).toEqual(['@\n\nText.', coded]);
   expect(found('![A \\[1\\]](<artifacts/a b.html>)\n[link](artifacts/a.html)')[0]).toBe(
     '#artifacts/a b.html\n[link](artifacts/a.html)',
   );
   expect(page_name('<title>Rates &amp; [fees]\n</title>')).toBe('Rates \\& \\[fees\\]');
 });
+
+// Risk: a text that a Worker can file by accident blocks the server for a minute. A scan that starts
+// again at each line took 82 seconds for 400 KB of list items.
+test.each(['<li>Item\n', '<div>\n', '<b ', '<!-- x\n', '<style> ', '<br>\n', '<b a="\n', '` `` '])(
+  'a long text of %j is read in one pass',
+  (piece) => {
+    const text = piece.repeat(1_000_000 / piece.length);
+    const start = performance.now();
+    expect(map_shown_content(text, { html: String, file: (_reference, _name, line) => line })).toBe(
+      text,
+    );
+    expect(performance.now() - start).toBeLessThan(10_000);
+  },
+);
 
 // Risk: the User reads another version than the Worker proposed, a page runs with the login of the
 // User, or the iPhone app shows a dead name. Gap: free text kept no copies. The real upload
@@ -74,6 +101,10 @@ test('a free text keeps its own copy of what it shows, sealed, and the iPhone ge
     );
     return read(database, id).pending_proposal!.body;
   };
+  const unsent = () =>
+    database.read((sql) =>
+      sql.all("SELECT 1 FROM conversation_video_uploads WHERE state IN ('reserved','ready')"),
+    );
   const kept = () => [...database.read(stored_proposal_files)];
 
   // More than the 1 MB that a machine carries in one command, and that a part could have.
@@ -82,6 +113,8 @@ test('a free text keeps its own copy of what it shows, sealed, and the iPhone ge
     '<p>Hi</p>\n\n![Large](artifacts/large.html)\n[open](artifacts/large.html)\n![Gone](artifacts/a.png)',
     { 'artifacts/large.html': await upload('large.html', large) },
   );
+  // The space for unsent attachments is free again.
+  expect(unsent()).toHaveLength(0);
   const [written, from_file] = [...first.matchAll(/!\[(?:Large)?\]\((.*?\.html)\)/g)].map(
     (m) => m[1]!,
   );
@@ -115,12 +148,15 @@ test('a free text keeps its own copy of what it shows, sealed, and the iPhone ge
   }
   const part = (await app.inject(`${from_file}?panels_file_part=0`)).json();
   expect(part.size).toBe(large.length);
+  const written_part = (await app.inject(`${written}?panels_file_part=3`)).json();
+  expect(Buffer.from(written_part.base64, 'base64').toString()).toBe('Hi</p>');
+  expect(written_part).toMatchObject({ size: 9, version: written!.split('/')[5] });
   const phone = await app.inject({
     url: `/api/tickets?id=${id}&detail=full`,
     headers: { 'x-panels-client': '{"kind":"ios","device_id":"p","version":"1","build":99999}' },
   });
   expect(phone.json().pending_proposal.body).toContain(
-    `[HTML](${written})\n\n[Large](${from_file})`,
+    `[HTML](${written}?shown=unnamed)\n\n[Large](${from_file}?shown=named)`,
   );
   await app.close();
 
@@ -131,9 +167,15 @@ test('a free text keeps its own copy of what it shows, sealed, and the iPhone ge
   expect(kept()).toHaveLength(0);
 
   const ios = { kind: 'ios', build: 1 } as never;
-  const seen = JSON.parse(pages_as_links(ios, JSON.stringify({ body: `"${first}` }))).body;
-  expect(seen).toContain(`"[HTML](${written})\n\n[Large](${from_file})`);
-  expect(links_as_pages(ios, seen.slice(1))).toBe(first);
+  const seen = (text: string) =>
+    JSON.parse(pages_as_links(ios, JSON.stringify({ body: text }))).body as string;
+  expect(seen(`"![A \\[1\\]](${from_file})`)).toBe(`"[A \\[1\\]](${from_file}?shown=named)`);
+  for (const text of [
+    first,
+    `![HTML](${written})\n[HTML](${written})\n![](${written})`,
+    `See ![A \\[1\\]](${written}) and [this](${written}), "![B](${from_file})".`,
+  ])
+    expect(links_as_pages(ios, seen(text))).toBe(text);
   expect(pages_as_links(null, first)).toBe(first);
 });
 
@@ -141,14 +183,18 @@ test('a free text keeps its own copy of what it shows, sealed, and the iPhone ge
 test('the files that a page names go into the page', async () => {
   const html =
     '<img src=a.png alt="a.png"><img srcset="a.png 1x, b.png?v=1&amp;w=2 2x"><style>p{background:url( "a.png" )}</style>' +
-    '<p style="background:url(a.png)">a.png</p><video src="a.png#t=1"></video><a href="a.png">x</a><img src="https://x.example/a.png">';
+    '<p style="background:url(a.png)">a.png</p><video src="a.png#t=1"></video><a href="a.png">x</a><img src="https://x.example/a.png"><img src="/files/tickets/t_other234/artifacts/c.png">';
+  const refused: string[] = [];
   const packed = await replace_references(
     '/files/tickets/t_abcd2345/artifacts/p.html',
     html,
     async (address) => (address.endsWith('a.png') ? 'data:A' : null),
+    (link) => refused.push(link),
   );
   expect(packed).toBe(
     '<img src=data:A alt="a.png"><img srcset="data:A 1x, b.png?v=1&amp;w=2 2x"><style>p{background:url( "data:A" )}</style>' +
-      '<p style="background:url(data:A)">a.png</p><video src="data:A#t=1"></video><a href="a.png">x</a><img src="https://x.example/a.png">',
+      '<p style="background:url(data:A)">a.png</p><video src="data:A#t=1"></video><a href="a.png">x</a><img src="https://x.example/a.png"><img src="/files/tickets/t_other234/artifacts/c.png">',
   );
+  // The command names it, because the page shows without it.
+  expect(refused).toEqual(['/files/tickets/t_other234/artifacts/c.png']);
 });

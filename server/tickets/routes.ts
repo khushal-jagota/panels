@@ -477,7 +477,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!dictionaryBody(request.body, reply)) return;
     const client = declared_client(request.headers['x-panels-client']);
     const raw = { ...request.body };
-    for (const key of ['field_values', 'replaced_field_values'])
+    for (const key of [
+      'field_values',
+      'replaced_field_values',
+      'filed_texts',
+      'replaced_filed_texts',
+    ])
       if (record(raw[key]))
         raw[key] = Object.fromEntries(
           Object.entries(raw[key]).map(([field, value]) => [

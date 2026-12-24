@@ -39,7 +39,7 @@ function find_artifact(inv: Invocation, path: string): string | null {
 export interface ProposalToFile {
   readonly body: string;
   readonly files?: Record<string, string>;
-  /** Files that a page names and that nobody found. */
+  /** Files that a page names and that did not go into it. */
   readonly missing?: readonly string[];
 }
 /** The body to file, after the files that it needs. The home checks everything else. */

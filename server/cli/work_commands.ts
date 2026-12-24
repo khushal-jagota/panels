@@ -1234,7 +1234,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         .filter(([, ids]) => ids.length)
         .map(([what, ids]) => ` ${what[0]!.toUpperCase()}${what.slice(1)}: ${ids.join(', ')}.`);
       const left_out = missing.length
-        ? `\nThese files were not found, so the page shows without them: ${missing.join(', ')}.`
+        ? `\nThe page shows without these files, because they were not found or are not files of this page's owner: ${missing.join(', ')}.`
         : '';
       const now_at =
         data.stage && data.stage !== data.filed_stage

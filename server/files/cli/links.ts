@@ -90,11 +90,14 @@ export async function replace_references(
   address: string,
   source: string,
   replace: (address: string) => Promise<string | null>,
+  /** A link to a file that this page cannot have. */
+  refuse: (link: string) => void = () => {},
 ): Promise<string> {
   const css = /\.css$/i.test(address);
-  const known = new Map(
-    page_references(address, source).map((one) => [one.link, one.address] as const),
-  );
+  const known = new Map<string, string>();
+  for (const one of page_references(address, source))
+    if (one.address === null) refuse(one.link);
+    else known.set(one.link, one.address);
   const out: string[] = [];
   let from = 0;
   for (const placed of css ? placed_css_links(source) : placed_html_links(source)) {

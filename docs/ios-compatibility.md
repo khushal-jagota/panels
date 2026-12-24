@@ -10,6 +10,6 @@ Above build 21, the review must show an unexpired TestFlight build at or above t
 
 A home can be new enough for the app and too old for one action. Then only that action is off, and its screen says "Update Regular Staff on your home first" before the press. Each action names what it needs in `HomeNeed`: a home level, or something that each newer home sends. Approve needs a review plan on the Ticket. The app reads the home's level again on each connection.
 
-The app does not show live HTML in a proposal yet, so the home sends it an ordinary link to the sealed copy of each page (`server/ios_compatibility/shown_pages.ts`). When a person edits such a result in the app, the home turns the links back into pages. The read of one Ticket also lists the address, name and size in bytes of each page, for the app that will show them.
+The app does not show live HTML in a proposal yet, so the home sends it an ordinary link to the sealed copy of each page (`server/ios_compatibility/shown_pages.ts`). The end of the address says that the link was a page. So when a person edits such a result in the app, the home turns back exactly these links. The read of one Ticket also lists the address, name and size in bytes of each page, for the app that will show them.
 
 The code is in `server/ios_compatibility/`, `ios/MessageSending/` and `ios/Panels/Core/Networking/`. The review record is `server/ios_compatibility/review.json`.

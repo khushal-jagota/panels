@@ -36,10 +36,15 @@ export async function pack_page(
 ): Promise<string> {
   const packed = new Map<string, Promise<string | null>>();
   const pack = (from: string, source: string, depth: number): Promise<string> =>
-    replace_references(from, source, (needed) => {
-      if (!packed.has(needed)) packed.set(needed, data_address(needed, depth));
-      return packed.get(needed)!;
-    });
+    replace_references(
+      from,
+      source,
+      (needed) => {
+        if (!packed.has(needed)) packed.set(needed, data_address(needed, depth));
+        return packed.get(needed)!;
+      },
+      (link) => missing.add(link),
+    );
   const data_address = async (needed: string, depth: number) => {
     const bytes = await read_page_file(inv, ticket_id, needed);
     if (bytes === null) {

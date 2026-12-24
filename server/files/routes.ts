@@ -20,7 +20,7 @@ import {
 } from '../list_reads/http.ts';
 import { body_str } from '../tickets/routes.ts';
 import { filed_reference } from '../tickets/logic/proposal_parts/addresses.ts';
-import { read_filed_file } from '../tickets/proposal_files.ts';
+import { read_filed_file, read_filed_html_part } from '../tickets/proposal_files.ts';
 import { read_stage_design } from '../worker_types/stage_designs.ts';
 import type { OwnerKind } from './contracts.ts';
 import {
@@ -138,7 +138,7 @@ function part_start(start: string): number {
   if (!/^\d{1,15}$/.test(start)) throw new PlannerError('validation', 'invalid file part', {});
   return Number(start);
 }
-/** The same for HTML that the database keeps. */
+/** The same for a design. */
 function text_part(text: string, start: string): FilePart {
   const bytes = Buffer.from(text);
   const from = part_start(start);
@@ -192,16 +192,26 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           const part = requested_part(request);
           let file: string;
           const stored_id = kind === 'ticket' ? filed_reference(params['*']!) : null;
+          if (stored_id !== null && part !== undefined && !preview) {
+            const from = part_start(part);
+            const html = services.database.read((sql) =>
+              read_filed_html_part(sql, owner, stored_id, from, FILE_PART_BYTES),
+            );
+            // The stored ID of HTML is its SHA-256.
+            if (html)
+              return {
+                base64: Buffer.from(html.bytes).toString('base64'),
+                size: html.size,
+                version: stored_id,
+              } satisfies FilePart;
+          }
           const filed =
             stored_id === null
               ? null
               : services.database.read((sql) =>
                   read_filed_file(sql, services.config.db_path, owner, stored_id),
                 );
-          if (filed && 'html' in filed && !preview) {
-            if (part !== undefined) return text_part(filed.html, part);
-            return send_sealed_page(reply, [filed.html]);
-          }
+          if (filed && 'html' in filed && !preview) return send_sealed_page(reply, [filed.html]);
           try {
             if (filed && 'file' in filed) file = filed.file;
             // Admission lets a Worker read only the artifacts of its own Manager.
