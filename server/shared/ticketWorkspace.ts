@@ -121,6 +121,8 @@ export interface WorkspaceFieldBody {
   /** Both are present when the result has parts. */
   card?: ProposalCard;
   editable_text?: string;
+  /** The live pages that a free text shows, in its order. */
+  pages?: { address: string; name: string; byte_count: number }[];
 }
 
 export interface BrokenTicketProjection {

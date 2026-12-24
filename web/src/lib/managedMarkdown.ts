@@ -3,6 +3,7 @@ import type { MessageMedia } from "./chatMediaPreview";
 import type { MarkdownPresentationController } from "./markdown/textLocation";
 import { mount, unmount } from "svelte";
 import ChatChart from "./markdown/charts/ChatChart.svelte";
+import LivePage from "../components/proposalCard/LivePage.svelte";
 import FilePreview from "../components/FilePreview.svelte";
 import ManagedMarkdownRegion from "../components/ManagedMarkdownRegion.svelte";
 import { isManagedFile, resolvePreview, targetFromHref, resolveMarkdownHref, previewHashHref } from "./filePreview";
@@ -53,6 +54,15 @@ type ReadOnlyRenderInput = {
   visited: string[];
   baseHref?: string;
 };
+
+/** The copy that Panels keeps of HTML that a proposal shows. An image line with it is a live page. */
+const LIVE_PAGE = "/files/tickets/[^/\\s()]+/filed/[^/\\s()]+/[^/\\s()]+\\.html?";
+const LIVE_PAGE_ADDRESS = new RegExp(`^${LIVE_PAGE}$`, "i");
+const LIVE_PAGE_LINE = new RegExp(`!\\[[^\\n]*\\]\\(${LIVE_PAGE}\\)`, "i");
+/** A long text comes and goes with the scroll, and a live page in it would start again each time. */
+export function rendersInWindows(text: string): boolean {
+  return text.length >= MARKDOWN_WORKER_THRESHOLD && !LIVE_PAGE_LINE.test(text);
+}
 
 type ManagedMarkdownMode = "read-only" | "editable";
 
@@ -173,7 +183,7 @@ export function createManagedMarkdownSurface(
     const next = { ...input, source: presentedSource(host, input.source) };
     rendering = true;
     options.presentation?.begin();
-    if (next.source.length < MARKDOWN_WORKER_THRESHOLD) {
+    if (!rendersInWindows(next.source)) {
       cancelReadOnlyWork();
       resetVisibleContentHeight(host);
       repaint(next.source, next);
@@ -343,6 +353,7 @@ export function createManagedMarkdownSurface(
         target.mediaKind = media?.kind ?? null;
         if (media) mediaSize = mediaSizeOf(media);
       }
+      const live = isImage && !chatMedia && LIVE_PAGE_ADDRESS.test(href);
       const resolved = resolvePreview(target);
       if (options.linksStay && !isImage && target.kind !== "external-link" && resolved.kind !== "audio") {
         renderedTarget.setAttribute("href", resolved.previewHref ?? resolved.href);
@@ -350,7 +361,7 @@ export function createManagedMarkdownSurface(
         continue;
       }
       const claimed = isImage
-        ? !withinLink(renderedTarget, root) && (resolvePreview(target).kind === "image" || target.kind === "conversation-file")
+        ? !withinLink(renderedTarget, root) && (live || resolved.kind === "image" || (resolved.kind === "video" && !chatMedia) || target.kind === "conversation-file")
         : target.kind !== "external-link";
       if (!claimed) {
         if (renderedTarget instanceof HTMLImageElement) {
@@ -372,7 +383,7 @@ export function createManagedMarkdownSurface(
       }
       const slot = document.createElement("span");
       slot.className = "file-preview-slot";
-      const previewKind = resolvePreview(target).kind;
+      const previewKind = resolved.kind;
       if (previewKind === "image" || previewKind === "video") slot.dataset.mediaSlot = "";
       if (mode === "editable") {
         slot.contentEditable = "false";
@@ -387,7 +398,9 @@ export function createManagedMarkdownSurface(
       }
       const preview: MountedPreview = {
         slot,
-        component: mount(FilePreview, {
+        component: live
+          ? mount(LivePage, { target: slot, props: { address: href, name: renderedTarget.getAttribute("alt") ?? "" } })
+          : mount(FilePreview, {
           target: slot,
           props: { target, depth, visited: [...visited], mediaSize,
             chatMedia,

@@ -59,6 +59,7 @@ export async function receive_message_attachment(
       destination: target,
       filename: query.filename,
       byte_count,
+      any_size: query.any_size === 'true',
     });
     const ready = await uploads.transfer(reserved.upload_id, chunks);
     return { upload_id: ready.upload_id };

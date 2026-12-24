@@ -50,6 +50,7 @@ import {
   keep_filed_text,
   stage_structure,
 } from './filed_texts.ts';
+import { keep_shown_content } from './shown_content.ts';
 import type { FiledParts } from '../logic/proposal_parts/contracts.ts';
 import * as admission from '../logic/admission.ts';
 import {
@@ -703,8 +704,18 @@ export function file_current_proposal(
         : 'Update this machine: its version cannot send files with a proposal.',
       replaces_all: o.command_run !== undefined,
     });
+  // The output of a command is a log, not a page.
+  const shown =
+    structure || o.command_run
+      ? null
+      : keep_shown_content(tx, {
+          ticket_id: id,
+          field: gating_field(t.workflow, t.stage),
+          body: o.body,
+          files: o.files ?? null,
+        });
   const d = decisions.decide_file_proposal(t, {
-    body: filed?.plain ?? o.body,
+    body: filed?.plain ?? shown ?? o.body,
     principal: o.principal,
     now: o.now,
     worker_type_definition: t.workflow,

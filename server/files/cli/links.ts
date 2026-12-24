@@ -76,13 +76,52 @@ export function page_references(address: string, source: string): PageReference[
   }
   return [...found.values()];
 }
-function css_links(css: string): string[] {
-  const links: string[] = [];
+/** A link of a page or a style sheet, with its place in the source. */
+interface PlacedLink {
+  readonly link: string;
+  readonly start: number;
+  readonly end: number;
+}
+const css_links = (css: string) => placed_css_links(css).map(({ link }) => link);
+const html_links = (html: string) => placed_html_links(html).map(({ link }) => link);
+
+/** Give each file that a page or a style sheet needs from its own owner another address. */
+export async function replace_references(
+  address: string,
+  source: string,
+  replace: (address: string) => Promise<string | null>,
+  /** A link to a file that this page cannot have. */
+  refuse: (link: string) => void = () => {},
+): Promise<string> {
+  const css = /\.css$/i.test(address);
+  const known = new Map<string, string>();
+  for (const one of page_references(address, source))
+    if (one.address === null) refuse(one.link);
+    else known.set(one.link, one.address);
+  const out: string[] = [];
+  let from = 0;
+  for (const placed of css ? placed_css_links(source) : placed_html_links(source)) {
+    const target = known.get(placed.link.trim());
+    const value = target ? await replace(target) : null;
+    if (value === null || placed.start < from) continue;
+    out.push(source.slice(from, placed.start), value + (/#.*$/.exec(placed.link)?.[0] ?? ''));
+    from = placed.end;
+  }
+  return out.join('') + source.slice(from);
+}
+function placed_css_links(css: string, offset = 0): PlacedLink[] {
+  const links: PlacedLink[] = [];
   for (const start of css.matchAll(/url\(|@import\s/gi)) {
     // An embedded picture can hold megabytes. A file name is short.
-    const rest = css.slice(start.index + start[0].length, start.index + start[0].length + 2048);
-    const value = /^\s*(?:"([^"]*)"|'([^']*)'|([^\s"'();]+)\s*\))/.exec(rest);
-    if (value) links.push(value[1] ?? value[2] ?? value[3]!);
+    const at = start.index + start[0].length;
+    const value = /^\s*(?:"([^"]*)"|'([^']*)'|([^\s"'();]+)\s*\))/d.exec(css.slice(at, at + 2048));
+    const place = value?.indices!.slice(1).find(Boolean);
+    if (value && place)
+      links.push({
+        link: value[1] ?? value[2] ?? value[3]!,
+        start: offset + at + place[0],
+        end: offset + at + place[1],
+      });
   }
   return links;
 }
@@ -104,8 +143,8 @@ const LOADS: Record<string, readonly string[]> = {
 /** `<link>` also names pages that a browser does not load. */
 const LOADED_LINK = /\b(?:stylesheet|icon|preload|modulepreload|apple-touch-icon|manifest)\b/i;
 
-function html_links(html: string): string[] {
-  const links: string[] = [];
+function placed_html_links(html: string): PlacedLink[] {
+  const links: PlacedLink[] = [];
   let at = 0;
   for (;;) {
     at = html.indexOf('<', at);
@@ -123,24 +162,41 @@ function html_links(html: string): string[] {
     at = tag.end;
     if (name !== 'link' || LOADED_LINK.test(tag.attributes.get('rel') ?? ''))
       for (const attribute of LOADS[name] ?? []) {
-        const value = tag.attributes.get(attribute)?.replaceAll('&amp;', '&');
-        if (value === undefined) continue;
-        if (attribute !== 'srcset') links.push(value);
+        const found = tag.places.get(attribute);
+        if (found === undefined) continue;
+        const value = html.slice(found, found + tag.attributes.get(attribute)!.length);
+        if (attribute !== 'srcset')
+          links.push({
+            link: value.replaceAll('&amp;', '&'),
+            start: found,
+            end: found + value.length,
+          });
         else if (!/\bdata:/i.test(value))
-          links.push(...value.split(',').map((item) => item.trim().split(/\s/)[0]!));
+          for (const item of value.matchAll(/(?:^|,)\s*([^\s,]+)/g)) {
+            const start = found + item.index + item[0].length - item[1]!.length;
+            links.push({
+              link: item[1]!.replaceAll('&amp;', '&'),
+              start,
+              end: start + item[1]!.length,
+            });
+          }
       }
-    links.push(...css_links(tag.attributes.get('style') ?? ''));
+    links.push(
+      ...placed_css_links(tag.attributes.get('style') ?? '', tag.places.get('style') ?? 0),
+    );
     if (name !== 'style' && name !== 'script') continue;
     const close = new RegExp(`</${name}`, 'gi');
     close.lastIndex = at;
     const end = close.exec(html)?.index ?? html.length;
-    if (name === 'style') links.push(...css_links(html.slice(at, end)));
+    if (name === 'style') links.push(...placed_css_links(html.slice(at, end), at));
     at = end;
   }
 }
 /** One pass over a tag. A quoted value can hold `>` and megabytes of an embedded picture. */
 function read_attributes(html: string, from: number) {
   const attributes = new Map<string, string>();
+  /** Where each value starts. */
+  const places = new Map<string, number>();
   const name = /[^\s=>/"']+/y;
   const bare = /[^\s>"']+/y;
   let at = from;
@@ -158,6 +214,7 @@ function read_attributes(html: string, from: number) {
     while (/\s/.test(html[at] ?? '')) at += 1;
     const quote = html[at];
     let value: string;
+    const start = quote === '"' || quote === "'" ? at + 1 : at;
     if (quote === '"' || quote === "'") {
       const end = html.indexOf(quote, at + 1);
       value = html.slice(at + 1, end < 0 ? html.length : end);
@@ -167,7 +224,9 @@ function read_attributes(html: string, from: number) {
       value = bare.exec(html)?.[0] ?? '';
       at += value.length;
     }
-    if (!attributes.has(key.toLowerCase())) attributes.set(key.toLowerCase(), value);
+    if (attributes.has(key.toLowerCase())) continue;
+    attributes.set(key.toLowerCase(), value);
+    places.set(key.toLowerCase(), start);
   }
-  return { attributes, end: at };
+  return { attributes, places, end: at };
 }

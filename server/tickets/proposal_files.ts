@@ -9,7 +9,7 @@ import { basename, dirname, join } from 'node:path';
 import { AttachmentUploadError } from '../conversation/attachment_uploads/contracts.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { PlannerError } from '../core/contracts.ts';
-import type { ReadSql } from '../core/database/contracts.ts';
+import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { server_files_folder } from '../files/logic/paths.ts';
 import type { SentFile, SentFiles } from './contracts.ts';
@@ -18,7 +18,7 @@ const root = (db_path: string) => join(server_files_folder(dirname(db_path)), 'p
 
 /** The files that came with one proposal, by the path that its text gives. */
 export function sent_files(
-  sql: ReadSql,
+  tx: TransactionSql,
   upload_service: () => AttachmentUploadService,
   ticket_id: string,
   raw: unknown,
@@ -31,7 +31,7 @@ export function sent_files(
   for (const [path, upload_id] of Object.entries(raw)) {
     let upload;
     try {
-      upload = uploads.ready_file(sql, upload_id as string);
+      upload = uploads.ready_file(tx, upload_id as string);
     } catch (error) {
       if (error instanceof AttachmentUploadError)
         throw new PlannerError('validation', `${path}: ${error.message}`);
@@ -44,11 +44,13 @@ export function sent_files(
       keep(stored_file_id, name) {
         const folder = join(root(uploads.db_path), ticket_id, stored_file_id);
         mkdirSync(folder, { recursive: true });
-        // A second name for the same bytes. The upload leaves at its own expiry.
+        // A second name for the same bytes. The upload leaves at the next cleanup.
         linkSync(upload.path, join(folder, name));
       },
     });
   }
+  // Filed files must not use the space for unsent attachments. A refused filing undoes this.
+  for (const upload_id of new Set(Object.values(raw) as string[])) uploads.release(tx, upload_id);
   return files;
 }
 
@@ -70,6 +72,27 @@ export function read_filed_file(
       [ticket_id, stored_id],
     ) ?? null
   );
+}
+
+/** Some bytes of the HTML that `read_filed_file` finds. SQLite cuts them, so no part reads it all. */
+export function read_filed_html_part(
+  sql: ReadSql,
+  ticket_id: string,
+  sha256: string,
+  from: number,
+  length: number,
+): HtmlPart | null {
+  return (
+    sql.get<HtmlPart>(
+      `SELECT byte_count AS size, substr(CAST(html AS BLOB),?,?) AS bytes
+       FROM ticket_filed_html WHERE ticket_id=? AND sha256=? LIMIT 1`,
+      [from + 1, length, ticket_id, sha256],
+    ) ?? null
+  );
+}
+export interface HtmlPart {
+  readonly size: number;
+  readonly bytes: Uint8Array;
 }
 
 export function stored_proposal_files(sql: ReadSql): ReadonlySet<string> {

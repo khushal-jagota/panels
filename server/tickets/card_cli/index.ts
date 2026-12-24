@@ -10,7 +10,6 @@ import { read_served_file } from '../../files/cli/index.ts';
 import { design_address } from '../logic/proposal_parts/addresses.ts';
 import { card_values } from '../logic/proposal_parts/card.ts';
 import {
-  HTML_PART_LIMIT_BYTES,
   type CardValues,
   type ProposalCard,
   type ProposalPart,
@@ -121,9 +120,7 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
       if (!bytes) return `${path} was not found. Paths count from the folder of the content file.`;
       if (kind === 'images' && !media_type(path).startsWith('image/'))
         return `${path} is not a picture that Regular Staff can show. Use a PNG, JPEG, WebP or GIF file.`;
-      return kind === 'html' && bytes.length > HTML_PART_LIMIT_BYTES
-        ? `${path} is larger than ${HTML_PART_LIMIT_BYTES / 1024} KB.`
-        : null;
+      return null;
     },
   });
   if (filing.refusal !== null) return fail_validation(inv, filing.refusal, { keep_lines: true });

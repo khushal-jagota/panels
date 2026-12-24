@@ -4,6 +4,7 @@ import { preview_missing } from './chat_previews.ts';
 import { open } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
 import { realpathSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -19,7 +20,7 @@ import {
 } from '../list_reads/http.ts';
 import { body_str } from '../tickets/routes.ts';
 import { filed_reference } from '../tickets/logic/proposal_parts/addresses.ts';
-import { read_filed_file } from '../tickets/proposal_files.ts';
+import { read_filed_file, read_filed_html_part } from '../tickets/proposal_files.ts';
 import { read_stage_design } from '../worker_types/stage_designs.ts';
 import type { OwnerKind } from './contracts.ts';
 import {
@@ -137,7 +138,7 @@ function part_start(start: string): number {
   if (!/^\d{1,15}$/.test(start)) throw new PlannerError('validation', 'invalid file part', {});
   return Number(start);
 }
-/** The same for HTML that the database keeps. */
+/** The same for a design. */
 function text_part(text: string, start: string): FilePart {
   const bytes = Buffer.from(text);
   const from = part_start(start);
@@ -157,16 +158,20 @@ const PLAIN_LOOK =
  * HTML from an agent opens as a small page with a sealed frame in it. The page inside has no login
  * and cannot reach Panels. It also cannot move the outer page.
  */
-function send_sealed_page(reply: FastifyReply, html: string) {
-  const inside = (PLAIN_LOOK + html).replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+function send_sealed_page(reply: FastifyReply, html: Iterable<string> | AsyncIterable<string>) {
+  async function* page() {
+    yield '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms" srcdoc="';
+    yield in_attribute(PLAIN_LOOK);
+    for await (const piece of html) yield in_attribute(piece);
+    yield '"></iframe>';
+  }
   return reply
     .header('cache-control', 'private, no-cache')
     .header('content-security-policy', 'sandbox allow-scripts allow-forms')
     .type('text/html; charset=utf-8')
-    .send(
-      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms" srcdoc="${inside}"></iframe>`,
-    );
+    .send(Readable.from(page(), { objectMode: false }));
 }
+const in_attribute = (html: string) => html.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
 const requested_part = (request: FastifyRequest) =>
   (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
@@ -187,16 +192,26 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           const part = requested_part(request);
           let file: string;
           const stored_id = kind === 'ticket' ? filed_reference(params['*']!) : null;
+          if (stored_id !== null && part !== undefined && !preview) {
+            const from = part_start(part);
+            const html = services.database.read((sql) =>
+              read_filed_html_part(sql, owner, stored_id, from, FILE_PART_BYTES),
+            );
+            // The stored ID of HTML is its SHA-256.
+            if (html)
+              return {
+                base64: Buffer.from(html.bytes).toString('base64'),
+                size: html.size,
+                version: stored_id,
+              } satisfies FilePart;
+          }
           const filed =
             stored_id === null
               ? null
               : services.database.read((sql) =>
                   read_filed_file(sql, services.config.db_path, owner, stored_id),
                 );
-          if (filed && 'html' in filed && !preview) {
-            if (part !== undefined) return text_part(filed.html, part);
-            return send_sealed_page(reply, filed.html);
-          }
+          if (filed && 'html' in filed && !preview) return send_sealed_page(reply, [filed.html]);
           try {
             if (filed && 'file' in filed) file = filed.file;
             // Admission lets a Worker read only the artifacts of its own Manager.
@@ -226,6 +241,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             throw missing();
           }
           if (!preview && part !== undefined) return file_part(file, part);
+          if (!preview && filed && file_type(file).mime === 'text/html')
+            return send_sealed_page(
+              reply,
+              (await open(file)).createReadStream({ encoding: 'utf8' }),
+            );
           if (!preview) return serve(request, reply, file);
           if (!services.chatPreviews) return preview_missing(reply);
           return services.chatPreviews.send(request, reply, key, file, file_type(file).mime);
@@ -261,7 +281,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       const html = services.database.read((sql) => read_stage_design(sql, request.params.sha256));
       if (html === null) throw new PlannerError('not_found', 'design not found', {});
       const part = requested_part(request);
-      return part === undefined ? send_sealed_page(reply, html) : text_part(html, part);
+      return part === undefined ? send_sealed_page(reply, [html]) : text_part(html, part);
     },
   );
   // The Chief's home has no writes and no owner ID. Only identified callers read it.
