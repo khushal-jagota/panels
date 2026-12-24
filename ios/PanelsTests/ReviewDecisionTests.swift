@@ -631,6 +631,26 @@ import UniformTypeIdentifiers
         XCTAssertTrue(ReviewStub.state.writes.isEmpty, "Approval notes never use a separate chat send")
     }
 
+    /// Risk: answers from the HTML of a proposal do not go with the decision, or the sent note stays in the box.
+    func testAnswersGoUnderTheNoteAndTheNoteStillClears() async throws {
+        let (decision, api, item) = try await setupDecision()
+        let server = LocalStore.server(api.baseURL)
+        let answers = try XCTUnwrap(PageAnswers.Message(["first": true, "title": "Settings", "initial": [["Layout", [String]()] as [Any], ["Name", [""]] as [Any]],
+            "fields": [["Layout", ["Cards"]] as [Any], ["Name", ["One\nTwo"]] as [Any]]]))
+        let scope = AnswersScope(server: server, ticketID: item.ticketId, proposal: try XCTUnwrap(decision.proposal))
+        KeptAnswers.shared.hear(answers, in: scope, page: "a", name: "a.html")
+        // The other tests use the same proposal.
+        defer { KeptAnswers.shared.hear(PageAnswers.Message(["title": "", "initial": [[Any]](), "fields": [[Any]]()])!, in: scope, page: "a", name: "") }
+        decision.revisionDraft = "Go on"
+        let draftID = try XCTUnwrap(decision.revisionDraftID)
+        let accepted = await decision.approve(try XCTUnwrap(decision.captureApproval(api: api)), api: api)
+        XCTAssertTrue(accepted)
+        await settle(api)
+        let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(ReviewStub.state.protectedWrites.first?.httpBody))
+        XCTAssertEqual(command.message, "Go on\n\nAnswers in “Settings”:\n- Layout: Cards\n- Name: One\n  Two")
+        XCTAssertEqual(LocalStore.shared.draft(server: server, id: draftID), "")
+    }
+
     func testApprovalReceiptKeepsANewerVersionWithTheSameWordsAndFiles() async throws {
         let (decision, api, _) = try await setupDecision()
         let note = "Keep these words"

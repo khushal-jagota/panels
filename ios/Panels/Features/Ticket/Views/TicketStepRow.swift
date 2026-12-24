@@ -44,6 +44,7 @@ struct TicketStepRow: View {
                     if let proposal {
                         VStack(alignment: .leading, spacing: 12) {
                             ProposalContent(card: proposal.card, text: proposal.body, pages: proposal.pages, bleed: 12)
+                                .environment(\.answersScope, decision.pending ? nil : AnswersScope(server: LocalStore.server(store.baseURL), ticketID: ticket.id, proposal: proposal))
                             CommandRunLine(proposal: proposal, ticketID: ticket.id)
                         }
                             .modifier(ProseLinkNavigation(dock: .ticketProposal(ticketID: ticket.id, source: proposal)))

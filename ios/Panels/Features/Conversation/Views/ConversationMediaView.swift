@@ -226,7 +226,7 @@ private struct ConversationMediaLoad: View {
         }
         .task(id: "\(requestIdentity)|\(loaded ? 0 : store.connectionSession)") { await load() }
         .fullScreenCover(isPresented: $showing) {
-            ConversationMediaViewer(name: item.name, opening: item.opening) { arriving in
+            ConversationMediaViewer(name: item.name, opening: item.opening, page: item.kind == .file ? FileOpening.sealedPage(url, name: item.name) : nil) { arriving in
                 if let original { return original }
                 if item.kind != .file {
                     return try await store.client.downloadChatOriginal(item.url(store.client), fileName: item.fileName, arriving: arriving)
@@ -355,10 +355,44 @@ struct ConversationMediaBox: Layout {
     }
 }
 
+/// An HTML file of a message. The home puts it in a frame with no login, so it cannot reach Regular Staff.
+private struct SealedAttachment: View {
+    let url: URL
+    let name: String
+    /// Without a page the viewer shows the text of the file.
+    let failed: () -> Void
+    @Environment(AppStore.self) private var store
+    @Environment(\.artifactDock) private var dock
+    @Environment(ReviewSession.self) private var reviewSession: ReviewSession?
+    @State private var browser = ArtifactBrowser()
+    @State private var reloads = 0
+    @State private var answersPage: String?
+    private var answersGo: AnswersGo? { AnswersGo(dock, session: reviewSession, server: LocalStore.server(store.baseURL)) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ArtifactWebView(url: url, baseURL: store.baseURL, browser: browser, reloadSignal: reloads, failed: { _ in }, arriving: { answersPage = nil }, textReady: {}, ready: {},
+                            reload: { reloads += 1 }, navigated: { _ in }, openExternal: { UIApplication.shared.open($0) }, edgeSwipe: {},
+                            pageFailed: { _ in failed() }, processEnded: failed,
+                            heard: { message, page in
+                                guard let answersGo else { return nil }
+                                answersPage = page.path
+                                return KeptAnswers.shared.hear(message, in: answersGo.scope, page: page.path, name: name)
+                            }, needsSeal: true)
+            if let answersPage, case .agent(let owner, let scope)? = answersGo {
+                AnswersBar(scope: scope, page: answersPage, owner: owner)
+            }
+        }
+    }
+}
+
 struct ConversationMediaViewer: View {
     let name: String
     let opening: FileOpening
+    /// The address of an HTML file, which opens as a sealed page.
+    var page: URL? = nil
     @Environment(AppStore.self) private var store
+    @State private var pageRefused = false
     let load: (_ arriving: @escaping DownloadArrival.Report) async throws -> ConversationMediaFile
     @Environment(\.dismiss) private var dismiss
     @State private var document: ConversationMediaFile?
@@ -375,7 +409,9 @@ struct ConversationMediaViewer: View {
             Group {
                 if let image { ArtifactImageView(image: image).accessibilityLabel(name) }
                 else if let player { VideoPlayer(player: player).onDisappear { player.pause() } }
-                else if let document {
+                else if let page, document != nil, !pageRefused {
+                    SealedAttachment(url: page, name: name) { pageRefused = true }
+                } else if let document {
                     if let text = document.text {
                         VStack {
                             if opening.savedChatFile(document.url) == .markdown { ArtifactMarkdownView(source: text, baseURL: store.baseURL) }

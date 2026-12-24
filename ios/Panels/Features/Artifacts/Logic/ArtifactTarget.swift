@@ -185,7 +185,13 @@ enum FileOpening: Equatable, Sendable {
         }
     }
 
-    /// A message must never run a page.
+    /// The home seals the page at this address. Without the seal the page would have the access of the User.
+    static func sealedPage(_ file: URL?, name: String) -> URL? {
+        guard ["html", "htm"].contains((name as NSString).pathExtension.lowercased()) else { return nil }
+        return file?.appending(queryItems: [URLQueryItem(name: "sealed_page", value: "")])
+    }
+
+    /// A message must never run a page with the access of the User. It opens as its text or as a sealed page.
     var inChat: Self {
         switch self {
         case .systemImage: .image

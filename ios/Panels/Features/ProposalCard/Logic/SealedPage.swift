@@ -51,6 +51,7 @@ struct SealedPage: Sendable {
         case height(Double)
         case link(Pressed)
         case close
+        case answers(PageAnswers.Message)
 
         /// The writer of the HTML can send any height.
         init?(_ body: Any) {
@@ -58,6 +59,9 @@ struct SealedPage: Sendable {
             switch body["kind"] as? String {
             case "ready": self = .ready
             case "close": self = .close
+            case "answers":
+                guard let answers = PageAnswers.Message(body) else { return nil }
+                self = .answers(answers)
             case "height":
                 guard let height = body["height"] as? Double, height > 0 else { return nil }
                 self = .height(min(height.rounded(.up), SealedPage.heightLimit))
@@ -137,6 +141,10 @@ struct SealedPage: Sendable {
               // A page that is not on the screen yet gets its timers late, so the first height needs none.
               if (left <= 0) sayHeight(); else wait ||= setTimeout(sayHeight, left);
             }
+            if (data.panels === "answers") {
+              const { first, title, fields, initial, part } = data;
+              try { say({ kind: "answers", first: first === true, title, fields, initial, part: part ?? null }); } catch {}
+            }
             // The first port is from our own script in the frame, which runs before the writer's.
             if (data.panels !== "start" || presses || !ports[0]) return;
             presses = ports[0];
@@ -151,6 +159,7 @@ struct SealedPage: Sendable {
             document.documentElement.style.colorScheme = scheme;
             frame()?.contentWindow.postMessage({ panels: "theme", css }, "*");
           };
+          globalThis.panelsFill = (fields, part) => frame()?.contentWindow.postMessage({ panels: "fill", fields, part: part ?? undefined }, "*");
           globalThis.panelsHold = (isHeld) => frame()?.contentWindow.postMessage({ panelsHold: isHeld }, "*");
         })();
         """
