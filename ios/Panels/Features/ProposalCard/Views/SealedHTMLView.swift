@@ -229,15 +229,6 @@ extension PageAnswers {
     /// The web runs the same script.
     static let script = SealedPage.resource("htmlAnswers", "js")
     static let door = "panelsAnswers"
-    /// A page that opens alone has no look for a pressed button.
-    static let pageScript = script + """
-
-    addEventListener("DOMContentLoaded", () => {
-      const look = document.createElement("style");
-      look.textContent = '@layer panels{form[data-answers] button[aria-pressed="true"]{outline:2px solid;outline-offset:1px}}';
-      document.head?.append(look);
-    });
-    """
     /// The page tells itself, because nothing stands around it. This runs in the app's own script world.
     static let relay = """
     addEventListener("message", ({ source, data }) => {

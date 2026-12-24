@@ -61,7 +61,7 @@ struct ArtifactWebView: UIViewRepresentable {
             source: "webkit.messageHandlers.\(Coordinator.textMessage).postMessage(null)",
             injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         configuration.userContentController.add(context.coordinator, contentWorld: .defaultClient, name: Coordinator.textMessage)
-        configuration.userContentController.addUserScript(WKUserScript(source: PageAnswers.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        configuration.userContentController.addUserScript(WKUserScript(source: PageAnswers.script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         configuration.userContentController.addUserScript(WKUserScript(source: PageAnswers.relay, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
         configuration.userContentController.add(context.coordinator, contentWorld: .defaultClient, name: PageAnswers.door)
         let view = WKWebView(frame: .zero, configuration: configuration)

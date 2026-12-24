@@ -37,6 +37,7 @@ struct ArtifactViewerView: View {
     /// The path of the open page, when it has a form that wants answers.
     @State private var answersPage: String?
     @Environment(ReviewSession.self) private var reviewSession: ReviewSession?
+    private var fadesAtFoot: Bool { if case .reviewMessage = dock { true } else { false } }
     private var answersGo: AnswersGo? { AnswersGo(dock, session: reviewSession, server: LocalStore.server(store.baseURL)) }
     private var target: ArtifactTarget { .init(owner: owner, path: path, title: title) }
     private var isPage: Bool { target.kind == .html }
@@ -141,6 +142,8 @@ struct ArtifactViewerView: View {
                 .fileWait($wait, place: pageWait, name: pageName, covers: true) { reloadPreview() }
             if let answersPage, case .agent(let owner, let scope)? = answersGo {
                 AnswersBar(scope: scope, page: answersPage, owner: owner).id(answersPage)
+                    // In Review the foot of the screen fades, so the button stands above the fade.
+                    .padding(.bottom, fadesAtFoot ? ReviewStyle.contentFadeHeight : 0)
             }
         }
     }

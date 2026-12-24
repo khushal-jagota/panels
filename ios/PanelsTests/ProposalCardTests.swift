@@ -117,8 +117,8 @@ final class ProposalCardTests: XCTestCase {
             XCTAssertEqual(KeptAnswers.shared.summary(scope).text, text)
         }
         try await open("addEventListener('load', () => setTimeout(() => card.click(), 50));", until: "Answers in “Page”:\n- Layout: Cards")
-        // The page hears its kept answer as a change.
-        try await open("card.addEventListener('change', () => document.querySelector('input').setAttribute('value', card.getAttribute('aria-pressed')));",
+        // The page hears its kept answer as a change. It writes later, because the kept answers fill each field in turn.
+        try await open("card.addEventListener('change', () => setTimeout(() => document.querySelector('input').setAttribute('value', card.getAttribute('aria-pressed'))));",
                        until: "Answers in “Page”:\n- Layout: Cards\n- Seen: true")
     }
 
