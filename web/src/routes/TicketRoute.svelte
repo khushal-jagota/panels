@@ -322,7 +322,7 @@
 
 </script>
 
-{#snippet reviewNotice()}{reviewerLabel(openReview!.reviewer)} reviews in this conversation · read only{/snippet}
+{#snippet reviewNotice()}{reviewerLabel(openReview!.reviewer)} reviews in this conversation, read only{/snippet}
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
 <!-- The catcher for links to managed files sits on the whole screen, so a file opens in

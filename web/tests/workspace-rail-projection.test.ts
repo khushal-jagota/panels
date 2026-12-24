@@ -268,11 +268,11 @@ describe("manager rail projection", () => {
     expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"owner",id:"owner"}}).approval).toBe("Your review at Consequences");
     expect(workspaceWorkerStage({...ticket, group:"done"})).toEqual({current:"Done", approval:""});
     expect(workspaceWorkerStage({...ticket, conversation_signal:undefined, agent_state:"running_command"}).current).toBe("Running the command of Review");
-    expect(workspaceWorkerStage({...ticket, conversation_signal:{working:false}})).toEqual({current:"At Review · Idle", approval});
+    expect(workspaceWorkerStage({...ticket, conversation_signal:{working:false}})).toEqual({current:"Idle at Review", approval});
     expect(workspaceWorkerStage({...ticket, ceiling:"review", ceiling_label:"Review"}).approval).toBe("The Boss’s review at this stage");
     expect(workspaceWorkerStage({...ticket, ceiling:"done", ceiling_label:"Done"}).approval).toBe("No more reviews");
     expect(workspaceWorkerStage({...ticket, ceiling:undefined, ceiling_label:undefined}).approval).toBe("");
-    for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Stuck at Review"], ["awaiting_answer", "Needs your answer at Review"], ["backlog", "For later · Review"], ["assigned", "With you on Review"]] as const)
+    for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Stuck at Review"], ["awaiting_answer", "Needs your answer at Review"], ["backlog", "For later at Review"], ["assigned", "With you on Review"]] as const)
       expect(workspaceWorkerStage({...ticket, group})).toEqual({current, approval});
     expect(workspaceWorkerStage({...ticket, stage_label:undefined})).toEqual({current:"", approval:""});
   });
@@ -406,7 +406,7 @@ describe('canonical navigation workspace presentation',()=>{
       expect(staleLabels.gatingField.needs_implementation).toBe('implementation');
       const ticket=navigationWorkspacePresentation(knowledge.getView()!).tickets[0];
       expect(ticket.gating_field).toBe('consequences');
-      expect(workspaceWorkerStage(ticket)).toEqual({current:'At Implementation · Idle', approval:''});
+      expect(workspaceWorkerStage(ticket)).toEqual({current:'Idle at Implementation', approval:''});
     } finally {adapter.destroy();}
   });
   it('retains exact historical unread addresses independently of current conversation and visible sidebar classification',()=>{

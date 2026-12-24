@@ -160,11 +160,11 @@
 {#snippet mark(backend: string)}<AgentMark {backend} />{/snippet}
 
 <div class="well" data-reviewer-agent={value}>
-  <button type="button" class="line" bind:this={line} aria-expanded={open} aria-label={`Model: ${name}${reasoning ? ` · ${reasoning}` : ""}`} {disabled} onclick={toggle} data-reviewer-agent-line>
+  <button type="button" class="line" bind:this={line} aria-expanded={open} aria-label={`Model: ${name}${reasoning ? `, ${reasoning}` : ""}`} {disabled} onclick={toggle} data-reviewer-agent-line>
     <span class="said" aria-hidden="true">
       <span class="provider"><RollingPart value={choice.backend_key} part={mark} /></span>
       <span class="name"><RollingName {name} /></span>
-      {#if reasoning}<span class="effort"><span>{" · "}</span><RollingPart value={reasoning} /></span>{/if}
+      {#if reasoning}<span class="effort"><span>{" "}</span><RollingPart value={reasoning} /></span>{/if}
     </span>
     <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
   </button>

@@ -38,6 +38,6 @@ export function pastedKeyNote(value: string, bearer: boolean): { text: string; r
   const count = Array.from(saved).length;
   const length = `${count} ${count === 1 ? 'character' : 'characters'}`;
   return removed.length
-    ? { text: `${length} · Removes ${removed.join(' and ')}`, removes: true }
+    ? { text: `${length}, removes ${removed.join(' and ')}`, removes: true }
     : { text: length, removes: false };
 }

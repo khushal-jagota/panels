@@ -74,7 +74,7 @@ async function dropAndPaste(scope: Locator, input: Locator, label: string, video
   const previews = scope.locator('.chat-att');
   await expect(previews).toHaveCount(2);
   for (const [index, file] of picked.entries())
-    await expect.poll(async () => (await previews.nth(index).getAttribute('title'))?.split(' · ')[0]).toBe(file.name);
+    await expect.poll(async () => (await previews.nth(index).getAttribute('title'))?.split(', ')[0]).toBe(file.name);
   await expect.poll(() => transferred.length, { timeout: WAIT_MS }).toBe(2);
   expect(reserved).toHaveLength(2);
   for (const [index, file] of picked.entries()) {
@@ -268,7 +268,7 @@ test('drop and paste reach a docked send and a restored structured answer', asyn
       const restored = composer.locator('.chat-att');
       await expect(restored).toHaveCount(2);
       for (const [index, file] of attachments.entries())
-        await expect.poll(async () => (await restored.nth(index).getAttribute('title'))?.split(' · ')[0]).toBe(file.name);
+        await expect.poll(async () => (await restored.nth(index).getAttribute('title'))?.split(', ')[0]).toBe(file.name);
       await composer.scrollIntoViewIfNeeded();
       await settleComposerGeometry(composer);
       await input.scrollIntoViewIfNeeded();

@@ -47,7 +47,7 @@ it("updates only the selected machine even for current and unknown versions", as
   const button = (label: string) => document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
   try {
     await expect.poll(() => button("Update Codex on Home")?.disabled).toBe(false);
-    expect(document.body.textContent).toContain("Up to date");
+    expect(document.body.textContent).toContain("up to date");
     expect(button("Update Claude on Home")?.disabled).toBe(false);
     button("Update Codex on Home")!.click();
     flushSync();
@@ -61,7 +61,7 @@ it("updates only the selected machine even for current and unknown versions", as
     Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'))
       .find(item => item.textContent.trim() === "Studio")!.click();
     await expect.poll(() => button("Update Codex on Studio")?.disabled).toBe(false);
-    expect(document.body.textContent).toContain("Latest version unavailable.");
+    expect(document.body.textContent).toContain("latest version unavailable.");
     expect(document.querySelectorAll('[aria-label^="Update "]')).toHaveLength(1);
     button("Update Codex on Studio")!.click();
     await expect.poll(() => button("Cancel Codex update on Studio")).toBeTruthy();

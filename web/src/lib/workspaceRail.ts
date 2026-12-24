@@ -131,12 +131,12 @@ export function workspaceWorkerStage(ticket: WorkItemTicketFacts): { current: st
   if (ticket.group === "blocked") current = `Blocked at ${stage}`;
   else if (ticket.group === "errored") current = `${ERRORED} at ${stage}`;
   else if (ticket.group === "awaiting_answer") current = `${waitingRequestLabel(ticket.stage_display?.label)} at ${stage}`;
-  else if (ticket.group === "backlog") current = `${BACKLOGGED} · ${stage}`;
+  else if (ticket.group === "backlog") current = `${BACKLOGGED} at ${stage}`;
   else if (ticket.group === "assigned") current = `${PAIRED} on ${stage}`;
   else if (ticket.conversation_signal?.working || ticket.agent_state === "working") current = `${ticket.stage_ownership === "user" ? "Working with you on" : "Working on"} ${stage}`;
   else if (ticket.conversation_signal?.running_command || ticket.agent_state === "running_command") current = `Running the command of ${stage}`;
   else if (ticket.worker_setup || ticket.agent_state === "setting_up") current = `At ${stage}`;
-  else current = `At ${stage} · ${IDLE}`;
+  else current = `${IDLE} at ${stage}`;
   return { current, approval };
 }
 

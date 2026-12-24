@@ -81,7 +81,7 @@ Ticket, Manager and Chief pages open the same way:
 where the page lives                                   •••
 Title
 The recap
-its age · Ask for an update
+its age   Ask for an update
 ```
 
 - **One line above the title.** In the wide layout it is the Stage's top line. It says where the page lives and never wraps. A Ticket shows its machine's icon, its Manager and its type. A Chief Ticket names the Chief as its Manager. A Manager shows its Project. The Chief page shows the Chief’s avatar and "Chief of Staff". Backlogged or Settled joins these facts when true. A Review card shows its owner: a Ticket card its Manager, a conversation card the Manager or Chief whose conversation it is. A name that is already the place does not join it again. On a phone, Review's actions take short labels, such as "Skipped 2" and "Open", so that the owner fits. Only a very long name is cut, at its end.

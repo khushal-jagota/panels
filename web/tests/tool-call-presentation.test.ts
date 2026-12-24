@@ -80,7 +80,7 @@ describe("a row's line reads as what was done to what", () => {
       .toMatchObject({ title: "Fetched", summary: "sqlite.org/fts5.html#the_bm25_function" });
     expect(claude("Grep", { pattern: "conversation_events", path: "/srv" }, "Found 12 files").title).toBe("Searched for");
     expect(presentToolCall(row("mcp__github__search_code", "other", '{"q":"x"}', "hit"))).toMatchObject({
-      title: "Used", summary: "github · search_code"
+      title: "Used", summary: "github search_code"
     });
   });
 
@@ -109,7 +109,7 @@ describe("a to-do update", () => {
 
   it("reads as the list in words, never as code or as the tool's confirmation", () => {
     expect(presented.title).toBe("Updated to-dos");
-    expect(presented.summary).toBe("1 of 3 done · Writing the query");
+    expect(presented.summary).toBe("1 of 3 done: Writing the query");
     expect(presented.sentence).not.toContain("modified successfully");
     expect(presented.detail).toBe("✓ Schema step\n→ Ranking query\n○ Route");
     expect(presented.canExpand).toBe(true);

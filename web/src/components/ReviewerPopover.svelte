@@ -166,7 +166,7 @@
 <svelte:window {onpointerdown} />
 
 <button type="button" class="reviewer-key" class:is-open={open} bind:this={key} data-reviewer-heading={stage}
-  title={titleOf(shownOption)} aria-label={`${stageLabel} · ${shownName}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
+  title={titleOf(shownOption)} aria-label={`${stageLabel}, ${shownName}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
   onclick={() => open ? close() : show()}><span class="name" use:followName={shownName}>{#key shownName}<span
     in:arrive={{ from: { opacity: 0, y: 14 }, timing: "state" }} out:leave={{ to: { opacity: 0, y: -14 } }}><ReviewerName value={shown} name={shownName} close={!start} after={!start} /></span>{/key}</span></button>
 

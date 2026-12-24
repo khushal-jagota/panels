@@ -98,7 +98,7 @@ struct ReviewMoveSheet: View {
                     Button { choosingAgent = true } label: {
                         HStack {
                             Text(name)
-                            if !run.effort.isEmpty { Text("· \(run.effort.capitalized)").foregroundStyle(PanelsTheme.muted) }
+                            if !run.effort.isEmpty { Text(run.effort.capitalized).foregroundStyle(PanelsTheme.muted) }
                             Spacer()
                             Image(systemName: "chevron.right").font(.footnote).foregroundStyle(PanelsTheme.faint)
                         }.contentShape(Rectangle())

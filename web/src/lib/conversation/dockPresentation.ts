@@ -92,7 +92,7 @@ export const FIRST_COPY = 'Getting the code for the first time';
  * A machine Panels cannot read, and a past conversation, say only that: "Machine offline",
  * the dock's words, with a still dot and no clock, also while its setup is recorded. */
 export function conversationState(facts: ConversationStateFacts): ConversationStateReading {
-  if (facts.readOnly) return { state: 'read-only', text: 'Past conversation · read only', mark: null };
+  if (facts.readOnly) return { state: 'read-only', text: 'Past conversation, read only', mark: null };
   if (facts.activityUncertain) return { state: 'offline', text: 'Machine offline', mark: 'dot' };
   if (facts.activity === 'waiting_for_you') return { state: 'waiting', text: waitingWords(facts.waitingFor ?? null), mark: 'dot' };
   if (facts.waitingOnPage) return { state: 'waiting', text: USER_REVIEW, mark: 'dot' };

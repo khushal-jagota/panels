@@ -149,7 +149,7 @@
 {#snippet moveButton()}
 <Button variant="ghost" onclick={openDialog} data-work-move={everything ? "everything" : owner?.kind}>
   {#if active}
-    <span class="working-spinner" role="img" aria-label="Moving"></span>Moving · <span class="num">{workMoveDuration(totalMs)}</span>
+    <span class="working-spinner" role="img" aria-label="Moving"></span>Moving for <span class="num">{workMoveDuration(totalMs)}</span>
   {:else if shown}
     <span class="mark sm" class:ok={summary.ok} class:bad={!summary.ok} aria-hidden="true">
       <svg viewBox="0 0 24 24">{#if summary.ok}<path d="M5 12.5l4.5 4.5L19 7.5" />{:else}<path d="M6 6l12 12M18 6L6 18" />{/if}</svg>
@@ -192,7 +192,7 @@
           {#if !locked}<svg class="chev" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}
           <select aria-label="Destination machine" value={destinationId} disabled={locked || !choices.length} onchange={event => destination = event.currentTarget.value}>
             {#each locked ? allMachines : choices as machine (machine.machine_id)}
-              <option value={machine.machine_id}>{machine.name}{machine.available ? "" : " · offline"}</option>
+              <option value={machine.machine_id}>{machine.name}{machine.available ? "" : " (offline)"}</option>
             {/each}
           </select>
         </label>

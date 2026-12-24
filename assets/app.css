@@ -4115,7 +4115,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 [data-conversation-composer] .chat-foot .listbox-picker-chevron { display: none; }
 [data-conversation-composer] .chat-foot .model-picker-face { color: inherit; font-weight: inherit; }
 [data-conversation-composer] .chat-foot .model-picker-effort { color: inherit; font-weight: inherit; text-transform: capitalize; }
-[data-conversation-composer] .chat-foot .model-picker-effort::before { content: "· "; }
 .chat-submit {
   flex: none;
   display: flex;

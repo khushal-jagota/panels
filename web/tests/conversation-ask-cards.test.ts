@@ -86,7 +86,7 @@ describe("the permission ask in the thread", () => {
     expect(said("Always allow uploads")).toContain(">Permission always allowed<");
     expect(said("Deny")).toContain(">Permission denied<");
     expect(said("Bypass plan once", [{ option_id: "b", label: "Bypass plan once", option_kind: "allow_plan_bypass" }]))
-      .toContain(">Permission · Bypass plan once<");
+      .toContain(">Permission: Bypass plan once<");
     const live = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, state: "live" as const, answeredOptionLabel: null } } }).body;
     expect(live).toMatch(/data-conversation-row="permission_ask"[^>]*data-conversation-ask-state="live"/);
     expect(live).toContain("is-waiting");
@@ -184,8 +184,8 @@ describe("the credential request", () => {
   it("says the length a save keeps and what it removes, never the key", () => {
     expect(pastedKeyNote("", true)).toBeNull();
     expect(pastedKeyNote("phx_abc", true)).toEqual({ text: "7 characters", removes: false });
-    expect(pastedKeyNote("phx_abc  ", true)).toEqual({ text: "7 characters · Removes spaces at the ends", removes: true });
-    expect(pastedKeyNote(" Bearer sk_1 ", true)).toEqual({ text: '4 characters · Removes spaces at the ends and the "Bearer " prefix', removes: true });
+    expect(pastedKeyNote("phx_abc  ", true)).toEqual({ text: "7 characters, removes spaces at the ends", removes: true });
+    expect(pastedKeyNote(" Bearer sk_1 ", true)).toEqual({ text: '4 characters, removes spaces at the ends and the "Bearer " prefix', removes: true });
     expect(pastedKeyNote("Bearer sk_1", false)).toEqual({ text: "11 characters", removes: false });
   });
 

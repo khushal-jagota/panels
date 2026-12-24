@@ -168,9 +168,9 @@ export function fateSentence(fate: PromptDeliveryFate): string | null {
     case "refused":
       return messageNotDelivered(refusalSentence(fate.refusal_reason, fate.reason));
     case "uncertain":
-      return "delivery uncertain · do not resend";
+      return "delivery uncertain, do not resend";
     case "suppressed":
-      return `not sent · ${fate.reason}`;
+      return `not sent: ${fate.reason}`;
   }
 }
 

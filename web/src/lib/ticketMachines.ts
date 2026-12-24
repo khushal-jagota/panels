@@ -58,7 +58,7 @@ export function machineActivityKnown(health: ExecutorHealth | undefined): boolea
 export function measuredContact(health: MachineStatus | undefined): string {
   if (health?.last_contact_at_ms == null) return "Last contact: unknown.";
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return `Last contact: ${new Intl.DateTimeFormat(undefined, {dateStyle:"medium",timeStyle:"medium",timeZone:timezone}).format(health.last_contact_at_ms)} · ${timezone}.`;
+  return `Last contact: ${new Intl.DateTimeFormat(undefined, {dateStyle:"medium",timeStyle:"medium",timeZone:timezone}).format(health.last_contact_at_ms)} (${timezone}).`;
 }
 
 // The time today, and the day too on another day, in the browser's own style. The viewer's
@@ -96,5 +96,5 @@ export function machineTicketActivityLabel(health: MachineStatus | undefined, ti
   return ticket.group === "agent" ? `Waiting for ${name}` : null;
 }
 export function machineVersionDescription(identity: ExecutorIdentity): string {
-  return `${identity.application_revision.slice(0, 12)} · protocol ${identity.protocol_version} · outbox ${identity.spool_format_version}`;
+  return `${identity.application_revision.slice(0, 12)}, protocol ${identity.protocol_version}, outbox ${identity.spool_format_version}`;
 }
