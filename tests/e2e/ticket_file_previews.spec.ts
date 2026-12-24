@@ -406,7 +406,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   await expect(page.locator('[data-conversation-rest-line]')).toHaveText('Idle', { timeout: WAIT_MS });
   await expect(page.locator('[data-conversation-unread-preview]')).toContainText('Dock artifact');
   await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
-  await page.locator('a.file-preview-artifact-link:visible[href*="index.html"]').first().click();
+  await page.locator('[data-message-card-open]:visible[href*="index.html"]').first().click();
   for (const [width, height, layout] of [
     [1440, 1000, 'desktop'],
     [390, 844, 'mobile'],

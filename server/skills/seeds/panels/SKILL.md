@@ -134,6 +134,10 @@ The command groups describe both the object being changed and the operation's au
 - `panels review` shows what waits on the owner.
 - `panels send-message --chief ...` addresses the Chief conversation. Ticket creation and edits stay under `panels ticket ...`.
 
+## Pictures and files in messages
+
+A message shows a picture, video, file or link on its own when it is alone on its line. Put the words for it on the line above. To show the User a picture, video or file, attach it with `--file <path>`. To choose where it goes, write `![](name.png)` or `[name.csv](name.csv)` alone on a line. Attached files that you do not place follow the words. Use a link for a web page or a prototype. Send one message, not one message for each picture. Attach only what the User must see.
+
 ## Skills
 
 - **`panels-ticket-creation`** — the shared model for creating a coherent Ticket.

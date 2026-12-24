@@ -37,7 +37,7 @@ Commands that take text read it from stdin, `--message TEXT`, or `--body-file FI
   not carry the recap. Write the recap when you propose, and whenever what the Ticket is
   waiting on has changed since you last wrote it.
 - `panels recap`, with the recap text.
-- `panels send-message` sends an ordinary message. Select exactly one of `--owner`, `--chief`, `--ticket <id>`, or `--manager <id>`. Supply text on stdin, with `--message TEXT`, or with `--body-file FILE`.
+- `panels send-message` sends an ordinary message. Select exactly one of `--owner`, `--chief`, `--ticket <id>`, or `--manager <id>`. Supply text on stdin, with `--message TEXT`, or with `--body-file FILE`. Attach a picture, video or file with `--file <path>`.
 
 Choose the owner when they raised the matter or the decision belongs to them. Otherwise, choose your assigned Manager or Chief. There is no default recipient. Keep the message short.
 

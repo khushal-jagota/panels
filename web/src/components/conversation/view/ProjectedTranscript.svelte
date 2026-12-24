@@ -7,7 +7,8 @@
   import type { ToolRunCounts } from '../../../lib/conversation/toolRunKind';
   import type { ToolCallRow as ToolCallRowType } from '../../../lib/conversation/transcript';
   import ToolRunSummary from '../ToolRunSummary.svelte';
-  import { untrack } from 'svelte';
+  import { setContext, untrack } from 'svelte';
+  import { messageArrival, type MessageArrival } from '../../../lib/conversation/messageArrival';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import { compareItems } from '../../../lib/conversation/view/reader.svelte';
@@ -49,6 +50,21 @@
   const mounted = $derived(clipped ? drawnSlots.slice(-initialRows) : drawnSlots);
   const liveOutput = $derived(frame.liveOutput);
   const runSteps = $derived(frame.runSteps);
+  const landing = new Set<string>();
+  setContext<MessageArrival>(messageArrival, { take: key => landing.delete(key) });
+  let newestDrawn: ConversationViewItem | null = null;
+  let wroteOnScreen = false;
+  // It runs before the rows are drawn, so a new row can ask if it must land.
+  $effect.pre(() => {
+      const showsEnd = reader.entryPhase === 'complete' && !reader.pages.some(page => page.scope.kind === 'timeline' && page.newer);
+      const before = newestDrawn;
+      for (const item of items) {
+          if (before !== null && showsEnd && !wroteOnScreen && item.kind === 'row' && item.row_kind === 'agent_message' && compareItems(item, before) > 0) landing.add(item.key);
+          if (newestDrawn === null || compareItems(item, newestDrawn) > 0) newestDrawn = item;
+      }
+      if (!showsEnd) newestDrawn = null;
+      wroteOnScreen = liveOutput !== null;
+  });
   function countedRun(group: ConversationViewItem & { kind: 'work_group' }): ToolRunCounts | null {
       const counted = group.call_summary;
       return counted === undefined ? null : { kinds: counted.kinds as ToolRunCounts['kinds'], failedCount: counted.failed_count };

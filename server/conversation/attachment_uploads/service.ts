@@ -21,6 +21,7 @@ import { dirname, join } from 'node:path';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
 import { observe_shutdown } from '../shutdown.ts';
+import type { MediaSize } from '../message_content.ts';
 import type { KeptMessageFile } from '../message_files.ts';
 import { MEDIA_TYPE_SUFFIX } from '../record/message_files.ts';
 import { destination_from_json, destination_to_json, AttachmentUploadError } from './contracts.ts';
@@ -40,7 +41,7 @@ import {
 } from './logic/rules.ts';
 import { ATTACHMENT_UPLOAD_LIMITS } from './configuration.ts';
 import type { AttachmentUploadLimits } from './configuration.ts';
-import { probe_video } from './probe.ts';
+import { probe_media_size, probe_video } from './probe.ts';
 import { known_safe_file_media_type, validated_image_media_type } from '../file_validation.ts';
 
 export interface AttachmentUploadServiceOptions {
@@ -193,6 +194,15 @@ export class AttachmentUploadService {
       media_type: row.media_type,
       byte_count: row.byte_count,
     };
+  }
+
+  /** The shape of a stored picture or video, or null when it cannot be read. */
+  async media_size(upload_id: string): Promise<MediaSize | null> {
+    const row = this.database.read((sql) => this.row(sql, upload_id));
+    if (!/^(image|video)\//.test(row.media_type ?? '')) return null;
+    const temporary = this.temporary(upload_id);
+    const path = file_stat(temporary) !== null ? temporary : this.path(row);
+    return await probe_media_size(path, { signal: this.signal });
   }
 
   private disk_capacity(sql: ReadSql, free_bytes: number, incoming = 0): void {
@@ -638,7 +648,8 @@ export class AttachmentUploadService {
       throw new AttachmentUploadError('The attachment file is missing. Attach it again.', 409);
     const recorded = tx.get(
       `SELECT 1 FROM conversation_events
-       WHERE conversation_id=? AND ${PROMPT_OUTCOMES} AND instr(payload,?) LIMIT 1`,
+       WHERE conversation_id=? AND (${PROMPT_OUTCOMES} OR kind='message_to_owner')
+         AND instr(payload,?) LIMIT 1`,
       [row.conversation_id, row.stored_file_id],
     );
     if (!recorded) {

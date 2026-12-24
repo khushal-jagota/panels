@@ -195,15 +195,26 @@ async function send_message_owned(
           id: caller.id,
         });
       }
-      const resolved = typeof content === 'function' ? await content(current) : content;
-      await conversations.record_message_to_owner(current, resolved, {
-        sender_label: label,
-        sender: caller,
-        recipient,
-        sender_message_id: options.sender_message_id ?? null,
-        sent_at_unix_milliseconds: options.sent_at_unix_milliseconds ?? null,
-        recording_receipt: options.recording_receipt ?? null,
-      });
+      if ((await admission?.preflight(current)) != null)
+        throw new PlannerError(
+          'validation',
+          'The conversation of the sender changed. Attach the files again.',
+        );
+      try {
+        const resolved = typeof content === 'function' ? await content(current) : content;
+        await conversations.record_message_to_owner(current, resolved, {
+          sender_label: label,
+          sender: caller,
+          recipient,
+          sender_message_id: options.sender_message_id ?? null,
+          sent_at_unix_milliseconds: options.sent_at_unix_milliseconds ?? null,
+          recording_receipt: options.recording_receipt ?? null,
+        });
+      } catch (error) {
+        admission?.abort_before_dispatch();
+        throw error;
+      }
+      admission?.finish(new PromptDeliveryStarted());
       return {
         recipient,
         conversation_id: current,

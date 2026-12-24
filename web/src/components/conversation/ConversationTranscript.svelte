@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import MarkdownBlock from "../MarkdownBlock.svelte";
   import ConversationCredentialRequestCard from './ConversationCredentialRequestCard.svelte';
   import UserMessage from "./UserMessage.svelte";
   import WorkerStepMessage from "./WorkerStepMessage.svelte";
@@ -109,7 +108,7 @@
       </article>
     {:else if item.row.kind === "streaming_agent_message"}
       <article class="chat-a c2-streaming" data-conversation-row="streaming">
-        <MarkdownBlock text={item.row.text} />
+        <MessagePieces content={[{ piece: "text", text: item.row.text }]} {conversationId} growing />
       </article>
     {:else if item.row.kind === 'credential_request'}
       <ConversationCredentialRequestCard request={item.row.request} />

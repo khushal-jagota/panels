@@ -33,7 +33,6 @@
   import { editUploads, resumeDraftUploads } from "../lib/conversation/attachmentUploads/messageDraft";
   import { pendingUploadsAsPieces, publishAttachmentDraft, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
   import DraftComposer from "./conversation/DraftComposer.svelte";
-  import ApproveWord from "./ApproveWord.svelte";
   import { approvalWords } from "../../../server/tickets/logic/status_presentation";
   import { advanceTargetFor, finalApprovalFor, fieldLabelFor, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
   import { decisionIdentity, identityOf, decisionAttachments, returnedDecisions, submitReviewDecision, undoReviewDecision, waitingDecisions, type ReviewDecision } from "../lib/review/decision";
@@ -261,9 +260,9 @@
           onclick={() => void sendItBack()}>{@render mark("send_back")}Send back</Button>
       {/if}
       <!-- Approve wears Send back's fill (owner): its place, furthest right, marks it. -->
-      <Button variant="secondary" data-accept {...shortcutAttributes("approve", approvalWords(finalApproval).action)} aria-haspopup={approvesDirectly ? undefined : "listbox"} aria-expanded={approvesDirectly ? undefined : scopePicker?.expanded ?? false} aria-controls={approvesDirectly ? undefined : scopePicker?.controls}
+      <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={approvesDirectly ? undefined : "listbox"} aria-expanded={approvesDirectly ? undefined : scopePicker?.expanded ?? false} aria-controls={approvesDirectly ? undefined : scopePicker?.controls}
         onkeydown={(event: KeyboardEvent) => { if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={locked || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
-        onclick={(event) => approve(event.currentTarget as HTMLElement)}><ApproveWord ends={finalApproval}>{@render mark("approve")}</ApproveWord></Button>
+        onclick={(event) => approve(event.currentTarget as HTMLElement)}>{@render mark("approve")}{approvalWords(finalApproval).action}</Button>
       {/if}
     </div>
   </div>
