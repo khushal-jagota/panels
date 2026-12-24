@@ -21,7 +21,7 @@
   const pass = getContext<ReviewPassContext | undefined>(REVIEW_PASS_CONTEXT);
   const action = $derived(pass?.action() ?? null);
   const ticket = $derived(card?.item.review_item_type === "ticket");
-  const openLabel = $derived(ticket ? "Open Worker" : "Open conversation");
+  const openLabel = $derived(ticket ? "Open task" : "Open conversation");
   let cleanupNote = $state<string | null>(null);
   let error = $state<unknown>(null);
 

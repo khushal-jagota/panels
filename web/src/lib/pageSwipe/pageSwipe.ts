@@ -28,7 +28,7 @@ type PlaceChange = Event & { from: HistoryPlace };
 
 const VIEWER = "[data-ticket-artifact]:not([data-artifact-waiting])";
 /** Every kind of dialog and menu, whatever element draws it. A tooltip or a hover preview is not one. */
-const LAYER = "dialog[open], [role='dialog'], [role='alertdialog'], [aria-modal='true'], [role='menu'], :popover-open:not([role='tooltip'], .rail-hover-panel)";
+const LAYER = "dialog[open], [role='dialog'], [role='alertdialog'], [aria-modal='true'], [role='menu'], :popover-open:not([role='tooltip'], [data-tooltip], .rail-hover-panel)";
 const layerIsOpen = () => [...document.querySelectorAll(LAYER)].some((layer) => layer.checkVisibility({ visibilityProperty: true }));
 const BUSY = ":is(.skeleton-region, .skeleton, .conversation-transcript-region)[aria-busy='true'], [data-page-body-waiting]";
 
@@ -71,11 +71,12 @@ export function pageSwipeWheel(event: WheelEvent): void {
 }
 
 /** Starts the swipe on `frame`, the page's place in the window. `page` is the live page in it
- *  and `layer` holds the copies. `readAhead` starts the reads of the page at an address. */
+ *  and `layer` holds the copies. `readAhead` starts the reads of the page at an address, and
+ *  `copyStands` says whether that page still opens as its copy shows it. */
 export function startPageSwipe(parts: {
-  frame: HTMLElement; page: HTMLElement; layer: HTMLElement; readAhead: (hash: string) => void;
+  frame: HTMLElement; page: HTMLElement; layer: HTMLElement; readAhead: (hash: string) => void; copyStands: (hash: string) => boolean;
 }): () => void {
-  const { frame, page, layer, readAhead } = parts;
+  const { frame, page, layer, readAhead, copyStands } = parts;
   const history = (window as unknown as { navigation?: PageHistory }).navigation;
   const bridge = desktopBridge();
   if (!history || !bridge?.swipeBetweenPages || !bridge.onScrollEnd) return () => {};
@@ -107,7 +108,9 @@ export function startPageSwipe(parts: {
   let bound: string | null = null;
   let trip = 0;
 
-  const keyNow = (): string => history.currentEntry!.key;
+  const hashOf = (place: HistoryPlace): string => new URL(place.url ?? location.href).hash;
+  /** Review is one page, however often the history holds it, so it has one place and one copy. */
+  const keptAs = (place: HistoryPlace): string => /^#\/review(?:[/?]|$)/.test(hashOf(place)) ? "review" : place.key;
   const placeAt = (direction: SwipeDirection): HistoryPlace | null =>
     history.entries()[(history.currentEntry?.index ?? -2) + direction] ?? null;
 
@@ -138,8 +141,9 @@ export function startPageSwipe(parts: {
   }
 
   /** Keeps the page as the reader leaves it, and returns its copy. */
-  function keep(key: string): PageCopy | null {
+  function keep(left: HistoryPlace): PageCopy | null {
     if (unsettled) return null;
+    const key = keptAs(left);
     const copy = copyPage(page);
     pages.delete(key);
     pages.set(key, { place: placeOf(page), copy });
@@ -242,7 +246,7 @@ export function startPageSwipe(parts: {
         if (goes) {
           turning = true;
           bound = to.key;
-          const left = standing ?? keep(keyNow());
+          const left = standing ?? keep(history!.currentEntry!);
           if (!standing && left) {
             leaving = left.node;
             if (back) layer.append(leaving); else layer.prepend(leaving);
@@ -271,7 +275,7 @@ export function startPageSwipe(parts: {
           if (leaving !== page) await nextFrame().then(nextFrame); else await moves;
           if (mine !== trip) return;
           setCover(target);
-          goingTo(pages.get(to.key)?.place ?? null);
+          goingTo(pages.get(keptAs(to))?.place ?? null);
           await change(goTo(to), mine);
           if (mine !== trip) return;
           void arrive();
@@ -311,7 +315,7 @@ export function startPageSwipe(parts: {
           if (goes) {
             await move(moved, { x: away(0.5), opacity: 0 }, "state", { from, hold: true }).finished;
             if (mine !== trip) return;
-            if (to) { keep(keyNow()); goingTo(pages.get(to.key)?.place ?? null); }
+            if (to) { keep(history!.currentEntry!); goingTo(pages.get(keptAs(to))?.place ?? null); }
             await change(turn, mine);
             if (mine !== trip) return;
             if (to) void arrive();
@@ -350,8 +354,8 @@ export function startPageSwipe(parts: {
     if (step && body) return shortSlide(direction, body, () => step.click(), null);
     const place = placeAt(direction);
     if (!place) return nowhere(direction);
-    readAhead(new URL(place.url ?? location.href).hash);
-    const copy = pages.get(place.key)?.copy;
+    readAhead(hashOf(place));
+    const copy = copyStands(hashOf(place)) ? pages.get(keptAs(place))?.copy : null;
     return copy ? depthSwipe(direction, place, copy) : shortSlide(direction, page, goTo(place), place);
   }
 
@@ -395,7 +399,7 @@ export function startPageSwipe(parts: {
     turning = false;
     if (swipe) { swipe = null; gesture.drop(); }
     settle?.();
-    if (allowedByMac) keep(from.key);
+    if (allowedByMac) keep(from);
     goingTo(null);
     uncover();
   }

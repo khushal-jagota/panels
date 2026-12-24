@@ -92,10 +92,10 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   expect(deferred.stage).toEqual(before.stage);
   expect(deferred.pending_proposal).toEqual(before.pending_proposal);
   expect(deferred.conversation_id).toEqual(before.conversation_id);
-  await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
+  await expect(worker.locator('[data-page-state]')).toHaveText('For later');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await page.reload();
-  await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
+  await expect(worker.locator('[data-page-state]')).toHaveText('For later');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await page.goto(server.base + '/#/backlog');
   await page.waitForFunction("location.hash === '#/workspace'", undefined, { timeout: WAIT_MS });
@@ -146,7 +146,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
         messageBox: Boolean(screen?.querySelector('[data-conversation-layer-host] :is(textarea, [contenteditable="true"])')) });
     }));
   }));
-  expect(firstFrame).toEqual({ title: renamed, state: 'Backlogged', messageBox: true });
+  expect(firstFrame).toEqual({ title: renamed, state: 'For later', messageBox: true });
   const read = page.waitForResponse((response) => bodies(new URL(response.url())));
   answer();
   await read;
@@ -173,7 +173,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expect(shownProposal).toHaveAttribute('data-proposal-id', String(parked.proposal_id), { timeout: WAIT_MS });
   await page.setViewportSize(lifecycleViewport);
   await page.goto(server.base + `/#/workspace/item/${item.id}/${ticketId}`);
-  await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
+  await expect(worker.locator('[data-page-state]')).toHaveText('For later');
   const resumePromise = page.waitForResponse((response) => response.url().endsWith(`/${ticketId}/resume`));
   await openPageMenu();
   await lifecycleAction.click();
@@ -182,9 +182,9 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const resumed = await api.get(server, path);
   expect(resumed.is_backlogged).toBe(false);
   expect(resumed.pending_proposal).toEqual(parked);
-  await expectLifecycleAction('Move to backlog');
+  await expectLifecycleAction('Save for later');
   await page.reload();
-  await expectLifecycleAction('Move to backlog');
+  await expectLifecycleAction('Save for later');
   await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
   await chooseLens(page, 'full');
   await expect(page.getByText(transcript, { exact: true })).toBeVisible();

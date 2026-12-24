@@ -426,7 +426,7 @@
     const onHash = () => {
       setupMachine = joinedMachine(window.location.hash) ?? setupMachine;
       route = parseRoute();
-      // "Open it" is for one visit. The next one opens on the summary.
+      // "Open it" is for one visit. The next one opens where the owner left Review.
       if (route.name !== "review") reviewRequest = null;
       closeMore();
     };

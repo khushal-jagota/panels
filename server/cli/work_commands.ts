@@ -28,10 +28,8 @@ import { recap_preview } from '../tickets/logic/recap.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
 import { need_counts_display, need_display } from './needs.ts';
 import { senderName } from '../conversation/logic/sender_name.ts';
-import {
-  approvalEndsTicket,
-  ticketStatusLabel as ticket_status_label,
-} from '../tickets/logic/status_presentation.ts';
+import { approvalEndsTicket } from '../tickets/logic/status_presentation.ts';
+import { ticketStatusLabel as ticket_status_label } from '../tickets/logic/agent_status_words.ts';
 import { response_field } from './response_field.ts';
 import { CliFailure } from './errors.ts';
 import { require_current_server } from './current_server.ts';

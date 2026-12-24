@@ -4,12 +4,12 @@ const parent = { id:"si_parent", title:"Actual outcome title" };
 describe("holder role wording and identity", () => {
   it("offers the User and the assigned Manager, or The Boss without one, and still names a holder from before", () => {
     expect(holderOptionsFor(parent)).toEqual([
-      { value:"owner", label:"User" },
+      { value:"owner", label:"You" },
       { value:"si_parent", label:"Manager", detail:"Actual outcome title" }
     ]);
     expect(holderLabelFor(parent, {kind:"manager", id:"si_parent"})).toBe("Manager");
     expect(holderOptionsFor(null)).toEqual([
-      { value:"owner", label:"User" },
+      { value:"owner", label:"You" },
       { value:"chief", label:"The Boss" }
     ]);
     expect(holderOptionsFor(parent, {kind:"chief", id:"chief"}).map((option) => option.value)).toContain("chief");

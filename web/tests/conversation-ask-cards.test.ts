@@ -90,7 +90,7 @@ describe("the permission ask in the thread", () => {
     const live = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, state: "live" as const, answeredOptionLabel: null } } }).body;
     expect(live).toMatch(/data-conversation-row="permission_ask"[^>]*data-conversation-ask-state="live"/);
     expect(live).toContain("is-waiting");
-    expect(live).toContain(">Needs User permission<");
+    expect(live).toContain(">Needs your permission<");
     expect(live).not.toContain("<button");
     const answered = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, answerFate: "saved" } } }).body;
     // The delivery note must precede the command's hidden region.
@@ -131,7 +131,7 @@ describe("the question panel", () => {
     expect(body).toContain("1 of 2");
     expect(body).not.toContain(">Style<");
     expect(body).not.toContain('class="topic');
-    expect(body).toContain("Needs User answer");
+    expect(body).toContain("Needs your answer");
     expect(body).toContain("Which illustration direction?");
     expect(body).not.toContain("data-user-input-continue");
     expect(body).not.toContain("cv-button--primary");

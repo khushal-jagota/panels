@@ -1,5 +1,5 @@
 import { CHIEF_LABEL } from '../shared/identity.ts';
-import { USER_ANSWER } from '../tickets/logic/status_presentation.ts';
+import { USER_REVIEW, USER_ANSWER, PAIRED, ERRORED } from '../tickets/logic/status_presentation.ts';
 import type { Principal } from '../core/contracts.ts';
 export const PANELS_NOTIFICATION_SUBJECT_KEY = 'panels';
 export const BACKUP_FAILED_NOTIFICATION_TYPE = 'backup_failed';
@@ -19,31 +19,31 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   {
     id: 'awaiting_reply',
     label: 'Message',
-    description: 'An unread message needs a User reply.',
+    description: 'A message is waiting for your reply.',
     default_enabled: true,
   },
   {
     id: 'awaiting_answer',
     label: USER_ANSWER,
-    description: 'A question needs a User answer.',
+    description: 'Staff have a question for you.',
     default_enabled: true,
   },
   {
     id: 'awaiting_approval',
-    label: 'Needs User review',
-    description: 'A Worker’s proposal needs User review.',
+    label: USER_REVIEW,
+    description: 'Work is ready for your review.',
     default_enabled: true,
   },
   {
     id: 'assigned',
-    label: 'Paired',
-    description: 'The User and the Worker share a Paired stage.',
+    label: PAIRED,
+    description: 'You and staff work on a step together.',
     default_enabled: true,
   },
   {
     id: 'errored',
-    label: 'Error',
-    description: 'A Worker failed and needs attention.',
+    label: ERRORED,
+    description: 'A task is stuck.',
     default_enabled: true,
   },
   {
@@ -63,7 +63,7 @@ export const NOTIFICATION_TYPE_BY_ID = new Map(NOTIFICATION_TYPES.map((item) => 
 export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
   {
     key: 'tickets',
-    label: 'Workers',
+    label: 'Tasks',
     principal_kind: 'ticket',
     notification_type_ids: [
       'awaiting_reply',

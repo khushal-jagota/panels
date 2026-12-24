@@ -80,8 +80,8 @@
 </script>
 <div class="artifact-catalog-window" bind:this={viewport} tabindex="-1" style:max-height={!paged ? undefined : directory ? '240px' : '360px'}>
   <LongListGap rows={displayedOffset} rowHeight={CATALOG_ROW_HEIGHT} failed={waiting && page.isError} onretry={() => page.refetch()} />
-  {#if page.error && !displayed}<p role="status">Artifacts could not load. <button onclick={() => page.refetch()}>Retry</button></p>{/if}
-  <SkeletonRegion shape="rows" loading={page.isFetching && !displayed} loadingText="Loading artifacts…">
+  {#if page.error && !displayed}<p role="status">Files could not load. <button onclick={() => page.refetch()}>Retry</button></p>{/if}
+  <SkeletonRegion shape="rows" loading={page.isFetching && !displayed} loadingText="Loading files…">
   {#key identity}
   <div data-artifact-page class:complete={!paged}>
   {#each displayed?.entries ?? [] as item (item.key)}

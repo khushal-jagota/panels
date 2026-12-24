@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { TicketDetail } from "../lib/types";
-  import { holderFromValue, reviewerLabel, holderOptionsFor, holderValue } from "../lib/ceilingHolder";
+  import { holderFromValue, reviewWaiting, holderOptionsFor, holderValue } from "../lib/ceilingHolder";
   import { linkLabels } from "../lib/markdownLinks";
   import ReviewMovePopover from "./ReviewMovePopover.svelte";
   import ReviewerName from "./ReviewerName.svelte";
@@ -18,10 +18,10 @@
   let saving = $state(false);
   const manager = $derived(detail.manager_id ? {id:detail.manager_id, title:detail.manager_title || "Manager"} : null);
   const reviewer = $derived(detail.stage_reviewers?.[stage]);
-  const name = $derived(reviewer ? reviewerLabel(reviewer) : "None");
+  const name = $derived(reviewWaiting(reviewer));
   const selected = $derived(reviewer ? holderValue(reviewer) : "none");
   const items = $derived([
-    {value:"none",name:"None"},
+    {value:"none",name:"No review"},
     ...holderOptionsFor(manager).reverse().map(option=>({value:option.value,name:option.label}))
   ]);
   const managerTitle = (value:string) => value === manager?.id ? linkLabels(manager.title) : undefined;
@@ -41,12 +41,12 @@
   <div class="stage-reviewer">
     {#if pending}<ReviewMovePopover {stage} {stageLabel} {detail} {save} />{:else}
     <ListboxPicker {items} selectedValue={selected} bind:controller={picker} chevron="none" disabled={saving}
-      align="right" below label={stageLabel+" · Reviewer "+name} listLabel="Reviewer"
+      align="right" below label={stageLabel+" · "+name} listLabel="Reviewer"
       triggerAttributes={{"data-reviewer-heading":stage,title:managerTitle(selected)}}
       panelAttributes={{"data-ceiling-picker-panel":""}}
       optionAttributes={(choice)=>({"data-scope-holder":choice.value,title:managerTitle(choice.value)})}
       onOpen={()=>{original=detail.stage_reviewers}} onChoose={choose}>
-      {#snippet triggerContent()}<span class="label">Reviewer</span>{#if reviewer}<ReviewerName value={selected} {name} close />{:else}{name}{/if}{/snippet}
+      {#snippet triggerContent()}<ReviewerName value={selected} {name} close after />{/snippet}
       {#snippet optionContent(choice)}<ReviewerName value={choice.value} name={choice.name} />{/snippet}
     </ListboxPicker>
     {/if}

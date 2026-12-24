@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { USER_ANSWER } from "../../../../server/tickets/logic/status_presentation";
   import type {
     UserInputAnswers,
     UserInputAttachment,
@@ -320,7 +321,7 @@
 {#if question}
   <AskShell
     kind="question"
-    eyebrow="Needs User answer"
+    eyebrow={USER_ANSWER}
     context={position}
     title={question.question}
     titleId={`${uid}-question`}
@@ -385,7 +386,7 @@
 {:else}
   <AskShell
     kind="question"
-    eyebrow="Needs User answer"
+    eyebrow={USER_ANSWER}
     title="This question request contained no questions."
     {framed}
     {replyStrip}

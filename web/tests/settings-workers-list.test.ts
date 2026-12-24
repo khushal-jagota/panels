@@ -88,7 +88,7 @@ it("shows schedule results, the empty list and a read error with retry", () => {
   expect(rows).toContain("Water beds");
   expect(rows).toContain("Next ·");
   expect(rows).toContain("Failed. Machine unavailable.");
-  expect(page([])).toContain("No Workers or Manager wakes are scheduled.");
+  expect(page([])).toContain("No tasks or Manager wakes are scheduled.");
   const failed = page(undefined, new Error("Cannot read schedules"));
   expect(failed).toContain("Cannot read schedules");
   expect(failed).toContain("Retry");

@@ -53,7 +53,7 @@ function isManagerId(id: string): boolean {
   return /^(?:si|m)_/.test(id);
 }
 
-export function goneRow(name: string, what: "file" | "Worker" | "Manager"): LinkRow {
+export function goneRow(name: string, what: "file" | "task" | "Manager"): LinkRow {
   return { object: "gone", title: name, line: `This ${what} is not available`, gone: true };
 }
 

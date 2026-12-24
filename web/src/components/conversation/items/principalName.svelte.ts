@@ -4,14 +4,15 @@
  *
  *  A title is read, so the name follows a rename. Until it arrives, or when it cannot be read
  *  (a deleted Ticket), the name comes from the label Panels wrote on the message. */
-import { senderName, CHIEF_LABEL } from "../../../../../server/shared/identity";
+import { CHIEF_LABEL } from "../../../../../server/shared/identity";
+import { senderOnScreen } from "../../../lib/senderOnScreen";
 import { createQuery } from "@tanstack/svelte-query";
 import { queries } from "../../../lib/queryCatalogue";
 import type { ViewPrincipal } from "../../../lib/conversation/view/contracts";
 
 export function nameFromSenderLabel(label: string): string {
   const quoted = /^(?:Worker on|Manager) "(.+)" \((?:ticket|manager) [^)]+\)/.exec(label.trim());
-  return quoted?.[1] ?? senderName(label.trim());
+  return quoted?.[1] ?? senderOnScreen(label.trim());
 }
 
 export function sentByPanels(sender: ViewPrincipal | null | undefined, senderLabel: string): boolean {
@@ -29,15 +30,16 @@ export function principalName(
   const manager = createQuery(() => ({ ...queries.managerTitle(managerId ?? ""), enabled: managerId !== null, retry: false }));
   const current = $derived.by(() => {
     const who = principal();
-    if (who?.kind === "owner") return "User";
+    if (who?.kind === "owner") return "You";
     if (who?.kind === "chief") return CHIEF_LABEL;
     const title = who?.kind === "ticket" ? ticket.data?.title : who?.kind === "manager" ? manager.data?.title : undefined;
     if (title?.trim()) return title.trim();
     const fromLabel = nameFromSenderLabel(senderLabel());
     if (fromLabel) return fromLabel;
-    if (who?.kind === "ticket") return `Worker ${who.id}`;
+    if (who?.kind === "ticket") return `Task ${who.id}`;
     if (who?.kind === "manager") return `Manager ${who.id}`;
-    return who?.id ?? "another Manager or Worker";
+    return who?.id ?? "another Manager or task";
   });
-  return { get current() { return current; } };
+  // The name always follows "by", "from" or "to".
+  return { get current() { return current === "You" ? "you" : current; } };
 }

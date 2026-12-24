@@ -24,7 +24,7 @@
     const movedTo = machineId && record?.machine_id && record.machine_id !== machineId ? machineName(record.locale, record.machine_id, machines.data?.machines) : null;
     if (item.agent?.kind === "chief") return { ...item, title: CHIEF_LABEL, href: workspaceAddress({kind:"chief"}), movedTo };
     if (item.agent?.kind === "manager") return { ...item, title: recordManagers[index]?.data?.title ?? "Manager", href: workspaceAddress({kind:"manager",id:item.agent.id}), movedTo };
-    return { ...item, title: record?.title ?? "Affected Worker", href: workspaceAddress({kind:"ticket",id:item.ticket_id}), movedTo };
+    return { ...item, title: record?.title ?? "Affected task", href: workspaceAddress({kind:"ticket",id:item.ticket_id}), movedTo };
   }).filter(item => !ticket || item.movedTo === null));
   const legacyCleanup = $derived(health?.legacy_cleanup_notice);
 </script>

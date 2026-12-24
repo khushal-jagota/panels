@@ -6,6 +6,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { machineName, machineActivityKnown, EXTERNAL_LOCALE, type TicketLocale } from "../../lib/ticketMachines";
   import { executorAnswerAvailable, executorAnswerSentence, executorAskUncertain } from "../../lib/conversation/executorEvidence";
+  import { answeredOnItsPage, readOnItsPage, repliedOnItsPage } from "../../lib/review/returnPlace";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
   /** A conversation, bound to the system that runs it.
    *
@@ -405,6 +406,7 @@
         sequence: eligibleSequence
       };
       advancingRead = request;
+      readOnItsPage(reading.conversation_id);
       void advanceOwnerRead(reading.conversation_id, eligibleSequence)
         .then((advanced) => {
           // A confirmed read invalidates its exact conversation before any recovery can
@@ -796,6 +798,8 @@
       errorNote = refusal;
       return "refused";
     }
+    const repliedIn = conversationTarget ?? openedId ?? conversationId;
+    if (repliedIn) repliedOnItsPage(repliedIn);
     if (waits) {
       void target.pump();
       return "accepted";
@@ -919,7 +923,10 @@
       askNote = fate !== "refused"
         ? null
         : "The backend did not take that answer. Cancelling the turn always works.";
-      if (fate !== "refused") answeredPermissionAsk = askId;
+      if (fate !== "refused") {
+        answeredPermissionAsk = askId;
+        answeredOnItsPage(pressedIn);
+      }
       void refreshView();
     } catch (error) {
       askNote = sentenceFor(error);
@@ -946,7 +953,10 @@
       askNote = fate !== "refused"
         ? null
         : "The backend did not take those answers. Try again or stop the turn.";
-      if (fate !== "refused") answeredUserInput = requestId;
+      if (fate !== "refused") {
+        answeredUserInput = requestId;
+        answeredOnItsPage(pressedIn);
+      }
       void refreshView();
       return fate !== "refused";
     } catch (error) {
@@ -976,7 +986,10 @@
       askNote = fate !== "refused"
         ? null
         : "The backend did not take that decline. Try again or stop the turn.";
-      if (fate !== "refused") answeredUserInput = requestId;
+      if (fate !== "refused") {
+        answeredUserInput = requestId;
+        answeredOnItsPage(pressedIn);
+      }
       void refreshView();
       return fate !== "refused";
     } catch (error) {

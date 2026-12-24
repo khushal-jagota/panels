@@ -146,7 +146,7 @@ export class ReviewReplyComposer {
   /** The note under a box that stays on screen while a reply is held. */
   get heldNote(): string | undefined {
     if (!this.hasHeldReply) return undefined;
-    const recipient = { chief: 'the Boss', manager: 'the Manager', ticket: 'the Worker' }[this.#options.owner.kind];
+    const recipient = { chief: 'the Boss', manager: 'the Manager', ticket: 'the task' }[this.#options.owner.kind];
     return `Queued. It goes when ${recipient} finishes its turn.`;
   }
   get hasUnsettled() { return this.#saving > 0 || this.replies.length > 0; }

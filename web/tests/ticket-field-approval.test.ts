@@ -1,6 +1,6 @@
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
-import TicketStageSection from '../src/components/TicketStageSection.svelte';
+import TicketStageSection from './fixtures/TicketStageSectionWithQueryClient.svelte';
 import type { TicketFieldApproval } from '../src/lib/types';
 
 function field(approval?: TicketFieldApproval): string {
@@ -19,13 +19,13 @@ describe('Ticket field approval presentation', () => {
       {method: 'auto_accept', principal: null, display_label: 'Auto-accepted'},
       {method: 'unknown', principal: null, display_label: 'Approval unknown'},
     ];
-    const labels = ['Approved by User', 'Approved by The Boss', 'Approved by Manager', 'Auto-accepted', 'Approval unknown'];
-    const reviewers = ["User", "The Boss", "Manager", "None", "Unknown"];
+    const labels = ['You approved', 'The Boss approved', 'Manager approved', 'Auto-accepted', 'Approval unknown'];
+    const reviews = ["You reviewed", "The Boss reviewed", "Manager reviewed", "Not reviewed", "Reviewed"];
     approvals.forEach((approval, index) => {
       const html = field(approval);
       expect(html).toContain('aria-expanded="false"');
       expect(html.match(/<button[^>]*>[\s\S]*?<\/button>/)?.[0]).toContain(labels[index]);
-      expect(html).toContain('Reviewer ' + reviewers[index]);
+      expect(html).toMatch(new RegExp(`class="reviewer-name[^>]*>(<!--.*?-->)*${reviews[index]}<`));
       expect(html).not.toContain('Agreed plan');
       expect(html).not.toContain('data-markdown-inline-edit');
       expect(html).not.toContain('Project release');

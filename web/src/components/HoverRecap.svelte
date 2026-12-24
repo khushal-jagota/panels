@@ -42,14 +42,14 @@
 <div bind:this={box} class="recap" class:held={height !== null} style:height={height === null ? undefined : `${height}px`} data-recap-box>
   {#if target && !note && !waiting && markdownLinks(recap).some(part => part.href)}
     <div class="static-content" class:no-room={lines === 0} data-recap-text style:--recap-lines={lines}><LinkedText text={recap} standalone /></div>
-    <button class="request" type="button" data-request-recap={`${target.kind}:${target.id}`} data-request-recap-action data-preview-tab-stop disabled={sending || uncertain} onclick={() => void ask()}>Ask for a recap</button>
+    <button class="request" type="button" data-request-recap={`${target.kind}:${target.id}`} data-request-recap-action data-preview-tab-stop disabled={sending || uncertain} onclick={() => void ask()}>Ask for an update</button>
   {:else if target}
-    <button class="action" class:waiting class:failed={note !== null} type="button" data-request-recap={`${target.kind}:${target.id}`} data-request-recap-action data-preview-tab-stop aria-disabled={waiting || sending || uncertain} aria-label={waiting ? "Writing a new recap" : note ? `${note}${uncertain ? "" : " Try again"}` : "Ask for a recap"} onclick={() => void ask()}>
-      <span class="content" class:no-room={lines === 0 && !!recap && !note} data-recap-text style:--recap-lines={lines}>{note ? `${note}${uncertain ? "" : " · Try again"}` : (linkLabels(recap) || "Ask for a recap")}</span>
-      {#if waiting}<span class="shimmer" aria-hidden="true"></span><span class="waiting-label">Writing a new recap</span>
-      {:else if recap && !note}<span class="ask-label" aria-hidden="true">Ask for a recap</span>{/if}
+    <button class="action" class:waiting class:failed={note !== null} type="button" data-request-recap={`${target.kind}:${target.id}`} data-request-recap-action data-preview-tab-stop aria-disabled={waiting || sending || uncertain} aria-label={waiting ? "Writing a new update" : note ? `${note}${uncertain ? "" : " Try again"}` : "Ask for an update"} onclick={() => void ask()}>
+      <span class="content" class:no-room={lines === 0 && !!recap && !note} data-recap-text style:--recap-lines={lines}>{note ? `${note}${uncertain ? "" : " · Try again"}` : (linkLabels(recap) || "Ask for an update")}</span>
+      {#if waiting}<span class="shimmer" aria-hidden="true"></span><span class="waiting-label">Writing a new update</span>
+      {:else if recap && !note}<span class="ask-label" aria-hidden="true">Ask for an update</span>{/if}
     </button>
-    <span class="sr-only" role="status">{waiting ? "Writing a new recap" : note ?? ""}</span>
+    <span class="sr-only" role="status">{waiting ? "Writing a new update" : note ?? ""}</span>
   {:else if recap}
     <div class="static-content" class:no-room={lines === 0} data-recap-text style:--recap-lines={lines}><LinkedText text={recap} standalone /></div>
   {/if}

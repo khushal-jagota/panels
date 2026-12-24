@@ -96,7 +96,7 @@
 </script>
 
 <SettingsPage title="GitHub">
-  {#snippet meta()}The Boss, Managers and Workers can read and change your code on GitHub.{/snippet}
+  {#snippet meta()}The Boss, Managers and staff can read and change your code on GitHub.{/snippet}
   <SettingsRead error={machines.error} hasData={machines.data !== undefined} onRetry={() => machines.refetch()} loadingText="Loading machines…">
     <SettingsSection title="Machines" first>
       {#each known as machine (machine.machine_id)}

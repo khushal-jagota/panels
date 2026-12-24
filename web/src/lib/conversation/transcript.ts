@@ -254,9 +254,9 @@ export function refusalSentence(reason: PromptDeliveryRefusalReason, detail?: st
 }
 
 export function workerStepRefusal(reason: PromptDeliveryRefusalReason): string {
-  if (reason === "backend_did_not_start") return "the Worker did not start";
-  if (reason === "model_resolution_failed") return "the Worker's model is unavailable";
-  return REFUSAL_SENTENCES[reason] ?? "the Worker could not receive it";
+  if (reason === "backend_did_not_start") return "the task did not start";
+  if (reason === "model_resolution_failed") return "the task’s model is unavailable";
+  return REFUSAL_SENTENCES[reason] ?? "the task couldn’t receive it";
 }
 
 export const PROMPT_DISCARDED_SENTENCE = "discarded without being delivered";

@@ -1,6 +1,6 @@
 import { stringify_python_json } from '../core/http/numeric_json.ts';
 import { review_questions_text } from '../tickets/logic/review_questions.ts';
-import { approvalLabel } from '../tickets/logic/status_presentation.ts';
+import { agentApprovalLabel } from '../tickets/logic/agent_status_words.ts';
 import type { TicketFieldApproval } from '../tickets/contracts.ts';
 import { json } from './http.ts';
 export interface RecordPart {
@@ -89,7 +89,7 @@ export function render_text(
     for (const name of part_order) {
       const entry = projection.manifest[name];
       lines.push(
-        `  ${name}:${entry.approval ? ' # ' + approvalLabel(entry.approval, name === last_field) : ''}`,
+        `  ${name}:${entry.approval ? ' # ' + agentApprovalLabel(entry.approval, name === last_field) : ''}`,
         `    character_count: ${String(entry.character_count)}`,
       );
     }
@@ -103,7 +103,7 @@ export function render_text(
         'value',
         p.value,
         '    ',
-        p.approval ? ' # ' + approvalLabel(p.approval, name === last_field) : '',
+        p.approval ? ' # ' + agentApprovalLabel(p.approval, name === last_field) : '',
       );
       append(lines, 'proposal', p.proposal, '    ');
     }

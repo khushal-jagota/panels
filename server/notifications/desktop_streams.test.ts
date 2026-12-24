@@ -24,7 +24,7 @@ test('the delivery pass hands each allowed notification to open desktop streams 
   expect(received).toEqual([
     {
       title: 'Test ticket',
-      body: expect.stringContaining('needs User review'),
+      body: expect.stringContaining('is ready for your review'),
       route: `/#/workspace/${allowed.id}`,
       tag: `panels-ticket-${allowed.id}`,
     },

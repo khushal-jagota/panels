@@ -28,8 +28,8 @@ function held(key: string, text: string): SentMessage {
 describe("a waiting ask in the docked conversation", () => {
   it("is the composer at rest, and the dock line gives it the preview's room", () => {
     for (const [props, label] of [
-      [{ ask }, "Needs User permission"],
-      [{ userInput }, "Needs User answer"]
+      [{ ask }, "Needs your permission"],
+      [{ userInput }, "Needs your answer"]
     ] as const) {
       const body = render(PaneWithQueryClient, { props: { ...base, conversationState: "rest", ...props } }).body;
       expect(body).toContain(label);

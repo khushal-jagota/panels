@@ -16,7 +16,7 @@ export function holderOptionsFor(
   holder: Principal | null = null
 ): HolderOption[] {
   const options: HolderOption[] = [
-    { value: "owner", label: reviewerLabel(OWNER_HOLDER) }
+    { value: "owner", label: "You" }
   ];
   if (manager) options.push({ value: manager.id, label: "Manager", detail: manager.title });
   if (!manager) options.push({ value: "chief", label: reviewerLabel(CHIEF_HOLDER) });
@@ -33,7 +33,7 @@ export function holderLabelFor(
   holder: Principal | null
 ): string {
   const option = holderOptionsFor(manager, holder).find((candidate) => candidate.value === holderValue(holder));
-  if (!option) return holder?.id || "User";
+  if (!option) return holder?.id || "You";
   return option.detail && option.value !== manager?.id ? `${option.label} · ${option.detail}` : option.label;
 }
 
@@ -46,3 +46,13 @@ export function holderFromValue(
 }
 
 export { reviewerLabel };
+
+/** The words for a review that is coming, and for one that is finished. */
+export function reviewWaiting(holder: { kind: string } | null | undefined): string {
+  if (!holder) return "No review";
+  return holder.kind === "owner" ? "Your review" : holder.kind === "chief" ? "The Boss’s review" : "Manager review";
+}
+export function reviewDone(holder: Principal | null | undefined): string {
+  if (!holder) return "Not reviewed";
+  return holder.kind === "owner" ? "You reviewed" : holder.kind === "chief" ? "The Boss reviewed" : "Manager reviewed";
+}
