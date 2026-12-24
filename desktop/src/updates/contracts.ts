@@ -74,7 +74,7 @@ export interface DesktopUpdateRun {
   resume(): void;
   view(): DesktopUpdateView;
   adopt(status: DesktopServerStatus, protect: () => Promise<boolean>): Promise<Adoption>;
-  loadOffer(): Promise<void>;
+  loadOffer(openedAt?: number): Promise<void>;
   confirm(): void;
   retry(): Promise<void>;
   dismiss(): boolean;
@@ -96,7 +96,7 @@ export interface ShellUpdates {
   serverChanged(): void;
   requireBridgeVersion(required: number): Promise<boolean>;
   available(): boolean;
-  checkForOffer(): Promise<boolean>;
+  checkForOffer(signal?: AbortSignal): Promise<boolean>;
   installForUpdate(requiredBridge: number | undefined, beforeInstall: (version: string) => void, requireMachineResume?: boolean): Promise<boolean>;
   interceptQuit(): boolean;
   stop(): void;

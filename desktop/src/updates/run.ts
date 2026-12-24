@@ -4,7 +4,7 @@ import type { UpdateAttemptView } from '../../../server/environments/updates/vie
 import { UpdateConnectionError, type Adoption, type ConfirmedUpdate, type DesktopServerStatus, type DesktopUpdateRun, type DesktopUpdateResult,
   type DesktopUpdateServer, type DesktopUpdateView, type ShellUpdates, type UpdateStore } from './contracts';
 import { attemptProgress, installedAtLeast, serverUpdateNotice } from './logic';
-import { CONFIRMATION_MAX_AGE_MS, RUN_POLL_MS, UPDATE_WAIT_MS } from './configuration';
+import { CONFIRMATION_MAX_AGE_MS, MAC_OFFER_MS, RUN_POLL_MS, UPDATE_WAIT_MS } from './configuration';
 
 const macCheckError = 'The Mac app could not check for updates.';
 type Target = NonNullable<ConfirmedUpdate['server']>;
@@ -20,7 +20,7 @@ export function desktopUpdateRun({
   address: () => string | null;
   store: UpdateStore;
   server: () => DesktopUpdateServer | null;
-  checkMac: () => Promise<boolean>;
+  checkMac: (signal?: AbortSignal) => Promise<boolean>;
   installMac: ShellUpdates['installForUpdate'];
   changed: () => void;
   delay?: (signal: AbortSignal) => Promise<void>;
@@ -353,6 +353,25 @@ export function desktopUpdateRun({
     } finally { adopting = false; }
   }
 
+  async function macOffer(deadline: number, signal: AbortSignal): Promise<boolean> {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error(macCheckError);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      // The updater's metadata request can outlive the GitHub lookup and ignores cancellation.
+      const limit = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error(macCheckError));
+        }, remaining);
+      });
+      return await Promise.race([checkMac(AbortSignal.any([signal, controller.signal])), limit]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function stop(): void {
     operation.abort();
     operation = new AbortController();
@@ -367,12 +386,12 @@ export function desktopUpdateRun({
     resume: () => { if (run) void begin(run, 'resume'); },
     view: () => view,
     adopt,
-    loadOffer: async () => {
+    loadOffer: async (openedAt = Date.now()) => {
       if (run) return;
       const request = ++offerRequest;
       const signal = operation.signal;
       const api = server();
-      const [serverCheck, macCheck] = await Promise.allSettled([api?.status(signal) ?? null, checkMac()]);
+      const [serverCheck, macCheck] = await Promise.allSettled([api?.status(signal) ?? null, macOffer(openedAt + MAC_OFFER_MS, signal)]);
       if (signal.aborted || run || request !== offerRequest) return;
       status = serverCheck.status === 'fulfilled' ? serverCheck.value : null;
       const mac = macCheck.status === 'rejected' ? 'check_failed' : macCheck.value ? 'available' : 'current';

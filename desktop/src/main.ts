@@ -125,7 +125,7 @@ const updateRun = desktopUpdateRun({
     const address = serverAddress();
     return address ? desktopUpdateServer(address) : null;
   },
-  checkMac: async () => shellUpdates?.checkForOffer() ?? false,
+  checkMac: async signal => shellUpdates?.checkForOffer(signal) ?? false,
   installMac: (...args) => shellUpdates!.installForUpdate(...args),
   changed: () => {
     Menu.setApplicationMenu(applicationMenu());
@@ -331,17 +331,17 @@ async function leaveScreens(setup = ADDRESS_PAGE_URL): Promise<void> {
   if (!onSetup || contents.isLoadingMainFrame()) await contents.loadURL(setup);
 }
 
-function closeModal(): void {
+function closeModal(failed = false): void {
   if (!modal) return;
   const previous = modal;
   modal = null;
-  previous.close();
+  previous.close(failed);
   Menu.setApplicationMenu(applicationMenu());
 }
 
-function dismissOffer(): void {
+function dismissOffer(failed = false): void {
   updateRun.dismiss();
-  closeModal();
+  closeModal(failed);
 }
 
 async function openUpdatePage(): Promise<void> {
@@ -351,8 +351,8 @@ async function openUpdatePage(): Promise<void> {
     openWindow(DESKTOP_UPDATE_URL);
     return;
   }
-  const page = updateModal(window, () => {
-    if (!protecting && !updateRun.current()) dismissOffer();
+  const page = updateModal(window, failed => {
+    if (modal === page && !protecting && !updateRun.current()) dismissOffer(failed);
   });
   modal = page;
   Menu.setApplicationMenu(applicationMenu());
@@ -361,8 +361,7 @@ async function openUpdatePage(): Promise<void> {
   } catch (error) {
     if (modal !== page) return;
     console.warn('Desktop update page:', error);
-    closeModal();
-    void dialog.showMessageBox(window, { type: 'warning', message: 'Regular Staff could not open the update. Try again.' });
+    dismissOffer(true);
   }
 }
 
@@ -373,6 +372,7 @@ async function confirmUpdate(): Promise<DesktopUpdateView> {
     return { phase: 'failed', status: null, mac: false, restored: false, retry: false, detail: SETUP_RUNNING };
   const page = modal;
   if (page) {
+    page.ready();
     protecting = true;
     try {
       const saved = await prepareScreenReplacement({ mac: offer.mac === 'available' });
@@ -719,8 +719,11 @@ function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('desktopUpdate'), async (event, action: unknown) => {
     assertUpdatePage(event);
     switch (action) {
-      case 'open': await updateRun.loadOffer(); break;
-      case 'ready': if (modal) modal.show(); else showRestoredWindow?.(); break;
+      case 'open': await updateRun.loadOffer(modal?.openedAt); break;
+      case 'ready': if (modal) modal.ready(); else showRestoredWindow?.(); break;
+      case 'openFailed':
+        if (modal && !protecting && !updateRun.current()) dismissOffer(true);
+        break;
       case 'status': break;
       case 'confirm': return confirmUpdate();
       case 'retry': await updateRun.retry(); break;

@@ -8,6 +8,10 @@ html {
   overflow: clip;
 }
 
+/* Keep the workspace visible until the update picture paints. */
+html[data-update-page] { color-scheme: normal; }
+html[data-update-page] body { background: transparent; }
+
 body {
   height: 100dvh;
   overflow: clip;

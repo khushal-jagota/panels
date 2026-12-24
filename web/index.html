@@ -10,6 +10,7 @@
     <meta name="theme-color" content="#11151f" />
     <script>
       (function () {
+        if (location.protocol === "panels:" && location.host === "update") document.documentElement.dataset.updatePage = "";
         var choice = null;
         try { choice = localStorage.getItem("panels.appearance"); } catch (error) {}
         if (choice !== "light" && choice !== "dark") choice = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";

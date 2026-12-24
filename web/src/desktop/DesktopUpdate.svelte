@@ -18,7 +18,10 @@
 
   async function action(name: Parameters<typeof bridge.desktopUpdate>[0]): Promise<void> {
     try {
-      const next = await bridge.desktopUpdate(name);
+      const [next] = await Promise.all([
+        bridge.desktopUpdate(name),
+        name === "open" && backdrop ? picture!.decode() : undefined,
+      ]);
       if (name === "dismiss") return;
       if (name === "open") restored = next.phase === "running" || next.phase === "late" || next.phase === "failed";
       native = next;
@@ -28,6 +31,7 @@
         await confirmation.open(native.withServer ? native.status ?? undefined : undefined);
       }
     } catch (cause) {
+      if (name === "open" && backdrop) throw cause;
       error = cause instanceof Error ? cause.message : "Regular Staff could not open the update.";
       if (!native) native = { phase: "unavailable", status: null };
     }
@@ -43,18 +47,15 @@
       const page = await bridge.desktopUpdatePage();
       version = page.version;
       backdrop = page.backdrop;
-      if (backdrop) {
-        await tick();
-        await picture!.decode();
-        await painted();
-        await bridge.desktopUpdate("ready");
-      }
+      if (backdrop) await tick();
       await action("open");
     } catch {
+      await bridge.desktopUpdate("openFailed");
+      if (backdrop) return;
       error = "Regular Staff could not open the update. Try again.";
       native = { phase: "unavailable", status: null };
     }
-    if (restored || error) {
+    if (backdrop || restored || error) {
       await painted();
       await bridge.desktopUpdate("ready");
     }

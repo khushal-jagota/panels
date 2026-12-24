@@ -33,8 +33,10 @@ export class DesktopReleaseSource extends AppUpdater {
     this.on('error', () => { /* The caller handles the rejected check or download. */ });
   }
 
-  async latest() {
-    this.setFeedURL({ provider: 'generic', url: await updateFeed() });
+  async latest(signal?: AbortSignal) {
+    const url = await updateFeed(signal);
+    signal?.throwIfAborted();
+    this.setFeedURL({ provider: 'generic', url });
     const result = await this.checkForUpdates();
     return result?.isUpdateAvailable ? result.updateInfo : null;
   }

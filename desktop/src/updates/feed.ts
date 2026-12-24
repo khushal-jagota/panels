@@ -8,7 +8,7 @@ import type { DesktopRelease } from './contracts';
 import { REPOSITORY, REPOSITORY_API } from '../this_mac/release';
 
 
-export async function updateFeed(): Promise<string> {
+export async function updateFeed(signal?: AbortSignal): Promise<string> {
   const report = reporter();
   const metadata = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'));
   if (metadata.panelsUpdateFeed !== undefined) {
@@ -26,7 +26,7 @@ export async function updateFeed(): Promise<string> {
     const response = await net.fetch(`${REPOSITORY_API}/releases?per_page=100&page=${page}`, {
       headers: { Accept: 'application/vnd.github+json' },
       cache: 'no-store',
-      signal: AbortSignal.timeout(30_000),
+      signal: signal ?? AbortSignal.timeout(30_000),
     });
     if (!response.ok) {
       refused(response, 'check', report);
