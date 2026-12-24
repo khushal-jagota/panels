@@ -157,7 +157,7 @@ struct UsageView: View {
                         .overlay(alignment: .leading) {
                             MoreSelectableText(value, style: .largeTitle, weight: .semibold, color: .clear, monospacedDigits: true)
                         }
-                    MoreSelectableText(metric == "Cost" ? "Recorded cost · USD" : "Recorded tokens", style: .footnote, color: PanelsTheme.muted)
+                    MoreSelectableText(metric == "Cost" ? "Recorded cost in USD" : "Recorded tokens", style: .footnote, color: PanelsTheme.muted)
                 }.padding(.vertical, PanelsTheme.Space.sm)
                 if let summary, !summary.periods.isEmpty {
                     Chart(Array(summary.periods.enumerated()), id: \.offset) { index, period in
@@ -169,7 +169,7 @@ struct UsageView: View {
                         }
                     }.chartXAxis(.hidden).chartYAxis { AxisMarks(position: .leading) }
                         .frame(height: 140).accessibilityLabel("Recorded \(metric.lowercased()) by period")
-                    MoreSelectableText("\(summary.periods.first?.label ?? "") – \(summary.periods.last?.label ?? "") · \(summary.timezone)", style: .caption2, color: PanelsTheme.faint)
+                    MoreSelectableText("\(summary.periods.first?.label ?? "") – \(summary.periods.last?.label ?? ""), \(summary.timezone)", style: .caption2, color: PanelsTheme.faint)
                 }
             } footer: {
                 // Below the totals, so a machine that answers does not move them.
@@ -201,7 +201,7 @@ struct UsageView: View {
                 Section {
                     ForEach(summary.sources.filter { provider == "All" || $0.provider == provider }, id: \.id) { source in
                         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-                            MoreSelectableValue(summary.namesMachines ? "\(source.machine) · \(store.backendLabel(source.provider))" : "\(store.backendLabel(source.provider)) · \(source.host)", value: source.state.capitalized)
+                            MoreSelectableValue(summary.namesMachines ? "\(source.machine), \(store.backendLabel(source.provider))" : "\(store.backendLabel(source.provider)), \(source.host)", value: source.state.capitalized)
                             ForEach(source.issues, id: \.self) { MoreSelectableText($0, style: .footnote, color: PanelsTheme.muted) }
                         }
                     }

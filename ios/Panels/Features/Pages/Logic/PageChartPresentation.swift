@@ -265,9 +265,9 @@ enum PageChartPresentation {
             if inspected == nil, block["headline"].text == "most_recent", let date = summary["date"].string {
                 let period = figureLabel == "Most recent week" ? "weekly" : figureLabel == "Most recent month" ? "monthly" : "daily"
                 let dateLabel = periodLabel(period, date)
-                figureLabel = (figureLabel ?? "") + " · " + (period == "weekly" ? "Week of " : "") + dateLabel
+                figureLabel = (figureLabel ?? "") + ", " + (period == "weekly" ? "Week of " : "") + dateLabel
             }
-            if inspected == nil, summary["actual"]["partial"].bool == true, let label = figureLabel { figureLabel = label + " · Some readings missing" }
+            if inspected == nil, summary["actual"]["partial"].bool == true, let label = figureLabel { figureLabel = label + ". Some readings missing" }
             return .init(value: validNumber(summary["actual"]), target: validNumber(summary["comparison"]), label: inspected == nil ? summary["date"].string : data.first { $0.id == active }?.label, missingCount: summary["actual"]["missing_dates"].array.count, comparison: summary["meets_expectation"].bool, difference: summary["difference"].number, evidence: [summary], figureLabel: figureLabel)
         }
         if !block["expectation"].isNull {
@@ -340,6 +340,6 @@ enum PageChartPresentation {
         }
         return shares.indices.sorted { shares[$0] == shares[$1] ? $0 < $1 : shares[$0] > shares[$1] }.map { index in
             (bound ? number(shares[index], decimals: 1, trim: true) : String(rounded[index])) + "% " + series[index]["name"].text.lowercased()
-        }.joined(separator: " · ")
+        }.joined(separator: ", ")
     }
 }

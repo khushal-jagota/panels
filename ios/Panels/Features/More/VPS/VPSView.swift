@@ -80,11 +80,11 @@ struct VPSView: View {
                 let memory = service.metrics["memory_bytes"]?.value
                 let cpu = VPSPresentation.percent(VPSPresentation.cpuShare(service.metrics["cpu_percent"]?.value, cores: sample.coreCount))
                 let waiting = service.metrics["pressure.cpu.some.avg10"]?.value.map { VPSPresentation.percent($0) } ?? "unavailable"
-                workload(service.name, detail: "\(service.state ?? "Unknown") · \(service.processCount) \(service.processCount == 1 ? "process" : "processes") · \(cpu) CPU · waiting \(waiting)",
+                workload(service.name, detail: "\(service.state ?? "Unknown"), \(service.processCount) \(service.processCount == 1 ? "process" : "processes"), \(cpu) CPU, waiting \(waiting)",
                          values: [VPSPresentation.bytes(memory)], share: total > 0 ? (memory ?? 0) / total : 0)
             }
             if sample.services.isEmpty { MoreSelectableText("No service readings", color: PanelsTheme.muted).listRowBackground(PanelsTheme.raised) }
-        } header: { SettingsHeading("Services · of the machine’s memory") }
+        } header: { SettingsHeading("Services by share of the machine’s memory") }
     }
 
     private var processRows: some View {
@@ -99,7 +99,7 @@ struct VPSView: View {
             if groups.count > shownGroups {
                 Button("Load more processes") { shownGroups += Self.page }.listRowBackground(PanelsTheme.raised)
             }
-        } header: { SettingsHeading("Processes\(processes.map { " · \($0.total)" } ?? "") · by share of the machine") }
+        } header: { SettingsHeading("\(processes.map { "\($0.total) processes" } ?? "Processes") by share of the machine") }
     }
 
     private func workload(_ name: String, detail: String?, values: [String], share: Double) -> some View {
@@ -111,7 +111,7 @@ struct VPSView: View {
             ForEach(Array(values.enumerated()), id: \.offset) { Text($1).font(.subheadline).monospacedDigit().foregroundStyle(PanelsTheme.muted).fixedSize() }
         }
         .accessibilityElement(children: .combine)
-        .systemCopyText(([name] + values + [detail].compactMap { $0 }).joined(separator: " · "))
+        .systemCopyText(([name] + values + [detail].compactMap { $0 }).joined(separator: ", "))
         .listRowBackground(PanelsTheme.raised.overlay(alignment: .leading) {
             GeometryReader { row in PanelsTheme.text.opacity(0.06).frame(width: row.size.width * min(1, max(0, share))) }
         })
@@ -166,7 +166,7 @@ private struct VPSInstrumentCard: View {
         }
     }
     private var words: String {
-        instrument.detail + (instrument.waiting.map { " · waiting " + VPSPresentation.percent($0) } ?? "")
+        instrument.detail + (instrument.waiting.map { ", waiting " + VPSPresentation.percent($0) } ?? "")
     }
 
     var body: some View {

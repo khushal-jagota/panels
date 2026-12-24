@@ -46,7 +46,7 @@ struct BackendUpdate: Decodable, Sendable, Equatable {
 
 enum BackendWords {
     static func status(_ card: BackendCard?, checksForUpdates: Bool, refreshing: Bool, checkFailed: Bool, now: Date = .now) -> String {
-        var parts = [card?.machineAgentName.map { $0 + " · " + (card?.version ?? "Installed") }
+        var parts = [card?.machineAgentName.map { $0 + " " + (card?.version ?? "Installed") }
             ?? card?.version ?? (card?.installed == false ? "Not installed" : "Unknown")]
         if refreshing { parts.append("Checking…") }
         else if let card, card.installed, checksForUpdates || card.updateAdvisory != nil {
@@ -59,7 +59,7 @@ enum BackendWords {
             parts.append(status)
         }
         if let readAt = card?.readAt { parts.append("Read at " + readTime(readAt, now: now)) }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: ", ")
     }
 
     static func readFailure(_ label: String, machine: String, readAt: String?, now: Date = .now) -> String {
@@ -90,7 +90,7 @@ enum BackendWords {
         guard !groups.isEmpty else { return nil }
         return groups.map { text, names in
             text == "away" ? "\(SavedSchedule.list(names)) \(names.count > 1 ? "are" : "is") away" : "\(text) on \(SavedSchedule.list(names))"
-        }.joined(separator: " · ")
+        }.joined(separator: ", ")
     }
 }
 
@@ -148,7 +148,7 @@ extension TicketBackend {
         guard !selectable, var reason = readiness?.reason else { return name }
         if let repeated = ["\(name) is ", "\(name) "].first(where: reason.hasPrefix) { reason.removeFirst(repeated.count) }
         if reason.hasSuffix(".") { reason.removeLast() }
-        return "\(name) · \(reason)"
+        return "\(name), \(reason)"
     }
 
     /// What the model list of an agent that can be picked lacks.

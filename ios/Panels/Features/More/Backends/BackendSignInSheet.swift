@@ -47,7 +47,7 @@ struct BackendSignInSheet: View {
     private var choice: some View {
         Section {
             ForEach(request.machines) { machine in
-                CheckRow(label: machine.name + (!machine.available ? " · away" : machine.card.installed ? "" : " · not installed"), selected: ticked.contains(machine.machineID)) {
+                CheckRow(label: machine.name + (!machine.available ? " away" : machine.card.installed ? "" : " not installed"), selected: ticked.contains(machine.machineID)) {
                     if ticked.remove(machine.machineID) == nil { ticked.insert(machine.machineID) }
                 }
                 .disabled(!machine.available).foregroundStyle(machine.available ? PanelsTheme.text : PanelsTheme.faint)

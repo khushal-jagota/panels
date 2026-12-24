@@ -131,7 +131,7 @@ struct WorkerSetupLine: View {
                 let setup = [backend?.label(in: store.drivers) ?? store.backendLabel(ticket.employeeBackend),
                              ModelName.display(ticket.employeeLaunchModel, in: backend),
                              ticket.employeeLaunchReasoningEffort?.capitalized]
-                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
                 Button { open = true } label: {
                     Text(setup).font(PanelsTheme.TypeScale.small).frame(minHeight: 44)
                 }

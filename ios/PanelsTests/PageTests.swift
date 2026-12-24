@@ -123,7 +123,7 @@ import UIKit
         let recentProjection = try json(#"{"kind":"category","ranges":[{"id":"all","headline_label":"Most recent week","summary":{"actual":{"status":"value","value":35},"date":"2026-10-19"},"point_summaries":[{"key":"2026-10-26","summary":{"actual":{"status":"value","value":9}}}]}]}"#)
         let datum = PageChartDatum(id: "2026-10-26", label: "Week of Oct 26")
         let recent = PageChartPresentation.headline(recentBlock, data: [datum], projection: recentProjection)
-        XCTAssertEqual(recent.figureLabel, "Most recent week · Week of Oct 19")
+        XCTAssertEqual(recent.figureLabel, "Most recent week, Week of Oct 19")
         let inspected = PageChartPresentation.headline(recentBlock, data: [datum], active: datum.id, projection: recentProjection)
         XCTAssertEqual(inspected.value, 9)
         XCTAssertEqual(inspected.figureLabel, "Week of Oct 26")

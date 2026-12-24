@@ -32,7 +32,7 @@ struct ReviewMessageCard: View {
                         }
                         if decision.messages.isEmpty { Text("These messages have been read.").textSelection(.enabled).foregroundStyle(PanelsTheme.Web.tertiary) }
                         if !live.addressCurrent {
-                            Text("Historical conversation · read only").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                            Text("Historical conversation, read only").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                         }
                     }
                     .padding(16)

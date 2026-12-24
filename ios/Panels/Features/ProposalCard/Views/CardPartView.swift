@@ -87,7 +87,7 @@ private struct CardValue: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "doc").font(.footnote).foregroundStyle(PanelsTheme.Web.tertiary)
                     Text(part.label).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize).foregroundStyle(PanelsTheme.Web.text)
-                    Text("\(value["name"].text) · \(cardByteSize(value["byte_count"].number ?? 0))")
+                    Text("\(value["name"].text) \(cardByteSize(value["byte_count"].number ?? 0))")
                         .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                 }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).padding(.vertical, -8)

@@ -25,10 +25,10 @@ browser endpoint nor the browser encryption keys.
 | Event | Lock-screen example | Needed from the owner |
 | --- | --- | --- |
 | awaiting_reply | Chief of Staff / The revised proposal is ready for review. | Read or reply |
-| awaiting_answer | iOS app · Needs an answer / A worker is waiting. Open Regular Staff to answer the question. | Answer |
+| awaiting_answer | iOS app / A worker is waiting. Open Regular Staff to answer the question. | Answer |
 | awaiting_approval | iOS app / What Changes waits for your approval. | Decide on the proposal |
 | assigned | Regular Staff / iOS app has a Paired stage. | Work with the Worker |
-| errored | iOS launch · Error / Something failed. Open Regular Staff to inspect the error. | Inspect and decide what to do |
+| errored | iOS launch / Something failed. Open Regular Staff to inspect the error. | Inspect and decide what to do |
 
 These are payload examples, not generated claims about a live ticket. The sender
 must use the real subject label and only assert details established by the edge.

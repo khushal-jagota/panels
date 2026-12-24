@@ -48,11 +48,11 @@ extension APIClient {
                 : question.labels.map(InlineMarkdown.label).joined(separator: ", ")
         }.joined(separator: ", ")
     }
-    /// The folded question: "Rye · Answered", or "Rye · Goes when you’re back online".
+    /// The folded question: "Rye. Answered.", or "Rye. Goes when you’re back online".
     func foldedAnswer(banner: ConnectionBannerState?) -> String? {
         guard let operation, let answerWords else { return nil }
         if unconfirmed { return answerWords }
-        return "\(answerWords) · \(operation.messageState(banner: banner, now: .now).line ?? "Answered")"
+        return Undelivered.sentence(answerWords) + " " + Undelivered.sentence(operation.messageState(banner: banner, now: .now).line ?? "Answered")
     }
     private func given(_ question: ReviewAskState.Question) -> [String] {
         savedAnswer?.questions.first { $0.id == question.questionId }?.answers ?? []

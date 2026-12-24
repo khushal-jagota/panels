@@ -249,11 +249,11 @@ struct ConversationBody: Equatable, Codable, Sendable {
         switch kind {
         case "agent_turn_started": return reason ?? ""
         case "safety_check_refused":
-            return ["Safety check blocked", toolName, reason].compactMap { $0 }.joined(separator: " · ")
+            return ["Safety check blocked", toolName, reason].compactMap { $0 }.joined(separator: ". ")
         case "background_task_started", "background_task_ended":
             let label = launchesSubagent == true ? "Subagent" : "Background task"
             let state = taskStatus ?? (kind == "background_task_started" ? "started" : "ended")
-            return "\(label) \(state) · " + (taskDescription ?? "Task")
+            return "\(label) \(state). " + (taskDescription ?? "Task")
         case "model_changed": return [model, reasoningEffort].compactMap { $0 }.joined(separator: " ")
         case "context_compacted": return "Context compacted"
         case "command_reply": return replyText ?? ""
@@ -427,7 +427,7 @@ struct ConversationConfiguration: Decodable, Sendable {
             content.compactMap { part in
                 if part.piece == "text" { return part.text }
                 return part.fileName ?? (part.isImage ? "Image message" : "File message")
-            }.filter { !$0.isEmpty }.joined(separator: " · ")
+            }.filter { !$0.isEmpty }.joined(separator: ", ")
         }
         var text: String { content.compactMap(\.text).joined(separator: "\n") }
     }

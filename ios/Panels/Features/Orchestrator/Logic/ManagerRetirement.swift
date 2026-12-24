@@ -70,7 +70,7 @@ enum ManagerRetirementWords {
         return date.formatted(style)
     }
     static func archived(_ archivedAt: Double, done: Int, now: Date = .now, calendar: Calendar = .current, locale: Locale = .current) -> String {
-        "Archived " + archivedDay(archivedAt, now: now, calendar: calendar, locale: locale) + (done == 0 ? "" : " · " + tickets(done, "done"))
+        "Archived " + archivedDay(archivedAt, now: now, calendar: calendar, locale: locale) + (done == 0 ? "" : ", " + tickets(done, "done"))
     }
 }
 

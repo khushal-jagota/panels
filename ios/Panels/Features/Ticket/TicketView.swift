@@ -163,7 +163,7 @@ struct TicketView: View {
             .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? RoleName.boss))")
             .accessibilityIdentifier("ticket-owner")
             if let label = manifest?.label {
-                Text("· " + InlineMarkdown.label(label)).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.tertiary)
+                Text(InlineMarkdown.label(label)).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.tertiary)
             }
         }
         PanelsSelectableText(InlineMarkdown.label(title), font: .systemFont(ofSize: titleSize, weight: .semibold),

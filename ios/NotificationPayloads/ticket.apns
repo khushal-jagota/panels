@@ -1,7 +1,7 @@
 {
   "aps": {
     "alert": {
-      "title": "iOS app \u00b7 Needs an answer",
+      "title": "iOS app",
       "body": "The worker is waiting. Open the ticket and answer the question."
     },
     "sound": "default",

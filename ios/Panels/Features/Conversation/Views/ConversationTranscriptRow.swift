@@ -136,7 +136,7 @@ struct ConversationTranscriptRow: View {
             Group {
                 if folded {
                     Button { Task { await model.toggleScope(item, using: store.client) } } label: {
-                        ConversationStatusLineView(line: .init(mark: head.mark, words: head.words + " · " + ConversationItemPresentation.earlierMessages(item.foldedMessageCount ?? 0)))
+                        ConversationStatusLineView(line: .init(mark: head.mark, words: head.words + ", " + ConversationItemPresentation.earlierMessages(item.foldedMessageCount ?? 0)))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(ConversationItemPressStyle())
@@ -378,7 +378,7 @@ struct ConversationTranscriptRow: View {
             let words = HStack(alignment: .firstTextBaseline, spacing: focus ? 6 : 8) {
                 Circle().fill(PanelsTheme.Item.failure).frame(width: 6, height: 6).frame(width: focus ? 6 : PanelsTheme.Item.slot)
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                Text("This turn failed · " + failure.reason)
+                Text(Undelivered.note("This turn failed", failure.reason))
                     .multilineTextAlignment(focus ? .center : .leading)
                     .frame(maxWidth: focus ? nil : .infinity, alignment: .leading)
                 if focus && failure.detail != nil {

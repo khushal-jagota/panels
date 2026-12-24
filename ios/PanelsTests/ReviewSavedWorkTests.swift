@@ -199,7 +199,7 @@ import XCTest
 
         try store.outgoing.settle(server: "a", id: "approval", state: .sent)
         XCTAssertEqual(try status(nil, after: 60), SavedDecisionStatus(title: "Approved"))
-        try store.outgoing.settle(server: "a", id: "note", state: .failed, note: "Not sent · sign in")
+        try store.outgoing.settle(server: "a", id: "note", state: .failed, note: "Not sent. Sign in")
         XCTAssertNil(try XCTUnwrap(store.outgoing.summary(server: "a", id: "note")).decisionStatus(banner: nil, now: saved + 60, ends: false))
         XCTAssertEqual(outbox.waitingDecisions("a").goes(.network), "Your approval goes when you’re back.")
     }
