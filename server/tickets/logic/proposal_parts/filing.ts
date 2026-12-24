@@ -1,12 +1,14 @@
 /** Read one filing: put it over the last text, check it, and say everything that is wrong. */
-import type {
-  FiledParts,
-  PartValue,
-  PartValues,
-  ProposalPart,
-  ProposalStructure,
-  SimplePart,
+import {
+  is_one_text,
+  type FiledParts,
+  type PartValue,
+  type PartValues,
+  type ProposalPart,
+  type ProposalStructure,
+  type SimplePart,
 } from './contracts.ts';
+import { image_line, is_html, map_content, not_words, page_name } from './content.ts';
 import {
   count_range,
   file_reference,
@@ -60,38 +62,72 @@ function map_blocks(
   return mapped;
 }
 
-/** The files that a text names, so that the command can send them first. */
+export interface ReferenceChange {
+  /** Moves HTML that stands in a text beside it. Returns the name of its file. */
+  readonly html: (html: string, name: string) => string;
+  /** Null leaves the reference as it is. */
+  readonly file: (reference: string, part: SimplePart, address: string) => string | null;
+}
+/** Every file and all HTML in one part. This is the one place that finds them. */
+function change_part(
+  part: SimplePart,
+  body: string,
+  address: string,
+  change: ReferenceChange,
+): string {
+  const file = (reference: string) => change.file(reference, part, address);
+  switch (part.kind) {
+    case 'images':
+      return body.replace(
+        /\]\(<?(.+?)>?\)\s*$/gm,
+        (whole, path: string) => `](${file(path) ?? path})`,
+      );
+    case 'file': {
+      const path = file_reference(body);
+      return body && (file(path) ?? path);
+    }
+    case 'html': {
+      const path = html_reference(body);
+      if (path !== null) return `@${file(path) ?? path}`;
+      return is_html(body) ? `@${change.html(body, `${address}.html`)}` : body;
+    }
+    case 'anything': {
+      let count = 0;
+      return map_content(body, {
+        html: (html) =>
+          image_line(page_name(html), change.html(html, `${address}-${(count += 1)}.html`)),
+        file,
+      });
+    }
+    default:
+      return body;
+  }
+}
+/** The same for a whole text. A text with a mistake stays as it is, so the check can name it. */
+export function change_references(
+  structure: ProposalStructure,
+  text: string,
+  change: ReferenceChange,
+): string {
+  const { blocks, problems } = split_parts(structure, text);
+  if (problems.length) return text;
+  return join_parts(
+    structure,
+    map_blocks(structure, blocks, (part, body, address) =>
+      change_part(part, body, address, change),
+    ),
+  );
+}
+/** The files that a filed text names. */
 export function named_files(structure: ProposalStructure, text: string): string[] {
   const paths = new Set<string>();
-  map_blocks(structure, split_parts(structure, text).blocks, (part, body) => {
-    if (part.kind === 'images')
-      for (const found of body.matchAll(/^\s*!\[.*\]\(<?(.+?)>?\)\s*$/gm)) paths.add(found[1]!);
-    else if (part.kind === 'file' && body) paths.add(file_reference(body));
-    else if (part.kind === 'html' && html_reference(body)) paths.add(html_reference(body)!);
-    return body;
-  });
+  map_blocks(structure, split_parts(structure, text).blocks, (part, body, address) =>
+    change_part(part, body, address, {
+      html: (_html, name) => name,
+      file: (reference) => (paths.add(reference), null),
+    }),
+  );
   return [...paths];
-}
-
-/** Move HTML that stands in the text beside it. The text then names it by its part. */
-function move_html_out(structure: ProposalStructure, blocks: PartBlocks) {
-  const html = new Map<string, string>();
-  const moved = map_blocks(structure, blocks, (part, body, address) => {
-    if (part.kind !== 'html' || !/<[a-z!]/i.test(body)) return body;
-    const path = `${address}.html`;
-    html.set(path, body);
-    return `@${path}`;
-  });
-  return { blocks: moved, html };
-}
-/** The same for the command, which sends the HTML as a file. Text with a mistake stays whole. */
-export function send_html_apart(structure: ProposalStructure, text: string) {
-  const { blocks, problems } = split_parts(structure, text);
-  if (problems.length) return { text, html: new Map<string, string>() };
-  const moved = move_html_out(structure, blocks);
-  return moved.html.size
-    ? { text: join_parts(structure, moved.blocks), html: moved.html }
-    : { text, html: moved.html };
 }
 
 function read_parts(
@@ -167,10 +203,8 @@ export function read_filing(
      * as they are.
      */
     edit?: boolean;
-    /** The path that a named file has in the filed text. */
-    own_path: (reference: string) => string;
-    /** Receives the HTML that stood in the text, before any file is looked for. */
-    take_html: (html: ReadonlyMap<string, string>) => void;
+    /** Gives each file the path that it has in the filed text. */
+    change: ReferenceChange;
     find: FindReference;
   },
 ): Filing {
@@ -179,23 +213,28 @@ export function read_filing(
     return {
       refusal: `Not filed. This stage takes parts, and no === lines were found.\n\n${filing_instructions(structure)}`,
     };
-  const { blocks, html } = move_html_out(structure, sent.blocks);
-  o.take_html(html);
   const of_html = (id: string) => structure.find((part) => part.id === id)?.kind === 'html';
-  const own = map_blocks(structure, blocks, (part, body) =>
-    part.kind === 'images'
-      ? body.replace(/\]\(<?(.+?)>?\)\s*$/gm, (_, path: string) => `](${o.own_path(path)})`)
-      : part.kind === 'file'
-        ? o.own_path(file_reference(body))
-        : part.kind === 'html' && html_reference(body)
-          ? `@${o.own_path(html_reference(body)!)}`
-          : body,
-  );
-  const last = o.last === null ? null : split_parts(structure, o.last).blocks;
+  const problems: PartProblem[] = [...sent.problems];
+  const own = map_blocks(structure, sent.blocks, (part, body, address) => {
+    const report = (what: string) =>
+      void problems.push([address.replace(/\.(\d+)\./, ' $1, '), what]);
+    if (part.kind === 'text') not_words(body).forEach(report);
+    return change_part(part, body, address, {
+      html: o.change.html,
+      file(reference) {
+        const path = o.change.file(reference, part, address);
+        const problem = part.kind === 'anything' && path !== null && o.find(path, part.kind);
+        if (problem) report(problem);
+        return path;
+      },
+    });
+  });
+  const last =
+    o.last === null || is_one_text(structure) ? null : split_parts(structure, o.last).blocks;
   const stays = new Map([...(last ?? [])].filter(([id]) => !o.edit || of_html(id)));
   const merged = merge_parts(stays, own);
-  const { values, problems } = read_parts(structure, merged, o.find);
-  const all = [...sent.problems, ...problems];
+  const { values, problems: all } = read_parts(structure, merged, o.find);
+  all.unshift(...problems);
   if (o.edit)
     for (const id of own.keys())
       if (of_html(id)) all.push([id, 'holds HTML. It stays as it is. Remove it from this text.']);
@@ -278,6 +317,8 @@ export function part_instructions(structure: ProposalStructure): string {
 }
 /** What the agent reads before it writes. */
 export function filing_instructions(structure: ProposalStructure): string {
+  if (is_one_text(structure))
+    return `File this stage with panels ticket propose, as one text on stdin. ${part_rule(structure[0]!)} ${structure[0]!.guidance}`.trim();
   return `File this stage with panels ticket propose, as one text on stdin. ${part_instructions(structure)}`;
 }
 
@@ -311,13 +352,9 @@ export function agent_text(
   return join_parts(
     structure,
     map_blocks(structure, blocks, (part, body, address) =>
-      part.kind === 'images'
-        ? body.replace(/\]\((.+?)\)\s*$/gm, (_, path: string) => `](${o.link(path)})`)
-        : part.kind === 'file'
-          ? o.link(body)
-          : part.kind === 'html'
-            ? o.html_line(html_reference(body)!, address)
-            : body,
+      part.kind === 'html'
+        ? o.html_line(html_reference(body)!, address)
+        : change_part(part, body, address, { html: (_html, name) => name, file: o.link }),
     ),
   );
 }

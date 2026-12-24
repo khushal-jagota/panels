@@ -1,4 +1,4 @@
-/** Checks of what a free text proposal shows. `proposal_parts.test.ts` runs them. */
+/** Checks of what a proposal shows. `proposal_parts.test.ts` runs them. */
 import { Readable } from 'node:stream';
 import { expect } from 'vitest';
 import { createApp } from '../app.ts';
@@ -10,18 +10,18 @@ import { routes as file_routes } from '../files/routes.ts';
 import { links_as_pages, pages_as_links } from '../ios_compatibility/shown_pages.ts';
 import { routes as ticket_routes } from '../tickets/routes.ts';
 import { apply } from '../tickets/core/apply.ts';
-import { map_shown_content, page_name } from '../tickets/logic/proposal_parts/shown_content.ts';
+import { map_content, page_name } from '../tickets/logic/proposal_parts/content.ts';
 import { sent_files, stored_proposal_files } from '../tickets/proposal_files.ts';
 import { ticket_detail } from '../tickets/views.ts';
 import { workspace_ticket } from '../tickets/workspace/views.ts';
 import { create, fixture, fixture_path, now, read, worker } from './ticket_fixture.ts';
 
-// Risk: ordinary text becomes a live page, or HTML of a Worker shows as raw text. Gap: only stages
-// with parts read HTML before, and there its place is marked.
+// Risk: ordinary text becomes a live page, HTML of a Worker shows as raw text, or a picture, film or
+// page inside a sentence or a list has no copy and shows as a broken picture.
 export function html_is_found_and_sentences_code_and_markdown_stay_text() {
   const found = (text: string) => {
     const pages: string[] = [];
-    const rest = map_shown_content(text, {
+    const rest = map_content(text, {
       html: (html) => (pages.push(html), '@'),
       file: (reference) => `#${reference}`,
     });
@@ -44,18 +44,26 @@ export function html_is_found_and_sentences_code_and_markdown_stay_text() {
     'Use `<div>` here.\n\n```html\n<div>no</div>\n![x](artifacts/a.html)\n```\n',
     '1. ~~~\n   <p>no</p>\n   ~~~\n    <p>indented code</p>',
     '<ticket-id> is the Ticket.\n<https://a.example>\n<div> never closes.',
-    '<!-- a note -->\n<br>\nText <b>in a line</b>.\nSee ![x](artifacts/a.png) here.',
+    '<!-- a note -->\n<br>\nText <b>in a line</b>.',
+    'Write `![x](artifacts/a.png)` or \\![x](artifacts/a.png).',
   ])
     expect(found(text)).toEqual([text]);
   // The picture is copied, and HTML after it still shows.
   expect(
     found('<details>\n\n![P](artifacts/p.png)\n\n</details>\n\n<button>Send</button>'),
-  ).toEqual(['<details>\n\n#artifacts/p.png\n\n</details>\n\n@', '<button>Send</button>']);
+  ).toEqual(['<details>\n\n![P](#artifacts/p.png)\n\n</details>\n\n@', '<button>Send</button>']);
   // A script or a style says that its neighbors are HTML, whatever they look like.
   const coded = '<div>\n- a [b](c)\n</div>\n<script>const a = "`<b>`"</script>';
   expect(found(`${coded}\n\nText.`)).toEqual(['@\n\nText.', coded]);
   expect(found('![A \\[1\\]](<artifacts/a b.html>)\n[link](artifacts/a.html)')[0]).toBe(
-    '#artifacts/a b.html\n[link](artifacts/a.html)',
+    '![A \\[1\\]](<#artifacts/a b.html>)\n[link](artifacts/a.html)',
+  );
+  expect(
+    found(
+      'See ![P](a.html), ![F](f.mp4).\n\n- One\n  - ![P](a.png)\n\n| ![T](t.png) | b |\n|---|---|',
+    )[0],
+  ).toBe(
+    'See ![P](#a.html), ![F](#f.mp4).\n\n- One\n  - ![P](#a.png)\n\n| ![T](#t.png) | b |\n|---|---|',
   );
   expect(page_name('<title>Rates &amp; [fees]\n</title>')).toBe('Rates \\& \\[fees\\]');
 }
@@ -74,19 +82,21 @@ export function a_long_text_is_read_in_one_pass() {
     '` `` ',
     `<div class="a' title='b\n`,
     "<p '='",
+    '![',
+    '![a](',
   ]) {
     const text = piece.repeat(400_000 / piece.length);
     const start = performance.now();
-    const same = map_shown_content(text, { html: String, file: (_reference, _name, line) => line });
+    const same = map_content(text, { html: String, file: () => null });
     expect(same === text, piece).toBe(true);
     expect(performance.now() - start, piece).toBeLessThan(2_000);
   }
 }
 
 // Risk: the User reads another version than the Worker proposed, a page runs with the login of the
-// User, or the iPhone app shows a dead name. Gap: free text kept no copies. The real upload
-// service, writer and file route run here.
-export async function a_free_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a_link() {
+// User, or the iPhone app shows a dead name. Gap: the parts test files no pages between words. The
+// real upload service, writer and file route run here.
+export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a_link() {
   const database = fixture();
   const db_path = fixture_path(database);
   const uploads = new AttachmentUploadService(database, db_path, { now: () => now });
@@ -121,25 +131,33 @@ export async function a_free_text_keeps_its_own_sealed_copies_and_the_iphone_get
   // More than the 1 MB that a machine carries in one command, and that a part could have.
   const large = `<title>Large</title><p title="a&quot;b">${'x'.repeat(1_500_000)}</p>`;
   const first = file(
-    '<p>Hi</p>\n\n![Large](artifacts/large.html)\n[open](artifacts/large.html)\n![Gone](artifacts/a.png)',
-    { 'artifacts/large.html': await upload('large.html', large) },
+    '<p>Hi</p>\n\n![Large](artifacts/large.html)\n[open](artifacts/large.html)\n- See ![Shot](artifacts/a.png).',
+    {
+      'artifacts/large.html': await upload('large.html', large),
+      'artifacts/a.png': await upload('a.png', 'png'),
+    },
   );
   // The space for unsent attachments is free again.
   expect(unsent()).toHaveLength(0);
   const [written, from_file] = [...first.matchAll(/!\[(?:Large)?\]\((.*?\.html)\)/g)].map(
     (m) => m[1]!,
   );
+  const shot = /!\[Shot\]\((.*?)\)/.exec(first)![1]!;
+  expect(shot).toMatch(/\/filed\/f_\w+\/a\.png$/);
   expect(first).toBe(
-    `![](${written})\n\n![Large](${from_file})\n[open](artifacts/large.html)\n![Gone](/files/tickets/${id}/artifacts/a.png)`,
+    `![](${written})\n\n![Large](${from_file})\n[open](/files/tickets/${id}/artifacts/large.html)\n- See ![Shot](${shot}).`,
   );
+  // A command from before this check sends the text alone. A missing file stops only a new command.
+  const words = '![Gone](artifacts/gone.png)';
+  expect(() => file(words)).toThrow('artifacts/gone.png was not found');
   type Read = { pending_proposal: { pages: unknown } };
   const detail = database.read((sql) => ticket_detail(sql, id, now, OWNER)) as Read;
   // The Ticket page and Review of the apps read this one.
   const page = database.read((sql) => workspace_ticket(sql, id, OWNER)) as unknown as Read;
   expect(page.pending_proposal.pages).toEqual(detail.pending_proposal.pages);
   expect(detail.pending_proposal.pages).toEqual([
-    { address: written, name: '', byte_count: 9 },
-    { address: from_file, name: 'Large', byte_count: large.length },
+    { address: written, byte_count: 9 },
+    { address: from_file, byte_count: large.length },
   ]);
 
   const app = await createApp(
@@ -176,8 +194,10 @@ export async function a_free_text_keeps_its_own_sealed_copies_and_the_iphone_get
   // A page that the next text names again stays. One that it leaves out goes.
   expect(file(`Better.\n\n![Large](${from_file})`)).toContain(from_file);
   expect(kept()).toHaveLength(1);
+  // Words alone need nothing beside the Ticket.
   file('Only words.');
   expect(kept()).toHaveLength(0);
+  expect(database.read((sql) => sql.all('SELECT 1 FROM ticket_filed_texts'))).toHaveLength(0);
 
   const ios = { kind: 'ios', build: 1 } as never;
   const seen = (text: string) =>

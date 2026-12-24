@@ -33,7 +33,7 @@ export interface StageDefinition extends Readonly<ManifestStage> {
   /** Present on a command stage, and only there. */
   readonly command?: CommandStageDeclaration;
   readonly review_questions?: readonly string[];
-  /** The parts of the stage's proposal. A stage without it takes free text. */
+  /** The parts of the stage's proposal. A stage without it takes anything. */
   readonly structure?: readonly unknown[];
   /** How the card of those parts looks. The Worker does not get it. */
   readonly design?: Readonly<Record<string, unknown>>;
@@ -97,7 +97,7 @@ export type WorkerTypeRecordStage = ManifestStage & {
   review_questions?: string[];
   /** Who reviews it on a new Ticket. Absent leaves it to the creator. */
   reviewer?: StageReviewerSetting;
-  /** The parts of its proposal, and how the card looks. Absent for free text. */
+  /** The parts of its proposal, and how the card looks. Absent when it takes anything. */
   structure?: ProposalStructure;
   design?: StageDesign;
   /** A command stage's command. Agents declare it at creation; the editor keeps it as it is. */

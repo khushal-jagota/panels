@@ -9,7 +9,7 @@ import {
   stage_before,
 } from '../../tickets/logic/rules/rounds.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
-import type { ProposalStructure } from '../../tickets/logic/proposal_parts/contracts.ts';
+import { shape_of } from '../../tickets/logic/proposal_parts/contracts.ts';
 import {
   change_instructions,
   filing_instructions,
@@ -60,13 +60,13 @@ function new_round_text(ticket: Ticket): string {
     `because the proposal of '${last.label}' was sent back. That proposal stays in the Ticket: panels ticket show ${last.gating_field}.`
   );
 }
-/** How to file a stage that takes parts. After Send back, Panels still has the last text. */
+/** How to file the stage. After Send back, Panels still has the parts of the last text. */
 function proposal_help(ticket: Ticket, has_last_text: boolean): string | null {
   const stage = ticket.workflow.stages.find(({ id }) => id === ticket.stage);
-  if (!stage?.structure) return null;
-  const structure = stage.structure as ProposalStructure;
+  if (!stage?.gating_field) return null;
+  const structure = shape_of(stage);
   return [
-    ...(has_last_text ? [change_instructions(structure, stage.gating_field!)] : []),
+    ...(has_last_text ? [change_instructions(structure, stage.gating_field)] : []),
     filing_instructions(structure),
   ].join('\n\n');
 }

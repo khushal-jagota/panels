@@ -8,7 +8,7 @@
 
 <main>
   <h1>{title}</h1>
-  <section>
+  <section data-proposal-card>
     <h2>{label}</h2>
     <ProposalCard {card} />
   </section>

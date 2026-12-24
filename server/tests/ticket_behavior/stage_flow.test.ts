@@ -714,13 +714,15 @@ async function each_round_keeps_its_text_files_and_note(world: World) {
   const { field_values: texts, field_approvals: decided } = after;
   expect(linked(world, ticket, texts.what_changes)).toBe('Plan 1');
   expect(linked(world, ticket, texts.what_changes_2)).toBe('Plan 2');
-  expect(texts.what_changes_2).toContain('[Gone](artifacts/gone.md)');
+  expect(texts.what_changes_2).toContain(`[Gone](/files/tickets/${ticket}/artifacts/gone.md)`);
   expect(decided.what_changes_2).toMatchObject({
     display_label: 'Sent back by User',
     sent_back: { files_without_copy: ['artifacts/gone.md'] },
   });
   // A full disk loses the copy and not the send back.
-  expect(texts.what_changes_3).toBe(text(3));
+  expect(texts.what_changes_3).toBe(
+    text(3).replace('(artifacts/', `(/files/tickets/${ticket}/artifacts/`),
+  );
   expect(decided.what_changes_3.sent_back.files_without_copy).toEqual(['artifacts/plan.md']);
   expect(decided.what_changes_4).toMatchObject({ display_label: 'Approved by User' });
 

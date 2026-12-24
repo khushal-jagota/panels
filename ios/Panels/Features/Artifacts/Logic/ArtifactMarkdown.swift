@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 struct ArtifactMarkdownBlock: Identifiable, Equatable {
     enum Kind: Equatable { case heading(Int), paragraph, list, quote, code, rule }
@@ -184,14 +185,24 @@ struct ArtifactMarkdownDocument {
         var tables: [Int: [[AttributedString]]] = [:]
         var prose: [AttributedString] = []
         var under: [Int: [ShownMedia]] = [:]
+        /// A page runs only in a proposal. In other text its image line opens it.
+        func words(_ text: AttributedString) -> AttributedString {
+            var text = text
+            for run in text.runs where !inPlace && run.link == nil {
+                guard let page = run.imageURL, ["html", "htm"].contains(page.pathExtension.lowercased()) else { continue }
+                text[run.range].link = page
+                text[run.range].swiftUI.underlineStyle = .single
+            }
+            return text
+        }
         for block in blocks where block.kind != .code && block.kind != .rule && block.shown == nil {
             let before = prose.count
             defer { if inPlace { under[block.id] = ArtifactInlineMedia.shown(in: Array(prose[before...]), baseURL: baseURL) } }
             if let rows = block.tableRows {
-                let cells = rows.map { $0.map { InlineMarkdown.render($0, baseURL: baseURL) } }
+                let cells = rows.map { $0.map { words(InlineMarkdown.render($0, baseURL: baseURL)) } }
                 tables[block.id] = cells; prose += cells.joined()
             } else {
-                let text = block.inlineText(baseURL: baseURL)
+                let text = words(block.inlineText(baseURL: baseURL))
                 inline[block.id] = text; prose.append(text)
             }
         }

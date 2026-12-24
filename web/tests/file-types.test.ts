@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { conversationFileTarget, resolvePreview } from '../src/lib/filePreview';
-import { friendlyFileType } from '../src/lib/fileTypes';
+import { friendlyFileType } from '../../server/shared/fileTypes.ts';
 
 const inChat = (fileName: string) => resolvePreview(conversationFileTarget('/api/conversation/conversations/c-1/files/f_1', fileName)!).kind;
 const onTicket = (path: string) => resolvePreview({ kind: 'ticket-file', ticketId: 't_abc12345', path }).kind;

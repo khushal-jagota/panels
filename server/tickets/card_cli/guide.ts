@@ -25,7 +25,9 @@ export const STRUCTURE_EXAMPLE = {
 };
 
 export const STRUCTURE_GUIDE = `A structure says what a proposal holds. A design says how its card looks. Both are optional keys on a Stage.
-A Stage with no structure takes free text. A structure with no design gets the standard look, which is good for most work.
+A Stage with no structure takes anything: text, pictures, films and HTML, in any mix, as one text.
+One part of the kind text makes a Stage that takes words and Markdown links only. One text needs no === line.
+A structure with no design gets the standard look, which is good for most work.
 
 {
   "structure": [PART, ...],
@@ -34,7 +36,7 @@ A Stage with no structure takes free text. A structure with no design gets the s
 
 PART, in the order that the agent writes them:
   id         Short name, for example "reason". Letters, digits, "_" and "-".
-  kind       text | number | choice | table | images | file | html | items
+  kind       text | number | choice | table | images | file | html | items | anything
   label      What the reader sees above the part.
   guidance   One or two sentences for the agent: what goes here, and what makes it good.
   optional   true if the agent can leave the part out. An empty part takes no space on the card.
@@ -46,6 +48,8 @@ PART, in the order that the agent writes them:
   min, max         for images and items. Optional. How many.
   parts            for items.  The parts that each item has. Use items for things of the same sort that the reader
                    compares: three flats, four options, five candidates. The agent fills the same parts for each one.
+text holds words and Markdown links, and nothing else. anything holds text with pictures, films and HTML between the
+words. It cannot stand inside items or in a design of your own HTML.
 images become a row to swipe. html is any HTML from the agent, live in the card. It is sealed: it cannot act on
 Regular Staff, and it forgets what the reader did when the card closes. It loads other files over https only, it sends no form,
 and a link in it opens another site only.

@@ -1,5 +1,6 @@
 import { supervisor_with_id } from '../../managers/supervisors.ts';
 import type { Ticket } from '../contracts.ts';
+import { is_one_text, shape_of } from './proposal_parts/contracts.ts';
 import { questions_for_review, review_questions_text } from './review_questions.ts';
 import { first_round, stage_before } from './rules/rounds.ts';
 
@@ -34,7 +35,7 @@ export function compose_review_prompt(ticket: Ticket): string {
             `- The proposal that was sent back before this one: \`${show} ${last_round.gating_field}\`. The reason: \`${show} --decision\`.`,
           ]
         : []),
-      ...(stage.structure
+      ...(!is_one_text(shape_of(stage))
         ? [
             `- The proposal has parts, and the text above can leave out its HTML: \`${show} ${proposal.field}\`.`,
           ]

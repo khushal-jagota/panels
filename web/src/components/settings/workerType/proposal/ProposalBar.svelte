@@ -190,7 +190,7 @@
   .shapes-fold, .talk { overflow:hidden; }
   /* A shape rises under the pointer, and its edge must not be cut. */
   .shapes-fold { margin:-2px -8px -4px; }
-  .shapes { display:grid; grid-template-columns:repeat(8, 1fr); padding:2px 2px 4px; }
+  .shapes { display:grid; grid-template-columns:repeat(9, 1fr); padding:2px 2px 4px; }
   .proposal-shape { position:relative; display:grid; justify-items:center; gap:2px; min-width:0; padding:10px 0 7px; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-secondary); font-family:var(--font-ui); font-size:var(--type-small); cursor:grab; touch-action:pan-x pan-y; transition:background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); --focus-offset:calc(-1 * var(--focus-width)); }
   .proposal-shape :global(svg) { width:50px; height:28px; transition:transform var(--motion-base) var(--motion-ease); }
   .proposal-shape :global(svg text) { font-family:var(--font-ui); }

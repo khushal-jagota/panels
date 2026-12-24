@@ -27,7 +27,7 @@ enum CardRow: Equatable {
 
         func draw(_ place: PageJSON, inside: Bool) -> DrawnPart? {
             guard let part = parts[partID(place)], let value = card.values[part.id] else { return nil }
-            let lead = !inside && ((first && [.text, .choice, .items].contains(part.kind)) || (afterChoice && part.kind == .text))
+            let lead = !inside && ((first && [.text, .anything, .choice, .items].contains(part.kind)) || (afterChoice && part.kind == .text))
             afterChoice = first && !inside && part.kind == .choice
             first = false
             let given = place["label"].string.flatMap { $0.isEmpty ? nil : $0 }

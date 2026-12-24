@@ -14,7 +14,7 @@
 /* A section head for what you read, a small label for a fact. */
 .sp-label { display: flex; align-items: center; gap: 8px; min-height: 18px; margin: 0 0 11px; color: var(--sp-strong); font-size: 15px; font-weight: 600; line-height: 20px; }
 .sp-label em { color: var(--sp-quiet); font-size: 12.5px; font-style: normal; font-weight: 450; }
-.sp-part[data-kind="text"] > .sp-label { margin-bottom: 4px; }
+.sp-part:is([data-kind="text"], [data-kind="anything"]) > .sp-label { margin-bottom: 4px; }
 .sp-part[data-kind="html"] > .sp-label { max-width: 580px; }
 .sp-full, .sp-close { display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; margin-block: -5px; margin-left: auto; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--sp-quiet); cursor: pointer; }
 /* On a computer "The key" in app.css lights them. */

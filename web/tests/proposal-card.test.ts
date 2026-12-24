@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { cardRows, type CardValues, type ProposalPart } from "../src/lib/proposalCard/layout";
 import { fillDesign } from "../src/lib/proposalCard/design";
 import { frameLink } from "../src/lib/proposalCard/frame";
+import { drop } from "../src/lib/settings/proposalEdits";
+import { addShape } from "../src/lib/settings/proposalShapes";
 
 const part = (id: string, kind: string, more = {}) => ({ id, kind, label: id, guidance: "", ...more }) as ProposalPart;
 const structure = [
@@ -43,4 +45,13 @@ describe("a card", () => {
     expect([site, file].map(open(named))).toEqual(["outside", "file"]);
     for (const files of [new Set<string>(), named]) expect(refused.map(open(files))).toEqual(refused.map(() => null));
   });
+});
+
+// Risk: a person who presses Text on a stage that takes anything gets a card with two parts, and the
+// Worker must then write headings.
+it("makes a stage Text only, and lets it take anything again", () => {
+  const kinds = (kind: "text" | "number") => addShape({}, kind, new Set()).proposal.structure!.map((one) => one.kind);
+  expect(kinds("text")).toEqual(["text"]);
+  expect(kinds("number")).toEqual(["text", "number"]);
+  expect(drop(addShape({}, "text", new Set()).proposal, "text")).toEqual({});
 });

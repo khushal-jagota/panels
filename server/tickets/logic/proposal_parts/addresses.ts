@@ -4,14 +4,21 @@ export const FILED_FOLDER = 'filed';
 /** The stored ID finds the file. The name is only for the reader, and file links refuse a `%`. */
 export function filed_address(ticket_id: string, stored_id: string, path: string): string {
   const name = path.split('/').at(-1)!.replaceAll('%', '_');
-  return `/files/tickets/${ticket_id}/${FILED_FOLDER}/${stored_id}/${encodeURIComponent(name)}`;
+  // Markdown ends an address at a bracket.
+  const in_markdown = encodeURIComponent(name).replaceAll('(', '%28').replaceAll(')', '%29');
+  return `/files/tickets/${ticket_id}/${FILED_FOLDER}/${stored_id}/${in_markdown}`;
 }
+/** The address of HTML that Panels keeps. An image line with it is a live page. */
+export const FILED_PAGE = String.raw`/files/tickets/[^/\s()?]+/${FILED_FOLDER}/[^/\s()?]+/[^/\s()?]+\.html?`;
 /** A path inside the Ticket folder, also when the agent gave the full link to it. */
 export function local_reference(ticket_id: string, reference: string): string {
   const prefix = `/files/tickets/${ticket_id}/`;
   const path = reference.replace(/^https?:\/\/[^/]+(?=\/files\/)/, '');
   return path.startsWith(prefix) ? path.slice(prefix.length) : reference;
 }
+/** The whole address of a path inside the Ticket folder. Any other reference stays. */
+export const whole_reference = (ticket_id: string, local: string) =>
+  local.startsWith('artifacts/') ? `/files/tickets/${ticket_id}/${local}` : local;
 /** The stored ID in a link to a copy that Panels keeps, as a local reference. */
 export function filed_reference(local: string): string | null {
   const [folder, stored_id, name, ...rest] = local.split('/');

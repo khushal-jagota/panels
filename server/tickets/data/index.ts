@@ -49,10 +49,9 @@ import {
   filed_card,
   has_current_filed_text,
   keep_filed_text,
-  stage_structure,
+  stage_of_field,
 } from './filed_texts.ts';
 import { forget_review_agent, review_agents } from '../../agent_identity/review_agents.ts';
-import { keep_shown_content } from './shown_content.ts';
 import type { FiledParts } from '../logic/proposal_parts/contracts.ts';
 import * as admission from '../logic/admission.ts';
 import {
@@ -74,6 +73,7 @@ import {
   record_sent_back_files,
   type SentBackCopies,
 } from './sent_back_files.ts';
+import { is_one_text, shape_of } from '../logic/proposal_parts/contracts.ts';
 import { gating_field } from '../logic/rules/stages.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
@@ -595,22 +595,21 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       normalizeDefaultBranch(o.starting_branch),
       id,
     ]);
-  const structure = o.brief?.trim() ? stage_structure(workflow, initial) : null;
-  if (structure) {
+  if (o.brief?.trim()) {
     const { plain } = keep_filed_text(tx, {
       ticket_id: id,
       ticket: null,
-      field: 'brief',
-      structure,
-      body: o.brief!,
+      stage: stage_of_field(workflow, 'brief')!,
+      body: o.brief,
       files: null,
       no_files: 'A new Ticket cannot take files. Leave its Brief empty, and its Worker writes it.',
     });
-    tx.run('UPDATE tickets SET field_values=?,pending_proposal=? WHERE id=?', [
-      codec.values_to_json(proposal ? values : { ...values, brief: plain }),
-      codec.proposal_to_json(proposal && { ...proposal, body: plain }),
-      id,
-    ]);
+    if (plain !== o.brief)
+      tx.run('UPDATE tickets SET field_values=?,pending_proposal=? WHERE id=?', [
+        codec.values_to_json(proposal ? values : { ...values, brief: plain }),
+        codec.proposal_to_json(proposal && { ...proposal, body: plain }),
+        id,
+      ]);
   }
   step_attempts.open_next_attempt(tx, id, o.now);
   for (const b of o.blocked_by_ticket_ids ?? []) blocks.add_ticket_block(tx, b, id, o.now);
@@ -746,34 +745,20 @@ export function file_current_proposal(
       },
     );
   if (!command_stage) step_attempts.all_notes_read(tx, id);
-  // The Ticket keeps the plain text of the parts, so every reader of a proposal finds it there.
-  const structure = stage_structure(t.workflow, t.stage);
-  const filed =
-    structure &&
-    keep_filed_text(tx, {
-      ticket_id: id,
-      ticket: t,
-      field: gating_field(t.workflow, t.stage)!,
-      structure,
-      body: o.body,
-      files: o.files ?? null,
-      no_files: o.command_run
-        ? 'A command cannot send files. It can print HTML in its output.'
-        : 'Update this machine: its version cannot send files with a proposal.',
-      replaces_all: o.command_run !== undefined,
-    });
-  // The output of a command is a log, not a page.
-  const shown =
-    structure || o.command_run
-      ? null
-      : keep_shown_content(tx, {
-          ticket_id: id,
-          field: gating_field(t.workflow, t.stage),
-          body: o.body,
-          files: o.files ?? null,
-        });
+  // The Ticket keeps the plain text, so every reader of a proposal finds it there.
+  const { plain, parts } = keep_filed_text(tx, {
+    ticket_id: id,
+    ticket: t,
+    stage: t.workflow.stages.find((stage) => stage.id === t.stage)!,
+    body: o.body,
+    files: o.files ?? null,
+    no_files: o.command_run
+      ? 'A command cannot send files. It can print HTML in its output.'
+      : 'Update this machine: its version cannot send files with a proposal.',
+    replaces_all: o.command_run !== undefined,
+  });
   const d = decisions.decide_file_proposal(t, {
-    body: filed?.plain ?? shown ?? o.body,
+    body: plain,
     principal: o.principal,
     now: o.now,
     worker_type_definition: t.workflow,
@@ -788,7 +773,7 @@ export function file_current_proposal(
   const updated = _apply_decision(tx, t, d, o.now, { newly_filed_proposal: true });
   // Filing the proposal ends the attempt. An auto-accept already opened the next stage's one.
   if (updated.stage === t.stage) step_attempts.close_open_attempt(tx, id, o.now);
-  return { ticket: load_ticket_for_write(tx, id), parts: filed?.parts ?? null };
+  return { ticket: load_ticket_for_write(tx, id), parts };
 }
 export function file_proposal_with_stage(
   tx: TransactionSql,
@@ -1090,26 +1075,32 @@ function write_ticket_edit(
     );
   return load_ticket_for_write(tx, t.id);
 }
-/** Keep the new parts of a settled result. Returns their plain text. */
+/** Keep the new text of a settled result. Returns its plain text. */
 function edit_filed_text(
   tx: TransactionSql,
   t: Ticket,
-  field: string,
-  body: string,
+  { field, body, parts }: { field: string; body: string; parts: boolean },
   e: TicketEdit,
   now: number,
 ): string {
-  const filed = filed_card(tx, t, field);
-  if (!filed) throw new PlannerError('validation', 'This result has no parts.', { field });
-  if (e.replaced_filed_texts?.[field] !== filed.editable_text)
-    throw new PlannerError('validation', 'the field changed since you read it; read it again', {
-      field,
-    });
+  const stage = stage_of_field(t.workflow, field);
+  if (parts) {
+    const filed = filed_card(tx, t, field);
+    if (!filed) throw new PlannerError('validation', 'This result has no parts.', { field });
+    if (e.replaced_filed_texts?.[field] !== filed.editable_text)
+      throw new PlannerError('validation', 'the field changed since you read it; read it again', {
+        field,
+      });
+  } else {
+    // The result would lose its parts, and with them its card.
+    if (has_current_filed_text(tx, t, field))
+      throw new PlannerError('validation', 'This result has parts. Text cannot replace it.');
+    if (!stage || !is_one_text(shape_of(stage))) return body;
+  }
   return keep_filed_text(tx, {
     ticket_id: t.id,
     ticket: t,
-    field,
-    structure: filed.card.structure,
+    stage: stage!,
     body,
     files: null,
     no_files: 'An edit cannot bring a new file.',
@@ -1183,14 +1174,11 @@ export function edit_ticket(
   ];
   if (edited.length) {
     let d = t;
-    for (const { field, body, parts } of edited) {
-      const plain = parts ? edit_filed_text(tx, t, field, body, e, o.now) : null;
-      // The result would lose its parts, and with them its card.
-      if (!parts && has_current_filed_text(tx, t, field))
-        throw new PlannerError('validation', 'This result has parts. Text cannot replace it.');
+    for (const change of edited) {
+      const { field, parts } = change;
       const decision = decisions.decide_edit_settled_field(d, {
         field,
-        new_body: plain ?? body,
+        new_body: edit_filed_text(tx, t, change, e, o.now),
         replaced_body: parts ? t.field_values[field] : e.replaced_field_values?.[field],
         worker_type_definition: t.workflow,
       });

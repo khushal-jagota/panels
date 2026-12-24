@@ -1,9 +1,9 @@
 import type { ClientIdentity } from '../client_versions/contracts.ts';
+import { FILED_PAGE } from '../tickets/logic/proposal_parts/addresses.ts';
 
-const COPY = String.raw`/files/tickets/[^/\s()?]+/filed/[^/\s()?]+/[^/\s()?]+\.html?`;
-const PAGE = new RegExp(String.raw`\]\((${COPY})\)`, 'gi');
+const PAGE = new RegExp(String.raw`\]\((${FILED_PAGE})\)`, 'gi');
 /** The end of the address tells a converted image from a link. */
-const CONVERTED = new RegExp(String.raw`\]\((${COPY})\?shown=(named|unnamed)\)`, 'gi');
+const CONVERTED = new RegExp(String.raw`\]\((${FILED_PAGE})\?shown=(named|unnamed)\)`, 'gi');
 const UNNAMED = 'HTML';
 
 /**

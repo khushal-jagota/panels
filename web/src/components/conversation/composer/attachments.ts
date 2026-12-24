@@ -1,4 +1,4 @@
-import { friendlyFileType } from "../../../lib/fileTypes";
+import { friendlyFileType } from "../../../../../server/shared/fileTypes.ts";
 import type { PendingAttachment } from "../../../lib/conversation/attachmentUploads/contracts";
 
 export type ComposerAttachment = PendingAttachment;

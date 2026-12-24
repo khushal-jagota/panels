@@ -26,8 +26,7 @@ import { current_decision } from './data/step_attempts.ts';
 import { review_agents } from '../agent_identity/review_agents.ts';
 import type { ReviewConversation } from '../shared/ticketWorkspace.ts';
 import { reviewedStage } from '../shared/agentReviewer.ts';
-import { filed_card, filed_texts_for_agents } from './data/filed_texts.ts';
-import { shown_pages } from './data/shown_content.ts';
+import { filed_card, filed_texts_for_agents, live_pages } from './data/filed_texts.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { stage_before } from './logic/rules/rounds.ts';
 import { stage_line } from './logic/rules/stage_changes.ts';
@@ -257,7 +256,7 @@ export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Pri
   // The iPhone app draws the card. An agent reads the filed text.
   const card = pending && reader.kind === 'owner' && filed_card(sql, ticket, pending.field)?.card;
   const pages =
-    pending && reader.kind === 'owner' ? shown_pages(sql, id, pending.field, pending.body) : [];
+    pending && reader.kind === 'owner' ? live_pages(sql, id, pending.field, pending.body) : [];
   const result = {
     ...detail,
     machine_name: ticket_machine_name(sql, ticket),

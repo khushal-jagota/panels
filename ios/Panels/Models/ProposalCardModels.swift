@@ -13,7 +13,7 @@ struct ProposalCard: Codable, Hashable, Sendable {
 
 /// An unknown kind fails to decode, so a card from a newer home falls back to the plain text.
 struct ProposalPart: Codable, Hashable, Sendable, Identifiable {
-    enum Kind: String, Codable, Sendable { case text, number, choice, table, images, file, html, items }
+    enum Kind: String, Codable, Sendable { case text, number, choice, table, images, file, html, items, anything }
     let id: String
     let kind: Kind
     let label: String

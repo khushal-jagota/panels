@@ -1,8 +1,19 @@
 /**
- * What a free text proposal shows beside its words: HTML that stands in the text, and files on an
- * image line of their own. Code, Markdown between tags and a sentence about a tag stay text. The
- * command and the home both read a text with this. The time grows with the length of the text.
+ * What a text holds beside its words: HTML, pictures, films and charts. Code, Markdown between tags
+ * and a sentence about a tag stay text. The command, the home and the web app read a text with
+ * this. The time grows with the length of the text.
  */
+import { fileOpening } from '../../../shared/fileTypes.ts';
+
+const SHOWN = new Map([
+  ['html', 'HTML'],
+  ['image', 'a picture'],
+  ['video', 'a film'],
+]);
+/** What an image line of this file shows in a proposal, or null for a file that only opens. */
+export const shown_kind = (path: string): string | null => SHOWN.get(fileOpening(path)) ?? null;
+/** HTML has a tag. A name of a file has none. */
+export const is_html = (text: string) => /<[a-z!]/i.test(text);
 
 /** A placeholder such as `<ticket-id>` is not in this list. */
 const ELEMENTS = new Set(
@@ -44,6 +55,7 @@ interface Line {
   readonly end: number;
   readonly next: number;
   readonly in_fence: boolean;
+  readonly opens_chart: boolean;
   readonly first_tag: number;
   readonly after_tags: number;
   /** How many lines with Markdown and how many tags with code the text has up to here. */
@@ -52,8 +64,16 @@ interface Line {
 }
 
 const FENCE = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}|~{3,})(.*)$/;
-const IMAGE_LINE =
-  /^( {0,3})!\[((?:\\.|[^\]\\])*)\]\(\s*(?:<([^<>]+)>|([^\s()<>]+))(?:\s+"[^"]*")?\s*\)\s*$/;
+const IMAGE =
+  /!\[((?:\\.|!(?!\[)|[^\]\\\n!])*)\]\(([ \t]*)(<[^<>\n]+>|[^\s()<>]+)(?:[ \t]+"[^"\n]*")?[ \t]*\)/y;
+/** A picture, film or page in the text, and the place of its reference. */
+interface Image {
+  readonly start: number;
+  readonly end: number;
+  readonly name: string;
+  readonly reference: string;
+}
+const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 /** A list, a heading, a quotation, a link, bold text. */
 const MARKDOWN = /^(?:#{1,6}|[-*+>]|\d{1,9}[.)])[ \t]+\S|\]\(\s*[^\s)]|\*\*[^\s*][^*]*\*\*/;
 const TABLE_RULE = /^[\s|:-]*$/;
@@ -61,9 +81,10 @@ const has_markdown = (line: string) =>
   MARKDOWN.test(line) || (TABLE_RULE.test(line) && line.includes('|') && line.includes('-'));
 
 /** One pass over the text. */
-function read_lines(text: string): { lines: Line[]; tags: Tag[] } {
+function read_lines(text: string): { lines: Line[]; tags: Tag[]; images: Image[] } {
   const lines: Line[] = [];
   const tags: Tag[] = [];
+  const images: Image[] = [];
   const open: number[] = [];
   const open_names = new Map<string, number>();
   /** Searches that found nothing up to a place. */
@@ -74,21 +95,31 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[] } {
   let coded = 0;
   let fence: string | null = null;
   let after_empty = true;
+  let in_list = false;
+  /** An indented line is code here, and not the rest of a paragraph. */
+  let can_be_code = true;
   for (let start = 0; start < text.length;) {
     const newline = text.indexOf('\n', start);
     const physical_end = newline < 0 ? text.length : newline;
     const first_tag = tags.length;
-    const mark = FENCE.exec(text.slice(start, physical_end));
+    const line = text.slice(start, physical_end);
+    const mark = FENCE.exec(line);
     const opens = !!mark && !(mark[1]![0] === '`' && mark[2]!.includes('`'));
     let end = physical_end;
     const in_fence = fence !== null || opens;
+    const opens_chart = fence === null && opens && mark[2]!.trim() === 'panels-chart';
     if (in_fence) {
       if (fence === null) fence = mark![1]!;
       else if (mark?.[1]!.startsWith(fence) && !mark[2]!.trim()) fence = null;
       markdown += 1;
       after_empty = false;
     } else {
-      const read = read_line(start, physical_end);
+      const is_empty = !line.trim();
+      if (LIST_ITEM.test(line)) in_list = true;
+      else if (can_be_code && /^\S/.test(line)) in_list = false;
+      const is_code: boolean = can_be_code && !in_list && /^(?: {4}|\t)/.test(line);
+      can_be_code = is_empty || is_code;
+      const read = read_line(start, physical_end, is_code);
       end = read.end;
       // A Markdown paragraph starts after an empty line. In HTML a backtick is only a character.
       const prose: boolean = after_empty && /^ {0,3}[^\s<]/.test(read.words);
@@ -101,6 +132,7 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[] } {
       end,
       next,
       in_fence,
+      opens_chart,
       first_tag,
       after_tags: tags.length,
       markdown,
@@ -108,10 +140,10 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[] } {
     });
     start = next;
   }
-  return { lines, tags };
+  return { lines, tags, images };
 
-  function read_line(start: number, physical_end: number) {
-    const part = /\n|`+|<!--|<!doctype(?=\s)|<(\/?)([a-z][a-z0-9:-]*)(?=[\s/>])/gi;
+  function read_line(start: number, physical_end: number, is_code: boolean) {
+    const part = /\n|`+|!\[|<!--|<!doctype(?=\s)|<(\/?)([a-z][a-z0-9:-]*)(?=[\s/>])/gi;
     part.lastIndex = start;
     let words = '';
     let from = start;
@@ -132,6 +164,26 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[] } {
     for (let found = part.exec(text); found; found = part.exec(text)) {
       const at = found.index;
       if (found[0] === '\n') break;
+      if (found[0] === '![') {
+        IMAGE.lastIndex = at;
+        const image = is_code || text[at - 1] === '\\' ? null : IMAGE.exec(text);
+        if (!image) continue;
+        const [whole, name, space, reference] = image as unknown as [
+          string,
+          string,
+          string,
+          string,
+        ];
+        const from_reference = at + name.length + 4 + space.length;
+        part.lastIndex = at + whole.length;
+        images.push({
+          start: from_reference,
+          end: from_reference + reference.length,
+          name,
+          reference: reference.replace(/^<|>$/g, ''),
+        });
+        continue;
+      }
       if (found[0][0] === '`') {
         const end = code_end(found[0].length, part.lastIndex, line_end);
         if (end < 0) continue;
@@ -342,29 +394,38 @@ function starts_html(text: string, line: Line, tags: Tag[]): boolean {
 }
 
 /**
- * Give each piece of shown content another text. Everything else stays as it is, to the letter.
- * HTML pieces with only empty lines between them are one page.
+ * Give the HTML in a text another text, and each picture, film and page another reference.
+ * Everything else stays as it is, to the letter. HTML pieces with only empty lines between them
+ * are one page.
  */
-export function map_shown_content(
+export function map_content(
   text: string,
   change: {
     html: (html: string) => string;
-    file: (reference: string, name: string, line: string) => string;
+    /** Null leaves the reference as it is. */
+    file: (reference: string, name: string) => string | null;
+    chart?: () => void;
   },
 ): string {
-  const { lines, tags } = read_lines(text);
+  const { lines, tags, images } = read_lines(text);
   const failed = new Set<number>();
   const out: string[] = [];
+  let next_image = 0;
   const keep = (first: number, last: number) => {
-    for (const { start, end, next, in_fence } of lines.slice(first, last + 1)) {
-      const image = in_fence ? null : IMAGE_LINE.exec(text.slice(start, end));
-      if (image)
-        out.push(
-          change.file(image[3] ?? image[4]!, image[2]!, text.slice(start, end)),
-          text.slice(end, next),
-        );
-      else out.push(text.slice(start, next));
+    if (first > last) return;
+    let from = lines[first]!.start;
+    const { next: end } = lines[last]!;
+    if (change.chart)
+      for (const { opens_chart } of lines.slice(first, last + 1)) if (opens_chart) change.chart();
+    // The images before this place stand in HTML.
+    while (images[next_image] && images[next_image]!.start < from) next_image += 1;
+    for (let image; (image = images[next_image]) && image.start < end; next_image += 1) {
+      const to = change.file(image.reference, image.name);
+      if (to === null) continue;
+      out.push(text.slice(from, image.start), /[\s()<>]/.test(to) ? `<${to}>` : to);
+      from = image.end;
     }
+    out.push(text.slice(from, end));
   };
   for (let at = 0; at < lines.length;) {
     const pieces = starts_html(text, lines[at]!, tags)
@@ -406,6 +467,32 @@ export function page_name(html: string): string {
 export const image_line = (name: string, reference: string) => `![${name}](${reference})`;
 /** The name of a file that holds the whole text. Machine code carries no long text in a command. */
 export const LONG_TEXT = '=text';
-/** An image line shows these files in the proposal. Any other file on one stays a link. */
-export const is_shown_file = (path: string) =>
-  /\.(?:html?|png|jpe?g|gif|webp|avif|svg|mp4|mov|webm|m4v|ogv)$/i.test(path);
+
+/** False for a text of words alone, whatever its shape. */
+export function holds_content(text: string): boolean {
+  let holds = false;
+  const found = () => ((holds = true), '');
+  map_content(text, { html: found, file: found });
+  return holds;
+}
+/** Everything in a text that is not words or a link, with what to do. */
+export function not_words(text: string): string[] {
+  const problems: string[] = [];
+  map_content(text, {
+    html(html) {
+      const start = html.replace(/\s+/g, ' ').slice(0, 60);
+      problems.push(
+        `holds HTML: ${start}${start.length < html.length ? '…' : ''} Write it in words, or save it in artifacts/ and link to it: [Name](artifacts/page.html).`,
+      );
+      return html;
+    },
+    file(reference, name) {
+      problems.push(
+        `holds ${shown_kind(reference) ?? 'a picture'}: ${image_line(name, reference)} Write it in words, or link to it: [${name || 'Name'}](${reference}).`,
+      );
+      return null;
+    },
+    chart: () => void problems.push('holds a chart. Write it in words.'),
+  });
+  return problems;
+}

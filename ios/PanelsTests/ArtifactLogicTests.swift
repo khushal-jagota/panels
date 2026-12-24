@@ -5,6 +5,14 @@ import SwiftUI
 final class ArtifactLogicTests: XCTestCase {
     private let base = URL(string: "https://panels.example")!
 
+    // Risk: the image line of a page in a message is a name that opens nothing.
+    func testAnImageLineOfAPageOpensThePageInAMessage() throws {
+        let path = "/files/tickets/t_abcd2345/artifacts/page.html"
+        let document = ArtifactMarkdownDocument(source: "See ![The page](\(path)).", baseURL: base)
+        let link = try XCTUnwrap(document.inline.values.flatMap { $0.runs.compactMap(\.link) }.first)
+        XCTAssertEqual(link.absoluteString, base.absoluteString + path)
+    }
+
     func testInlineFileLinkResolvesAgainstHomeBeforeDeliveryToTheViewer() throws {
         let path = "/files/managers/m_demo/artifacts/setup.html"
         let value = InlineMarkdown.render("See [Setup and devices](\(path)).", baseURL: base)

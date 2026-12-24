@@ -7,7 +7,7 @@ import { htmlOf, insert, listOf, partAt, parentOf, type Side, type StageProposal
 export type PartKind = ProposalPart["kind"];
 export type PartFields = Readonly<Record<string, unknown>>;
 export const KIND_NAMES: Record<PartKind, string> = {
-  text: "Text", number: "Number", choice: "Choice", table: "Table", images: "Images", file: "File", html: "HTML", items: "Items"
+  text: "Text", number: "Number", choice: "Choice", table: "Table", images: "Images", file: "File", html: "HTML", items: "Items", anything: "Anything"
 };
 /** The server refuses a part without guidance. The Worker reads these words until a person writes better ones. */
 const STARTER_GUIDANCE: Record<PartKind, string> = {
@@ -18,7 +18,8 @@ const STARTER_GUIDANCE: Record<PartKind, string> = {
   images: "Show what the reader must see here.",
   file: "Give the file that the reader must have here.",
   html: "Draw what the reader must see here.",
-  items: "Give one item for each thing that the reader must know."
+  items: "Give one item for each thing that the reader must know.",
+  anything: "Show what the reader must know here."
 };
 const STARTER_FIELDS: Partial<Record<PartKind, PartFields>> = {
   choice: { options: ["Yes", "No"] },
@@ -33,12 +34,13 @@ const STARTER_FIELDS: Partial<Record<PartKind, PartFields>> = {
 };
 const summary = { id: SUMMARY, kind: "text", label: "Summary", guidance: STARTER_GUIDANCE.text } as ProposalPart;
 
-export const canAdd = (proposal: StageProposal, kind: PartKind, into: string): boolean => htmlOf(proposal) === null && !(into && kind === "items");
+export const canAdd = (proposal: StageProposal, kind: PartKind, into: string): boolean => htmlOf(proposal) === null && !(into && (kind === "items" || kind === "anything"));
 
 /** Adds a new part at the end, or beside `target`. `into` names the items that get it. A part does not take the
  *  ID of one that this page removed (`used`): with the same ID it would look like Undo of that removal. */
 export function addShape(proposal: StageProposal, kind: PartKind, used: ReadonlySet<string>, into = "", target?: string, side: Side = "after"): { proposal: StageProposal; path: string } {
-  const start: StageProposal = proposal.structure ? proposal : { structure: [summary] };
+  // Text alone makes a stage that takes words only. Any other shape stands under the words.
+  const start: StageProposal = proposal.structure || kind === "text" ? proposal : { structure: [summary] };
   const taken = new Set(listOf(start, into).map((part) => part.id));
   const pathOf = (name: string) => (into ? `${into}.${name}` : name);
   let id: string = kind;

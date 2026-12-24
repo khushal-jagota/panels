@@ -14,7 +14,7 @@ export type SimplePart = PartBase &
     | { readonly kind: 'choice'; readonly options: readonly string[] }
     | { readonly kind: 'table'; readonly columns: readonly string[] }
     | { readonly kind: 'images'; readonly min?: number; readonly max?: number }
-    | { readonly kind: 'file' | 'html' }
+    | { readonly kind: 'file' | 'html' | 'anything' }
   );
 export type ItemsPart = PartBase & {
   readonly kind: 'items';
@@ -24,6 +24,16 @@ export type ItemsPart = PartBase & {
 };
 export type ProposalPart = SimplePart | ItemsPart;
 export type ProposalStructure = readonly ProposalPart[];
+
+/** The shape of a stage that names none. */
+export const ANYTHING: ProposalStructure = [
+  { id: 'proposal', kind: 'anything', label: 'Proposal', guidance: '' },
+];
+export const shape_of = (stage: { readonly structure?: readonly unknown[] }): ProposalStructure =>
+  (stage.structure as ProposalStructure | undefined) ?? ANYTHING;
+/** One text is the whole proposal, so it needs no heading and no merge with the last one. */
+export const is_one_text = (structure: ProposalStructure): boolean =>
+  structure.length === 1 && ['text', 'anything'].includes(structure[0]!.kind);
 
 export type PartValue =
   | string
@@ -91,3 +101,11 @@ export interface ProposalCard {
   /** After an edit, the HTML parts are from before it. */
   readonly edited_at: number | null;
 }
+
+/** The card of a result whose text is all of it. The home sends no card for one. */
+export const card_of_text = (text: string): ProposalCard => ({
+  structure: ANYTHING,
+  design: null,
+  values: { [ANYTHING[0]!.id]: text },
+  edited_at: null,
+});

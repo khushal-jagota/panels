@@ -134,11 +134,11 @@ export interface WorkspaceFieldBody {
   field: string;
   value: string;
   revision: string;
-  /** Both are present when the result has parts. */
+  /** Both are absent when `value` is all of the result. */
   card?: ProposalCard;
   editable_text?: string;
-  /** The live pages that a free text shows, in its order. */
-  pages?: { address: string; name: string; byte_count: number }[];
+  /** The HTML that shows live in the result. */
+  pages?: { address: string; byte_count: number }[];
 }
 
 export interface BrokenTicketProjection {

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
+  import { card_of_text } from "../../../server/tickets/logic/proposal_parts/contracts.ts";
   import { queries } from "../lib/queryCatalogue";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
   import Button from "./Button.svelte";
   import InlineEdit from "./InlineEdit.svelte";
-  import MarkdownBlock from "./MarkdownBlock.svelte";
   import PartsEdit from "./proposalCard/PartsEdit.svelte";
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
   import ResourceState from "./ResourceState.svelte";
@@ -47,14 +47,14 @@
   {#if body !== undefined}
     {#if editing && draft && onSaveParts}
       <PartsEdit {draft} save={onSaveParts} />
-    {:else if card}
-      {#key field.data?.revision}<ProposalCard {card} />{/key}
-    {:else if editable && onSave}
+    {:else if editable && onSave && !card}
       <div class="ticket-field-value">
         <InlineEdit value={body} {draft} markdown multiline placeholder="Value..." {onSave} />
       </div>
+    {:else if body.trim()}
+      {#key card && field.data?.revision}<ProposalCard card={card ?? card_of_text(body)} />{/key}
     {:else}
-      <MarkdownBlock text={body} quiet={emptyText} />
+      <div class="quiet-line">{emptyText}</div>
     {/if}
   {/if}
 </ResourceState>

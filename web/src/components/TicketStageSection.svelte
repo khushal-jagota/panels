@@ -7,6 +7,7 @@
   import type { ComponentProps, Snippet } from "svelte";
   import "./pageKit/pageList.css";
   import { timingProgress } from "../lib/motion/timings";
+  import { card_of_text } from "../../../server/tickets/logic/proposal_parts/contracts.ts";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
@@ -104,7 +105,7 @@
         {#if proposal}
           <div class="proposal-prose" data-artifact-origin="proposal" out:keepProse>
             {#key proposalKey}
-              {#if proposal.card}<ProposalCard card={proposal.card} />{:else}<MarkdownBlock text={proposal.body} />{/if}
+              <ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />
             {/key}
           </div>
         {/if}

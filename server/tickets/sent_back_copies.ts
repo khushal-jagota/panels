@@ -15,7 +15,7 @@ import { file_type } from '../files/mime.ts';
 import { apply } from './core/apply.ts';
 import type { FileCopy, SentBackCopies } from './data/sent_back_files.ts';
 import { copies_due, sent_back_round } from './data/sent_back_files.ts';
-import { read_filed_texts } from './data/filed_texts.ts';
+import { has_current_filed_text, read_filed_texts } from './data/filed_texts.ts';
 import { read_ticket } from './data/index.ts';
 import { linked_files } from './logic/proposal_parts/linked_files.ts';
 import { proposal_file_folder } from './proposal_files.ts';
@@ -45,7 +45,7 @@ export async function copy_sent_back_files(
       operation_id,
       note_uploads: (attachments ?? []).map((file) => file.upload_id),
       paths: linked_files(ticket_id, ticket.field_values[field]!),
-      parts: round.stage.structure
+      parts: has_current_filed_text(sql, ticket, field)
         ? (read_filed_texts(sql, ticket_id).get(field)?.files ?? [])
         : [],
     };
