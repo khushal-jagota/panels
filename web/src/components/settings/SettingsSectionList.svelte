@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SETTINGS_GROUPS, settingsHref, type SettingsSection } from "../../lib/settings/address";
+  import { SETTINGS_GROUPS, settingsHref, settingsSectionLabel, type SettingsSection } from "../../lib/settings/address";
   import { openAddIPhone } from "../../lib/iphone/addIPhone.svelte";
   import SettingsSectionIcon from "./SettingsSectionIcon.svelte";
 
@@ -16,7 +16,7 @@
       {#each group as item (item.key)}
         <a class="settings-sections-item" href={settingsHref(item.key)} aria-current={section === item.key ? "page" : undefined} data-settings-section={item.key}>
           <SettingsSectionIcon section={item.key} />{item.label}
-          {#if page}<svg class="settings-sections-end" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5.5 6.5 6.5L9 18.5" /></svg>{/if}
+          {#if page}{@render end()}{/if}
         </a>
       {/each}
     </div>
@@ -25,8 +25,14 @@
     <button type="button" class="settings-sections-item settings-iphone-link" onclick={openAddIPhone} data-add-iphone-open>
       <SettingsSectionIcon section="iphone" />Add iPhone
     </button>
+    <a class="settings-sections-item" href={settingsHref("stickers")} aria-current={section === "stickers" ? "page" : undefined} data-settings-section="stickers">
+      <SettingsSectionIcon section="stickers" />{settingsSectionLabel("stickers")}
+      {#if page}{@render end()}{/if}
+    </a>
   </div>
 </nav>
+
+{#snippet end()}<svg class="settings-sections-end" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5.5 6.5 6.5L9 18.5" /></svg>{/snippet}
 
 <style>
   .settings-sections { display:flex; flex-direction:column; }

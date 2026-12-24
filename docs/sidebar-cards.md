@@ -21,12 +21,17 @@ Use the first applicable entry. Break ties in request order.
 4. A quiet status notice, such as a saved session.
 5. Setup for this device, then setup for other devices.
 6. Cleanup.
+7. The sticker offer.
 
 A Mac app that is too old for its home shows “Update Regular Staff” in place of a refresh, because it cannot open the newer screens. Update opens the bundled update page.
 
 A problem or version interrupts at once. After the interruption, the same step can return. Defer the next step until the app opens again. A width change or a new screen keeps the same choice.
 
 Keep the × visible on setup and cleanup steps, even on touch screens. Dismissal permanently hides that request on the device. Keep the action in Settings. Give each device its own stable request ID. Problems and versions have no ×.
+
+## The sticker offer
+
+“Your staff, on real stickers” opens Order stickers in Settings. It shows in the wide layout when the oldest Manager is two weeks old and the home has at least two Managers beside The Boss. It stays for one day from the moment it is on screen. Ignored, it returns after two months. A press or the × hides it on this device for good. `web/src/lib/stickers/offer.ts` holds the rule. It is the one card that is not about setup, and its picture shows real characters as stickers in place of the felt room.
 
 ## The felt room
 

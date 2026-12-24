@@ -2,7 +2,7 @@ import { parseUsageSelection } from "../usageAddress";
 
 /** Where a Settings page can be, and the address of each.
  *
- * Settings has thirteen sections in three groups. Agents, Workers, Packages, Devices and Machines also have a detail
+ * Settings has thirteen sections in three groups, and Order stickers under them. Agents, Workers, Packages, Devices and Machines also have a detail
  * page for one row, and Usage one for each of its tabs. Every other place reads this one list,
  * so the section list and the router cannot disagree about which sections exist.
  */
@@ -20,7 +20,8 @@ export type SettingsSection =
   | "machines"
   | "backends"
   | "github"
-  | "diagnostics";
+  | "diagnostics"
+  | "stickers";
 
 export type SettingsSectionDefinition = { key: SettingsSection; label: string };
 
@@ -30,7 +31,7 @@ export const SETTINGS_GROUPS: readonly (readonly SettingsSectionDefinition[])[] 
   [{ key: "usage", label: "Usage" }, { key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "github", label: "GitHub" }, { key: "diagnostics", label: "Diagnostics" }]
 ];
 
-export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = SETTINGS_GROUPS.flat();
+export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = [...SETTINGS_GROUPS.flat(), { key: "stickers", label: "Order stickers" }];
 
 export function settingsSectionLabel(section: SettingsSection): string {
   return SETTINGS_SECTIONS.find(item => item.key === section)?.label ?? section;

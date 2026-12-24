@@ -4,12 +4,12 @@ import { UPDATE_CONFIRMATION_MS } from "./updates/config";
 /** The felt pictures in assets/sidebar-cards, each named by its use. */
 export type SidebarPicture =
   | "cant-reach" | "back-again" | "update" | "add-iphone" | "iphone-added"
-  | "another-computer" | "notifications" | "old-iphone";
+  | "another-computer" | "notifications" | "old-iphone" | "stickers";
 export const pictureUrl = (picture: SidebarPicture) => `/assets/sidebar-cards/${picture}.webp`;
 
 export type SidebarCard = {
   id: string;
-  kind: "problem" | "version" | "step" | "cleanup" | "notice";
+  kind: "problem" | "version" | "step" | "cleanup" | "offer" | "notice";
   size: "large" | "medium" | "slim";
   picture?: SidebarPicture;
   title: string;
@@ -34,7 +34,7 @@ export const sidebarRequests = writable<Record<string, SidebarCard>>({});
 const leaves = (card: SidebarCard) => card.phase === "done" && !card.done?.action;
 
 export function isStep(card: SidebarCard) {
-  return card.kind === "step" || card.kind === "cleanup";
+  return card.kind === "step" || card.kind === "cleanup" || card.kind === "offer";
 }
 
 function priority(card: SidebarCard) {
@@ -45,6 +45,7 @@ function priority(card: SidebarCard) {
     case "notice": return 3;
     case "step": return card.otherDevice ? 5 : 4;
     case "cleanup": return 6;
+    case "offer": return 7;
   }
 }
 
