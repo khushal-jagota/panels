@@ -1581,6 +1581,21 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     await vi.waitFor(() => expect(assignment()!.closed_at_ms).not.toBeNull());
     expect(gone).toHaveBeenCalled();
     await lease_adds_no_stop();
+
+    // Loading the first closed run must not decode another conversation's invalid counter.
+    f.database.write((tx) => {
+      expect(
+        tx.run(
+          "UPDATE machine_runs SET turn_number=9007199254740992 WHERE conversation_id=? AND stop_state='closed'",
+          [next_conversation_id!],
+        ).changes,
+      ).toBe(1);
+    });
+    f.core.conversations.delete(first_conversation_id);
+    expect(f.core.conversation_state(first_conversation_id)?.last_ended_turn_token).toEqual({
+      conversation_id: first_conversation_id,
+      turn_number: 1,
+    });
   };
   // A Worker that never ran, or whose first message has no certain answer, starts again at once.
   const check_restart_without_a_worker = async () => {

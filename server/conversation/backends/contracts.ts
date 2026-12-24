@@ -590,10 +590,11 @@ export interface BackendChildFactory {
     message_files: ConversationMessageFiles;
   }): BackendChild;
 }
+export type RetainedRunSelection = 'open' | { readonly conversation_id: string };
 export interface RetainedBackendChildFactory extends BackendChildFactory {
   recover(
     reference: ChildReference,
     options?: { event_sink?: BackendEventSink | null },
   ): BackendChild | null;
-  retained_runs(): readonly RetainedBackendRun[];
+  retained_runs(selection?: RetainedRunSelection): readonly RetainedBackendRun[];
 }
