@@ -55,13 +55,13 @@ struct MachinesView: View {
                     if machine.isHome == true { Text("Home").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint) }
                 }
                 (Text(machine.isAway ? "Away" : "Available").foregroundStyle(machine.isAway ? PanelsTheme.PageKit.attention : PanelsTheme.muted)
-                    + Text(" · " + machine.workLine).foregroundStyle(PanelsTheme.muted))
+                    + Text(" " + machine.workLine).foregroundStyle(PanelsTheme.muted))
                     .font(PanelsTheme.TypeScale.small)
                 ForEach(notices, id: \.text) { notice in
                     Text(notice.text).font(PanelsTheme.TypeScale.small)
                         .foregroundStyle(notice.needsAttention ? PanelsTheme.PageKit.attention : PanelsTheme.muted)
                 }
-            }.systemCopyText(([machine.name, (machine.isAway ? "Away · " : "Available · ") + machine.workLine] + notices.map(\.text)).joined(separator: "\n"))
+            }.systemCopyText(([machine.name, (machine.isAway ? "Away, " : "Available, ") + machine.workLine] + notices.map(\.text)).joined(separator: "\n"))
         } menu: {
             if editing != machine.machineId { menu(machine, move: move) }
         } below: {

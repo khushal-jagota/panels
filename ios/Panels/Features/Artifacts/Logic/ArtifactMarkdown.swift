@@ -6,6 +6,8 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
     let kind: Kind
     let text: String
     var chart: ArtifactChart? = nil
+    /// The block is a line with only this picture, film or page, so it has no text.
+    var shown: ShownMedia? = nil
 
     static func parse(_ source: String) -> [Self] {
         var blocks: [Self] = []
@@ -125,6 +127,36 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
     }
 }
 
+/// What a proposal shows between its words.
+enum ShownMedia: Equatable {
+    /// HTML that the home keeps for the proposal.
+    case page(address: String, name: String)
+    case media(ArtifactTarget)
+    case file(ConversationFileLink)
+
+    private static let pagePath = #"^/files/tickets/[^/\s()?]+/filed/[^/\s()?]+/[^/\s()?]+\.html?$"#
+
+    /// The home sends the image line of a page as a link with a mark (`server/ios_compatibility/shown_pages.ts`).
+    /// Without the mark, a link stays a link.
+    static func page(_ url: URL, isImage: Bool, name: String, baseURL: URL) -> Self? {
+        guard ArtifactLink.sameServer(url, baseURL), let parts = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              isImage ? parts.query == nil : ["shown=named", "shown=unnamed"].contains(parts.query),
+              parts.percentEncodedPath.range(of: pagePath, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        return .page(address: parts.percentEncodedPath, name: parts.query == "shown=unnamed" ? "" : name)
+    }
+
+    /// The picture, film or page of a line that holds nothing else.
+    init?(line: String, baseURL: URL) {
+        guard let match = line.wholeMatch(of: /\s*(!?)\[((?:\\.|[^\\\]]|\](?!\())*)\]\(([^()\s]+)\)\s*/),
+              let url = URL(string: String(match.3), relativeTo: baseURL)?.absoluteURL else { return nil }
+        let isImage = !match.1.isEmpty, name = String(InlineMarkdown.render(String(match.2), baseURL: nil).characters)
+        if let page = Self.page(url, isImage: isImage, name: name, baseURL: baseURL) { self = page }
+        else if isImage, let target = ArtifactTarget.from(url, baseURL: baseURL, title: name.isEmpty ? nil : name),
+                ArtifactInlineMedia.isPhoto(target) || ArtifactInlineMedia.isVideo(target) { self = .media(target) }
+        else { return nil }
+    }
+}
+
 enum MarkdownTableColumns {
     static func widths(minimum: [Double], natural: [Double], available: Double) -> [Double] {
         let natural = zip(minimum, natural).map { max($0, $1) }
@@ -142,13 +174,19 @@ struct ArtifactMarkdownDocument {
     let tables: [Int: [[AttributedString]]]
     let media: [ArtifactTarget]
     let files: [ConversationFileLink]
+    /// What stands between the words of a block shows under the block.
+    let under: [Int: [ShownMedia]]
 
-    init(source: String, baseURL: URL) {
-        blocks = ArtifactMarkdownBlock.parse(source)
+    init(source: String, baseURL: URL, inPlace: Bool = false) {
+        let parsed = ArtifactMarkdownBlock.parse(source)
+        blocks = inPlace ? Self.withShownLines(parsed, baseURL: baseURL) : parsed
         var inline: [Int: AttributedString] = [:]
         var tables: [Int: [[AttributedString]]] = [:]
         var prose: [AttributedString] = []
-        for block in blocks where block.kind != .code && block.kind != .rule {
+        var under: [Int: [ShownMedia]] = [:]
+        for block in blocks where block.kind != .code && block.kind != .rule && block.shown == nil {
+            let before = prose.count
+            defer { if inPlace { under[block.id] = ArtifactInlineMedia.shown(in: Array(prose[before...]), baseURL: baseURL) } }
             if let rows = block.tableRows {
                 let cells = rows.map { $0.map { InlineMarkdown.render($0, baseURL: baseURL) } }
                 tables[block.id] = cells; prose += cells.joined()
@@ -159,7 +197,30 @@ struct ArtifactMarkdownDocument {
         }
         self.inline = inline
         self.tables = tables
+        self.under = under
         (media, files) = ArtifactInlineMedia.targets(in: prose, baseURL: baseURL)
+    }
+
+    /// Each line of a paragraph that is only a picture, film or page becomes its own block.
+    private static func withShownLines(_ parsed: [ArtifactMarkdownBlock], baseURL: URL) -> [ArtifactMarkdownBlock] {
+        var blocks: [ArtifactMarkdownBlock] = []
+        func add(_ kind: ArtifactMarkdownBlock.Kind, _ text: String, chart: ArtifactChart? = nil, shown: ShownMedia? = nil) {
+            blocks.append(.init(id: blocks.count, kind: kind, text: text, chart: chart, shown: shown))
+        }
+        for block in parsed {
+            guard block.kind == .paragraph, block.text.contains("]("), block.tableRows == nil else {
+                add(block.kind, block.text, chart: block.chart)
+                continue
+            }
+            var words: [String] = []
+            func flush() { if !words.isEmpty { add(.paragraph, words.joined(separator: "\n")); words = [] } }
+            for line in block.text.components(separatedBy: "\n") {
+                if let shown = ShownMedia(line: line, baseURL: baseURL) { flush(); add(.paragraph, "", shown: shown) }
+                else { words.append(line) }
+            }
+            flush()
+        }
+        return blocks
     }
 }
 
@@ -242,31 +303,41 @@ enum ArtifactInlineMedia {
 
     /// Code and charts never reach here, so literal text cannot load a photo.
     static func targets(in prose: [AttributedString], baseURL: URL) -> ([ArtifactTarget], [ConversationFileLink]) {
-        var files: [ConversationFileLink] = []
-        var result: [ArtifactTarget] = []
+        let shown = shown(in: prose, baseURL: baseURL)
+        return (shown.compactMap { if case .media(let target) = $0 { target } else { nil } },
+                shown.compactMap { if case .file(let file) = $0 { file } else { nil } })
+    }
+
+    static func shown(in prose: [AttributedString], baseURL: URL) -> [ShownMedia] {
+        var result: [ShownMedia] = []
         var seen = Set<String>()
         for rich in prose {
             var link: URL?
+            var isImage = false
             var label = ""
             func appendLink() {
                 guard let link else { return }
                 if let file = ConversationFileLink(link, baseURL: baseURL, label: label) {
-                    if seen.insert(file.id).inserted { files.append(file) }
+                    if seen.insert(file.id).inserted { result.append(.file(file)) }
+                    return
+                }
+                if let page = ShownMedia.page(link, isImage: isImage, name: label, baseURL: baseURL) {
+                    result.append(page)
                     return
                 }
                 guard let target = ArtifactTarget.from(link, baseURL: baseURL, title: label),
                       isPhoto(target) || isVideo(target), seen.insert(target.id).inserted else { return }
-                result.append(target)
+                result.append(.media(target))
             }
             for run in rich.runs {
                 let url = run.link ?? run.imageURL
                 if url != link {
-                    appendLink(); link = url; label = ""
+                    appendLink(); link = url; isImage = run.link == nil; label = ""
                 }
                 if url != nil { label += String(rich[run.range].characters) }
             }
             appendLink()
         }
-        return (result, files)
+        return result
     }
 }

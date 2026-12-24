@@ -421,6 +421,7 @@ export type LeaseRequest = {
   recorded_usage?: boolean;
   removes_itself?: boolean;
   simulator_public_key?: string;
+  starts_reviewers?: boolean;
   ticket_previews?: boolean;
   waiting_conversations: WaitingConversation[];
   waiting_conversations_truncated: boolean;

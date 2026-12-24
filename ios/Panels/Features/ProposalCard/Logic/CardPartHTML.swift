@@ -28,7 +28,7 @@ struct CardPartHTML {
             return "<div class=\"sp-images\" data-as=\"\(form.rawValue)\"><div class=\"sp-track\">\(figures.joined())</div></div>"
         case .file:
             return "<a class=\"sp-file\" href=\"\(escapedHTML(value["address"].text))\"><svg class=\"sp-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M4 2.5h5L12.5 6v7.5H4zM9 2.5V6h3.5\"/></svg>"
-                + "<span>\(escapedHTML(part.label))</span><small>\(escapedHTML(value["name"].text)) · \(cardByteSize(value["byte_count"].number ?? 0))</small></a>"
+                + "<span>\(escapedHTML(part.label))</span><small>\(escapedHTML(value["name"].text)) \(cardByteSize(value["byte_count"].number ?? 0))</small></a>"
         case .html:
             return "<iframe data-panels-frame title=\"\(escapedHTML(part.label))\" sandbox=\"\(SealedPage.seal)\" srcdoc=\"\(escapedHTML(page(value["address"].text)))\"></iframe>"
         case .items:

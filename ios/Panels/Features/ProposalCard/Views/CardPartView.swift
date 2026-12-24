@@ -32,34 +32,53 @@ private struct CardLabel: View {
 private struct CardHTMLPart: View {
     let drawn: DrawnPart
     let isSmall: Bool
-    @State private var frame: SealedFrame?
-    @State private var isFull = false
     @Environment(\.cardPlace) private var place
 
     var body: some View {
+        if let place {
+            LiveHTMLPart(address: drawn.value["address"].text, label: drawn.label, title: drawn.part.label, isSmall: isSmall,
+                         note: place.isEdited ? CardPartHTML.editedNote : nil, home: place.home, files: place.files)
+        }
+    }
+}
+
+/// HTML of a Worker, live in its place.
+struct LiveHTMLPart: View {
+    let address: String
+    let label: String?
+    let title: String
+    var isSmall = false
+    var note: String? = nil
+    /// HTML in a text can be a whole page with its own look.
+    var inText = false
+    let home: URL
+    let files: CardFiles
+    @State private var frame: SealedFrame?
+    @State private var isFull = false
+    @Environment(\.pageSizes) private var sizes
+
+    var body: some View {
+        let canOpen = frame?.webView != nil && frame?.isShown == true
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                if let label = drawn.label { CardLabel(label: label, isSmall: isSmall) }
+                if let label { CardLabel(label: label, isSmall: isSmall) }
                 Spacer(minLength: 0)
-                if frame?.webView != nil {
-                    Button { isFull = true } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.footnote).foregroundStyle(PanelsTheme.Web.tertiary)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).padding(.vertical, -12).padding(.trailing, -14)
-                    .accessibilityLabel("Show \(drawn.part.label) on the full screen")
+                // It keeps its space before the page shows, so nothing moves.
+                Button { isFull = true } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.footnote).foregroundStyle(PanelsTheme.Web.tertiary)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain).padding(.vertical, -12).padding(.trailing, -14)
+                .accessibilityLabel("Show \(title) on the full screen")
+                .opacity(canOpen ? 1 : 0).disabled(!canOpen).accessibilityHidden(!canOpen)
             }
-            if place?.isEdited == true {
-                Text(CardPartHTML.editedNote).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
-            }
-            if let frame, let place {
-                let address = drawn.value["address"].text
-                SealedHTMLView(frame: frame, title: drawn.part.label, holds: .part, isFull: $isFull,
-                               read: { _ in try await place.files.html(address) }) { EmptyView() }
-            } else { Color.clear.frame(height: 120) }
+            if let note { Text(note).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary) }
+            if let frame {
+                SealedHTMLView(frame: frame, title: title, holds: inText ? .page : .part, size: sizes[address] ?? 0, isFull: $isFull,
+                               read: { _ in try await files.html(address) }) { EmptyView() }
+            } else { Color.clear.frame(height: SealedFrame.partHeight) }
         }
-        .onAppear { if frame == nil, let place { frame = SealedFrame(page: .bundled, home: place.home) } }
+        .onAppear { if frame == nil { frame = SealedFrame(page: .bundled, home: home, address: address) } }
     }
 }
 
@@ -73,7 +92,7 @@ private struct CardValue: View {
         let part = drawn.part, value = drawn.value
         switch part.kind {
         case .text:
-            if let place { PanelsMarkdown(source: value.text, baseURL: place.home, emphasizesFirstParagraph: drawn.lead) }
+            if let place { PanelsMarkdown(source: value.text, baseURL: place.home, emphasizesFirstParagraph: drawn.lead, inPlace: true) }
         case .number, .choice:
             let number = CardNumber(part, value.text)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -87,7 +106,7 @@ private struct CardValue: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "doc").font(.footnote).foregroundStyle(PanelsTheme.Web.tertiary)
                     Text(part.label).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize).foregroundStyle(PanelsTheme.Web.text)
-                    Text("\(value["name"].text) · \(cardByteSize(value["byte_count"].number ?? 0))")
+                    Text("\(value["name"].text) \(cardByteSize(value["byte_count"].number ?? 0))")
                         .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                 }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).padding(.vertical, -8)

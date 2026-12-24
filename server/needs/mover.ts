@@ -31,6 +31,7 @@ import {
 } from '../conversation/contracts.ts';
 import { AUTOMATIC_START_INTERVAL_SECONDS } from '../conversation/start_admission/config.ts';
 import { text_message_content } from '../conversation/message_content.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import {
@@ -70,6 +71,8 @@ import * as needs from './data.ts';
 export const NOTICE_SENDER_LABEL = 'Regular Staff';
 /** Each try has a new submission. The recipient keeps one place in the line of starts. */
 const NOTICE_PREPARATION_PREFIX = 'notice_preparation:';
+/** Waits double from 5 seconds, so the fifth failed start in a row hands the review over. */
+const LONGEST_REVIEW_WAIT_SECONDS = 40;
 
 export interface MoverOptions {
   database: Database;
@@ -118,6 +121,8 @@ interface NoticeRoute {
   readonly send: (current: string | null) => Promise<conversation_start.DeliveredMessage>;
 }
 
+const MAY_NOT_HAVE_ARRIVED = 'Its message can have failed to arrive.';
+
 type NoticeOutcome = 'sent' | 'not_sent' | 'no_start_place';
 
 /** An agent that cannot start does not decide, so the Ticket's supervisor takes its review. */
@@ -144,10 +149,17 @@ async function deliver_notices(
   } catch (error) {
     if (!options.signal.aborted && !(error instanceof ConversationStartAborted))
       owned_database(options.database, options.assert_database_owned).write((tx) => {
-        needs.submission_failed(tx, submission.submission_id, options.clock.nowUnix());
+        const now = options.clock.nowUnix();
+        const wait = needs.submission_failed(tx, submission.submission_id, now);
+        const hand_over = (reason: string) =>
+          hand_over_review(tx, submission.recipient, reason, now);
         // Another try of the same choice fails too, such as one whose model is turned off now.
-        if (error instanceof PlannerError && error.code !== 'retry_later')
-          hand_over_review(tx, submission.recipient, error.message, options.clock.nowUnix());
+        if (error instanceof PlannerError && error.code !== 'retry_later') hand_over(error.message);
+        else if (wait === null) hand_over(MAY_NOT_HAVE_ARRIVED);
+        else if (!(error instanceof PlannerError) && wait > LONGEST_REVIEW_WAIT_SECONDS)
+          hand_over(
+            `It could not start. ${error instanceof Error ? error.message : String(error)}`,
+          );
       });
     throw error;
   }
@@ -276,7 +288,11 @@ async function send_submission(
       return 'not_sent';
     }
     // Saved settings name a backend this build lacks. The notices wait for a new choice.
-    if (error instanceof PlannerError && error.message === 'unknown agent backend') {
+    if (
+      recipient.kind !== 'reviewer' &&
+      error instanceof PlannerError &&
+      error.message === 'unknown agent backend'
+    ) {
       database.write((tx) => needs.submission_failed(tx, submission.submission_id, now()));
       return 'not_sent';
     }
@@ -292,6 +308,19 @@ async function send_submission(
         check();
         // A recipient that is about to stop refuses every message. Its notices wait: it can stay.
         if (database.read((sql) => recipient_lifecycle(sql, recipient).retiring)) {
+          database.write(
+            (tx) => needs.return_submission(tx, submission.submission_id, now(), { wait: 'short' }),
+            { changeSignal: 'silent' },
+          );
+          return 'not_sent';
+        }
+        // Older machine code would start the agent as the Ticket's Worker. The review waits for
+        // the machine's update.
+        if (
+          recipient.kind === 'reviewer' &&
+          database.read((sql) => read_presence(sql, route.machine_id))?.lease?.starts_reviewers !==
+            true
+        ) {
           database.write(
             (tx) => needs.return_submission(tx, submission.submission_id, now(), { wait: 'short' }),
             { changeSignal: 'silent' },
@@ -361,7 +390,7 @@ async function send_submission(
         if (fate instanceof PromptDeliveryUncertain) {
           database.write((tx) => {
             needs.settle_submission(tx, submission.submission_id, 'uncertain', now());
-            hand_over_review(tx, recipient, 'Its message can have failed to arrive.', now());
+            hand_over_review(tx, recipient, MAY_NOT_HAVE_ARRIVED, now());
           });
           return 'not_sent';
         }

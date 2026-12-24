@@ -507,7 +507,7 @@ private struct SidebarUsageAccount: View {
         .panelsScaledFont(size: PanelsTheme.Web.smallSize)
         .frame(minHeight: 24)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(window.label)
+        .accessibilityLabel(window.name)
         .accessibilityValue(reading.voiceOver)
     }
 }

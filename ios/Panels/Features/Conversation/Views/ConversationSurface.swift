@@ -241,7 +241,7 @@ struct ConversationSurface: View {
                     }
             }
             if readOnly {
-                Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
+                Text("Historical conversation, read only").textSelection(.enabled).font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.faint).padding()
             } else if case .manager(let id) = owner, let archivedAt {
                 ArchivedManagerLine(managerID: id, archivedAt: archivedAt).transition(.opacity)

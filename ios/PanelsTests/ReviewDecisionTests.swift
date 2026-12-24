@@ -789,7 +789,7 @@ import UniformTypeIdentifiers
         XCTAssertNil(work.proposal); XCTAssertNil(work.approval); XCTAssertNil(work.guidance)
         XCTAssertEqual(work.ticketTitle, decision.ticket?.title)
         XCTAssertEqual(work.proposalFieldLabel, "Proposal")
-        XCTAssertEqual(work.note, "Not sent · the visible proposal changed; read it again before sending it back")
+        XCTAssertEqual(work.note, "Not sent. The visible proposal changed; read it again before sending it back")
         let proposal = try XCTUnwrap(decision.proposal)
         let server = LocalStore.server(api.baseURL)
         for (id, ticketID, field, proposalID, created, state) in [
@@ -884,7 +884,7 @@ import UniformTypeIdentifiers
         func decide(_ id: String, _ version: Int, _ state: PendingWork.State = .waiting) throws {
             try Outbox.shared.save(PendingWork(id: id, created: .now, kind: .sendBack, ticketID: item.ticketId,
                 proposal: proposal(version), guidance: note(version), draftID: box(version)), server: server)
-            if state != .waiting { try LocalStore.shared.outgoing.settle(server: server, id: id, state: state, note: "Not sent · the visible proposal changed") }
+            if state != .waiting { try LocalStore.shared.outgoing.settle(server: server, id: id, state: state, note: "Not sent. The visible proposal changed") }
         }
         func update(_ cards: [ReviewItem]) {
             savedWork.refresh(server)
@@ -906,7 +906,7 @@ import UniformTypeIdentifiers
         let review = try await refusedNote()
         try review.decide("old", 1)
         review.update([review.card(2)]); review.session.startPass(.new)
-        try LocalStore.shared.outgoing.settle(server: review.server, id: "old", state: .failed, note: "Not sent · changed")
+        try LocalStore.shared.outgoing.settle(server: review.server, id: "old", state: .failed, note: "Not sent. Changed")
         review.update([review.card(2)])
         XCTAssertEqual(review.session.shown?.id, review.card(2).id)
         XCTAssertNil(review.reason, "Nothing changes under the reader")
@@ -1128,7 +1128,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(ReviewStub.state.protectedWrites.count, 1)
         let saved = try XCTUnwrap(Outbox(store: LocalStore(url: url)).entries(server).first)
         XCTAssertEqual(saved.state, .failed)
-        XCTAssertEqual(saved.note, "Not sent · the visible proposal changed; read it again before sending it back")
+        XCTAssertEqual(saved.note, "Not sent. The visible proposal changed; read it again before sending it back")
         XCTAssertEqual(saved.protectedDecisionBody, body)
         XCTAssertNil(saved.guidance)
         XCTAssertEqual(ReviewStub.state.protectedRequests.map(\.httpMethod), ["GET", "POST"])

@@ -111,9 +111,9 @@ struct ConversationDelivery: Decodable, Sendable {
     var accepted: Bool { ["accepted", "recorded", "started", "injected", "queued"].contains(fate) }
     static let savedSessionMissingReason = "The saved session is missing."
     static let savedSessionMissing = savedSessionMissingReason + " Start a new conversation to go on."
-    static func suppressedNote(_ reason: String?) -> String { "Not delivered · \(reason ?? "no longer applicable")" }
+    static func suppressedNote(_ reason: String?) -> String { Undelivered.note("Not delivered", reason ?? "no longer applicable") }
     static func refusalNote(_ reason: String?, detail: String? = nil) -> String {
-        "Not delivered · " + ((reason == "attachment_not_supported" ? nil : detail) ?? refusalText(reason))
+        Undelivered.note("Not delivered", (reason == "attachment_not_supported" ? nil : detail) ?? refusalText(reason))
     }
     static func refusalText(_ reason: String?) -> String {
         switch reason {

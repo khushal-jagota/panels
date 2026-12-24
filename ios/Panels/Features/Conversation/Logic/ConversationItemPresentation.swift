@@ -116,7 +116,7 @@ enum ConversationItemPresentation {
         case "model_resolution_failed": "The Worker's model is unavailable"
         default: ConversationDelivery.refusalText(body.reason)
         }
-        return undeliveredLine("Not delivered · " + reason).words
+        return undeliveredLine(Undelivered.note("Not delivered", reason)).words
     }
 
     static func stepDecision(_ decision: ConversationBody.StepDecision) -> ConversationItemLine {
@@ -194,7 +194,7 @@ enum ConversationItemPresentation {
         case "always allow", "allow always": return "Permission always allowed"
         case "deny", "reject", "reject once", "deny once": return "Permission denied"
         case "always deny", "reject always", "always reject": return "Permission always denied"
-        default: return "Permission · \(answered)"
+        default: return "Permission: \(answered)"
         }
     }
 
@@ -218,7 +218,7 @@ enum ConversationItemPresentation {
         case "model_changed":
             var parts = [body.model.flatMap { ModelName.display($0, in: backend) } ?? "the backend's own model"]
             if let effort = body.reasoningEffort, !effort.isEmpty { parts.append(effort.prefix(1).uppercased() + effort.dropFirst()) }
-            return .init(mark: .icon(.model), words: "Model changed to " + parts.joined(separator: " · "))
+            return .init(mark: .icon(.model), words: "Model changed to " + parts.joined(separator: " "))
         case "context_compacted": return .init(mark: .icon(.compact), words: "Context compacted")
         case "agent_turn_started": return body.reason.map { .init(mark: .dot, words: $0) }
         case "turn_stopped": return .init(mark: .icon(.stop), words: "Stopped before it finished")
@@ -284,8 +284,8 @@ enum ConversationItemPresentation {
     static let discardedNote = "discarded without being delivered"
 
     static func undeliveredLine(_ note: String) -> (failed: Bool, words: String) {
-        guard let range = note.range(of: #"^Not (?:delivered|sent)(?:\s*·\s*)?"#, options: .regularExpression) else { return (false, note) }
+        guard let range = note.range(of: #"^Not (?:delivered|sent)(?:\s*[·.]\s*)?"#, options: .regularExpression) else { return (false, note) }
         let reason = note[range.upperBound...].trimmingCharacters(in: .whitespaces)
-        return (true, reason.isEmpty ? "Not delivered" : "Not delivered · " + reason.prefix(1).uppercased() + reason.dropFirst())
+        return (true, reason.isEmpty ? "Not delivered" : Undelivered.note("Not delivered", reason))
     }
 }

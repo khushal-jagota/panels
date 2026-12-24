@@ -21,7 +21,8 @@ import {
   type WebContents,
   type MenuItemConstructorOptions,
 } from 'electron';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, parse } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   ADDRESS_PAGE_HOST,
@@ -995,10 +996,22 @@ function applicationMenu(): Menu {
   return menu;
 }
 
+/** Pictures that a page made go to Downloads without a dialog each, as in a browser. */
+function savePagePicturesToDownloads(): void {
+  session.defaultSession.on('will-download', (_event, item) => {
+    if (!item.getURL().startsWith('blob:')) return;
+    const folder = app.getPath('downloads'), { name, ext } = parse(item.getFilename());
+    let path = join(folder, name + ext);
+    for (let copy = 1; existsSync(path); copy++) path = join(folder, `${name} (${copy})${ext}`);
+    item.setSavePath(path);
+  });
+}
+
 void app.whenReady().then(async () => {
   if (!await prepareApplicationLocation()) return;
   handleAppScheme({ compare: () => compareServer(serverChangeHost), lost: serverLost });
   answerPermissionRequests();
+  savePagePicturesToDownloads();
   powerMonitor.on('resume', () => {
     const resumedAt = Date.now();
     serverLost();

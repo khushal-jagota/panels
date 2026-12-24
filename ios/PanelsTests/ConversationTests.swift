@@ -834,10 +834,10 @@ struct StubUploads {
         XCTAssertEqual(said(try call("Read", "Read", #"{"file_path":"/srv/panels/server/conversation/record/data/store.ts"}"#, "1\tx")), ["Read", "…/data/store.ts", nil])
         XCTAssertEqual(said(try call("Write", "Write", #"{"file_path":"/srv/p/web/src/x/search.ts"}"#, "File created successfully at: /srv/p/web/src/x/search.ts")), ["Created", "…/x/search.ts", nil])
         XCTAssertEqual(said(try call("WebFetch", "WebFetch", #"{"url":"https://www.sqlite.org/fts5.html#the_bm25_function","prompt":"x"}"#, "y"))[0...1], ["Fetched", "sqlite.org/fts5.html#the_bm25_function"])
-        XCTAssertEqual(said(try call("mcp__github__search_code", "other", #"{"q":"x"}"#, "hit"))[0...1], ["Used", "github · search_code"])
+        XCTAssertEqual(said(try call("mcp__github__search_code", "other", #"{"q":"x"}"#, "hit"))[0...1], ["Used", "github search_code"])
         let todos = #"{"todos":[{"content":"Schema step","status":"completed","activeForm":"Writing the schema step"},{"content":"Ranking query","status":"in_progress","activeForm":"Writing the query"},{"content":"Route","status":"pending","activeForm":"Adding the route"}]}"#
         let todo = ConversationToolPresentation.line(try call("TodoWrite", "think", todos, "Todos have been modified successfully."))
-        XCTAssertEqual([todo.label, todo.preview], ["Updated to-dos", "1 of 3 done · Writing the query"])
+        XCTAssertEqual([todo.label, todo.preview], ["Updated to-dos", "1 of 3 done. Writing the query"])
         XCTAssertEqual(todo.ownDetail, .some("✓ Schema step\n→ Ranking query\n○ Route"))
         XCTAssertFalse(todo.previewIsLiteral)
         // A search that exits 1 with no output found nothing; one that said why failed.
@@ -1173,13 +1173,14 @@ struct StubUploads {
         png.count = ConversationImagePreparation.maximumImageBytes / 2 + 1
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         try png.write(to: file)
-        let photo = try await ConversationImagePreparation.readSharedPhoto(file)
+        let shared = try await ConversationImagePreparation.prepareSharedPhoto(file,
+            budget: ConversationImagePreparation.maximumImageBytes / 2, previewPixels: 270, in: LocalStore.directory)
         try FileManager.default.removeItem(at: file)
-        let shared = try await ConversationImagePreparation.prepareSharedPhotos([photo, photo], in: LocalStore.directory)
+        let photo = ConversationImagePreparation.Photo(data: png, mediaType: "image/png", fileName: "Photo.png")
         let composer = try await ConversationImagePreparation.prepare(
             [photo.piece(in: LocalStore.directory), photo.piece(in: LocalStore.directory)], in: LocalStore.directory)
-        XCTAssertEqual(shared.count, 2)
-        let result = try Self.readJPEG(XCTUnwrap(shared.first))
+        XCTAssertEqual(shared.preview.width, 270)
+        let result = try Self.readJPEG(shared.piece)
         XCTAssertEqual(result.width, 4096)
         let actual = try Self.pixels(result)
         let expected = try Self.pixels(Self.readJPEG(XCTUnwrap(composer.first)))
@@ -1327,7 +1328,7 @@ struct StubUploads {
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
         XCTAssertEqual(model.heldPrompts.map(\.heldPromptId), ["held-1"])
         XCTAssertEqual(model.heldPrompts.first?.queueSender, "Release notes")
-        XCTAssertEqual(model.heldPrompts.first?.queueLabel, "See · Garden.png · Notes.txt")
+        XCTAssertEqual(model.heldPrompts.first?.queueLabel, "See, Garden.png, Notes.txt")
         XCTAssertTrue(model.rows.isEmpty, "A held message is not refused and draws no row")
         // Risk: the row arrives before the next read of the queue, and the message shows in the
         // tray and in the thread.
@@ -1370,7 +1371,7 @@ struct StubUploads {
             return ConversationItemPresentation.statusLine(body, turnDuration: nil, backend: card)?.words
         }
         let card = try Self.modelCard()
-        XCTAssertEqual(try words(#"{"kind":"model_changed","model":"family-9-1","reasoning_effort":"high"}"#, card), "Model changed to Family 9.1 · High")
+        XCTAssertEqual(try words(#"{"kind":"model_changed","model":"family-9-1","reasoning_effort":"high"}"#, card), "Model changed to Family 9.1 High")
         XCTAssertEqual(try words(#"{"kind":"model_changed","model":"claude-opus-5-6"}"#, nil), "Model changed to Claude Opus 5.6")
         XCTAssertEqual(try words(#"{"kind":"model_changed"}"#, card), "Model changed to the backend's own model", "The line does not name a default that the server did not name")
     }
@@ -1462,9 +1463,9 @@ struct StubUploads {
 
     func testAFailedMessageOffersAnotherModelInTheNewAndTheOldWords() {
         for note in ["the backend did not start", "the selected model is unavailable", "The backend could not start", "model is unavailable"] {
-            XCTAssertTrue(Undelivered(cause: .refused, note: "Not delivered · " + note).actions.contains(.chooseModel), note)
+            XCTAssertTrue(Undelivered(cause: .refused, note: "Not delivered. " + note).actions.contains(.chooseModel), note)
         }
-        XCTAssertFalse(Undelivered(cause: .refused, note: "Not delivered · it was stopped before the agent got it").actions.contains(.chooseModel))
+        XCTAssertFalse(Undelivered(cause: .refused, note: "Not delivered. It was stopped before the agent got it").actions.contains(.chooseModel))
     }
 
     /// Risk: the sign sends a message that the agent refuses again because of its file.
@@ -2135,10 +2136,10 @@ struct StubUploads {
                        "Field names keep their spelling, and the server applies the one trim rule")
         XCTAssertEqual(draft.fields, [:], "A save leaves no value behind")
         let shown = CredentialRequestEntry.current(body, draft: draft)
-        XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect · APP_STORE_CONNECT · API key saved")
+        XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect, APP_STORE_CONNECT, API key saved")
         XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued.")
         XCTAssertEqual(CredentialRequestEntry.pastedKeyNote(" Bearer abc ", bearer: true)?.text,
-                       "3 characters · Removes spaces at the ends and the \"Bearer \" prefix")
+                       "3 characters. Removes spaces at the ends and the \"Bearer \" prefix")
 
         draft.fields["key_id"] = "typed"
         await service.setSnapshot(Self.snapshot([["kind": "row", "key": "e9", "row_kind": "credential_request", "body": ["kind": "inline", "value": settled]]]))

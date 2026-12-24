@@ -7,11 +7,11 @@ extension APIClient {
                   picture: { try await cardFile($0, read: cardData) })
     }
 
-    /// For a card that waits in Review. The HTML goes first, because the captions of the images are text.
-    func saveFiles(of card: ProposalCard) async {
-        let files = cardFiles
-        for address in card.htmlAddresses { if await isMissing(address) { _ = try? await files.html(address) } }
-        for address in card.pictureAddresses { if await isMissing(address) { _ = try? await files.picture(address) } }
+    /// For a proposal that waits in Review. The HTML goes first, because the captions of the images are text.
+    func saveFiles(of proposal: TicketProposal) async {
+        let files = cardFiles, pages = (proposal.pages ?? []).sorted { $0.byteCount < $1.byteCount }.map(\.address)
+        for address in pages + (proposal.card?.htmlAddresses ?? []) { if await isMissing(address) { _ = try? await files.html(address) } }
+        for address in proposal.card?.pictureAddresses ?? [] { if await isMissing(address) { _ = try? await files.picture(address) } }
     }
 
     private func isMissing(_ address: String) async -> Bool {

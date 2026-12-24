@@ -141,7 +141,7 @@ final class OutgoingStore {
             id = value.identity; ownerKey = value.ownerKey; conversationID = value.conversationID; ownerReadThroughSequence = value.ownerReadThroughSequence
             askID = value.askID
             ticketID = value.ticketID; draftID = value.draftID; lane = value.lane
-            state = value.state; kind = value.kind; note = value.note; sequence = value.sequence
+            state = value.state; kind = value.kind; note = Undelivered.rereadNote(value.note); sequence = value.sequence
             attempted = value.attempted; unsettledAttempts = value.unsettledAttempts
             proposalField = value.proposalField; proposalID = value.proposalID
             proposalCreatedAt = value.proposalCreatedAt
@@ -431,7 +431,7 @@ final class OutgoingStore {
         onPayloadDecode?()
         var work = try JSONDecoder().decode(PendingWork.self, from: row.payload)
         work.state = PendingWork.State(rawValue: metadata.state) ?? .failed
-        work.note = metadata.note; work.completed = metadata.completed
+        work.note = Undelivered.rereadNote(metadata.note); work.completed = metadata.completed
         work.videoDelivery = try metadata.videoDelivery.map { try JSONDecoder().decode(VideoDeliveryState.self, from: $0) }
         if let frozen = work.videoDelivery?.frozenDecisionBody { work.protectedDecisionBody = frozen }
         // A message saved before its conversation existed takes the created conversation before

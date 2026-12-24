@@ -155,7 +155,7 @@ struct WorkerSetupLine: View {
                 let setup = [backend?.label(in: store.drivers) ?? store.backendLabel(ticket.employeeBackend),
                              ModelName.display(ticket.employeeLaunchModel, in: backend),
                              ticket.employeeLaunchReasoningEffort?.capitalized]
-                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
                 Button { open = true } label: {
                     Text(setup).font(PanelsTheme.TypeScale.small).frame(minHeight: 44)
                 }
@@ -189,7 +189,7 @@ private struct StageResult: View {
                 LoadErrorView(message: error) { await resource.refresh() }
             } else if let value = resource.value?.value ?? ticket.fieldValues[field.id] {
                 if let card = resource.value?.card { ProposalCardView(card: card, home: store.baseURL, files: store.client.cardFiles, bleed: 12) }
-                else { PanelsMarkdown(source: value.isEmpty ? "Not written yet." : value, baseURL: store.baseURL) }
+                else { PanelsMarkdown(source: value.isEmpty ? "Not written yet." : value, baseURL: store.baseURL, inPlace: true).environment(\.pageSizes, resource.value?.pages.sizes ?? [:]) }
                 if editable {
                     Button("Edit") {
                         hasParts = resource.value?.editableText != nil

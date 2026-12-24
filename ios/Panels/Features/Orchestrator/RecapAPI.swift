@@ -1,7 +1,7 @@
 import Foundation
 
 extension ConversationDelivery {
-    var recapNote: String? { fate == "refused" ? "Not delivered · " + Self.refusalText(refusalReason) : nil }
+    var recapNote: String? { fate == "refused" ? Undelivered.note("Not delivered", Self.refusalText(refusalReason)) : nil }
 }
 
 extension APIClient {

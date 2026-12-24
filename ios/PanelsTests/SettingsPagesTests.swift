@@ -12,9 +12,9 @@ final class SettingsPagesTests: XCTestCase {
           {"name":"New","kind":"ticket","timing":{"zone":"UTC","times":["07:00","19:00"],"repeat":{"daily":true}},"next_at":1783148400,"last_at":null,"result":null,"reason":null}]}]
         """#
         let rows = try XCTUnwrap(APIClient.decoder().decode([ScheduleGroup].self, from: Data(json.utf8)).first).schedules
-        XCTAssertEqual(rows.map(\.line), ["Manager wake · Mondays and Fridays at 08:30 · New York", "Worker · Once · London", "Worker · Daily at 07:00 and 19:00 · UTC"])
-        XCTAssertEqual(rows.map(\.next), ["Next · Mon, Jul 6 at 08:30", "No further runs", "Next · Sat, Jul 4 at 07:00"])
-        XCTAssertEqual(rows.map(\.last), ["Jul 2 at 08:30 · Note sent", "Jul 4 at 09:00 · Failed. The Manager is archived.", nil])
+        XCTAssertEqual(rows.map(\.line), ["Manager wake, Mondays and Fridays at 08:30, New York", "Worker, Once, London", "Worker, Daily at 07:00 and 19:00, UTC"])
+        XCTAssertEqual(rows.map(\.next), ["Next on Mon, Jul 6 at 08:30", "No further runs", "Next on Sat, Jul 4 at 07:00"])
+        XCTAssertEqual(rows.map(\.last), ["Jul 2 at 08:30. Note sent", "Jul 4 at 09:00. Failed. The Manager is archived.", nil])
         XCTAssertEqual(rows.map(\.failed), [false, true, false])
     }
 
@@ -44,7 +44,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertEqual(actions.menu, [.switchAccount, .signOut])
         XCTAssertEqual(BackendRowActions([machines[1]], signsOut: true).menu, [])
         XCTAssertEqual(BackendWords.logins(machines.map { ($0.name, $0.available, $0.card) }),
-                       "Signed in as ana@work.example on in · Signed out on out · Sign-in not confirmed on unsure · away is away")
+                       "Signed in as ana@work.example on in. Signed out on out. Sign-in not confirmed on unsure. away is away")
         // With `readiness`, the login is the home's: a clean model list proves none.
         func card(_ state: String) throws -> BackendCard {
             let json = #"{"backend_key":"codex","installed":true,"can_sign_in":true,"available_models":[{"model_id":"a"}],"diagnoses":[],"identity":null,"readiness":{"selectable":true,"reason":null,"login":{"state":"\#(state)","last_good_at":null,"stale":false,"reason":null},"models":{"last_good_at":null,"stale":false,"reason":null}}}"#

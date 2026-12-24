@@ -101,6 +101,28 @@ final class ProposalCardTests: XCTestCase {
         XCTAssertNil(web); XCTAssertNil(gone)
     }
 
+    /// Risk: a large page delays the small ones, two load at once, or a page that leaves the screen stops the rest.
+    @MainActor func testPagesLoadInTurnSmallOnesFirst() async throws {
+        let queue = LiveHTMLQueue()
+        var order: [Int] = []
+        var held: LiveHTMLQueue.Turn? = try await queue.turn(size: 1)
+        let pages = [30, 10, 20].map { size in
+            Task { @MainActor in
+                let turn = try await queue.turn(size: size)
+                order.append(size)
+                defer { withExtendedLifetime(turn) {} }
+                try await Task.sleep(for: .milliseconds(120))
+                order.append(-size)
+            }
+        }
+        let gone = Task { _ = try await queue.turn(size: 0) }
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(order, []); XCTAssertNotNil(held)
+        gone.cancel(); held = nil
+        for page in pages { try await page.value }
+        XCTAssertEqual(order, [10, -10, 20, -20, 30, -30])
+    }
+
     /// Risk: a card shows half of its HTML, or shows nothing in a loss although the phone read it.
     func testReadsHTMLInPiecesOnceAndKeepsIt() async throws {
         let configuration = URLSessionConfiguration.ephemeral

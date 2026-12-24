@@ -55,7 +55,7 @@ struct Undelivered: Equatable, Sendable {
     /// The chat that keeps a share after the sheet closes.
     var staysIn: String?
 
-    /// `note` is the outbox's note or a reason of the home, with or without "Not delivered · ".
+    /// `note` is the outbox's note or a reason of the home, with or without "Not delivered. ".
     init(cause: Cause, note: String, place: Place = .chat) {
         self.cause = cause
         self.place = place
@@ -72,6 +72,17 @@ struct Undelivered: Equatable, Sendable {
     static func reason(in note: String) -> String {
         note.replacingOccurrences(of: #"^(?:Not (?:delivered|sent)\b[\s·:.]*)+"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    /// A saved or shown note: "Not sent. The file is gone."
+    static func note(_ status: String, _ reason: String) -> String {
+        status + ". " + reason.prefix(1).uppercased() + reason.dropFirst()
+    }
+    /// Earlier releases saved these notes with a dot between the two parts.
+    static func rereadNote(_ saved: String) -> String {
+        for status in ["Not sent", "Not delivered"] where saved.hasPrefix(status + " \u{B7} ") {
+            return note(status, String(saved.dropFirst(status.count + 3)))
+        }
+        return saved
     }
     static func sentence(_ words: String) -> String {
         guard let last = words.last else { return "" }

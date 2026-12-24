@@ -75,7 +75,7 @@ final class ConversationOperationTests: XCTestCase {
         let open = app.buttons["review.openConversation"]
         XCTAssertTrue(open.waitForExistence(timeout: 8)); open.tap()
         XCTAssertTrue(old.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.readableText("Historical conversation · read only").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.readableText("Historical conversation, read only").waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Send message"].exists)
         capture(app, "replacement-explicit-history")
         // The conversation opens on top of Review, so Back returns to the card.
@@ -92,7 +92,7 @@ final class ConversationOperationTests: XCTestCase {
         app.openDestination("sidebar-review", timeout: 5)
         app.openReviewCards()
         XCTAssertTrue(app.readableText("First unread message").waitForExistence(timeout: 8))
-        let historical = app.readableText("Historical conversation · read only")
+        let historical = app.readableText("Historical conversation, read only")
         XCTAssertTrue(historical.waitForNonExistence(timeout: 5))
         try await proof(base, "replacement/new")
         // Observe the historical state through the next streamed snapshots.
@@ -295,7 +295,7 @@ final class ConversationOperationTests: XCTestCase {
         let save = app.buttons["credential-save"].firstMatch
         XCTAssertFalse(save.isEnabled, "Save goes before a key is entered")
         secret.tap(); secret.typeText("  ghp_exampleExampleExample1234  ")
-        XCTAssertTrue(app.readableText("29 characters · Removes spaces at the ends").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.readableText("29 characters. Removes spaces at the ends").waitForExistence(timeout: 5))
         capture(app, "credential-key-entered")
         XCTAssertTrue(save.isEnabled)
         save.tap()
