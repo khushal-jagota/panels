@@ -90,7 +90,6 @@
     if (note === null) return null;
     return { tone: local.fate.kind === 'no_answer' ? 'warning' : 'neutral', title: note, detail: null };
   });
-  const attachesFiles = $derived(content.some(piece => piece.piece === 'file' && !/^(image|video)\//.test(piece.media_type)));
   const machineOffline = $derived(!row && local?.fate.kind === 'refused' && local.fate.machineOffline === true);
   const heldActions = $derived(local && !row && local.fate.kind === 'no_answer' && local.fate.neverArrived ? ['stop_drawing', 'send_again'] : []);
   const canRetryUnanswered = $derived(heldActions.includes('send_again') && !!local?.request);
@@ -206,7 +205,7 @@
   {/each}
   {#each pendingNames as name}<div class="c2-outgoing-attachment">{name}</div>{/each}
 {/snippet}
-<article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:attaches-files={attachesFiles} class:restored={local?.restored && !row} data-undelivered={undelivered ? "" : undefined} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
+<article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:restored={local?.restored && !row} data-undelivered={undelivered ? "" : undefined} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
   data-conversation-held-row={held ? (held.heldPromptId ? `held:${held.heldPromptId}` : `local:${local?.messageId}`) : undefined} data-local-video-send={upload ? local?.messageId : undefined}>
   {#if fromPanels}
     <ConversationItem icon="panels" label="Regular Staff system" note={panelsMessageWords} data-conversation-message-from="panels"/>
@@ -243,6 +242,7 @@
   }
   .c2-outgoing-attachment { display: flex; flex-wrap: wrap; gap: var(--cv-s2); align-items: center; overflow-wrap: anywhere; }
   .c2-outgoing-attachment progress { max-inline-size: 8rem; }
+  :global(.markdown-host) + .c2-outgoing-attachment,
   .c2-outgoing-attachment + .c2-outgoing-attachment { margin-block-start: var(--cv-s1); }
   .chat-u, .chat-system {
     display: flex;
@@ -256,12 +256,6 @@
   }
   .chat-u { align-self: flex-end; align-items: flex-end; max-width: 80%; }
   .chat-system { align-self: stretch; align-items: stretch; }
-  .attaches-files { min-inline-size: min(100%, 320px); }
-  .chat-u :global(.c2-piece-image-slot), .chat-u :global(.conversation-file-card) { margin-block: 0; }
-  /* One group with one right edge, the bubble's. A picture's slot can be wider than the
-     picture, so the picture is set against the slot's end. */
-  .chat-u :global(.c2-piece-image-slot) { display: flex; justify-content: flex-end; max-width: 100%; }
-  .chat-u :global(.conversation-file-card--media) { align-self: flex-end; }
 
   .c2-undelivered-note { margin: var(--cv-s1) 0 0; color: var(--cv-system-ink); font-size: var(--cv-type-meta); line-height: var(--cv-leading-meta); text-align: end; }
 

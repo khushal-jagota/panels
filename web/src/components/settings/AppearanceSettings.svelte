@@ -3,7 +3,8 @@
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
-  import { APPEARANCE_CHOICES, appearance, setAppearance, type AppearanceChoice } from "../../lib/appearance.svelte";
+  import { APPEARANCE_CHOICES, COLOUR_CHOICES, appearance, setAppearance, setColour, type AppearanceChoice, type ColourChoice } from "../../lib/appearance.svelte";
+  import { wideLayout } from "../../lib/stage/frame.svelte";
 
 </script>
 
@@ -15,5 +16,13 @@
           bind:value={() => appearance.choice, (value) => setAppearance((value ?? "system") as AppearanceChoice)} />
       {/snippet}
     </SettingsRow>
+    {#if wideLayout.current}
+      <SettingsRow label="Colour" stack description="Calm softens the frame and the cards. Still also stops the frame changing colour.">
+        {#snippet control()}
+          <SegmentedControl name="colour" label="Colour" options={COLOUR_CHOICES.map((option) => ({ ...option }))}
+            bind:value={() => appearance.colour, (value) => setColour((value ?? "calm") as ColourChoice)} />
+        {/snippet}
+      </SettingsRow>
+    {/if}
   </SettingsSection>
 </SettingsPage>

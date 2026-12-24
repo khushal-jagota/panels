@@ -84,7 +84,7 @@
             <img src={source(image.address)} alt={image.caption} />
           {:else}
             <button type="button" class="sp-picture" tabindex={card.editing ? -1 : undefined} aria-label={`Open ${image.caption || part.label}`}
-              onclick={(event) => openMediaViewer({ href: image.address, label: image.caption || part.label, kind: "image", downloadName: decodeURIComponent(image.address.split("/").at(-1) ?? "") }, event.currentTarget)}>
+              onclick={(event) => openMediaViewer([{ href: image.address, label: image.caption || part.label, kind: "image", downloadName: decodeURIComponent(image.address.split("/").at(-1) ?? "") }], 0, event.currentTarget)}>
               <img src={image.address} alt={image.caption} />
             </button>
           {/if}

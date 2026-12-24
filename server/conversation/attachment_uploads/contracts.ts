@@ -1,5 +1,5 @@
 /** Canonical attachment upload values. */
-export type DestinationKind = 'chief' | 'manager' | 'ticket' | 'conversation';
+export type DestinationKind = 'chief' | 'manager' | 'ticket' | 'conversation' | 'owner';
 export type UploadState =
   'reserved' | 'transferring' | 'ready' | 'admitted' | 'linked' | 'failed' | 'cancelled';
 export interface UploadDestination {
@@ -61,7 +61,7 @@ export function destination_from_json(raw: string): UploadDestination {
     ) ||
     (fields.message_scope !== undefined && typeof fields.message_scope !== 'string') ||
     typeof fields.kind !== 'string' ||
-    !['chief', 'manager', 'ticket', 'conversation'].includes(fields.kind) ||
+    !['chief', 'manager', 'ticket', 'conversation', 'owner'].includes(fields.kind) ||
     typeof fields.id !== 'string' ||
     !(
       fields.expected_conversation_id === null ||

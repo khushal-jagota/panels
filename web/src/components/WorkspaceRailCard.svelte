@@ -94,9 +94,9 @@
   .manager-card-slot { min-width:0; }
   .manager-card::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:var(--rail-bubble-radius); background:var(--rail-bubble-fill); pointer-events:none; }
   :global(.manager-card-slot) + .manager-card-slot { margin-top:var(--rail-block-gap); }
-  .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:0 var(--rail-bubble-pad) var(--rail-bubble-pad); border:0; isolation:isolate; z-index:1; transition:padding-bottom var(--timing-move-duration) var(--timing-ease); }
+  .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:0 var(--rail-bubble-pad) var(--rail-card-foot); border:0; isolation:isolate; z-index:1; transition:padding-bottom var(--timing-move-duration) var(--timing-ease); }
   .manager-card.bare { padding-bottom:0; }
-  .identity { container-type:size; position:relative; z-index:1; margin:0 calc(-1 * var(--rail-bubble-pad)) var(--rail-bubble-pad); min-height:60px; overflow:clip; border-radius:var(--rail-bubble-radius) var(--rail-bubble-radius) var(--radius-md) var(--radius-md); transition:margin-bottom var(--timing-move-duration) var(--timing-ease); }
+  .identity { container-type:size; position:relative; z-index:1; margin:0 calc(-1 * var(--rail-bubble-pad)) var(--rail-head-gap); min-height:var(--rail-head-height); overflow:clip; border-radius:var(--rail-bubble-radius) var(--rail-bubble-radius) var(--radius-md) var(--radius-md); transition:margin-bottom var(--timing-move-duration) var(--timing-ease); }
   .manager-card.bare .identity { margin-bottom:0; border-radius:var(--rail-bubble-radius); }
   .item-head { position:absolute; inset:0; display:block; color:inherit; text-decoration:none; cursor:pointer; -webkit-touch-callout:none; }
   .dye { position:absolute; inset:0; pointer-events:none; }
@@ -104,10 +104,10 @@
   .item-title :global(.rail-avatar),.item-name,.signal {position:absolute;top:0;left:0;transform-origin:0 0;pointer-events:none}
   .item-title :global(.rail-avatar) {width:104px; height:104px; opacity:.94;transition:opacity var(--timing-state-duration) var(--timing-ease)}
   .lit :global(.rail-avatar) {opacity:1}
-  .item-name {font-size:var(--type-rail-title);font-weight:var(--weight-title);line-height:var(--rail-title-line);letter-spacing:-.014em;overflow-wrap:break-word;color:var(--rail-tone-title);transition:color var(--timing-state-duration) var(--timing-ease)}
+  .item-name {font-size:var(--type-rail-title);font-weight:var(--weight-title);line-height:var(--rail-title-line);letter-spacing:var(--rail-title-tracking);overflow-wrap:break-word;color:var(--rail-tone-title);transition:color var(--timing-state-duration) var(--timing-ease)}
   .item-name:global([data-bend]) {
-    --drop:clamp(0px, (100cqh - 60px) * 74 / 68, 74px);
-    transform:translate(min(calc(72px + var(--drop) * .18), calc(12px + (74px - var(--drop)) * 4)), calc(18px + var(--drop)));
+    --drop:clamp(0px, (100cqh - var(--rail-head-height)) * var(--bend-drop) / var(--bend-grow), var(--bend-drop));
+    transform:translate(min(calc(var(--rail-name-x) + var(--drop) * .18), calc(12px + (var(--bend-drop) - var(--drop)) * 4)), calc((var(--rail-head-height) - var(--rail-title-line)) / 2 + var(--drop)));
   }
   .lit .item-name {color:var(--rail-tone-title-bright)}
   .signal {display:flex;justify-content:flex-end;align-items:center;width:var(--rail-mark-column);height:var(--rail-title-line)}
@@ -123,6 +123,12 @@
 
   @container (width <= 290px){.identity:not(:global([data-stacked])) .item-head{--tail-x:calc(var(--space-7) + var(--space-5) + var(--space-1))}}
   .identity:global([data-wrapped]):not(:global([data-stacked])) .item-head{--speech-shift:calc(var(--space-3) * -1);--speech-size:var(--space-6)}
+  @media (min-width:721px) {
+   .identity .item-head{--tail-x:44.8px;--tail-y:5px}
+   .identity:global([data-stacked]) .item-head{--tail-x:45.6px}
+   /* The mark ends 2px before the name, which starts at 76px. */
+   @container (width <= 290px){.identity:global([data-wrapped]):not(:global([data-stacked])) .item-head{--tail-x:46px;--speech-shift:0px}}
+  }
   .letter,.own{position:absolute;left:var(--speech-left);top:var(--tail-y);width:28px;aspect-ratio:26/19;opacity:0;
    filter:drop-shadow(0 1px 1.5px rgb(0 0 0 / 40%))}
   .letter{display:block;overflow:visible;scale:.84;transform-origin:12% 94%;
@@ -173,7 +179,7 @@
    --cream:var(--scene-cream);
    --coral:var(--scene-coral);
    --aqua:var(--scene-aqua);
-   transition-property:background-color,opacity,--scene-depth,--scene-dusk,--scene-mid,--scene-ink,--scene-gleam,--scene-honey,--scene-cream,--scene-coral,--scene-aqua;transition-timing-function:var(--timing-ease);transition-duration:var(--timing-move-duration);
+   transition-property:background-color,opacity,filter,--scene-depth,--scene-dusk,--scene-mid,--scene-ink,--scene-gleam,--scene-honey,--scene-cream,--scene-coral,--scene-aqua;transition-timing-function:var(--timing-ease);transition-duration:var(--timing-move-duration);
   }
 
   .illustration{
@@ -221,6 +227,14 @@
    background-color:oklch(from var(--art-ink) .855 min(c * .46, .088) h);
   }
   :global(html[data-theme=light]) [data-fill="2"] .illustration:after{opacity:.10}
+  /* The phone layout does not follow the Colour choice. */
+  @media (min-width:721px) {
+   .illustration{filter:saturate(var(--card-saturation))}
+   [data-fill="1"] .illustration{background-color:color-mix(in srgb,var(--paint) calc(28% * var(--card-strength)),transparent)}
+   [data-fill="2"] .illustration{background-color:color-mix(in srgb,var(--paint) calc(64% * var(--card-strength)),transparent)}
+   :global(html[data-theme=light]) [data-fill="1"] .illustration{background-color:oklch(from var(--art-ink) .945 min(c * .18 * var(--card-strength), .034 * var(--card-strength)) h)}
+   :global(html[data-theme=light]) [data-fill="2"] .illustration{background-color:oklch(from var(--art-ink) var(--card-paper-open) min(c * .46 * var(--card-strength), .088 * var(--card-strength)) h)}
+  }
   @media (prefers-reduced-motion:reduce) { .illustration:after { transition:none; } }
   /* Marks in the card's colour (owner). The marks that need you (the dot, your Review icon, Paired)
      take the card's colour at its fill step, and its light step on a row or header pointed at,

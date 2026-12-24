@@ -665,23 +665,16 @@ strong {
   height: 100%;
   min-height: 10rem;
 }
-:is([data-conversation-pane], .review-message-card, .review-outgoing-reply) :is(.file-preview-media, .chat-image-frame)[data-media-frame="fixed"] {
+:is([data-conversation-pane], .message-parts, .review-outgoing-reply) :is(.file-preview-media, .chat-image-frame)[data-media-frame="fixed"] {
   width: var(--media-box-width);
   height: var(--media-box-height);
   background: var(--surface-2);
 }
-:is([data-conversation-pane], .review-message-card, .review-outgoing-reply) .file-preview-media[data-media-frame="fixed"] > :is(.file-preview-image, .file-preview-video-poster) {
+:is([data-conversation-pane], .message-parts, .review-outgoing-reply) .file-preview-media[data-media-frame="fixed"] > :is(.file-preview-image, .file-preview-video-poster) {
   width: 100%;
   height: 100%;
   max-height: none;
   object-fit: scale-down;
-}
-.file-preview-media > .file-preview-backdrop {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 .file-preview-media[data-media-frame] > :is(.file-preview-image, .file-preview-video-poster) { position: relative; }
 /* The box is the placeholder. A video's own fill would cover the local copy under it. */
@@ -2985,6 +2978,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .workspace-ticket-bucket { display:flex; flex-direction:column; }
 .workspace-ticket-bucket .worker-row { box-sizing:border-box; position:relative; display:grid; grid-template-columns:minmax(0,1fr) var(--rail-mark-column); align-items:start; column-gap:0; width:100%; min-height:var(--rail-row-height); padding:var(--rail-row-pad-top) var(--rail-pad) var(--rail-row-pad-bottom); margin:0; border:0; border-radius:var(--radius-md); background:none; text-align:left; color:var(--rail-tone-rest); font:inherit; font-size:var(--type-row); font-weight:var(--weight-body); line-height:var(--rail-row-line); cursor:pointer; transition:color var(--motion-fast) var(--motion-ease); }
 .workspace-ticket-bucket a.worker-row { text-decoration:none; }
+@media (min-width:721px) { .workspace-ticket-bucket .worker-row { padding-left:var(--rail-row-indent); } }
 .workspace-ticket-bucket .ticket-row-title { grid-column:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 /* Every mark in a row's mark column (the Review icon, the dot, the working mark) stands in one
    14px box (WorkerRow's .rail-mark), centred, so a dot and an icon share one centre line (owner). */
@@ -3745,8 +3739,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread .markdown :is(th, td)[align="right"] { text-align: right; }
 .chat-thread .markdown :is(th, td)[align="center"] { text-align: center; }
 
-.c2-streaming .markdown > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
-.c2-streaming .markdown > :is(ul, ol):last-child > li:last-child::after {
+.c2-streaming .message-part:last-child .markdown > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+.c2-streaming .message-part:last-child .markdown > :is(ul, ol):last-child > li:last-child::after {
   content: "";
   display: inline-block;
   inline-size: 2px;
@@ -3758,8 +3752,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 @keyframes cv-caret { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .c2-streaming .markdown > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
-  .c2-streaming .markdown > :is(ul, ol):last-child > li:last-child::after { animation: none; }
+  .c2-streaming .message-part:last-child .markdown > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+  .c2-streaming .message-part:last-child .markdown > :is(ul, ol):last-child > li:last-child::after { animation: none; }
 }
 
 .chat-a {
@@ -3882,15 +3876,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
 [data-conversation-pane] .file-preview-media { border-radius: var(--cv-r-lg); }
 [data-conversation-pane] .file-preview-media::after { box-shadow: inset 0 0 0 1px var(--cv-media-edge); }
 [data-conversation-pane] .markdown img { outline: 1px solid rgb(var(--lift-rgb) / 10%); outline-offset: -1px; }
-:is(.chat-u, .chat-qrow) .file-preview-media { max-width: min(100%, 320px); --media-box-width: 320px; --media-box-height: 200px; }
-:is(.chat-u, .chat-qrow) .file-preview-media > :is(.file-preview-image, .file-preview-video-poster) {
-  max-width: 100%;
-  max-height: 200px;
-  border-radius: var(--cv-r-lg);
-}
-/* In pixels, so the bubble that measures the grid measures 320, not the pictures' own widths. */
-:is(.chat-u, .chat-qrow) .file-preview-grid { width: 320px; max-width: 100%; gap: var(--cv-s1); margin: 0; }
-:is(.chat-u, .chat-qrow) .file-preview-grid .file-preview-media { max-width: none; border-radius: var(--cv-r-md); }
+/* A picture that the words keep, such as one in a list, has the size of a picture on its own. */
+.message-parts :is(.file-preview-media, .chat-image-frame) { max-width: 100%; --media-box-width: var(--msg-box-w); --media-box-height: var(--msg-box-h); }
+.message-parts .file-preview-grid { width: var(--msg-box-w); max-width: 100%; }
 
 .chat-box-stack { display: grid; min-width: 0; max-width: 100%; }
 .chat-box {
@@ -4444,7 +4432,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
       .button:is(.button--secondary, .button--quiet, .button--outline, .button--ghost, .button--pill):not([data-accept], [data-send-back], [data-review-move-save]),
       /* conversation */
       a.cv-item-row, .cv-item-copy, .markdown-code-copy, .message-action, .cv-message-menu-more, .cv-icon-button, .cv-jump, .chat-head-collapse, .cv-ask-row, .cv-ask-stop, [data-user-input-decline],
-      .cv-file-preview, .cv-file-download, .c2-failed-copy, .c2-failed-next > button, .c2-undelivered-act, .k-reveal, .k-btn.second,
+      .message-card-download, .c2-failed-copy, .c2-failed-next > button, .c2-undelivered-act, .k-reveal, .k-btn.second,
       .cv-button:is(.cv-button--secondary, .cv-button--ghost, .cv-button--outline), .cv-btn:is(.cv-btn--secondary, .cv-btn--ghost),
       .chat-add-btn, .chat-voice-mic:not(.has-ask.is-compact *), .chat-foot .listbox-picker-trigger, .chat-att-x, .chat-qrow-act, .chat-qrow-more, .chat-qrow-x,
       /* menus */

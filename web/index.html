@@ -15,6 +15,9 @@
         try { choice = localStorage.getItem("panels.appearance"); } catch (error) {}
         if (choice !== "light" && choice !== "dark") choice = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
         document.documentElement.dataset.theme = choice;
+        var colour = null;
+        try { colour = localStorage.getItem("panels.colour"); } catch (error) {}
+        document.documentElement.dataset.colour = colour === "full" || colour === "still" ? colour : "calm";
       })();
     </script>
     <title>Regular Staff</title>

@@ -86,7 +86,7 @@ export function presentedSource(host: Pick<Element, "closest">, source: string):
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: "read-only"; linkedMedia?: MessageMedia; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: "read-only"; linkedMedia?: MessageMedia; linksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface;
 
 export function createManagedMarkdownSurface(
@@ -96,7 +96,7 @@ export function createManagedMarkdownSurface(
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; linksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface | EditableManagedMarkdownSurface {
   const mode = options.mode;
   const previews = new Map<HTMLElement, MountedPreview>();
@@ -354,8 +354,14 @@ export function createManagedMarkdownSurface(
         if (media) mediaSize = mediaSizeOf(media);
       }
       const live = isImage && !chatMedia && LIVE_PAGE_ADDRESS.test(href);
+      const resolved = resolvePreview(target);
+      if (options.linksStay && !isImage && target.kind !== "external-link" && resolved.kind !== "audio") {
+        renderedTarget.setAttribute("href", resolved.previewHref ?? resolved.href);
+        renderedTarget.classList.add("file-preview-artifact-link");
+        continue;
+      }
       const claimed = isImage
-        ? !withinLink(renderedTarget, root) && (live || resolvePreview(target).kind === "image" || target.kind === "conversation-file")
+        ? !withinLink(renderedTarget, root) && (live || resolved.kind === "image" || (resolved.kind === "video" && !chatMedia) || target.kind === "conversation-file")
         : target.kind !== "external-link";
       if (!claimed) {
         if (renderedTarget instanceof HTMLImageElement) {
@@ -377,7 +383,7 @@ export function createManagedMarkdownSurface(
       }
       const slot = document.createElement("span");
       slot.className = "file-preview-slot";
-      const previewKind = resolvePreview(target).kind;
+      const previewKind = resolved.kind;
       if (previewKind === "image" || previewKind === "video") slot.dataset.mediaSlot = "";
       if (mode === "editable") {
         slot.contentEditable = "false";

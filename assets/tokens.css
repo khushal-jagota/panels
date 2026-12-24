@@ -137,6 +137,13 @@
   --media-duration-fill: rgb(0 0 0 / 60%);
   --media-duration-pad-block: 2px;
   --media-duration-line-height: 1.5;
+  /* One picture, video or card in a message. A narrow screen has its own sizes, below. */
+  --msg-box-w: 360px;
+  --msg-box-h: 320px;
+  --msg-card-w: 360px;
+  --msg-part-gap: 4px;
+  --msg-gap: 14px;
+  --msg-radius: 18px;
   --media-edge: color-mix(in srgb, var(--text-strong) 10%, transparent);
   --media-viewer-fill: rgb(0 0 0 / 96%);
   --media-viewer-blur: 12px;
@@ -605,6 +612,15 @@
   --rail-heading-line: 16px;
   --rail-head-pad: 8px;
   --rail-title-line: 24px;
+  /* A Manager's header and card in the phone layout. The desktop values follow below.
+     The bend values are the name's path between the two card sizes on the narrowest rails. */
+  --rail-head-height: 60px;
+  --rail-head-gap: var(--rail-bubble-pad);
+  --rail-card-foot: var(--rail-bubble-pad);
+  --rail-name-x: 72px;
+  --rail-title-tracking: -0.014em;
+  --bend-drop: 74px;
+  --bend-grow: 68px;
   --rail-block-gap: var(--rail-bubble-gap);
   /* Bubbles (this version): the column takes the page's colour and every Manager, the Chief
    * first, is a bubble in the old sidebar colour (#1b1b1b), 12px corners, 8px from the column's
@@ -658,6 +674,39 @@
   --motion-wash: var(--timing-state-duration);
   --motion-move: var(--timing-ease);
 }
+
+/* lib/sidebarHeader.ts repeats the header height, title line and name position. */
+@media (min-width: 721px) {
+  :root {
+    --type-rail-title: 16px;
+    --rail-title-line: 20px;
+    --rail-title-tracking: -0.012em;
+    --rail-head-height: 48px;
+    --rail-head-gap: 2px;
+    --rail-card-foot: 6px;
+    --rail-name-x: 60px;
+    --rail-block-gap: 6px;
+    --rail-row-indent: 12px;
+    --bend-drop: 66px;
+    --bend-grow: 64px;
+  }
+}
+
+/* The Colour choice in Settings, Appearance. These values are Calm, the default. */
+:root {
+  --card-strength: 0.45;
+  --card-saturation: 0.64;
+  --card-paper-open: 0.896;
+  --frame-strength: 0.7;
+}
+:root[data-theme="light"] { --frame-strength: 0.45; }
+:root[data-colour="full"] {
+  --card-strength: 0.8;
+  --card-saturation: 0.87;
+  --card-paper-open: 0.87;
+  --frame-strength: 1;
+}
+:root[data-colour="still"] { --frame-strength: 0; }
 
 /* In the desktop app on a Mac the sidebar button stands after the window buttons; in full
  * screen they are gone, and it takes their place. */
@@ -1236,4 +1285,8 @@
   --cv-spinner-track: var(--paper-edge);
   --cv-data-1: #385598;
   --cv-data-2: #b07a1f;
+}
+
+@media (max-width: 720px) {
+  :root { --msg-box-w: 264px; --msg-box-h: 300px; --msg-card-w: 264px; }
 }
