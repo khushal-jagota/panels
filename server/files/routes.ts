@@ -4,6 +4,7 @@ import { preview_missing } from './chat_previews.ts';
 import { open } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
 import { realpathSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -157,16 +158,20 @@ const PLAIN_LOOK =
  * HTML from an agent opens as a small page with a sealed frame in it. The page inside has no login
  * and cannot reach Panels. It also cannot move the outer page.
  */
-function send_sealed_page(reply: FastifyReply, html: string) {
-  const inside = (PLAIN_LOOK + html).replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+function send_sealed_page(reply: FastifyReply, html: Iterable<string> | AsyncIterable<string>) {
+  async function* page() {
+    yield '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms" srcdoc="';
+    yield in_attribute(PLAIN_LOOK);
+    for await (const piece of html) yield in_attribute(piece);
+    yield '"></iframe>';
+  }
   return reply
     .header('cache-control', 'private, no-cache')
     .header('content-security-policy', 'sandbox allow-scripts allow-forms')
     .type('text/html; charset=utf-8')
-    .send(
-      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms" srcdoc="${inside}"></iframe>`,
-    );
+    .send(Readable.from(page(), { objectMode: false }));
 }
+const in_attribute = (html: string) => html.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
 const requested_part = (request: FastifyRequest) =>
   (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
@@ -195,7 +200,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
                 );
           if (filed && 'html' in filed && !preview) {
             if (part !== undefined) return text_part(filed.html, part);
-            return send_sealed_page(reply, filed.html);
+            return send_sealed_page(reply, [filed.html]);
           }
           try {
             if (filed && 'file' in filed) file = filed.file;
@@ -226,6 +231,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             throw missing();
           }
           if (!preview && part !== undefined) return file_part(file, part);
+          if (!preview && filed && file_type(file).mime === 'text/html')
+            return send_sealed_page(
+              reply,
+              (await open(file)).createReadStream({ encoding: 'utf8' }),
+            );
           if (!preview) return serve(request, reply, file);
           if (!services.chatPreviews) return preview_missing(reply);
           return services.chatPreviews.send(request, reply, key, file, file_type(file).mime);
@@ -261,7 +271,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       const html = services.database.read((sql) => read_stage_design(sql, request.params.sha256));
       if (html === null) throw new PlannerError('not_found', 'design not found', {});
       const part = requested_part(request);
-      return part === undefined ? send_sealed_page(reply, html) : text_part(html, part);
+      return part === undefined ? send_sealed_page(reply, [html]) : text_part(html, part);
     },
   );
   // The Chief's home has no writes and no owner ID. Only identified callers read it.

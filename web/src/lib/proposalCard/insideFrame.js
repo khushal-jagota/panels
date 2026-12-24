@@ -37,9 +37,16 @@
   // for ever, so the frame stops after 60 changes. A person who uses it starts the count again.
   let last = 0;
   let changes = 0;
+  // Only a whole page can have a margin around its body.
+  const isPage = document.documentElement.hasAttribute("data-panels-page");
+  const margins = () => {
+    if (!isPage) return 0;
+    const { marginTop, marginBottom } = getComputedStyle(document.body);
+    return parseFloat(marginTop) + parseFloat(marginBottom);
+  };
   const measure = () => {
     if (!document.body) return;
-    const height = Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight));
+    const height = Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight) + margins());
     if (Math.abs(height - last) <= 1 || changes >= 60) return;
     last = height;
     changes += 1;

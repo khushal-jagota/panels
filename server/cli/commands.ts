@@ -1208,7 +1208,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'ticket propose',
-    'File the proposal for the current Stage of your own Ticket. Prints the Stage it was filed at.',
+    'File the proposal for the current Stage of your own Ticket. Prints the Stage it was filed at. HTML in the text shows live, and so does a file on its own line, as ![Name](artifacts/page.html). Send a text of more than 100 KB on stdin, not with --message.',
     text_input().concat([
       option('stage', '--stage <STAGE>', text, {
         description:

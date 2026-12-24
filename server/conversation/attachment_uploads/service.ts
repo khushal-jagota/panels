@@ -218,7 +218,7 @@ export class AttachmentUploadService {
   reserve(uploader: Principal, request: ReserveAttachmentUpload): AttachmentUploadStatus {
     if (this.sealed) throw new AttachmentUploadError('Uploads are shutting down.', 503);
     validate_filename(request.filename);
-    if (request.byte_count > this.limits.max_file_bytes)
+    if (!request.any_size && request.byte_count > this.limits.max_file_bytes)
       throw new AttachmentUploadError(
         'The file exceeds the 250 MiB limit. Choose a smaller file.',
         413,

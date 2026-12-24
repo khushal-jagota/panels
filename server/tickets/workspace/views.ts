@@ -7,6 +7,7 @@ import { workflow_from_row } from '../../worker_types/store.ts';
 import * as data from '../data/index.ts';
 import { blocker_summary } from '../data/blocks.ts';
 import { filed_card, filed_text_sha256 } from '../data/filed_texts.ts';
+import { shown_pages } from '../data/shown_content.ts';
 import { broken_ticket, blocker_summary_json, ticket_json, ticket_machine_name } from '../views.ts';
 import * as step_attempts from '../data/step_attempts.ts';
 import { actor_name } from '../../agent_identity/data.ts';
@@ -152,5 +153,8 @@ export function workspace_field(
     field,
   ]);
   const card = has_parts && read_card(sql, data.read_ticket(sql, ticket_id), field, reader);
-  return { ticket_id, field, revision, value: row?.value ?? '', ...(card || {}) };
+  const value = row?.value ?? '';
+  const pages =
+    has_parts && !card && reader.kind === 'owner' ? shown_pages(sql, ticket_id, field, value) : [];
+  return { ticket_id, field, revision, value, ...(card || {}), ...(pages.length && { pages }) };
 }

@@ -2,6 +2,7 @@
   /** One part of a proposal, under its label. */
   import type { DrawnPart, ImageValue } from "../../lib/proposalCard/layout";
   import { cardContext, editMarks } from "./context";
+  import FullScreenButton from "./FullScreenButton.svelte";
   import PartValue from "./PartValue.svelte";
 
   let { drawn, within = "" }: { drawn: DrawnPart; within?: string } = $props();
@@ -19,10 +20,7 @@
       {#if count > 1}<em>{count}</em>{/if}
       {#if optional}<em>Optional</em>{/if}
       {#if html && !card.still && !card.editing}
-        <button type="button" class="sp-full" title="Full screen" aria-label={`Show ${drawn.part.label} on the full screen`}
-          onclick={() => value?.openFull()}>
-          <svg class="sp-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3H13v3.5M13 3 9 7M6.5 13H3V9.5M3 13l4-4" /></svg>
-        </button>
+        <FullScreenButton name={drawn.part.label} onclick={() => value?.openFull()} />
       {/if}
     </div>
   {/if}

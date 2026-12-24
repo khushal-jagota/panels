@@ -22,6 +22,7 @@ export async function upload_message_files(
   target: { kind: string; id: string },
   message_id: string,
   paths: readonly string[],
+  any_size = false,
 ): Promise<string[]> {
   if (!paths.length) return [];
   if (target.kind === 'owner') {
@@ -45,15 +46,25 @@ export async function upload_message_files(
       const result: unknown = machine
         ? await executor_request(inv, 'write', {
             operation: 'message.attach',
-            arguments: { target, message_id, path, filename },
+            arguments: { target, message_id, path, filename, ...(any_size && { any_size }) },
           })
-        : await with_message_attachment(path, (name, count, chunks) =>
-            upload_attachment(
-              inv,
-              message_attachment_path(MESSAGE_ATTACHMENT_PATH, target, message_id, name),
-              count,
-              chunks,
-            ),
+        : await with_message_attachment(
+            path,
+            (name, count, chunks) =>
+              upload_attachment(
+                inv,
+                message_attachment_path(
+                  MESSAGE_ATTACHMENT_PATH,
+                  target,
+                  message_id,
+                  name,
+                  any_size,
+                ),
+                count,
+                chunks,
+              ),
+            filename,
+            any_size,
           );
       if (!is_record(result) || typeof result.upload_id !== 'string' || !result.upload_id)
         throw new Error('Home did not confirm the upload.');

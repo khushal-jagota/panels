@@ -273,6 +273,7 @@ export class MachineHttpClient {
     byte_count: number,
     body: AsyncIterable<Uint8Array>,
     signal: AbortSignal,
+    any_size = false,
   ): Promise<JsonObject> {
     return await this.sessions.request(
       {
@@ -283,6 +284,7 @@ export class MachineHttpClient {
           target,
           message_id,
           filename,
+          any_size,
         ),
         body,
         byte_count,
