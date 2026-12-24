@@ -156,7 +156,7 @@ final class ConversationOperationTests: XCTestCase {
         XCTAssertTrue(recoveryLine.waitForExistence(timeout: 5))
         capture(app, "recovery-system-rest-line")
         line.tap()
-        let systemMessage = app.buttons["conversation-panels-message"].firstMatch
+        let systemMessage = app.descendants(matching: .any)["conversation-panels-message"].firstMatch
         XCTAssertTrue(systemMessage.waitForExistence(timeout: 5))
         let systemWords = app.readableText("Inspect the interrupted work and continue the current authorized step.")
         XCTAssertFalse(systemWords.exists)
