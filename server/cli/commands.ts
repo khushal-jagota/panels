@@ -895,23 +895,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group(
-    'ready-command',
-    'Run a command that Regular Staff ships, from a command stage on a Ticket machine.',
-    'host',
-  );
-  command(
-    'ready-command external-review',
-    "Review the Ticket's commits against its starting branch with another agent, read-only. Prints the review.",
-    [
-      option('agent', '--agent <DRIVER>', text, {
-        required: true,
-        description:
-          "The agent that reviews, by driver name. Another agent than the Ticket's Worker gives a more independent read.",
-      }),
-    ],
-  );
-
   group('file', 'Open files that Regular Staff serves.', 'everyone');
   command('file get', 'Copy a file that a Brief or a message names, and print its path.', [
     argument('link', '<LINK>', text),
