@@ -1,37 +1,64 @@
-/** The HTML of a part or a design. Its address never gets other content, so one read is enough. */
+/** The HTML of a part, a text or a design. Its address never gets other content, so one read is enough. */
 import { base64ToBytes } from "../encoding";
 import { clientFetch } from "../clientIdentity";
 import { fetchJson } from "../api";
 import { FILE_PART_QUERY, type FilePart } from "../../../../server/files/contracts.ts";
 
-const KEPT = 12;
-const reads = new Map<string, Promise<string>>();
+/** Texts that stay in memory, in characters. */
+const KEPT = 40_000_000;
+/** A browser can hold no text that is much longer. */
+export const LONGEST_HTML = 500_000_000;
+const kept = new Map<string, string>();
 
 const dataOf = (address: string): string => decodeURIComponent(address.slice(address.indexOf(",") + 1));
 
-async function readWhole(address: string): Promise<string> {
-  // The sample of a part that nobody filed yet holds its own content.
-  if (address.startsWith("data:")) return dataOf(address);
-  const pieces: Uint8Array[] = [];
-  for (let from = 0, size = 1; from < size;) {
-    const part: FilePart = await fetchJson<FilePart>(`${address}?${FILE_PART_QUERY}=${from}`);
-    const piece = base64ToBytes(part.base64);
-    pieces.push(piece);
-    from += piece.length;
-    // An empty piece would never end the read.
-    size = piece.length ? part.size : 0;
+function keep(address: string, html: string): void {
+  kept.delete(address);
+  kept.set(address, html);
+  let total = 0;
+  for (const text of kept.values()) total += text.length;
+  for (const [old, text] of kept) {
+    if (total <= KEPT) return;
+    kept.delete(old);
+    total -= text.length;
   }
-  return new Blob(pieces as BlobPart[]).text();
 }
 
-export function filedHtml(address: string): Promise<string> {
-  const kept = reads.get(address);
-  if (kept) return kept;
-  const read = readWhole(address);
-  reads.set(address, read);
-  read.catch(() => reads.delete(address));
-  for (const old of reads.keys()) if (reads.size > KEPT) reads.delete(old);
-  return read;
+/** One read in parts, so that a large file does not hold back a small one. */
+export class HtmlRead {
+  /** Bytes. The first part says it. */
+  size: number | null = null;
+  html: string | null;
+  private pieces: Uint8Array[] = [];
+  private from = 0;
+  constructor(readonly address: string) {
+    // The sample of a part that nobody filed yet holds its own content.
+    this.html = address.startsWith("data:") ? dataOf(address) : kept.get(address) ?? null;
+    if (this.html !== null) this.size = this.html.length;
+  }
+  get tooLong(): boolean { return this.size !== null && this.size > LONGEST_HTML; }
+  async more(): Promise<void> {
+    if (this.html !== null) return;
+    const part: FilePart = await fetchJson<FilePart>(`${this.address}?${FILE_PART_QUERY}=${this.from}`);
+    this.size = part.size;
+    if (this.tooLong) return;
+    const piece = base64ToBytes(part.base64);
+    this.pieces.push(piece);
+    this.from += piece.length;
+    // An empty piece would never end the read.
+    if (piece.length && this.from < part.size) return;
+    const html = await new Blob(this.pieces as BlobPart[]).text();
+    this.pieces = [];
+    this.html = html;
+    keep(this.address, html);
+  }
+}
+
+export async function filedHtml(address: string): Promise<string> {
+  const read = new HtmlRead(address);
+  while (read.html === null && !read.tooLong) await read.more();
+  if (read.html === null) throw new Error("This HTML is too long to stand in a design.");
+  return read.html;
 }
 
 /** A sealed page cannot load a picture of Panels, so the card gives it the bytes. */

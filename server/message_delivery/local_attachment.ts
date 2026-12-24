@@ -7,12 +7,14 @@ export async function with_message_attachment<T>(
   path: string,
   send: (filename: string, byte_count: number, chunks: AsyncIterable<Uint8Array>) => Promise<T>,
   filename = basename(path),
+  any_size = false,
 ): Promise<T> {
   const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw new Error('Choose a regular file.');
-    if (stat.size > MAX_ATTACHMENT_BYTES) throw new Error('File exceeds the 250 MiB limit.');
+    if (!any_size && stat.size > MAX_ATTACHMENT_BYTES)
+      throw new Error('File exceeds the 250 MiB limit.');
     async function* chunks() {
       if (stat.size === 0) return;
       const stream = handle.createReadStream({ autoClose: false, end: stat.size - 1 });

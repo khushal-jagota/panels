@@ -213,6 +213,7 @@ export class AgentGateway {
       }
       if (incoming.operation === 'message.attach') {
         const { target, message_id, path, filename } = incoming.arguments;
+        const any_size = incoming.arguments.any_size === true;
         if (
           !is_record(target) ||
           typeof target.kind !== 'string' ||
@@ -226,10 +227,13 @@ export class AgentGateway {
         const client = this.options.client;
         if (!client?.upload_message_attachment)
           throw connection('Home unavailable for attachments.');
-        const signal = AbortSignal.any([
-          this.controller.signal,
-          AbortSignal.timeout(Math.max(1, Math.ceil((deadline - monotonic()) * 1000))),
-        ]);
+        // A file of any size can take long. The transport stops it when no data moves.
+        const signal = any_size
+          ? this.controller.signal
+          : AbortSignal.any([
+              this.controller.signal,
+              AbortSignal.timeout(Math.max(1, Math.ceil((deadline - monotonic()) * 1000))),
+            ]);
         const recipient = { kind: target.kind, id: target.id };
         try {
           const result = await with_message_attachment(
@@ -243,8 +247,10 @@ export class AgentGateway {
                 count,
                 chunks,
                 signal,
+                any_size,
               ),
             filename,
+            any_size,
           );
           return { request_id: request.request_id, result, error: null };
         } catch (error) {

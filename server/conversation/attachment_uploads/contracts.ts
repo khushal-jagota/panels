@@ -12,6 +12,8 @@ export interface ReserveAttachmentUpload {
   readonly destination: UploadDestination;
   readonly filename: string;
   readonly byte_count: number;
+  /** A file that a proposal shows has no size limit. */
+  readonly any_size?: boolean;
 }
 export interface AttachmentUploadStatus {
   upload_id: string;

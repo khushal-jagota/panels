@@ -17,16 +17,21 @@ const TOKENS = {
 } as const;
 
 /** The colours of the page as a style rule. The names are the ones that the guide gives a writer. */
-export function frameThemeCss(theme: "light" | "dark", root: Element = document.documentElement): string {
+export function frameThemeCss(theme: "light" | "dark", wholePage = false, root: Element = document.documentElement): string {
   const page = getComputedStyle(root);
   const colours = Object.entries(TOKENS).map(([name, token]) => `--${name}:${page.getPropertyValue(token).trim()};`);
   const knob = theme === "light" ? "#fff" : "var(--strong)";
-  return `@layer panels{:root{color-scheme:${theme}!important;--panels-knob:${knob};${colours.join("")}}}`;
+  return `@layer panels{:root{${wholePage ? "" : `color-scheme:${theme}!important;`}--panels-knob:${knob};${colours.join("")}}}`;
 }
 
-export function frameDocument(html: string, themeCss: string, holds: "part" | "design"): string {
-  return `<!doctype html><html${holds === "design" ? " data-panels-design" : ""}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="viewport" content="width=device-width">` +
-    `<style id="panels-theme">${themeCss}</style><style>@layer panels{${baseCss}}</style><script>${script}</script>${html}`;
+/** A page with its own document keeps the look that its writer saw when it opened alone. */
+export const isWholePage = (html: string): boolean => /^\s*(?:<!--(?:(?!-->)[^])*-->\s*)*<(?:!doctype|html)\b/i.test(html);
+/** The height of a whole page counts the margin of its last element. */
+const WHOLE_PAGE_CSS = "body{display:flow-root}";
+
+export function frameDocument(html: string, themeCss: string, holds: "part" | "design" | "page"): string {
+  return `<!doctype html><html${holds === "part" ? "" : ` data-panels-${holds}`}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="viewport" content="width=device-width">` +
+    `<style id="panels-theme">${themeCss}</style><style>@layer panels{${holds === "page" ? WHOLE_PAGE_CSS : baseCss}}</style><script>${script}</script>${html}`;
 }
 
 export type FrameMessage =

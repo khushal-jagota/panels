@@ -23,6 +23,7 @@ import { read_machine } from '../machines/data.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_decision } from './data/step_attempts.ts';
 import { filed_card, filed_texts_for_agents } from './data/filed_texts.ts';
+import { shown_pages } from './data/shown_content.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { stage_line } from './logic/rules/stage_changes.ts';
 import { stage_owner_label } from '../worker_types/guidance.ts';
@@ -239,10 +240,18 @@ export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Pri
     pending = ticket.pending_proposal;
   // The iPhone app draws the card. An agent reads the filed text.
   const card = pending && reader.kind === 'owner' && filed_card(sql, ticket, pending.field)?.card;
+  const pages =
+    pending && reader.kind === 'owner' ? shown_pages(sql, id, pending.field, pending.body) : [];
   const result = {
     ...detail,
     machine_name: ticket_machine_name(sql, ticket),
-    ...(card && { pending_proposal: { ...(detail.pending_proposal as Json), card } }),
+    ...((card || pages.length) && {
+      pending_proposal: {
+        ...(detail.pending_proposal as Json),
+        ...(card && { card }),
+        ...(pages.length && { pages }),
+      },
+    }),
     decision: last_decision(sql, ticket),
     ...filed_texts_for_agents(sql, ticket),
     record_sha256: data.ticket_record_sha256(sql, id),

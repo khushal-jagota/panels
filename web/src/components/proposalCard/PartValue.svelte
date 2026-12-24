@@ -3,7 +3,6 @@
   import { byteSizeText } from "../../lib/byteSize";
   import { renderMarkdownToElement } from "../../lib/markdownPipeline";
   import { openMediaViewer } from "../../lib/mediaViewer.svelte";
-  import { filedHtml } from "../../lib/proposalCard/filedHtml";
   import { FRAME_SEAL } from "../../lib/proposalCard/frame";
   import { itemRows, numberText, tableForm, type CardValue, type CardValues, type FileValue, type ImageValue, type ProposalPart } from "../../lib/proposalCard/layout";
   import MarkdownBlock from "../MarkdownBlock.svelte";
@@ -105,7 +104,7 @@
   {#if card.still}
     <iframe data-panels-frame title={part.label} sandbox={FRAME_SEAL} srcdoc={card.still.page(address)}></iframe>
   {:else}
-    {#key address}<SealedFrame bind:this={frame} id={address} title={part.label} read={() => filedHtml(address)} part />{/key}
+    {#key address}<SealedFrame bind:this={frame} id={address} title={part.label} part />{/key}
   {/if}
 {:else if part.kind === "items"}
   {@const items = value as readonly CardValues[]}

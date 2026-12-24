@@ -1222,8 +1222,9 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket propose': {
       const tid = own_ticket(inv);
       const body = await read_text(inv, { inline: 'message', label: 'proposal' });
+      const { missing = [], ...filed } = await send_proposal_files(inv, tid, body!);
       const json_body: Record<string, unknown> = {
-        ...(await send_proposal_files(inv, tid, body!)),
+        ...filed,
         // Always sent: a request without it comes from a CLI that cannot name a note.
         read_note: v.read_note ?? null,
       };
@@ -1232,6 +1233,9 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       const parts = Object.entries((data.filed_parts ?? {}) as FiledParts)
         .filter(([, ids]) => ids.length)
         .map(([what, ids]) => ` ${what[0]!.toUpperCase()}${what.slice(1)}: ${ids.join(', ')}.`);
+      const left_out = missing.length
+        ? `\nThese files were not found, so the page shows without them: ${missing.join(', ')}.`
+        : '';
       const now_at =
         data.stage && data.stage !== data.filed_stage
           ? `\nThe Ticket is now at ${scalar(data.stage)}.`
@@ -1239,7 +1243,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       return emit(
         data,
         as_json,
-        `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}${parts.join('')}${now_at}`,
+        `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}${parts.join('')}${left_out}${now_at}`,
       );
     }
     case 'ticket approve':

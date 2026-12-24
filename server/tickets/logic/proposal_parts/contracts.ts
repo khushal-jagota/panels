@@ -53,7 +53,6 @@ export interface FiledParts {
   readonly removed: readonly string[];
   readonly kept: readonly string[];
 }
-export const HTML_PART_LIMIT_BYTES = 1024 * 1024;
 
 /** One part in a layout: its id, or its id with another arrangement or label. */
 export type LayoutPart =

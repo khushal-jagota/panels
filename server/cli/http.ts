@@ -528,6 +528,7 @@ export function executor_response(inv: Invocation, response: IpcResponse): any {
   if (is_failure_response(response.result)) fail_response(inv, 400, response.result, '');
   return response.result;
 }
+const ANY_SIZE_UPLOAD_SECONDS = 24 * 60 * 60;
 export async function executor_request(
   inv: Invocation,
   operation: 'read' | 'write' | 'retry',
@@ -537,7 +538,16 @@ export async function executor_request(
   const { request } = await import('../executor/machine/ipc_client.ts');
   let response: IpcResponse;
   try {
-    response = await request(operation, payload, inv.environment, undefined, request_id);
+    response = await request(
+      operation,
+      payload,
+      inv.environment,
+      // A file of any size can take long. Machine code stops it when no data moves.
+      payload.arguments?.any_size
+        ? { result_seconds: ANY_SIZE_UPLOAD_SECONDS, reserve_seconds: 5 }
+        : undefined,
+      request_id,
+    );
   } catch (error) {
     if (error instanceof ExecutorValidationError) fail_validation(inv, error.message);
     return fail_connection(inv, error);

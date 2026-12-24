@@ -5,20 +5,25 @@
   import { appearance } from "../../lib/appearance.svelte";
   import { panelsOrigin } from "../../lib/appPreview";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
-  import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameThemeCss, readFrameMessage, type FramePress } from "../../lib/proposalCard/frame";
+  import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameThemeCss, isWholePage, readFrameMessage, type FramePress } from "../../lib/proposalCard/frame";
+  import { keepHeight, lastHeight } from "../../lib/proposalCard/htmlHeights";
+  import { queueHtml } from "../../lib/proposalCard/htmlQueue";
   import { markRunning, stoppedThePage } from "../../lib/proposalCard/runMark";
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, title, read, files = new Set(), part = false, instead }: {
-    /** Names this HTML. The same HTML always has the same name. */
+  let { id, title, read, files = new Set(), part = false, inText = false, instead }: {
+    /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     title: string;
-    read: () => Promise<string>;
+    /** The source of a design. Other HTML loads from its address, in its turn. */
+    read?: () => Promise<string>;
     /** The files that a link in a design can open. */
     files?: ReadonlySet<string>;
-    /** HTML in a part has a limit to its height. A design is the whole card. */
+    /** HTML in a part or a text has a limit to its height. A design is the whole card. */
     part?: boolean;
+    /** HTML in a text can be a whole page with its own look. */
+    inText?: boolean;
     /** Shown in place of HTML that cannot run. */
     instead?: Snippet;
   } = $props();
@@ -28,6 +33,10 @@
   /** Time for the browser to keep the mark before the HTML can stop the page. */
   const MARK_MS = 50;
   const ANSWER_MS = 8000;
+  /** A long page needs more time before it can answer. */
+  const ANSWER_MS_PER_MB = 1000;
+  /** The page has its height when it did not change for this long. */
+  const SETTLED_MS = 150;
 
   let page = $state.raw<string | null>(null);
   let failure = $state<unknown>(null);
@@ -42,7 +51,17 @@
   let closeButton = $state<HTMLButtonElement>();
   let link = $state<HTMLAnchorElement>();
   let opener: HTMLElement | null = null;
-  const cut = $derived(part && !whole && height !== null && height > PART_HEIGHT * 1.25);
+  /** It stays true at the height of the cut, because a page can measure its own window. */
+  let tall = $state(false);
+  const cut = $derived(part && !whole && tall);
+  /** The place before the page has its height. */
+  const expected = untrack(() => (part ? lastHeight(id) ?? PART_HEIGHT : 0));
+  /** False while the skeleton stands over the page. */
+  let shown = $state(untrack(() => !part));
+  const frameHeight = $derived(!shown ? expected : height === null ? (part ? expected : null) : cut ? PART_HEIGHT : Math.min(height, FRAME_HEIGHT_LIMIT));
+  /** The page is too long for a text, so its frame has the address. */
+  let source = $state<string | null>(null);
+  const placed = $derived(page !== null || source !== null);
 
   /** While a person points at the column of the card or has just pressed in the HTML, its place does
    *  not get shorter, so the buttons under it stay where they are. */
@@ -63,7 +82,7 @@
   }
   /** Call this before each change that can make the place shorter. */
   function keepPlace(): void {
-    if (!place || full) return;
+    if (!place || full || !shown) return;
     kept = place.offsetHeight;
     freeLater();
   }
@@ -75,51 +94,91 @@
     return () => around?.removeEventListener("pointerleave", free);
   });
 
+  let wholePage = false;
   let gone = false;
   let answered = false;
   /** Says that a person pressed in the frame. The first one is from our own script in the frame,
    *  which runs before the HTML of the writer, so the writer cannot speak through it. */
   let presses: MessagePort | null = null;
   let endRun = () => {};
+  /** The page answered or stopped, so the next one can load. */
+  let settle = () => {};
+  let turn: ReturnType<typeof queueHtml> | undefined;
   function stop(): void {
     keepPlace();
     endRun();
     endRun = () => {};
-    page = null;
+    page = source = null;
     height = null;
+    tall = false;
+    shown = !part;
+    clearTimeout(settling);
+    settle();
     answered = false;
     presses?.close();
     presses = null;
   }
-  async function run(): Promise<void> {
+  function run(): void {
     keepPlace();
     stopped = "";
     failure = null;
-    try {
-      const html = await read();
-      if (gone) return;
-      endRun = markRunning(id);
-      await new Promise((resolve) => setTimeout(resolve, MARK_MS));
-      if (gone) return;
-      page = frameDocument(html, frameThemeCss(appearance.theme), part ? "part" : "design");
-      // Without this, HTML that does not answer would run on.
-      const wait = setTimeout(() => { if (!answered) { stop(); stopped = "did not answer"; } }, ANSWER_MS);
-      const end = endRun;
-      endRun = () => { clearTimeout(wait); end(); };
-    } catch (error) {
-      failure = error;
+    if (read) void read().then((html) => { if (!gone) return put(html); }).catch(fail);
+    else {
+      turn = queueHtml({ address: id, element: () => place, show: put, fail });
+      if (full) turn.first();
     }
+  }
+  function fail(error: unknown): void { failure = error; }
+  async function put(html: string | null): Promise<void> {
+    endRun = markRunning(id);
+    await new Promise((resolve) => setTimeout(resolve, MARK_MS));
+    if (gone) return;
+    const answer = new Promise<void>((resolve) => { settle = resolve; });
+    if (html === null) source = new URL(id, panelsOrigin()).href;
+    else {
+      wholePage = inText && isWholePage(html);
+      page = frameDocument(html, frameThemeCss(appearance.theme, wholePage), wholePage ? "page" : part ? "part" : "design");
+    }
+    // Without this, HTML that does not answer would run on.
+    const wait = setTimeout(() => { if (!answered) { stop(); stopped = "did not answer"; } },
+      ANSWER_MS + (html?.length ?? 0) / 1e6 * ANSWER_MS_PER_MB);
+    const end = endRun;
+    endRun = () => { clearTimeout(wait); end(); };
+    return answer;
+  }
+  let settling: ReturnType<typeof setTimeout> | undefined;
+  /** Take the skeleton away once, when the page has its height. */
+  function settleHeight(): void {
+    if (shown) return;
+    clearTimeout(settling);
+    settling = setTimeout(() => void reveal(), SETTLED_MS);
+  }
+  async function reveal(): Promise<void> {
+    const before = place?.getBoundingClientRect();
+    shown = true;
+    await tick();
+    settle();
+    if (full || !place || !before) return;
+    const scroller = scrollerOf(place);
+    const top = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+    // The text that the person reads stays where it is.
+    if (before.top < top) scroller.scrollTop += place.getBoundingClientRect().bottom - before.bottom;
+  }
+  function scrollerOf(element: HTMLElement): Element {
+    for (let one = element.parentElement; one; one = one.parentElement)
+      if (one.scrollHeight > one.clientHeight && /auto|scroll/.test(getComputedStyle(one).overflowY)) return one;
+    return document.scrollingElement ?? document.documentElement;
   }
   untrack(() => void stoppedThePage(id).then((didStop) => {
     if (gone) return;
     if (didStop) stopped = "did not answer";
-    else void run();
+    else run();
   }));
-  onDestroy(() => { gone = true; clearTimeout(freeing); endRun(); });
+  onDestroy(() => { gone = true; clearTimeout(freeing); clearTimeout(settling); turn?.leave(); endRun(); settle(); });
 
   const say = (message: object) => frame?.contentWindow?.postMessage(message, "*");
   $effect(() => {
-    const css = frameThemeCss(appearance.theme);
+    const css = frameThemeCss(appearance.theme, wholePage);
     untrack(() => say({ panels: "theme", css }));
   });
 
@@ -141,12 +200,23 @@
       };
     } else if (message.kind === "ready") {
       answered = true;
+      settleHeight();
       void frameFont().then((bytes) => { if (bytes) say({ panels: "font", bytes }); });
     } else {
+      const over = message.height - (frame.clientHeight || expected);
+      // A page as high as its own window and a little more would grow with every answer.
+      if (part && !full && over > 0 && Math.abs(over - lastOver) <= 1 && within(500, grownAt)) return;
+      lastOver = over;
+      grownAt = performance.now();
       keepPlace();
       height = message.height;
+      if (!full) tall = height > PART_HEIGHT * 1.25 || (tall && height > PART_HEIGHT);
+      if (part && !full) keepHeight(id, tall ? PART_HEIGHT : height);
+      settleHeight();
     }
   }
+  let lastOver = 0;
+  let grownAt = -Infinity;
   function follow(href: string, files: ReadonlySet<string>): void {
     const target = frameLink(href, { origins: [location.origin, panelsOrigin()], files });
     if (!target || !link) return;
@@ -184,7 +254,8 @@
 
   let stopEscape = () => {};
   export async function openFull(): Promise<void> {
-    if (!box || page === null) return;
+    if (!box || (!part && page === null)) return;
+    turn?.first();
     opener = document.activeElement as HTMLElement | null;
     if (place) kept = place.offsetHeight;
     // The top layer, so that no card around it can cut it. The frame does not move in the page.
@@ -229,19 +300,39 @@
       </div>
     {/if}
     {#if stopped || failure}
-      <div class="sp-stopped" data-frame-stopped>
-      {#if stopped}
+      <div class="sp-stopped" class:held={part} data-frame-stopped style:min-height={part ? `${expected}px` : undefined}>
+      {#if part && (failure || stopped === "did not answer")}
+        <p class="sp-note" role="alert"><span>Did not load</span><span aria-hidden="true">·</span><button type="button" class="again" onclick={run}>Try again</button></p>
+      {:else if stopped}
         <p class="sp-note"><span>{part ? "This HTML" : "The design"} {stopped}.</span>
-          <Button variant="ghost" onclick={() => void run()}>Run it</Button></p>
+          <Button variant="ghost" onclick={run}>Run it</Button></p>
       {:else}<ErrorLine error={failure} />{/if}
       </div>
-    {:else if page !== null}
-      <iframe bind:this={frame} class="sp-frame" {title} sandbox={FRAME_SEAL} srcdoc={page} style:color-scheme={appearance.theme}
-        style:height={height === null ? undefined : `${cut ? PART_HEIGHT : Math.min(height, FRAME_HEIGHT_LIMIT)}px`}></iframe>
-    {:else}<div class="sp-frame"></div>{/if}
+    {:else}
+      {#if placed}
+        <iframe bind:this={frame} class="sp-frame" class:waits={!shown} {title} sandbox={FRAME_SEAL} srcdoc={page ?? undefined} src={source ?? undefined}
+          onload={() => { if (source) { answered = true; settleHeight(); } }} style:color-scheme={appearance.theme}
+          style:height={frameHeight === null ? undefined : `${frameHeight}px`}></iframe>
+      {:else if !part}<div class="sp-frame"></div>{/if}
+      {#if !shown}
+        <div class="waiting" class:over={placed} role="img" aria-label={`Loading ${title}`} style:height={`${expected}px`}>
+          {#each [38, 92, 84, 88, 56] as width}<span class="skeleton-line" style:width={`${width}%`}></span>{/each}
+        </div>
+      {/if}
+    {/if}
     {#if cut && !full}<button type="button" class="sp-more" onclick={() => { whole = true; }}>Show all</button>{/if}
     <!-- svelte-ignore a11y_consider_explicit_label, a11y_missing_attribute -->
     <a bind:this={link} hidden rel="noopener noreferrer"></a>
   </div>
   {#if stopped || failure}{@render instead?.()}{/if}
 </div>
+
+<style>
+  .waits { opacity:0; }
+  .waiting { box-sizing:border-box; display:flex; flex-direction:column; gap:14px; overflow:hidden; padding:20px; border-radius:8px; background:var(--skeleton-block); }
+  .held { display:grid; place-items:center; border-radius:8px; background:var(--skeleton-block); }
+  .waiting.over { position:absolute; inset:0 0 auto; }
+  .waiting .skeleton-line:first-child { height:16px; margin-bottom:6px; }
+  .sp-html:popover-open .waiting { position:absolute; inset:52px 20px 20px; height:auto !important; max-width:1040px; margin:0 auto; }
+  .again { min-height:0; padding:0; border:0; background:none; color:var(--sp-strong); font:inherit; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
+</style>

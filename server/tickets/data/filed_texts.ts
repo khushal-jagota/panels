@@ -13,7 +13,6 @@ import {
 } from '../logic/proposal_parts/addresses.ts';
 import { card_values } from '../logic/proposal_parts/card.ts';
 import {
-  HTML_PART_LIMIT_BYTES,
   type FiledFile,
   type FiledHtml,
   type FiledParts,
@@ -73,7 +72,7 @@ export function read_filed_texts(sql: ReadSql, ticket_id: string): Map<string, F
   );
 }
 
-const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+export const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 /** False when a release that does not know parts changed the proposal. Its plain text then counts. */
 function is_current(ticket: Ticket, field: string, filed: FiledText): boolean {
   const { pending_proposal: pending } = ticket;
@@ -97,7 +96,8 @@ export function has_current_filed_text(
   field = gating_field(ticket.workflow, ticket.stage),
 ): boolean {
   const filed = field && read_filed_texts(sql, ticket.id).get(field);
-  return !!filed && is_current(ticket, field, filed);
+  const stage = ticket.workflow.stages.find((s) => s.gating_field === field);
+  return !!stage?.structure && !!filed && is_current(ticket, field, filed);
 }
 
 const addresses = (ticket_id: string, filed: Pick<FiledText, 'html' | 'files'>) =>
@@ -213,9 +213,6 @@ export function keep_filed_text(
   const html_problem = (path: string) => {
     let html = new_html.get(path);
     const sent = o.files?.get(path);
-    const bytes = html === undefined ? sent!.byte_count : Buffer.byteLength(html);
-    if (bytes > HTML_PART_LIMIT_BYTES)
-      return `${path} has ${Math.ceil(bytes / 1024)} KB. The limit is ${HTML_PART_LIMIT_BYTES / 1024} KB. Make the pictures inside it smaller.`;
     if (html === undefined) new_html.set(path, (html = sent!.text()));
     return /<[a-z!]/i.test(html) ? null : `${path} holds no HTML.`;
   };

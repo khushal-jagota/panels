@@ -3,10 +3,10 @@
   import { createMarkdownPresentation, type MarkdownPresentationController } from "../lib/markdown/textLocation";
   import { messageMedia, type MessageMedia } from "../lib/chatMediaPreview";
   import { getContext, onDestroy, untrack } from "svelte";
-  import { MARKDOWN_WORKER_THRESHOLD } from "../lib/markdown/config";
   import { observeVisibleContent, resetVisibleContentHeight } from "../lib/visibleContent";
   import {
     createManagedMarkdownSurface,
+    rendersInWindows,
     type ReadOnlyManagedMarkdownSurface
   } from "../lib/managedMarkdown";
 
@@ -35,7 +35,7 @@
     untrack(() => target.dispatchEvent(new CustomEvent('conversation-text-presentation', {bubbles:true,
       detail:{token,phase}})));
   }
-  const large = $derived(typeof text === "string" && text.length >= MARKDOWN_WORKER_THRESHOLD);
+  const large = $derived(typeof text === "string" && rendersInWindows(text));
 
   const needsPresentation = $derived(registerPresentation !== undefined);
 
