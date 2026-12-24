@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { CategoryChartProjection, CategoryChartRange, CategoryChartValue } from '../src/lib/pageKit/contracts';
 import { selectedSeries } from '../src/lib/charts/presentation';
 import { LINE_PALETTE, seriesColor } from '../src/lib/charts/components/indicators';
-import { projectBarColours, resolveTokens } from '../src/lib/charts/components/bar-chart';
+import { resolveTokens } from '../src/lib/charts/components/bar-chart';
 
 describe('Manager and chart palettes', () => {
   it('covers every avatar with frame steps and uses series order for project charts', () => {
@@ -25,16 +25,13 @@ describe('Manager and chart palettes', () => {
     expect(copies).toEqual(AVATAR_COLOURS.map(colour => ['deep','rest','lit','fill','light'].map(step => rootToken(`--${colour}-${step}`))));
     const reading: CategoryChartValue = { status: 'value', value: 1, numerator: null, denominator: null, partial: false, missing_dates: [], reasons: [] };
     const parts = [{code:'project_b', label:'Birch'}, {code:'project_a', label:'Apple'}, {code:'tools', label:'tools'}];
-    const range = (axis: 'date' | 'category'): CategoryChartRange => ({
-      id: 'all', label: 'All', first_date: '2026-10-29', last_date: '2026-10-29', axis, summary: {} as never, point_summaries: [],
-      series: axis === 'date'
-        ? parts.map(part => ({ key: `category:"${part.code}"`, label: part.label, summary: reading, points: [{ key: '2026-10-29', label: '2026-10-29', date: '2026-10-29', actual: reading }] }))
-        : [{ key: 'actual', label: 'Commits', summary: reading, points: parts.map(part => ({ key: `category:"${part.code}"`, label: part.label, date: null, actual: reading })) }],
-    });
-    const projection = (axis: 'date' | 'category'): CategoryChartProjection => ({ kind: 'category', today: '2026-10-29', timezone: 'UTC', range_choices: ['all'], ranges: [range(axis)], dataset_results: [], measure_values: [], split_by_project: true });
+    const range: CategoryChartRange = {
+      id: 'all', label: 'All', first_date: '2026-10-29', last_date: '2026-10-29', axis: 'date', summary: {} as never, point_summaries: [],
+      series: parts.map(part => ({ key: `category:"${part.code}"`, label: part.label, summary: reading, points: [{ key: '2026-10-29', label: '2026-10-29', date: '2026-10-29', actual: reading }] })),
+    };
+    const projection: CategoryChartProjection = { kind: 'category', today: '2026-10-29', timezone: 'UTC', range_choices: ['all'], ranges: [range], dataset_results: [], measure_values: [], split_by_project: true };
     const expected = ['blue','orange','teal'].map(name => token('--chart-series-' + name));
     const chart = { type: 'chart' as const, id: 'c', kind: 'line' as const, placement: 'primary' as const, binding: {} as never };
-    expect(selectedSeries(chart, 'all', projection('date')).map((item, index) => resolveTokens(seriesColor(item, index), token))).toEqual(expected);
-    expect([...projectBarColours(range('category')).values()].map(colour => resolveTokens(colour, token))).toEqual(expected);
+    expect(selectedSeries(chart, 'all', projection).map((item, index) => resolveTokens(seriesColor(item, index), token))).toEqual(expected);
   });
 });

@@ -37,14 +37,15 @@ test('test_agent_text_reads_as_written_in_focus_and_full', async ({ signalServer
     const message = page.locator('[data-conversation-to-owner]').last();
     const text = message.locator('.markdown-block');
 
-    await expect(text.locator(':scope > p').first()).toHaveText('Made: the video Ticket. It finds the video and proves the cause.', { timeout: WAIT_MS });
-    await expect(text.locator('.file-preview-slot')).toHaveCount(1);
+    await expect(text.first().locator(':scope > p').first()).toHaveText('Made: the video Ticket. It finds the video and proves the cause.', { timeout: WAIT_MS });
+    await expect(message.locator('[data-message-card-open][href*="frames.html"]')).toHaveCount(1);
+    await expect(message.locator('[data-message-part="media"]')).toHaveCount(1);
 
-    const drawn = await text.evaluate((root) => ({
+    const drawn = await message.evaluate((root) => ({
       linkSentence: [...root.querySelectorAll('p')].find((p) => p.textContent?.includes('open the design'))?.textContent?.trim(),
-      lineHeight: getComputedStyle(root.querySelector('p')!).lineHeight,
+      lineHeight: getComputedStyle(root.querySelector('.markdown-block p')!).lineHeight,
       shortCellWraps: getComputedStyle(root.querySelector('td.cv-cell-short')!).whiteSpace !== 'nowrap',
-      narration: root.closest('.chat-a')!.classList.contains('chat-a--narration'),
+      narration: root.querySelector('.markdown-block')!.closest('.chat-a')!.classList.contains('chat-a--narration'),
     }));
     expect(drawn).toEqual({ linkSentence: 'I recommend the one under the recap: open the design.', lineHeight: '22px', shortCellWraps: false, narration: false });
 

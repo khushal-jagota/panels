@@ -542,10 +542,11 @@
     if (uploads.length || !field) saving = true;
     else { savingText = true; field.readOnly = true; }
     try {
+      // The sent message is drawn before the send answers, and it draws these files.
+      rememberSentAttachments(context.messageId, uploads);
       // Only local custody releases this draft. The ledger posts in order and hears the answer.
       const result = await onSend([...attempt.content], mode, attempt.carriedRunSelection, context);
       if (result !== "accepted") return;
-      rememberSentAttachments(context.messageId, uploads);
       removeDraftUploads(uploads);
       textDraft(key).clearSubmitted(submitted);
       if (destroyed || key !== draftKey) return;

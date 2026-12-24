@@ -1,16 +1,22 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useReducedMotion } from 'motion/react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { motion, useMotionValue, useReducedMotion, useSpring } from 'motion/react';
 import { Chart, registerables, type ChartDataset } from 'chart.js';
-import type { CategoryChartRange, ChartBlock, ChartSeries, ChartProjection } from '../../pageKit/contracts';
-import type { LineChartDatum } from './line-chart-integrated';
+import type { ChartBlock, ChartSeries, ChartProjection } from '../../pageKit/contracts';
+import { pointerFollowSpring, type LineChartDatum } from './line-chart-integrated';
 import { chartHeadline, chartTone, formatReading, formatWrittenReading, formatAxisTick, hasWholeAxis, chartReadings, categoryRange, seriesKey } from '../presentation';
 import { motionTokens } from '../lib/chart-motion';
 import { SeriesLegend } from './series-legend';
-import { ChartInspectionContent } from './chart-inspection-content';
+import { NamedRows } from './named-rows';
 import { seriesColor } from './indicators';
+import tipStyles from './line-chart.module.css';
 
-export function projectBarColours(range: CategoryChartRange | undefined): Map<string, string> {
-  return new Map(range?.series[0]?.points.map((point, index) => [point.key, seriesColor(undefined, index)]));
+const TOTAL = '__total', SINGLE_SHARE = .78;
+
+/** The smallest round number at or above the largest reading. */
+export function roundTop(largest: number): number {
+  if (largest <= 0) return 1;
+  const power = 10 ** Math.floor(Math.log10(largest));
+  return ([1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8].find(step => step * power >= largest) ?? 10) * power;
 }
 
 /** Resolve token references before passing colors to the canvas. */
@@ -19,36 +25,6 @@ export function resolveTokens(css: string, value: (token: string) => string): st
 }
 
 Chart.register(...registerables);
-Chart.register({
-  id: 'columnCaps',
-  beforeDatasetDraw(chart, args) {
-    if (!(chart.options.scales?.x && 'stacked' in chart.options.scales.x && chart.options.scales.x.stacked) || args.meta.type !== 'bar') return;
-    const columns = new Map<number, { x: number; width: number; zero: number; top: number; bottom: number }>();
-    chart.data.datasets.forEach((_, datasetIndex) => {
-      const meta = chart.getDatasetMeta(datasetIndex);
-      if (meta.type !== 'bar' || !chart.isDatasetVisible(datasetIndex)) return;
-      meta.data.forEach((element, index) => {
-        const p = element.getProps(['x', 'y', 'base', 'width'] as never) as unknown as { x: number; y: number; base: number; width: number };
-        if (!Number.isFinite(p.y) || !Number.isFinite(p.base)) return;
-        const zero = chart.scales.y.getPixelForValue(0);
-        const column = columns.get(index) ?? { x: p.x - p.width / 2, width: p.width, zero, top: zero, bottom: zero };
-        column.top = Math.min(column.top, p.y, p.base);
-        column.bottom = Math.max(column.bottom, p.y, p.base);
-        columns.set(index, column);
-      });
-    });
-    const ctx = chart.ctx;
-    const radius = Number.parseFloat(getComputedStyle(chart.canvas).getPropertyValue('--chart-mark-radius'));
-    ctx.save(); ctx.beginPath();
-    columns.forEach(c => {
-      const up = c.zero - c.top, down = c.bottom - c.zero;
-      if (up > 0) { const r = Math.min(radius, c.width / 4, up); ctx.roundRect(c.x, c.top, c.width, up, [r, r, 0, 0]); }
-      if (down > 0) { const r = Math.min(radius, c.width / 4, down); ctx.roundRect(c.x, c.zero, c.width, down, [0, 0, r, r]); }
-    });
-    ctx.clip();
-  },
-  afterDatasetDraw(chart, args) { if (chart.options.scales?.x && 'stacked' in chart.options.scales.x && chart.options.scales.x.stacked && args.meta.type === 'bar') chart.ctx.restore(); },
-});
 
 function subscribeTheme(changed: () => void) {
   const observer = new MutationObserver(changed);
@@ -56,8 +32,9 @@ function subscribeTheme(changed: () => void) {
   return () => observer.disconnect();
 }
 
-export function Bars({ block, data, series, compact, activeKey, onActive, projection, range = 'all', dateAxis, showLegend = false, loading = false }: {
+export function Bars({ block, data, series, compact, activeKey, onActive, projection, range = 'all', dateAxis, showLegend = false, loading = false, onColumnWidth }: {
   showLegend?: boolean; loading?: boolean; block: ChartBlock; data: LineChartDatum[]; series: ChartSeries[]; compact: boolean; dateAxis: boolean; activeKey: string | null; onActive: (d: LineChartDatum | null) => void; projection?: ChartProjection; range?: string;
+  onColumnWidth?: (column: number, plot: number) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null), chart = useRef<Chart<'bar' | 'line'> | null>(null);
   const callback = useRef(onActive); callback.current = onActive;
@@ -80,63 +57,75 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const format = showLegend ? formatWrittenReading : formatReading;
   const readingless = loading || chartReadings(data).length === 0;
   const plotted = series.length ? series : [{ name: block.title ?? 'Current', points: [] }];
-  const latest = data.at(-1)?.values;
-  const selectedRange = categoryRange(projection, range);
-  const summaries = new Map(selectedRange?.point_summaries.map(item => [item.key, item.summary]));
+  const summaries = new Map(categoryRange(projection, range)?.point_summaries.map(item => [item.key, item.summary]));
   const byProject = projection?.kind === 'category' && projection.split_by_project;
-  const projectBars = projectBarColours(byProject && selectedRange?.axis === 'category' ? selectedRange : undefined);
-  const currentTone = chartTone(block, latest?.actual, latest?.target, undefined, summaries.get(data.at(-1)?.key ?? ''));
-  const latestSummary = summaries.get(data.at(-1)?.key ?? '');
-  const unknownVerdict = (summary: typeof latestSummary) => !!block.binding && !!summary && summary.comparison !== null && summary.meets_expectation === null;
-  const currentColor = latest?.actual === undefined ? 'var(--chart-muted)' : unknownVerdict(latestSummary) ? 'var(--chart-muted)' : latest.target === undefined ? 'var(--chart-primary)'
-    : { good: 'var(--chart-good)', bad: 'var(--chart-bad)', attention: 'var(--chart-attention)', neutral: 'var(--chart-muted)' }[currentTone];
-  const entries = plotted.map((item, i) => ({ key: block.measure_id && i === 0 ? 'actual' : seriesKey(item, i), label: item.name, color: block.stacked ? seriesColor(item, i) : i === 0 && plotted.length === 1 && !showLegend ? currentColor : seriesColor(item, i) }));
-  if (data.some(d => d.values.target !== undefined)) entries.push({ key: 'target', label: block.target_label ?? 'Target', color: 'var(--chart-reference)' });
+  const collapsed = !!block.stacked, single = collapsed || plotted.length === 1;
+  const toneOf = (d: LineChartDatum) => {
+    const summary = summaries.get(d.key);
+    if (d.values.target === undefined && !(block.binding && summary?.comparison)) return 'good';
+    return chartTone(block, d.values[parts[0].key], d.values.target, projection?.kind === 'scalar' ? projection.points.find(item => item.date === d.key) : undefined, summary);
+  };
+  // The chart keeps the plugin of its first draw, so the plugin reads the current render from here.
+  const measureColumn = useRef<(c: Chart) => void>(() => {});
+  measureColumn.current = c => {
+    const slot = (c.chartArea.right - c.chartArea.left) / data.length;
+    // Chart.js gives side-by-side columns .8 of the slot, and each column .9 of its part.
+    if (slot > 0) onColumnWidth?.(slot * (single ? SINGLE_SHARE : .8 * .9 / plotted.length), c.width);
+  };
+  const parts = plotted.map((item, i) => ({ key: block.measure_id && i === 0 ? 'actual' : seriesKey(item, i), label: item.name, color: seriesColor(item, i) }));
+  const totalOf = (d: LineChartDatum) => {
+    const known = parts.flatMap(part => d.values[part.key] === undefined ? [] : [d.values[part.key]!]);
+    return known.length ? known.reduce((sum, value) => sum + value, 0) : undefined;
+  };
+  const asRows = !dateAxis && !collapsed && plotted.length === 1 && !readingless && chartReadings(data).every(value => value >= 0);
+  const targets = data.some(d => d.values.target !== undefined) ? [{ key: 'target', label: block.target_label ?? 'Target', color: 'var(--chart-reference)' }] : [];
+  const entries = [...parts, ...targets];
 
   const [legendInset, setLegendInset] = useState(0);
   useEffect(() => {
-    if (!ref.current) return;
+    if (!ref.current) { chart.current?.destroy(); chart.current = null; return; }
     const tokens = getComputedStyle(ref.current), color = (token: string) => tokens.getPropertyValue(token).trim();
     const resolve = (css: string) => resolveTokens(css, color);
     const axis = { color: (showLegend && color('--chart-axis')) || color('--chart-muted'), font: showLegend ? { size: 13, lineHeight: 16 / 13 } : { size: 11 } };
-    const datasets: ChartDataset<'bar' | 'line', (number | null)[]>[] = entries.map(entry => entry.key === 'target' ? {
+    const drawn = collapsed ? [{ key: TOTAL, label: 'Total', color: '' }, ...targets] : entries;
+    const blue = color('--chart-primary'), muted = color('--chart-muted');
+    const datasets: ChartDataset<'bar' | 'line', (number | null)[]>[] = drawn.map(entry => entry.key === 'target' ? {
       type: 'line', label: entry.label, data: data.map(d => d.values.target ?? null),
       borderColor: color('--chart-reference'), borderDash: [4, 5], borderWidth: 1.5, pointRadius: 0,
     } : {
-      type: 'bar', label: entry.label, data: data.map(d => d.values[entry.key] ?? null),
-      backgroundColor: block.stacked || plotted.length > 1 || entry.key !== 'actual' ? resolve(entry.color) : data.map(d => {
-        if (projectBars.has(d.key)) return resolve(projectBars.get(d.key)!);
-        if (unknownVerdict(summaries.get(d.key))) return color('--chart-muted');
-        if (d.values.target === undefined) return color('--chart-primary');
-        const point = projection?.kind === 'scalar' ? projection.points.find(item => item.date === d.key) : undefined;
-        const tone = chartTone(block, d.values.actual, d.values.target, point, summaries.get(d.key));
-        return color(tone === 'good' ? '--chart-good' : tone === 'neutral' ? '--chart-muted' : tone === 'attention' ? '--chart-attention' : '--chart-bad');
-      }),
-      borderRadius: block.stacked ? 0 : Number.parseFloat(color('--chart-mark-radius')),
+      type: 'bar', label: entry.label, data: data.map(d => (entry.key === TOTAL ? totalOf(d) : d.values[entry.key]) ?? null),
+      backgroundColor: collapsed ? data.map(d => totalOf(d) === 0 ? color('--chart-budget-track') : blue)
+        : !single ? resolve(entry.color)
+        : data.map(d => { const tone = toneOf(d); return tone === 'good' ? blue : tone === 'neutral' ? muted : `${blue}8c`; }),
+      borderRadius: Number.parseFloat(color('--chart-mark-radius')),
       borderSkipped: 'start',
-      maxBarThickness: 40, ...(block.stacked ? { stack: 'composition' } : {}),
+      ...(single ? { maxBarThickness: 72, minBarLength: 2, categoryPercentage: 1, barPercentage: SINGLE_SHARE } : { maxBarThickness: 40 }),
     });
     datasets.forEach(dataset => {
       if (dataset.type !== 'bar') return;
       const solid = dataset.backgroundColor;
       const at = (i: number) => (Array.isArray(solid) ? solid[i] : solid) as string;
-      dataset.backgroundColor = ({dataIndex: i}) => shown.current === null || shown.current === i ? at(i) : `${at(i)}73`;
+      dataset.backgroundColor = ({dataIndex: i}) => shown.current === null || shown.current === i ? at(i) : at(i).length === 9 ? `${at(i).slice(0, 7)}3f` : `${at(i)}73`;
       dataset.hoverBackgroundColor = context => at(context.dataIndex);
     });
+    const drawnValues = datasets.flatMap(dataset => (dataset.data as (number | null)[]).filter(value => value !== null));
+    const top = !block.domain && drawnValues.length && drawnValues.every(value => value >= 0) ? roundTop(Math.max(...drawnValues)) : undefined;
     const configuration = {
       type: 'bar', data: { labels: data.map(d => d.axisLabel), datasets },
+      plugins: [{ id: 'columnWidth', afterUpdate: c => measureColumn.current(c) }],
       options: {
         responsive: true, maintainAspectRatio: false,
         events: ['mousemove', 'mouseout', 'touchstart', 'touchmove'],
         animation: reduce ? false : { duration: motionTokens.duration.bar * 1000, easing: 'easeInOutCubic', onComplete: () => { moving.current = false; repaint(); } },
         interaction: { mode: 'index', intersect: false },
+        layout: { padding: { top: top ? 6 : 0 } },
         plugins: {
           legend: { display: false },
           tooltip: { enabled: false },
         },
         scales: {
-          x: { stacked: block.stacked, border: { display: false }, grid: { display: false }, ticks: { ...axis, maxRotation: 0, maxTicksLimit: dateAxis ? 4 : undefined } },
-          y: { stacked: block.stacked, position: showLegend ? 'left' : 'right', beginAtZero: true, min: block.domain?.[0], max: block.domain?.[1], border: { display: false }, grid: { color: color('--chart-grid') }, ticks: { ...axis, display: !readingless, maxTicksLimit: 5, precision: hasWholeAxis(block, data, projection, range) ? 0 : undefined, callback: v => formatAxisTick(block, Number(v)) } },
+          x: { border: { display: false }, grid: { display: false }, ticks: { ...axis, maxRotation: 0, maxTicksLimit: dateAxis ? 4 : undefined } },
+          y: { position: showLegend ? 'left' : 'right', beginAtZero: true, min: block.domain?.[0], max: block.domain?.[1] ?? top, border: { display: false }, grid: { color: color('--chart-grid') }, ticks: { ...axis, display: !readingless, maxTicksLimit: 5, ...(top ? { stepSize: top } : {}), precision: hasWholeAxis(block, data, projection, range) ? 0 : undefined, callback: v => formatAxisTick(block, Number(v)) } },
         },
         onHover: (event, elements) => {
           const i = elements[0]?.index ?? null;
@@ -166,9 +155,29 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
       chart.current = new Chart<'bar' | 'line'>(ref.current, configuration);
     }
     if (showLegend) setLegendInset(Math.max(0, Math.round(chart.current?.chartArea?.left ?? 0)));
-  }, [data, block, series, reduce, projection, range, dateAxis, showLegend, readingless, theme]);
+  }, [data, block, series, reduce, projection, range, dateAxis, showLegend, readingless, theme, asRows]);
 
   useEffect(repaint, [index]);
+
+  const tip = useRef<HTMLDivElement>(null), pointer = useRef<{ x: number; y: number } | null>(null), tipShown = useRef(false);
+  const tipX = useMotionValue(0), tipY = useMotionValue(0), tipSpringX = useSpring(tipX, pointerFollowSpring), tipSpringY = useSpring(tipY, pointerFollowSpring);
+  function placeTip() {
+    const node = tip.current, host = node?.parentElement, area = chart.current?.chartArea;
+    if (!node || !host || !area || index === null) { tipShown.current = false; return; }
+    const at = pointer.current ?? { x: area.left + (index + .5) / data.length * (area.right - area.left), y: area.top + node.offsetHeight / 2 };
+    const right = at.x + 14, above = host.getBoundingClientRect().top;
+    const x = right + node.offsetWidth > host.clientWidth ? Math.max(0, at.x - 14 - node.offsetWidth) : right;
+    const y = Math.max(8 - above, Math.min(at.y + 14, innerHeight - 8 - above - node.offsetHeight));
+    tipX.set(x); tipY.set(y);
+    if (reduce || !tipShown.current) { tipSpringX.jump(x); tipSpringY.jump(y); }
+    tipShown.current = true;
+  }
+  useLayoutEffect(placeTip, [index, data, reduce]);
+  const follow = (event: React.PointerEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    pointer.current = { x: event.clientX - box.left, y: event.clientY - box.top };
+    placeTip();
+  };
 
   useEffect(() => () => { chart.current?.destroy(); chart.current = null; }, []);
 
@@ -185,9 +194,18 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   const selected = index === null ? undefined : data[index];
   const reading = chartHeadline(block, data, selected?.key ?? null, projection, range).value;
   const readingLabel = selected?.label ?? (block.binding ? categoryRange(projection, range)?.label : data.at(-1)?.label) ?? 'No readings';
+  if (asRows) return <NamedRows data={data} valueKey={parts[0].key} sorted={!!block.binding} domain={block.domain} toneOf={toneOf} activeKey={activeKey} onActive={onActive}
+    format={value => format(block, value)} formatScale={value => formatAxisTick(block, value)} />;
+  const total = selected && collapsed ? totalOf(selected) : undefined;
+  const listed = selected ? parts.filter(part => (selected.values[part.key] ?? 0) !== 0) : [];
+  if (collapsed && selected) listed.sort((a, b) => selected.values[b.key]! - selected.values[a.key]!);
+  const tipRow = (key: string, label: string, value: number, color?: string) => <p key={key} data-tooltip-series={key} className={tipStyles.tipRow} style={{ '--series': color } as React.CSSProperties}>
+    {color && <span className={tipStyles.tipSwatch} data-dashed={key === 'target' || undefined} data-square={key !== 'target' || undefined} />}
+    <span className={tipStyles.tipName}>{label}</span><span className={tipStyles.tipValue}>{format(block, value)}</span>
+  </p>;
   return <>
-    {(!byProject && (showLegend || block.stacked)) && <SeriesLegend series={entries} inset={legendInset} />}
-    <div className="bar-plot" style={{ height: block.plot_height ?? (showLegend ? 156 : compact ? 146 : 242) }}>
+    {!byProject && showLegend && !collapsed && <SeriesLegend series={entries} inset={legendInset} />}
+    <div className="bar-plot" style={{ height: block.plot_height ?? (showLegend ? 156 : compact ? 146 : 242) }} onPointerMoveCapture={follow} onPointerDownCapture={follow}>
       <canvas ref={ref} role="slider" tabIndex={data.length ? 0 : -1} aria-label={`${block.title ?? 'Chart'}, explore observations`}
         aria-valuemin={1} aria-valuemax={Math.max(1, data.length)} aria-valuenow={Math.max(1, (index ?? data.length - 1) + 1)}
         aria-valuetext={`${readingLabel}: ${reading === undefined ? 'No reading' : format(block, reading)}`}
@@ -198,26 +216,20 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
         onMouseOutCapture={event => { if (pointerOrigin.current !== null && pointerOrigin.current !== 'mouse') event.stopPropagation(); }}
         onPointerLeave={event => { if (event.pointerType === 'mouse' && inspectionSource.current === 'mouse') inspect(null); }}
         onBlur={() => { if (inspectionSource.current !== 'mouse') inspect(null); }} onKeyDown={event => {
+          pointer.current = null;
           if (!data.length || !['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape'].includes(event.key)) return;
           event.preventDefault();
           const next = event.key === 'Escape' ? null : event.key === 'Home' ? 0 : event.key === 'End' ? data.length - 1 : Math.max(0, Math.min(data.length - 1, (index ?? data.length - 1) + (event.key === 'ArrowLeft' ? -1 : 1)));
           inspect(next, 'keyboard');
         }} />
       {readingless && !loading && <p className="chart-plot-message">No data yet</p>}
-      {selected && index !== null && <BarInspection label={selected.label} share={(index + 0.5) / data.length} area={chart.current?.chartArea}
-        rows={entries.filter(entry => (selected.values[entry.key] ?? 0) !== 0).map(entry => ({ key: entry.key, label: entry.label, color: entry.key === 'actual' ? projectBars.get(selected.key) ?? entry.color : entry.color,
-          value: format(block, selected.values[entry.key]!), dashed: entry.key === 'target', square: entry.key !== 'target' }))} />}
+      {selected && <motion.div ref={tip} className="bar-tip popover-panel" data-chart-tooltip aria-hidden="true" style={{ x: tipSpringX, y: tipSpringY }}>
+        <p className={tipStyles.tipTitle}>{selected.label}</p>
+        {listed.map(part => tipRow(part.key, single && !collapsed ? 'Value' : part.label, selected.values[part.key]!, single ? undefined : part.color))}
+        {!listed.length && <p className={tipStyles.tipRow}><span className={tipStyles.tipName}>{totalOf(selected) === undefined ? 'No reading' : 'None'}</span></p>}
+        {total !== undefined && listed.length > 0 && <div className="bar-tip-total">{tipRow(TOTAL, 'Total', total)}</div>}
+        {selected.values.target !== undefined && tipRow('target', block.target_label ?? 'Target', selected.values.target, single ? undefined : 'var(--chart-reference)')}
+      </motion.div>}
     </div>
   </>;
-}
-
-function BarInspection({ label, share, area, rows }: {
-  label: string; share: number; area?: { left: number; right: number; top: number };
-  rows: Array<{ key: string; label: string; value: string; color: string; dashed?: boolean; square?: boolean }>;
-}) {
-  if (!area) return null;
-  return <div className="bar-tip popover-panel" data-chart-tooltip aria-hidden="true"
-    style={{ left: area.left + share * (area.right - area.left), top: area.top + 4, transform: `translateX(${-share * 100}%)` }}>
-    <ChartInspectionContent label={label} rows={rows} empty="None" />
-  </div>;
 }
