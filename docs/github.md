@@ -65,7 +65,7 @@ A person's own `gh` login on a machine stays for that person's terminal.
 
 ## Projects
 
-`panels project repositories --search WORDS` lists the repositories that the accounts can change, with the account and the Project of each one. `panels project create` and `panels project repository add` make a Project from them. Nobody names the account there. The setup asks for no repositories. The Boss finds the right one with these commands.
+`panels project repositories --search WORDS` lists the repositories that the accounts can change, with the account and the Project of each one. An agent needs the permission "Read with git and gh" of each account. The answer says which account is not in the list, and why. `panels project create` and `panels project repository add` make a Project from them. Nobody names the account there. The setup asks for no repositories. The Boss finds the right one with these commands.
 
 The home asks each connected account for the [pull requests of a Ticket](projects.md) and joins the answers. If one account gets no answer, the last answers stay.
 
