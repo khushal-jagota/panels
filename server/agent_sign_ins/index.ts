@@ -8,6 +8,7 @@ import type { Database, ReadSql, TransactionSql } from '../core/database/contrac
 import { OPENAI } from './chatgpt/configuration.ts';
 import type { OpenAiAddresses } from './chatgpt/configuration.ts';
 import { ChatGptSignIn } from './chatgpt/index.ts';
+import { KeySignIn } from './key/index.ts';
 import { SIGN_IN_NEEDED_CODE } from './contracts.ts';
 import type {
   AgentSignInMaterial,
@@ -41,21 +42,36 @@ export const uses_home_sign_ins = (sql: ReadSql, machine_id: string): boolean =>
 
 export class AgentSignIns {
   private readonly database: Database;
-  private readonly sign_ins: Record<HomeSignInKind, HomeSignIn>;
+  private readonly sign_ins: ReadonlyMap<string, HomeSignIn>;
   private timer: ReturnType<typeof setInterval> | undefined;
   constructor(
     database: Database,
     private_texts: PrivateTexts,
-    options: { now_ms?: () => number; openai?: OpenAiAddresses } = {},
+    options: {
+      now_ms?: () => number;
+      openai?: OpenAiAddresses;
+      /** Sends the tests of the keys. */
+      send?: typeof fetch;
+    } = {},
   ) {
     this.database = database;
-    this.sign_ins = {
-      chatgpt: new ChatGptSignIn(
-        private_texts,
-        options.now_ms ?? Date.now,
-        options.openai ?? OPENAI,
-      ),
-    };
+    const now_ms = options.now_ms ?? Date.now;
+    // One account of ChatGPT serves each agent that takes it. A key belongs to one agent.
+    const chatgpt = new ChatGptSignIn(private_texts, now_ms, options.openai ?? OPENAI);
+    this.sign_ins = new Map(
+      [...KINDS].map(([backend_key, kind]) => [
+        backend_key,
+        kind === 'chatgpt'
+          ? chatgpt
+          : new KeySignIn(
+              `agent_key:${backend_key}`,
+              kind,
+              private_texts,
+              now_ms,
+              options.send ?? fetch,
+            ),
+      ]),
+    );
   }
   /** From now on the agents of this machine use the sign-ins of the home. */
   use_on(tx: TransactionSql, machine_id: string): void {
@@ -69,34 +85,45 @@ export class AgentSignIns {
   }
   /** From saved facts only, so it also works inside a write. */
   is_signed_in(sql: ReadSql, backend_key: string): boolean {
-    const kind = KINDS.get(backend_key);
-    return kind !== undefined && this.sign_ins[kind].view(sql).state === 'signed_in';
+    return this.sign_ins.get(backend_key)?.view(sql).state === 'signed_in';
   }
-  /** The agents that have a sign-in at the home, with their models. */
+  /** The agents that have a sign-in at the home, with their models. A service that does not answer is left out. */
   async offers(): Promise<readonly OfferedAgent[]> {
-    const agents = [...KINDS].filter(
-      ([, kind]) => this.sign_ins[kind].view().state === 'signed_in',
-    );
-    return Promise.all(
-      agents.map(async ([backend_key, kind]) => ({
+    const agents = [...this.sign_ins].filter(([, sign_in]) => sign_in.view().state === 'signed_in');
+    const answers = await Promise.allSettled(
+      agents.map(async ([backend_key, sign_in]) => ({
         backend_key,
-        models: await this.sign_ins[kind].models(),
+        models: await sign_in.models(),
       })),
     );
+    const offered = answers.flatMap((answer) =>
+      answer.status === 'fulfilled' ? [answer.value] : [],
+    );
+    const failed = answers.find((answer) => answer.status === 'rejected');
+    if (failed !== undefined && offered.length === 0) throw failed.reason;
+    return offered;
   }
   /** What a screen shows. It holds no secret. */
   list(): readonly ListedSignIn[] {
-    return [...KINDS].map(([backend_key, kind]) => ({
+    return [...this.sign_ins].map(([backend_key, sign_in]) => ({
       backend_key,
-      ...this.sign_ins[kind].view(),
+      ...sign_in.view(),
+      ...sign_in.facts(),
       task_count: this.task_count(backend_key),
     }));
   }
   start(backend_key: string, options: { another_account: boolean }): string {
-    return this.of(backend_key).start(options);
+    return this.at_page(backend_key).start(options);
   }
   finish(backend_key: string, return_address: string): Promise<HomeSignInView> {
-    return this.of(backend_key).finish(return_address);
+    return this.at_page(backend_key).finish(return_address);
+  }
+  /** Tests a key that a person made, and keeps it. */
+  save_key(backend_key: string, key: string): Promise<HomeSignInView> {
+    const sign_in = this.of(backend_key);
+    if (!(sign_in instanceof KeySignIn))
+      throw new PlannerError('validation', 'This agent takes a sign-in, not a key.');
+    return sign_in.save_key(key);
   }
   async sign_out(backend_key: string): Promise<void> {
     const sign_in = this.of(backend_key);
@@ -113,7 +140,7 @@ export class AgentSignIns {
   }
   start_keeping(): void {
     const keep = (): void => {
-      for (const sign_in of Object.values(this.sign_ins))
+      for (const sign_in of new Set(this.sign_ins.values()))
         if (sign_in.view().state === 'signed_in')
           void sign_in.material().catch((error: unknown) => {
             if (!(error instanceof PlannerError) || error.code !== SIGN_IN_NEEDED_CODE)
@@ -126,15 +153,21 @@ export class AgentSignIns {
   }
   close(): void {
     clearInterval(this.timer);
-    for (const sign_in of Object.values(this.sign_ins)) sign_in.close();
+    for (const sign_in of this.sign_ins.values()) sign_in.close();
   }
   private task_count(backend_key: string): number {
     return this.database.read((sql) => data.task_count(sql, backend_key));
   }
   private of(backend_key: string): HomeSignIn {
-    const kind = KINDS.get(backend_key);
-    if (kind === undefined)
+    const sign_in = this.sign_ins.get(backend_key);
+    if (sign_in === undefined)
       throw new PlannerError('not_found', 'The home cannot keep a sign-in for this agent.');
-    return this.sign_ins[kind];
+    return sign_in;
+  }
+  private at_page(backend_key: string): ChatGptSignIn {
+    const sign_in = this.of(backend_key);
+    if (!(sign_in instanceof ChatGptSignIn))
+      throw new PlannerError('validation', 'This agent takes a key, not a sign-in.');
+    return sign_in;
   }
 }

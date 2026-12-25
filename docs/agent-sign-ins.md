@@ -1,8 +1,8 @@
 # Agent sign-ins of the home
 
-An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in that the home keeps. Now this is "Sign in with ChatGPT", for Codex.
+An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in or key that the home keeps. Codex takes "Sign in with ChatGPT", and Claude takes a key.
 
-The home keeps the lasting part and renews it. A machine gets only a token that ends after about one hour. A machine without the mark works as before.
+For ChatGPT, the home keeps the lasting part and renews it, and a machine gets only a token that ends after about one hour. A key is the same on each machine. A machine without the mark works as before.
 
 ## At the home
 
@@ -10,14 +10,15 @@ The home keeps the lasting part and renews it. A machine gets only a token that 
 
 - `use_on(tx, machine_id)` marks a machine. Each lease then tells that machine to use the sign-ins of the home.
 - `is_signed_in(sql, backend_key)` answers from the database only, so it also works inside a write.
-- `offers()` lists the agents that have a sign-in, with their models. It asks the service, so it can fail.
+- `offers()` lists the agents that have a sign-in, with their models. It leaves out an agent whose service does not answer. It fails if no service answers.
 - `material(backend_key, machine_id)` gives a marked machine its token, and says in how many milliseconds it ends and when a newer one exists.
-- `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines.
+- `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines. It also gives what a screen needs to ask for one: the kind (`address` or `key`), the company, the page of the key, who pays, and the end.
 - `start` gives the page to open. `finish` takes the address where the browser ended. It accepts only an answer to the newest `start`. `sign_out` is refused while tasks use the sign-in.
+- `save_key(backend_key, key)` tests a key and keeps it. If the company refuses the key or does not answer, the home saves nothing.
 
-A person uses `panels agent-sign-in start codex`, and then `panels agent-sign-in finish codex`. Only the User and The Boss can do this. If the browser runs on the home, the answer comes by itself: the home listens on `127.0.0.1:1455` while a sign-in is open, for 10 minutes at most. On another device the browser ends on a page that does not open. Then the person copies the address of that page. The routes are in `server/agent_sign_ins/routes.ts`.
+A person uses `panels agent-sign-in start codex`, and then `panels agent-sign-in finish codex`. For a key, the command is `panels agent-sign-in key claude`, with the key on stdin. Only the User and The Boss can do this. If the browser runs on the home, the answer comes by itself: the home listens on `127.0.0.1:1455` while a sign-in is open, for 10 minutes at most. On another device the browser ends on a page that does not open. Then the person copies the address of that page. The routes are in `server/agent_sign_ins/routes.ts`.
 
-The driver manifest names the kind of sign-in that an agent takes (`home_sign_in`). A kind is one class that keeps to `HomeSignIn` in `contracts.ts`, such as `server/agent_sign_ins/chatgpt/`. It knows its service and no agent.
+The driver manifest names the kind of sign-in that an agent takes (`home_sign_in`). This is `'chatgpt'` or a `HomeKey` (`server/drivers/core/home_key.ts`), which describes the key of that agent. A kind is one class that keeps to `HomeSignIn` in `contracts.ts`: `server/agent_sign_ins/chatgpt/` or `server/agent_sign_ins/key/`. It knows no agent.
 
 ### ChatGPT
 
@@ -28,11 +29,25 @@ The driver manifest names the kind of sign-in that an agent takes (`home_sign_in
 - If OpenAI says that the sign-in is used up, the home does not try again. The state is `ended`, and a person must sign in again. This also happens after a restore of an old backup, or if the key of Connections is lost.
 - A lasting sign-in ends after 30 days without use, so the home renews it each day.
 
+### A key
+
+The person makes the key at the page of the company. The driver says where that page is, who pays, and which request tests the key without a cost. One class does the rest for each agent.
+
+- The key is a private text with the name `agent_key:<agent>`. It also holds the models and the end date from the last test.
+- The home tests the key each day, and when a machine asks and the last test is older than 10 minutes. All that ask at one time share one test.
+- Only an answer that the driver names as a refusal ends the key. Then the home does not test it again, because some companies block a person after many wrong tries. With each other fault the key stays in use.
+- A machine asks again after 5 minutes, but only when an agent needs the key. So an idle machine asks nothing.
+- `sign_out` removes the key from the home only. The person deletes it at the company too.
+
+Claude does not say when a normal key ends, so `ends_at` is null.
+
 ## On the machine
 
 `MachineSignIns` in `server/agent_sign_ins/machine/index.ts` asks the home for a token when an agent needs one. It keeps the token in memory only. No file, database, log, environment variable or argument of a process holds it.
 
 Codex gets a model provider whose sign-in is a command (`server/drivers/codex/runtime/home_sign_in.ts`). The command is `print_sign_in.ts`. It asks the machine code through a private socket and prints the token. Codex runs it again after one minute, and also when OpenAI refuses a token. So a new token reaches a turn that already runs.
+
+An agent that takes a key only from its environment gets it from `secret()` on `HomeSignInOnMachine`, at its launch. It gets a replaced key at its next launch. Never put the key in `role_materials`, because that goes into the database.
 
 - **The home is away.** A token stays good until its end. After that the command waits, and so does the turn. It goes on when the home is back. The card still shows the agent as signed in.
 - **The sign-in ended.** The command fails, and the turn says to sign in again at the home. The next turn asks again.

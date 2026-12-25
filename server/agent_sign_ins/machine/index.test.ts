@@ -56,6 +56,7 @@ test('an agent gets its secret by a command, which waits for the home', async ()
     expect(agent.state).toBe('signed_out');
     home = () => ({ secret: 'third', ends_in_ms: null, renew_in_ms: null });
     expect(await print()).toBe('third');
+    expect(await agent.secret()).toBe('third');
     expect(agent.state).toBe('signed_in');
     expect((await readdir(folder)).sort()).toEqual(['sign-in.sock', 'uses-home-sign-ins']);
   } finally {
