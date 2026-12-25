@@ -38,6 +38,8 @@ struct GoogleSetupDraft: Codable, Equatable {
     enum Phase: Equatable { case loading, form, code, opening, signingIn, checking, done }
     enum WindowEnd: Equatable { case returned, closed, failed }
     struct Home: Sendable {
+        /// The ways of a service, for a card that opened before the list of services was here.
+        var ways: @MainActor @Sendable (String) async throws -> [String] = { _ in [] }
         var setup: @Sendable (String) async throws -> ConnectionSetup
         var start: @Sendable (ConnectionSignInBody) async throws -> ConnectionSignIn
         var result: @Sendable (String) async throws -> ConnectionSignInResult
@@ -45,7 +47,8 @@ struct GoogleSetupDraft: Codable, Equatable {
         var pause: @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(1)) }
         var codePause: @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(2)) }
 
-        init(_ client: APIClient) {
+        init(_ client: APIClient, ways: @escaping @MainActor @Sendable (String) async throws -> [String]) {
+            self.ways = ways
             setup = { try await client.connectionSetup($0) }
             start = { try await client.startConnectionSignIn($0) }
             result = { try await client.connectionSignIn($0) }
@@ -63,7 +66,7 @@ struct GoogleSetupDraft: Codable, Equatable {
     static let notFinished = "The service did not finish the sign-in."
     static let googleSteps = 4
 
-    let request: ConnectRequest
+    private(set) var request: ConnectRequest
     private(set) var way: Way
     private(set) var phase = Phase.form
     private(set) var problem: String?
@@ -87,7 +90,12 @@ struct GoogleSetupDraft: Codable, Equatable {
         self.request = request; self.home = home; self.defaults = defaults
         draftKey = GoogleSetupDraft.key(server: server, service: request.service ?? "")
         way = Self.ways(request).first ?? .key
-        if [.key, .google, .ownSetup, .github].contains(way) { phase = .loading }
+        choose()
+    }
+    private var needsWays: Bool { !isAddress && request.ways.isEmpty }
+    private func choose() {
+        way = Self.ways(request).first ?? .key
+        if needsWays || [.key, .google, .ownSetup, .github].contains(way) { phase = .loading }
         if way == .google, let draft = GoogleSetupDraft.read(draftKey, in: defaults) { step = draft.step; client = draft.values }
     }
 
@@ -126,8 +134,13 @@ struct GoogleSetupDraft: Codable, Equatable {
     func newCode() { phase = .loading; problem = nil; codeTurn += 1 }
     /// GitHub sends nobody back to the app, so the home says how it ended. The wait ends with the task of the sheet.
     func load() async {
+        if needsWays, let service = request.service {
+            phase = .loading; setupFailure = nil
+            do { request.ways = try await home.ways(service) } catch { setupFailure = ServerActionFailure.readMessage(error); return }
+            choose()
+        }
         guard way == .github else { return await loadSetup() }
-        code = nil
+        code = nil; phase = .loading
         do {
             let started = try await home.start(.init(service: request.service, accountId: request.account?.accountId))
             guard isWaiting else { return }

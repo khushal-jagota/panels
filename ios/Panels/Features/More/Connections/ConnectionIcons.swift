@@ -16,6 +16,11 @@ import UIKit
     @ObservationIgnored private var readingSheets: Set<ColorScheme> = []
     private static let side = 48.0
 
+    func ways(_ service: String, using client: APIClient) async throws -> [String] {
+        await load(using: client)
+        guard let index else { throw APIError(status: 0, message: failure ?? "Could not load the services.") }
+        return index.byID[service]?.ways ?? []
+    }
     func load(using client: APIClient) async {
         if index != nil { return }
         if let reading { return await reading.value }

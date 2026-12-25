@@ -10,7 +10,7 @@ struct ConnectionKeysSection: View {
     var body: some View {
         Section {
             if let saved = keys.value?.credentials {
-                ForEach(saved) { key in
+                ForEach(saved.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { key in
                     row(key.name, detail: key.values.map { $0.label(in: key.authKind) }.joined(separator: ", "), symbol: "key", id: key.id)
                     if open == key.id { OpenConnectionKey(key: key) { open = nil }.id(key.id) }
                 }

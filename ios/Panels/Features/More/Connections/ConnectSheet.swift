@@ -16,7 +16,7 @@ struct ConnectSheet: View {
 
     init(_ request: ConnectRequest, store: AppStore) {
         self.request = request; self.store = store
-        _run = State(initialValue: ConnectRun(request, server: LocalStore.server(store.baseURL), home: .init(store.client)))
+        _run = State(initialValue: ConnectRun(request, server: LocalStore.server(store.baseURL), home: .init(store.client) { [catalog = store.connectionCatalog, client = store.client] in try await catalog.ways($0, using: client) }))
     }
 
     private var busy: Bool { [.opening, .signingIn, .checking].contains(run.phase) }
@@ -79,7 +79,7 @@ struct ConnectSheet: View {
         if run.phase == .done {
             Button("Done") { dismiss() }.buttonStyle(ConnectionButtonStyle()).accessibilityIdentifier("connect.done")
         } else if run.phase == .loading {
-            ReadPlaceholder(label: "Loading", error: run.setupFailure) { await run.loadSetup() }.frame(minHeight: 46)
+            ReadPlaceholder(label: "Loading", error: run.setupFailure) { await run.load() }.frame(minHeight: 46)
         } else {
             switch run.way {
             case .signIn: signInButton("Sign in with \(request.name)")
@@ -180,7 +180,7 @@ struct ConnectSheet: View {
     }
 
     @ViewBuilder private var ownSetup: some View {
-        Text("Make an app on the developer page of \(request.name), and give it this return address. Then paste its ID and secret here.").font(.subheadline).multilineTextAlignment(.center)
+        Text("Make an ID and a secret at \(request.name). Paste this return address there.").font(.subheadline).multilineTextAlignment(.center)
         returnAddress
         fields(run.setup?.clientFields ?? [], in: $run.client)
         signInButton("Sign in with \(request.name)")

@@ -16,11 +16,13 @@ final class ConnectionsTests: XCTestCase {
     }
     @MainActor private func run(_ request: ConnectRequest, results: [String], saved: [ConnectionSetup.Saved] = []) -> ConnectRun {
         let answers = Answers(results)
-        return ConnectRun(request, server: "home", home: .init(
+        var home = ConnectRun.Home(
             setup: { _ in Self.setup(saved: saved) },
             start: { _ in .init(attemptId: "a1", signInUrl: "https://service.example", userCode: "7K4Q-W2MX", expiresAt: 0) },
             result: { _ in .init(attemptId: "a1", state: await answers.next(), accountId: nil) },
-            saveKey: { _ in throw URLError(.badServerResponse) }), defaults: defaults)
+            saveKey: { _ in throw URLError(.badServerResponse) })
+        home.ways = { _ in ["github", "key"] }
+        return ConnectRun(request, server: "home", home: home, defaults: defaults)
     }
     private actor Answers {
         private var values: [String]
@@ -48,7 +50,8 @@ final class ConnectionsTests: XCTestCase {
 
     // GitHub sends nobody back, so only the home knows. A key that the person chose must not end from an old code.
     @MainActor func testAGitHubCodeWaitsForTheHome() async {
-        let github = ConnectRequest(service: "github", name: "GitHub", ways: ["github", "key"])
+        // A card in Review or the sidebar can open before the list of services is here.
+        let github = ConnectRequest(service: "github", name: "GitHub")
         for (results, problem) in [(["waiting", "connected"], String?.none), (["waiting", "timed_out"], ConnectRun.outOfTime), (["failed"], ConnectRun.notFinished)] {
             let run = run(github, results: results)
             XCTAssertEqual(run.phase, .loading)

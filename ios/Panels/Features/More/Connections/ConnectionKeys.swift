@@ -78,11 +78,23 @@ struct NewConnectionKey: Equatable {
 }
 
 extension ConnectionResources {
-    static let keys = ResourceRegistration<ConnectionKeys>(key: "/api/credentials?limit=100", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+    static let keys = ResourceRegistration<ConnectionKeys>(key: "/api/credentials", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds,
+                                                            read: { client, _ in .init(data: try await client.allConnectionKeys()) })
 }
 
 extension APIClient {
     private struct Changed: Decodable, Sendable {}
+    /// The home sends at most 100 keys at a time.
+    fileprivate func allConnectionKeys() async throws -> Data {
+        var keys: [[String: Any]] = [], next: Int? = 0
+        while let offset = next {
+            let (data, _) = try await responseData("/api/credentials", query: [.init(name: "limit", value: "100"), .init(name: "offset", value: "\(offset)")])
+            guard let answer = try JSONSerialization.jsonObject(with: data) as? [String: Any], let list = answer["credentials"] as? [[String: Any]],
+                  let page = answer["page"] as? [String: Any] else { throw URLError(.cannotParseResponse) }
+            keys += list; next = page["next_offset"] as? Int
+        }
+        return try JSONSerialization.data(withJSONObject: ["credentials": keys], options: .sortedKeys)
+    }
     func addConnectionKey(_ key: NewConnectionKey) async throws {
         let _: Changed = try await connectionWrite("/api/credentials", method: "POST", body: key.body)
     }
