@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   AgentMessageCompleted,
@@ -8,25 +7,25 @@ import {
   TokenUsageReported,
   TurnEnded,
   UserInputRequested,
-} from '../conversation/backends/contracts.ts';
-import type { BackendEventValue } from '../conversation/backends/contracts.ts';
+} from '../../conversation/backends/contracts.ts';
+import type { BackendEventValue } from '../../conversation/backends/contracts.ts';
 import {
   ConversationAccess,
   ConversationRoleMaterials,
   PromptDeliveryMode,
   ResolvedConversationStart,
   WorkspacePathPolicy,
-} from '../conversation/contracts.ts';
-import { ConversationTurnEnding } from '../conversation/events.ts';
-import { text_message_content } from '../conversation/message_content.ts';
+} from '../../conversation/contracts.ts';
+import { ConversationTurnEnding } from '../../conversation/events.ts';
+import { text_message_content } from '../../conversation/message_content.ts';
 import {
   AgentAnswerRefused,
   refusal_from_words,
   type AgentAnswer,
   type AgentQuestion,
-} from '../drivers/core/question.ts';
-import type { MachineAdapterHost } from '../executor/machine/adapters.ts';
-import { RECORD_ROOT_ENV } from '../worker_supervision/config.ts';
+} from '../../drivers/core/question.ts';
+import type { MachineAdapterHost } from '../../executor/machine/adapters.ts';
+import { RECORD_ROOT_ENV } from '../../worker_supervision/config.ts';
 
 /** Answers one question with the agent that the person chose. */
 export async function ask_agent(
@@ -115,10 +114,4 @@ async function ask_in_conversation(
     question.signal.removeEventListener('abort', stopped);
     await child.stop();
   }
-}
-
-export function empty_folder(root: string): string {
-  const path = join(root, 'empty');
-  mkdirSync(path, { recursive: true });
-  return path;
 }

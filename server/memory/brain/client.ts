@@ -1,13 +1,6 @@
+import type { MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
+
 /** The MCP address of the one GBrain server. Its commands and their fields pass unchanged. */
-export interface MemoryCommandAnswer {
-  readonly is_error: boolean;
-  readonly text: string;
-}
-export interface MemoryCommandDescription {
-  readonly name: string;
-  readonly description: string;
-  readonly input_schema: unknown;
-}
 export class GBrainClient {
   readonly #address: string;
   readonly #token: string;

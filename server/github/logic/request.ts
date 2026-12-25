@@ -1,5 +1,6 @@
-import { Kind, parse, valueFromASTUntyped, visit as visit_graphql } from 'graphql';
-import type { ArgumentNode, DocumentNode } from 'graphql';
+import { valueFromASTUntyped, visit as visit_graphql } from 'graphql';
+import type { ArgumentNode } from 'graphql';
+import { graphql_document, mutations } from '../../core/graphql.ts';
 
 /** GitHub hosts that take the login. A request to another host goes out without one. */
 export const LOGIN_HOSTS: ReadonlySet<string> = new Set([
@@ -162,32 +163,6 @@ function json(body: Buffer | null): { query?: unknown } | null {
   } catch {
     return null;
   }
-}
-
-function graphql_document(query: unknown): DocumentNode | null {
-  if (typeof query !== 'string') return null;
-  try {
-    return parse(query, { noLocation: true });
-  } catch {
-    return null;
-  }
-}
-/** The changes that a GraphQL text asks for. Null means that the text is not clear. */
-export function mutations(query: unknown): string[] | null {
-  const document = graphql_document(query);
-  if (document === null) return null;
-  const found: string[] = [];
-  for (const definition of document.definitions) {
-    if (definition.kind === Kind.FRAGMENT_DEFINITION) continue;
-    if (definition.kind !== Kind.OPERATION_DEFINITION) return null;
-    if (definition.operation === 'query') continue;
-    for (const selection of definition.selectionSet.selections) {
-      // A fragment can hold changes that this does not follow.
-      if (selection.kind !== Kind.FIELD) return null;
-      found.push(selection.name.value);
-    }
-  }
-  return found;
 }
 
 /** Where the list of branches in a push ends, or null when more bytes must come first. */

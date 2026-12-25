@@ -7,8 +7,7 @@ import { dirname, join } from 'node:path';
 import { CONNECTIONS_DATABASE_FILE } from '../connections/configuration.ts';
 import { onlineBackup, verifyDatabaseIntegrity } from '../core/database/index.ts';
 import { server_state_manifest } from '../environments/server_state/inventory.ts';
-import { refresh_memory_copy } from '../memory/copy.ts';
-import { MemoryFolder } from '../memory/folder.ts';
+import { memory_backup } from '../memory/backup.ts';
 import { left_out_list } from './logic/run.ts';
 import type { StateCopyRequest, StateCopyResponse } from './state_copy.ts';
 
@@ -23,7 +22,7 @@ try {
     mkdirSync(dirname(logins_copy), { mode: 0o700 });
     await onlineBackup(logins, logins_copy);
   }
-  await refresh_memory_copy(new MemoryFolder(paths.database_path));
+  await memory_backup(paths.database_path).refresh();
   const left_out: string[] = [];
   const manifest = await server_state_manifest(paths, {
     database_copy: copy,

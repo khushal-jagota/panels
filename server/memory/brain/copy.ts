@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { cp, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { ChildProcesses } from '../lifecycle/owned_processes.ts';
-import type { MemoryFolder } from './folder.ts';
+import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
+import type { MemoryFolder } from '../folder.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { memory_programs } from './programs.ts';
 
@@ -40,10 +40,10 @@ export function copy_version(copy: string): string | null {
 }
 
 /**
- * For the backup and the move of a home, which are other processes. While the memory is off, its
+ * Only `memory_backup` uses this, from another process. While the memory is off, its
  * last copy is still the present state.
  */
-export async function refresh_memory_copy(folder: MemoryFolder): Promise<void> {
+export async function copy_running_brain(folder: MemoryFolder): Promise<void> {
   const state = folder.read_state();
   const port = MemoryPostgres.running_port(folder);
   const programs = memory_programs();

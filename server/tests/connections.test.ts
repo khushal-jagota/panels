@@ -371,7 +371,11 @@ test('an action reaches the service only as the permissions of its account say',
     operations.run(memory, { account: slack, tool, input: { method: 'GET', endpoint } });
   await call('PATCH', `/accounts/${slack}/permissions`, { permission: 'none' });
   await expect(home_run(null)).rejects.toThrow('not approved');
-  f.database.write((tx) => operations.permissions.approve_built_in(tx, slack, memory, 'reading'));
+  const approve = (covers: 'reading' | 'everything') =>
+    f.database.write((tx) => operations.permissions.approve_built_in(tx, slack, memory, covers));
+  approve('everything');
+  await expect(home_run('list_notes')).rejects.toThrow('not in its list');
+  approve('reading');
   await call('PATCH', `/accounts/${slack}/permissions`, { permission: 'custom' });
   const off = { choices: { list_conversations: 'off' } };
   // The page of the account shows the memory as a switch, and not as one more script.
@@ -386,6 +390,7 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await run(null, { script: named })).state).toBe('waiting');
   const direct = (service: string, endpoint: string, more: object = {}) =>
     is_listed_read('memory', service, 'request', { method: 'GET', endpoint, ...more });
+  expect(is_listed_read('memory', 'slack', [], {})).toBe(false);
   const calendar = (name: string) => direct('googlecalendar', `/calendars/${name}/events`);
   expect(calendar('nora%40northwind.example')).toBe(true);
   for (const name of ['..', '%2e%2e', 'a%2Fb', 'a%5cb', '%252e', 'a?b', '%', '', 'a/b'])

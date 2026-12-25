@@ -49,7 +49,7 @@ An approval covers everything or only reading. For a script of an agent, "only r
 
 A script of Regular Staff itself is a built-in script. The home passes its name to `ask` or `run` as the caller, and no request from outside can do that. It always needs an approval, and without one it is blocked and makes no card. Its approval has no SHA-256, because each update would end it. The User takes it back with "Turn off".
 
-For a built-in script, "only reading" means its own list in `permissions/logic/built_in_scripts.ts`: the tools by name, and the requests outside the list of tools. All else is blocked and never makes a card, also a tool that says it reads. A test fails when a tool of the list is gone or no longer says that it reads. Only the approval counts, so a tool that is Off for agents does not stop a built-in script. A signed-out account does.
+A built-in script that only reads has its own list in `permissions/logic/built_in_scripts.ts`: the tools by name, and the requests outside the list of tools. The list holds for each approval, also for one that covers everything. All else is blocked and never makes a card, also a tool that says it reads. A test fails when a tool of the list is gone or no longer says that it reads. Only the approval counts, so a tool that is Off for agents does not stop a built-in script. A signed-out account does.
 
 The memory ([Self-improving staff](memory.md)) is a built-in script with a switch of its own, "Learn from this account". The list of approved scripts leaves it out, so that the page shows it one time.
 

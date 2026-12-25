@@ -4,7 +4,7 @@ import { CONNECTIONS_DATABASE_FILE } from '../../connections/configuration.ts';
 import { private_connection_files } from '../../connections/home_files.ts';
 import { path_is_within } from '../../core/path_containment.ts';
 import { is_private_ticket_name } from '../../files/logic/paths.ts';
-import { MEMORY_COPY } from '../../memory/configuration.ts';
+import { memory_backup } from '../../memory/backup.ts';
 import { relative_manifest, sha256_file } from './checksums.ts';
 import type {
   ChecksumManifest,
@@ -75,7 +75,8 @@ export async function server_state_manifest(
       throw new Error(`Server state is not a real directory: ${directory}`);
     await file(path);
   }
-  for (const name of ['files', 'skills', 'secrets', MEMORY_COPY] as const) {
+  const memory = relative(root, memory_backup(database).folder).split(sep).join('/');
+  for (const name of ['files', 'skills', 'secrets', memory]) {
     const directory = join(root, name);
     if (!(await info(directory))) continue;
     const tree = await relative_manifest(directory, {

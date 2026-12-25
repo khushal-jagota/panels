@@ -6,8 +6,8 @@
  * longer a read. `direct` are GET requests outside that list, and nothing says that they only read,
  * so a person who knows the service must add each one here. A `*` stands for one part of the path.
  */
+import { mutations } from '../../../core/graphql.ts';
 import { is_record } from '../../../core/records.ts';
-import { mutations } from '../../../github/logic/request.ts';
 
 interface ServiceReads {
   readonly tools?: readonly string[];
@@ -90,6 +90,10 @@ const BUILT_IN_SCRIPTS: Readonly<
 export function has_own_switch(built_in: string): boolean {
   return Object.hasOwn(BUILT_IN_SCRIPTS, built_in) && BUILT_IN_SCRIPTS[built_in]!.own_switch;
 }
+/** Its list holds for each approval, also for one that says "everything". */
+export function has_list(built_in: string): boolean {
+  return Object.hasOwn(BUILT_IN_SCRIPTS, built_in);
+}
 /** The tools that a built-in script names, for the test that holds them against the connector. */
 export function named_tools(): Array<{ service: string; tool: string }> {
   return Object.values(BUILT_IN_SCRIPTS).flatMap(({ reads }) =>
@@ -107,7 +111,8 @@ export function is_listed_read(
   const reads = Object.hasOwn(BUILT_IN_SCRIPTS, built_in) && BUILT_IN_SCRIPTS[built_in]!.reads;
   if (!reads || !Object.hasOwn(reads, service)) return false;
   const { tools = [], direct = [], graphql } = reads[service]!;
-  if (actions !== 'request') return actions.every((tool) => tools.includes(tool));
+  if (actions !== 'request')
+    return actions.length > 0 && actions.every((tool) => tools.includes(tool));
   const { method, endpoint, headers, body } = input;
   if (typeof endpoint !== 'string') return false;
   // Some services take another method from a header.

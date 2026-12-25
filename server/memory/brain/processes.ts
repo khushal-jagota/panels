@@ -12,9 +12,9 @@ import { dirname } from 'node:path';
 import { execFile } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
-import { atomic_write_json } from '../environments/updates/attempts.ts';
-import type { OwnedChildProcesses } from '../lifecycle/contracts.ts';
-import { child_lifetime, signal_child } from '../lifecycle/owned_processes.ts';
+import { atomic_write_json } from '../../environments/updates/attempts.ts';
+import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
+import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts';
 import { COMMAND_LIMIT_SECONDS, LOG_LIMIT_BYTES } from './configuration.ts';
 
 export interface CommandResult {

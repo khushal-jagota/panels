@@ -9,7 +9,7 @@ import type {
 } from '../../../shared/connections.ts';
 import type { AskedTool, BuiltInScript, ConnectionScript } from '../../contracts.ts';
 import { tool_choice } from './choices.ts';
-import { is_listed_read } from './built_in_scripts.ts';
+import { has_list, is_listed_read } from './built_in_scripts.ts';
 
 export interface ScriptApproval {
   built_in: boolean;
@@ -60,7 +60,9 @@ export function decide(
     // The choices of the account are for agents. Only the approval counts for our own script.
     if (approval === null) return blocked(`${script.name} is not approved for ${service_name}.`);
     const named = actions === 'request' ? actions : actions.map(({ tool }) => tool);
-    return approval === 'everything' || is_listed_read(script.built_in, service, named, input)
+    const { built_in } = script;
+    return (approval === 'everything' && !has_list(built_in)) ||
+      is_listed_read(built_in, service, named, input)
       ? { state: 'run' }
       : blocked(
           `${script.name} cannot do this with ${service_name}. It is not in its list of reads.`,

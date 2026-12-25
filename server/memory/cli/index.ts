@@ -1,7 +1,7 @@
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, send } from '../../cli/http.ts';
 import { read_json_input } from '../../cli/input.ts';
-import type { MemoryCommandAnswer, MemoryCommandDescription } from '../client.ts';
+import type { MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
 
 export async function run_memory_command(inv: Invocation): Promise<CommandResult> {
   const name = inv.values.name as string | null;

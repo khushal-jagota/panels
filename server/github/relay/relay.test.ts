@@ -5,7 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { graphql_facts, judge, mutations } from '../logic/request.ts';
+import { mutations } from '../../core/graphql.ts';
+import { graphql_facts, judge } from '../logic/request.ts';
 import { tools_of } from '../logic/tools.ts';
 import { git_environment, git_settings } from './agent_settings.ts';
 import {

@@ -61,7 +61,7 @@ Everything is in `data/memory`. The pages are in `pages`, the database is in `da
 
 ## What we change in GBrain's settings
 
-GBrain's list of claims in the night is off. Its reports about usage are off. It never updates itself. It keeps no archive of conversations. It reads the notes for themes from `sources/notes`. All other settings are GBrain's own. `server/memory/service.ts` holds the list.
+GBrain's list of claims in the night is off. Its reports about usage are off. It never updates itself. It keeps no archive of conversations. It reads the notes for themes from `sources/notes`. All other settings are GBrain's own. `server/memory/brain/brain.ts` holds the list.
 
 ## How a release gets the programs
 
@@ -75,6 +75,15 @@ It shows no card and no page for this yet.
 
 ## Code
 
-`server/memory/`: `service.ts` (start, night, stop), `gbrain.ts` and `postgres.ts` (the programs), `answers.ts` and `agents.ts` (questions), `copy.ts` (backup), `release_programs.ts` (package). `web/src/components/settings/MemorySettings.svelte` is the page.
+`server/memory/` is one module with two submodules. Nothing goes around these entry points.
+
+| Part | Its one job | Entry points |
+|---|---|---|
+| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says | `view`, `change`, `try_again`, `commands`, `use`, `tokens`, `start`, `close` |
+| `brain/brain.ts` | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `night`, `try_again`, `tokens` |
+| `agents/agents.ts` | Knows which agent gives each model, and answers GBrain | `options`, `models`, `start`, `stop` |
+| `backup.ts` | The one door for a backup, a restore and a move of the home | `memory_backup(database_path)`: `folder`, `refresh`, `restored` |
+
+Only `backup.ts` uses the one function of `brain/` that copies the database from another process. The front gives each model its own agent and search its service, but the saved choices hold one agent for both models. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page.
 
 `server/memory_sources/` holds the accounts, the Slack channels and the public links. It has four ways in: `view`, `channels`, `change` and `read`. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page.

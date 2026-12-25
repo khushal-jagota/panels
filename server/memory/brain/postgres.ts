@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
-import type { OwnedChildProcesses } from '../lifecycle/contracts.ts';
+import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import { DATABASE_NAME, DATABASE_USER, START_LIMIT_SECONDS } from './configuration.ts';
-import type { MemoryFolder } from './folder.ts';
+import type { MemoryFolder } from '../folder.ts';
 import {
   MemoryCommandFailed,
   free_port,

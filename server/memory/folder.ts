@@ -1,14 +1,27 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { atomic_write_json } from '../environments/updates/attempts.ts';
-import { MEMORY_COPY, MEMORY_FOLDER } from './configuration.ts';
 import type { MemoryChoices, MemoryState } from './contracts.ts';
+
+const new_state = (): MemoryState => ({
+  database_password: randomBytes(24).toString('hex'),
+  gbrain_token: null,
+  gbrain_version: null,
+  applied_settings: {},
+  search_key: null,
+  applied_search_key: null,
+  next_night: null,
+  last_night: null,
+  health_unknown: false,
+  health_problem: false,
+});
 
 /** Everything of the memory is in one private folder beside the database of the home. */
 export class MemoryFolder {
   readonly root: string;
   constructor(database_path: string) {
-    this.root = join(dirname(database_path), MEMORY_FOLDER);
+    this.root = join(dirname(database_path), 'memory');
   }
   get database() {
     return join(this.root, 'database');
@@ -31,7 +44,7 @@ export class MemoryFolder {
   }
   /** The backup of the home holds only this copy, never a running database. */
   get copy() {
-    return join(dirname(this.root), MEMORY_COPY);
+    return join(this.root, 'copy');
   }
   get copy_before_update() {
     return join(this.root, 'copy-before-update');
@@ -62,9 +75,12 @@ export class MemoryFolder {
     this.make();
     atomic_write_json(this.choices_file, { ...choices });
   }
-  write_state(state: MemoryState): void {
+  /** The front and the brain keep their own fields in this one file. */
+  change_state(change: Partial<MemoryState>): MemoryState {
+    const state = { ...(this.read_state() ?? new_state()), ...change };
     this.make();
     atomic_write_json(this.state_file, { ...state });
+    return state;
   }
 }
 function read_json<T>(path: string): T | null {
