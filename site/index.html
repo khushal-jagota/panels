@@ -123,12 +123,11 @@ h2{font-size:clamp(36px,3.9vw,60px);font-weight:600;letter-spacing:-.04em;line-h
 .stage{position:absolute;inset:0;overflow:hidden}
 .canvas{position:absolute;left:0;top:0;transform-origin:0 0}
 .canvas>.plate{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.surf{position:absolute;overflow:hidden;background:#fbf8f3}
-.surf .ui{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;color:#1b1812;font-size:14px;line-height:1.4;text-align:left;font-family:var(--font-ui)}
-.surf::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 4px 9px -3px rgb(90 58 30 / 34%);background:linear-gradient(165deg,transparent 55%,rgb(196 150 110 / 16%));mix-blend-mode:multiply}
+.surf{position:absolute;overflow:hidden;background:var(--app-paper-page)}
+.surf .ui{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;color:var(--app-tone-strong);font-size:14px;line-height:1.4;text-align:left;font-family:var(--font-ui)}
+/* Only a thin shadow at the top edge. A layer over the whole screen changes the whites of the app. */
+.surf::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 3px 7px -3px rgb(90 58 30 / 30%)}
 .surf.screen{background:#1e1b18}
-.surf.screen .ui{filter:brightness(.95) saturate(.94)}
-.surf.screen::after{box-shadow:inset 0 0 26px rgb(0 0 0 / 22%);background:linear-gradient(118deg,rgb(255 255 255 / 7%) 0 22%,transparent 40%);mix-blend-mode:normal}
 .room.illustrated .txt{z-index:3}
 .upright,.short{display:none}
 .js .room.illustrated .stage{transform:scale(1.04);transition:transform 2.4s cubic-bezier(.2,.7,.2,1)}
@@ -140,113 +139,117 @@ h2{font-size:clamp(36px,3.9vw,60px);font-weight:600;letter-spacing:-.04em;line-h
 .steps .txt{max-width:24.5vw}
 
 .ui svg{width:18px;height:18px;flex:none}
-.ui button{font:inherit;color:inherit;border:0;background:#ece7de;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 17px;font-weight:500;white-space:nowrap}
+.ui button{font:inherit;color:inherit;border:0;background:var(--app-paper-control);border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 17px;font-weight:500;white-space:nowrap}
 .ui h4{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.2}
-.cmp{display:flex;align-items:center;gap:12px;height:40px;padding:0 14px;border:1px solid rgb(27 24 18 / 13%);border-radius:999px;background:#fffefd;color:#5f594d;white-space:nowrap}
-.cmp .ph{flex:1;overflow:hidden}
-.cmp i{display:grid;place-items:center;width:30px;height:30px;margin-right:-9px;border-radius:50%;background:#ece7de}
+.cmp{display:flex;align-items:center;gap:12px;height:40px;padding:0 14px;border:1px solid var(--app-cv-surface-edge);border-radius:999px;background:var(--app-paper-card);color:var(--app-tone-secondary);white-space:nowrap}
+.cmp .ph{flex:1;overflow:hidden;color:var(--app-cv-placeholder)}
+.cmp i{display:grid;place-items:center;width:30px;height:30px;margin-right:-9px;border-radius:50%;background:var(--app-paper-control)}
 
 .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 .opts figure{min-width:0;line-height:1.35}
 .opts img{width:100%;height:96px;object-fit:cover;border-radius:8px}
-.opts .on img{outline:2px solid #4761a0;outline-offset:2px}
+.opts .on img{outline:2px solid var(--app-accent-bright);outline-offset:2px}
 .opts b{display:block;margin-top:8px;font-weight:600}
-.opts small{display:block;font-size:12.5px;color:#6a6457;white-space:nowrap}
+.opts small{display:block;font-size:12.5px;color:var(--app-tone-tertiary);white-space:nowrap}
 .asks .rv{padding:12px 18px;gap:6px}
 .asks .rv .card{padding:11px 16px 12px;gap:9px}
 .asks .rv button{border-radius:8px;height:36px}
 .rv{height:100%;padding:14px 18px;display:flex;flex-direction:column;gap:9px}
-.rv .top{display:flex;align-items:center;gap:8px;color:#5f594d}
+.rv .top{display:flex;align-items:center;gap:8px;color:var(--app-tone-tertiary)}
 .rv .top canvas{width:22px;height:22px}
 .rv .top span{flex:1;white-space:nowrap}
-.rv .top em{font-style:normal;color:#302c24;margin-left:6px}
-.rv .card{background:#fffefd;border:1px solid rgb(27 24 18 / 10%);border-radius:14px;padding:13px 16px;display:flex;flex-direction:column;gap:12px}
-.rv .meta{display:flex;justify-content:space-between;color:#5f594d;white-space:nowrap}
-.rv .meta b{font-weight:500;color:#1b1812}
+.rv .top em{font-style:normal;color:var(--app-tone-secondary);margin-left:6px}
+.rv .card{background:var(--app-page-card-wash);box-shadow:var(--app-page-card-lift);border-radius:14px;padding:13px 16px;display:flex;flex-direction:column;gap:12px}
+.rv .meta{display:flex;justify-content:space-between;color:var(--app-cv-narration-ink);white-space:nowrap}
+.rv .meta b{font-weight:500}
+.rv button{color:var(--app-tone-primary)}
 .rv .acts{display:flex;justify-content:flex-end;gap:8px}
 
 /* The first screen shows Review as the app draws it in light mode, at its own sizes. */
-.surf.screen .ui{background:oklch(.835 .0386 255);color:#302c24}
+/* The frame is the Boss's colour over the ground, as StageSeams.svelte draws it when new cards wait. */
+.surf.screen .ui{background:color-mix(in srgb,var(--app-light-theme-colour-steel-lit) calc(var(--app-frame-strength) * 100%),var(--app-stage-ground));color:var(--app-tone-primary)}
 .home{display:flex;gap:8px;height:100%;padding:14px}
 .home svg{width:18px;height:18px}
 .rail{width:256px;flex:none;display:flex;flex-direction:column;gap:8px}
-.cap,.mgr,.spots,.rvw{background:#fbf8f3;border-radius:12px}
-.cap{height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 11px 0 14px;color:#5f594d}
+.cap,.mgr,.spots,.rvw{background:var(--app-surface-rail);border-radius:12px}
+.cap{height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 11px 0 14px;color:var(--app-tone-secondary)}
 .lights{display:flex;gap:8px;margin-right:18px}
 .lights s{width:12px;height:12px;border-radius:50%;background:#ff5f57;box-shadow:inset 0 0 0 .5px rgb(0 0 0 / 14%)}
 .lights s:nth-child(2){background:#febc2e}
 .lights s:nth-child(3){background:#28c840}
 .cap svg{height:14px}
-.cap i{margin-left:auto;width:56px;height:20px;border-radius:99px;background:#ece7de;box-shadow:inset 0 0 0 1px rgb(42 35 24 / 8%);display:flex;align-items:center;justify-content:space-around;padding:0 4px}
-.cap u{width:4px;height:4px;border-radius:50%;background:#a09a8c}
-.cap b{width:14px;height:14px;border-radius:50%;background:#5f594d}
-.mgr h5{display:flex;align-items:center;gap:8px;height:60px;padding:0 12px;font-size:16px;font-weight:600;line-height:24px;letter-spacing:-.005em;color:#302c24;text-wrap:balance}
+.cap i{margin-left:auto;width:56px;height:20px;border-radius:99px;background:var(--app-paper-control);box-shadow:inset 0 0 0 1px rgb(var(--app-lift-rgb) / 8%);display:flex;align-items:center;justify-content:space-around;padding:0 4px}
+.cap u{width:4px;height:4px;border-radius:50%;background:var(--app-tone-faint)}
+.cap b{width:14px;height:14px;border-radius:50%;background:var(--app-tone-secondary)}
+.mgr h5{display:flex;align-items:center;gap:8px;height:60px;padding:0 12px;font-size:16px;font-weight:600;line-height:24px;letter-spacing:-.005em;color:var(--app-rail-tone-title);text-wrap:balance}
 .mgr canvas{width:52px;height:52px;flex:none}
-.mgr p{display:flex;align-items:center;justify-content:space-between;height:24px;padding:0 14px;font-size:13.5px;line-height:20px;color:#655f52;white-space:nowrap}
+.mgr p{display:flex;align-items:center;justify-content:space-between;height:24px;padding:0 14px;font-size:13.5px;line-height:20px;color:var(--app-rail-tone-rest);white-space:nowrap}
 .mgr h5+p{margin-top:4px}
 .mgr p:last-child{margin-bottom:4px}
 .mgr p svg{width:16px;height:16px;color:var(--mark)}
 .list{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 calc(100% - 40px),transparent);mask-image:linear-gradient(#000 calc(100% - 40px),transparent)}
 .mgr{flex:none}
-.spin{flex:none;width:11px;height:11px;margin-right:2px;border:1.5px solid rgb(42 35 24 / 18%);border-top-color:#5f594d;border-right-color:#5f594d;border-radius:50%;animation:spin .9s linear infinite}
+.spin{flex:none;width:11px;height:11px;margin-right:2px;border:1.5px solid var(--app-border-color);border-top-color:var(--app-tone-tertiary);border-right-color:var(--app-tone-tertiary);border-radius:50%;animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}
 .foot{display:flex;gap:8px}
-.rvw{flex:1;height:44px;display:flex;align-items:center;gap:6px;padding:0 13px 0 14px;color:#5f594d;font-size:13.5px;font-weight:450;white-space:nowrap}
-.rvw b{font-size:15px;font-weight:600;color:#4761a0}
-.rvw svg{margin-left:auto;color:#4761a0}
-.spots{width:112px;height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 13px;color:#5f594d}
-.page{flex:1;min-width:0;position:relative;border-radius:12px;background:#fbf8f3;overflow:hidden}
-.page .line{display:flex;justify-content:space-between;align-items:center;height:44px;padding:0 26px 0 20px;font-size:13.5px;font-weight:450;color:#5f594d}
-.page .line span:first-child{font-size:12.5px;color:#6a6457}
+.rvw{flex:1;height:44px;display:flex;align-items:center;gap:6px;padding:0 13px 0 14px;background:var(--app-key-held-card);box-shadow:var(--app-key-held-shadow);color:var(--app-tone-strong);font-size:13.5px;font-weight:450;white-space:nowrap}
+.rvw b{font-size:15px;font-weight:600;color:var(--app-review-pending-open)}
+.rvw svg{margin-left:auto;color:var(--app-review-pending-open)}
+.spots{width:112px;height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 13px;color:var(--app-tone-secondary)}
+.page{flex:1;min-width:0;position:relative;border-radius:12px;background:var(--app-paper-page);overflow:hidden}
+.page .line{display:flex;justify-content:space-between;align-items:center;height:44px;padding:0 26px 0 20px;font-size:13.5px;font-weight:450;color:var(--app-tone-secondary)}
+.page .line span:first-child{font-size:12.5px;color:var(--app-tone-tertiary)}
 .page .art{position:absolute;right:40px;top:72px;width:112px;border-radius:2px;box-shadow:0 14px 26px -16px rgb(0 0 0 / 70%)}
 .page .ready{position:absolute;left:32px;top:150px;display:flex;flex-direction:column;align-items:flex-start;font-size:44px;line-height:48.4px;letter-spacing:-.025em;white-space:nowrap}
-.page .ready b{font-weight:700;color:#1b1812}
-.page .ready span{font-weight:600;color:#6a6457}
-.page .ready em{display:grid;place-items:center;height:40px;margin-top:24px;padding:0 18px;border-radius:8px;background:#ece7de;font:450 13.5px/1 var(--font-ui);letter-spacing:0;color:#302c24}
-.page .say{position:absolute;left:32px;right:32px;bottom:20px;display:flex;align-items:center;gap:14px;height:42px;padding:0 5px 0 12px;border:1px solid rgb(42 35 24 / 13%);border-radius:21px;background:#fffefd;color:#5f594d;font-size:14px}
-.page .say span{flex:1}
-.page .say i{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#ece7de}
+.page .ready b{font-weight:700;color:var(--app-tone-strong)}
+.page .ready span{font-weight:600;color:var(--app-tone-tertiary)}
+.page .ready em{display:grid;place-items:center;height:40px;margin-top:24px;padding:0 18px;border-radius:8px;background:var(--app-button-primary-fill);font:450 13.5px/1 var(--font-ui);letter-spacing:0;color:var(--app-button-primary-ink)}
+.page .say{position:absolute;left:32px;right:32px;bottom:20px;display:flex;align-items:center;gap:14px;height:42px;padding:0 5px 0 12px;border:1px solid var(--app-cv-surface-edge);border-radius:21px;background:var(--app-paper-card);color:var(--app-tone-secondary);font-size:14px}
+.page .say span{flex:1;color:var(--app-cv-placeholder)}
+.page .say i{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--app-paper-control)}
 
 .task{height:100%;display:flex;flex-direction:column;justify-content:center;padding:20px 30px}
 .task h4{font-size:30px}
-.task>p{margin:5px 0 16px;font-size:16px;color:#302c24}
+.task>p{margin:5px 0 16px;font-size:16px;color:var(--app-tone-primary)}
 .task .s{display:flex;align-items:center;gap:13px;min-height:47px;padding:0 12px;border-radius:11px;font-size:16px;white-space:nowrap}
-.task .s i{width:9px;height:9px;border-radius:50%;background:#48742f;flex:none}
-.task .s b{font-weight:500;flex:1}
-.task .s span{color:#5f594d;font-size:14px}
-.task .s em{font-style:normal;color:#1b1812;font-weight:600}
-.task .now{background:#f0ebe2}
-.task .now i{background:none;border:2.5px solid #4761a0;width:11px;height:11px}
+.task .s i{width:9px;height:9px;border-radius:50%;background:var(--app-accent-done);flex:none}
+.task .s b{font-weight:500;flex:1;color:var(--app-tone-secondary)}
+.task .s span{color:var(--app-tone-tertiary);font-size:14px}
+.task .s em{font-style:normal;font-weight:600}
+.task .now{background:var(--app-page-card-wash);box-shadow:var(--app-page-card-lift)}
+.task .now :is(b,span){color:var(--app-cv-narration-ink)}
+.task .now i{background:none;border:2.5px solid var(--app-accent-bright);width:11px;height:11px}
 .task .now b{font-weight:600}
 
 /* The phone shows Review as the iPhone app draws it, in points. */
-.ios{height:100%;padding:0 18px;position:relative;background:#fbf8f3;color:#302c24;font-size:15px;line-height:1.42}
+.ios{height:100%;padding:0 18px;position:relative;background:var(--app-paper-page);color:var(--app-tone-primary);font-size:15px;line-height:1.42}
 .ios svg{width:20px;height:20px}
 .ios .top{display:flex;align-items:center;justify-content:space-between;height:58px;padding:8px 8px 0 24px;font-size:17px;color:#000}
 .ios .top b{font-weight:600}
 .ios .top u{width:112px;height:33px;margin-left:2px;border-radius:99px;background:#000}
 .ios .top .sig{width:66px;height:14px}
 .ios .nav{display:flex;align-items:center;justify-content:flex-end;gap:8px;height:56px;margin-top:4px}
-.ios .nav i,.ios .nav em{font-style:normal;background:#fdfbf8;box-shadow:0 0 0 .5px rgb(42 35 24 / 16%),0 2px 8px rgb(42 35 24 / 9%)}
-.ios .nav i{display:grid;place-items:center;width:48px;height:48px;margin-right:auto;border-radius:50%;color:#4761a0}
+/* Apple draws these two as glass, so they have no colour in the app. */
+.ios .nav i,.ios .nav em{font-style:normal;background:#fdfbf8;box-shadow:0 0 0 .5px rgb(var(--app-lift-rgb) / 16%),0 2px 8px rgb(var(--app-lift-rgb) / 9%)}
+.ios .nav i{display:grid;place-items:center;width:48px;height:48px;margin-right:auto;border-radius:50%;color:var(--app-accent-bright)}
 .ios .nav i svg{height:16px}
 .ios .nav em{height:32px;padding:0 13px;border-radius:99px;font-size:13.5px;font-weight:500;line-height:32px}
 .ios .nav s{width:34px;text-align:right;font-size:13px;letter-spacing:1px;text-decoration:none}
-.ios h4{margin-top:10px;font-size:25px;line-height:1.2;letter-spacing:-.016em;color:#1b1812}
-.ios .recap{margin-top:6px;font-size:14px;color:#5f594d}
-.ios .deal{margin-top:16px;padding:14px;border-radius:12px;background:#fffefd;box-shadow:0 0 0 1px rgb(42 35 24 / 8%)}
-.ios .head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px;font-size:13px;color:#5f594d}
-.ios .head b{font-weight:500;color:#302c24}
-.ios .head>b{font-size:14px;font-weight:600;color:#1b1812}
-.ios .deal p{color:#1b1812}
+.ios h4{margin-top:10px;font-size:25px;line-height:1.2;letter-spacing:-.016em;color:var(--app-tone-strong)}
+.ios .recap{margin-top:6px;font-size:14px;color:var(--app-tone-primary)}
+.ios .deal{margin-top:16px;padding:14px;border-radius:12px;background:var(--app-paper-card);box-shadow:0 0 0 1px rgb(var(--app-lift-rgb) / 8%)}
+.ios .head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px;font-size:13px;color:color-mix(in srgb,var(--app-tone-primary) 75%,transparent)}
+.ios .head b{font-weight:500;color:var(--app-tone-primary)}
+.ios .head>b{font-size:14px;font-weight:600}
+.ios .deal p{color:var(--app-tone-strong)}
 .ios .deal img{width:100%;margin-top:14px;border-radius:10px}
-.ios small{display:block;margin-top:8px;font-size:13px;color:#5f594d}
-.ios .note{display:flex;align-items:center;gap:10px;height:44px;margin-top:16px;padding:0 11px;border-radius:12px;box-shadow:inset 0 0 0 1px rgb(42 35 24 / 12%);color:#5f594d;white-space:nowrap}
-.ios .note span{flex:1;color:#736c5e}
+.ios small{display:block;margin-top:8px;font-size:13px;color:var(--app-tone-secondary)}
+.ios .note{display:flex;align-items:center;gap:10px;height:44px;margin-top:16px;padding:0 11px;border-radius:12px;box-shadow:inset 0 0 0 1px rgb(var(--app-lift-rgb) / 8%);color:var(--app-tone-secondary);white-space:nowrap}
+.ios .note span{flex:1;color:var(--app-cv-placeholder)}
 .ios .two{display:flex;gap:8px;margin-top:10px}
-.ios .two em{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;height:46px;border-radius:12px;background:#ece7de;font-size:14.5px;font-style:normal;font-weight:600;color:#1b1812}
+.ios .two em{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;height:46px;border-radius:12px;background:var(--app-paper-control);font-size:14.5px;font-style:normal;font-weight:600;color:var(--app-tone-strong)}
 .ios .two svg{width:17px;height:17px;stroke-width:2.2}
-.bar-home{position:absolute;left:50%;bottom:9px;width:136px;height:5px;margin-left:-68px;border-radius:9px;background:#1b1812}
+.bar-home{position:absolute;left:50%;bottom:9px;width:136px;height:5px;margin-left:-68px;border-radius:9px;background:var(--app-tone-strong)}
 
 .pass{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px}
 .pass img{width:44px;height:44px;object-fit:contain}
@@ -317,10 +320,14 @@ h2{font-size:clamp(36px,3.9vw,60px);font-weight:600;letter-spacing:-.04em;line-h
 .look-size::after{content:"";position:absolute;left:100%;width:16px;height:1px}
 .look .surf{left:0;top:0;border-radius:14px;box-shadow:0 24px 60px rgb(0 0 0 / 45%);transform-origin:0 0}
 .look .surf::after{display:none}
-.look .surf .ui{filter:none!important}
 .look-close{position:fixed;z-index:1;right:14px;top:14px;height:38px;padding:0 15px;border-radius:10px;background:#ece7de;font-size:15px;font-weight:500}
 html:has(.look[open]){overflow:hidden}
 </style>
+<!-- app colours, built by web/site/build.mjs -->
+<style>
+:root{--app-accent-bright:#4761a0;--app-accent-done:#49772e;--app-accent-done-on-wash:#406428;--app-accent-text:#263b71;--app-border-color:rgb(var(--app-lift-rgb) / 10%);--app-button-primary-fill:rgb(26 22 17 / 92%);--app-button-primary-ink:var(--app-paper-page);--app-colour-1-fill:oklch(0.52 0.2050 355);--app-colour-2-fill:oklch(0.520 0.2010 22.3);--app-colour-steel-fill:oklch(0.520 0.0877 255.0);--app-cv-narration-ink:#534b40;--app-cv-placeholder:#736c5e;--app-cv-surface-edge:rgb(var(--app-lift-rgb) / 13%);--app-frame-strength:0.45;--app-key-held-card:color-mix(in srgb, rgb(var(--app-lift-rgb)) 6%, var(--app-paper-page));--app-key-held-shadow:inset 0 1px 2px rgb(var(--app-lift-rgb) / 13%);--app-lift-rgb:42 35 24;--app-light-theme-colour-steel-lit:oklch(from var(--app-colour-steel-fill) .835 min(c * .44, .075) h);--app-machine-cyan:#6fc9d0;--app-machine-jade:#83b7a7;--app-machine-orchid:#bd99bf;--app-page-card-lift:0 0 0 1px rgb(var(--app-lift-rgb) / 8%), 0 1px 2px rgb(var(--app-lift-rgb) / 5%);--app-page-card-wash:var(--app-paper-card);--app-paper-card:#fffefd;--app-paper-control:#ece7de;--app-paper-ground:#e5e0d6;--app-paper-page:#fbf8f3;--app-rail-tone-rest:#655f52;--app-rail-tone-title:#38332a;--app-review-pending-open:var(--app-accent-text);--app-stage-ground:var(--app-paper-ground);--app-surface-rail:var(--app-paper-page);--app-tone-faint:#a49d8e;--app-tone-primary:#302c24;--app-tone-secondary:#5f594d;--app-tone-strong:#1b1812;--app-tone-tertiary:#6a6457}
+</style>
+<!-- end of app colours -->
 </head>
 <body>
 <section class="hero" style="--wall:#e0bfa5">
@@ -328,12 +335,12 @@ html:has(.look[open]){overflow:hidden}
   <div class="stage wide" data-w="1295" data-h="1214" data-pos="1,1" data-focus="330,180,965,1034" role="img" aria-label="Your own desk, with Regular Staff on the monitor and the office at work beyond it.">
   <div class="canvas" inert aria-hidden="true" style="width:1295px;height:1214px">
   <div class="surf screen" style="left:687px;top:673px;width:467px;height:310px" data-dw="844" data-pw="844">
-  <div class="ui"><div class="home"><div class="rail"><div class="cap"><span class="lights"><s></s><s></s><s></s></span><svg viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x=".7" y=".7" width="16.6" height="12.6" rx="2.6"/><path d="M6.6.7v12.6M2.7 3.9h1.8M2.7 6.3h1.8M2.7 8.7h1.8"/></svg><i><u></u><u></u><b></b></i></div><div class="list"><div class="mgr"><h5><span data-face="centurion" data-px="52"></span>The Boss</h5></div><div class="mgr" style="--mark:oklch(.52 .205 355)"><h5><span data-face="wizard" data-px="52"></span>Run the spring launch</h5><p>Film the demo video<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></p><p>Draft the launch post<s class="spin"></s></p><p>Rewrite the billing emails<s class="spin"></s></p></div><div class="mgr" style="--mark:oklch(.52 .201 22.3)"><h5><span data-face="toadstool" data-px="52"></span>Plan the team offsite</h5><p>Book the venue<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></p><p>Sort the trains<s class="spin"></s></p></div><div class="mgr"><h5><span data-face="diver" data-px="52"></span>Keep support moving</h5><p>Answer the refund requests<s class="spin"></s></p><p>Update the help page<s class="spin"></s></p></div><div class="mgr"><h5><span data-face="officer" data-px="52"></span>Hire a designer</h5><p>Read the applications<s class="spin"></s></p></div></div><div class="foot"><div class="rvw"><b>2</b> to review<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></div><div class="spots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8.5v9a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-9"/><path d="M3.5 5h17v3.5h-17z"/><path d="M10 12.5h4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.25h15"/><path d="M7.5 15.5v-3.5M12 15.5V6.5M16.5 15.5V9.75"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h9.5M18.5 8H20M4 16h1.5M10.5 16H20"/><circle cx="16" cy="8" r="2.25"/><circle cx="8" cy="16" r="2.25"/></svg></div></div></div><div class="page"><div class="line"><span>Review</span><span>Open the Boss</span></div><img class="art" src="./pictures/review-art.webp" alt=""><div class="ready"><b>2 to review.</b><span>40 staff working.</span><em>Review new</em></div><div class="say"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5v13M5.5 12h13"/></svg><span>Message the Boss…</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9.25" y="3.5" width="5.5" height="10.5" rx="2.75"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/></svg><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18.5v-13M6 11.5l6-6 6 6"/></svg></i></div></div></div></div></div>
+  <div class="ui"><div class="home"><div class="rail"><div class="cap"><span class="lights"><s></s><s></s><s></s></span><svg viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x=".7" y=".7" width="16.6" height="12.6" rx="2.6"/><path d="M6.6.7v12.6M2.7 3.9h1.8M2.7 6.3h1.8M2.7 8.7h1.8"/></svg><i><u></u><u></u><b></b></i></div><div class="list"><div class="mgr"><h5><span data-face="centurion" data-px="52"></span>The Boss</h5></div><div class="mgr" style="--mark:var(--app-colour-1-fill)"><h5><span data-face="wizard" data-px="52"></span>Run the spring launch</h5><p>Film the demo video<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></p><p>Draft the launch post<s class="spin"></s></p><p>Rewrite the billing emails<s class="spin"></s></p></div><div class="mgr" style="--mark:var(--app-colour-2-fill)"><h5><span data-face="toadstool" data-px="52"></span>Plan the team offsite</h5><p>Book the venue<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></p><p>Sort the trains<s class="spin"></s></p></div><div class="mgr"><h5><span data-face="diver" data-px="52"></span>Keep support moving</h5><p>Answer the refund requests<s class="spin"></s></p><p>Update the help page<s class="spin"></s></p></div><div class="mgr"><h5><span data-face="officer" data-px="52"></span>Hire a designer</h5><p>Read the applications<s class="spin"></s></p></div></div><div class="foot"><div class="rvw"><b>2</b> to review<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></div><div class="spots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8.5v9a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-9"/><path d="M3.5 5h17v3.5h-17z"/><path d="M10 12.5h4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.25h15"/><path d="M7.5 15.5v-3.5M12 15.5V6.5M16.5 15.5V9.75"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h9.5M18.5 8H20M4 16h1.5M10.5 16H20"/><circle cx="16" cy="8" r="2.25"/><circle cx="8" cy="16" r="2.25"/></svg></div></div></div><div class="page"><div class="line"><span>Review</span><span>Open the Boss</span></div><img class="art" src="./pictures/review-art.webp" alt=""><div class="ready"><b>2 to review.</b><span>40 staff working.</span><em>Review new</em></div><div class="say"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5v13M5.5 12h13"/></svg><span>Message the Boss…</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9.25" y="3.5" width="5.5" height="10.5" rx="2.75"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/></svg><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18.5v-13M6 11.5l6-6 6 6"/></svg></i></div></div></div></div></div>
   <img class="plate" src="./pictures/first-screen.webp" width="1295" height="1214" alt="" fetchpriority="high"></div></div>
   <div class="stage upright" data-w="798" data-h="2221" data-pos=".5,1" data-focus="0,0,798,2221" data-look="Show the app on the computer larger" role="img" aria-label="Your own desk, with Regular Staff on the monitor and the office at work beyond it.">
   <div class="canvas" inert aria-hidden="true" style="width:798px;height:2221px">
   <div class="surf screen" style="left:89px;top:1476px;width:619px;height:439px" data-dw="844" data-pw="844">
-  <div class="ui"><div class="home"><div class="rail"><div class="cap"><span class="lights"><s></s><s></s><s></s></span><svg viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x=".7" y=".7" width="16.6" height="12.6" rx="2.6"/><path d="M6.6.7v12.6M2.7 3.9h1.8M2.7 6.3h1.8M2.7 8.7h1.8"/></svg><i><u></u><u></u><b></b></i></div><div class="list"><div class="mgr"><h5><span data-face="centurion" data-px="52"></span>The Boss</h5></div><div class="mgr" style="--mark:oklch(.52 .205 355)"><h5><span data-face="wizard" data-px="52"></span>Run the spring launch</h5><p>Film the demo video<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></p><p>Draft the launch post<s class="spin"></s></p><p>Rewrite the billing emails<s class="spin"></s></p></div><div class="mgr" style="--mark:oklch(.52 .201 22.3)"><h5><span data-face="toadstool" data-px="52"></span>Plan the team offsite</h5><p>Book the venue<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></p><p>Sort the trains<s class="spin"></s></p></div><div class="mgr"><h5><span data-face="diver" data-px="52"></span>Keep support moving</h5><p>Answer the refund requests<s class="spin"></s></p><p>Update the help page<s class="spin"></s></p></div><div class="mgr"><h5><span data-face="officer" data-px="52"></span>Hire a designer</h5><p>Read the applications<s class="spin"></s></p></div></div><div class="foot"><div class="rvw"><b>2</b> to review<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></div><div class="spots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8.5v9a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-9"/><path d="M3.5 5h17v3.5h-17z"/><path d="M10 12.5h4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.25h15"/><path d="M7.5 15.5v-3.5M12 15.5V6.5M16.5 15.5V9.75"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h9.5M18.5 8H20M4 16h1.5M10.5 16H20"/><circle cx="16" cy="8" r="2.25"/><circle cx="8" cy="16" r="2.25"/></svg></div></div></div><div class="page"><div class="line"><span>Review</span><span>Open the Boss</span></div><img class="art" src="./pictures/review-art.webp" alt=""><div class="ready"><b>2 to review.</b><span>40 staff working.</span><em>Review new</em></div><div class="say"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5v13M5.5 12h13"/></svg><span>Message the Boss…</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9.25" y="3.5" width="5.5" height="10.5" rx="2.75"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/></svg><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18.5v-13M6 11.5l6-6 6 6"/></svg></i></div></div></div></div></div>
+  <div class="ui"><div class="home"><div class="rail"><div class="cap"><span class="lights"><s></s><s></s><s></s></span><svg viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x=".7" y=".7" width="16.6" height="12.6" rx="2.6"/><path d="M6.6.7v12.6M2.7 3.9h1.8M2.7 6.3h1.8M2.7 8.7h1.8"/></svg><i><u></u><u></u><b></b></i></div><div class="list"><div class="mgr"><h5><span data-face="centurion" data-px="52"></span>The Boss</h5></div><div class="mgr" style="--mark:var(--app-colour-1-fill)"><h5><span data-face="wizard" data-px="52"></span>Run the spring launch</h5><p>Film the demo video<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></p><p>Draft the launch post<s class="spin"></s></p><p>Rewrite the billing emails<s class="spin"></s></p></div><div class="mgr" style="--mark:var(--app-colour-2-fill)"><h5><span data-face="toadstool" data-px="52"></span>Plan the team offsite</h5><p>Book the venue<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></p><p>Sort the trains<s class="spin"></s></p></div><div class="mgr"><h5><span data-face="diver" data-px="52"></span>Keep support moving</h5><p>Answer the refund requests<s class="spin"></s></p><p>Update the help page<s class="spin"></s></p></div><div class="mgr"><h5><span data-face="officer" data-px="52"></span>Hire a designer</h5><p>Read the applications<s class="spin"></s></p></div></div><div class="foot"><div class="rvw"><b>2</b> to review<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></div><div class="spots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8.5v9a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-9"/><path d="M3.5 5h17v3.5h-17z"/><path d="M10 12.5h4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.25h15"/><path d="M7.5 15.5v-3.5M12 15.5V6.5M16.5 15.5V9.75"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h9.5M18.5 8H20M4 16h1.5M10.5 16H20"/><circle cx="16" cy="8" r="2.25"/><circle cx="8" cy="16" r="2.25"/></svg></div></div></div><div class="page"><div class="line"><span>Review</span><span>Open the Boss</span></div><img class="art" src="./pictures/review-art.webp" alt=""><div class="ready"><b>2 to review.</b><span>40 staff working.</span><em>Review new</em></div><div class="say"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5v13M5.5 12h13"/></svg><span>Message the Boss…</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9.25" y="3.5" width="5.5" height="10.5" rx="2.75"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/></svg><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18.5v-13M6 11.5l6-6 6 6"/></svg></i></div></div></div></div></div>
   <img class="plate" src="./pictures/first-screen-upright.webp" width="798" height="2221" alt="" fetchpriority="high"></div></div>
   </div>
   <header class="bar">
@@ -581,37 +588,37 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .notes span{padding:9px 15px 10px;border-radius:9px;background:#f3ebdf url(./pictures/felt-wall.webp);background-size:310px;background-blend-mode:soft-light;color:#2c241b;font-size:14.5px;font-weight:500;letter-spacing:-.008em;line-height:1.25;outline:1.5px dashed #c9a878;outline-offset:-4px;box-shadow:0 5px 9px -4px rgb(10 25 0 / 60%);rotate:-1.4deg}
 .notes span:nth-child(2){margin-left:14px;rotate:1deg}
 .notes span:nth-child(3){margin-left:4px;rotate:-.6deg}
-/* The parts of the app: its own sizes and its light colours (assets/tokens.css). */
-.app{border-radius:14px;color:#302c24;font-size:14px;line-height:1.4}
+/* The parts of the app, at its own sizes. */
+.app{border-radius:14px;color:var(--app-tone-primary);font-size:14px;line-height:1.4}
 .app button{font:inherit;font-weight:500;cursor:pointer}
 .app button:focus-visible{outline:2px solid var(--cream);outline-offset:2px}
 .app button{transition:background-color .15s ease-out,box-shadow .15s ease-out,translate .15s ease-out}
-.sheet{overflow:hidden;background:#fffefd;box-shadow:0 0 0 1px rgb(42 35 24 / 8%),0 12px 22px -14px rgb(30 10 5 / 70%)}
+.sheet{overflow:hidden;background:var(--app-paper-card);box-shadow:0 0 0 1px rgb(var(--app-lift-rgb) / 8%),0 12px 22px -14px rgb(30 10 5 / 70%)}
 /* the services */
 .keys{display:grid;grid-template:repeat(2,80px)/repeat(5,1fr);gap:8px}
-.keys button{position:relative;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;padding:12px 13px 11px;border-radius:14px;background:#fffefd;color:#1b1812;text-align:left;font-size:15px;letter-spacing:-.01em;line-height:1.2;white-space:nowrap}
+.keys button{position:relative;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;padding:12px 13px 11px;border-radius:14px;background:var(--app-paper-card);color:var(--app-tone-strong);text-align:left;font-size:15px;letter-spacing:-.01em;line-height:1.2;white-space:nowrap}
 .keys i{width:28px;height:28px;background:url(./pictures/services.webp) calc(var(--n)*-28px) 0/280px 28px no-repeat}
-.keys svg{position:absolute;right:11px;top:12px;width:18px;height:18px;padding:3px;border-radius:50%;background:#e4eedb;fill:none;stroke:#406428;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:0;scale:.8;transition:opacity .16s ease-out,scale .16s ease-out}
+.keys svg{position:absolute;right:11px;top:12px;width:18px;height:18px;padding:3px;border-radius:50%;background:color-mix(in srgb,var(--app-accent-done) 16%,var(--app-paper-card));fill:none;stroke:var(--app-accent-done-on-wash);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:0;scale:.8;transition:opacity .16s ease-out,scale .16s ease-out}
 .keys [aria-pressed=true] svg{opacity:1;scale:1}
 /* the computers, and what runs on each */
-.sheet h4{display:flex;align-items:center;gap:10px;font-size:15.5px;font-weight:600;letter-spacing:-.012em;line-height:1.3;color:#1b1812}
+.sheet h4{display:flex;align-items:center;gap:10px;font-size:15.5px;font-weight:600;letter-spacing:-.012em;line-height:1.3;color:var(--app-tone-strong)}
 .sheet h4 svg{flex:none;width:22px;height:22px;fill:none;stroke:var(--mark);stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
-.sheet h4 small{margin-left:auto;white-space:nowrap;font-size:13px;font-weight:400;letter-spacing:0;color:#6a6457}
+.sheet h4 small{margin-left:auto;white-space:nowrap;font-size:13px;font-weight:400;letter-spacing:0;color:var(--app-tone-tertiary)}
 .places{padding:4px 20px}
 .places section{padding:15px 0 13px}
-.places section+section{border-top:1px solid rgb(42 35 24 / 10%)}
-.places p{display:flex;align-items:center;justify-content:space-between;padding:7px 0 0 32px;color:#5f594d}
-.places p::after{content:"";flex:none;width:11px;height:11px;margin-right:2px;border:1.5px solid rgb(42 35 24 / 18%);border-top-color:#5f594d;border-right-color:#5f594d;border-radius:50%;animation:spin .9s linear infinite}
+.places section+section{border-top:1px solid rgb(var(--app-lift-rgb) / 10%)}
+.places p{display:flex;align-items:center;justify-content:space-between;padding:7px 0 0 32px;color:var(--app-tone-secondary)}
+.places p::after{content:"";flex:none;width:11px;height:11px;margin-right:2px;border:1.5px solid var(--app-border-color);border-top-color:var(--app-tone-tertiary);border-right-color:var(--app-tone-tertiary);border-radius:50%;animation:spin .9s linear infinite}
 /* The rule of the page for reduced motion does not reach a pseudo-element. */
 @media (prefers-reduced-motion:reduce){.places p::after{animation:none}}
 /* schedules */
 .clock{padding:0 16px}
 .clock div{padding:11px 0 12px}
-.clock div+div{border-top:1px solid rgb(42 35 24 / 10%)}
+.clock div+div{border-top:1px solid rgb(var(--app-lift-rgb) / 10%)}
 .clock div:last-child{display:none}
-.clock b{display:block;font-weight:500;color:#1b1812}
-.clock span{font-size:13px;color:#6a6457}
-@media (hover:hover) and (pointer:fine){.keys button:hover{translate:0 -1.5px;box-shadow:0 1px 2px rgb(42 35 24 / 14%),0 7px 12px -6px rgb(42 35 24 / 40%)}}
+.clock b{display:block;font-weight:500;color:var(--app-tone-strong)}
+.clock span{font-size:13px;color:var(--app-tone-tertiary)}
+@media (hover:hover) and (pointer:fine){.keys button:hover{translate:0 -1.5px;box-shadow:0 1px 2px rgb(var(--app-lift-rgb) / 14%),0 7px 12px -6px rgb(var(--app-lift-rgb) / 40%)}}
 .keys button:active{translate:0 1px;box-shadow:none;transition-duration:.09s}
 @media (min-width:701px) and (max-width:1100px){
   .tiles{grid-template:none/repeat(2,1fr);grid-template-areas:"t t" "c c" "h l"}.tile{min-height:334px}
@@ -665,9 +672,9 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
       <canvas data-felt="hero" data-character="painter" data-eyes="stern" data-colour="colour-9" data-px="244" aria-hidden="true"></canvas>
       <div class="words"><h3>Work in the cloud, and on every computer.</h3><p>All your tasks stay in one place.</p></div>
       <div class="app sheet places">
-        <section style="--mark:#1f8a94"><h4><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h11a4 4 0 0 0 0-8 6 6 0 0 0-11-2 5 5 0 0 0 0 10Z"/></svg>Cloud<small>2 working</small></h4><p>Test the new checkout</p><p>Build the price page</p></section>
-        <section style="--mark:#8a5a8d"><h4><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v12H5zM2 20l3-4h14l3 4H2Z"/></svg>My laptop<small>1 task running</small></h4><p>Draft the launch post</p></section>
-        <section style="--mark:#3f7d6b"><h4><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M5 9h14M5 15h14M8 6h1m-1 6h1m-1 6h1"/></svg>Server<small>2 tasks running</small></h4><p>Answer refund requests</p><p>Check the backups</p></section>
+        <section style="--mark:var(--app-machine-cyan)"><h4><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h11a4 4 0 0 0 0-8 6 6 0 0 0-11-2 5 5 0 0 0 0 10Z"/></svg>Cloud<small>2 working</small></h4><p>Test the new checkout</p><p>Build the price page</p></section>
+        <section style="--mark:var(--app-machine-orchid)"><h4><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v12H5zM2 20l3-4h14l3 4H2Z"/></svg>My laptop<small>1 task running</small></h4><p>Draft the launch post</p></section>
+        <section style="--mark:var(--app-machine-jade)"><h4><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M5 9h14M5 15h14M8 6h1m-1 6h1m-1 6h1"/></svg>Server<small>2 tasks running</small></h4><p>Answer refund requests</p><p>Check the backups</p></section>
       </div>
     </li>
     <li class="tile t-clock" data-avatar-gaze>
@@ -703,20 +710,20 @@ document.querySelector(".keys").addEventListener("click", (event) => {
 <style>
 .proof .txt{max-width:24.6vw}
 /* The chart follows the gradient area chart of shadcn/ui and the cursor and card of Tremor (both open source). */
-.opt{position:absolute;inset:0;--ink:#1b1812}
+.opt{position:absolute;inset:0;--ink:var(--app-tone-strong)}
 .opt svg{position:absolute;inset:0;width:100%;height:100%}
-.opt .head{position:absolute;left:29px;top:19px;display:flex;align-items:center;gap:14px;color:#1b1812}
+.opt .head{position:absolute;left:29px;top:19px;display:flex;align-items:center;gap:14px;color:var(--app-tone-strong)}
 .opt .head b{font-size:68px;font-weight:650;letter-spacing:-.05em;line-height:.8}
 .opt .head span{font-size:25px;font-weight:600;letter-spacing:-.02em;line-height:1.08}
-.opt .ys b{position:absolute;right:88.14%;translate:0 -50%;font-size:15.5px;font-weight:500;line-height:1;color:#6a6457;font-variant-numeric:tabular-nums}
+.opt .ys b{position:absolute;right:88.14%;translate:0 -50%;font-size:15.5px;font-weight:500;line-height:1;color:var(--app-tone-tertiary);font-variant-numeric:tabular-nums}
 .opt .dates s{position:absolute;top:89.6%;translate:-50% 0;font-size:16px;line-height:1;font-weight:500;color:#4d473c;text-decoration:none;white-space:nowrap}
 .opt .at{position:absolute;inset:0;transition:opacity .35s ease-out}
 .opt .at>*{position:absolute}
 .opt .rule{bottom:13.45%;border-left:1.5px dashed #2f4b9b;translate:-50% 0;opacity:.7}
-.opt .dot{width:15px;height:15px;translate:-50% -50%;border-radius:50%;background:#fffefd;border:4px solid #2f4b9b;box-shadow:0 0 0 6px rgb(71 107 196 / 20%)}
-.opt .card{min-width:126px;padding:9px 13px 10px;border-radius:11px;background:#fffefd;box-shadow:0 0 0 1px rgb(42 35 24 / 8%),0 2px 4px rgb(42 35 24 / 8%),0 12px 24px -8px rgb(42 35 24 / 30%);font-size:15px;line-height:1.3;color:#4d473c;white-space:nowrap}
-.opt .card small{display:block;font-size:13.5px;color:#6a6457}
-.opt .card p b{font-weight:650;color:#1b1812;font-variant-numeric:tabular-nums}
+.opt .dot{width:15px;height:15px;translate:-50% -50%;border-radius:50%;background:var(--app-paper-card);border:4px solid #2f4b9b;box-shadow:0 0 0 6px rgb(71 107 196 / 20%)}
+.opt .card{min-width:126px;padding:9px 13px 10px;border-radius:11px;background:var(--app-paper-card);box-shadow:0 0 0 1px rgb(var(--app-lift-rgb) / 8%),0 2px 4px rgb(var(--app-lift-rgb) / 8%),0 12px 24px -8px rgb(var(--app-lift-rgb) / 30%);font-size:15px;line-height:1.3;color:#4d473c;white-space:nowrap}
+.opt .card small{display:block;font-size:13.5px;color:var(--app-tone-tertiary)}
+.opt .card p b{font-weight:650;color:var(--app-tone-strong);font-variant-numeric:tabular-nums}
 .opt .card .n{font-size:20px;letter-spacing:-.02em}
 
 .js .proof .draw{clip-path:inset(0 100% 0 0);transition:clip-path 1.5s cubic-bezier(.35,.4,.25,1) .25s}
@@ -740,7 +747,7 @@ document.querySelector(".keys").addEventListener("click", (event) => {
   <div class="surf" style="left:804px;top:446px;width:565px;height:357px" data-dw="565" data-pw="345"><div class="ui"><div class="opt"><div class="head"><b>2,025</b><span>tasks finished<br>in one month</span></div>
 <svg viewBox="0 0 565 357" aria-hidden="true"><g stroke="#d9cfbf" stroke-width="1.1" stroke-dasharray="3 4"><path d="M78 262.1H531"/><path d="M78 215.2H531"/><path d="M78 168.3H531"/><path d="M78 121.4H531"/></g><path d="M78 309H531" stroke="#cbbfac" stroke-width="1.3"/></svg>
 <svg class="draw" viewBox="0 0 565 357" aria-hidden="true"><defs><linearGradient id="proof-fill" x1="0" y1="112" x2="0" y2="309" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4a6bc4" stop-opacity=".72"/><stop offset=".55" stop-color="#5f7fd2" stop-opacity=".36"/><stop offset="1" stop-color="#7d99e0" stop-opacity=".07"/></linearGradient><linearGradient id="proof-ink" x1="78" x2="531" y1="0" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#6d8ad6"/><stop offset="1" stop-color="#2f4b9b"/></linearGradient><clipPath id="proof-under"><path d="M78.00 304.03C83.21 302.28 88.41 300.51 93.62 298.77C98.83 297.04 104.03 295.52 109.24 293.62C114.45 291.71 119.66 288.97 124.86 287.33C130.07 285.69 135.28 285.97 140.48 283.77C145.69 281.56 150.90 276.51 156.10 274.10C161.31 271.70 166.52 271.30 171.72 269.32C176.93 267.33 182.14 264.68 187.34 262.19C192.55 259.70 197.76 256.65 202.97 254.40C208.17 252.15 213.38 250.31 218.59 248.68C223.79 247.05 229.00 245.76 234.21 244.65C239.41 243.54 244.62 242.90 249.83 242.02C255.03 241.14 260.24 239.71 265.45 239.39C270.66 239.08 275.86 239.05 281.07 238.92C286.28 238.80 291.48 238.83 296.69 238.64C301.90 238.46 307.10 236.49 312.31 234.89C317.52 233.30 322.72 231.36 327.93 229.07C333.14 226.79 338.34 224.74 343.55 221.19C348.76 217.65 353.97 211.33 359.17 207.78C364.38 204.23 369.59 202.26 374.79 199.90C380.00 197.54 385.21 195.19 390.41 193.61C395.62 192.04 400.83 191.66 406.03 190.42C411.24 189.19 416.45 188.36 421.66 186.20C426.86 184.05 432.07 179.65 437.28 177.48C442.48 175.31 447.69 173.91 452.90 173.16C458.10 172.41 463.31 172.79 468.52 172.04C473.72 171.29 478.93 166.63 484.14 159.94C489.34 153.24 494.55 136.70 499.76 131.89C504.97 127.07 510.17 126.81 515.38 124.66C520.59 122.52 525.79 120.91 531.00 119.04V309H78Z"/></clipPath><filter id="soft" x="-10%" y="-20%" width="120%" height="150%"><feGaussianBlur stdDeviation="5"/></filter></defs>
-<path d="M78.00 304.03C83.21 302.28 88.41 300.51 93.62 298.77C98.83 297.04 104.03 295.52 109.24 293.62C114.45 291.71 119.66 288.97 124.86 287.33C130.07 285.69 135.28 285.97 140.48 283.77C145.69 281.56 150.90 276.51 156.10 274.10C161.31 271.70 166.52 271.30 171.72 269.32C176.93 267.33 182.14 264.68 187.34 262.19C192.55 259.70 197.76 256.65 202.97 254.40C208.17 252.15 213.38 250.31 218.59 248.68C223.79 247.05 229.00 245.76 234.21 244.65C239.41 243.54 244.62 242.90 249.83 242.02C255.03 241.14 260.24 239.71 265.45 239.39C270.66 239.08 275.86 239.05 281.07 238.92C286.28 238.80 291.48 238.83 296.69 238.64C301.90 238.46 307.10 236.49 312.31 234.89C317.52 233.30 322.72 231.36 327.93 229.07C333.14 226.79 338.34 224.74 343.55 221.19C348.76 217.65 353.97 211.33 359.17 207.78C364.38 204.23 369.59 202.26 374.79 199.90C380.00 197.54 385.21 195.19 390.41 193.61C395.62 192.04 400.83 191.66 406.03 190.42C411.24 189.19 416.45 188.36 421.66 186.20C426.86 184.05 432.07 179.65 437.28 177.48C442.48 175.31 447.69 173.91 452.90 173.16C458.10 172.41 463.31 172.79 468.52 172.04C473.72 171.29 478.93 166.63 484.14 159.94C489.34 153.24 494.55 136.70 499.76 131.89C504.97 127.07 510.17 126.81 515.38 124.66C520.59 122.52 525.79 120.91 531.00 119.04V309H78Z" fill="url(#proof-fill)"/><g clip-path="url(#proof-under)"><g stroke="#fbf8f3" stroke-opacity=".42" stroke-width="1.1"><path d="M93.62 102V309"/><path d="M109.24 102V309"/><path d="M124.86 102V309"/><path d="M140.48 102V309"/><path d="M156.10 102V309"/><path d="M171.72 102V309"/><path d="M187.34 102V309"/><path d="M202.97 102V309"/><path d="M218.59 102V309"/><path d="M234.21 102V309"/><path d="M249.83 102V309"/><path d="M265.45 102V309"/><path d="M281.07 102V309"/><path d="M296.69 102V309"/><path d="M312.31 102V309"/><path d="M327.93 102V309"/><path d="M343.55 102V309"/><path d="M359.17 102V309"/><path d="M374.79 102V309"/><path d="M390.41 102V309"/><path d="M406.03 102V309"/><path d="M421.66 102V309"/><path d="M437.28 102V309"/><path d="M452.90 102V309"/><path d="M468.52 102V309"/><path d="M484.14 102V309"/><path d="M499.76 102V309"/><path d="M515.38 102V309"/></g><path d="M78.00 304.03C83.21 302.28 88.41 300.51 93.62 298.77C98.83 297.04 104.03 295.52 109.24 293.62C114.45 291.71 119.66 288.97 124.86 287.33C130.07 285.69 135.28 285.97 140.48 283.77C145.69 281.56 150.90 276.51 156.10 274.10C161.31 271.70 166.52 271.30 171.72 269.32C176.93 267.33 182.14 264.68 187.34 262.19C192.55 259.70 197.76 256.65 202.97 254.40C208.17 252.15 213.38 250.31 218.59 248.68C223.79 247.05 229.00 245.76 234.21 244.65C239.41 243.54 244.62 242.90 249.83 242.02C255.03 241.14 260.24 239.71 265.45 239.39C270.66 239.08 275.86 239.05 281.07 238.92C286.28 238.80 291.48 238.83 296.69 238.64C301.90 238.46 307.10 236.49 312.31 234.89C317.52 233.30 322.72 231.36 327.93 229.07C333.14 226.79 338.34 224.74 343.55 221.19C348.76 217.65 353.97 211.33 359.17 207.78C364.38 204.23 369.59 202.26 374.79 199.90C380.00 197.54 385.21 195.19 390.41 193.61C395.62 192.04 400.83 191.66 406.03 190.42C411.24 189.19 416.45 188.36 421.66 186.20C426.86 184.05 432.07 179.65 437.28 177.48C442.48 175.31 447.69 173.91 452.90 173.16C458.10 172.41 463.31 172.79 468.52 172.04C473.72 171.29 478.93 166.63 484.14 159.94C489.34 153.24 494.55 136.70 499.76 131.89C504.97 127.07 510.17 126.81 515.38 124.66C520.59 122.52 525.79 120.91 531.00 119.04" transform="translate(0 7)" fill="none" stroke="#2f4b9b" stroke-opacity=".5" stroke-width="9" filter="url(#soft)"/></g>
+<path d="M78.00 304.03C83.21 302.28 88.41 300.51 93.62 298.77C98.83 297.04 104.03 295.52 109.24 293.62C114.45 291.71 119.66 288.97 124.86 287.33C130.07 285.69 135.28 285.97 140.48 283.77C145.69 281.56 150.90 276.51 156.10 274.10C161.31 271.70 166.52 271.30 171.72 269.32C176.93 267.33 182.14 264.68 187.34 262.19C192.55 259.70 197.76 256.65 202.97 254.40C208.17 252.15 213.38 250.31 218.59 248.68C223.79 247.05 229.00 245.76 234.21 244.65C239.41 243.54 244.62 242.90 249.83 242.02C255.03 241.14 260.24 239.71 265.45 239.39C270.66 239.08 275.86 239.05 281.07 238.92C286.28 238.80 291.48 238.83 296.69 238.64C301.90 238.46 307.10 236.49 312.31 234.89C317.52 233.30 322.72 231.36 327.93 229.07C333.14 226.79 338.34 224.74 343.55 221.19C348.76 217.65 353.97 211.33 359.17 207.78C364.38 204.23 369.59 202.26 374.79 199.90C380.00 197.54 385.21 195.19 390.41 193.61C395.62 192.04 400.83 191.66 406.03 190.42C411.24 189.19 416.45 188.36 421.66 186.20C426.86 184.05 432.07 179.65 437.28 177.48C442.48 175.31 447.69 173.91 452.90 173.16C458.10 172.41 463.31 172.79 468.52 172.04C473.72 171.29 478.93 166.63 484.14 159.94C489.34 153.24 494.55 136.70 499.76 131.89C504.97 127.07 510.17 126.81 515.38 124.66C520.59 122.52 525.79 120.91 531.00 119.04V309H78Z" fill="url(#proof-fill)"/><g clip-path="url(#proof-under)"><g stroke="var(--app-paper-page)" stroke-opacity=".42" stroke-width="1.1"><path d="M93.62 102V309"/><path d="M109.24 102V309"/><path d="M124.86 102V309"/><path d="M140.48 102V309"/><path d="M156.10 102V309"/><path d="M171.72 102V309"/><path d="M187.34 102V309"/><path d="M202.97 102V309"/><path d="M218.59 102V309"/><path d="M234.21 102V309"/><path d="M249.83 102V309"/><path d="M265.45 102V309"/><path d="M281.07 102V309"/><path d="M296.69 102V309"/><path d="M312.31 102V309"/><path d="M327.93 102V309"/><path d="M343.55 102V309"/><path d="M359.17 102V309"/><path d="M374.79 102V309"/><path d="M390.41 102V309"/><path d="M406.03 102V309"/><path d="M421.66 102V309"/><path d="M437.28 102V309"/><path d="M452.90 102V309"/><path d="M468.52 102V309"/><path d="M484.14 102V309"/><path d="M499.76 102V309"/><path d="M515.38 102V309"/></g><path d="M78.00 304.03C83.21 302.28 88.41 300.51 93.62 298.77C98.83 297.04 104.03 295.52 109.24 293.62C114.45 291.71 119.66 288.97 124.86 287.33C130.07 285.69 135.28 285.97 140.48 283.77C145.69 281.56 150.90 276.51 156.10 274.10C161.31 271.70 166.52 271.30 171.72 269.32C176.93 267.33 182.14 264.68 187.34 262.19C192.55 259.70 197.76 256.65 202.97 254.40C208.17 252.15 213.38 250.31 218.59 248.68C223.79 247.05 229.00 245.76 234.21 244.65C239.41 243.54 244.62 242.90 249.83 242.02C255.03 241.14 260.24 239.71 265.45 239.39C270.66 239.08 275.86 239.05 281.07 238.92C286.28 238.80 291.48 238.83 296.69 238.64C301.90 238.46 307.10 236.49 312.31 234.89C317.52 233.30 322.72 231.36 327.93 229.07C333.14 226.79 338.34 224.74 343.55 221.19C348.76 217.65 353.97 211.33 359.17 207.78C364.38 204.23 369.59 202.26 374.79 199.90C380.00 197.54 385.21 195.19 390.41 193.61C395.62 192.04 400.83 191.66 406.03 190.42C411.24 189.19 416.45 188.36 421.66 186.20C426.86 184.05 432.07 179.65 437.28 177.48C442.48 175.31 447.69 173.91 452.90 173.16C458.10 172.41 463.31 172.79 468.52 172.04C473.72 171.29 478.93 166.63 484.14 159.94C489.34 153.24 494.55 136.70 499.76 131.89C504.97 127.07 510.17 126.81 515.38 124.66C520.59 122.52 525.79 120.91 531.00 119.04" transform="translate(0 7)" fill="none" stroke="#2f4b9b" stroke-opacity=".5" stroke-width="9" filter="url(#soft)"/></g>
 <path d="M78.00 304.03C83.21 302.28 88.41 300.51 93.62 298.77C98.83 297.04 104.03 295.52 109.24 293.62C114.45 291.71 119.66 288.97 124.86 287.33C130.07 285.69 135.28 285.97 140.48 283.77C145.69 281.56 150.90 276.51 156.10 274.10C161.31 271.70 166.52 271.30 171.72 269.32C176.93 267.33 182.14 264.68 187.34 262.19C192.55 259.70 197.76 256.65 202.97 254.40C208.17 252.15 213.38 250.31 218.59 248.68C223.79 247.05 229.00 245.76 234.21 244.65C239.41 243.54 244.62 242.90 249.83 242.02C255.03 241.14 260.24 239.71 265.45 239.39C270.66 239.08 275.86 239.05 281.07 238.92C286.28 238.80 291.48 238.83 296.69 238.64C301.90 238.46 307.10 236.49 312.31 234.89C317.52 233.30 322.72 231.36 327.93 229.07C333.14 226.79 338.34 224.74 343.55 221.19C348.76 217.65 353.97 211.33 359.17 207.78C364.38 204.23 369.59 202.26 374.79 199.90C380.00 197.54 385.21 195.19 390.41 193.61C395.62 192.04 400.83 191.66 406.03 190.42C411.24 189.19 416.45 188.36 421.66 186.20C426.86 184.05 432.07 179.65 437.28 177.48C442.48 175.31 447.69 173.91 452.90 173.16C458.10 172.41 463.31 172.79 468.52 172.04C473.72 171.29 478.93 166.63 484.14 159.94C489.34 153.24 494.55 136.70 499.76 131.89C504.97 127.07 510.17 126.81 515.38 124.66C520.59 122.52 525.79 120.91 531.00 119.04" fill="none" stroke="url(#proof-ink)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
 <div class="ys"><b style="top:86.55%">0</b><b style="top:73.42%">500</b><b style="top:60.28%">1,000</b><b style="top:47.14%">1,500</b><b style="top:34.00%">2,000</b></div><div class="dates"><s style="left:13.81%">25 Nov</s><s style="left:33.16%">2 Dec</s><s style="left:52.51%">9 Dec</s><s style="left:71.86%">16 Dec</s><s style="left:91.22%">23 Dec</s></div>
 <div class="at"><i class="rule"></i><i class="dot"></i><div class="card"><small></small><p><b class="n"></b> finished</p></div></div></div></div></div>
