@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import { revoke_agents } from '../executor/data/agent_revocation.ts';
-import type { HomeGitHubAccess } from '../github/access.ts';
+import { branch_heads } from '../github/branches.ts';
 import { github_repository } from '../github/logic/repository.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { cloud_computers } from '../cloud/bound.ts';
@@ -21,7 +21,6 @@ import { read_work, unfinished_work, write_work_destination } from './data.ts';
 import { read_awaited_home } from './homes_data.ts';
 import type { WorkMoveOwner } from './contracts.ts';
 
-export type BranchReader = Pick<HomeGitHubAccess, 'branch_heads'>;
 const ORIGIN_LIMIT_MS = 20_000;
 
 /** Open Tickets, every Manager that was not deleted, also an archived one, and The Boss. */
@@ -74,14 +73,14 @@ function known_branches(sql: ReadSql, ticket_id: string): TicketBranches[] {
 }
 /** The home reads GitHub with the connected account, as each machine does. */
 async function origin_heads(
+  database: Database,
   repository_url: string,
   names: readonly string[],
-  github: BranchReader | undefined,
 ): Promise<ReadonlyMap<string, string>> {
   const repository = github_repository(repository_url);
   if (repository === null) return await listed_heads(repository_url, names);
   const starts = names.map((name) => name.replace(/\*$/, ''));
-  const heads = await github?.branch_heads(repository, starts);
+  const heads = await branch_heads(database, repository, starts);
   if (!heads) console.warn('Cannot read the pushed branches of a lost machine', 'GitHub');
   return heads ?? new Map();
 }
@@ -107,7 +106,6 @@ function listed_heads(repository_url: string, names: readonly string[]) {
 export async function pushed_branches(
   database: Database,
   owners: readonly WorkMoveOwner[],
-  github?: BranchReader,
 ): Promise<ReadonlyMap<string, PushedWork>> {
   const checkouts = database.read((sql) =>
     owners.flatMap((owner) => (owner.kind === 'ticket' ? known_branches(sql, owner.id) : [])),
@@ -117,9 +115,9 @@ export async function pushed_branches(
     [...Map.groupBy(checkouts, ({ repository_url }) => repository_url)].map(
       async ([url, group]) => {
         const heads = await origin_heads(
+          database,
           url,
           group.flatMap(({ ticket_id, known }) => [`ticket/${ticket_id}*`, ...known]),
-          github,
         );
         for (const checkout of group) {
           const { ticket_id, known } = checkout;
