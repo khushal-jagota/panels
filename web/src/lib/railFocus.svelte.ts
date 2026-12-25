@@ -1,5 +1,6 @@
 import { timingProgress } from "./motion/timings";
 import { flushSync } from "svelte";
+import { wideLayout } from "./stage/frame.svelte";
 
 const KEY = "panels.rail-focus";
 
@@ -17,6 +18,10 @@ function stored(): RailFocusSetting {
 }
 
 export const railFocus = $state({ setting: stored() });
+/** A phone's sidebar has no switch: it shows the Managers alone, whatever the wide layout keeps. */
+export function shownRailFocus(): RailFocusSetting {
+  return wideLayout.current ? railFocus.setting : 0;
+}
 let changingSetting = false;
 
 export function setRailFocus(setting: RailFocusSetting): void {

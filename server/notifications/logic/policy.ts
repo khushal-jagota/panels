@@ -18,7 +18,7 @@ export function subject_destination(subject: { kind: string; id: string }): stri
 }
 export function decide_notification(
   edge: AttentionEdge,
-  options: { enabled: boolean },
+  options: { enabled: boolean; urgent?: boolean },
 ): NotificationIntent | null {
   if (!NOTIFICATION_TYPE_BY_ID.has(edge.key.notification_type))
     throw new Error(`unknown notification type: ${edge.key.notification_type}`);
@@ -46,6 +46,7 @@ export function decide_notification(
       : approval
         ? `${edge.stage_label} is ready for your review.`
         : `${notification_label(edge.subject_label)} ${reason}.`,
+    ...(options.urgent ? { urgent: true } : {}),
     reply: message?.reply ?? null,
     route: subject_destination(edge.subject),
     tag: kind === 'chief' ? 'panels-agent-chief_of_staff' : `panels-${kind}-${edge.subject.id}`,

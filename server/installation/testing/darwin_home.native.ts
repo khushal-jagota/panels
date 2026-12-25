@@ -1,8 +1,8 @@
 import { supervised_installer } from '../../environments/updates/installation_command.ts';
 import assert from 'node:assert/strict';
-import { chmod, lstat, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, readFile, rename, writeFile } from 'node:fs/promises';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { build_mac_home } from '../../environments/release/mac_home_build.ts';
@@ -11,6 +11,8 @@ import { extract_git_export, extract_app_archive } from '../../environments/rele
 import { MAC_HOME } from '../../environments/release/contracts.ts';
 import type { ReleaseExecution } from '../../environments/release/contracts.ts';
 import { run_release_command } from '../../environments/release/process.ts';
+import { with_step_times } from '../../environments/release/step_times.ts';
+import type { StepTimes } from '../../environments/release/step_times.ts';
 import { admit_runtime } from '../../environments/release/admission.ts';
 import { release_path } from '../../environments/updates/installer/selection.ts';
 import { create_darwin_home_io } from '../../environments/updates/darwin/service.ts';
@@ -18,6 +20,7 @@ import { read_home_job, write_home_job } from '../../environments/updates/darwin
 import { home_job_file } from '../service_definition.ts';
 import { authenticate_loaded_job } from '../../environments/updates/darwin/logic/launchd.ts';
 import { healthy } from '../../environments/updates/installer/health.ts';
+import { PACKED_PROGRAMS } from '../../memory/brain/programs.ts';
 import { DarwinProcessInspector } from '../../previews/darwin.ts';
 import type { DarwinWorkerProcesses } from '../../platform_runtime/darwin/worker_processes.ts';
 import type { WorkerProcess } from '../../worker_supervision/contracts.ts';
@@ -97,11 +100,13 @@ async function wait<T>(read: () => Promise<T | undefined>, seconds = 30): Promis
   }
   throw new Error('Native retained installer observation timed out');
 }
-export async function build_native_mini_homes(base: string, execution: ReleaseExecution) {
-  const inputs = process.env.MAC_HOME_PRODUCTION_INPUTS,
-    metadata = process.env.MAC_HOME_BUILD_METADATA;
-  if (!inputs || !metadata)
-    throw new Error('Prepared Mac production inputs and build metadata are required');
+export async function build_native_mini_homes(
+  base: string,
+  execution: ReleaseExecution,
+  phases: Record<string, unknown>[],
+) {
+  const metadata = process.env.MAC_HOME_BUILD_METADATA;
+  if (!metadata) throw new Error('Mac home build metadata is required');
   const production = JSON.parse(await readFile(metadata, 'utf8')) as MacHomeBuildResult;
   assert.equal(production.manifest.runtime_contract?.system, 'darwin');
   const repository = fileURLToPath(new URL('../../../', import.meta.url)),
@@ -134,10 +139,13 @@ export async function build_native_mini_homes(base: string, execution: ReleaseEx
       'server/native_probe_cli.mjs\0server/native_probe_app.mjs\0NATIVE_PROBE_REVISION\0',
     { flag: 'wx', mode: 0o600 },
   );
-  const builds: MacHomeBuildResult[] = [],
-    phases: Record<string, unknown>[] = [];
+  const builds: MacHomeBuildResult[] = [];
+  const packed_programs = join(base, 'mini-programs');
   for (const name of ['A', 'B']) {
-    const started = performance.now();
+    const started = performance.now(),
+      steps_seconds: StepTimes = {},
+      phase: Record<string, unknown> = { name, steps_seconds };
+    phases.push(phase);
     await writeFile(join(source, 'NATIVE_PROBE_REVISION'), name + '\n');
     // Preserve the original tracked export, including ignored domain data/ source directories.
     await command([
@@ -168,25 +176,30 @@ export async function build_native_mini_homes(base: string, execution: ReleaseEx
     ]);
     const sha = await command(['git', '-C', source, 'rev-parse', 'HEAD']);
     const output = join(base, 'mini-build-' + name);
-    const result = await build_mac_home(
-      {
-        source_root: source,
-        requested_sha: sha,
-        output_directory: output,
-        production_node_modules: join(inputs, 'server/node_modules'),
-        web_dist: join(inputs, 'web/dist'),
-      },
-      { public_cli_entrypoint: 'server/native_probe_cli.mjs' },
-      execution,
+    const result = await with_step_times(steps_seconds, () =>
+      build_mac_home(
+        {
+          source_root: source,
+          requested_sha: sha,
+          output_directory: output,
+        },
+        {
+          public_cli_entrypoint: 'server/native_probe_cli.mjs',
+          ...(builds.length > 0 && { packed_programs }),
+        },
+        execution,
+      ),
     );
     builds.push(result);
-    phases.push({ name, seconds: (performance.now() - started) / 1000, ...result });
+    Object.assign(phase, { seconds: (performance.now() - started) / 1000, ...result });
+    if (builds.length === 1)
+      await cp(join(output, 'app', dirname(PACKED_PROGRAMS)), packed_programs, { recursive: true });
     await rename(join(output, 'app'), join(base, 'retired-build-' + name));
     await chmod(join(base, 'retired-build-' + name), 0);
   }
   await rename(source, join(base, 'retired-mini-source'));
   await chmod(join(base, 'retired-mini-source'), 0);
-  return { a: builds[0]!, b: builds[1]!, phases, production_revision: production.manifest.app_sha };
+  return { a: builds[0]!, b: builds[1]!, production_revision: production.manifest.app_sha };
 }
 export async function native_retained_updates(options: {
   root: string;

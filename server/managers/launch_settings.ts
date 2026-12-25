@@ -9,6 +9,8 @@ import { read_conversation_run_choice } from '../conversation/record/data/run_ch
 import { read_manager } from './data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { home_machine_id } from '../machines/home.ts';
+import type { AccountLaunchConfiguration } from '../drivers/core/launch_configuration.ts';
+import { account_choice } from '../agent_accounts/choice.ts';
 import type { ManagerLaunchConfiguration } from './contracts.ts';
 export function validate_launch_configuration(
   sql: ReadSql,
@@ -22,6 +24,7 @@ export function validate_launch_configuration(
     manager_id === null
       ? home_machine_id(sql)
       : agent_machine_id(sql, { kind: 'manager', id: manager_id }),
+    value.employee_account_id,
   );
 }
 export function manager_reuse_pick(
@@ -42,20 +45,30 @@ export function manager_reuse_pick(
     return pick;
   const running = read_conversation_run_choice(sql, conversation_id);
   if (running === null || running.backend_key !== values.backend_key) return null;
+  // The conversation keeps its account. Another saved account waits for the next conversation.
   return running.model === values.model && running.reasoning_effort === values.reasoning_effort
     ? null
     : {
         backend_key: values.backend_key,
+        account_id: running.account_id,
         model: values.model,
         reasoning_effort: values.reasoning_effort,
       };
 }
 
-export function parse_launch_configuration(raw: unknown): ManagerLaunchConfiguration {
-  const defaults = validate_launch_defaults(raw);
+export function parse_launch_configuration(
+  sql: ReadSql,
+  raw: Record<string, unknown>,
+  saved: AccountLaunchConfiguration | null,
+  runs_on: string,
+): ManagerLaunchConfiguration {
+  const { employee_account_id, ...rest } = raw;
+  const defaults = validate_launch_defaults(rest);
+  const employee_backend = require_conversation_backend_key(defaults.employee_backend);
   return {
     ...defaults,
-    employee_backend: require_conversation_backend_key(defaults.employee_backend),
+    employee_backend,
+    employee_account_id: account_choice(sql, employee_account_id, employee_backend, saved, runs_on),
   };
 }
 export function launch_configuration_json(

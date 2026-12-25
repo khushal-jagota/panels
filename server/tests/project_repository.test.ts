@@ -14,6 +14,7 @@ import {
   remove_project_repository,
   update_project_repository,
 } from '../projects/data/repositories.ts';
+import { normalizeRepositoryUrl } from '../projects/logic/index.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { MachinePresenceService } from '../executor/home_presence.ts';
@@ -104,7 +105,9 @@ test('Project stores repository_url and default_branch with branch-requires-url 
     );
   });
   database.write((tx) =>
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    ),
   );
   const holder = (title: string, project_id: string | null) =>
     database.write((tx) => create_manager(tx, { title, project_id, clock }).id);
@@ -222,9 +225,25 @@ test('A Project holds several repositories, one of them its main one, each with 
   add('https://github.com/mira/Shop-App');
   add('https://example.com/tools/logs.git/');
   expect(() => add('git@github.com:ACME/shop-server')).toThrow('has this repository already');
+  // Each form of GitHub is saved as HTTPS without a login, because only that uses the connection.
+  for (const form of [
+    'git@GitHub.com:acme/ssh',
+    'github.com:acme/ssh.git',
+    'ssh://git@github.com:22/acme/ssh',
+    'ssh://git@ssh.github.com:443/acme/ssh.git',
+    'https://mira@github.com/acme/ssh',
+    'https://mira:invented@github.com/acme/ssh.git',
+  ])
+    expect(normalizeRepositoryUrl(form)).toBe('https://github.com/acme/ssh.git');
+  for (const other of [
+    'git@github.com.example.com:acme/ssh',
+    'git@github-work:acme/ssh.git',
+    'https://notgithub.com/acme/ssh',
+    'https://git.example/github.com/acme/ssh',
+  ])
+    expect(normalizeRepositoryUrl(other)).toBe(other);
   // Each agent reads the address, so it must not hold a login. A name alone is no secret.
   expect(() => add('https://sam:invented@git.example/shop.git')).toThrow('a password or a token');
-  expect(() => add('https://invented@github.com/acme/other')).toThrow('a password or a token');
   // An address from before this check stays, also when it comes back with another change.
   const old = 'https://sam:invented@git.example/old.git';
   const kept = database.write((tx) => {
@@ -291,7 +310,9 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
     ),
   );
   const manager_id = database.write((tx) => {
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    );
     return create_manager(tx, { title: 'Manager', project_id: null, clock }).id;
   });
   expect(database.read((sql) => readProject(sql, project.id)).repository_url).toBe(
@@ -388,6 +409,7 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
     });
     const values = worker_resolve(database, ticket);
     const start = new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'conv_remote_repo',
       backend_key: values.backend_key,
       model: values.model,

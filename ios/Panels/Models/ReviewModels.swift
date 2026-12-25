@@ -444,7 +444,8 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     static let unknownAskTime: Double = 9_007_199_254_740_991
     var id: String {
         switch reviewItemType {
-        case "message": "message:\(conversationId ?? ""):\(waitingSince)"
+        // The time is the first unread message's, so it changes when that message is read elsewhere.
+        case "message": "message:\(conversationId ?? "")"
         case "ask": "ask:\(conversationId ?? ""):\(waitingSince)"
         case Self.lateAnswerType: "late_answer:\(field)"
         case Self.returnedType: "returned:\(ticketId):\(field):\(waitingSince):\(proposalID ?? 0)"

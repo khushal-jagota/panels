@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { expect, test, vi } from 'vitest';
 import { Deferred } from '../core/deferred.ts';
 import WebSocket, { WebSocketServer } from 'ws';
-import { PreviewRelay } from '../previews/relay.ts';
+import { MachineRelay } from '../executor/relay.ts';
 import { PreviewTransport } from '../previews/transport.ts';
 import type { PreviewService } from '../previews/service.ts';
 import type { PreviewRecord } from '../previews/contracts.ts';
@@ -58,8 +58,8 @@ async function host(upstream_port: number) {
       worktree: '/synthetic/worktree',
     },
   };
-  let relay: PreviewRelay | undefined;
-  let machine: PreviewRelay | undefined;
+  let relay: MachineRelay | undefined;
+  let machine: MachineRelay | undefined;
   const service = {
     remote: {
       connect: async () => {
@@ -91,7 +91,7 @@ async function host(upstream_port: number) {
     perMessageDeflate: false,
   });
   relay_server.on('connection', (socket) => {
-    relay = new PreviewRelay(socket);
+    relay = new MachineRelay(socket);
   });
   server.on('upgrade', (request, socket, head) => {
     if (request.url === '/relay')
@@ -107,7 +107,7 @@ async function host(upstream_port: number) {
     maxPayload: 65540,
   });
   await once(channel, 'open');
-  machine = new PreviewRelay(channel, async (stream) => {
+  machine = new MachineRelay(channel, async (stream) => {
     const socket = net.connect({ host: '127.0.0.1', port: upstream_port });
     socket.on('error', () => stream.destroy());
     socket.once('close', () => stream.destroy());

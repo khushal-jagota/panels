@@ -14,13 +14,18 @@ import { create_connections } from '../connections/compose.ts';
 import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
+import { check_sign_in_faults } from '../connections/testing/sign_in_faults.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
+import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
-import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
+import { is_listed_read, named_tools } from '../connections/permissions/logic/built_in_scripts.ts';
+import { check_tool_addresses } from '../connections/testing/plain_addresses.ts';
+import { check_request_words } from '../connections/testing/request_words.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
 import { tool_effect } from '../connections/connector/tool_effect.ts';
-import { MATCHED_TOOLS } from '../github/logic/tools.ts';
+import { GIT_TOOLS, MATCHED_TOOLS } from '../github/logic/tools.ts';
+import { check_named_is_sent } from '../github/testing/plain_requests.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
 import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
 import {
@@ -28,8 +33,11 @@ import {
   ConversationStartRequest,
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
+import { insert_cloud_computer, tasks_on } from '../cloud/data.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { loadConfig } from '../core/config.ts';
+import { NotTaken } from '../core/http/not_taken.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { setup } from './conversation_core_fixture.ts';
@@ -48,15 +56,21 @@ const ADDRESS = 'https://invented.example/mcp';
 /** Answers as the connector does. Its logins are gone when the home opens it with another key. */
 class InventedConnector implements Connector {
   readonly calls: string[] = [];
+  /** The login of each action. */
+  readonly used: string[] = [];
   readonly logins = new Map<string, { key: string; service: string; person?: string }>();
   accepts = true;
   /** The one tool that the service refuses, while the login still works. */
   refuses = '';
   /** The one tool that the service does, before the home gets an error that nobody expected. */
   breaks = '';
+  /** How the connector gives the end of each action: its status, code, words and details. */
+  ends: { status: number; errorCode: string; message: string; data?: object } | null = null;
   /** The person who signs in next, and the ID that the last sign-in used. */
   person = '';
   client = '';
+  /** Runs one time, after the connector made the list of its logins and before the home gets it. */
+  after_list: (() => Promise<unknown>) | null = null;
   private made = 0;
   private key: string | null = null;
   readonly settings: () => ConnectorSettings;
@@ -65,6 +79,9 @@ class InventedConnector implements Connector {
   }
   async stop() {
     this.key = null;
+  }
+  async rest() {
+    await this.stop();
   }
   async call(
     _origin: string | null,
@@ -109,8 +126,9 @@ class InventedConnector implements Connector {
       return data({});
     }
     if (path.endsWith('/connect/api-key')) {
-      const id = 'login-' + (this.logins.size + 1);
-      this.logins.set(id, { key: this.key, service: 'github', person: this.person });
+      const id = 'login-' + ++this.made;
+      const service = path.split('/')[3]!;
+      this.logins.set(id, { key: this.key, service, person: this.person });
       return data(login(id));
     }
     if (path.endsWith('/connect/custom-credential')) {
@@ -119,23 +137,29 @@ class InventedConnector implements Connector {
       return data(login(id));
     }
     if (path.startsWith('/v1/connections/by-id/')) return data(login(path.split('/').at(-1)!));
-    if (path === '/v1/connections')
-      return data(
-        [...this.logins].filter(([, saved]) => saved.key === this.key).map(([id]) => login(id)),
-      );
-    if (path.startsWith('/v1/actions?'))
-      return data(
-        [
-          ['list_notes', 'read'],
-          ['add_note', 'write'],
-          ['unlabelled', 'destructive'],
-        ].map(([name, operationType]) => ({
-          name,
-          operationType,
-          description: name,
-          inputSchema: { type: 'object' },
-        })),
-      );
+    if (path === '/v1/connections') {
+      const list = [...this.logins]
+        .filter(([, saved]) => saved.key === this.key)
+        .map(([id]) => login(id));
+      const { after_list } = this;
+      this.after_list = null;
+      await after_list?.();
+      return data(list);
+    }
+    if (path.startsWith('/api/providers/') || path.startsWith('/v1/actions?')) {
+      const actions = [
+        ['list_notes', 'read'],
+        ['list_conversations', 'read'],
+        ['add_note', 'write'],
+        ['unlabelled', 'destructive'],
+      ].map(([name, operationType]) => ({
+        name,
+        operationType,
+        description: name,
+        inputSchema: { type: 'object' },
+      }));
+      return data(path.startsWith('/api/') ? { actions } : actions);
+    }
     if (method === 'POST' && this.logins.has(headers['x-oo-connector-app-id']!)) {
       const called = path.startsWith('/v1/proxy/') ? 'direct' : path.split('.').at(-1)!;
       if (!this.accepts || called === this.refuses)
@@ -151,7 +175,13 @@ class InventedConnector implements Connector {
           }),
         };
       this.calls.push(called);
+      this.used.push(headers['x-oo-connector-app-id']!);
       if (called === this.breaks) throw new Error('invented fault');
+      if (this.ends) {
+        const { status, ...said } = this.ends;
+        const body = JSON.stringify({ success: false, ...said });
+        return { status, unanswered: false, refusal: null, body };
+      }
       return data({ done: path, sent: sent.input });
     }
     throw new Error(`unexpected ${method} ${path}`);
@@ -164,6 +194,7 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
   await f.core.start_conversation(
     new ConversationStartRequest({
       conversation_id,
+      account_id: null,
       model: 'model',
       workspace_folder: '/workspace',
       role_materials: new ConversationRoleMaterials({
@@ -252,11 +283,32 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
 }
 
 test('an action reaches the service only as the permissions of its account say', async () => {
+  check_request_words();
   const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
   connector.accepts = false;
-  expect((await connect()).json().error.message).toBe('The service did not accept this key.');
+  expect((await connect()).json().error.message).toBe(
+    'The service did not answer, or it did not accept this. Check what you entered.',
+  );
   expect(connector.logins.size).toBe(0);
   connector.accepts = true;
+  // A service that nobody tried yet is not there, until the home has an account of it.
+  const untried = { mcp_address: null, service: 'Google Contacts' };
+  const offered = async () =>
+    (await call('GET', '/catalog'))
+      .json()
+      .services.some(({ service }: { service: string }) => service === 'googlecontacts');
+  expect((await connect(untried)).statusCode).toBe(404);
+  expect(
+    (await agent('/sign-in-requests', { service: 'googlecontacts', reason: 'x' })).statusCode,
+  ).toBe(404);
+  expect(await offered()).toBe(false);
+  vi.stubEnv('PLAN_SHOW_UNTRIED_SERVICES', '1');
+  const older = await connect(untried);
+  vi.unstubAllEnvs();
+  expect(older.statusCode, older.body).toBe(200);
+  expect(await offered()).toBe(true);
+  expect((await call('DELETE', `/accounts/${older.json().account_id}`)).statusCode).toBe(200);
+  expect(await offered()).toBe(false);
   const connected = await connect();
   expect(connected.statusCode, connected.body).toBe(200);
   const { account_id: account, permission } = connected.json();
@@ -313,10 +365,41 @@ test('an action reaches the service only as the permissions of its account say',
     headers: { 'retry-after': '30', link: expect.stringContaining('rel="next"') },
   });
   expect(operations.accounts.list()[0]!.state).toBe('active');
+  connector.refuses = '';
+  // Risk: an email that went out reads as failed, and the agent sends it again.
+  const provider_error = (status: number, message: string, data?: object) =>
+    ({ status, errorCode: 'provider_error', message, ...(data && { data }) }) as const;
+  connector.ends = provider_error(500, 'invented is down.', { status: 503 });
+  expect(await run('add_note')).toMatchObject({
+    code: 'no_answer',
+    message: expect.stringMatching(/invented is down\. It can have happened\./),
+  });
+  expect(await run('list_notes')).toMatchObject({ code: 'provider_error' });
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  for (const [method, code] of [
+    ['POST', 'no_answer'],
+    ['GET', 'provider_error'],
+  ])
+    expect(await run(null, { input: { method, path: '/notes' } })).toMatchObject({ code });
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'custom' });
+  // Risk: a clear refusal reads as an action that can have happened.
+  for (const refused of [
+    provider_error(400, 'channel_not_found', { status: 400 }),
+    provider_error(500, 'invented MCP request failed', { status: 400 }),
+    provider_error(500, 'invented MCP tool add_note returned an error: no', { status: 502 }),
+    provider_error(500, 'provider network request failed (ENOTFOUND)', { status: 502 }),
+  ]) {
+    connector.ends = refused;
+    expect(await run('add_note')).toMatchObject({
+      code: 'provider_error',
+      message: refused.message,
+    });
+  }
+  connector.ends = null;
   expect((await run('unlabelled')).state).toBe('waiting');
   const listed = (await call('GET', `/accounts/${account}/tools`)).json();
   expect(listed.account.permission).toBe('custom');
-  expect(listed.tools.map((tool: any) => tool.choice)).toEqual(['allow', 'allow', 'ask']);
+  expect(listed.tools.map((tool: any) => tool.choice)).toEqual(['allow', 'allow', 'allow', 'ask']);
 
   // Off also stops an ask that waited, and Dangerous mode does not open it.
   const held = await run('unlabelled');
@@ -353,28 +436,74 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await call('DELETE', taken)).json().scripts).toEqual([]);
   expect((await run(null, { script })).state).toBe('waiting');
 
-  // A script of the home never asks. Its approval for reading holds back all else, also under
-  // "No permissions", and an agent cannot use its name.
+  // A script of the home never asks. Only its approval counts, and its own list holds back all else,
+  // also a tool that says it reads. An agent cannot use its name.
+  const slack = (await connect({ mcp_address: undefined, service: 'slack' })).json<{
+    account_id: string;
+  }>().account_id;
   const memory = { built_in: 'memory', name: 'Memory' };
-  const home_run = (tool: string | null) =>
-    operations.run(memory, { account, tool, input: { method: 'GET', endpoint: '/notes' } });
-  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
-  await expect(home_run('list_notes')).rejects.toThrow('not approved');
-  f.database.write((tx) => operations.permissions.approve_built_in(tx, account, memory, 'reading'));
-  expect((await home_run('list_notes')).state).toBe('done');
-  for (const blocked of ['add_note', 'unlabelled', null])
-    await expect(home_run(blocked)).rejects.toThrow('can only read');
+  const home_run = (tool: string | null, endpoint = '/auth.test') =>
+    operations.run(memory, { account: slack, tool, input: { method: 'GET', endpoint } });
+  await call('PATCH', `/accounts/${slack}/permissions`, { permission: 'none' });
+  await expect(home_run(null)).rejects.toThrow('not approved');
+  const approve = (covers: 'reading' | 'everything') =>
+    f.database.write((tx) => operations.permissions.approve_built_in(tx, slack, memory, covers));
+  approve('everything');
+  await expect(home_run('list_notes')).rejects.toThrow('not in its list');
+  approve('reading');
+  await call('PATCH', `/accounts/${slack}/permissions`, { permission: 'custom' });
+  const off = { choices: { list_conversations: 'off' } };
+  // The page of the account shows the memory as a switch, and not as one more script.
+  expect((await call('PATCH', `/accounts/${slack}/permissions`, off)).json().scripts).toEqual([]);
+  expect((await home_run('list_conversations')).state).toBe('done');
+  expect((await home_run(null)).state).toBe('done');
+  for (const blocked of ['list_notes', 'add_note'])
+    await expect(home_run(blocked)).rejects.toThrow('not in its list');
+  await expect(home_run(null, '/chat.delete')).rejects.toThrow('not in its list');
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
-  const named = { script_id: 'memory', name: 'Memory', sha256: 'c'.repeat(64) };
-  expect((await run(null, { script: named })).state).toBe('waiting');
-  const reads = { invented: [{ method: 'GET', endpoint: '/notes/*' }] } as const;
-  const raw = (endpoint: string, method = 'GET', headers = {}) =>
-    is_raw_read('invented', { method, endpoint, headers }, reads);
-  expect(raw('/notes/1')).toBe(true);
-  expect([raw('/notes/..'), raw('/notes/1/x'), raw('/notes/1?a'), raw('/notes/1', 'POST')]).toEqual(
-    [false, false, false, false],
-  );
-  expect(raw('/notes/1', 'GET', { 'X-HTTP-Method-Override': 'DELETE' })).toBe(false);
+  const direct = (service: string, endpoint: string, more: object = {}) =>
+    is_listed_read('memory', service, 'request', { method: 'GET', endpoint, ...more });
+  expect(is_listed_read('memory', 'slack', [], {})).toBe(false);
+  const calendar = (name: string) => direct('googlecalendar', `/calendars/${name}/events`);
+  expect(calendar('nora%40northwind.example')).toBe(true);
+  for (const name of ['..', '%2e%2e', 'a%2Fb', 'a%5cb', '%252e', 'a?b', '%', '', 'a/b'])
+    expect([name, calendar(name)]).toEqual([name, false]);
+  expect(direct('gmail', '/users/me/labels', { method: 'POST' })).toBe(false);
+  expect(
+    direct('gmail', '/users/me/labels', { headers: { 'X-HTTP-Method-Override': 'DELETE' } }),
+  ).toBe(false);
+  for (const name of ['$httpMethod', 'x-http-METHOD', '_Override', 'q'])
+    expect([name, direct('gmail', '/users/me/labels', { query: { [name]: 'DELETE' } })]).toEqual([
+      name,
+      name === 'q',
+    ]);
+  // Both names of a repository on GitHub have the same reads, and no others.
+  for (const repository of ['/repos/nora/site', '/repositories/77']) {
+    expect(direct('github', `${repository}/issues`)).toBe(true);
+    expect(direct('github', `${repository}/contents/x`)).toBe(false);
+    expect(direct('github', `${repository}/issues`, { method: 'POST' })).toBe(false);
+  }
+  for (const name of ['nora', '77a', '%37', '', '7/7'])
+    expect([name, direct('github', `/repositories/${name}/issues`)]).toEqual([name, false]);
+  const fireflies = (query: unknown) =>
+    direct('fireflies', '/graphql', { method: 'POST', body: { query } });
+  expect(fireflies('query A { user { name } } # mutation')).toBe(true);
+  for (const text of [
+    'mutation { deleteTranscript(id: 1) { id } }',
+    'query A { user { name } } mutation B { x }',
+    'subscription { x }',
+    'not a query',
+    ['{ user { name } }'],
+  ])
+    expect([text, fireflies(text)]).toEqual([text, false]);
+  // The home runs its own scripts, so no request can take the name of one and its approval.
+  for (const script_id of ['source_1', 'memory']) {
+    const of_the_home = { script_id, name: 'Memory', sha256: 'c'.repeat(64) };
+    expect(
+      (await agent('/run', { account, tool: null, input: {}, script: of_the_home })).statusCode,
+    ).toBe(400);
+  }
+  await check_login_of_a_decision();
 });
 
 // Gap: only here does a program of ours, such as `git`, get a login. It signs in with a short code,
@@ -383,6 +512,8 @@ test('a program signs in with a short code, and acts only through one allowed us
   let approved = false;
   const dead = new Set<string>();
   const ended: string[] = [];
+  // The login of `rented` is for the home only.
+  let renewed = 0;
   const sent_late: unknown[] = [];
   const tool = (name: string, effect: 'read' | 'change') => ({
     ...{ tool: name, effect },
@@ -390,7 +521,12 @@ test('a program signs in with a short code, and acts only through one allowed us
   });
   const { ticket_id, f, operations, connector, sent, call, agent, card } = await home({
     github: {
-      tools: [tool('read', 'read'), tool('push', 'change')],
+      tools: [
+        tool('read', 'read'),
+        tool('push', 'change'),
+        tool('merge_branch', 'change'),
+        ...GIT_TOOLS,
+      ],
       use_instead: '',
       send: async (login, input) => {
         const value = { ok: true, data: null } as const;
@@ -399,6 +535,7 @@ test('a program signs in with a short code, and acts only through one allowed us
         return { signed_in: true, value };
       },
       login_works: async (login) => !dead.has(login),
+      facts_for_machine: () => null,
       sign_in: {
         start: async () => ({
           user_code: 'ABCD-1234',
@@ -410,6 +547,27 @@ test('a program signs in with a short code, and acts only through one allowed us
               : { state: 'waiting' },
         }),
         end: async (login) => ended.push(login) < 2,
+      },
+    },
+    rented: {
+      ...{ tools: [tool('look', 'read'), tool('rent', 'change')], use_instead: '' },
+      send: () => Promise.reject(new Error('no agent')),
+      login_works: async (login) => !dead.has(login),
+      sign_in: {
+        start: async (entered) => ({
+          ...{ user_code: '123456', sign_in_url: 'https://invented.example', expires_at: 1000 },
+          poll: async () => {
+            const login = `${KEY}-rented-${++renewed}`;
+            return { state: 'approved', login, person: entered!.email };
+          },
+        }),
+        end: async (login) => ended.push(login) > 0,
+      },
+      for_the_home_only: {
+        ...{ service_name: 'Rented', script: { built_in: 'rent', name: 'Rent' } },
+        ...{ renew_after_seconds: 50, billing_address: 'https://invented.example/bill' },
+        renew: async () => ({ state: 'renewed', login: `${KEY}-rented-${++renewed}` }),
+        task_count: tasks_on,
       },
     },
   });
@@ -474,6 +632,14 @@ test('a program signs in with a short code, and acts only through one allowed us
   };
   expect(await push({ commit: 1 })).toEqual({ state: 'done', value: 'sent' });
   expect(logins.splice(0)).toEqual([`${KEY}-of-sam`]);
+  await check_named_is_sent({
+    ...{ database: f.database, operations, account_id: second, ctx: worker },
+    permit: async (change) => {
+      const changed = await call('PATCH', `/accounts/${second}/permissions`, change);
+      expect(changed.statusCode, changed.body).toBe(200);
+    },
+    read_card: card,
+  });
   // Regular Staff itself only reads. Its named scripts need an approval.
   await expect(push({}, works, { caller: null })).rejects.toThrow('only reads');
   expect(await push({}, works, { caller: null, tools: ['read'] })).toMatchObject({ value: 'sent' });
@@ -551,16 +717,106 @@ test('a program signs in with a short code, and acts only through one allowed us
   expect(await sign_in('sam')).toBe(second);
   dead.add(`${KEY}-of-sam`);
   await call('PATCH', `/accounts/${second}/permissions`, { permission: 'none' });
-  expect(await push({}, refuses)).toMatchObject({
-    state: 'signed_out',
-    message: expect.stringContaining('the User has the request in the chat'),
-  });
+  // The answer of the second one comes when the first has stopped the account.
+  const one = push({}, refuses);
+  const two = push({}, async () => (await one, await refuses()));
+  for (const used of await Promise.all([one, two]))
+    expect(used).toMatchObject({
+      state: 'signed_out',
+      message: expect.stringContaining('the User has the request in the chat'),
+    });
 
   const { accounts } = operations;
   expect(await accounts.disconnect(second)).toEqual({ ended: true });
   expect(await accounts.disconnect('left')).toEqual({ ended: false });
   expect(ended).toEqual([`${KEY}-of-sam`, `${KEY}-of-mira`]);
   expect(accounts.list()).toEqual([]);
+
+  // The home alone uses this one. The connector has no copy, and no agent finds the account.
+  ended.length = 0;
+  const rent = async () => {
+    const body = { service: 'rented', client: { email: 'mira@example.com' } };
+    const { attempt_id } = (await call('POST', '/sign-ins', body)).json();
+    return (await call('GET', '/sign-ins/' + attempt_id)).json().account_id as string;
+  };
+  const in_connector = connector.logins.size;
+  const rented = await rent();
+  expect(connector.logins.size).toBe(in_connector);
+  // No other machine hears of it.
+  const copy = operations.copies.take(ORIGINAL_MAC_MACHINE_ID);
+  expect(copy.accounts.map(({ account_id }) => account_id)).not.toContain(rented);
+  expect(JSON.stringify(copy)).not.toContain('rented');
+  f.database.write((tx) => insert_cloud_computer(tx, rented, 0));
+  expect((await call('GET', '')).json()).toMatchObject({
+    accounts: [],
+    cloud_accounts: [{ account_id: rented, name: 'mira@example.com', task_count: 1 }],
+  });
+  const run = { account: rented, tool: 'rent', input: {} };
+  expect((await agent('/run', run)).statusCode).toBe(404);
+  const seen: string[] = [];
+  const use = (
+    during: () => Promise<unknown> = async () => undefined,
+    caller: Caller = { built_in: 'rent', name: 'Rent' },
+  ) =>
+    operations.use(
+      caller,
+      {
+        ...{ account_id: rented, tools: ['rent'], input: {} },
+        ...{ after_allow: 'agent_repeats_it' as const, sign_in_reason: '' },
+      },
+      async (login): Promise<Acted<string>> => {
+        seen.push(login.slice(-1));
+        if (seen.length === 1) await during();
+        return dead.has(login)
+          ? { signed_in: false, pass_on: () => 'refused' }
+          : { signed_in: true, value: 'done' };
+      },
+    );
+  await expect(use(undefined, worker)).rejects.toThrow('Only Regular Staff itself');
+  expect(seen).toEqual([]);
+  // The approval came with the sign-in. A refused login is renewed, and the request goes again.
+  dead.add(`${KEY}-rented-1`);
+  expect(await use()).toEqual({ state: 'done', value: 'done' });
+  expect(seen.splice(0)).toEqual(['1', '2']);
+  // A late refusal of the old login must not sign the new one out.
+  dead.add(`${KEY}-rented-2`);
+  expect(await use(rent)).toEqual({ state: 'done', value: 'done' });
+  expect(seen.splice(0)).toEqual(['2', '3']);
+  expect(ended.splice(0)).toEqual([`${KEY}-rented-2`]);
+  // The login of another person never gets the request of this one.
+  const is_of = (person: string) =>
+    f.database.write((tx) =>
+      tx.run('UPDATE connection_accounts SET provider_account_id=? WHERE account_id=?', [
+        person,
+        rented,
+      ]),
+    );
+  dead.add(`${KEY}-rented-3`);
+  const other_person = async () => (await rent(), is_of('sam@example.com'));
+  expect(await use(other_person)).toMatchObject({ state: 'signed_out' });
+  expect(seen.splice(0)).toEqual(['3']);
+  expect(ended.splice(0)).toEqual([`${KEY}-rented-3`]);
+  is_of('mira@example.com');
+  // The check renews without the connector, and it stops an account whose login is dead.
+  const stop_connector = vi.spyOn(connector, 'call').mockRejectedValue(new Error('connector'));
+  const check = async () => {
+    f.database.write((tx) => tx.run('UPDATE connection_accounts SET checked_at=NULL'));
+    await accounts.check();
+    return accounts.cloud()[0]!.state;
+  };
+  expect(await check()).toBe('active');
+  expect(renewed).toBe(5);
+  // A disconnect changes nothing while a cloud computer exists. No machine code runs here, so it
+  // counts also while it sleeps.
+  await expect(accounts.disconnect(rented)).rejects.toThrow('1 Ticket still uses');
+  expect(await use()).toEqual({ state: 'done', value: 'done' });
+  // A person who can never sign in again can still leave the account.
+  dead.add(`${KEY}-rented-6`);
+  expect(await check()).toBe('signed_out');
+  expect(await accounts.disconnect(rented)).toEqual({ ended: true });
+  expect(ended).toEqual([`${KEY}-rented-6`]);
+  expect(accounts.cloud()).toEqual([]);
+  stop_connector.mockRestore();
 });
 
 // Risk: a chart script could pass the permissions, or a night run could wait for an answer that
@@ -606,6 +862,7 @@ test('a chart script uses a service through the same permissions as its agent', 
       config,
       connections: operations,
       saved_keys: runtime.saved_keys,
+      conversationSystem: f.core,
       assert_database_owned() {},
     },
     runtime: new Runtime(),
@@ -616,11 +873,11 @@ test('a chart script uses a service through the same permissions as its agent', 
     await dispatcher.settled();
     return f.database.read((sql) => read_run_detail(sql, run_id)).run.failure;
   };
-  const run = async () =>
+  const run = async (mode: 'test' | 'collection' = 'test') =>
     await finish(
       f.database.write((tx) =>
         request_run(tx, source.id, {
-          mode: 'test',
+          mode,
           history: null,
           expected_script_revision: read_source(tx, source.id).active_script!.revision,
           principal,
@@ -635,14 +892,14 @@ test('a chart script uses a service through the same permissions as its agent', 
 
   submit(`const {done} = await service(account, 'list_notes');
     if (!done.endsWith('list_notes')) throw new Error('wrong result');`);
-  expect((await run())?.code).not.toBe('service_failed');
+  expect(await run()).toBeNull();
   expect(connector.calls).toEqual(['list_notes']);
   expect(cards()).toEqual([]);
 
   const direct = "await service(account, null, {method: 'GET', endpoint: '/notes'});";
   submit(direct);
   expect(await run()).toMatchObject({
-    code: 'service_failed',
+    code: 'needs_user',
     response_body: expect.stringContaining('The User must allow this script first.'),
   });
   await run();
@@ -650,22 +907,102 @@ test('a chart script uses a service through the same permissions as its agent', 
   expect(connector.calls).toEqual(['list_notes']);
   await call('POST', `/cards/${cards()[0]}/answer`, { answer: 'once' });
   await operations.cards.settled();
-  expect((await run())?.code).not.toBe('service_failed');
+  expect(await run()).toBeNull();
   expect(connector.calls).toEqual(['list_notes', 'direct']);
+
+  const daily = (date: string) => {
+    clock.set(`${date}T12:00:00Z`);
+    const local_now = clock.now();
+    const slot = source_slot(local_now);
+    return f.database.write((tx) => {
+      tx.run('UPDATE measure_sources SET enabled=1,local_time=? WHERE id=?', [slot[1], source.id]);
+      return admit_scheduled_run(tx, source.id, { local_now, now: clock.nowUnix(), slot }).id;
+    });
+  };
+  const notices = () =>
+    f.database.read((sql) =>
+      sql
+        .all<{ summary: string }>(
+          "SELECT summary FROM needs WHERE kind='source_failure_notice' ORDER BY rowid",
+        )
+        .map(({ summary }) => summary),
+    );
+  // Risk: a daily run that meets the pause of an update loses its day, or changes something twice.
+  const { write_admission } = f.core;
+  const paused_after = async (date: string, body: string, last: string) => {
+    connector.calls.length = 0;
+    submit(`${body} await service(account, 'list_notes');`);
+    const id = daily(date);
+    const add = connector.calls.push.bind(connector.calls);
+    const hook = vi.spyOn(connector.calls, 'push').mockImplementation((called) => {
+      if (called === last) write_admission.close('update', 'sealed');
+      return add(called);
+    });
+    expect(dispatcher.poll_once()).toEqual([id]);
+    await dispatcher.settled();
+    hook.mockRestore();
+    expect(connector.calls.at(-1)).toBe(last);
+    write_admission.reopen('update');
+    return { id, run: f.database.read((sql) => read_run_detail(sql, id)).run };
+  };
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  const reads = await paused_after(
+    '2026-10-15',
+    `await service(account, 'list_notes'); ${direct}`,
+    'direct',
+  );
+  expect(reads.run).toMatchObject({ status: 'pending', failure: null });
+  write_admission.close('update', 'writes_closed');
+  expect(dispatcher.poll_once()).toEqual([]);
+  write_admission.reopen('update');
+  expect(await finish(reads.id)).toBeNull();
+  expect(notices()).toEqual([]);
+  for (const [date, change, last] of [
+    ['2026-10-16', "await service(account, 'add_note');", 'add_note'],
+    ['2026-10-17', direct.replace('GET', 'POST'), 'direct'],
+  ] as const) {
+    const { run } = await paused_after(date, change, last);
+    expect(run).toMatchObject({ status: 'interrupted', failure: { code: 'interrupted' } });
+  }
+  expect(dispatcher.poll_once()).toEqual([]);
+  expect(notices()).toEqual([expect.stringContaining('look there first')]);
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
+  connector.calls.length = 0;
 
   // A changed script has no approval, and its night run has no chat to ask in.
   submit(`${direct} // changed`);
-  const slot = source_slot(new Date(now * 1000));
-  const scheduled = f.database.write((tx) => {
-    tx.run('UPDATE measure_sources SET enabled=1,local_time=? WHERE id=?', [slot[1], source.id]);
-    return admit_scheduled_run(tx, source.id, { local_now: new Date(now * 1000), now, slot });
-  });
-  expect(await finish(scheduled.id)).toMatchObject({
-    code: 'service_failed',
+  expect(await finish(daily('2026-10-18'))).toMatchObject({
+    code: 'needs_user',
     response_body: expect.stringContaining('An agent must run it'),
   });
   expect(cards()).toHaveLength(1);
-  expect(connector.calls).toEqual(['list_notes', 'direct']);
+  expect(connector.calls).toEqual([]);
+
+  // Risk: the agent repairs a script that only waits for the User.
+  expect((await run('collection'))?.code).toBe('needs_user');
+  connector.accepts = false;
+  f.database.write((tx) => tx.run('UPDATE connection_accounts SET checked_at=NULL'));
+  await operations.accounts.check();
+  submit(`try { await service(account, 'list_notes'); } catch { throw new Error('mine'); }`);
+  expect((await run('collection'))?.code).toBe('signed_out');
+  expect(notices()).toEqual([
+    expect.stringContaining('look there first'),
+    expect.stringContaining('An agent must run it'),
+    expect.stringContaining('signed out'),
+  ]);
+  for (const notice of notices()) {
+    expect(notice).toContain('The script is fine');
+    expect(notice).not.toMatch(/repair/i);
+  }
+  connector.accepts = true;
+  connector.refuses = 'list_notes';
+  await connect({ account_id: account });
+  submit("await service(account, 'list_notes');");
+  expect((await run('collection'))?.code).toBe('service_failed');
+  expect(notices()).toHaveLength(4);
+  expect(notices()[3]).toMatch(
+    /Repair the source script.+words from outside.+You cannot read this one\./s,
+  );
 });
 
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
@@ -673,11 +1010,22 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
     await home();
   const { account_id: account, service: name } = (await connect()).json();
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  // Risk: a script that watches a service changes something on an account that allows everything.
+  const read_only = async (tool: string) =>
+    await operations.run(
+      { principal: { kind: 'ticket', id: ticket_id }, conversationId: null },
+      { account, tool, input: {}, only_reads: true },
+    );
+  expect((await read_only('list_notes')).state).toBe('done');
+  for (const tool of ['add_note', 'unlabelled'])
+    await expect(read_only(tool)).rejects.toThrow('can only read');
+  expect(connector.calls).toEqual(['list_notes']);
   await connector.stop();
   rmSync(connection_paths(config.db_path).key);
 
   await operations.accounts.check();
   expect(operations.accounts.list()[0]).toMatchObject({ state: 'signed_out', permission: 'none' });
+  expect(await read_only('list_notes')).toMatchObject({ state: 'failed', code: 'signed_out' });
   const asked = (await agent('/sign-in-requests', { service: name, reason: 'Read notes' })).json();
   expect(asked.state).toBe('waiting');
   const next = (await connect({ account_id: account })).json();
@@ -700,6 +1048,11 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   for (const { card_id } of [waits, allowed]) expect((await card(card_id)).state).toBe('canceled');
   expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('it can be another account');
 
+  // Risk: the check signs out an account that the User signed in again after its list was made.
+  connector.after_list = () => connect({ account_id: account });
+  await operations.accounts.check();
+  expect(operations.accounts.list()[0]!.state).toBe('active');
+
   // After a restore, an old ask ends and each account waits for its own check.
   const old = (await agent('/run', { account, tool: 'add_note', input: {} })).json();
   await mark_restored(connection_paths(config.db_path).directory);
@@ -713,7 +1066,22 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   stopped.mockRestore();
   operations.start_checks();
   await vi.waitFor(async () => expect((await card(old.card_id)).state).toBe('canceled'));
-  expect((await agent('/run', { account, tool: 'list_notes', input: {} })).statusCode).toBe(400);
+  // A program of ours waits too, so it hears that the login is dead and does not send it.
+  const program = operations.use(
+    null,
+    {
+      account_id: account,
+      tools: ['list_notes'],
+      input: {},
+      after_allow: 'agent_repeats_it',
+      sign_in_reason: 'Read notes',
+    },
+    async () => ({ signed_in: true, value: 'sent' }),
+  );
+  await expect(program).rejects.toThrow('is signed out');
+  expect((await agent('/run', { account, tool: 'list_notes', input: {} })).json().code).toBe(
+    'signed_out',
+  );
   expect(connector.calls).toHaveLength(earlier);
   connector.accepts = true;
   await operations.cards.settled();
@@ -730,6 +1098,12 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await sign_in('gmail', 'ben@invented.example', client('of-ben'));
   expect(await sign_in('gmail', 'ada@invented.example', { account_id: ada })).toBe(ada);
   expect(connector.client).toBe('of-ada');
+  // Risk: a login that comes back during a move is saved after the copy, and is lost.
+  runtime.core.write_admission.close('move', 'sealed', 'move');
+  await expect(operations.accounts.finish_sign_in('?state=x', 'https://h.example')).rejects.toThrow(
+    NotTaken,
+  );
+  runtime.core.write_admission.reopen('move', 'move');
   expect(
     operations.accounts
       .saved_setups('googlecalendar')
@@ -772,8 +1146,171 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   cleanups.push(() => real.close({ deadline: monotonic_seconds() + 10 }));
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
-  await check_connector_borders(process, real.files, { github: MATCHED_TOOLS });
+  await check_connector_borders(process, real.files, { github: MATCHED_TOOLS }, named_tools());
+  await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
+  await check_sign_in_faults();
+  check_what_travels();
+  await check_machine_without_home();
+  // Risk: the connector changes a login after a move of the home copied it, or never works again.
+  await process.rest();
+  expect(
+    (await process.call(null, { method: 'GET', path: '/v1/connections', headers: {}, body: null }))
+      .status,
+  ).toBe(200);
   expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
 }, 30_000);
+
+/**
+ * An action uses the login that it was asked for. Gap: an account keeps its ID when it gets another
+ * login, and the other checks never sign in between a decision and its action.
+ */
+async function check_login_of_a_decision() {
+  const pushed: string[] = [];
+  const { ticket_id, f, operations, connector, sent, call, agent, connect, card } = await home({
+    github: {
+      tools: [{ tool: 'push', effect: 'change', description: '', input_schema: {} }],
+      use_instead: '',
+      send: async (login) => {
+        pushed.push(login);
+        return { signed_in: true, value: { ok: true, data: null } };
+      },
+      login_works: async () => true,
+      sign_in: { start: () => Promise.reject(new Error('no code')), end: async () => true },
+    },
+  });
+  const { cards } = operations;
+  const again = expect.stringContaining('it can be another account. So this did not happen.');
+  const row = (account: string) => operations.accounts.read(account);
+  const answer = (card_id: string, value = 'once') =>
+    call('POST', `/cards/${card_id}/answer`, { answer: value });
+  /** The action waits for the check of its account, and the sign-in comes in that wait. */
+  const with_sign_in = async <T>(
+    account: string,
+    action: () => Promise<T>,
+    sign_in: () => Promise<unknown>,
+  ): Promise<T> => {
+    f.database.write((tx) =>
+      tx.run('UPDATE connection_accounts SET checked_at=NULL WHERE account_id=?', [account]),
+    );
+    let finish!: () => void;
+    const check = vi
+      .spyOn(operations.accounts, 'check')
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    operations.start_checks();
+    const waited = vi.spyOn(operations as any, 'checked');
+    const acted = action();
+    await vi.waitFor(() => expect(waited).toHaveBeenCalled());
+    await sign_in();
+    finish();
+    const result = await acted;
+    await cards.settled();
+    check.mockRestore();
+    waited.mockRestore();
+    return result;
+  };
+  const { account_id: account } = (await connect()).json();
+  const next_login = () => connect({ account_id: account });
+  const request = { account, tool: 'add_note', input: { text: 'x' } };
+
+  // Allowed on a card.
+  const asked = (await agent('/run', request)).json();
+  await with_sign_in(account, () => answer(asked.card_id), next_login);
+  expect(connector.used).toEqual([]);
+  expect((await card(asked.card_id)).card).toMatchObject({ outcome: 'failed', failure: again });
+  expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('So this did not happen.');
+  // The agent asks again, and the User decides about the account that is there now.
+  const asked_again = (await agent('/run', request)).json();
+  await answer(asked_again.card_id);
+  await cards.settled();
+  expect(connector.used.splice(0)).toEqual([row(account).connector_id]);
+
+  // The login of the answer counts, also if the action starts later.
+  const change = cards.change.bind(cards);
+  const changed = vi.spyOn(cards, 'change').mockImplementationOnce(async (...settles) => {
+    const settled = await change(...settles);
+    await next_login();
+    return settled;
+  });
+  const answered = (await agent('/run', request)).json();
+  await answer(answered.card_id);
+  await cards.settled();
+  changed.mockRestore();
+  expect(connector.used).toEqual([]);
+  expect((await card(answered.card_id)).card).toMatchObject({ outcome: 'failed', failure: again });
+
+  // A question whose sign-in came before its card makes no card.
+  const record = cards.record.bind(cards);
+  const recorded = vi.spyOn(cards, 'record').mockImplementationOnce(async (...asks) => {
+    await next_login();
+    return await record(...asks);
+  });
+  expect((await agent('/run', request)).json()).toMatchObject({ error: { message: again } });
+  recorded.mockRestore();
+
+  // The User allows a script while its account gets another login.
+  const script = { script_id: '/invented/check.py', name: 'check.py', sha256: 'a'.repeat(64) };
+  const of_script = (await agent('/run', { ...request, tool: null, script })).json();
+  const close = cards.close_for_account.bind(cards);
+  const closed = vi.spyOn(cards, 'close_for_account').mockImplementationOnce(async (...ends) => {
+    expect((await answer(of_script.card_id)).statusCode).toBe(200);
+    await close(...ends);
+  });
+  await next_login();
+  closed.mockRestore();
+  expect(operations.accounts.show(account).scripts).toEqual([]);
+
+  // Allowed without a card, and for a caller that decided earlier.
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  const earlier = row(account);
+  const refused = await with_sign_in(account, () => agent('/run', request), next_login);
+  expect(refused.json()).toMatchObject({ error: { message: again } });
+  const worker = {
+    principal: { kind: 'ticket', id: ticket_id },
+    conversationId: 'connections-conversation',
+  } as const;
+  await expect(operations.run(worker, request, earlier)).rejects.toThrow('another account');
+  expect(connector.used).toEqual([]);
+  expect((await operations.run(worker, request, row(account))).state).toBe('done');
+
+  // Done by a program. Only a new login of the same known person is good.
+  const key = async (apiKey: string, account_id?: string): Promise<string> =>
+    (
+      await call('POST', '/keys', {
+        ...{ service: 'github', auth_type: 'api_key', fields: { apiKey } },
+        ...(account_id && { account_id }),
+      })
+    ).json().account_id;
+  const push = async (account_id: string): Promise<string> => {
+    const used = await operations.use(
+      worker,
+      {
+        ...{ account_id, tools: ['push'], input: {} },
+        ...{ after_allow: 'home_does_it' as const, sign_in_reason: '' },
+      },
+      async () => ({ signed_in: true, value: null }),
+    );
+    return used.state === 'waiting' ? used.card_id : used.state;
+  };
+  const nobody = await key('first');
+  await call('PATCH', `/accounts/${nobody}/permissions`, { permission: 'changes' });
+  const first = await push(nobody);
+  await with_sign_in(
+    nobody,
+    () => answer(first),
+    () => key('second', nobody),
+  );
+  expect(pushed).toEqual([]);
+  expect((await card(first)).card).toMatchObject({ outcome: 'failed', failure: again });
+  connector.person = 'sam';
+  expect(await key('of-sam', nobody)).toBe(nobody);
+  const second = await push(nobody);
+  await with_sign_in(
+    nobody,
+    () => answer(second),
+    () => key('new-of-sam', nobody),
+  );
+  expect(pushed).toEqual(['new-of-sam']);
+  expect((await card(second)).card.outcome).toBe('done');
+}

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { stringify_python_json } from '../core/http/numeric_json.ts';
-import { TASK_ALERT_IS_CURRENT } from './attention.ts';
+import { DELIVERY_IS_URGENT, TASK_ALERT_IS_CURRENT } from './attention.ts';
 import { expire_stale_deliveries } from './data.ts';
-import type { TransactionSql } from '../core/database/contracts.ts';
+import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type {
   APNsDevice,
   APNsResult,
@@ -17,6 +17,21 @@ import {
   APNS_MAX_ATTEMPTS,
   APNS_RETRY_BASE_SECONDS,
 } from './config.ts';
+/** Every reader of phones uses these columns, so none sends an address to Apple as a token. */
+export const PHONE_COLUMNS =
+  'phone.device_id,phone.device_token,phone.bundle_id,phone.environment,phone.registration_version,phone.updated_at,phone.message_key';
+export function read_phones(sql: ReadSql): APNsDevice[] {
+  // During an update, an alarm of the new release can read the database before its step ran.
+  const has_key = sql.get(
+    "SELECT 1 FROM pragma_table_info('notification_apns_devices') WHERE name='message_key'",
+  );
+  const columns = has_key
+    ? PHONE_COLUMNS
+    : PHONE_COLUMNS.replace('phone.message_key', 'NULL AS message_key');
+  return sql.all<APNsDevice>(
+    `SELECT ${columns} FROM notification_apns_devices phone ORDER BY phone.created_at,phone.device_id`,
+  );
+}
 export function register_device(
   sql: TransactionSql,
   options: {
@@ -25,14 +40,16 @@ export function register_device(
     environment: APNsDevice['environment'];
     /** The iPhone app that registered, so Remove can delete its token. */
     client_device_id?: string | null;
+    message_key?: string | null;
     now: number;
   },
 ): number {
   sql.run(
     `INSERT INTO notification_apns_devices
-    (device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at,client_device_id)
-    VALUES (?,?,?,?,?,1,?,?,?) ON CONFLICT(owner_id,device_token,bundle_id,environment)
+    (device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at,client_device_id,message_key)
+    VALUES (?,?,?,?,?,1,?,?,?,?) ON CONFLICT(owner_id,device_token,bundle_id,environment)
     DO UPDATE SET updated_at=excluded.updated_at,registration_version=registration_version+1,
+    message_key=excluded.message_key,
     client_device_id=COALESCE(excluded.client_device_id,client_device_id)`,
     [
       randomUUID().replaceAll('-', ''),
@@ -43,6 +60,7 @@ export function register_device(
       options.now,
       options.now,
       options.client_device_id ?? null,
+      options.message_key ?? null,
     ],
   );
   return sql.get<{ registration_version: number }>(
@@ -106,8 +124,8 @@ export function pending_deliveries(sql: TransactionSql, now: number): PendingAPN
         APNsDevice &
         NotificationIntent & { attempts: number; created_at: number; reply_json: string | null }
     >(
-      `SELECT d.*,s.device_token,s.bundle_id,s.environment,s.registration_version,s.updated_at
-     FROM notification_apns_deliveries d JOIN notification_apns_devices s USING(device_id)
+      `SELECT d.*,${DELIVERY_IS_URGENT} AS urgent,${PHONE_COLUMNS}
+     FROM notification_apns_deliveries d JOIN notification_apns_devices phone USING(device_id)
      WHERE d.status IN ('pending','retry') AND d.next_attempt_at<=?
        AND ((d.subject_kind='ticket' AND EXISTS (SELECT 1 FROM tickets WHERE id=d.subject_id))
          OR (d.subject_kind='manager' AND EXISTS (SELECT 1 FROM managers WHERE id=d.subject_id)))
@@ -129,6 +147,7 @@ export function pending_deliveries(sql: TransactionSql, now: number): PendingAPN
         environment: row.environment,
         registration_version: row.registration_version,
         updated_at: row.updated_at,
+        message_key: row.message_key,
       },
       intent: {
         title: row.title,
@@ -136,6 +155,7 @@ export function pending_deliveries(sql: TransactionSql, now: number): PendingAPN
         route: row.route,
         tag: row.tag,
         reply: row.reply_json === null ? null : (JSON.parse(row.reply_json) as NotificationReply),
+        ...(row.urgent ? { urgent: true } : {}),
       },
       attempts: row.attempts,
       created_at: row.created_at,

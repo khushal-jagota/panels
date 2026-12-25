@@ -118,6 +118,8 @@ export class ConversationStartRequest {
   readonly conversation_id: string;
   readonly model: string;
   readonly backend_key: BackendInstanceId | null;
+  /** Null: the first account of the program. The caller finds the default account. */
+  readonly account_id: string | null;
   readonly reasoning_effort: string | null;
   readonly role_materials: ConversationRoleMaterials | null;
   readonly workspace_folder: string | null;
@@ -129,6 +131,7 @@ export class ConversationStartRequest {
     conversation_id: string;
     model: string;
     backend_key?: BackendInstanceId | null;
+    account_id: string | null;
     reasoning_effort?: string | null;
     role_materials?: ConversationRoleMaterials | null;
     workspace_folder?: string | null;
@@ -140,6 +143,7 @@ export class ConversationStartRequest {
     this.machine_id = values.machine_id ?? null;
     this.model = values.model;
     this.backend_key = values.backend_key === undefined ? null : values.backend_key;
+    this.account_id = values.account_id;
     this.reasoning_effort = values.reasoning_effort === undefined ? null : values.reasoning_effort;
     this.role_materials = values.role_materials === undefined ? null : values.role_materials;
     this.workspace_folder = values.workspace_folder === undefined ? null : values.workspace_folder;
@@ -153,6 +157,8 @@ export class ConversationStartRequest {
 export class ResolvedConversationStart {
   readonly conversation_id: string;
   readonly backend_key: BackendInstanceId;
+  /** Absent: the first account of the program, never the default one. */
+  readonly account_id?: string;
   readonly model: string;
   readonly reasoning_effort: string | null;
   readonly role_materials: ConversationRoleMaterials | null;
@@ -165,6 +171,7 @@ export class ResolvedConversationStart {
   constructor(values: {
     conversation_id: string;
     backend_key: BackendInstanceId;
+    account_id?: string;
     model: string;
     reasoning_effort: string | null;
     role_materials: ConversationRoleMaterials | null;
@@ -175,6 +182,7 @@ export class ResolvedConversationStart {
   }) {
     this.conversation_id = values.conversation_id;
     this.backend_key = values.backend_key;
+    if (values.account_id !== undefined) this.account_id = values.account_id;
     this.model = values.model;
     this.reasoning_effort = values.reasoning_effort;
     this.role_materials = values.role_materials;
@@ -371,6 +379,7 @@ export interface SendOptions {
   quoted_messages?: readonly QuotedMessage[];
 }
 export interface RecordMessageToOwnerOptions {
+  urgent?: boolean;
   sender_label: string;
   sender: Principal;
   recipient: Principal;
@@ -511,6 +520,8 @@ export interface ConversationAttention {
   readonly open_questions: readonly OpenQuestion[];
   /** Work that started again clears it, also when the agent started that work itself. */
   readonly last_turn_failed: boolean;
+  /** The newest unread message to the User that its sender marked as urgent. */
+  readonly unread_urgent_message: string | null;
 }
 export class ConversationSignalPublicationV1 {
   readonly conversation_id: string;
@@ -593,6 +604,7 @@ export interface SignalInvalidation {
   readonly reason: 'initializing' | 'authority_lost' | 'detached' | 'shutdown';
 }
 export interface SignalDurableFacts {
+  readonly unread_urgent_message: string | null;
   readonly message_for_owner: boolean;
   readonly last_turn_failed: boolean;
   readonly has_live_background_task: boolean;

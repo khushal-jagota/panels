@@ -9,7 +9,7 @@ import type { Config } from '../core/config.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
-import { is_executor_link_connection } from '../core/http/executor_link.ts';
+import { machine_code_connection } from '../core/http/machine_code_connection.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
 import { sendFile } from '../core/http/static.ts';
 import { path_is_within } from '../core/path_containment.ts';
@@ -124,7 +124,7 @@ export function create_server_move_executor_routes(
     const machine = (request: FastifyRequest) => authenticate_machine_request(request, services);
     /** The held routes serve only the local executor link of this machine. */
     const local_machine = (request: FastifyRequest) => {
-      if (!is_executor_link_connection(request.raw.socket))
+      if (machine_code_connection(request.raw.socket) !== 'home computer')
         throw new HttpError(403, 'A held server answers its move on the local executor link only.');
       return machine(request);
     };

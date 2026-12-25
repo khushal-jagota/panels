@@ -15,7 +15,15 @@ export interface NotificationSubject {
   principal_kind: Principal['kind'] | null;
   notification_type_ids: readonly string[];
 }
+export const URGENT_SUBJECT_KEY = 'urgent';
+export const URGENT_MESSAGE_TYPE = 'urgent_message';
 export const NOTIFICATION_TYPES: readonly NotificationType[] = [
+  {
+    id: URGENT_MESSAGE_TYPE,
+    label: 'Urgent messages',
+    description: 'Something breaks or is lost while it waits for you. Works when Message is off.',
+    default_enabled: true,
+  },
   {
     id: 'awaiting_reply',
     label: 'Message',
@@ -61,6 +69,12 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
 ];
 export const NOTIFICATION_TYPE_BY_ID = new Map(NOTIFICATION_TYPES.map((item) => [item.id, item]));
 export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
+  {
+    key: URGENT_SUBJECT_KEY,
+    label: 'Urgent',
+    principal_kind: null,
+    notification_type_ids: [URGENT_MESSAGE_TYPE],
+  },
   {
     key: 'tickets',
     label: 'Tasks',
@@ -132,6 +146,7 @@ export interface NotificationIntent {
   route: string;
   tag: string;
   reply: NotificationReply | null;
+  urgent?: boolean;
 }
 export interface PushSubscription {
   subscription_id: string;
@@ -167,6 +182,8 @@ export interface APNsDevice {
   environment: 'development' | 'production';
   registration_version: number;
   updated_at: number;
+  /** Set when device_token is an address at the notification service. It locks the words. */
+  message_key: string | null;
 }
 export interface PendingAPNsDelivery {
   edge: EdgeKey;
@@ -183,6 +200,10 @@ export interface APNsResult {
   retryable?: boolean;
   error?: string | null;
   invalidated_at_ms?: number | null;
+  /** Seconds that a card must wait. */
+  retry_after?: number;
+  /** The same request can never succeed. */
+  malformed?: boolean;
 }
 export interface WebPushAdapter {
   send(
@@ -196,9 +217,11 @@ export interface LiveActivityPush {
   token: string;
   bundle_id: string;
   environment: APNsDevice['environment'];
-  payload: Buffer;
+  message_key: string | null;
+  plan: LiveActivityPlan;
 }
 export interface APNsAdapter {
+  reaches(phone: { message_key: string | null }): boolean;
   send(
     delivery: PendingAPNsDelivery,
     options: { server_url: string; now: number },
@@ -248,12 +271,14 @@ export interface ActivityDeviceState {
   can_start: boolean;
   pending_attempt_id: number | null;
   last_attempt_at: number | null;
+  next_attempt_at: number | null;
 }
 export interface LiveActivityDevice extends ActivityDeviceState {
   device_id: string;
   bundle_id: string;
   environment: APNsDevice['environment'];
   registration_version: number;
+  message_key: string | null;
 }
 export interface LiveActivityPlan {
   kind: 'start' | 'update' | 'end';

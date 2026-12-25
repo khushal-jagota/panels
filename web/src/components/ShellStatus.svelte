@@ -326,6 +326,8 @@
   :is([data-phase="done"], [data-phase="sending"]) .scene:has(+ .scene-done) { opacity: 0; }
   /* The computer stands far left in this scene. It moves right, and the wall fades in beside it. */
   [data-picture="update"] .scene { right: -44px; mask-image: linear-gradient(90deg, transparent, black 35%); }
+  /* The approved card shows more of the desk than the others. */
+  [data-picture="self-improving"] .scene { background-position: right 70%; }
   [data-phase="done"] .card-action svg { color: var(--tick); }
   [data-size="large"] .card-button { height: 196px; }
   [data-size="large"] .title { -webkit-line-clamp: 4; line-clamp: 4; font-size: 21px; line-height: 1.05; }
@@ -363,6 +365,12 @@
     [data-size="slim"] .card-action { white-space: normal; font-size: 12px; line-height: 13px; }
     [data-phase="done"] .card-button { padding-right: 8px; }
     [data-size="slim"] .line { line-height: 13px; }
+  }
+  /* The sidebar of a small phone with the largest text. The words need the room of the picture. */
+  @container (max-width: 180px) {
+    .tile { display: none; }
+    [data-size="slim"] .card-button { padding-left: 14px; }
+    [data-size="medium"] .line { display: none; }
   }
   @media (hover: hover) {
     .card-button:enabled:hover .card-action { transform: translateX(3px); }

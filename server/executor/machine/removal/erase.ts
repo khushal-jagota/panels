@@ -15,12 +15,14 @@ import { remove_linux_home_service } from '../../../installation/linux.ts';
 import { production_home_dependencies } from '../../../installation/production.ts';
 import type { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import type { MachineServerRecord } from '../../../server_link/contracts.ts';
+import { copied_skill_source } from '../../../skills/native_publication.ts';
 import { machine_server_path } from '../../../server_link/machine.ts';
 import { credential_path } from '../../credential_file.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import { error_code } from '../file_metadata.ts';
 import { mac_installation_paths } from '../platform.ts';
 import { old_server_command, old_servers } from '../server_move/old_servers.ts';
+import { remove_service_manager_comeback } from '../runtime/service_manager_comeback.ts';
 import { inventory, mac_simctl } from '../simulators/simctl.ts';
 import { account_skill_homes } from '../skills/legacy_server_links.ts';
 import { absent, is_old_server_of, names_in, own_scratch_folders } from './owned.ts';
@@ -142,13 +144,17 @@ async function remove_old_server(
       if (!absent(error) && error_code(error) !== 'ENOTEMPTY') throw error;
     });
 }
-/** Only links into this machine's own skills. The agents keep every other skill. */
-async function remove_skill_links({ paths, environment }: EraseOptions): Promise<void> {
+/** Only links to this machine's own skills and copies of them. The agents keep every other skill. */
+async function remove_skills({ paths, environment }: EraseOptions): Promise<void> {
   for (const { path, skills_directory } of account_skill_homes(environment)) {
     const folder = join(path, skills_directory);
     for (const name of await names_in(folder)) {
       const target = await readlink(join(folder, name)).catch(() => null);
-      if (target === null) continue;
+      if (target === null) {
+        const copied = copied_skill_source(folder, name);
+        if (copied && path_is_within(paths.skills, copied)) await remove_tree(join(folder, name));
+        continue;
+      }
       const source = isAbsolute(target) ? target : resolve(folder, target);
       if (path_is_within(paths.skills, source)) await unlink(join(folder, name));
     }
@@ -168,7 +174,7 @@ export async function erase_contents(
   server: MachineServerRecord,
 ): Promise<void> {
   const { paths } = options;
-  await remove_skill_links(options);
+  await remove_skills(options);
   if (darwin) await remove_simulators(options);
   for (const path of plan.scratch) await remove_tree(path);
   if (plan.servers.length) {
@@ -221,7 +227,10 @@ export async function finish_erase(options: EraseOptions, plan: ErasePlan): Prom
       { environment, timeout_seconds: 30, allow_nonzero: true },
       { child_processes, signal, deadline: null },
     );
-  if (!darwin) await systemctl('disable', basename(start_file));
+  if (!darwin) {
+    remove_service_manager_comeback(start_file);
+    await systemctl('disable', basename(start_file));
+  }
   await rm(start_file, { force: true });
   if (plan.start_file_target !== null) {
     await rm(plan.start_file_target, { force: true });

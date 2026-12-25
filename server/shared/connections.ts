@@ -47,6 +47,17 @@ export interface ConnectionAccount {
   stopped_at: number | null;
   updated_at: number;
 }
+/** An account that only the home uses, for the cloud computers of Tickets. */
+export interface CloudAccount {
+  account_id: string;
+  service: string;
+  service_name: string;
+  name: string | null;
+  state: AccountState;
+  /** An active account cannot be disconnected before this is zero. */
+  task_count: number;
+  billing_address: string;
+}
 export interface ConnectionTool {
   tool: string;
   /** What a person reads for the name of the tool. */

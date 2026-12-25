@@ -1,4 +1,5 @@
 import type { RequestContext } from '../core/contracts.ts';
+import type { ReadSql } from '../core/database/contracts.ts';
 import type { ToolEffect } from '../shared/connections.ts';
 import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 
@@ -22,6 +23,8 @@ export interface ActionRequest {
   tool: string | null;
   input: Record<string, unknown>;
   script?: ConnectionScript | null;
+  /** Refuses each tool that does not say that it reads, whatever the account allows. */
+  only_reads?: boolean;
 }
 export interface FailedAction {
   state: 'failed';
@@ -53,7 +56,8 @@ export interface ShortCodeAttempt {
     | { readonly state: 'waiting' }
     /** `message` is for the person, when there is more to say than that it failed. */
     | { readonly state: 'failed'; readonly message?: string }
-    | { readonly state: 'approved'; readonly login: string }
+    /** `person` is needed only if the connector gets no copy, because nothing else knows the name. */
+    | { readonly state: 'approved'; readonly login: string; readonly person?: string }
   >;
 }
 export type { ConnectorOutcome } from './connector/client.ts';
@@ -68,6 +72,11 @@ export interface ProgramAction {
   readonly account_id: string;
   /** All tools that this request uses. The strictest one counts. */
   readonly tools: readonly string[];
+  /**
+   * Nobody can say what this does. It asks like a request outside the list of tools, and an Off of
+   * one of the tools still stops it.
+   */
+  readonly unclear?: boolean;
   /** The card shows all of it. */
   readonly input: Readonly<Record<string, unknown>>;
   readonly after_allow: AfterAllow;
@@ -76,7 +85,7 @@ export interface ProgramAction {
 }
 export type ProgramAnswer<T> =
   | { readonly state: 'done'; readonly value: T }
-  | { readonly state: 'blocked'; readonly reason: string }
+  | { readonly state: 'blocked'; readonly reason: string; readonly signed_out?: true }
   | { readonly state: 'waiting'; readonly card_id: string }
   /** `message` is for the agent. The account shows "Signed out" already. */
   | { readonly state: 'signed_out'; readonly message: string };
@@ -84,6 +93,11 @@ export type ProgramAnswer<T> =
 export interface ServiceProgram {
   /** Lines in the list of tools that only the program can use. One of them only reads. */
   readonly tools: readonly ConnectorTool[];
+  /**
+   * What the program must know beside the login to work on a machine whose home is away. The login
+   * of a program goes into a copy only if the program has this.
+   */
+  facts_for_machine?(sql: ReadSql, machine_id: string): unknown;
   /** What to use in place of `panels service run` for these tools. */
   readonly use_instead: string;
   /** Does one request that a person allowed after the question. */
@@ -91,11 +105,35 @@ export interface ServiceProgram {
   /** False only when the service says that the login ended. */
   login_works(login: string): Promise<boolean>;
   readonly sign_in: {
-    start(): Promise<ShortCodeAttempt>;
+    /** `entered` is what the person typed before the sign-in, such as an email address. */
+    start(entered: Readonly<Record<string, string>> | null): Promise<ShortCodeAttempt>;
     /** Ends a login of the short code at the service. False: the service did not confirm it. */
     end(login: string): Promise<boolean>;
   };
+  readonly for_the_home_only?: ForTheHomeOnly;
 }
+/**
+ * The login works for the home alone. The connector gets no copy, no agent sees the account, and
+ * the account has no permissions that a person can choose.
+ */
+export interface ForTheHomeOnly {
+  /** The list of services does not have it. */
+  readonly service_name: string;
+  /** The one that the person approves together with the sign-in. */
+  readonly script: BuiltInScript;
+  readonly renew_after_seconds: number;
+  /** Gets the next login. This one must go on working, because calls can still use it. */
+  renew(login: string): Promise<LoginRenewal>;
+  /** The Tickets that still need this account. It cannot be disconnected before this is zero. */
+  task_count(sql: ReadSql, account_id: string): number;
+  /** Where the person sees what the account costs. */
+  readonly billing_address: string;
+}
+export type LoginRenewal =
+  | { readonly state: 'renewed'; readonly login: string }
+  /** The person must sign in again. */
+  | { readonly state: 'ended' }
+  | { readonly state: 'no_answer' };
 
 export const failed = (
   code: string,
@@ -107,3 +145,5 @@ export const SIGNED_OUT = 'signed_out';
 export const NO_ANSWER = 'no_answer';
 export const NO_ANSWER_MESSAGE =
   'No answer came back. It can have happened. Look at the service before you do it again.';
+export const unclear_message = (said: string): string =>
+  `No clear answer came back: ${said.replace(/\.$/, '')}. It can have happened. Look at the service before you do it again.`;

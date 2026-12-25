@@ -1,4 +1,5 @@
 import type { CanonicalSkillSnapshot } from '../../wire.generated.ts';
+import type { SkillForm } from '../../../drivers/core/manifest.ts';
 import type { ROLE_SKILL_NAMES } from '../../skills.ts';
 export interface SkillInstallation {
   snapshot: CanonicalSkillSnapshot;
@@ -6,6 +7,7 @@ export interface SkillInstallation {
   native_home: string;
   legacy_server_skill_parent?: string;
   native_skills_directory: string;
+  skill_form: SkillForm;
   owner_kind: keyof typeof ROLE_SKILL_NAMES;
 }
 export type SkillRequest = { id: number; install: SkillInstallation } | { stop: true };

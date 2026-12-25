@@ -1,6 +1,5 @@
 import type {
   TranscriptDirectory,
-  UsagePricing,
   UsageSettings,
   UsageSummary,
   UsageSummaryInput,
@@ -25,7 +24,6 @@ export type UsageWorkerRequest =
       readonly settings: UsageSettings;
       readonly directories: readonly TranscriptDirectory[];
     }
-  | { readonly kind: 'refresh'; readonly id: number }
   | {
       readonly kind: 'callback-result';
       readonly id: number;
@@ -33,7 +31,7 @@ export type UsageWorkerRequest =
       readonly error?: UsageWorkerError;
     };
 export type UsageWorkerResponse =
-  | { readonly kind: 'result'; readonly id: number; readonly value: UsageSummary | UsagePricing }
+  | { readonly kind: 'result'; readonly id: number; readonly value: UsageSummary }
   | { readonly kind: 'error'; readonly id: number; readonly error: UsageWorkerError }
   | { readonly kind: 'callback'; readonly id: number; readonly callback: 'rates' | 'clock' }
   | { readonly kind: 'cancel-callback'; readonly id: number };

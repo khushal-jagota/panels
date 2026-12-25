@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import UserMessage from "../src/components/conversation/UserMessage.svelte";
-import { promptOutcomeStatus, refusalOffersResend, type TranscriptRow } from "../src/lib/conversation/transcript";
+import { promptOutcomeStatus, refusalOffersResend, workerStepRefusal, type TranscriptRow } from "../src/lib/conversation/transcript";
 import {
   RESEND_RECORDED_MESSAGE,
   editableUploadsFromRecorded,
@@ -9,6 +9,7 @@ import {
   type ResendRecordedMessage
 } from "../src/lib/conversation/resendRefused";
 import { fateOfOwnerSend, type SentMessage } from "../src/lib/conversation/sentMessages/fate";
+import { sentMessageLedger, sentMessageLedgerKey } from "../src/lib/conversation/sentMessages/ledger.svelte";
 import type { AttachmentUploadAdapter } from "../src/lib/conversation/attachmentUploads/contracts";
 import type { DeliveredMessage, MessagePiece, OwnerSendBody } from "../src/lib/conversation/wire";
 import { rowForBody } from "../src/lib/conversation/view/presentation";
@@ -16,8 +17,15 @@ import type { RefusedPromptRowBody } from "../src/lib/conversation/view/contract
 import { tabStorage } from "./support/tabStorage";
 import LiveConversationWithQueryClient from "./fixtures/LiveConversationWithQueryClient.svelte";
 
+const drawnFate = vi.hoisted(() => ({ conversationId: null as string | null }));
+vi.mock("../src/lib/conversation/ownerSend", async (original) => ({
+  ...(await original<typeof import("../src/lib/conversation/ownerSend")>()),
+  readOwnerSend: vi.fn(async (_owner, message_id) => ({ message_id, conversation_id: drawnFate.conversationId, outcome: "refused",
+    refusal_reason: "backend_did_not_start", refusal_code: null, reason: "gone", conversation_removed: drawnFate.conversationId === null }))
+}));
+
 type ServerComponent = (renderer: unknown, props: Record<string, unknown>) => void;
-const drawn = vi.hoisted(() => ({ row: null as unknown, tryAgain: null as (() => void) | null, menu: [] as string[] }));
+const drawn = vi.hoisted(() => ({ row: null as unknown, tryAgain: null as (() => void) | null, menu: [] as string[], pane: {} as Record<string, any> }));
 // Server rendering has no buttons to press, so keep what Try again runs and draw the line as usual.
 vi.mock("../src/components/conversation/UndeliveredLine.svelte", async (original) => {
   const line = (await original<{ default: ServerComponent }>()).default;
@@ -30,9 +38,10 @@ vi.mock("../src/components/conversation/UndeliveredLine.svelte", async (original
 // The pane reads its rows in effects, which server rendering does not run. Hand it the one row.
 vi.mock("../src/components/conversation/ConversationPane.svelte", async () => {
   const message = (await import("../src/components/conversation/UserMessage.svelte")).default as unknown as ServerComponent;
-  return { default: ((renderer) => message(renderer, {
-    lens: "full", row: drawn.row, conversationId: null, ownSenderLabel: "owner"
-  })) satisfies ServerComponent };
+  return { default: ((renderer, props) => {
+    drawn.pane = props;
+    message(renderer, { lens: "full", row: drawn.row, conversationId: null, ownSenderLabel: "owner" });
+  }) satisfies ServerComponent };
 });
 
 type PromptRow = Extract<TranscriptRow, { kind: "prompt_refused" }>;
@@ -117,6 +126,16 @@ describe("sending again a message that was not delivered", () => {
     const missing = drawWith({ ...refused, savedSessionMissing: true }, { available: () => true, resend: async () => true });
     expect(missing).not.toContain("Try again");
     expect(missing).toMatch(/Not delivered. The saved session is missing/);
+    // The conversation keeps its account, so a cloud computer refuses it again.
+    const cloud = 'A cloud computer cannot use the account "Work".';
+    const said = `Not delivered. ${cloud} In a new conversation, choose the agent in the model menu.`;
+    const sentence = `${cloud} Choose the account "Personal" (--account "Personal").`;
+    expect(promptOutcomeStatus({ ...refused, sentence }).title).toBe(said);
+    expect(drawWith({ ...refused, sentence }, { available: () => true, resend: async () => true })).not.toContain("Try again");
+    expect(fateOfOwnerSend({ message_id: "m1", conversation_id: null, outcome: "refused", refusal_reason: "backend_did_not_start", refusal_code: null, reason: sentence, conversation_removed: false })).toMatchObject({ reason: said });
+    expect(promptOutcomeStatus({ ...refused, sentence: 'The account "Work" was removed.' })).toMatchObject({ title: 'Not delivered. The account "Work" was removed.', action: "choose-model" });
+    expect([workerStepRefusal("backend_did_not_start", sentence), workerStepRefusal("backend_did_not_start", "spawn claude EACCES")])
+      .toEqual([cloud.slice(0, -1), "the task did not start"]);
     // The browser's own copy, before the recorded row replaces it.
     const fate = fateOfOwnerSend({ message_id: "m1", conversation_id: "c1", outcome: "refused", refusal_reason: "backend_did_not_start", refusal_code: null, reason: "gone", conversation_removed: false, saved_session_missing: true })!;
     const local: SentMessage = { messageId: "m1", restored: false, conversationId: "c1", content: withFiles, senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1, fate };
@@ -152,5 +171,37 @@ describe("sending again a message that was not delivered", () => {
     drawn.tryAgain!();
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
     expect(sendMessage.mock.calls[0]![0]).toMatchObject({ mode: expected, reconciles_sequence: 7 });
+
+    // Home accepts the first message and refuses it later. Then the person chooses, and tries again.
+    const first = { backendKey: "claude", accountId: "acc_work", model: "small", reasoningEffort: null };
+    const { accountId: _, ...model } = { ...first, model: "large" };
+    const sentAgain = async (id: string, choice: object | null, props: object = {}) => {
+      const start = vi.fn(async (_body: OwnerSendBody) => ({ fate: "accepted", conversation_id: "c2" }) as unknown as DeliveredMessage);
+      const owner = { kind: "manager" as const, id: `${id}_${expected}` };
+      void render(LiveConversationWithQueryClient, { props: { persistenceKey: owner.id, label: "Manager", uploadOwner: owner, sendMessage: start, ...props } }).body;
+      const ledger = sentMessageLedger(sentMessageLedgerKey(owner), owner);
+      ledger.useTransport(start);
+      await drawn.pane.onSend([{ piece: "text", text: "Hello." }], "steer", first);
+      drawn.pane.onPreviewRunSelection(choice);
+      return vi.waitFor(async () => {
+        expect(ledger.messages.map(message => message.fate.kind)).toEqual(["accepted"]);
+        await drawn.pane.onSendHeldPromptAgain(ledger.messages[0]!.messageId);
+        expect(start).toHaveBeenCalledTimes(2);
+        const { backend_key, account_id, model } = start.mock.lastCall![0];
+        return [backend_key, account_id, model];
+      });
+    };
+    expect(await sentAgain("none", null)).toEqual(["claude", "acc_work", "small"]);
+    expect(await sentAgain("account", { ...model, accountId: "claude" })).toEqual(["claude", "claude", "large"]);
+    // Only another model: the account of the message stays, or another one gets the bill.
+    expect(await sentAgain("model", model)).toEqual(["claude", "acc_work", "large"]);
+    expect(await sentAgain("agent", { ...model, backendKey: "codex" })).toEqual(["codex", undefined, "large"]);
+    // A cloud computer cannot run that account.
+    expect(await sentAgain("cloud", model, { startValues: { backend_key: "claude", model: "small", reasoning_effort: null, account_id: null, runs_on_first_account: true } }))
+      .toEqual(["claude", undefined, "large"]);
+    // The box of a conversation that exists holds the choice for its next message.
+    drawnFate.conversationId = "c1";
+    expect(await sentAgain("exists", { ...model, accountId: undefined }, { conversationId: "c1" })).toEqual(["claude", "acc_work", "small"]);
+    drawnFate.conversationId = null;
   });
 });

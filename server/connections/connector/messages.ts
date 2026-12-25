@@ -12,6 +12,8 @@ export interface ConnectorSetup {
   directory: string;
   public_origin: string;
   encryption_key: string;
+  /** Only these services can renew a login here. Null: all of them. */
+  renews_only: readonly string[] | null;
 }
 export interface ConnectorCall {
   kind: 'call';
@@ -25,7 +27,11 @@ export interface ConnectorCall {
   /** A file of the home that goes as a form, in place of the body. */
   file?: { path: string; name: string };
 }
-export type ConnectorMessage = ConnectorSetup | ConnectorCall;
+/** The process ends after its running calls, also after those that the home gave up. */
+export interface ConnectorFinish {
+  kind: 'finish';
+}
+export type ConnectorMessage = ConnectorSetup | ConnectorCall | ConnectorFinish;
 export type ConnectorReply =
   | { kind: 'ready' }
   | { kind: 'refused'; message: string }
@@ -37,5 +43,7 @@ export type ConnectorReply =
       refusal: ServiceRefusal | null;
       /** A request went out and its answer did not come back. */
       unanswered: boolean;
+      /** The input moved an address, so that request did not go out. */
+      address_refused?: { after_change: boolean };
     }
   | { kind: 'broken'; id: number; message: string };

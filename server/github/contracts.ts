@@ -5,6 +5,8 @@ export interface GitHubPrograms {
   readonly gh_installed: boolean;
   /** A Mac without Git, which Apple's tools can install. */
   readonly apple_tools?: true;
+  /** A Linux system without Git, when we know the command that installs it. */
+  readonly git_command?: string;
 }
 export interface GitHubRepository {
   /** `owner/name` */

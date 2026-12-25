@@ -10,7 +10,9 @@ import type { Principal, RequestContext } from '../core/contracts.ts';
 import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
 import { failure_payload, is_failure_response } from '../cli/http.ts';
 import { PlannerError } from '../core/contracts.ts';
-import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import { with_machine } from '../cloud/bound.ts';
+import { ask_for_cloud_setup } from '../cloud_setup/bound.ts';
 import { admitCommand, unidentifiedCommandRefusal } from '../core/authority/intake.ts';
 import type { ExecutorIdentity } from '../execution_identity.ts';
 import type { ConversationSystem, NativeMessageOperation } from '../conversation/contracts.ts';
@@ -32,6 +34,7 @@ import {
   principal as message_principal,
   message_text,
   message_delivery_mode,
+  message_urgent,
 } from '../message_delivery/routes.ts';
 import { acceptance_wait_fields } from '../message_delivery/status.ts';
 import { ENTRIES } from '../membership/collections.ts';
@@ -181,6 +184,7 @@ export function write_ticket_mutation(
   write: WireValue<'CliWrite'>,
   principal: Principal,
   clock: Clock,
+  database: Database,
   /** For the files of a proposal. */
   uploads?: () => AttachmentUploadService,
 ): Json {
@@ -249,7 +253,12 @@ export function write_ticket_mutation(
     return { collection: 'blockers', container_id: ticket_id, member_id: blocker_id, ok: true };
   }
   if (write.operation === 'ticket.create')
-    return write_create_ticket(tx, body, principal, clock.nowUnix()) as Json;
+    return write_create_ticket(
+      tx,
+      with_machine(database, tx, body),
+      principal,
+      clock.nowUnix(),
+    ) as Json;
   const ticket_id = args.ticket_id;
   if (typeof ticket_id !== 'string')
     throw new PlannerError('validation', 'ticket mutation needs ticket_id');
@@ -357,16 +366,19 @@ export class AgentWrites {
       new AttachmentUploadService(this.store.database, this.store.staging.db_path);
     const mutate = (tx: TransactionSql) => {
       require_same_agent_owner(tx, write.child, principal);
-      return write_ticket_mutation(tx, write, principal, this.clock, uploads);
+      return write_ticket_mutation(tx, write, principal, this.clock, this.store.database, uploads);
     };
     const options = { identity };
     const chat = context.conversationId;
-    const kept = (tx: TransactionSql, result: Json): ConversationEventPayload => {
-      if (write.operation === 'ticket.create') return ticket_created_event(result);
-      return proposal_filed_event(
-        read_ticket(tx, result.id as string),
-        result.filed_stage as string,
-      );
+    const kept = (tx: TransactionSql, result: Json): ConversationEventPayload[] => {
+      if (write.operation === 'ticket.create')
+        return [
+          ticket_created_event(result),
+          ...ask_for_cloud_setup(this.store.database, tx, context, result),
+        ];
+      return [
+        proposal_filed_event(read_ticket(tx, result.id as string), result.filed_stage as string),
+      ];
     };
     const accept = () => this.store.accept(envelope, mutate, now_ms(), options);
     if (write.operation !== 'ticket.create' && write.operation !== 'ticket.propose')
@@ -383,7 +395,7 @@ export class AgentWrites {
           now_ms(),
           options,
         );
-        return { value: receipt, payloads: fresh ? [kept(tx, receipt.result as Json)] : [] };
+        return { value: receipt, payloads: fresh ? kept(tx, receipt.result as Json) : [] };
       },
       accept,
     );
@@ -414,6 +426,7 @@ export class AgentWrites {
     if (previous !== null) return previous;
     const message = message_text(body.message);
     const mode = message_delivery_mode(body);
+    message_urgent(body, recipient);
     this.store.database.read((sql) => {
       require_same_agent_owner(sql, write.child, principal);
       admitCommand(sql, principal, 'POST', '/api/messages/send', {}, body);
@@ -625,7 +638,12 @@ export class AgentWrites {
       recipient,
       admission?.content.bind(admission) ?? message,
       mode,
-      { sender_message_id: envelope.submission_id, recording_receipt: operation, admission },
+      {
+        sender_message_id: envelope.submission_id,
+        recording_receipt: operation,
+        admission,
+        urgent: message_urgent(body, recipient),
+      },
     );
     const receipt = this.store.database.read((sql) =>
       repeated_agent_receipt(sql, envelope, this.store.machine_id, principal),

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { PlannerError } from '../../core/contracts.ts';
 import type { CatalogService, ServiceCatalog } from '../../shared/connections.ts';
 import { GROUPS, SUGGESTED } from './suggested.ts';
+import { service_is_shown } from './shown.ts';
 import { SIGN_IN_ADDRESSES } from './sign_in_addresses.ts';
 
 let loaded: { catalog: ServiceCatalog; by_service: Map<string, CatalogService> } | undefined;
@@ -15,8 +16,15 @@ function load() {
   }
   return loaded;
 }
+/** Each service, also a hidden one. */
 export function service_catalog(): ServiceCatalog {
   return load().catalog;
+}
+/** What the screens and the agents get. `connected` holds the services with an account here. */
+export function shown_catalog(connected: ReadonlySet<string>): ServiceCatalog {
+  const { catalog } = load();
+  const services = catalog.services.filter(({ service }) => service_is_shown(service, connected));
+  return { ...catalog, services };
 }
 /** A service that a person added by its MCP address is `mcp:` and the host. */
 const MCP_PREFIX = 'mcp:';
@@ -47,13 +55,15 @@ export function describe_service(service: string): {
   };
 }
 /** An agent can write "Google Calendar" or "googlecalendar". */
-export function find_service(named: string): string {
-  const { catalog, by_service } = load();
+export function find_service(named: string, connected: ReadonlySet<string>): string {
+  const { services } = shown_catalog(connected);
   const wanted = named.trim().toLowerCase();
-  if (by_service.has(wanted) || wanted.startsWith(MCP_PREFIX)) return wanted;
-  const found = catalog.services.find((service) =>
-    [service.name, ...service.aliases].some((name) => name.toLowerCase() === wanted),
-  );
+  if (wanted.startsWith(MCP_PREFIX)) return wanted;
+  const found =
+    services.find(({ service }) => service === wanted) ??
+    services.find(({ name, aliases }) =>
+      [name, ...aliases].some((name) => name.toLowerCase() === wanted),
+    );
   if (!found) throw new PlannerError('not_found', `There is no service ${named}.`);
   return found.service;
 }

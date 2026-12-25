@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ConnectionAccount } from "../../../../server/shared/connections";
   import { takeBackScript } from "../../lib/connections/connect";
-  import { errorMessage } from "../../lib/ui";
+  import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
 
   /* The scripts that a person approved for one account. */
@@ -13,7 +13,7 @@
     busy = approvalId;
     error = null;
     try { await takeBackScript(account.account_id, approvalId); }
-    catch (problem) { error = errorMessage(problem); }
+    catch (problem) { error = connectionProblem(problem); }
     finally { busy = null; }
   }
 </script>
@@ -25,7 +25,7 @@
     <div class="script" data-approved-script={script.name}>
       <span class="script-name" title={script.name}>{script.name}</span>
       {#if script.covers === "reading"}<span class="script-covers">Only reads</span>{/if}
-      <Button variant="ghost" disabled={busy !== null} ariaLabel={`${act}: ${script.name}`} onclick={() => void takeBack(script.approval_id)}>{act}</Button>
+      <Button variant="ghost" disabled={busy !== null} aria-label={`${act}: ${script.name}`} onclick={() => void takeBack(script.approval_id)}>{act}</Button>
     </div>
   {/each}
   {#if error}<p class="scripts-error" role="alert">{error}</p>{/if}

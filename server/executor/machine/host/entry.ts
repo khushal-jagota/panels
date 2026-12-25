@@ -2,7 +2,7 @@ import { MachineServerLink } from '../../../server_link/machine.ts';
 import { backend_executable_path } from '../../../conversation/snapshot/environment.ts';
 import { SHUTDOWN_GRACE_SECONDS, SHUTDOWN_HARD_SECONDS } from '../../../lifecycle/configuration.ts';
 import { create_machine_adapter_host, load_executor_drivers } from '../adapters.ts';
-import type { LoadedExecutorDriver } from '../adapters.ts';
+import type { LoadedExecutorDriver, MachineAdapterHost } from '../adapters.ts';
 import { create_machine_catalog } from '../catalog/production.ts';
 import { MACHINE_RUNTIME_UPDATE_EXIT_CODE } from '../configuration.ts';
 import { MachineUpdateController, create_update_session } from '../updates/controller.ts';
@@ -12,8 +12,7 @@ import { MachineHostService } from './service.ts';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { BUILT_IN_DRIVERS } from '../../../drivers/built_in.ts';
-import type { UsageTranscriptSource } from '../../../conversation/usage/contracts.ts';
-import { driver_transcript_sources } from '../../../conversation/usage/driverTranscriptSources.ts';
+import type { TranscriptDirectory } from '../../../conversation/usage/contracts.ts';
 import { UsageService } from '../../../conversation/usage/UsageService.ts';
 import type { MachineHostBindings, MachineHostOptions } from './contracts.ts';
 
@@ -22,13 +21,13 @@ export function production_bindings(
   environment: Readonly<NodeJS.ProcessEnv>,
   drivers: readonly LoadedExecutorDriver[],
   replacing: () => void = () => {},
-  transcript_sources: readonly UsageTranscriptSource[] = [],
 ): MachineHostBindings {
   return {
     adapters: (owners) =>
       create_machine_adapter_host({
         ...owners,
         drivers,
+        executor_root: configuration.paths.root,
         get panels_server_url() {
           return new MachineServerLink(configuration.paths.root, configuration.panels_server_url)
             .current_url;
@@ -43,7 +42,7 @@ export function production_bindings(
         on_failure,
         version_changed: (key, signal) => client.backend_changed(key, signal),
         resolve_backend_secret: (id) => client.backend_secret(id),
-        recorded_usage: machine_recorded_usage(configuration, transcript_sources),
+        recorded_usage: machine_recorded_usage(configuration, host),
       }),
     updates: (context) =>
       new MachineUpdateController({
@@ -68,23 +67,30 @@ export function production_bindings(
   };
 }
 
+/** The usage of every account on this machine, so a new account counts at the next read. */
+async function transcript_directories(host: MachineAdapterHost): Promise<TranscriptDirectory[]> {
+  const accounts = [
+    ...host.drivers,
+    ...host.added_accounts().map(({ program, account_id }) => host.account(program, account_id)),
+  ];
+  const directories = await Promise.all(
+    accounts.map(async ({ instance_id, transcript_usage, host: { environment } }) => {
+      const source = await transcript_usage?.(environment);
+      if (source === undefined) return [];
+      const { home_directories, kind, parser_module } = source;
+      return home_directories.map((dir) => ({ provider: instance_id, dir, kind, parser_module }));
+    }),
+  );
+  return directories.flat();
+}
+
 function machine_recorded_usage(
   configuration: MachineHostOptions,
-  transcript_sources: readonly UsageTranscriptSource[],
+  host: MachineAdapterHost,
 ): UsageService {
   const state_directory = join(configuration.paths.root, 'usage');
   mkdirSync(state_directory, { recursive: true });
-  return new UsageService(
-    state_directory,
-    transcript_sources.flatMap(({ provider, source }) =>
-      source.home_directories.map((dir) => ({
-        provider,
-        dir,
-        kind: source.kind,
-        parser_module: source.parser_module,
-      })),
-    ),
-  );
+  return new UsageService(state_directory, () => transcript_directories(host));
 }
 
 export async function run_machine_service(
@@ -126,7 +132,6 @@ export async function run_machine_service(
           environment,
           await load_executor_drivers(BUILT_IN_DRIVERS, configuration.executor_id),
           replacing,
-          await driver_transcript_sources(BUILT_IN_DRIVERS, environment),
         ),
         exiting,
       },

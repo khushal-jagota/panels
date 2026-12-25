@@ -84,6 +84,15 @@ export async function run_executor_command(inv: Invocation): Promise<CommandResu
     }
     case 'run':
       return (await import('./run.ts')).run_executor(inv);
+    case 'link': {
+      const { run_box_link } = await import('../../machine_link/box.ts');
+      try {
+        await run_box_link(inv.values.listen as string, inv.values.socket as string);
+      } catch (error) {
+        throw new CliFailure(human_error(inv.command, (error as Error).message));
+      }
+      return { exit_code: 0, stdout: '', stderr: '' };
+    }
     case 'retry': {
       const value = await executor_request(inv, 'retry', {
         submission_id: inv.values.submission_id,

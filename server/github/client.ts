@@ -1,5 +1,6 @@
 /** The home's own requests to GitHub, with the login of one account. */
 import http from 'node:http';
+import type { IncomingHttpHeaders } from 'node:http';
 import type { HomeRelayOptions } from './relay/home.ts';
 import type { GitHubRepository } from './contracts.ts';
 import { is_record } from '../core/records.ts';
@@ -11,18 +12,35 @@ const LARGEST_ANSWER_BYTES = 32 * 1024 * 1024;
 export interface GitHubAnswer {
   readonly status: number;
   readonly text: string;
+  readonly headers: IncomingHttpHeaders;
 }
 export interface GitHubCall {
   readonly host?: string;
   readonly method?: string;
   readonly path: string;
   readonly body?: string;
+  readonly signal?: AbortSignal;
 }
 /** Git sends a name with its key, and the API takes the key alone. */
 export function authorization(host: string, token: string): string {
   return host === 'github.com' || host === 'gist.github.com'
     ? 'Basic ' + Buffer.from('x-access-token:' + token).toString('base64')
     : 'token ' + token;
+}
+
+/** When GitHub answers again, in Unix seconds. Null: the limit did not cause this answer. */
+export function limited_until({ status, text, headers }: GitHubAnswer): number | null {
+  const over =
+    status === 429 ||
+    (status === 403 &&
+      (headers['x-ratelimit-remaining'] === '0' || headers['retry-after'] !== undefined)) ||
+    // GraphQL says 200 also then.
+    (status === 200 && /"type"\s*:\s*"RATE_LIMITED"/.test(text));
+  if (!over) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const after = Number(headers['retry-after'] ?? NaN);
+  const reset = Number(headers['x-ratelimit-reset'] ?? NaN);
+  return Number.isFinite(after) ? now + after : Number.isFinite(reset) ? reset : now + 60;
 }
 
 export class GitHubClient {
@@ -38,7 +56,10 @@ export class GitHubClient {
         ...address,
         method: call.method ?? 'GET',
         path: call.path,
-        signal: AbortSignal.timeout(ANSWER_SECONDS * 1000),
+        signal: AbortSignal.any([
+          AbortSignal.timeout(ANSWER_SECONDS * 1000),
+          ...(call.signal ? [call.signal] : []),
+        ]),
         headers: {
           host,
           accept: 'application/vnd.github+json',
@@ -63,7 +84,11 @@ export class GitHubClient {
         });
         answer.once('error', reject);
         answer.once('end', () =>
-          resolve({ status: answer.statusCode!, text: Buffer.concat(chunks).toString('utf8') }),
+          resolve({
+            status: answer.statusCode!,
+            text: Buffer.concat(chunks).toString('utf8'),
+            headers: answer.headers,
+          }),
         );
       });
       request.end(call.body);

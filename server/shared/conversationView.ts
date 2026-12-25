@@ -98,6 +98,8 @@ export interface PromptRowBody {
   mode: PromptDeliveryMode;
   sent_at_unix_milliseconds: number;
   worker_step?: ViewWorkerStepOpener;
+  /** Panels added this text from the memory, with so many pages. */
+  memory_pages?: number;
 }
 
 export interface ViewWorkerStepOpener {
@@ -419,7 +421,15 @@ export type ConnectionCard =
       before: ConnectionPermission;
       after: ConnectionPermission;
       tools: Array<{ tool: string; before: ToolChoice | null; after: ToolChoice }>;
-    });
+    })
+  | {
+      /** A Ticket in the cloud waits for the one setup of cloud computers. */
+      type: 'cloud_setup';
+      ticket_id: string;
+      ticket_title: string;
+      /** The agent of the Ticket. Its sign-in is the last step. */
+      backend_key: string;
+    };
 
 /** The home chooses the words of a card, so that each app says the same. */
 export interface ConnectionCardWords {
@@ -429,6 +439,10 @@ export interface ConnectionCardWords {
   detail: string | null;
   /** Null while the card waits. */
   settled: string | null;
+  /** What a request is about, such as the subject of a mail. */
+  about: string | null;
+  /** Who gets it, with each cc and bcc. It starts with "To", or with "Cc" or "Bcc". */
+  recipients: string | null;
 }
 export interface ConnectionCardRowBody {
   kind: 'connection_card';

@@ -8,8 +8,18 @@ import { subscribe } from 'node:diagnostics_channel';
 import { openAsBlob } from 'node:fs';
 import type { Socket } from 'node:net';
 import { createConnectorRuntime, type ConnectorRuntime } from '@oomol-lab/open-connector';
-import { LoginTurns } from './login_turns.ts';
+import { LoginTurns } from '../login_turns.ts';
+import { EarlyClock } from './early_clock.ts';
+import { circleback } from './circleback.ts';
+import { google_contacts } from './google_contacts.ts';
 import { LOGIN_HEADER } from './messages.ts';
+import {
+  AddressRefused,
+  address_call,
+  send_to_plain_address,
+  watch_addresses,
+  with_plain_addresses,
+} from './plain_addresses.ts';
 import type {
   ConnectorCall,
   ConnectorMessage,
@@ -18,6 +28,7 @@ import type {
 } from './messages.ts';
 
 const turns = new LoginTurns();
+const clock = new EarlyClock();
 const ADMIN = randomBytes(32).toString('hex');
 let runtime: ConnectorRuntime | undefined;
 let origin = '';
@@ -30,10 +41,13 @@ const KIND_OF_LOGIN = /^(?:bot|user|User Access Token) (?=\S+$)/;
 interface Seen {
   refusal: ServiceRefusal | null;
   unanswered: boolean;
+  /** A request that can change something went out in this call. */
+  changed: boolean;
 }
 const current_call = new AsyncLocalStorage<Seen>();
 /** With these, no request reached the service. */
 const NOT_SENT = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH']);
+watch_addresses();
 const send = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const headers = new Headers(
@@ -46,13 +60,19 @@ globalThis.fetch = async (input, init) => {
   }
   const call = current_call.getStore();
   if (call) call.unanswered = false;
-  turns.request_leaves();
-  const response = await send(input, init).catch((error: unknown) => {
+  clock.request_leaves();
+  const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+  const changes = !/^(?:GET|HEAD)$/i.test(method);
+  const response = await send_to_plain_address(send, input, init).catch((error: unknown) => {
     const cause = error instanceof Error && error.cause;
     const code = String((cause as { code?: unknown } | null)?.code);
-    if (call && !NOT_SENT.has(code)) call.unanswered = true;
+    if (call && !(error instanceof AddressRefused) && !NOT_SENT.has(code)) {
+      call.unanswered = true;
+      call.changed ||= changes;
+    }
     throw error;
   });
+  if (call) call.changed ||= changes;
   if (call && response.status >= 400)
     call.refusal = { status: response.status, retry_after: response.headers.get('retry-after') };
   return response;
@@ -65,8 +85,10 @@ subscribe('net.client.socket', (opened) => {
 
 const reply = (message: ConnectorReply): void => void process.send?.(message);
 
+const running_calls = new Set<Promise<void>>();
 async function call(message: ConnectorCall): Promise<void> {
-  const seen: Seen = { refusal: null, unanswered: false };
+  const seen: Seen = { refusal: null, unanswered: false, changed: false };
+  const addresses = address_call(message.body);
   try {
     let body: string | FormData | null = message.body;
     if (message.file) {
@@ -78,9 +100,13 @@ async function call(message: ConnectorCall): Promise<void> {
       headers: { ...message.headers, authorization: `Bearer ${ADMIN}` },
       body,
     });
-    const work = async () => await current_call.run(seen, () => runtime!.fetch(request));
-    const response = message.renews
-      ? await turns.renew(message.renews.login, message.renews.expires_at, work)
+    const work = async () =>
+      await current_call.run(seen, () =>
+        with_plain_addresses(addresses, () => runtime!.fetch(request)),
+      );
+    const { renews } = message;
+    const response = renews
+      ? await turns.renew(renews.login, () => clock.renew(renews.expires_at, work))
       : await turns.call(message.headers[LOGIN_HEADER], work);
     if (response === null)
       return reply({ kind: 'broken', id: message.id, message: 'This login is in use.' });
@@ -89,7 +115,9 @@ async function call(message: ConnectorCall): Promise<void> {
       id: message.id,
       status: response.status,
       body: await response.text(),
-      ...seen,
+      refusal: seen.refusal,
+      unanswered: seen.unanswered,
+      ...(addresses.refused ? { address_refused: { after_change: seen.changed } } : {}),
     });
   } catch {
     reply({ kind: 'broken', id: message.id, message: 'The call did not finish.' });
@@ -97,7 +125,13 @@ async function call(message: ConnectorCall): Promise<void> {
 }
 
 process.on('message', (message: ConnectorMessage) => {
-  if (message.kind === 'call') return void call(message);
+  if (message.kind === 'call') {
+    const running = call(message);
+    running_calls.add(running);
+    return void running.finally(() => running_calls.delete(running));
+  }
+  if (message.kind === 'finish')
+    return void Promise.all([...running_calls]).finally(() => process.disconnect());
   origin = message.public_origin;
   createConnectorRuntime({
     dataDir: message.directory,
@@ -106,9 +140,15 @@ process.on('message', (message: ConnectorMessage) => {
     adminToken: ADMIN,
     runtimeToken: ADMIN,
     providerHttpDispatch: {
-      beforeAttempt: ({ context }) =>
-        turns.may_send(context.operation) ? { allow: true } : { allow: false },
+      beforeAttempt: ({ context }) => ({
+        allow:
+          clock.may_send(context.operation) &&
+          (context.operation !== 'oauth' ||
+            message.renews_only === null ||
+            message.renews_only.includes(context.service!)),
+      }),
     },
+    customProviders: [google_contacts, circleback],
     customMcpOAuthClient: { clientName: 'Regular Staff' },
   }).then(
     (created) => {

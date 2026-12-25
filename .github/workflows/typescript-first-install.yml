@@ -17,6 +17,10 @@ on:
         description: Run only the setup of a server over SSH
         type: boolean
         default: false
+      prove_cloud_computer:
+        description: Run only the proof of a computer that the home reaches over a link
+        type: boolean
+        default: false
 
 concurrency:
   group: first-install-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
@@ -63,6 +67,63 @@ jobs:
           persist-credentials: false
       - run: bash desktop/scripts/prove_server_setup_debian.sh
 
+  cloud-computer:
+    if: github.event_name == 'workflow_dispatch' && inputs.prove_cloud_computer
+    name: Join, work and update over a link (ubuntu-26.04 container)
+    permissions: {contents: read}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Prepare the host
+        run: |
+          CLOUD_COMPUTER_ROOT="$RUNNER_TEMP/cloud-computer"
+          echo "CLOUD_COMPUTER_ROOT=$CLOUD_COMPUTER_ROOT" >> "$GITHUB_ENV"
+          mkdir -p "$CLOUD_COMPUTER_ROOT/evidence"
+          sudo apt-get update
+          sudo apt-get install -y patchelf binutils libicu-dev pkg-config
+          sudo loginctl enable-linger "$(id -un)"
+          sudo systemctl start "user@$(id -u).service"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+          scripts/dev npm --prefix server ci
+      - name: Build two packages with different machine code
+        run: |
+          git clone --quiet . "$CLOUD_COMPUTER_ROOT/second-source"
+          cd "$CLOUD_COMPUTER_ROOT/second-source"
+          echo '// The second package of the proof.' >> server/executor/machine/run.ts
+          git -c user.name=proof -c user.email=proof@example.invalid commit --quiet --all --message 'Second package'
+          build() {
+            node -e 'const [source_root,requested_sha,output_directory]=process.argv.slice(1);console.log(JSON.stringify({source_root,requested_sha,output_directory}))' \
+              "$2" "$(git -C "$2" rev-parse HEAD)" "$CLOUD_COMPUTER_ROOT/$1" > "$CLOUD_COMPUTER_ROOT/$1.json"
+            mkdir -p "$CLOUD_COMPUTER_ROOT/$1-home/tmp"
+            # The build starts and stops real agents, and that needs a delegated cgroup.
+            systemd-run --user --scope --quiet -p Delegate=yes -- env -i PATH="$PATH" LANG=C.UTF-8 \
+              HOME="$CLOUD_COMPUTER_ROOT/$1-home" TMPDIR="$CLOUD_COMPUTER_ROOT/$1-home/tmp" \
+              node "$GITHUB_WORKSPACE/server/environments/linux_executor/build_main.ts" "$CLOUD_COMPUTER_ROOT/$1.json" \
+              > "$CLOUD_COMPUTER_ROOT/evidence/build-$1.log" 2>&1
+          }
+          build first "$GITHUB_WORKSPACE" & first=$!
+          build second "$CLOUD_COMPUTER_ROOT/second-source" & second=$!
+          failed=0
+          wait "$first" || failed=1
+          wait "$second" || failed=1
+          tail -n 20 "$CLOUD_COMPUTER_ROOT"/evidence/build-*.log
+          exit "$failed"
+      - run: TMPDIR="$RUNNER_TEMP" node server/installation/testing/cloud_computer_proof.ts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cloud-computer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.CLOUD_COMPUTER_ROOT }}/evidence/
+          retention-days: 14
+
   replay:
     if: github.event_name == 'workflow_dispatch' && (inputs.replay_from != '' || inputs.replay_to != '')
     permissions: {contents: read, actions: read}
@@ -77,7 +138,7 @@ jobs:
       replay_to: ${{ inputs.replay_to }}
 
   install:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.prove_server_setup && inputs.replay_from == '' && inputs.replay_to == '')
+    if: github.event_name != 'workflow_dispatch' || (!inputs.prove_server_setup && !inputs.prove_cloud_computer && inputs.replay_from == '' && inputs.replay_to == '')
     name: Full bootstrap and second machine (${{ matrix.runner }})
     strategy:
       fail-fast: false
@@ -108,7 +169,7 @@ jobs:
           FIRST_INSTALL_ROOT="$RUNNER_TEMP/first-install-proof"
           echo "FIRST_INSTALL_ROOT=$FIRST_INSTALL_ROOT" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$FIRST_INSTALL_ROOT/browsers" >> "$GITHUB_ENV"
-          mkdir -p "$FIRST_INSTALL_ROOT"/{build,evidence,tmp,inputs,build-home}
+          mkdir -p "$FIRST_INSTALL_ROOT"/{build,evidence,tmp,build-home}
           echo "TMPDIR=$FIRST_INSTALL_ROOT/tmp/" >> "$GITHUB_ENV"
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get update
@@ -183,27 +244,16 @@ jobs:
             node server/environments/release/publication_main.ts "$FIRST_INSTALL_ROOT/server-build.json"
             node server/environments/linux_executor/build_main.ts "$FIRST_INSTALL_ROOT/machine-build.json"
           else
-            git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$FIRST_INSTALL_ROOT/inputs"
-            NODE_ENV=production "$FIRST_INSTALL_ROOT/inputs/scripts/dev" npm --prefix server ci
-            mkdir "$FIRST_INSTALL_ROOT/inputs-repeat"
-            git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$FIRST_INSTALL_ROOT/inputs-repeat"
-            NODE_ENV=production "$FIRST_INSTALL_ROOT/inputs-repeat/scripts/dev" npm --prefix server ci
-            "$FIRST_INSTALL_ROOT/inputs/scripts/dev" npm --prefix web ci
-            "$FIRST_INSTALL_ROOT/inputs/scripts/dev" npm --prefix web run build
             node server/environments/release/mac_home_main.ts \
               --source "$GITHUB_WORKSPACE" --revision "$GITHUB_SHA" \
               --output "$FIRST_INSTALL_ROOT/build/server" \
-              --node-modules "$FIRST_INSTALL_ROOT/inputs/server/node_modules" \
-              --web-dist "$FIRST_INSTALL_ROOT/inputs/web/dist" \
               --public-cli-entrypoint server/cli/main.ts
             node server/executor/machine/packaging/launcher_main.ts \
               --output "$FIRST_INSTALL_ROOT/launcher/Panels TypeScript.app" --sign -
             node_distribution=$(node -p 'require("node:path").dirname(require("node:path").dirname(require("node:fs").realpathSync(process.execPath)))')
             node server/executor/machine/packaging/publication_main.ts \
-              --source "$FIRST_INSTALL_ROOT/inputs" --revision "$GITHUB_SHA" \
+              --source "$GITHUB_WORKSPACE" --revision "$GITHUB_SHA" \
               --node-distribution "$node_distribution" \
-              --node-modules "$FIRST_INSTALL_ROOT/inputs/server/node_modules" \
-              --repeat-node-modules "$FIRST_INSTALL_ROOT/inputs-repeat/server/node_modules" \
               --output "$FIRST_INSTALL_ROOT/build/machine" \
               --launcher-app "$FIRST_INSTALL_ROOT/launcher/Panels TypeScript.app" \
               --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
@@ -229,7 +279,6 @@ jobs:
           PANELS_NATIVE_HOME_TEST: "1"
           NATIVE_EVIDENCE: ${{ runner.temp }}/first-install-proof/evidence/native-update
           MAC_HOME_BUILD_METADATA: ${{ runner.temp }}/first-install-proof/build/server/mac-home-build.json
-          MAC_HOME_PRODUCTION_INPUTS: ${{ runner.temp }}/first-install-proof/inputs
         run: |
           mkdir -p "$NATIVE_EVIDENCE"
           scripts/dev npm --prefix server run test -- installation/home.native.test.ts executor/command_input_reader.test.ts \

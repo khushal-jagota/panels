@@ -138,6 +138,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - name: Install ffmpeg, which the Mac runner does not have
+        run: |
+          brew install ffmpeg
+          ffprobe -version
       - name: Prove lifecycle and archive sequences on the Darwin ABI
         shell: bash
         run: |
@@ -228,24 +232,16 @@ jobs:
           scripts/dev npm --prefix server run test -- executor/app_transport.test.ts \
             -t 'machine code on the home account' --reporter=junit \
             --outputFile "$NATIVE_EVIDENCE/machine-preview.xml"
-          home_inputs="$TMPDIR/mac-home-inputs"
           home_output="$TMPDIR/mac-home-output"
           home_evidence="$NATIVE_EVIDENCE/mac-home"
-          mkdir -p "$home_inputs" "$home_evidence"
-          git archive --format=tar "$MAC_SOURCE_REVISION" | tar -xf - -C "$home_inputs"
-          NODE_ENV=production "$home_inputs/scripts/dev" npm --prefix server ci
-          "$home_inputs/scripts/dev" npm --prefix web ci
-          "$home_inputs/scripts/dev" npm --prefix web run build
+          mkdir -p "$home_evidence"
           node server/environments/release/mac_home_main.ts \
             --source "$GITHUB_WORKSPACE" --revision "$MAC_SOURCE_REVISION" --output "$home_output" \
-            --node-modules "$home_inputs/server/node_modules" \
-            --web-dist "$home_inputs/web/dist" \
             --public-cli-entrypoint server/cli/main.ts \
             > "$home_evidence/build.json" 2> "$home_evidence/build.stderr.log"
           cp "$home_output"/*.json "$home_evidence/"
           cp "$home_output/panels-app.tar.gz" "$home_evidence/panels-app.tar.gz"
           export MAC_HOME_BUILD_METADATA="$home_output/mac-home-build.json"
-          export MAC_HOME_PRODUCTION_INPUTS="$home_inputs"
           scripts/dev npm --prefix server run test -- \
             installation/home.native.test.ts --reporter=junit \
             --outputFile "$NATIVE_EVIDENCE/first-home-darwin.xml"

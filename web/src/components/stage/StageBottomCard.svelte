@@ -13,6 +13,7 @@
   import type { SettingsSection } from "../../lib/settings/address";
   import { returnPlace } from "../../lib/settings/returnPlace";
   import { stageSidebar, toggleStageSidebar, type StageDrawer } from "../../lib/stage/frame.svelte";
+  import { chooseInSidebar, phonePlace } from "../../lib/phone/travel.svelte";
   import { registerEscapeCloser, registerShortcut } from "../../lib/keyboard/layer.svelte";
   import { isMacPlatform, shortcutAttributes } from "../../lib/keyboard/shortcuts";
 
@@ -29,8 +30,12 @@
 
   $effect(() => {
     void place;
-    drawer = settingsSection !== null ? "settings" : null;
+    drawer = restingDrawer();
   });
+  /** The wide layout keeps the Settings list open while a Settings page is. A phone has a page for it. */
+  function restingDrawer(): StageDrawer | null {
+    return settingsSection !== null && !phonePlace.on ? "settings" : null;
+  }
 
   let shown = $state<StageDrawer | null>(null);
   $effect(() => { if (drawer) shown = drawer; });
@@ -47,14 +52,14 @@
   });
 
   function toggle(kind: "settled" | "usage"): void {
-    drawer = drawer === kind ? (settingsSection !== null ? "settings" : null) : kind;
+    drawer = drawer === kind ? restingDrawer() : kind;
   }
 
   // The page's address closes the card. With Usage already on screen the address stays the same,
   // so the press closes it. A press that opens a new tab or window leaves the card open.
   function fullUsagePressed(event: MouseEvent): void {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (settingsSection === "usage") drawer = "settings";
+    if (settingsSection === "usage") drawer = restingDrawer();
   }
 
   $effect(() => {
@@ -96,7 +101,9 @@
   });
 
   function settingsPressed(): void {
-    if (drawer !== "settings") {
+    if (phonePlace.on) {
+      chooseInSidebar("#/settings");
+    } else if (drawer !== "settings") {
       drawer = "settings";
     } else if (settingsSection !== null) {
       window.location.hash = returnPlace();
@@ -202,7 +209,9 @@
   .stage-place[aria-expanded="true"] { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); }
   :is(.stage-review, .stage-place):focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
   @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review-space, .stage-review-icon, .stage-place, .stage-card > *, .stage-card > .stage-review-words { transition:none; } }
+  @media (max-width: 265px) { .stage-review-count ~ .stage-review-icon { display:none; } }
   @media (max-width: 720px) {
-    .stage-review, .stage-place:not([data-stage-place="settled"]) { display:none; }
+    /* One Manager stays in view over an open drawer. */
+    .stage-bottom-card { --stage-drawer-most:calc(100cqh - var(--stage-row-height) - 3 * var(--stage-gap) - 104px); margin-bottom:max(var(--stage-gap), env(safe-area-inset-bottom)); }
   }
 </style>

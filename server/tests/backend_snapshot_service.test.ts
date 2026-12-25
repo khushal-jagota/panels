@@ -1,4 +1,8 @@
-import type { BackendUpdateResult } from '../conversation/snapshot/contracts.ts';
+import { bind_cloud_computers } from '../cloud/bound.ts';
+import { insert_cloud_computer } from '../cloud/data.ts';
+import type { BackendUpdateResult, InstallProgress } from '../conversation/snapshot/contracts.ts';
+import { believable_progress } from '../conversation/snapshot/install_progress.ts';
+import { decode_machine_update } from '../conversation/snapshot/machine.ts';
 import { BackendLaunchGuard } from '../executor/machine/runner/backend_launch_guard.ts';
 import { BackendUpdates } from '../executor/machine/catalog/backend_updates.ts';
 import { run_backend_request } from '../executor/backend_controls.ts';
@@ -106,11 +110,11 @@ test('backend and voice HTTP work share admission and remain owned until both se
         routes: createVoiceRoutes({
           writes,
           adapters: {
-            async trim_surrounding_silence(audio) {
+            async trim_surrounding_silence() {
               trims++;
               voice_entered.resolve();
               await release.promise;
-              return [audio, false];
+              return { outcome: 'original' as const };
             },
             async http_post() {
               posts++;
@@ -449,11 +453,13 @@ test('an update uses only its recording environment and distinguishes changed, u
   const agent = parse_backend_instance_id('codex');
   let runs = 0;
   let end!: (result: BackendUpdateResult) => void;
+  let tell!: (progress: InstallProgress | undefined) => void;
   const ask = (id: string) =>
     updates.start(
       agent,
       signal,
-      () => {
+      (_signal, progress) => {
+        tell = progress;
         runs++;
         return new Promise<BackendUpdateResult>((resolve) => (end = resolve));
       },
@@ -463,6 +469,18 @@ test('an update uses only its recording environment and distinguishes changed, u
   expect(await ask('i1')).toMatchObject({ outcome: 'queued', detail: 'Installing…' });
   expect(await ask('i1')).toMatchObject({ outcome: 'queued', update_id: 'i1' });
   expect(await ask('i2')).toMatchObject({ outcome: 'queued', update_id: 'i1' });
+  // The number reaches the page. A wrong one, or a machine that sends none, leaves the rest as it is.
+  const progress = { installed_bytes: 230, total_bytes: 389 };
+  tell(progress);
+  const told = await ask('i1');
+  expect(decode_machine_update(told).progress).toEqual(progress);
+  for (const other of [undefined, { installed_bytes: 390, total_bytes: 389 }])
+    expect(decode_machine_update({ ...told, progress: other })).not.toHaveProperty('progress');
+  const believable = believable_progress(389);
+  expect([0, 1, 20, 389, 390].map((bytes) => believable(bytes, 0)?.installed_bytes)).toEqual([
+    ...[undefined, 1, 20, 389, undefined],
+  ]);
+  expect([believable(200, 9_000), believable(200, 10_000)].map(Boolean)).toEqual([true, false]);
   end(failed);
   await updates.settled();
   expect([await ask('i1'), await ask('i2'), runs]).toEqual([failed, failed, 1]);
@@ -640,11 +658,17 @@ import { readFileSync } from 'node:fs';
 import { run as run_recorded_probes } from '../conversation/snapshot/testing/probe_comparison.ts';
 import { snapshot_json } from '../conversation/snapshot/presentation.ts';
 const card_json = (card: BackendSnapshot) => {
-  const { readiness, ...legacy } = snapshot_json(card, null, {
-    driver: built_in_driver_of(card.backend_key) ?? null,
-    can_sign_in: false,
-    reports_allowance_usage: false,
-  });
+  const { readiness, ...legacy } = snapshot_json(
+    card,
+    null,
+    {
+      driver: built_in_driver_of(card.backend_key) ?? null,
+      can_sign_in: false,
+      reports_allowance_usage: false,
+    },
+    undefined,
+    card.backend_key,
+  );
   expect(readiness.selectable).toBe(
     card.installed && card.identity?.status !== 'unauthenticated' && !!card.available_models.length,
   );
@@ -1004,7 +1028,8 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
     const vps_env = new RecordingBackendProbeEnvironment();
     vps_env.executables.set('claude', '/synthetic/claude');
     vps_env.outcomes.set(JSON.stringify(['/synthetic/claude', '--version']), recorded('2.1.326'));
-    let vps_identity = recorded(JSON.stringify({ loggedIn: false }));
+    let vps_identity = recorded(JSON.stringify({ loggedIn: false }), 1);
+    const vps_settings: NodeJS.ProcessEnv = {};
     let vps_probes = 0;
     const vps_service = new BackendSnapshotService({
       environment: vps_env,
@@ -1020,6 +1045,7 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
                 default_model_id: null,
               }),
               read_freshness: () => read_claude_auth_freshness(vps_paths),
+              environment: vps_settings,
             }),
             probe: async (context) => {
               vps_probes++;
@@ -1034,6 +1060,7 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
                   default_model_id: null,
                 }),
                 read_freshness: () => read_claude_auth_freshness(vps_paths),
+                environment: vps_settings,
               }).probe(context);
             },
           },
@@ -1091,9 +1118,20 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
     await vps_service.snapshot(claude);
     expect(vps_probes).toBe(2);
 
+    vps_identity = recorded(JSON.stringify({ loggedIn: false }), 1);
     utimesSync(vps_paths.credentials_path, new Date(2_000_000), new Date(2_000_000));
-    await vps_service.snapshot(claude);
+    expect((await vps_service.snapshot(claude)).identity?.status).toBe('unauthenticated');
     expect(vps_probes).toBe(3);
+    // Claude is asked without the API key that its agents start with. Only a clear answer takes
+    // the place of "signed out" on the last card.
+    vps_settings.ANTHROPIC_API_KEY = 'invented';
+    utimesSync(vps_paths.credentials_path, new Date(3_000_000), new Date(3_000_000));
+    expect((await vps_service.snapshot(claude)).identity).toMatchObject({
+      status: 'authenticated',
+      account_label: null,
+      detail: 'API key',
+    });
+    expect(vps_probes).toBe(4);
 
     // Mac layout: no .credentials.json exists; Keychain login switches update ~/.claude.json.
     const mac_home = join(root, 'mac-home');
@@ -1110,6 +1148,7 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
     const mac_status = create_claude_status({
       catalog: null,
       read_freshness: () => read_claude_auth_freshness(mac_paths),
+      environment: {},
     });
     const mac_service = new BackendSnapshotService({
       environment: vps_env,
@@ -1345,6 +1384,28 @@ test('a Ticket whose machine is not connected gets a sentence, not a bare 400', 
     expect(response.json()).toEqual({
       detail: 'This machine is not connected to Regular Staff, so its models cannot be listed.',
     });
+
+    // A cloud computer that is not made yet is no fault, so its models come from the sign-ins.
+    const offered = {
+      ...{ model_id: 'offered', display_name: 'Offered' },
+      ...{ reasoning_effort_options: [], default_reasoning_effort: null },
+    };
+    const offers = async () => [{ backend_key: 'codex', models: [offered] }];
+    bind_cloud_computers(database, { offers } as never);
+    database.write((tx) =>
+      tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [
+        insert_cloud_computer(tx, null, 0),
+        ticket.id,
+      ]),
+    );
+    const waits = await app.inject({
+      method: 'POST',
+      url: '/api/conversation/backends',
+      payload: { ticket_id: ticket.id },
+    });
+    expect(waits.json()).toMatchObject({
+      backends: [{ backend_key: 'codex', available_models: [{ model_id: 'offered' }] }],
+    });
   } finally {
     await app.close();
   }
@@ -1438,7 +1499,7 @@ test('a slow provider gets an answer within the server limit, and its work stops
         routes: createVoiceRoutes({
           writes,
           adapters: {
-            trim_surrounding_silence: async (audio) => [audio, false],
+            trim_surrounding_silence: async () => ({ outcome: 'original' }),
             async http_post(request) {
               provider.resolve(request.signal!);
               return never(request.signal);
@@ -1539,7 +1600,8 @@ function home_of(
     },
   );
   const marked = () =>
-    new BackendStateStore(database).read_card(backend, HOME_MACHINE_ID).refresh_failure !== null;
+    new BackendStateStore(database).read_card(backend, HOME_MACHINE_ID, backend).refresh_failure !==
+    null;
   return { body, database, relay, marked };
 }
 
@@ -1621,7 +1683,7 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
       asked.resolve(signal);
       return never(signal);
     };
-    const reading = relay.snapshot(codex, { refresh: true });
+    const reading = relay.snapshot(codex, { account_id: codex, refresh: true });
     const signal = await asked.promise;
     expect(limits.map(({ ms }) => ms)).toEqual([18_000]);
     const [limit] = limits;
@@ -1636,9 +1698,9 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
     const empty = await cut_off();
     expect(empty).toMatchObject({ available_models: [], models_complete: false });
     limits.length = 0;
-    expect(await relay.snapshot(codex)).toEqual(empty);
+    expect(await relay.snapshot(codex, { account_id: codex })).toEqual(empty);
     expect(limits).toEqual([]);
-    expect(new BackendStateStore(database).read_card(codex, HOME_MACHINE_ID)).toMatchObject({
+    expect(new BackendStateStore(database).read_card(codex, HOME_MACHINE_ID, codex)).toMatchObject({
       read_at: null,
       refresh_failure: { reason: expect.any(String) },
     });
@@ -1647,10 +1709,12 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
       can_sign_in: true,
       reports_allowance_usage: true,
     });
-    expect(database.read((sql) => usage_covers_backend(sql, HOME_MACHINE_ID, codex))).toBe(true);
+    expect(database.read((sql) => usage_covers_backend(sql, HOME_MACHINE_ID, codex, codex))).toBe(
+      true,
+    );
 
     // A forced refresh still asks at once.
-    const good = await relay.snapshot(codex, { refresh: true });
+    const good = await relay.snapshot(codex, { account_id: codex, refresh: true });
     expect(marked()).toBe(false);
     expect(good.available_models.length).toBeGreaterThan(0);
     expect(good.update_advisory).toMatchObject({ latest_version: '9.9.11' });
@@ -1797,7 +1861,7 @@ exec ${process.execPath} ${agent}
   const cut_off = async () => {
     limits.length = 0;
     writeFileSync(held, '');
-    const reading = relay.snapshot(backend, { refresh: true });
+    const reading = relay.snapshot(backend, { account_id: backend, refresh: true });
     await vi.waitFor(() => expect(readFileSync(pid, 'utf8')).toMatch(/\n/), 10_000);
     const process_id = Number(readFileSync(pid, 'utf8'));
     limits.find(({ ms }) => ms === 18_000)!.end();
@@ -1809,7 +1873,7 @@ exec ${process.execPath} ${agent}
   };
   const acp = manifest.executable.name === 'grok' ? 'agent' : 'acp';
   try {
-    const good = await relay.snapshot(backend, { refresh: true });
+    const good = await relay.snapshot(backend, { account_id: backend, refresh: true });
     expect(good.available_models.map(({ model_id }) => model_id)).toEqual(['m1']);
     expect(launches()).toEqual(['--version', acp]);
 
@@ -1819,9 +1883,9 @@ exec ${process.execPath} ${agent}
     expect(launches()).toEqual(['--version']);
 
     // The stopped check kept no verdict. The next read asks both again and clears the mark.
-    expect((await relay.snapshot(backend, { refresh: true })).available_models).toEqual(
-      good.available_models,
-    );
+    expect(
+      (await relay.snapshot(backend, { account_id: backend, refresh: true })).available_models,
+    ).toEqual(good.available_models);
     expect(marked()).toBe(false);
     expect(launches()).toEqual(['--version', acp]);
 
