@@ -154,9 +154,13 @@ export class ConnectionOperations {
         input:
           'principal' in ctx ? this.files.name_files(ctx.principal, request.input) : request.input,
         script: request.script,
+        only_reads: request.only_reads,
       });
       if (answer.state === 'waiting') return answer;
-      if (answer.state === 'blocked') throw new PlannerError('agent_forbidden', answer.reason);
+      if (answer.state === 'blocked') {
+        if (answer.signed_out) return failed(SIGNED_OUT, answer.reason);
+        throw new PlannerError('agent_forbidden', answer.reason);
+      }
       const result = await this.perform(answer.permit);
       return 'principal' in ctx ? await this.files.hand_over(ctx.principal, result) : result;
     });

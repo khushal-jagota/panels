@@ -429,6 +429,27 @@ export function write_schedule_notice(
   );
 }
 
+/** A script that watches a service found something, or it is broken. Each note arrives. */
+export function write_watch_notice(
+  tx: TransactionSql,
+  script_id: string,
+  recipient: Principal,
+  summary: string,
+  now: number,
+) {
+  insert(
+    tx,
+    {
+      need_key: `watch_notice:${script_id}:${randomUUID()}`,
+      kind: 'watch_notice',
+      recipient,
+      ticket_id: recipient.kind === 'ticket' ? recipient.id : null,
+      summary,
+    },
+    now,
+  );
+}
+
 export function write_first_message(
   tx: TransactionSql,
   manager_id: string,
@@ -647,7 +668,7 @@ const OFFERABLE =
   "n.state='open' AND NOT EXISTS (SELECT 1 FROM needs w WHERE w.state='open' AND w.recipient_kind=n.recipient_kind AND w.recipient_id=n.recipient_id AND w.not_before>?) " +
   // While a superseded schedule notice is in delivery, keep only the latest replacement open.
   "AND (n.kind NOT IN ('schedule_wake','schedule_failure') OR NOT EXISTS (SELECT 1 FROM needs old WHERE old.state='stopping' AND old.need_key GLOB n.need_key||':stopping:*')) " +
-  `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='reviewer' AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.integrity_error_reason IS NULL)) OR (n.recipient_kind='ticket' AND n.kind IN ('delivery_failure_notice','error_alert') AND NOT ` +
+  `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='reviewer' AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.integrity_error_reason IS NULL)) OR (n.recipient_kind='ticket' AND n.kind IN ('delivery_failure_notice','error_alert','watch_notice') AND NOT ` +
   TICKET_PAUSED +
   ')) ' +
   `AND NOT (${CURRENT_REVIEW} AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.is_backlogged=1))`;
@@ -669,7 +690,7 @@ export function drop_notices_to_manager(tx: TransactionSql, manager_id: string):
 
 function drop_notices_to_done_tickets(tx: TransactionSql): void {
   tx.run(
-    "DELETE FROM needs WHERE kind='delivery_failure_notice' AND state='open' AND recipient_kind='ticket' " +
+    "DELETE FROM needs WHERE kind IN ('delivery_failure_notice','watch_notice') AND state='open' AND recipient_kind='ticket' " +
       "AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=needs.recipient_id AND t.stage='done')",
   );
 }

@@ -1,3 +1,4 @@
+import type { AskSmallAgent } from '../small_agent/index.ts';
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 import { writeSync } from 'node:fs';
 import type { AreaLoopOptions } from '../areas.ts';
@@ -83,6 +84,7 @@ export interface ServerOptions {
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
   createUsageService?: (context: ConversationCompositionContext) => RecordedUsageService;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
+  createSmallAgent?: (context: ConversationCompositionContext) => AskSmallAgent;
   enableWorkerReadiness?: boolean;
   beforeWorkerReadinessPoll?: () => boolean;
   /** Construction is side-effect free or cleans up before throwing. */

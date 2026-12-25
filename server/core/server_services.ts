@@ -436,6 +436,7 @@ export class ServerServices {
       signalAuthority: context.publication,
       conversationSystem: context.conversationSystem,
       connections: this.connections.value,
+      small_agent: options.createSmallAgent?.(context),
       assert_database_owned: context.require_runtime_ownership,
     };
     const background = compose_background_services(ownedContext, {

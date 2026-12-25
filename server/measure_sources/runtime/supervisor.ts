@@ -1,13 +1,4 @@
-import { ChildProcesses, child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts';
-import type { ChildProcess } from 'node:child_process';
-import type { Duplex } from 'node:stream';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { numeric_value } from '../../core/http/numeric_json.ts';
 import type { NumericJSON } from '../../core/http/numeric_json.ts';
-import { stringify_runtime_json } from './json.ts';
 import { calendar_date } from '../../measures/logic/dates.ts';
 import { validate_coverage } from '../../measures/logic/coverage.ts';
 import { float_number } from '../../measures/logic/formulas.ts';
@@ -15,15 +6,28 @@ import { parse_result, validate_result } from '../../datasets/logic/validation.t
 import type { CandidateDatasetResult } from '../../datasets/contracts.ts';
 import type { CredentialResolver } from '../../connections/keys/index.ts';
 import { PlannerError } from '../../core/contracts.ts';
+import { ScriptRunner } from '../../script_runner/index.ts';
+import type { ScriptAnswer, ScriptOperation } from '../../script_runner/index.ts';
 import type {
   CandidateObservation,
+  FailureCode,
   RunAdmission,
-  RunFailure,
   RunResult,
   ScriptService,
 } from '../contracts.ts';
 import { failure } from '../contracts.ts';
 import { FAILED_REPLY_EXCERPT_CHARACTERS } from '../configuration.ts';
+
+const HELPERS = new URL('./helpers.ts', import.meta.url);
+/** What the helpers of a chart script can name. */
+const HELPER_FAULTS: readonly FailureCode[] = [
+  'credential_unavailable',
+  'service_failed',
+  'transport_failure',
+  'http_error',
+  'invalid_json',
+  'invalid_output',
+];
 function plain(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     throw new Error('protocol');
@@ -56,26 +60,11 @@ function scalar(raw: Record<string, unknown>): NumericJSON<CandidateObservation>
     limitation: limitation as string | null,
   };
 }
-const CHILD_ENVIRONMENT_KEYS = [
-  'TZ',
-  'PATH',
-  'HTTP_PROXY',
-  'HTTPS_PROXY',
-  'NO_PROXY',
-  'http_proxy',
-  'https_proxy',
-  'no_proxy',
-  'SSL_CERT_FILE',
-  'SSL_CERT_DIR',
-  'NODE_EXTRA_CA_CERTS',
-] as const;
+/** The script runner with the helpers of a chart script. */
 export class Runtime {
-  private active = new Map<string, () => void>();
-  private canceled = new Set<string>();
+  private readonly runner = new ScriptRunner();
   cancel(id: string): void {
-    const stop = this.active.get(id);
-    if (stop) stop();
-    else this.canceled.add(id);
+    this.runner.cancel(id);
   }
   async execute(
     admission: RunAdmission,
@@ -83,379 +72,135 @@ export class Runtime {
     agent_activity?: (query: unknown) => unknown,
     service?: ScriptService,
   ): Promise<RunResult> {
-    const started = performance.now() / 1000;
-    const metrics = {
-      request_count: 0,
-      response_bytes: 0,
-      child_output_bytes: 0,
-      elapsed_milliseconds: 0,
-      script_cpu_milliseconds: 0,
-    };
-    // The accepted budget covers control frames too; the legacy metric does not.
-    let totalOutputBytes = 0;
-    let resultFailure: RunFailure | null = null;
-    let activityBytes = 0;
+    const { run, limits, deadline_monotonic } = admission;
     const observations: NumericJSON<CandidateObservation[]> = [];
     const datasets: NumericJSON<CandidateDatasetResult[]> = [];
-    let process: ChildProcess | undefined;
-    let directory: string | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const children = new ChildProcesses();
-    let childExited: Promise<void> | undefined;
-    const kill = () => {
-      if (process) signal_child(process, 'SIGKILL');
+    const refused = (what: string, error: unknown, code: FailureCode): ScriptAnswer => {
+      console.warn(`measure source ${what}`, run.id, error);
+      return { fault: failure(code) };
     };
-    let finish: (value: RunFailure | null) => void = () => {};
-    let stopped = false;
-    const stop = () => {
-      stopped = true;
-      finish(failure('interrupted'));
-    };
-    this.active.set(admission.run.id, stop);
-    if (this.canceled.delete(admission.run.id)) stop();
-    try {
-      if (stopped) {
-        resultFailure = failure('interrupted');
-        return { observations: [], dataset_results: [], failure: resultFailure, metrics };
-      }
-      directory = await mkdtemp(join(tmpdir(), 'panels-source-'));
-      const script = join(directory, 'source.mjs');
-      await writeFile(script, admission.script_text, { mode: 0o600 });
-      if (stopped) {
-        resultFailure = failure('interrupted');
-        return { observations: [], dataset_results: [], failure: resultFailure, metrics };
-      }
-      const remaining = Math.min(
-        admission.deadline_monotonic - started,
-        admission.limits.wall_seconds,
-      );
-      if (remaining <= 0) {
-        resultFailure = failure('budget_exhausted', { budget: 'wall_seconds' });
-        return { observations: [], dataset_results: [], failure: resultFailure, metrics };
-      }
-      process = children.spawn(
-        globalThis.process.execPath,
-        [
-          `--max-old-space-size=${admission.limits.heap_megabytes}`,
-          fileURLToPath(new URL('./bootstrap.ts', import.meta.url)),
-        ],
-        {
-          cwd: directory,
-          env: {
-            HOME: directory,
-            TMPDIR: directory,
-            LANG: 'C.UTF-8',
-            ...Object.fromEntries(
-              CHILD_ENVIRONMENT_KEYS.flatMap((key) =>
-                globalThis.process.env[key] === undefined
-                  ? []
-                  : [[key, globalThis.process.env[key]]],
+    const operations: Record<string, ScriptOperation> = {
+      credential(raw) {
+        try {
+          const reference = plain(raw.reference);
+          if (reference.scheme !== 'local' || typeof reference.name !== 'string')
+            throw new Error('credential');
+          return { value: credentials.resolve({ scheme: 'local', name: reference.name }).secret };
+        } catch (error) {
+          return refused('credential unavailable', error, 'credential_unavailable');
+        }
+      },
+      agent_activity({ query }) {
+        try {
+          if (!agent_activity) throw new Error('agent activity is unavailable');
+          return { value: agent_activity(query), counted: true };
+        } catch (error) {
+          return refused('agent activity refused', error, 'invalid_output');
+        }
+      },
+      service: async (raw) => await use_service(run.id, service, raw),
+      latest({ measure_id }) {
+        if (!run.required_outputs.some((o) => o.measure_id === measure_id))
+          return { fault: failure('invalid_output') };
+        const prior = admission.previous
+          .filter((o) => o.measure_id === measure_id)
+          .sort((a, b) => b.date.localeCompare(a.date));
+        return { value: prior[0] ?? null };
+      },
+      record(raw) {
+        try {
+          if (!run.required_outputs.some((o) => o.measure_id === raw.measure_id))
+            throw new Error('output');
+          observations.push(scalar(raw));
+          return {};
+        } catch (error) {
+          return refused('output refused', error, 'invalid_output');
+        }
+      },
+      record_dataset(raw) {
+        try {
+          const parsed = parse_result(raw);
+          const output = run.dataset_outputs.find((o) => o.dataset_id === parsed.dataset_id);
+          if (!output) throw new Error('output');
+          validate_result(output, parsed);
+          datasets.push({
+            ...parsed,
+            query_end_at: float_number(parsed.query_end_at),
+            query_start_at:
+              parsed.query_start_at === null ? null : float_number(parsed.query_start_at),
+            rows: parsed.rows.map((row) => ({
+              ...row,
+              values: Object.fromEntries(
+                Object.entries(row.values).map(([key, value]) => [key, float_number(value)]),
               ),
-            ),
-          },
-          detached: true,
-          stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
-        },
-      );
-      childExited = child_lifetime(process).exited;
-      const channel = process.stdio[3] as Duplex;
-      const complete = new Promise<RunFailure | null>((resolve) => {
-        let settled = false;
-        finish = (value) => {
-          if (settled) return;
-          settled = true;
-          resolve(value);
-        };
-        const count = (bytes: number, ordinaryOutput: boolean) => {
-          totalOutputBytes += bytes;
-          if (ordinaryOutput) metrics.child_output_bytes += bytes;
-          if (totalOutputBytes > admission.limits.output_bytes)
-            finish(failure('budget_exhausted', { budget: 'output_bytes' }));
-        };
-        let pending = Buffer.alloc(0);
-        const reply = (id: unknown, value: unknown, problem: RunFailure | null = null) =>
-          channel.write(stringify_runtime_json({ id, value, failure: problem }) + '\n');
-        const run_service = async (raw: Record<string, unknown>): Promise<string> => {
-          let value: unknown = null;
-          let refused: string | null = null;
-          try {
-            if (!service) throw new Error('connected services are unavailable');
-            if (
-              typeof raw.account !== 'string' ||
-              !(raw.tool === null || typeof raw.tool === 'string')
-            )
-              throw new PlannerError(
-                'validation',
-                'service takes an account, a tool or null, and an input.',
-              );
-            const answer = await service({
-              account: raw.account,
-              tool: raw.tool,
-              input: plain(raw.input),
-            });
-            if (answer.state === 'done') value = answer.result;
-            else if (answer.state === 'failed') refused = answer.message;
-            else
-              refused =
-                'The User must allow this script first. The request is in the chat of the agent that ran it. Run it again after the answer.';
-          } catch (error) {
-            console.warn('measure source service refused', admission.run.id, error);
-            refused = error instanceof PlannerError ? error.message : 'It could not run.';
-          }
-          return (
-            stringify_runtime_json({
-              id: raw.id,
-              value,
-              failure:
-                refused === null ? null : failure('service_failed', { response_body: refused }),
-            }) + '\n'
-          );
-        };
-        channel.on('data', (chunk: Buffer) => {
-          count(chunk.length, false);
-          if (settled) return;
-          pending = Buffer.concat([pending, chunk]);
-          let boundary: number;
-          while (!settled && (boundary = pending.indexOf(10)) >= 0) {
-            const line = pending.subarray(0, boundary).toString('utf8');
-            pending = pending.subarray(boundary + 1);
-            try {
-              const raw = plain(JSON.parse(line));
-              if (raw.op === 'done') {
-                for (const [key, wire] of [
-                  ['request_count', 'request_count'],
-                  ['response_bytes', 'response_bytes'],
-                  ['script_cpu_milliseconds', 'cpu_milliseconds'],
-                ] as const) {
-                  const n = numeric_value(raw[wire]);
-                  if (n === undefined || !Number.isInteger(n) || n < 0) throw new Error('metrics');
-                  metrics[key] = n;
-                }
-                if (metrics.response_bytes + activityBytes > admission.limits.response_bytes) {
-                  finish(failure('budget_exhausted', { budget: 'response_bytes' }));
-                  continue;
-                }
-                // Child diagnostics are allowlisted, never arbitrary exception messages.
-                // The child removes credential values from the failed reply text.
-                let problem: RunFailure | null = null;
-                if (raw.failure !== null) {
-                  const f = plain(raw.failure);
-                  const codes = [
-                    'runtime_failure',
-                    'malformed_protocol',
-                    'credential_unavailable',
-                    'service_failed',
-                    'transport_failure',
-                    'http_error',
-                    'invalid_json',
-                    'invalid_output',
-                    'budget_exhausted',
-                  ];
-                  if (!codes.includes(String(f.code))) throw new Error('failure');
-                  const status = numeric_value(f.http_status);
-                  const sourceLine = numeric_value(f.source_line);
-                  const budget = f.budget === 'response_bytes' ? 'response_bytes' : null;
-                  problem = failure(f.code as RunFailure['code'], {
-                    budget,
-                    response_body:
-                      typeof f.response_body === 'string'
-                        ? f.response_body.slice(0, FAILED_REPLY_EXCERPT_CHARACTERS)
-                        : null,
-                    source_line:
-                      sourceLine !== undefined &&
-                      Number.isInteger(sourceLine) &&
-                      sourceLine >= 1 &&
-                      sourceLine <= admission.script_text.split('\n').length
-                        ? sourceLine
-                        : null,
-                    http_status:
-                      status !== undefined &&
-                      Number.isInteger(status) &&
-                      status >= 100 &&
-                      status <= 599
-                        ? status
-                        : null,
-                    exception_type: [
-                      'SyntaxError',
-                      'TypeError',
-                      'ReferenceError',
-                      'RangeError',
-                    ].includes(String(f.exception_type))
-                      ? (f.exception_type as string)
-                      : null,
-                  });
-                }
-                finish(problem);
-                continue;
-              }
-              const id = raw.id;
-              if (!Number.isInteger(numeric_value(id))) throw new Error('request');
-              if (raw.op === 'credential') {
-                try {
-                  const reference = plain(raw.reference);
-                  if (reference.scheme !== 'local' || typeof reference.name !== 'string')
-                    throw new Error('credential');
-                  reply(id, credentials.resolve({ scheme: 'local', name: reference.name }).secret);
-                } catch (error) {
-                  console.warn('measure source credential unavailable', admission.run.id, error);
-                  reply(id, null, failure('credential_unavailable'));
-                }
-              } else if (raw.op === 'agent_activity') {
-                try {
-                  if (!agent_activity) throw new Error('agent activity is unavailable');
-                  const value = agent_activity(raw.query);
-                  const frame = stringify_runtime_json({ id, value, failure: null }) + '\n';
-                  activityBytes += Buffer.byteLength(frame);
-                  if (activityBytes > admission.limits.response_bytes) {
-                    finish(failure('budget_exhausted', { budget: 'response_bytes' }));
-                    continue;
-                  }
-                  channel.write(frame);
-                } catch (error) {
-                  console.warn('measure source agent activity refused', admission.run.id, error);
-                  reply(id, null, failure('invalid_output'));
-                }
-              } else if (raw.op === 'service') {
-                void run_service(raw).then((frame) => {
-                  if (settled) return;
-                  activityBytes += Buffer.byteLength(frame);
-                  if (activityBytes > admission.limits.response_bytes)
-                    finish(failure('budget_exhausted', { budget: 'response_bytes' }));
-                  else channel.write(frame);
-                });
-              } else if (raw.op === 'latest') {
-                if (!admission.run.required_outputs.some((o) => o.measure_id === raw.measure_id)) {
-                  reply(id, null, failure('invalid_output'));
-                  continue;
-                }
-                const prior = admission.previous
-                  .filter((o) => o.measure_id === raw.measure_id)
-                  .sort((a, b) => b.date.localeCompare(a.date));
-                reply(id, prior[0] ?? null);
-              } else if (raw.op === 'record') {
-                try {
-                  if (!admission.run.required_outputs.some((o) => o.measure_id === raw.measure_id))
-                    throw new Error('output');
-                  observations.push(scalar(raw));
-                  reply(id, null);
-                } catch (error) {
-                  console.warn('measure source output refused', admission.run.id, error);
-                  reply(id, null, failure('invalid_output'));
-                }
-              } else if (raw.op === 'record_dataset') {
-                try {
-                  const { op: _op, id: _id, ...body } = raw;
-                  const parsed = parse_result(body);
-                  const output = admission.run.dataset_outputs.find(
-                    (o) => o.dataset_id === parsed.dataset_id,
-                  );
-                  if (!output) throw new Error('output');
-                  validate_result(output, parsed);
-                  datasets.push({
-                    ...parsed,
-                    query_end_at: float_number(parsed.query_end_at),
-                    query_start_at:
-                      parsed.query_start_at === null ? null : float_number(parsed.query_start_at),
-                    rows: parsed.rows.map((row) => ({
-                      ...row,
-                      values: Object.fromEntries(
-                        Object.entries(row.values).map(([key, value]) => [
-                          key,
-                          float_number(value),
-                        ]),
-                      ),
-                    })),
-                  });
-                  reply(id, null);
-                } catch (error) {
-                  console.warn('measure source output refused', admission.run.id, error);
-                  reply(id, null, failure('invalid_output'));
-                }
-              } else throw new Error('operation');
-            } catch (error) {
-              console.warn('measure source protocol refused', admission.run.id, error);
-              finish(failure('malformed_protocol'));
-            }
-          }
-        });
-        process!.stdout!.on('data', (chunk: Buffer) => count(chunk.length, true));
-        let fatalHeap = false;
-        let stderrSuffix = '';
-        process!.stderr!.on('data', (chunk: Buffer) => {
-          count(chunk.length, true);
-          const diagnostic = stderrSuffix + chunk.toString('utf8');
-          if (
-            diagnostic.includes('JavaScript heap out of memory') ||
-            diagnostic.includes('Reached heap limit')
-          )
-            fatalHeap = true;
-          stderrSuffix = diagnostic.slice(-128);
-        });
-        process!.on('error', (error) => {
-          console.error('measure source process failed', admission.run.id, error);
-          finish(failure('runtime_failure'));
-        });
-        process!.on('exit', () => {
-          // Read already-readable diagnostics after one poll turn, not after EOF, because a
-          // detached descendant can hold the pipes open.
-          setImmediate(() =>
-            finish(
-              fatalHeap
-                ? failure('budget_exhausted', { budget: 'heap_bytes' })
-                : failure('runtime_failure'),
-            ),
-          );
-        });
-        channel.on('error', (error) => {
-          console.error('measure source channel failed', admission.run.id, error);
-          finish(failure('runtime_failure'));
-        });
-        timer = setTimeout(
-          () => finish(failure('budget_exhausted', { budget: 'wall_seconds' })),
-          Math.max(0, (started + remaining - performance.now() / 1000) * 1000),
-        );
-      });
-      channel.write(
-        stringify_runtime_json({
-          script_url: pathToFileURL(script).href,
-          context: {
-            run_id: admission.run.id,
-            frozen_at: admission.run.frozen_at,
-            required_outputs: admission.run.required_outputs,
-            dataset_outputs: admission.run.dataset_outputs,
-            history: admission.run.history,
-          },
-          limits: admission.limits,
-        }) + '\n',
-      );
-      if (stopped) finish(failure('interrupted'));
-      resultFailure = await complete;
-    } catch (error) {
-      console.error('measure source run failed', admission.run.id, error);
-      resultFailure = failure('runtime_failure');
-    } finally {
-      if (timer) clearTimeout(timer);
-      kill();
-      await childExited;
-      // Drain readable bytes once and do not wait for EOF, since a detached descendant can keep
-      // the pipes open.
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      process?.stdio.forEach((stream) => stream?.destroy());
-      await children.settled();
-      if (directory) await rm(directory, { recursive: true, force: true });
-      this.active.delete(admission.run.id);
-      metrics.elapsed_milliseconds = Math.trunc((performance.now() / 1000 - started) * 1000);
-    }
-    if (totalOutputBytes > admission.limits.output_bytes)
-      resultFailure = failure('budget_exhausted', { budget: 'output_bytes' });
-    metrics.response_bytes += activityBytes;
-    if (metrics.response_bytes > admission.limits.response_bytes)
-      resultFailure = failure('budget_exhausted', { budget: 'response_bytes' });
+            })),
+          });
+          return {};
+        } catch (error) {
+          return refused('output refused', error, 'invalid_output');
+        }
+      },
+    };
+    const { fault, metrics } = await this.runner.run({
+      id: run.id,
+      text: admission.script_text,
+      context: {
+        run_id: run.id,
+        frozen_at: run.frozen_at,
+        required_outputs: run.required_outputs,
+        dataset_outputs: run.dataset_outputs,
+        history: run.history,
+      },
+      limits,
+      deadline_monotonic,
+      helpers: HELPERS,
+      operations,
+      fault_codes: HELPER_FAULTS,
+      excerpt_characters: FAILED_REPLY_EXCERPT_CHARACTERS,
+    });
     return {
-      observations: resultFailure === null ? observations : [],
-      dataset_results: resultFailure === null ? datasets : [],
-      failure: resultFailure,
+      observations: fault === null ? observations : [],
+      dataset_results: fault === null ? datasets : [],
+      failure: fault && {
+        ...failure(fault.code as FailureCode),
+        ...fault,
+        code: fault.code as FailureCode,
+      },
       metrics,
     };
   }
+}
+async function use_service(
+  run_id: string,
+  service: ScriptService | undefined,
+  raw: Record<string, unknown>,
+): Promise<ScriptAnswer> {
+  let value: unknown = null;
+  let refused: string | null = null;
+  try {
+    if (!service) throw new Error('connected services are unavailable');
+    if (typeof raw.account !== 'string' || !(raw.tool === null || typeof raw.tool === 'string'))
+      throw new PlannerError(
+        'validation',
+        'service takes an account, a tool or null, and an input.',
+      );
+    const answer = await service({
+      account: raw.account,
+      tool: raw.tool,
+      input: plain(raw.input),
+    });
+    if (answer.state === 'done') value = answer.result;
+    else if (answer.state === 'failed') refused = answer.message;
+    else
+      refused =
+        'The User must allow this script first. The request is in the chat of the agent that ran it. Run it again after the answer.';
+  } catch (error) {
+    console.warn('measure source service refused', run_id, error);
+    refused = error instanceof PlannerError ? error.message : 'It could not run.';
+  }
+  return {
+    value,
+    fault: refused === null ? null : failure('service_failed', { response_body: refused }),
+    counted: true,
+  };
 }

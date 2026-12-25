@@ -1,5 +1,6 @@
 import { SavedKeys } from '../../connections/keys/index.ts';
-import type { ConnectionOperations } from '../../connections/service.ts';
+import type { WatchConnections } from '../../watches/look.ts';
+import type { AskSmallAgent } from '../../small_agent/index.ts';
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { withWriteAdmission, type Database } from '../database/index.ts';
 import type { Config } from '../config.ts';
@@ -33,7 +34,8 @@ export interface AreaServices {
   identity: (request: FastifyRequest) => ReturnType<typeof requestContext>;
 }
 export interface OwnedAreaContext extends Omit<AreaServices, 'identity'> {
-  readonly connections?: Pick<ConnectionOperations, 'run'>;
+  readonly connections?: WatchConnections;
+  readonly small_agent?: AskSmallAgent;
   changes: ChangeSignal;
   assert_database_owned(): void;
 }
