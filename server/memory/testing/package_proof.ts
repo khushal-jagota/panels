@@ -247,6 +247,10 @@ const r = make(two);
 r.start();
 note('A restored home turns on', await until(() => r.activity === 'on', 90), r.problem ?? '');
 note('It has the notes and takes a new one', (await can_read(r, 20)) && (await save(r, 21)));
+note(
+  'It has the shared skills too',
+  (await r.use('list_skills', { schema_version: 2 })).text.includes('memory-care'),
+);
 for (const s of [r, m]) {
   await s.close({ deadline: performance.now() / 1000 + 40 });
   await s.settled();
