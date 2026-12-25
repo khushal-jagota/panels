@@ -18,6 +18,7 @@
     "CREATE TABLE connection_accounts (account_id TEXT PRIMARY KEY, service TEXT NOT NULL, service_name TEXT NOT NULL, connector_service TEXT NOT NULL, mcp_address TEXT, connector_id TEXT UNIQUE, provider_account_id TEXT, name TEXT, auth_type TEXT NOT NULL, sealed_setup TEXT, permission TEXT NOT NULL CHECK (permission IN ('none','changes','custom')), custom_base TEXT CHECK (custom_base IN ('none','changes')), state TEXT NOT NULL CHECK (state IN ('active','signed_out')), stopped_at INTEGER, checked_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, sealed_login TEXT)",
     "CREATE TABLE connection_card_delivery_attempts (attempt_id TEXT PRIMARY KEY, card_id TEXT NOT NULL REFERENCES connection_cards(card_id), sender_message_id TEXT NOT NULL UNIQUE, prompt TEXT NOT NULL, status TEXT NOT NULL, refusal_reason TEXT, created_at INTEGER NOT NULL)",
     "CREATE TABLE connection_cards (card_id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, requester_kind TEXT NOT NULL, requester_id TEXT NOT NULL, account_id TEXT, body TEXT NOT NULL, result TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+    "CREATE TABLE connection_copies (machine_id TEXT NOT NULL, account_id TEXT NOT NULL, service_name TEXT NOT NULL, account_name TEXT, sent_at INTEGER NOT NULL, PRIMARY KEY (machine_id, account_id))",
     "CREATE TABLE connection_dangerous_mode (id INTEGER PRIMARY KEY CHECK (id=1), enabled INTEGER NOT NULL CHECK (enabled IN (0,1)), changed_at INTEGER NOT NULL)",
     "CREATE TABLE connection_files (file_id TEXT PRIMARY KEY, owner_kind TEXT NOT NULL, owner_id TEXT NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL)",
     "CREATE TABLE \"connection_key_request_delivery_attempts\" (\n        attempt_id TEXT PRIMARY KEY,\n        request_id TEXT NOT NULL REFERENCES \"connection_key_requests\"(request_id) ON DELETE CASCADE,\n        sender_message_id TEXT NOT NULL UNIQUE,\n        prompt TEXT NOT NULL, status TEXT NOT NULL, refusal_reason TEXT,\n        created_at INTEGER NOT NULL\n    )",
@@ -359,5 +360,5 @@
     "CREATE TRIGGER ticket_search_update_recap AFTER UPDATE OF recap ON tickets\n        WHEN old.recap IS NOT new.recap BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+1 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+1,new.recap FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END",
     "CREATE TRIGGER ticket_search_update_title AFTER UPDATE OF title ON tickets\n        WHEN old.title IS NOT new.title BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+0 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+0,new.title FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END"
   ],
-  "alembicRevision": "ts_20270214_github_connection"
+  "alembicRevision": "ts_20270215_connection_copies"
 }

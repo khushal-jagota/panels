@@ -1775,6 +1775,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270215_connection_copies() {
+    // No machine has a copy before this release.
+    return {
+      read: (sql) => sql.all('SELECT * FROM connection_copies'),
+      expected: [],
+    };
+  },
 };
 
 function pending(revision: string) {
