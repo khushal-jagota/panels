@@ -3,6 +3,8 @@
  * same time can fail: the reader of the models and the agent start together on a new machine. So the
  * first start of a program goes alone until it answers.
  */
+/** A program that never answers must not hold the later starts. */
+const ANSWER_LIMIT_MS = 60_000;
 const first = new Map<string, Promise<void>>();
 const answered = new Set<string>();
 
@@ -16,12 +18,16 @@ export async function enter_first_start(
   if (answered.has(program)) return () => {};
   const { promise, resolve } = Promise.withResolvers<void>();
   first.set(program, promise);
-  return (did_answer) => {
+  const end = (did_answer: boolean) => {
+    clearTimeout(limit);
     if (first.get(program) !== promise) return;
     if (did_answer) answered.add(program);
     first.delete(program);
     resolve();
   };
+  const limit = setTimeout(end, ANSWER_LIMIT_MS, false);
+  limit.unref();
+  return end;
 }
 async function before_abort(wait: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
   if (signal === undefined) return wait;

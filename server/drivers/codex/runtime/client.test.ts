@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
+import { enter_first_start } from '../../core/first_start.ts';
 import { CodexAppServerClient, CodexOutputLineLimitExceeded, CodexWireFailed } from './client.ts';
 import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from './configuration.ts';
 import { OUTPUT_LINE_LIMIT_REASON } from '../../../conversation/backends/safe_failures.ts';
@@ -396,6 +397,20 @@ test('the first start in a folder goes alone until it answers, also after one th
   await starts[2];
   expect(spawned() - before).toBe(3);
   await Promise.all(fixtures.map(({ client }) => client.stop()));
+
+  vi.useFakeTimers();
+  try {
+    await enter_first_start('silent');
+    const stop = new AbortController();
+    const stopped = expect(enter_first_start('silent', stop.signal)).rejects.toThrow('stopped');
+    const next = enter_first_start('silent');
+    stop.abort(new Error('stopped'));
+    await stopped;
+    await vi.advanceTimersByTimeAsync(60_000);
+    (await next)(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test('an initialize reply can report a different CLI version', async () => {

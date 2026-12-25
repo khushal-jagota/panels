@@ -4,11 +4,16 @@ import http, { type IncomingMessage, type RequestListener } from 'node:http';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { duplexPair, Readable } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
 import WebSocket, { createWebSocketStream } from 'ws';
 import { open_box_link } from './box.ts';
-import { SILENT_SECONDS, WINDOW_BYTES } from './configuration.ts';
+import {
+  MAX_CONNECTIONS,
+  MAX_WAITING_FRAMES,
+  SILENT_SECONDS,
+  WINDOW_BYTES,
+} from './configuration.ts';
 import { accept_machine_link } from './home.ts';
 
 const cleanups: (() => unknown)[] = [];
@@ -74,10 +79,12 @@ async function checked_bytes(stream: AsyncIterable<Buffer>): Promise<number> {
   return bytes;
 }
 
-test('large bodies go both ways whole, and a reader that stops holds up only itself', async () => {
+test('large bodies go both ways whole, also at the limit of connections, and a reader that stops holds up only itself', async () => {
   let written = 0;
+  const waiting: http.ServerResponse[] = [];
   const { connect, ask, text, answered } = await ends(async (request, response) => {
     if (request.url === '/up') return void response.end(String(await checked_bytes(request)));
+    if (request.url === '/wait') return void waiting.push(response);
     if (request.url !== '/down') return void response.end('home');
     const body = pieces(200);
     body.on('data', (chunk: Buffer) => (written += chunk.length));
@@ -91,6 +98,15 @@ test('large bodies go both ways whole, and a reader that stops holds up only its
     Array(40).fill('home'),
   );
   expect(written).toBeLessThan(4 * WINDOW_BYTES);
+  const waits = Array.from({ length: MAX_CONNECTIONS - 1 }, () => text('/wait'));
+  await vi.waitFor(() => expect(waiting).toHaveLength(MAX_CONNECTIONS - 1));
+  for (const refused of await Promise.allSettled(Array.from({ length: 40 }, () => text('/'))))
+    expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'ECONNRESET' } });
+  // The home serves the next link while the first one is full.
+  await connect();
+  await answered();
+  for (const response of waiting) response.end('waited');
+  expect(await Promise.all(waits)).toEqual(Array(MAX_CONNECTIONS - 1).fill('waited'));
   expect(await checked_bytes(stopped)).toBe(20_000_000);
   const uploaded = await ask('/up', pieces(200));
   expect(String(Buffer.concat(await uploaded.toArray()))).toBe('20000000');
@@ -114,8 +130,20 @@ test('a cut ends each open request at once, and the next link serves again', asy
   expect(await next.link.closed).toMatchObject({ on_purpose: true });
 });
 
-test('a silent box ends its link at the home', async () => {
+test('a box that is silent, or that takes no answers, ends its link at the home', async () => {
   const { home, websocket } = await ends(() => {});
+  const [near, far] = duplexPair({ highWaterMark: 1 });
+  const full = accept_machine_link(home, near, 'machine');
+  const frame = (type: number, id: number, body = '') => {
+    const header = Buffer.from([type, 0, 0, 0, 0, 0, 0, 0, body.length]);
+    header.writeUInt32BE(id, 1);
+    return Buffer.concat([header, Buffer.from(body)]);
+  };
+  far.write(frame(0, 0, '\0\0\0\x01'));
+  // Each connection opens and ends, and nobody reads what the home answers.
+  for (let id = 1; id <= MAX_WAITING_FRAMES; id++)
+    far.write(Buffer.concat([frame(1, id), frame(4, id)]));
+  expect(await full.closed).toMatchObject({ on_purpose: false, reason: /did not take/ });
   const { socket, stream } = await websocket();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   const link = accept_machine_link(home, stream, 'machine');
@@ -127,9 +155,9 @@ test('a silent box ends its link at the home', async () => {
   expect(await link.closed).toMatchObject({ on_purpose: false, reason: /silent/ });
 });
 
-test('a new link takes over after a valid first message, and the old one finishes its work', async () => {
-  const release = Promise.withResolvers<void>();
-  const { connect, websocket, ask, answered } = await ends(async (request, response) => {
+test('a new link takes over after a valid first message, and an open answer finishes before its link ends, also when the home stops', async () => {
+  let release = Promise.withResolvers<void>();
+  const { home, connect, websocket, ask, answered } = await ends(async (request, response) => {
     if (request.url === '/slow') {
       response.write('first ');
       await release.promise;
@@ -155,23 +183,12 @@ test('a new link takes over after a valid first message, and the old one finishe
   expect(String(Buffer.concat(await slow.toArray()))).toBe('first home');
   await old.link.closed;
   await answered();
-});
 
-test('a home that stops lets an open answer finish, then ends the link', async () => {
-  const release = Promise.withResolvers<void>();
-  const { home, connect, ask, answered } = await ends(async (request, response) => {
-    if (request.url === '/slow') {
-      response.write('first ');
-      await release.promise;
-    }
-    response.end('home');
-  });
-  const { link } = await connect();
-  await answered();
-  const slow = await ask('/slow');
+  release = Promise.withResolvers();
+  const last = await ask('/slow');
   home.close();
   await new Promise((resolve) => setTimeout(resolve, 50));
   release.resolve();
-  expect(String(Buffer.concat(await slow.toArray()))).toBe('first home');
-  expect(await link.closed).toEqual({ on_purpose: true, reason: 'The home stopped.' });
+  expect(String(Buffer.concat(await last.toArray()))).toBe('first home');
+  expect(await next.link.closed).toEqual({ on_purpose: true, reason: 'The home stopped.' });
 });
