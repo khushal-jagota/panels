@@ -36,7 +36,7 @@ export interface ServiceProgram extends ProgramSignIn {
 export interface ConnectionRuntime
   extends
     RequestCardRuntime,
-    Pick<AccountsRuntime, 'client' | 'service' | 'seal' | 'unseal' | 'now'> {
+    Pick<AccountsRuntime, 'client' | 'service' | 'renewable_logins' | 'seal' | 'unseal' | 'now'> {
   readonly connector: Connector;
   /** Where the connector keeps its files. */
   readonly directory: string;
