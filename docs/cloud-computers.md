@@ -27,6 +27,7 @@ A problem is on the Ticket or the Manager, in the field `cloud`. The kinds are i
 
 - Work that was not pushed is lost with a lost box. There is no copy after each turn.
 - The home does not compare its list with the list of the seller. After a restore of an older database, a box can stay at the seller that the home does not know. It sleeps and costs its disk, and a person sees it only at the seller.
+- An update of Regular Staff reaches a sleeping box when it wakes. The updates page shows a cloud computer only when its update failed.
 - A preview ends when its cloud computer sleeps.
 - A schedule cannot name `cloud`.
 - Only a home that is allowed to start agents runs this. A trial home does not.
