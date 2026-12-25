@@ -33,6 +33,7 @@ export class TicketCodeService {
   /** By Ticket and repository name. A restart of the server forgets it, and nothing is lost. */
   private readonly added = new Map<string, Map<string, Added>>();
   private readonly reads = new Map<string, { at: number; running: boolean }>();
+  private readonly later = new Map<string, NodeJS.Timeout>();
   private closed = false;
   constructor(
     database: Database,
@@ -45,6 +46,7 @@ export class TicketCodeService {
   }
   close(): void {
     this.closed = true;
+    for (const timer of this.later.values()) clearTimeout(timer);
   }
 
   /** The last answer at once. A newer one changes the Ticket, so a screen reads it again. */
@@ -109,7 +111,18 @@ export class TicketCodeService {
   private async refresh(ticket_id: string): Promise<void> {
     const now = this.clock.nowUnix();
     const last = this.reads.get(ticket_id);
-    if (last && (last.running || now - last.at < READ_AGAIN_AFTER_SECONDS)) return;
+    if (last && (last.running || now - last.at < READ_AGAIN_AFTER_SECONDS)) {
+      // What changed since the last read is not in it, and perhaps nothing else asks again.
+      if (!this.later.has(ticket_id))
+        this.later.set(
+          ticket_id,
+          setTimeout(() => {
+            this.later.delete(ticket_id);
+            void this.refresh(ticket_id);
+          }, READ_AGAIN_AFTER_SECONDS * 1000).unref(),
+        );
+      return;
+    }
     this.reads.set(ticket_id, { at: now, running: true });
     try {
       const answer = await this.ask(ticket_id, 'read', READ_LIMIT_SECONDS);

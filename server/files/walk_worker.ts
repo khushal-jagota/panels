@@ -26,7 +26,7 @@ function count_documents(root: string, ticket: boolean): DocumentCount {
     try {
       for (let child = dir.readSync(); child; child = dir.readSync()) {
         if (++entries > 32768) return { files, truncated: true };
-        if (folder === root && private_name(ticket, child.name)) continue;
+        if (folder === root && private_name(root, ticket, child.name)) continue;
         if (child.isFile()) files++;
         else if (child.isDirectory()) pending.push(join(folder, child.name));
       }
