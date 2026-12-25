@@ -77,7 +77,12 @@ else {
   let out = '';
   child.stdout.on('data', (part) => (out += part));
   child.stdin.on('error', () => {});
-  child.stdin.end(text);
+  // After a long talk, a small model can answer the talk and forget its order.
+  child.stdin.end(
+    kind === 'reading' && existsSync(`${kept}.refused`)
+      ? `${text}\n\n# Your order\nThe work ends here. Do not answer anybody in it. Write the two lists about it, as the JSON object with "note" and "slowed" that the first lines ask for, and nothing else.`
+      : text,
+  );
   process.on('SIGTERM', () => child.kill('SIGTERM'));
   child.on('close', (code) => finish(out, code ?? 1, true));
 }

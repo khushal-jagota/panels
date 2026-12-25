@@ -3,8 +3,9 @@
 // Use: node run.ts list <home>                              one line of JSON for each piece
 //      node run.ts learn <home> <list> <most dollars>       goes on where it stopped
 //      node run.ts read <home> <list> <most dollars>        only the small model, and `learn` uses its answers
+//      node run.ts pages <home> <folder>                    writes each page to a file, to check it
 //      node run.ts guidance <home> <most dollars> [type/stage…]
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type {
@@ -141,18 +142,23 @@ const hold_guidance = () =>
       [NEVER],
     ),
   );
-const pages = async (): Promise<Record<string, number>> => {
-  const counts: Record<string, number> = {};
+const all_pages = async (): Promise<{ slug: string; type: string }[]> => {
+  const all: { slug: string; type: string }[] = [];
   for (let offset = 0; ; offset += 100) {
     const { text } = await memory.front.use_for_learning('list_pages', {
       source_id: 'default',
       limit: 100,
       offset,
     });
-    const found = JSON.parse(text) as { type: string }[];
-    for (const { type } of found) counts[type] = (counts[type] ?? 0) + 1;
-    if (found.length < 100) return counts;
+    const found = JSON.parse(text) as { slug: string; type: string }[];
+    all.push(...found);
+    if (found.length < 100) return all;
   }
+};
+const pages = async (): Promise<Record<string, number>> => {
+  const counts: Record<string, number> = {};
+  for (const { type } of await all_pages()) counts[type] = (counts[type] ?? 0) + 1;
+  return counts;
 };
 const spent = () => lines_of<Question>(log).reduce((sum, { dollars }) => sum + (dollars ?? 0), 0);
 /** Waits until the row is done or set aside, and writes down what it cost. */
@@ -206,7 +212,8 @@ try {
   memory.learning.start();
   const [first, ...others] = rest;
   const most = Number(command !== 'guidance' ? others[0] : first);
-  if (!(most > 0)) throw new Error('Say the most dollars that this home may cost.');
+  if (command !== 'pages' && !(most > 0))
+    throw new Error('Say the most dollars that this home may cost.');
   const now = () => Math.floor(Date.now() / 1000);
   if (command === 'learn') {
     for (const { kind, subject_id, moment, title, date, words } of lines_of<PastWork>(first!)) {
@@ -272,6 +279,17 @@ try {
     };
     await Promise.all(Array.from({ length: READS_AT_ONCE }, read_next));
     console.log({ no_view, not_read: unread + list.length });
+  } else if (command === 'pages') {
+    for (const { slug } of await all_pages()) {
+      const { text } = await memory.front.use_for_learning('get_page', {
+        slug,
+        source_id: 'default',
+        include_content: true,
+      });
+      const path = join(resolve(first!), `${slug}.md`);
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      writeFileSync(path, (JSON.parse(text) as { content: string }).content, { mode: 0o600 });
+    }
   } else if (command === 'guidance') {
     const waiting = database
       .read((sql) =>
