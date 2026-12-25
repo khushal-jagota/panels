@@ -138,6 +138,8 @@ export function commandTarget(
     // A Worker reruns the command of its own Ticket. It never restarts itself.
     if (route.endsWith('/restart-worker') && body.rerun_command === true)
       return owned({ kind: 'ticket', id });
+    // A Worker takes a repository of its own Project when the work needs it.
+    if (route.endsWith('/repositories')) return owned({ kind: 'ticket', id });
     return ticket(id);
   }
   if (family === 'collections')

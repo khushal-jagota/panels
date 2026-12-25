@@ -73,6 +73,7 @@ export async function send_proposal_files(
   if (!written.size && !named.size && !long) return { body };
   const files: Record<string, string | null> = {};
   const missing = new Set<string>();
+  const read_page = (address: string) => read_page_file(inv, ticket_id, address);
   const temporary = await mkdtemp(join(inv.environment.TMPDIR || tmpdir(), 'panels-proposal-'));
   const send_file = async (path: string, file: string) => {
     [files[path]] = (await upload_message_files(
@@ -92,7 +93,7 @@ export async function send_proposal_files(
     if (long) await send_bytes(LONG_TEXT, 'proposal.md', text);
     for (const [path, html] of written) {
       const address = `/files/tickets/${ticket_id}/${path}`;
-      await send_bytes(path, path, await pack_page(inv, ticket_id, address, html, missing));
+      await send_bytes(path, path, await pack_page(read_page, address, html, missing));
     }
     for (const path of named) {
       const own = find_artifact(inv, path);
@@ -102,9 +103,7 @@ export async function send_proposal_files(
         await send_file(path, own);
         continue;
       }
-      const bytes = own
-        ? await readFile(own)
-        : address && (await read_page_file(inv, ticket_id, address));
+      const bytes = own ? await readFile(own) : address && (await read_page(address));
       // The home names it together with every other problem.
       if (!bytes) {
         if (address) files[path] = null;
@@ -115,7 +114,7 @@ export async function send_proposal_files(
       await send_bytes(
         path,
         basename(own ?? address_names(address!).at(-1)!),
-        packs ? await pack_page(inv, ticket_id, address, bytes.toString('utf8'), missing) : bytes,
+        packs ? await pack_page(read_page, address, bytes.toString('utf8'), missing) : bytes,
       );
     }
   } finally {

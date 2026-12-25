@@ -248,6 +248,7 @@ export class MachineHostService {
           git: workspace_git,
           server: () => this.server_link.current(),
         }).find(this.controller.signal),
+      pull_requests: (ticket_id) => this.github.pull_requests(ticket_id),
       check_workspace: async (state) => {
         const { states } = await this.client.workspace_states(
           [state.ticket_id],

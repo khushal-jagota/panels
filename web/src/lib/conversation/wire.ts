@@ -37,6 +37,8 @@ export type PromptQueueReason =
   | "command_needs_its_own_turn"
   | "stop_unconfirmed";
 
+export type SelectionChange = { model: string; reasoning_effort: string | null };
+
 export type ConversationTurnEnding = "completed" | "failed" | "interrupted";
 export type AutomaticCompactionResult = "not_compacted";
 
@@ -203,6 +205,8 @@ export type HeldPrompt = StoredMessageContent & {
   sender?: Principal | null;
   recipient?: Principal | null;
   queue_reason: PromptQueueReason;
+  /** The model and reasoning level that the conversation switches to when this message runs. */
+  selection_change?: SelectionChange | null;
 };
 
 /** A message home accepted that this conversation has not placed yet. It has no queue

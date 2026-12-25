@@ -511,7 +511,7 @@ export class MachineCommandRuns {
           mirror_root: this.options.mirror_root,
           after_move: request.bring_ticket_files === true,
           // The next Worker hears it.
-          on_default_branch: (words) => add_arrival_notice(folder, words),
+          tell_worker: (words) => add_arrival_notice(folder, words),
         },
       ),
     );

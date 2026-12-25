@@ -4,6 +4,7 @@
   import NotificationSettings from "../components/settings/NotificationSettings.svelte";
   import AgentSettings from "../components/settings/AgentSettings.svelte";
   import ScheduleSettings from "../components/settings/ScheduleSettings.svelte";
+  import ProjectSettings from "../components/settings/ProjectSettings.svelte";
   import WorkerSettings from "../components/settings/WorkerSettings.svelte";
   import PackageSettings from "../components/settings/PackageSettings.svelte";
   import ArchivedSettings from "../components/settings/ArchivedSettings.svelte";
@@ -25,6 +26,7 @@
   {#if section === "appearance"}<AppearanceSettings />
   {:else if section === "notifications"}<NotificationSettings />
   {:else if section === "agents"}<AgentSettings {detail} />
+  {:else if section === "projects"}<ProjectSettings {detail} />
   {:else if section === "schedules"}<ScheduleSettings />
   {:else if section === "workers"}<WorkerSettings {detail} />
   {:else if section === "packages"}<PackageSettings {detail} />

@@ -885,7 +885,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
-  command('project list', 'List projects.', [...page_inputs(), json_output()]);
+  command('project list', 'List projects with their repositories.', [
+    ...page_inputs(),
+    json_output(),
+  ]);
   command('project set', 'Change one project field.', [
     argument('project_id', '<PROJECT_ID>', text, {}),
     argument(
@@ -905,6 +908,44 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
+
+  group(
+    'project repository',
+    "Change a project's repositories. The first one is its main one.",
+    'data',
+  );
+  const project_repository = () => [
+    argument('project_id', '<PROJECT_ID>', text, {}),
+    argument('repository', '<REPOSITORY>', text, {
+      description: 'Its name in `panels project show`.',
+    }),
+  ];
+  const repository_use = () =>
+    option('use', '--use <USE>', choice(['every-ticket', 'when-needed']), {
+      description: 'Whether each new Ticket gets it, or only a Ticket that asks for it.',
+    });
+  const repository_branch = () =>
+    option('default_branch', '--default-branch <TEXT>', text, {
+      description: 'Default Git branch for Ticket checkouts.',
+    });
+  command('project repository add', 'Add a repository to a project.', [
+    argument('project_id', '<PROJECT_ID>', text, {}),
+    argument('repository_url', '<REPOSITORY_URL>', text, {}),
+    repository_branch(),
+    repository_use(),
+    json_output(),
+  ]);
+  command('project repository set', 'Change the use or the branch of a repository.', [
+    ...project_repository(),
+    repository_branch(),
+    repository_use(),
+    json_output(),
+  ]);
+  command(
+    'project repository remove',
+    'Remove a repository from a project. A Ticket that has started keeps it.',
+    [...project_repository(), json_output()],
+  );
 
   group('file', 'Open files that Regular Staff serves.', 'everyone');
   command('file get', 'Copy a file that a Brief or a message names, and print its path.', [
@@ -1253,6 +1294,30 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
+  group('ticket repository', 'The repositories of a Ticket.', 'everyone');
+  command(
+    'ticket repository add',
+    'Add a repository of the project to a Ticket, and wait until its checkout is there.',
+    [
+      argument('name', '<NAME>', text, { description: 'Its name in `panels project show`.' }),
+      option('ticket_id', '--ticket <TICKET_ID>', text, {
+        envNames: ['PLAN_TICKET_ID'],
+        description: 'Default: your own Ticket.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'ticket repository remove',
+    'Take a repository from a Ticket, for example one that its machine cannot clone. The files of a checkout stay.',
+    [
+      argument('name', '<NAME>', text, { description: 'Its name in the Ticket.' }),
+      option('ticket_id', '--ticket <TICKET_ID>', text, {
+        required: true,
+      }),
+      json_output(),
+    ],
+  );
   command(
     'ticket move-review',
     'Give the review that waits to someone else. An agent that reviews can add a note for them.',

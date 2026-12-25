@@ -7,14 +7,17 @@ import { messageUploads } from "../conversation/sentMessages/parts";
 import type { SentMessage } from "../conversation/sentMessages/fate";
 import { identity, hydrateAttachmentFile } from "./files";
 import { claim } from "./lock";
-import { items, list, messagesReady, nameOf, put, read } from "./storage";
+import { items, list, messagesReady, nameOf, put, range, read } from "./storage";
 
 export type Draft = { id: string; words: string; files: PendingAttachment[]; edit?: HeldEdit };
 export const draftPrefix = (key: string) => nameOf("draft", encodeURIComponent(key) + ":");
 // Question answers and Settings share the text box. Only chat messages enter durable storage.
 export function isMessageDraft(key: string): boolean {
-  return /^owner:(chief|(manager|ticket):[^:]+)$/.test(key);
+  return /^owner:(chief|(manager|ticket):[^:]+)(:late:\d+)?$/.test(key);
 }
+const LATE = ":late:";
+/** A message that came in under an open Review card has a box of its own. */
+export const lateDraftKey = (key: string, after: number) => key + LATE + after;
 export const draftWords = new SvelteMap<string, string>();
 export const draftFiles = new SvelteMap<string, PendingAttachment[]>();
 type Owned = {
@@ -108,6 +111,20 @@ function open(key: string): Owned {
     void owned.ready.catch(() => { opened.delete(key); });
   }
   return owned;
+}
+
+/** The late drafts of this owner: open here, left by a reload, or saved. */
+export async function lateDraftKeys(key: string): Promise<string[]> {
+  await messagesReady();
+  const late = key + LATE;
+  const start = nameOf("draft");
+  const saved = await items("readonly", store => {
+    const request = store.getAllKeys(range(start + encodeURIComponent(late)));
+    return () => request.result as string[];
+  });
+  const pending = pendingDrafts().map(([name]) => name.slice(pendingPrefix.length));
+  return [...new Set([...opened.keys(), ...pending, ...saved.map(name => decodeURIComponent(name.slice(start.length, name.lastIndexOf(":"))))])]
+    .filter(name => name.startsWith(late));
 }
 
 export function openDraft(key: string): Promise<void> { return open(key).ready; }

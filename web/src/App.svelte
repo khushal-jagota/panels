@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { leavingManagers } from "./lib/managers/archive.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { arrive, leave } from "./lib/motion/presence";
   import { queries } from "./lib/queryCatalogue";
@@ -110,7 +111,8 @@
       const ticket = presented?.ticketsById.get(id);
       return ticket?.awaiting_approval && !ticket.conversation_signal?.message_for_owner && ticket.group !== "awaiting_answer";
     });
-    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length);
+    const archiving = presented?.messages.filter(message => message.kind === "manager" && leavingManagers.has(message.id)).length ?? 0;
+    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length - archiving);
   });
 
   // A server receipt can predate the Mac restart, or a dismissed failure.
