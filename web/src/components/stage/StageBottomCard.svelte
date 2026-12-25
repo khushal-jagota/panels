@@ -195,10 +195,11 @@
   .stage-place { position:relative; flex:none; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
   .stage-place :global(svg) { width:18px; height:18px; }
   .stage-place:hover { background:var(--wash-hover); color:var(--tone-strong); }
-  .stage-place:is([aria-expanded="true"]) { background:var(--wash-selected); color:var(--tone-strong); }
-  .stage-place[data-stage-place="settled"]:hover { background:var(--place-tile-settled); color:var(--place-tile-settled-glyph); }
-  .stage-place[data-stage-place="usage"]:hover { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }
-  .stage-place[data-stage-place="settings"]:hover { background:var(--place-tile-settings); color:var(--place-tile-settings-glyph); }
+  .stage-place[data-stage-place="settled"]:is(:hover, [aria-expanded="true"]) { background:var(--place-tile-settled); color:var(--place-tile-settled-glyph); }
+  .stage-place[data-stage-place="usage"]:is(:hover, [aria-expanded="true"]) { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }
+  .stage-place[data-stage-place="settings"]:is(:hover, [aria-expanded="true"]) { background:var(--place-tile-settings); color:var(--place-tile-settings-glyph); }
+  /* Open: the place keeps its colour and stays pushed in. */
+  .stage-place[aria-expanded="true"] { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); }
   :is(.stage-review, .stage-place):focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
   @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review-space, .stage-review-icon, .stage-place, .stage-card > *, .stage-card > .stage-review-words { transition:none; } }
   @media (max-width: 720px) {
