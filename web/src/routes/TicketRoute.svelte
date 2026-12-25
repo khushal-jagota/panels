@@ -43,6 +43,7 @@
   import ResourceState from "../components/ResourceState.svelte";
   import TicketLifecycleControls from "../components/TicketLifecycleControls.svelte";
   import WorkerErrorLine from "../components/WorkerErrorLine.svelte";
+  import { settingsHref } from "../lib/settings/address";
   import { WorkerRestart, provideWorkerRestart } from "../lib/workerRestart.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
   import ReturnedDecision from "../components/ReturnedDecision.svelte";

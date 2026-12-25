@@ -248,7 +248,7 @@ export function review_conversations(sql: ReadSql, ticket_id: string): ReviewCon
     .sort((a, b) => a.created_at - b.created_at);
 }
 /** Only a wait that a person or a machine update can end is on the page. */
-function github_wait(sql: ReadSql, ticket: Ticket): Json {
+export function github_wait(sql: ReadSql, ticket: Ticket): Json {
   const reason =
     ticket.step_attempt?.state === 'queued' && !ticket.is_backlogged
       ? github_blocker(sql, ticket.id, ticket.machine_id)

@@ -64,6 +64,8 @@ export interface ServiceSetup {
 export interface ConnectStarted {
   attempt_id: string;
   sign_in_url: string;
+  /** The person types this on the page at `sign_in_url`. Only GitHub uses it. */
+  user_code?: string;
   expires_at: number;
 }
 export interface ConnectAttempt {
