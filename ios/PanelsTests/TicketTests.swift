@@ -226,7 +226,8 @@ final class TicketTests: XCTestCase {
             } catch let error as APIError { XCTAssertEqual(error.message, "The proposal changed. Review it again.") }
             XCTAssertNil(state.busyAction)
             XCTAssertTrue(try LocalStore.shared.outgoing.decisionSummaries(server: server, ticketID: ticket.id).isEmpty)
-            XCTAssertEqual(LocalStore.shared.draft(server: server, id: id), "Keep this note")
+            // A new version takes the note.
+            XCTAssertEqual(state.noteAttachments.draft, "Keep this note")
         }
     }
 

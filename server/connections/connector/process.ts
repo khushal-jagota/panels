@@ -53,6 +53,8 @@ interface Running {
 export type ConnectorSettings = Omit<ConnectorSetup, 'kind' | 'public_origin'>;
 export interface Connector {
   call(public_origin: string | null, call: ConnectorRequest): Promise<ConnectorAnswer>;
+  /** Ends after every running call. The next call starts it again. */
+  rest(): Promise<void>;
   stop(): Promise<void>;
 }
 /** Starts the connector process at the first call, and again at the next call if it stopped. */
@@ -174,6 +176,13 @@ export class ConnectorProcess implements Connector {
     clearTimeout(force);
   }
 
+  async rest(): Promise<void> {
+    const { running } = this;
+    if (!running) return;
+    this.running = null;
+    send(running.child, { kind: 'finish' });
+    await child_lifetime(running.child).exited;
+  }
   async stop(): Promise<void> {
     this.closed = true;
     if (this.running) await this.stop_child(this.running);

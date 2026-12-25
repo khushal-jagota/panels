@@ -5,8 +5,8 @@ struct ManagerRetirementSheet: View {
     @State private var height: CGFloat?
     @Environment(\.dismiss) private var dismiss
 
-    init(_ action: ManagerRetirement, managerID: String, store: AppStore) {
-        _model = State(initialValue: .init(action, managerID: managerID, client: store.client, finish: { store.managerLeft(managerID, $0) }))
+    init(managerID: String, store: AppStore) {
+        _model = State(initialValue: .init(managerID: managerID, client: store.client, finish: { store.managerDeleted(managerID, ticketIDs: $0) }))
     }
 
     var body: some View {
@@ -23,14 +23,13 @@ struct ManagerRetirementQuestion: View {
     @Binding var height: CGFloat?
     let close: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var archives: Bool { model.action == .archive }
 
     var body: some View {
         content
             // A pushed page brings its own white in light. The sheet stays as it was under the menu.
             .containerBackground(.clear, for: .navigation)
             .modifier(ServerConnectionBannerInset())
-            .panelsNavigationTitle(archives ? "Archive Manager" : "Delete Manager").navigationBarTitleDisplayMode(.inline)
+            .panelsNavigationTitle("Delete Manager").navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(model.busy || closes)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -76,7 +75,7 @@ struct ManagerRetirementQuestion: View {
         case .unavailable(let message): note("Manager not available", message)
         case .gone: note("The Manager no longer exists.", nil)
         case .unknown:
-            let words = ManagerRetirementWords.unknown(model.action)
+            let words = ManagerRetirementWords.unknown
             note(words.title, words.detail)
             Section {
                 Button("Check again", systemImage: "arrow.clockwise") { run(model.checkAgain) }
@@ -91,12 +90,8 @@ struct ManagerRetirementQuestion: View {
         if let refusal = model.refusal {
             Section { Text(InlineMarkdown.label(refusal)).textSelection(.enabled).foregroundStyle(PanelsTheme.error).accessibilityIdentifier("sheet-error") }
         }
-        note(ManagerRetirementWords.question(model.action, facts), ManagerRetirementWords.explanation(model.action, facts))
-        if archives, facts.open > 0 {
-            Section { holderRow("Move \(ManagerRetirementWords.tickets(facts.open, "unfinished")) to", facts) } footer: {
-                Text(ManagerRetirementWords.workersGoOn(.archive, facts))
-            }
-        } else if !archives, facts.total > 0 {
+        note(ManagerRetirementWords.question(facts), ManagerRetirementWords.explanation)
+        if facts.total > 0 {
             Section {
                 holderRow("Move \(facts.total == 1 ? "it" : "them") to", facts, selected: !model.deletesTickets)
                 CheckRow(label: "Delete \(facts.total == 1 ? "it" : "them") too", selected: model.deletesTickets) { choose { model.deletesTickets = true } }
@@ -110,7 +105,7 @@ struct ManagerRetirementQuestion: View {
                 if model.busy {
                     HStack(spacing: PanelsTheme.Space.md) { RingSpinner(size: .small); Text(model.progress) }.foregroundStyle(PanelsTheme.text)
                 } else {
-                    Label(model.confirmTitle, systemImage: archives ? "archivebox" : "trash").foregroundStyle(archives ? PanelsTheme.text : PanelsTheme.error)
+                    Label(model.confirmTitle, systemImage: "trash").foregroundStyle(PanelsTheme.error)
                 }
             }.accessibilityIdentifier("manager-retirement-confirm")
         }
@@ -123,7 +118,7 @@ struct ManagerRetirementQuestion: View {
                 if let unblocks = ManagerRetirementWords.unblocks(facts) { Text(unblocks) }
             }.foregroundStyle(PanelsTheme.PageKit.attention).transition(.opacity)
         } else if facts.open > 0 {
-            Text(ManagerRetirementWords.workersGoOn(.delete, facts)).transition(.opacity)
+            Text(ManagerRetirementWords.workersGoOn).transition(.opacity)
         }
     }
 
@@ -136,20 +131,16 @@ struct ManagerRetirementQuestion: View {
         }
     }
 
-    private func holderRow(_ label: String, _ facts: ManagerRetirementFacts, selected: Bool? = nil) -> some View {
+    private func holderRow(_ label: String, _ facts: ManagerRetirementFacts, selected: Bool) -> some View {
         HStack(spacing: PanelsTheme.Space.md) {
-            if selected == nil { Text(label) } else {
-                Button { choose { model.deletesTickets = false } } label: { Text(label).frame(minHeight: 32).contentShape(Rectangle()) }
-                    .buttonStyle(.borderless).foregroundStyle(.primary).accessibilityAddTraits(selected == true ? .isSelected : [])
-            }
+            Button { choose { model.deletesTickets = false } } label: { Text(label).frame(minHeight: 32).contentShape(Rectangle()) }
+                .buttonStyle(.borderless).foregroundStyle(.primary).accessibilityAddTraits(selected ? .isSelected : [])
             Spacer(minLength: 0)
             Picker("Who takes the Workers", selection: Binding(get: { model.holder }, set: { holder in choose { model.move(to: holder) } })) {
                 Text(RoleName.boss).tag("chief")
                 ForEach(facts.others) { Text(InlineMarkdown.label($0.title)).tag($0.id) }
             }.pickerStyle(.menu).labelsHidden().tint(PanelsTheme.muted).accessibilityIdentifier("manager-retirement-holder")
-            if let selected {
-                Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent).opacity(selected ? 1 : 0).accessibilityHidden(true)
-            }
+            Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent).opacity(selected ? 1 : 0).accessibilityHidden(true)
         }
     }
 

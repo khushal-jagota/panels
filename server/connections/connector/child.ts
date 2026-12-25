@@ -4,9 +4,12 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
+import { subscribe } from 'node:diagnostics_channel';
 import { openAsBlob } from 'node:fs';
+import type { Socket } from 'node:net';
 import { createConnectorRuntime, type ConnectorRuntime } from '@oomol-lab/open-connector';
-import { LoginTurns } from './login_turns.ts';
+import { LoginTurns } from '../login_turns.ts';
+import { EarlyClock } from './early_clock.ts';
 import { LOGIN_HEADER } from './messages.ts';
 import type {
   ConnectorCall,
@@ -16,6 +19,7 @@ import type {
 } from './messages.ts';
 
 const turns = new LoginTurns();
+const clock = new EarlyClock();
 const ADMIN = randomBytes(32).toString('hex');
 let runtime: ConnectorRuntime | undefined;
 let origin = '';
@@ -44,7 +48,7 @@ globalThis.fetch = async (input, init) => {
   }
   const call = current_call.getStore();
   if (call) call.unanswered = false;
-  turns.request_leaves();
+  clock.request_leaves();
   const response = await send(input, init).catch((error: unknown) => {
     const cause = error instanceof Error && error.cause;
     const code = String((cause as { code?: unknown } | null)?.code);
@@ -56,8 +60,14 @@ globalThis.fetch = async (input, init) => {
   return response;
 };
 
+// Without its compiled code, SFTP sends small pieces, and the network holds each one back.
+subscribe('net.client.socket', (opened) => {
+  (opened as { socket: Socket }).socket.setNoDelay(true);
+});
+
 const reply = (message: ConnectorReply): void => void process.send?.(message);
 
+const running_calls = new Set<Promise<void>>();
 async function call(message: ConnectorCall): Promise<void> {
   const seen: Seen = { refusal: null, unanswered: false };
   try {
@@ -72,8 +82,9 @@ async function call(message: ConnectorCall): Promise<void> {
       body,
     });
     const work = async () => await current_call.run(seen, () => runtime!.fetch(request));
-    const response = message.renews
-      ? await turns.renew(message.renews.login, message.renews.expires_at, work)
+    const { renews } = message;
+    const response = renews
+      ? await turns.renew(renews.login, () => clock.renew(renews.expires_at, work))
       : await turns.call(message.headers[LOGIN_HEADER], work);
     if (response === null)
       return reply({ kind: 'broken', id: message.id, message: 'This login is in use.' });
@@ -90,7 +101,13 @@ async function call(message: ConnectorCall): Promise<void> {
 }
 
 process.on('message', (message: ConnectorMessage) => {
-  if (message.kind === 'call') return void call(message);
+  if (message.kind === 'call') {
+    const running = call(message);
+    running_calls.add(running);
+    return void running.finally(() => running_calls.delete(running));
+  }
+  if (message.kind === 'finish')
+    return void Promise.all([...running_calls]).finally(() => process.disconnect());
   origin = message.public_origin;
   createConnectorRuntime({
     dataDir: message.directory,
@@ -100,7 +117,7 @@ process.on('message', (message: ConnectorMessage) => {
     runtimeToken: ADMIN,
     providerHttpDispatch: {
       beforeAttempt: ({ context }) =>
-        turns.may_send(context.operation) ? { allow: true } : { allow: false },
+        clock.may_send(context.operation) ? { allow: true } : { allow: false },
     },
     customMcpOAuthClient: { clientName: 'Regular Staff' },
   }).then(

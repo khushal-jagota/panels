@@ -169,16 +169,14 @@ test('test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply'
     };
     requestAnimationFrame(frame);
   });
-  await context.route(/\/conversation\/send$/, async (route) => {
-    await connectedMessage(server, 'reply-proof', ticketPrincipal(ticket), 'While you typed: one more thing?');
-    await route.continue();
-  });
   const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.evaluate(() => { (window as unknown as { __shows: string[] }).__shows.length = 0; });
   await page.locator('[data-review-reply]').fill('Go ahead.');
   const sent = page.waitForResponse(/\/conversation\/send$/);
   await page.locator('[data-review-send]').click();
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toBeVisible();
+  await connectedMessage(server, 'reply-proof', ticketPrincipal(ticket), 'While you typed: one more thing?');
   await expect(reviewFront(page).locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
   await (await sent).finished();
   await page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 0)));

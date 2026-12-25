@@ -17,29 +17,29 @@ const LONG_PROPOSAL = Array.from(
   (_, index) => `Paragraph ${index + 1} of a long proposal that makes the card taller than the page, with enough words to wrap.`,
 ).join('\n\n');
 
-for (const desktopWindow of [false, true]) {
-  test(`test_review_scroll_past_card_end_moves_nothing_above_it desktop=${desktopWindow}`, async ({ signalServer, newContext }) => {
-    const server = signalServer;
-    const project = await api.post(server, '/api/projects', { name: 'Scroll proof' });
-    const ticket = await api.post(server, '/api/tickets', {
-      title: 'Card A',
-      worker_type: 'coding',
-      brief: 'Approved task.',
-      project_id: String(project.id),
-      manager: { kind: 'chief', id: 'chief' },
-    });
-    const id = String(ticket.id);
-    await decide(server, id, `approve-brief-${id}`, {
-      decision: 'approve', field: 'brief',
-      next_ceiling: 'needs_what_changes',
-      next_holder: { kind: 'owner', id: 'owner' },
-    });
-    await proposeAsWorker(server, id, LONG_PROPOSAL);
-    await post(server, '/api/test/signals/sig-a/start');
-    await post(server, '/api/test/signals/sig-a/finish');
-    await bindConversation(server, 'ticket', id, 'sig-a');
-    await connectedMessage(server, 'sig-a', ticketPrincipal(id), 'Done. The plan waits for your approval.');
+test('test_review_scroll_past_card_end_moves_nothing_above_it', async ({ signalServer, newContext }) => {
+  const server = signalServer;
+  const project = await api.post(server, '/api/projects', { name: 'Scroll proof' });
+  const ticket = await api.post(server, '/api/tickets', {
+    title: 'Card A',
+    worker_type: 'coding',
+    brief: 'Approved task.',
+    project_id: String(project.id),
+    manager: { kind: 'chief', id: 'chief' },
+  });
+  const id = String(ticket.id);
+  await decide(server, id, `approve-brief-${id}`, {
+    decision: 'approve', field: 'brief',
+    next_ceiling: 'needs_what_changes',
+    next_holder: { kind: 'owner', id: 'owner' },
+  });
+  await proposeAsWorker(server, id, LONG_PROPOSAL);
+  await post(server, '/api/test/signals/sig-a/start');
+  await post(server, '/api/test/signals/sig-a/finish');
+  await bindConversation(server, 'ticket', id, 'sig-a');
+  await connectedMessage(server, 'sig-a', ticketPrincipal(id), 'Done. The plan waits for your approval.');
 
+  for (const desktopWindow of [false, true]) {
     const context = await newContext();
     if (desktopWindow) {
       await context.addInitScript(() => {
@@ -86,5 +86,5 @@ for (const desktopWindow of [false, true]) {
     expect(result.end).toBeGreaterThan(0);
     expect(result.own).toBeGreaterThanOrEqual(result.end - 1);
     expect(result.moved, 'no box above the card scroll area has a scroll position').toEqual([]);
-  });
-}
+  }
+});
