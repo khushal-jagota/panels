@@ -13,23 +13,18 @@ import type { ProgramHost } from './own_program/contracts.ts';
 import { OwnProgramAtHome } from './own_program/index.ts';
 import { KeySignIn } from './key/index.ts';
 import { SIGN_IN_NEEDED_CODE } from './contracts.ts';
+import type { OfferedAgent, OfferedModel } from '../shared/cloud.ts';
 import type {
   AgentSignInMaterial,
   HomeSignIn,
   HomeSignInView,
   ListedSignIn,
-  OfferedAgent,
-  OfferedModel,
   PageSignIn,
 } from './contracts.ts';
 import * as data from './data.ts';
+import { agents_on } from './agents_on.ts';
 
-export type {
-  AgentSignInMaterial,
-  HomeSignInView,
-  ListedSignIn,
-  OfferedAgent,
-} from './contracts.ts';
+export type { AgentSignInMaterial, HomeSignInView, ListedSignIn } from './contracts.ts';
 
 /** An unused sign-in ends after 30 days, so the home renews it although no machine asks. */
 const KEEP_INTERVAL_MS = 24 * 60 * 60_000;
@@ -37,6 +32,11 @@ const KEEP_INTERVAL_MS = 24 * 60 * 60_000;
 /** True for a machine whose agents use the sign-ins of the home. */
 export const uses_home_sign_ins = (sql: ReadSql, machine_id: string): boolean =>
   data.is_marked(sql, machine_id);
+/** True for an agent that takes its sign-in from the home and does not work on this machine. */
+export const home_answers_for = (sql: ReadSql, machine_id: string, backend_key: string): boolean =>
+  AGENTS.has(backend_key) &&
+  data.is_marked(sql, machine_id) &&
+  !agents_on(sql, machine_id).has(backend_key);
 
 export class AgentSignIns {
   private readonly database: Database;
@@ -51,14 +51,17 @@ export class AgentSignIns {
       openai?: OpenAiAddresses;
       /** Sends the tests of the keys. */
       send?: typeof fetch;
+      /** False in a home that does not run the agents, such as a trial home. */
+      may_renew?: () => boolean;
     } = {},
   ) {
     this.database = database;
     const now_ms = options.now_ms ?? Date.now;
     const addresses = options.openai ?? OPENAI;
+    const may_renew = options.may_renew ?? (() => true);
     // One account of ChatGPT serves each agent that takes it. A key belongs to one agent, if its
     // driver does not share it.
-    const chatgpt = new ChatGptSignIn(private_texts, now_ms, addresses);
+    const chatgpt = new ChatGptSignIn(private_texts, now_ms, addresses, may_renew);
     const openai = new OpenAiRequests(addresses, now_ms);
     const keys = new Map<string, KeySignIn>();
     const key_of = (name: string, kind: HomeKey): KeySignIn => {
@@ -74,7 +77,7 @@ export class AgentSignIns {
         kind === 'chatgpt'
           ? chatgpt
           : 'kind' in kind
-            ? new OwnProgramAtHome(backend_key, agent, kind, programs, now_ms, openai)
+            ? new OwnProgramAtHome(backend_key, agent, kind, programs, now_ms, openai, may_renew)
             : key_of(kind.shared_as ?? backend_key, kind),
       ]),
     );
@@ -85,9 +88,14 @@ export class AgentSignIns {
   }
   /** What one agent needs to work on that machine, and how long it is good. */
   async material(backend_key: string, machine_id: string): Promise<AgentSignInMaterial> {
-    if (!this.database.read((sql) => data.is_marked(sql, machine_id)))
-      throw new PlannerError('agent_forbidden', 'This machine uses its own sign-ins.');
-    return this.of(backend_key).material();
+    const sign_in = this.of(backend_key);
+    this.database.read((sql) => {
+      if (!data.is_marked(sql, machine_id))
+        throw new PlannerError('agent_forbidden', 'This machine uses its own sign-ins.');
+      if (!agents_on(sql, machine_id).has(backend_key))
+        throw new PlannerError(SIGN_IN_NEEDED_CODE, 'This agent does not work on this machine.');
+    });
+    return sign_in.material();
   }
   /** From saved facts only, so it also works inside a write. */
   state(sql: ReadSql, backend_key: string): HomeSignInView['state'] {
@@ -97,9 +105,12 @@ export class AgentSignIns {
   signed_in_at_ms(sql: ReadSql, backend_key: string): number {
     return this.sign_ins.get(backend_key)?.signed_in_at_ms(sql) ?? 0;
   }
-  /** The agents that have a sign-in at the home, with their models. A service that does not answer is left out. */
-  async offers(): Promise<readonly OfferedAgent[]> {
-    const agents = [...this.sign_ins].filter(([, sign_in]) => sign_in.view().state === 'signed_in');
+  /** The agents that have a sign-in at the home, or only this one, with their models. A service that does not answer is left out. */
+  async offers(only?: string): Promise<readonly OfferedAgent[]> {
+    const agents = [...this.sign_ins].filter(
+      ([backend_key, sign_in]) =>
+        (only === undefined || only === backend_key) && sign_in.view().state === 'signed_in',
+    );
     const answers = await Promise.allSettled(
       agents.map(async ([backend_key, sign_in]) => ({
         backend_key,

@@ -1,13 +1,16 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { Database } from '../core/database/contracts.ts';
 import { PrivateTexts } from '../connections/private_texts.ts';
 import { save_machine_model_list } from '../conversation/backend_state.ts';
 import { model } from '../conversation/snapshot/catalogs/readers.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { empty_machine_snapshot } from '../executor/catalog_relay.ts';
 import { home_machine_id } from '../machines/home.ts';
-import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { create, fixture, fixture_path, manager } from '../tests/ticket_fixture.ts';
 import { AgentSignIns, uses_home_sign_ins } from './index.ts';
 import { TOKEN_SECONDS, open_test_openai } from './testing/openai.ts';
 import { open_test_program } from './testing/program.ts';
@@ -28,17 +31,25 @@ afterEach(() => {
   program.close();
 });
 
-function home() {
+/** `agents` work on the machine of the home. */
+function home(agents: readonly string[]) {
   const database = fixture();
+  for (const agent of agents) {
+    const { id } = create(database);
+    database.write((tx) => tx.run('UPDATE tickets SET employee_backend=? WHERE id=?', [agent, id]));
+  }
   const texts = new PrivateTexts(database, fixture_path(database), () => 1);
-  const sign_ins = new AgentSignIns(database, texts, program.host, {
-    now_ms: () => now,
-    openai: openai.addresses,
-    send: async (address, init) => {
-      tests.push(new Request(address, init));
-      return company();
-    },
-  });
+  const open = (may_renew: boolean) =>
+    new AgentSignIns(database, texts, program.host, {
+      now_ms: () => now,
+      openai: openai.addresses,
+      send: async (address, init) => {
+        tests.push(new Request(address, init));
+        return company();
+      },
+      may_renew: () => may_renew,
+    });
+  const sign_ins = open(true);
   const machine_id = database.read(home_machine_id);
   const sign_in = async () => {
     const address = await sign_ins.start('codex', { another_account: false });
@@ -49,13 +60,21 @@ function home() {
     const address = await sign_ins.start('opencode', { another_account: false });
     return sign_ins.finish('opencode', program.person_signs_in(address));
   };
-  return { database, sign_ins, machine_id, sign_in, program_signs_in };
+  /** A second home on the same data, which does not run the agents. */
+  const second = open(false);
+  return { database, sign_ins, second, machine_id, sign_in, program_signs_in };
 }
 
 // Risk: two renewals at one time use up the lasting sign-in, a machine without the mark gets a
-// token, or a token or a key is readable in the database.
+// token, or a token or a key is readable in the database. Also proved here: a machine gets the
+// sign-ins of its own agents, and a second home on the same data renews nothing.
 test('one sign-in gives each marked machine a token, and one renewal serves all that ask', async () => {
-  const { database, sign_ins, machine_id, program_signs_in } = home();
+  const { database, sign_ins, second, machine_id, program_signs_in } = home([
+    'codex',
+    'claude',
+    'oh_my_pi',
+    'opencode',
+  ]);
   const older = openai.person_signs_in(await sign_ins.start('codex', { another_account: false }));
   const newest = await sign_ins.start('codex', { another_account: false });
   await expect(sign_ins.finish('codex', older)).rejects.toThrow('from another sign-in');
@@ -79,6 +98,10 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
   });
 
   now += first.renew_in_ms!;
+  expect((await second.material('codex', machine_id)).secret).toBe(first.secret);
+  // The test service has no list of models, but the question for one needs a token too.
+  await second.offers().catch(() => {});
+  expect(openai.state.renewals).toBe(0);
   const both = await Promise.all([1, 2].map(() => sign_ins.material('codex', machine_id)));
   expect(both.map(({ secret }) => secret)).toEqual(Array(2).fill(openai.state.secrets[2]));
   expect(openai.state.renewals).toBe(1);
@@ -105,6 +128,7 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
     secret: 'invented-key',
     ends_in_ms: null,
   });
+  await only_agents_that_work_there(database, sign_ins);
   // GitHub gives no list, so another machine of the person names the models besides "Auto".
   company = () =>
     Response.json({}, { headers: { 'github-authentication-token-expiration': '2100-01-01 UTC' } });
@@ -145,6 +169,13 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
   expect(listed.map(({ agents }) => agents)).toEqual(
     Array(3).fill(listed.map((one) => one.backend_key)),
   );
+  await expect(sign_ins.sign_out('mastracode')).rejects.toMatchObject({
+    detail: { task_count: 1 },
+  });
+  database.write((tx) => {
+    tx.run('UPDATE tickets SET done_at=1');
+    tx.run("UPDATE managers SET settled=1 WHERE id<>'chief'");
+  });
   await sign_ins.sign_out('mastracode');
   await expect(sign_ins.material('oh_my_pi', machine_id)).rejects.toMatchObject({
     code: 'agent_sign_in_needed',
@@ -165,6 +196,8 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
       expect(statSync(join(entry.parentPath, entry.name)).mode & 0o777).toBe(0o600);
   program.order({ token_seconds: 3600 });
   const renewals = program.calls('renewal');
+  await expect(second.material('opencode', machine_id)).rejects.toThrow('does not renew');
+  expect(program.calls('renewal')).toBe(renewals);
   const given = await Promise.all([1, 2, 3].map(() => sign_ins.material('opencode', machine_id)));
   expect(program.calls('renewal')).toBe(renewals + 1);
   expect(new Set(given.map(({ secret }) => secret)).size).toBe(1);
@@ -187,11 +220,67 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
   expect(sign_ins.list()[0]).toMatchObject({ state: 'ended', task_count: 0 });
 });
 
+/** Codex and Claude have a sign-in. The machine has one Ticket. */
+async function only_agents_that_work_there(database: Database, sign_ins: AgentSignIns) {
+  const machine_id = ORIGINAL_MAC_MACHINE_ID;
+  const ticket = create(database);
+  const edit = (values: string) =>
+    database.write((tx) => tx.run(`UPDATE tickets SET ${values} WHERE id=?`, [ticket.id]));
+  edit(`machine_id='${machine_id}',employee_backend='codex'`);
+  database.write((tx) => sign_ins.use_on(tx, machine_id));
+  const gets = async (...agents: string[]) => {
+    for (const agent of ['codex', 'claude']) {
+      const answer = sign_ins.material(agent, machine_id);
+      if (agents.includes(agent)) expect((await answer).secret).toBeTruthy();
+      else await expect(answer).rejects.toMatchObject({ code: 'agent_sign_in_needed' });
+    }
+  };
+  await gets('codex');
+  database.write((tx) =>
+    apply(tx, 'employee_configuration', ticket.id, {
+      employee_backend: 'claude',
+      employee_launch_model: 'model',
+      employee_launch_reasoning_effort: null,
+      now: 1,
+    }),
+  );
+  await gets('claude');
+  // An agent reviews from the proposal until its process stops, which can be after its decision.
+  const { stage } = ticket;
+  edit(`stage_reviewers='${JSON.stringify({ [stage]: { kind: 'agent', id: 'codex/model/' } })}'`);
+  await gets('claude');
+  edit(`pending_proposal='{}'`);
+  await gets('claude', 'codex');
+  database.write((tx) => {
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('review','codex','/','full',0)",
+    );
+    tx.run(
+      "INSERT INTO machine_runs(conversation_id,executor_incarnation,child_id,principal_kind,principal_id,turn_number,delivery_uncertain,stop_state,machine_id) VALUES('review','one','one','reviewer','one',1,0,'open',?)",
+      [machine_id],
+    );
+  });
+  edit('pending_proposal=NULL');
+  await gets('claude', 'codex');
+  database.write((tx) => tx.run("UPDATE machine_runs SET stop_state='stopping'"));
+  await gets('claude');
+  const id = manager(database, 'Manager');
+  database.write((tx) => {
+    tx.run("UPDATE managers SET manager_backend='codex' WHERE id=?", [id]);
+    tx.run('INSERT INTO agents(agent_key,machine_id) VALUES(?,?)', [`manager_${id}`, machine_id]);
+  });
+  await gets('claude', 'codex');
+}
+
 // Risk: a short fault of a company signs the home out, or a sign-in or a key that it refused is
 // tried again and again.
 test('a fault of a company keeps the sign-in, and a refused one asks for a person', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const { database, sign_ins, machine_id, sign_in, program_signs_in } = home();
+  const { database, sign_ins, machine_id, sign_in, program_signs_in } = home([
+    'codex',
+    'claude',
+    'opencode',
+  ]);
   database.write((tx) => sign_ins.use_on(tx, machine_id));
   await sign_in();
   const { secret, renew_in_ms, ends_in_ms } = await sign_ins.material('codex', machine_id);

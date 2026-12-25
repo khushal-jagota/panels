@@ -2,12 +2,12 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PrivateTexts } from '../../connections/private_texts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
-import { SIGN_IN_NEEDED_CODE } from '../contracts.ts';
+import { SIGN_IN_NEEDED_CODE, not_renewed_here } from '../contracts.ts';
+import type { OfferedModel } from '../../shared/cloud.ts';
 import type {
   AgentSignInMaterial,
   HomeSignInFacts,
   HomeSignInView,
-  OfferedModel,
   PageSignIn,
 } from '../contracts.ts';
 import { AGENT_NAME, NEW_CLIENT, PLAN_SCOPE, SCOPES, USED_UP_CODES } from './configuration.ts';
@@ -38,11 +38,18 @@ export class ChatGptSignIn implements PageSignIn {
   private readonly texts: PrivateTexts;
   private readonly now_ms: () => number;
   private readonly addresses: OpenAiAddresses;
+  private readonly may_renew: () => boolean;
   private readonly openai: OpenAiRequests;
   private readonly return_page: ReturnPage;
   private attempt: Attempt | null = null;
   private renewing: Promise<Tokens> | null = null;
-  constructor(texts: PrivateTexts, now_ms: () => number, addresses: OpenAiAddresses) {
+  constructor(
+    texts: PrivateTexts,
+    now_ms: () => number,
+    addresses: OpenAiAddresses,
+    may_renew: () => boolean,
+  ) {
+    this.may_renew = may_renew;
     this.texts = texts;
     this.now_ms = now_ms;
     this.addresses = addresses;
@@ -165,6 +172,10 @@ export class ChatGptSignIn implements PageSignIn {
     if (!saved?.tokens || !saved.account) throw sign_in_needed();
     const { tokens, account } = saved;
     if (this.now_ms() < tokens.renew_at_ms) return tokens;
+    if (!this.may_renew()) {
+      if (this.now_ms() < tokens.ends_at_ms) return tokens;
+      throw not_renewed_here();
+    }
     // Each renewal uses up the last one, so two at the same time would end the sign-in.
     this.renewing ??= this.renew(tokens, account.client_id).finally(() => (this.renewing = null));
     try {

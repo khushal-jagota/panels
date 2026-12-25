@@ -1,4 +1,4 @@
-import type { OfferedModel } from '../../agent_sign_ins/contracts.ts';
+import type { OfferedModel } from '../../shared/cloud.ts';
 
 const THREE = ['low', 'medium', 'high'];
 const FOUR = [...THREE, 'xhigh'];
