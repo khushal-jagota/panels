@@ -21,7 +21,7 @@ import {
   WorkspacePathPolicy,
 } from '../../../conversation/contracts.ts';
 import { ChildProcesses, OneShotChildren } from '../../../lifecycle/owned_processes.ts';
-import { create_worker_supervision_runtime } from '../../../worker_supervision/composition.ts';
+import { uncontained_worker_supervision } from '../../../drivers/testing/uncontained_supervision.ts';
 import { RECORD_ROOT_ENV } from '../../../worker_supervision/config.ts';
 import type { BackendRequest } from '../../wire.generated.ts';
 import { create_machine_adapter_host, load_executor_drivers } from '../adapters.ts';
@@ -88,7 +88,7 @@ process.exit(1);`,
     child_processes,
     one_shot_children,
     panels_server_url: 'http://127.0.0.1:9',
-    worker_supervision: create_worker_supervision_runtime({ one_shot_children }),
+    worker_supervision: uncontained_worker_supervision(one_shot_children),
   });
   const catalog = create_machine_catalog({
     host,
@@ -220,7 +220,7 @@ async function check_usage() {
   );
   const host = bindings.adapters({
     ...owners,
-    worker_supervision: create_worker_supervision_runtime({ one_shot_children }),
+    worker_supervision: uncontained_worker_supervision(one_shot_children),
   } as never);
   const catalog = bindings.catalog(host, owners as never, () => {}, {} as never);
   // The usage worker keeps the test switch, so it asks nobody for prices.
