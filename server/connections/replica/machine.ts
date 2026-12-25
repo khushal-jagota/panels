@@ -93,6 +93,12 @@ export class MachineConnections {
     this.saved.remove();
     await this.rest();
   }
+  has_copy(): boolean {
+    return this.saved.read() !== null;
+  }
+  account_id(named: string): string {
+    return named_account(this.copy().accounts, named).account_id;
+  }
   private copy(): Replica {
     const replica = this.saved.read();
     if (!replica)

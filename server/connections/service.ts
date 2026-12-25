@@ -10,13 +10,20 @@ import { ConnectionCards } from './cards/index.ts';
 import { tool_label } from './cards/logic/card_words.ts';
 import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 import type { Connector } from './connector/process.ts';
-import type { ActionAnswer, ActionRequest, ActionResult, AskedTool, Caller } from './contracts.ts';
+import type {
+  ActionAnswer,
+  ActionRequest,
+  ActionResult,
+  AskedTool,
+  Caller,
+  ProgramSignIn,
+} from './contracts.ts';
 import { ServiceFiles } from './files/index.ts';
 import { Permissions } from './permissions/index.ts';
 import type { Permit } from './permissions/index.ts';
 
 /** A service whose own program, such as `git`, acts beside the connector. */
-export interface ServiceProgram {
+export interface ServiceProgram extends ProgramSignIn {
   /** Lines in the list of tools that only the program can use. */
   readonly tools: readonly ConnectorTool[];
   /** What to use in place of `panels service run` for these tools. */

@@ -182,7 +182,8 @@ export class ConnectorProcess implements Connector {
 
   private async stop_child(running: Running): Promise<void> {
     if (this.running === running) this.running = null;
-    if (running.child.connected) running.child.disconnect();
+    // Node sends no 'close' for a child that its parent disconnects, and the server stop waits for it.
+    signal_child(running.child);
     const force = setTimeout(() => signal_child(running.child, 'SIGKILL'), 5_000);
     await child_lifetime(running.child).exited;
     clearTimeout(force);

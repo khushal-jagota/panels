@@ -3,6 +3,7 @@
  * copy answers if the home is away or did not take the request, and the agent does not see which.
  */
 import { PlannerError } from '../../core/contracts.ts';
+import { NO_ANSWER } from '../contracts.ts';
 import type { ActionRequest, ActionResult } from '../contracts.ts';
 import type { MachineConnections } from './machine.ts';
 import { WAITS_FOR_HOME } from './machine.ts';
@@ -63,7 +64,7 @@ export class MachineDoor {
     const account_id = copy.account_id(request.account);
     if (answer.state === 'failed' && answer.code === WAITS_FOR_HOME)
       await this.options.wake(conversation_id, account_id);
-    else
+    else if (answer.state === 'done' || answer.code === NO_ANSWER)
       this.options.note({
         at: (this.options.now ?? Date.now)(),
         conversation_id,
