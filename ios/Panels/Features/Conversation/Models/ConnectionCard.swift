@@ -19,8 +19,6 @@ struct ConnectionCard: Equatable, Codable, Sendable {
     var after: String? = nil
     var tools: [ToolChange]? = nil
     struct ToolChange: Equatable, Codable, Sendable { let tool: String; let before: String?; let after: String }
-
-    var account: String { accountName ?? serviceName }
 }
 
 extension ConversationBody {
