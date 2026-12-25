@@ -26,6 +26,9 @@
   import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
+  import InstallSteps from "./components/phone/InstallSteps.svelte";
+  import { inviteToInstall, installSteps, offerNotifications, showWaiting } from "./lib/phone/installedApp.svelte";
+  import { pushIsOn } from "./lib/pushSubscription";
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
   import UpdateCover from "./components/UpdateCover.svelte";
@@ -272,6 +275,9 @@
     offerStickers(presented.managers.filter(manager => !manager.settled), sidebar.dismiss);
   });
   $effect(() => stickerOfferShown($sidebar));
+  $effect(() => { if (phonePlace.on) { inviteToInstall(closeSidebar); offerNotifications($pushIsOn); } });
+  // A count from a saved session can be old.
+  $effect(() => { if (phonePlace.on && navigation.selectors.effective?.runtimeCurrent) showWaiting(reviewCount); });
   onDestroy(startPhoneTravel());
   let route = $state<ShellDestination>(parseRoute());
   let reviewTicket = $state<string | null>(null);
@@ -439,6 +445,7 @@
 <UpdatePause covered={!!cover || coverOnScreen || waitsForNewerApp} />
 {#if $browserRemoved}<DeviceRemovedCover />{/if}
 {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
+{#if installSteps.open}<InstallSteps onclose={() => installSteps.open = false} />{/if}
 <UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmAction, status); }} />
 <UpdateCover view={cover} boot={coverBoot} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />

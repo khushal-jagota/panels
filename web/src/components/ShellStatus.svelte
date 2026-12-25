@@ -364,6 +364,12 @@
     [data-phase="done"] .card-button { padding-right: 8px; }
     [data-size="slim"] .line { line-height: 13px; }
   }
+  /* The sidebar of a small phone with the largest text. The words need the room of the picture. */
+  @container (max-width: 180px) {
+    .tile { display: none; }
+    [data-size="slim"] .card-button { padding-left: 14px; }
+    [data-size="medium"] .line { display: none; }
+  }
   @media (hover: hover) {
     .card-button:enabled:hover .card-action { transform: translateX(3px); }
     .card-button:enabled:hover .scene { transform: scale(1.05); }
