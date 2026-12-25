@@ -38,6 +38,10 @@ export async function run(
         return await (await import('../tickets/card_cli/index.ts')).run_card_command(invocation);
       case 'page':
         return await (await import('../managers/page_cli/index.ts')).run_page_command(invocation);
+      case 'review-page':
+        return await (
+          await import('../managers/review_page_cli/index.ts')
+        ).run_review_page_command(invocation);
       case 'credential':
         return await (
           await import('../connections/keys/cli/index.ts')
@@ -50,6 +54,8 @@ export async function run(
         return await (await import('../packages/cli.ts')).run_package_command(invocation);
       case 'schedule':
         return await (await import('../schedules/cli.ts')).run_schedule_command(invocation);
+      case 'watch':
+        return await (await import('../watches/cli.ts')).run_watch_command(invocation);
       case 'measure-source':
         return await (
           await import('../measure_sources/cli/index.ts')

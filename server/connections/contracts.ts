@@ -22,6 +22,8 @@ export interface ActionRequest {
   tool: string | null;
   input: Record<string, unknown>;
   script?: ConnectionScript | null;
+  /** Refuses each tool that does not say that it reads, whatever the account allows. */
+  only_reads?: boolean;
 }
 export interface FailedAction {
   state: 'failed';
@@ -76,7 +78,7 @@ export interface ProgramAction {
 }
 export type ProgramAnswer<T> =
   | { readonly state: 'done'; readonly value: T }
-  | { readonly state: 'blocked'; readonly reason: string }
+  | { readonly state: 'blocked'; readonly reason: string; readonly signed_out?: true }
   | { readonly state: 'waiting'; readonly card_id: string }
   /** `message` is for the agent. The account shows "Signed out" already. */
   | { readonly state: 'signed_out'; readonly message: string };
@@ -107,3 +109,5 @@ export const SIGNED_OUT = 'signed_out';
 export const NO_ANSWER = 'no_answer';
 export const NO_ANSWER_MESSAGE =
   'No answer came back. It can have happened. Look at the service before you do it again.';
+export const unclear_message = (said: string): string =>
+  `No clear answer came back: ${said.replace(/\.$/, '')}. It can have happened. Look at the service before you do it again.`;

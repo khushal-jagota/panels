@@ -55,6 +55,12 @@ A chart script calls `service(account, tool, input)` ([Project measures](measure
 
 **Dangerous mode for connections** is one switch for all accounts. While it is on, nothing asks, and it answers the cards that wait. A tool that is Off stays blocked. Only the User can change it. The usual Dangerous mode does not cover connections.
 
+## Ready-made checks
+
+The connector has 14 checks that say what is new in a service since a starting point, for example new mail in Gmail. They stand in the list of tools with a name that starts with `check:`, and they count as reading. The input has `config` and `checkpoint`, and the answer has `events`, the next `checkpoint` and `hasMore`. The first call, without a checkpoint, gives only a starting point. A check is a line of its own in the permissions of the account. So if a person turns a tool such as "read messages" to Off, the check for new mail still gives the text of new mail until its own line is Off. The code is `connector/checks.ts`.
+
+A caller of `run` can say `only_reads`. Then each tool that does not say that it reads is refused, also under "No permissions" and in Dangerous mode. If the account is signed out, `run` answers with the code `signed_out`, also when the home knew it before.
+
 ## Cards and late answers
 
 Each card brings its own words from `server/connections/cards/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request.
@@ -90,7 +96,7 @@ A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that bega
 
 ## From another machine
 
-A service can take minutes, so a call from a joined machine does not go through the ordered writes of its chat. It has its own way to the home (`server/executor/service_calls.ts`). The chat continues, and two calls run at the same time. The machine sends a call one time only. If the link breaks after that, or if the service does not answer in time, the agent hears "No answer came back. It can have happened."
+A service can take minutes, so a call from a joined machine does not go through the ordered writes of its chat. It has its own way to the home (`server/executor/service_calls.ts`). The chat continues, and two calls run at the same time. The machine sends a call one time only. If the link breaks after that, or if the service does not answer in time, the agent hears "No answer came back. It can have happened." A change also ends so when the service answers with a fault of its own (5xx), or with an answer that the connector cannot read. A clear refusal and a read stay "failed".
 
 One part of the machine knows if the home is near: `near()` in `server/executor/machine/transport/presence.ts`. "Away" starts when a lease fails or when a ping of 2 seconds before a call fails. It ends at the next accepted lease. So a silent home costs 2 seconds one time. When the home refuses a request before it does anything, such as in a pause, an update or a move, its answer has one mark (`server/core/http/not_taken.ts`). Only that mark, or a connection that never opened, tells the agent "Nothing was sent" or "Nothing was done". A status such as 502 does not.
 
@@ -135,7 +141,7 @@ Otherwise the command gets the reason, for example "This command stage does not 
 
 ## Keys that an agent prints
 
-Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`) and AWS (`AKIA…`) keys, and private key blocks. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces two exact values. `[redacted:PLAN_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. The text of a failed delivery gets the check for the forms too.
+Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`), AWS (`AKIA…`) and Google (`AIza…`, `AQ.Ab…`) keys, Google access and refresh tokens (`ya29.…`, `1//0…`), and private key blocks. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces two exact values. `[redacted:PLAN_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. The text of a failed delivery gets the check for the forms too.
 
 These stay as they are:
 

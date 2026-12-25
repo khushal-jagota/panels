@@ -16,6 +16,7 @@ import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
+import { check_request_words } from '../connections/testing/request_words.ts';
 import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
@@ -55,6 +56,8 @@ class InventedConnector implements Connector {
   refuses = '';
   /** The one tool that the service does, before the home gets an error that nobody expected. */
   breaks = '';
+  /** How the connector gives the end of each action: its status, code, words and details. */
+  ends: { status: number; errorCode: string; message: string; data?: object } | null = null;
   /** The person who signs in next, and the ID that the last sign-in used. */
   person = '';
   client = '';
@@ -127,19 +130,19 @@ class InventedConnector implements Connector {
       return data(
         [...this.logins].filter(([, saved]) => saved.key === this.key).map(([id]) => login(id)),
       );
-    if (path.startsWith('/v1/actions?'))
-      return data(
-        [
-          ['list_notes', 'read'],
-          ['add_note', 'write'],
-          ['unlabelled', 'destructive'],
-        ].map(([name, operationType]) => ({
-          name,
-          operationType,
-          description: name,
-          inputSchema: { type: 'object' },
-        })),
-      );
+    if (path.startsWith('/api/providers/') || path.startsWith('/v1/actions?')) {
+      const actions = [
+        ['list_notes', 'read'],
+        ['add_note', 'write'],
+        ['unlabelled', 'destructive'],
+      ].map(([name, operationType]) => ({
+        name,
+        operationType,
+        description: name,
+        inputSchema: { type: 'object' },
+      }));
+      return data(path.startsWith('/api/') ? { actions } : actions);
+    }
     if (method === 'POST' && this.logins.has(headers['x-oo-connector-app-id']!)) {
       const called = path.startsWith('/v1/proxy/') ? 'direct' : path.split('.').at(-1)!;
       if (!this.accepts || called === this.refuses)
@@ -156,6 +159,11 @@ class InventedConnector implements Connector {
         };
       this.calls.push(called);
       if (called === this.breaks) throw new Error('invented fault');
+      if (this.ends) {
+        const { status, ...said } = this.ends;
+        const body = JSON.stringify({ success: false, ...said });
+        return { status, unanswered: false, refusal: null, body };
+      }
       return data({ done: path, sent: sent.input });
     }
     throw new Error(`unexpected ${method} ${path}`);
@@ -256,9 +264,12 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
 }
 
 test('an action reaches the service only as the permissions of its account say', async () => {
+  check_request_words();
   const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
   connector.accepts = false;
-  expect((await connect()).json().error.message).toBe('The service did not accept this key.');
+  expect((await connect()).json().error.message).toBe(
+    'The service did not answer, or it did not accept this. Check what you entered.',
+  );
   expect(connector.logins.size).toBe(0);
   connector.accepts = true;
   const connected = await connect();
@@ -317,6 +328,37 @@ test('an action reaches the service only as the permissions of its account say',
     headers: { 'retry-after': '30', link: expect.stringContaining('rel="next"') },
   });
   expect(operations.accounts.list()[0]!.state).toBe('active');
+  connector.refuses = '';
+  // Risk: an email that went out reads as failed, and the agent sends it again.
+  const provider_error = (status: number, message: string, data?: object) =>
+    ({ status, errorCode: 'provider_error', message, ...(data && { data }) }) as const;
+  connector.ends = provider_error(500, 'invented is down.', { status: 503 });
+  expect(await run('add_note')).toMatchObject({
+    code: 'no_answer',
+    message: expect.stringMatching(/invented is down\. It can have happened\./),
+  });
+  expect(await run('list_notes')).toMatchObject({ code: 'provider_error' });
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  for (const [method, code] of [
+    ['POST', 'no_answer'],
+    ['GET', 'provider_error'],
+  ])
+    expect(await run(null, { input: { method, path: '/notes' } })).toMatchObject({ code });
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'custom' });
+  // Risk: a clear refusal reads as an action that can have happened.
+  for (const refused of [
+    provider_error(400, 'channel_not_found', { status: 400 }),
+    provider_error(500, 'invented MCP request failed', { status: 400 }),
+    provider_error(500, 'invented MCP tool add_note returned an error: no', { status: 502 }),
+    provider_error(500, 'provider network request failed (ENOTFOUND)', { status: 502 }),
+  ]) {
+    connector.ends = refused;
+    expect(await run('add_note')).toMatchObject({
+      code: 'provider_error',
+      message: refused.message,
+    });
+  }
+  connector.ends = null;
   expect((await run('unlabelled')).state).toBe('waiting');
   const listed = (await call('GET', `/accounts/${account}/tools`)).json();
   expect(listed.account.permission).toBe('custom');
@@ -681,11 +723,22 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
     await home();
   const { account_id: account, service: name } = (await connect()).json();
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  // Risk: a script that watches a service changes something on an account that allows everything.
+  const read_only = async (tool: string) =>
+    await operations.run(
+      { principal: { kind: 'ticket', id: ticket_id }, conversationId: null },
+      { account, tool, input: {}, only_reads: true },
+    );
+  expect((await read_only('list_notes')).state).toBe('done');
+  for (const tool of ['add_note', 'unlabelled'])
+    await expect(read_only(tool)).rejects.toThrow('can only read');
+  expect(connector.calls).toEqual(['list_notes']);
   await connector.stop();
   rmSync(connection_paths(config.db_path).key);
 
   await operations.accounts.check();
   expect(operations.accounts.list()[0]).toMatchObject({ state: 'signed_out', permission: 'none' });
+  expect(await read_only('list_notes')).toMatchObject({ state: 'failed', code: 'signed_out' });
   const asked = (await agent('/sign-in-requests', { service: name, reason: 'Read notes' })).json();
   expect(asked.state).toBe('waiting');
   const next = (await connect({ account_id: account })).json();
@@ -721,7 +774,9 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   stopped.mockRestore();
   operations.start_checks();
   await vi.waitFor(async () => expect((await card(old.card_id)).state).toBe('canceled'));
-  expect((await agent('/run', { account, tool: 'list_notes', input: {} })).statusCode).toBe(400);
+  expect((await agent('/run', { account, tool: 'list_notes', input: {} })).json().code).toBe(
+    'signed_out',
+  );
   expect(connector.calls).toHaveLength(earlier);
   connector.accepts = true;
   await operations.cards.settled();

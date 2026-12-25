@@ -375,11 +375,14 @@
     "ts_20270214_urgent_message_preference": [
       "ts_20270213_project_repositories"
     ],
-    "ts_20270215_connection_copies": [
-      "ts_20270214_github_connection"
-    ],
     "ts_20270215_review_final_page": [
       "ts_20270214_urgent_message_preference"
+    ],
+    "ts_20270216_watch_scripts": [
+      "ts_20270214_github_connection"
+    ],
+    "ts_20270217_connection_copies": [
+      "ts_20270216_watch_scripts"
     ],
     "worker_cleanup_recheck": [
       "worker_supervision"

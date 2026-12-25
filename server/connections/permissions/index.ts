@@ -86,12 +86,13 @@ export interface Question {
   /** The card shows all of it. */
   input: Input;
   script?: ConnectionScript | null;
+  only_reads?: boolean;
   /** Only for a program of the service, such as `git`. */
   after_allow?: AfterAllow;
 }
 export type PermissionAnswer =
   | { state: 'run'; permit: Permit }
-  | { state: 'blocked'; reason: string }
+  | { state: 'blocked'; reason: string; signed_out?: true }
   | { state: 'waiting'; card_id: string };
 /** The switch answers a waiting card without a grant that stays. */
 type Settlement = CardAnswer | 'dangerous_mode';
@@ -130,10 +131,11 @@ export class Permissions {
         actions,
         input,
         script: 'built_in' in ctx ? ctx : (question.script ?? null),
+        only_reads: question.only_reads,
       }),
     );
     if (decision.state === 'run') return { state: 'run', permit: this.valid(permit) };
-    if (decision.state === 'blocked') return { state: 'blocked', reason: decision.reason };
+    if (decision.state === 'blocked') return decision;
     if ('built_in' in ctx || ctx.conversationId === null) {
       const { service_name } = database.read((sql) => read_account(sql, account_id));
       return {
@@ -438,7 +440,7 @@ export class Permissions {
       tx,
       body,
       unknown
-        ? `The User allowed this. ${NO_ANSWER_MESSAGE}`
+        ? `The User allowed this. ${answer.message}`
         : `The User allowed this, but it failed: ${card.failure}`,
     );
   }

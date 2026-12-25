@@ -65,6 +65,7 @@ export const queries = {
       ["machine-removal", machineId], `/api/machines/${encodeURIComponent(machineId)}/removal`),
     retry: false, refetchInterval: MACHINE_REMOVAL_POLL_MS}),
   schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
+  watches: () => jsonQuery<import("../../../server/watches/contracts").WatchList>(["watches"], "/api/watches"),
   devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
@@ -121,6 +122,8 @@ export const queries = {
     ...versionedJsonQuery<ReviewQueueResponse>(["review-queue"], "/api/review/queue"),
     select: ({ body, readStartedAt }: ResourceQueryData<ReviewQueueResponse>) => ({ ...body, readStartedAt })
   }),
+  reviewFinalPage: () =>
+    versionedJsonQuery<{ page: import("../../../server/shared/reviewFinalPage.ts").ReviewFinalPage | null }>(["review-final-page"], "/api/managers/chief/review-page"),
   /** The messages that Review still shows from this one on. None are left after a reply on any device,
    *  or when their owner takes no more messages. */
   unansweredMessages: (conversationId: string, fromSequence: number) => ({

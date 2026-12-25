@@ -107,6 +107,9 @@ export function commandTarget(
   const review = (id: string): Target => ({ kind: 'review', id });
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
   if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
+  // The route takes only the scripts of the caller itself.
+  if (family === 'watches' && (actor.kind === 'manager' || actor.kind === 'ticket'))
+    return owned(actor);
   // A Manager can save a Worker type. The rule to ask the User first is for the agent.
   if (family === 'worker-types' && method === 'POST' && actor.kind === 'manager')
     return owned(actor);
