@@ -233,6 +233,10 @@
   }
 </script>
 
+{#snippet withCommands(note: string)}
+  {#each note.split("`") as part, index}{#if index % 2 === 0}{part}{:else}<code>{part}</code>{/if}{/each}
+{/snippet}
+
 <SettingsPage title="Backends">
   {#snippet actions()}
     {@render machineChoice()}
@@ -267,10 +271,9 @@
               {@const note = snapshot.install_note ?? (backendCanBeInstalled(snapshot) ? null : snapshot.diagnoses[0])}
               {#if snapshot.install_failure}<div data-backend-install-failure={backend.key}>The last install failed. {snapshot.install_failure}</div>{/if}
               {#if note}
-                {@const parts = note.split("`")}
                 <div class="backend-note" data-backend-manual-install={backend.key}>
-                  {#each parts as part, index}{#if index % 2 === 0}{part}{:else}<code>{part}</code>{/if}{/each}
-                  {#each parts.filter((part, index) => index % 2 === 1 && part.includes(" ")) as command}
+                  {@render withCommands(note)}
+                  {#each note.split("`").filter((part, index) => index % 2 === 1 && part.includes(" ")) as command}
                     <Button variant="ghost" onclick={() => void copyCommand(command)} aria-label={`Copy the install command of ${backend.label}`}>
                       {copiedCommand === command ? "Copied" : "Copy"}
                     </Button>
@@ -283,7 +286,7 @@
               <div role="status" data-backend-card-failure={backend.key}>{cardFailureSentence(backend.label, machineName, snapshot.read_at)}</div>
             {/if}
             {#if !snapshot?.refresh_failure && !refreshing}
-              {#if snapshot?.readiness.login.reason}<div role="status">{readWarning(snapshot.readiness.login)}</div>{/if}
+              {#if snapshot?.readiness.login.reason}<div class="backend-note" role="status">{@render withCommands(readWarning(snapshot.readiness.login) ?? "")}</div>{/if}
               {#if snapshot?.readiness.models.reason}<div role="status">{readWarning(snapshot.readiness.models)}</div>{/if}
             {/if}
             {#if pending?.workers}
