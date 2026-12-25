@@ -24,10 +24,32 @@
   const named = (name) => document.querySelectorAll(`[data-panels="${name}"]`);
   const text = (name, value) => { for (const one of document.querySelectorAll(`[data-panels-text="${name}"]`)) one.textContent = value; };
   let checking;
+  function check() {
+    clearTimeout(checking);
+    checking = setTimeout(() => grown || send({ panels: "missing", names: BUTTONS.filter((name) => ![...named(name)].some((one) => stands(name, one))) }), CHECK_MS);
+  }
+  /** What Panels says about the size of each chart. The page can draw its places again at any time. */
+  const sizes = new Map();
+  const places = () => [...document.querySelectorAll('[data-panels="chart"],[data-panels="figure"]')];
+  function keep(place) {
+    const figure = place.dataset.panels === "figure";
+    // A figure stands on the line of the words around it, and an empty place has no line.
+    if (figure && !place.firstChild) place.append("\u200b");
+    const size = sizes.get(place.dataset.chart);
+    if (!size) return;
+    const [name, value] = figure ? ["width", `${size.width}px`] : ["min-height", `${size.height}px`];
+    if (place.style.getPropertyValue(name) !== value) place.style.setProperty(name, value, "important");
+  }
   addEventListener("message", ({ source, data }) => {
     if (source !== parent) return;
     if (data?.panels === "theme") ask();
     if (data?.panels === "message") grow(data.height);
+    if (data?.panels === "chart") {
+      sizes.set(data.id, data);
+      ask();
+      // A check while the page still gets its fit would miss a button.
+      check();
+    }
     if (data?.panels !== "facts") return;
     const { facts } = data;
     for (const name of ["new", "skipped", "total", "working"]) text(name, facts[name]);
@@ -35,8 +57,7 @@
     for (const one of named("review-skipped")) one.disabled = !facts.skipped;
     dispatchEvent(new CustomEvent("review", { detail: facts }));
     ask();
-    clearTimeout(checking);
-    checking = setTimeout(() => grown || send({ panels: "missing", names: BUTTONS.filter((name) => ![...named(name)].some((one) => stands(name, one))) }), CHECK_MS);
+    check();
   });
   /** A person can see the button, press it and read what it does. */
   function stands(name, button) {
@@ -84,7 +105,17 @@
         if (!grown) line = height;
         message = { line, left, top, width, height, color, fontFamily, fontSize };
       }
-      const layout = { panels: "layout", window: innerHeight, height: needed(), message };
+      const all = places();
+      // One place moves the next, so all of them get their size before the first is read.
+      all.forEach(keep);
+      const charts = all.flatMap((place) => {
+        const { left, top, width, height } = place.getBoundingClientRect();
+        const style = getComputedStyle(place);
+        // chartPlaces.ts reads these in the same order.
+        const look = [style.color, style.fontFamily, style.fontSize, style.fontStyle, style.fontWeight, style.letterSpacing];
+        return width && height || place.checkVisibility() ? [{ id: place.dataset.chart, figure: place.dataset.panels === "figure", left, top, width, height, look }] : [];
+      });
+      const layout = { panels: "layout", window: innerHeight, height: needed(), message, charts, fonts: document.fonts.size };
       const now = JSON.stringify(layout);
       if (now === last) return;
       last = now;

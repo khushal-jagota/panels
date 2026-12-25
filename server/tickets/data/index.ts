@@ -1,5 +1,5 @@
 import { remove_watches } from '../../watches/lifecycle.ts';
-import { reviewerLabel } from '../../shared/identity.ts';
+import { isReviewerKind, reviewerLabel } from '../../shared/identity.ts';
 import { agentReviewerChoice, reviewedStage } from '../../shared/agentReviewer.ts';
 import { CHIEF_ID, ORDINARY_MANAGERS, supervisor_with_id } from '../../managers/supervisors.ts';
 import { end_messages_without_conversation } from '../../message_delivery/data/messages.ts';
@@ -108,8 +108,7 @@ function stored_principal(value: unknown): Principal {
   const p = value as Record<string, unknown>,
     kind = String(p.kind),
     id = String(p.id);
-  if (!['owner', 'chief', 'manager', 'agent', 'ticket'].includes(kind))
-    throw new Error('unknown principal kind');
+  if (!isReviewerKind(kind) && kind !== 'ticket') throw new Error('unknown principal kind');
   if (!id || id !== id.trim())
     throw new Error('principal id must be non-empty and must not contain outer whitespace');
   if ((kind === 'owner' || kind === 'chief') && id !== kind)
