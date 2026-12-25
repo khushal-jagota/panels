@@ -26,8 +26,8 @@ const prepare = (sha256: string): string => `set -eu
 sudo -n sh -s -- "$(id -un)" "$(id -u)" >&2 <<'ROOT'
 set -eu
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq libpam-systemd dbus-user-session polkitd
+apt-get update -qq -o Acquire::Retries=5
+apt-get install -y -qq -o Acquire::Retries=5 libpam-systemd dbus-user-session polkitd
 mkdir -p /var/lib/systemd/linger
 : > "/var/lib/systemd/linger/$1"
 systemctl start "user@$2"
@@ -36,7 +36,7 @@ root="$HOME/.regular-staff"
 mkdir -m 700 "$root" "$root/node" "$root/first"
 cd "$root"
 echo "${sha256}  ${ARCHIVE}" | sha256sum -c - >&2
-curl -fsSL --retry 3 -o node.tar.gz "https://nodejs.org/dist/${NODE.folder.split('-')[1]}/${NODE.folder}.tar.gz"
+curl -fsSL --retry 8 --retry-all-errors --retry-max-time 180 -o node.tar.gz "https://nodejs.org/dist/${NODE.folder.split('-')[1]}/${NODE.folder}.tar.gz"
 echo "${NODE.sha256}  node.tar.gz" | sha256sum -c - >&2
 tar -xzf node.tar.gz -C node --strip-components=1
 rm node.tar.gz

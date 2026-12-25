@@ -1,7 +1,9 @@
 /** The machine code for a box: the Linux package of the release that this home runs. */
 import { mkdir, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { UntrustedRelease } from '../../environments/release/source.ts';
 import { sha256_file } from '../../environments/server_state/checksums.ts';
+import { BoxRefusal } from '../host/contracts.ts';
 
 export interface MachinePackage {
   readonly path: string;
@@ -45,11 +47,14 @@ export class MachinePackages {
     const work = await mkdtemp(join(this.root, 'download-'));
     try {
       const archive = join(work, `machine${ENDING}`);
-      const { archive_sha256 } = await this.source.download_linux_machine(
-        this.revision,
-        archive,
-        signal,
-      );
+      const { archive_sha256 } = await this.source
+        .download_linux_machine(this.revision, archive, signal)
+        .catch((error: unknown) => {
+          if (error instanceof UntrustedRelease) throw error;
+          throw new BoxRefusal('busy', 'The machine code did not arrive from GitHub.', null, {
+            cause: error,
+          });
+        });
       if ((await sha256_file(archive)) !== archive_sha256)
         throw new Error('The machine package differs from its release.');
       const path = join(this.root, `${this.revision}-${archive_sha256}${ENDING}`);

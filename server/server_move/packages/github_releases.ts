@@ -122,7 +122,7 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
       read_proof: (id) => this.json(`releases/assets/${id}`, deadline, true),
     });
     if (published === null)
-      throw new Error(
+      throw new UntrustedRelease(
         `No ${wanted.system} ${wanted.role === 'home' ? 'server' : 'machine'} package is published for ${revision}.`,
       );
     const work = await mkdtemp(join(dirname(archive), '.asset-'));
