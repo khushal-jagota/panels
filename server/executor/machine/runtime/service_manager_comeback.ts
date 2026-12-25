@@ -69,7 +69,7 @@ export function remove_service_manager_comeback(unit: string): void {
     console.error('The crontab line of Regular Staff stays:', error);
   }
 }
-/** Only an installed service gets the line, never a test server or a trial. */
+/** The trial of an update needs this too: once it is confirmed, the same process stays. */
 export async function keep_service_manager_comeback(
   root: string,
   runtime: string,

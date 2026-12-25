@@ -235,6 +235,11 @@ async function capture_processes(roots: Iterable<number>, required: ReadonlySet<
     throw error;
   }
 }
+async function check_comeback_lines() {
+  const crontab = await run('comeback-crontab', ['crontab', '-l']);
+  for (const job of [service + '.machine.service', joined_job])
+    assert.ok(crontab.includes(`/${job}\n`), `The crontab has no comeback line for ${job}`);
+}
 /** The manager is this throwaway computer's own. The proof itself does not run under it. */
 async function survive_manager_end() {
   const manager = `user@${process.getuid!()}.service`;
@@ -250,9 +255,7 @@ async function survive_manager_end() {
         return Number(stdout);
       }),
     );
-  const crontab = await run('comeback-crontab', ['crontab', '-l']);
-  for (const job of [service + '.machine.service', joined_job])
-    assert.ok(crontab.includes(`/${job}\n`), `The crontab has no comeback line for ${job}`);
+  await check_comeback_lines();
   await run('protection', [
     'sudo',
     'sh',
@@ -508,6 +511,7 @@ try {
       verify_rollback: launcher?.verify_rollback,
     });
     await launcher?.verify_current();
+    if (system === 'linux') await check_comeback_lines();
   } else {
     const workspace = join(base, 'conversation-workspace');
     await mkdir(workspace, { mode: 0o700 });
