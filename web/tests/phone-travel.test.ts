@@ -83,6 +83,23 @@ describe("a phone's way through the pages", () => {
       expect(app.where()).toBe(`${MANAGER} ${layer}`);
       expect(app.moves.at(-1)).toMatchObject({ kind: "in", returns: true });
     }
+    // A sheet covers what is open. Back closes only the sheet, and no step brings it back.
+    const covered = phone(MANAGER);
+    for (const layer of ["file", "conversation", "sheet"] as const) covered.travel.open(layer);
+    expect(covered.moves.at(-1)?.covers).toBe(true);
+    for (const [step, place] of [[-1, "conversation"], [1, "conversation"], [-1, "file"], [-1, "page"]] as const) {
+      covered.step(step);
+      covered.settled();
+      expect(covered.where()).toBe(`${MANAGER} ${place}`);
+    }
+    covered.travel.open("sheet");
+    covered.reload();
+    expect(covered.where()).toBe(`${MANAGER} page`);
+    // The sheet asked to delete the page under it.
+    covered.travel.open("sheet");
+    covered.travel.replacePage("#/workspace/chief");
+    covered.settled();
+    expect(covered.where()).toBe("#/workspace/chief page");
     // The file stays under a conversation that opens over it. After a reload it is gone.
     const app = phone(MANAGER);
     app.travel.open("file");
@@ -161,5 +178,7 @@ it("knows the root pages, and the parent of every other page", () => {
 
 it("lets a fast finger decide by its direction, a slow one by the nearer side, and leaves a scroll alone", () => {
   expect([dragGoesToEnd(0.1, 0.31), dragGoesToEnd(0.9, -0.31), dragGoesToEnd(0.6, 0.1), dragGoesToEnd(0.4, 0.1)]).toEqual([true, false, true, false]);
+  // Skip takes 30% of the width, and not half.
+  expect([dragGoesToEnd(0.71, 0, 0.7), dragGoesToEnd(0.69, 0, 0.7)]).toEqual([true, false]);
   expect([dragIsSideways(5, 2), dragIsSideways(12, 4), dragIsSideways(8, 9)]).toEqual([null, true, false]);
 });

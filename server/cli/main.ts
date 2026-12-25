@@ -52,6 +52,10 @@ export async function run(
         return await (await import('../attention/cli/index.ts')).run_attention_command(invocation);
       case 'package':
         return await (await import('../packages/cli.ts')).run_package_command(invocation);
+      case 'account':
+        return await (
+          await import('../agent_accounts/cli/index.ts')
+        ).run_account_command(invocation);
       case 'schedule':
         return await (await import('../schedules/cli.ts')).run_schedule_command(invocation);
       case 'watch':

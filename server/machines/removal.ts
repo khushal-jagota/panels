@@ -1,3 +1,4 @@
+import { forget } from '../conversation/account_readings/index.ts';
 /** Remove a machine that answers, or say that a lost one is gone. */
 import { now_ms } from '../executor/clock.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -93,10 +94,9 @@ function write_removal(tx: TransactionSql, machine_id: string, now: number): Mai
     now,
     machine_id,
   ]);
+  forget(tx, { machine_id });
   for (const table of [
     'machine_presence',
-    'machine_backend_state',
-    'machine_backend_snapshots',
     'conversation_native_timer_slots',
     'ticket_worker_setups',
   ])

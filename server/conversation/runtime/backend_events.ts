@@ -1,4 +1,5 @@
 /** Backend news from the machine, serialized behind accepted prompt and steer receipts. */
+import { account_name_to_show } from '../../agent_accounts/index.ts';
 import { doubt_unproven_steers } from './interrupted_steers.ts';
 import {
   AgentTurnStarted,
@@ -257,6 +258,9 @@ export async function take_backend_event_with_receipt(
       event instanceof TurnEnded && event.ending === 'failed' && event.account_limit
         ? account_limit_message(
             built_in_driver_of(state.record.backend_key)?.client.label ?? state.record.backend_key,
+            host.options.store.start_admission_database.read((sql) =>
+              account_name_to_show(sql, state.record.backend_key, state.record.account_id),
+            ),
             event.account_limit,
             new Date(),
           )

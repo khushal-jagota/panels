@@ -536,6 +536,7 @@ test('a deleted legacy Ticket can be identified by its recorded Worker identity'
     const ticket = create(f.database);
     await f.core.start_conversation(
       new ConversationStartRequest({
+        account_id: null,
         conversation_id: 'core',
         model: 'model',
         role_materials: worker_conversation_role_materials(ticket.id),

@@ -1,6 +1,7 @@
 import { untrack } from "svelte";
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
 import type { ConversationState } from "../conversation/conversationState";
+import { dialogClosing } from "../motion/presence";
 import { pageLevel, type PageLevel } from "./pageLevel";
 import { createPhoneHistory, replaceAddress, type PhoneLayer, type PhoneMove, type PhonePlace } from "./phoneHistory";
 
@@ -90,6 +91,8 @@ const stepsExactly = (level: PageLevel) => level.file || level.label !== null;
 
 export function openSidebar(): void { history?.open("sidebar"); }
 export function closeSidebar(): void { history?.close("sidebar"); }
+/** For a page that is gone. */
+export function replacePage(hash: string): void { if (history) history.replacePage(hash); else replaceAddress(hash); }
 export function chooseInSidebar(hash: string): void { history?.choose(hash); }
 
 /** One level out: the layer closes, a page goes to the one before it, and a root opens the sidebar. */
@@ -114,4 +117,18 @@ export function keepLayer(layer: PhoneLayer, isOpen: () => boolean | null, set: 
   $effect(() => onPhoneMove(({ from, to, covers }) => {
     if (from.layer === layer && !covers || to.layer === layer) set(to.layer === layer);
   }));
+}
+
+/** `<dialog {@attach closesWithBack}>`: on a phone, Back closes the sheet and not the page under it. */
+export function closesWithBack(dialog: HTMLDialogElement): () => void {
+  const follow = () => { if (dialog.open) history?.open("sheet"); else history?.close("sheet"); };
+  const watch = new MutationObserver(follow);
+  watch.observe(dialog, { attributeFilter: ["open"] });
+  const stop = onPhoneMove(({ from, to }) => {
+    if (from.layer !== "sheet" || to.layer === "sheet" || !dialog.open) return;
+    dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+    // A sheet can refuse to close, and then Back must reach it again.
+    queueMicrotask(() => { if (dialog.open && !dialogClosing(dialog)) follow(); });
+  });
+  return () => { watch.disconnect(); stop(); if (dialog.open) history?.close("sheet"); };
 }

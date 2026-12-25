@@ -28,7 +28,9 @@ function home() {
   const database = fixture();
   const clock = new TestClock(new Date(START * 1000).toISOString());
   database.write((tx) =>
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model) VALUES(1,'codex','sample-primary')",
+    ),
   );
   const manager: Principal = {
     kind: 'manager',

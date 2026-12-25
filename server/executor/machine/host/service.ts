@@ -292,7 +292,7 @@ export class MachineHostService {
         paths: configuration.paths,
         workspace_home: expand_executor_path('~', adapters.environment),
         factory: (start, launch) => adapters.factory(start, launch),
-        native_skill_home: (backend) => adapters.native_skill_home(backend),
+        native_skill_home: (backend, account_id) => adapters.native_skill_home(backend, account_id),
         bring_ticket_files: (ticket_id, move, signal) =>
           this.ticket_file_sync.bring_before_start(ticket_id, move, signal, {
             served: this.work_folders_are_served(),

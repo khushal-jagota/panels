@@ -19,7 +19,10 @@ export const cline_driver: AgentDriver<null> = {
       environment_name: 'CLINE_DIR',
       default_path: '~/.cline',
       isolated_directory_name: 'cline',
+      skills: { directory: 'skills', form: 'links' },
     },
+    // Cline ends its own accounts on 15 January 2027.
+    accounts: 'one',
     launcher_environment_names: ['PLAN_CLINE_EXECUTABLE'],
     reserved_environment_prefixes: ['CLINE_'],
     account_install: { kind: 'npm', package: 'cline' },

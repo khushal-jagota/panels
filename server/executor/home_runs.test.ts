@@ -447,6 +447,7 @@ async function remote_fixture(
     const { ConversationStartRequest } = await import('../conversation/contracts.ts');
     await f.core.start_conversation(
       new ConversationStartRequest({
+        account_id: null,
         conversation_id: 'core',
         model: '',
         workspace_folder: '/workspace',
@@ -1709,7 +1710,9 @@ test('a delete removes a Ticket whose Worker has no process that can prove its s
   const target = { database: f.database, conversations: f.core, principal: OWNER };
   const check_deletes = async () => {
     f.database.write((tx) =>
-      tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+      tx.run(
+        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+      ),
     );
     for (const machine of ['present', 'away']) {
       const manager_id = f.database.write((tx) =>
@@ -2117,6 +2120,7 @@ test('Send now on a later message leaves the earlier one queued across two home 
   };
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'other',
       model: 'model',
       workspace_folder: '/workspace',

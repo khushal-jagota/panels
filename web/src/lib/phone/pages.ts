@@ -164,6 +164,8 @@ export function createPhonePages({ frame, page, layer, isPushed, copyStands }: {
     /** Before the page changes. */
     moved(change: PhoneMove): void {
       const { from, to, kind, slides } = change;
+      // The page stays as it is under a sheet.
+      if (from.hash === to.hash && (from.layer === "sheet" || to.layer === "sheet")) return;
       // The sidebar covers its own changes, and a file fades by itself.
       if (to.layer === "sidebar") { if (from.layer !== "sidebar") keep(from); return; }
       if (kind === "same" && from.layer !== "sidebar") return;

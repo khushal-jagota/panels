@@ -1,15 +1,14 @@
 import { layerIsOpen, sidewaysRoom } from "../pageSwipe/pageState";
 import { BROWSER_EDGE_PX } from "./config";
 import { followDrag, type Moved } from "./drag";
+import { leftDrag } from "./leftDrag";
+import { installed } from "./isInstalled";
 import { createPhonePages } from "./pages";
 import { createPhoneSidebar } from "./sidebar";
 import { closeSidebar, goOut, onPhoneMove, openSidebar, phonePageLevel, phonePlace, phoneWayOut } from "./travel.svelte";
 
-/** The app on the Home Screen has no browser that takes the edge. */
-const installed = () => window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
-
-function keepsItsFinger(target: Element, frame: HTMLElement): boolean {
-  if (target.closest("input[type='range']") || sidewaysRoom(target).back) return true;
+function keepsItsFinger(target: Element, frame: HTMLElement, way: "back" | "forward" = "back"): boolean {
+  if (target.closest("input[type='range']") || sidewaysRoom(target)[way]) return true;
   for (let node: Element | null = target; node && node !== frame; node = node.parentElement) if (getComputedStyle(node).touchAction === "none") return true;
   return false;
 }
@@ -24,7 +23,12 @@ export function startPhoneFrame({ sidebar: panel, scrim, frame, page, copies }: 
 
   function choose({ direction, x, target }: { direction: 1 | -1; x: number; target: Element }): Moved | null {
     const way = phoneWayOut();
-    if (direction < 0 || x < BROWSER_EDGE_PX && !(installed() && !way)) return null;
+    if (direction < 0) {
+      if (x > window.innerWidth - BROWSER_EDGE_PX || phonePlace.layer || layerIsOpen() || keepsItsFinger(target, frame, "forward")) return null;
+      return leftDrag();
+    }
+    // The app on the Home Screen has no browser that takes the edge.
+    if (x < BROWSER_EDGE_PX && !(installed() && !way)) return null;
     // An open file has its own way out.
     if (phonePlace.layer !== "conversation" && (phonePlace.layer || phonePageLevel(phonePlace.hash).file)) return null;
     if (layerIsOpen() || keepsItsFinger(target, frame)) return null;

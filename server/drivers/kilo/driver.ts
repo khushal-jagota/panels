@@ -16,7 +16,10 @@ export const kilo_driver: AgentDriver<null> = {
       environment_name: 'KILO_CONFIG_DIR',
       default_path: '~/.config/kilo',
       isolated_directory_name: 'kilo',
+      skills: { directory: 'skills', form: 'links' },
     },
+    // On a Mac, Kilo keeps its account in one fixed folder that no setting moves.
+    accounts: 'one',
     launcher_environment_names: ['PLAN_KILO_EXECUTABLE', 'KILO_CONFIG'],
     reserved_environment_prefixes: ['KILO_'],
     account_install: { kind: 'npm', package: '@kilocode/cli' },

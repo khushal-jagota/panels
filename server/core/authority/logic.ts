@@ -106,6 +106,8 @@ export function commandTarget(
   const ticket = (id: string): Target => ({ kind: 'ticket', id });
   const review = (id: string): Target => ({ kind: 'review', id });
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
+  // Every agent can ask for fresh figures. It changes nothing that belongs to a person.
+  if (route === '/api/agent-accounts/refresh') return null;
   if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
   // The route takes only the scripts of the caller itself.
   if (family === 'watches' && (actor.kind === 'manager' || actor.kind === 'ticket'))

@@ -97,7 +97,7 @@ The picker uses the tool’s names. A tool’s list can be short: Claude can sho
 
 If Claude or Codex itself answers that it cannot use the model, the agent continues in the same session with the newest model of the same line in the picker’s list. It never goes to an older version. Two models are of one line if their IDs differ only in the version, a release date or a variant in brackets. The chat shows the change, and the new model becomes the saved choice. A Worker’s step stays open and follows the next turn. If the list has no newer model of that line, the failed turn says so and the agent waits for a choice. Other tools show their own error.
 
-If Claude, Codex or Antigravity ends a turn because the allowance of its login is used up, the failed turn says so, for example “Claude is at its usage limit. It resets on 26 December at 14:00 UTC.” If the limit covers only some models, it says “for this model”. If the tool reports no time, the text leaves it out. The conversation and the Ticket page show this sentence with the next step. Another model helps only after a limit “for this model”. The agent does not try again. A spend limit that a person must raise, and a limit whose scope is not clear, keep the tool’s own words.
+If Claude, Codex or Antigravity ends a turn because the allowance of its login is used up, the failed turn says so, for example “Claude is at its usage limit. It resets on 26 December at 14:00 UTC.” If the limit covers only some models, it says “for this model”. If the tool reports no time, the text leaves it out. If the program has [several accounts](#several-accounts-of-one-agent), the text names the account: “Claude account "Work" is at its usage limit.” The conversation and the Ticket page show this sentence with the next step. Another model helps only after a limit “for this model”. The agent does not try again. A spend limit that a person must raise, and a limit whose scope is not clear, keep the tool’s own words.
 
 If Antigravity ends a turn with another error, the conversation keeps the reason that Antigravity gives, without keys and tokens. If Antigravity gives no reason that Regular Staff can read, the turn says only that Antigravity stopped it because of an error.
 
@@ -112,6 +112,24 @@ The copy goes under `~/.local/share/panels/backends/`, and it is the last place 
 Closing the sheet does not stop an install, but no sign-in starts after it. The row in Settings then shows the install. If an install fails, the machine remembers why until it restarts. An install, its downloads included, ends after 10 minutes. What a vendor's script leaves running ends with the script, except a process that opened its own session: that one can stay.
 
 If a machine does not have the agent of a conversation, the message names that agent and the place in Settings where the person installs it. If the machine has another agent, the person can also choose another model. When home removes the conversation of a refused first message, the message stays in the recipient's chat until the person sends it again or dismisses it. Everything else in the home works.
+
+### Several accounts of one agent
+
+A person can use several of their own accounts of one agent. `server/agent_accounts/` holds their names and says which account a start uses. [Login folders](executor.md#login-folders) keep the logins apart on each machine, and no login comes to the home.
+
+- **The first account** of each agent is the login that the machine has already. The server adds it at startup with the name "Personal" and makes it the default. Its ID is the key of the agent.
+- **More accounts** get an ID that starts with `acc_`. An agent whose manifest says `accounts: 'one'` refuses a second account.
+- **A choice** can name an account or none: the settings of a Ticket, a Manager, The Boss, or an agent that reviews. None means the default account at the moment when a conversation starts.
+- **A conversation** always has an account and keeps it. A new default changes only later conversations. "Restart and retry" can name another account, because it starts a new conversation.
+- **An app that does not know accounts** sends none, and then the saved account stays while the agent stays the same. An explicit `null` goes back to the default.
+- **Names** show only while an agent has two or more accounts. Only the User can add or change an account.
+- **A name** cannot be the ID of another account, so no added account gets the name "Claude" or "codex". The `panels` command looks for a name first and for an ID second.
+- **A refresh** asks for every account that `accounts_on_machine` lists. This is the refresh in Settings, the refresh of a machine, and the read after a change of the program. The first accounts are read first. An added account that is slow or fails keeps its last card in the answer, and the answer waits at most 20 seconds for it.
+- **Older machine code** ignores the name of an account and uses the machine's own login. So the home refuses each request that names an added account there, in `server/executor/backend_control_relay.ts`.
+- **On the web**, `web/src/lib/conversation/accountCards.ts` makes one row for each account, and the model menu, the agent that reviews and the stuck task use it. An account that is not signed in on the machine is dim and says why. Another account of the same agent keeps the model and the reasoning. A Manager and The Boss save it for the next conversation, and a line above the message box says so.
+- **In Settings → Backends**, each account has its own row and menu: Rename, Make default, and Remove account for an added one. "Add account" is hidden for now. `web/src/lib/settings/addAccountIsShown.ts` is the one switch.
+
+A start is refused if the account was removed, if it is not signed in on the machine, or if the machine code is too old to keep accounts apart. The Ticket page shows the reason, and the Ticket's supervisor gets the usual alert. A move of work checks the same before it stops the agent. It reads the login from the last card of that account from that machine. No card, or a card that says "signed out", refuses the move. Some agents never say who is signed in, so a card without a word about the login lets the work move.
 
 ### Agents from an older release
 
@@ -154,6 +172,15 @@ On the selected machine, both OpenCode login commands and logout use the same st
 A model list cannot confirm a login. For Muse Code, Pi and MastraCode, the dedicated login command must offer the expected link and exit successfully. Pi and MastraCode use the ChatGPT device flow. Sign-out or executable replacement invalidates that result. Factory Droid keeps its terminal open. One supervised ACP connection checks `auth/status` for the pending attempt. Only a change from unauthenticated to authenticated confirms it. If that process never sees the change, the original deadline still ends the attempt.
 
 In Settings → Backends, each agent says once who it is signed in as on each machine, and which machines are away. Sign in leads the row while any machine is signed out, and it ticks only those machines. A quiet "…" menu holds Sign in with another account and Sign out while any machine is signed in. An agent that cannot sign out offers Sign in again there instead. Each action opens one sheet that runs on each ticked machine in turn. Another account means sign out, then sign in. A failed machine does not stop the next one. Closing the sheet cancels a sign-in still in progress. A page that goes away for good also cancels a sign-in that it started, unless the person is on the sign-in page to approve it. Sign-in covers every machine, and the page's machine choice scopes only versions and updates. When work fails because its agent is signed out, the failure offers Sign in, which opens the same sheet with only that machine ticked. The sheet says when it could not load what it needs, and when Regular Staff cannot sign in to that agent. Its text also points to Settings → Backends, for clients without the button.
+
+### How an agent gets our skills
+
+The manifest of each driver states `skills`: the folder inside the home of the agent, and `links` or `copies`. The code does not build without it. When you add an agent, start its real program in a private home with one linked skill in that folder. Make sure that the agent offers the skill to its model. An agent can skip a folder or a link and say nothing. A home folder that is set to another place can also change the result.
+
+- **fx** follows no links in its skills folder, so it gets `copies`. A copied folder holds `SKILL.md` and `.panels-copied-from`, which names the source on this machine. Each start of an fx agent updates the copies. Regular Staff changes or deletes only folders with its own marker. If a folder of a person has the name of one of our skills, the start stops with an error.
+- **MastraCode** does not read our folder without help. `server/drivers/mastracode/session.ts` adds it to the skill folders of the person's plugins. This uses parts that MastraCode does not export. If an update changes them, the agent starts without our skills, and the machine logs `MastraCode runs without skills of Regular Staff`.
+- **Letta Code** always reads `~/.letta/skills`. If `LETTA_CONFIG_DIR` names another folder, Letta misses our skills.
+- **An installed ACP agent** is not told about our folder, because Regular Staff cannot know where it reads skills. It can miss them.
 
 ## Connect an installed ACP agent
 

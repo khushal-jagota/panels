@@ -187,6 +187,7 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
   await f.core.start_conversation(
     new ConversationStartRequest({
       conversation_id,
+      account_id: null,
       model: 'model',
       workspace_folder: '/workspace',
       role_materials: new ConversationRoleMaterials({

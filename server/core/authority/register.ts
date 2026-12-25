@@ -1,4 +1,5 @@
 import { SavedKeys } from '../../connections/keys/index.ts';
+import type { SlotParticipant } from '../../measure_sources/participants.ts';
 import type { ConnectionOperations } from '../../connections/service.ts';
 import type { WatchConnections } from '../../watches/look.ts';
 import type { AskSmallAgent } from '../../small_agent/index.ts';
@@ -37,6 +38,7 @@ export interface AreaServices {
 export interface OwnedAreaContext extends Omit<AreaServices, 'identity'> {
   readonly connections?: WatchConnections & Pick<ConnectionOperations, 'only_reads'>;
   readonly small_agent?: AskSmallAgent;
+  readonly check_waits?: SlotParticipant;
   changes: ChangeSignal;
   assert_database_owned(): void;
 }
