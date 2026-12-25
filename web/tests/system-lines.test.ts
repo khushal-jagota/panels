@@ -133,7 +133,7 @@ describe("a message's system lines", () => {
   });
 
   // Risk: a steer that changes the model waits, and nothing says why or offers the switch.
-  it("a waiting steer that changes the model names the switch and offers Send now", () => {
+  it("only a waiting steer that changes the model has a line, which names the switch and offers Send now", () => {
     const actions = { running: () => true, canSteer: () => true, models: () => [], discard: () => undefined, promote: () => undefined, editHeld: () => undefined, canEditHeld: () => true } satisfies TranscriptSendActions;
     const waiting = (selection_change: { model: string; reasoning_effort: string | null } | null) => {
       const { messages: [local] } = reduceSentMessages({ messages: [], settledIds: [] }, { kind: "view", conversationId: "c", drawn: new Set(), pending: [], shownInLenses: () => ["full"],
@@ -144,9 +144,7 @@ describe("a message's system lines", () => {
     expect(html).toContain("Switches to Claude Opus 5.6 High when this turn ends");
     expect(html).toMatch(/data-conversation-held-switch[^>]*>Send now to switch</);
     expect(waiting(null)).not.toContain("data-conversation-held-switch");
-  });
-
-  it("ordinary and steered messages have no status line", () => {
+    // Ordinary and steered messages have no status line.
     expect(draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000 })).not.toContain("data-conversation-system-line");
     expect(draw({ ...base, kind: "prompt", mode: "steer", sentAtUnixMilliseconds: 1000 })).not.toContain("data-conversation-system-line");
   });
