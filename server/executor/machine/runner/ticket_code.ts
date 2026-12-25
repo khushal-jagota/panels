@@ -9,11 +9,7 @@ import {
 } from '../../../ticket_workspaces/filesystem/further_checkouts.ts';
 import { entry_stat } from '../../../ticket_workspaces/filesystem/shared.ts';
 import { unpushed_files } from '../../../ticket_workspaces/filesystem/unpushed_files.ts';
-import type {
-  TicketCodeRequest,
-  TicketCodeResult,
-  TicketPullRequest,
-} from '../../wire.generated.ts';
+import type { TicketCodeRequest, TicketCodeResult } from '../../wire.generated.ts';
 
 export interface TicketCodeDependencies {
   readonly ticket_folders: string;
@@ -21,7 +17,6 @@ export interface TicketCodeDependencies {
   readonly workspace: Pick<WorkspaceOptions, 'git_execution' | 'mirror_root'>;
   /** What the Worker of this Ticket must hear with its next message. */
   readonly tell_worker: (ticket_id: string, words: string) => Promise<void>;
-  readonly pull_requests?: (ticket_id: string) => Promise<TicketPullRequest[] | null>;
 }
 
 export async function answer_ticket_code(
@@ -50,11 +45,9 @@ export async function answer_ticket_code(
       if (notice && made.length) await tell_worker(ticket_id, notice);
       return { error: null, checkouts: [], pull_requests: null };
     }
-    const [checkouts, pull_requests] = await Promise.all([
-      prepared ? unpushed_files(folder, repository, options) : [],
-      dependencies.pull_requests?.(ticket_id) ?? null,
-    ]);
-    return { error: null, checkouts, pull_requests };
+    const checkouts = prepared ? await unpushed_files(folder, repository, options) : [];
+    // The home asks GitHub. Older machines still answer this themselves.
+    return { error: null, checkouts, pull_requests: null };
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : String(error),
