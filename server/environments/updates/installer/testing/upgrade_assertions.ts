@@ -2043,6 +2043,32 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: [0, 0],
     };
   },
+  ts_20270219_phone_message_keys(tx) {
+    // A registered phone keeps its token and its card, and stays on the direct way.
+    const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
+    if (!has('notification_live_activities')) return { read: () => null, expected: null };
+    tx.run(`INSERT INTO notification_apns_devices
+      (device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at)
+      VALUES('sorrel-phone','owner','50e1','app.example','production',2,10,20)`);
+    tx.run(`INSERT INTO notification_live_activities(device_id,push_to_start_token,update_token,updated_at)
+      VALUES('sorrel-phone','50e2','50e3',20)`);
+    return {
+      read: (sql) =>
+        sql.get(
+          `SELECT device_token,registration_version,message_key,push_to_start_token,update_token,next_attempt_at
+          FROM notification_apns_devices JOIN notification_live_activities USING(device_id)
+          WHERE device_id='sorrel-phone'`,
+        ),
+      expected: {
+        device_token: '50e1',
+        registration_version: 2,
+        message_key: null,
+        push_to_start_token: '50e2',
+        update_token: '50e3',
+        next_attempt_at: null,
+      },
+    };
+  },
 };
 
 function pending(revision: string) {
