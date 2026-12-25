@@ -1,6 +1,7 @@
 import { reviewerLabel } from '../shared/identity.ts';
 import type { CommandResult, Invocation } from '../cli/contracts.ts';
 import { send, emit, json } from '../cli/http.ts';
+import { use_ticket_account_ids } from '../agent_accounts/cli/names.ts';
 import { read_json_input } from '../cli/input.ts';
 import { scalar_text } from '../cli/text.ts';
 import type { ScheduleDetails, ScheduleGroup, ScheduleSummary } from './contracts.ts';
@@ -102,6 +103,10 @@ export async function run_schedule_command(inv: Invocation): Promise<CommandResu
   if (v.at != null) body.times = v.at.split(',');
   if (v.input_json != null || (action === 'create' && v.note == null))
     body.ticket = await read_json_input(inv, 'Ticket');
+  if (body.ticket)
+    await use_ticket_account_ids(inv, body.ticket as Record<string, unknown>, async () =>
+      action === 'edit' ? ((await send(inv, 'GET', path)).ticket?.input ?? {}) : {},
+    );
   const row = await send(inv, action === 'create' ? 'POST' : 'PATCH', path, { json_body: body });
   return emit(
     row,

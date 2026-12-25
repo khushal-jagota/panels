@@ -38,6 +38,13 @@ import { require_current_server } from './current_server.ts';
 import type { HistoryMessageRows } from '../conversation/views/contracts.ts';
 import type { MessageStatusOutcome } from '../message_delivery/status.ts';
 import { follow_move } from './work_moves.ts';
+import {
+  account_id_for,
+  home_machine_id,
+  reviewing_agent_id,
+  use_reviewer_account_ids,
+  use_ticket_account_ids,
+} from '../agent_accounts/cli/names.ts';
 
 type Body = Record<string, any>;
 const quote = (value: string, slash = false): string => {
@@ -152,7 +159,11 @@ function own_ticket(inv: Invocation): string {
     no_route: 'Only the Worker of a Ticket can do this, from its own conversation.',
   });
 }
-function approval_holder(inv: Invocation, value: string): Principal {
+async function approval_holder(
+  inv: Invocation,
+  value: string,
+  machine_id: string | null,
+): Promise<Principal> {
   const word = value.trim().toLowerCase();
   if (word === 'owner') return OWNER;
   if (word === 'chief') return CHIEF;
@@ -163,7 +174,10 @@ function approval_holder(inv: Invocation, value: string): Principal {
         'Use --holder owner, --holder chief, or --holder MANAGER_ID for an eligible reviewer.',
     });
   if (value.includes('/')) {
-    const agent = { kind: 'agent', id: value.trim() } as const;
+    const agent = {
+      kind: 'agent',
+      id: await reviewing_agent_id(inv, value.trim(), machine_id),
+    } as const;
     if (agentReviewerChoice(agent.id) === null)
       return fail_validation(inv, 'write an agent as BACKEND/MODEL/REASONING');
     return agent;
@@ -527,7 +541,9 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     fail_validation(inv, '--kickoff-title only applies while approving the brief');
   // With no --holder, the server keeps the Reviewer.
   const next_holder =
-    final_approval || v.holder == null ? undefined : approval_holder(inv, v.holder);
+    final_approval || v.holder == null
+      ? undefined
+      : await approval_holder(inv, v.holder, detail.machine_id ?? null);
   const ticket = await decide(inv, tid, {
     decision: 'approve',
     field,
@@ -575,10 +591,10 @@ async function send_back(inv: Invocation): Promise<CommandResult> {
 async function move_review(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
   const tid: string = v.ticket_id;
-  const reviewer = approval_holder(inv, v.to);
   const note = await read_text(inv, { inline: 'message', label: 'message', optional: true });
   const detail = await send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
   if (!detail.pending_proposal) fail_validation(inv, 'no proposal waits for a review');
+  const reviewer = await approval_holder(inv, v.to, detail.machine_id ?? null);
   const ticket = await send(inv, 'PATCH', `/api/tickets/${tid}`, {
     json_body: {
       stage_reviewers: { [detail.stage]: reviewer },
@@ -1034,6 +1050,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'worker-type save': {
       const record = await read_json_input(inv, 'Worker type record');
       await read_design_files(inv, record.stages);
+      // The machine is known only when a Ticket uses this type.
+      await use_reviewer_account_ids(inv, record, () => null);
       data = await send(inv, 'POST', '/api/worker-types', { json_body: record });
       return emit(data, as_json, `${scalar(data.worker_type)} saved`);
     }
@@ -1285,6 +1303,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         body.machine_id = v.machine_id;
       }
       await read_design_files(inv, body.workflow?.stages);
+      await use_ticket_account_ids(inv, body);
       data = await send(inv, 'POST', '/api/tickets', { json_body: body });
       return emit(
         data,
@@ -1347,6 +1366,10 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       if (!Object.keys(body).length)
         fail_validation(inv, 'Ticket edit input must contain at least one field');
       await read_design_files(inv, body.add_stages);
+      await use_reviewer_account_ids(inv, body, async () => {
+        const detail = await send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
+        return detail.machine_id ?? null;
+      });
       data = await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: body });
       return emit(
         data,
@@ -1442,7 +1465,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket restart-worker': {
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'restart-worker needs --backend and --model together, or neither');
-      const body =
+      const body: Body =
         v.backend != null
           ? {
               employee_backend: v.backend,
@@ -1450,6 +1473,17 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
               employee_launch_reasoning_effort: v.reasoning_effort,
             }
           : {};
+      if (v.account != null) {
+        const detail = await send(inv, 'GET', '/api/tickets', {
+          params: { detail: 'full', id: v.ticket_id },
+        });
+        body.employee_account_id = await account_id_for(
+          inv,
+          v.backend ?? detail.employee_backend,
+          v.account,
+          detail.machine_id ?? null,
+        );
+      }
       data = await send(inv, 'POST', `/api/tickets/${v.ticket_id}/restart-worker`, {
         json_body: body,
       });
@@ -1506,6 +1540,17 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       } else if (v.reasoning_effort != null) {
         fail_validation(inv, 'manager create needs --backend and --model with --reasoning-effort');
       }
+      if (v.account != null) {
+        const program =
+          v.backend ??
+          (await send(inv, 'GET', '/api/managers/launch-defaults')).employee_backend;
+        body.employee_account_id = await account_id_for(
+          inv,
+          program,
+          v.account,
+          await home_machine_id(inv),
+        );
+      }
       if (v.project != null) body.project = v.project;
       if (v.project_id != null) body.project_id = v.project_id;
       data = await send(inv, 'POST', '/api/managers', { json_body: body });
@@ -1531,18 +1576,42 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'manager configure': {
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'manager configure needs --backend and --model together');
-      if (v.backend == null) fail_validation(inv, 'manager configure needs --backend and --model');
+      if (v.backend == null && v.account == null)
+        fail_validation(inv, 'manager configure needs --backend and --model, or --account');
+      if (v.backend == null && v.reasoning_effort != null)
+        fail_validation(inv, 'manager configure needs --backend and --model with --reasoning-effort');
+      const body: Body =
+        v.backend == null
+          ? {}
+          : {
+              employee_backend: v.backend,
+              employee_launch_model: v.model,
+              employee_launch_reasoning_effort: v.reasoning_effort ?? null,
+            };
+      if (v.account != null) {
+        const detail = await send(inv, 'GET', '/api/managers', {
+          params: { detail: 'full', id: v.manager_id },
+        });
+        const program =
+          v.backend ??
+          detail.manager?.launch_configuration.employee_backend ??
+          (await send(inv, 'GET', '/api/managers/launch-defaults')).employee_backend;
+        body.employee_account_id = await account_id_for(
+          inv,
+          program,
+          v.account,
+          detail.machine_id ?? null,
+        );
+      }
       data = await send(inv, 'PUT', `/api/managers/${v.manager_id}/launch-defaults`, {
-        json_body: {
-          employee_backend: v.backend,
-          employee_launch_model: v.model,
-          employee_launch_reasoning_effort: v.reasoning_effort ?? null,
-        },
+        json_body: body,
       });
       return emit(
         data,
         as_json,
-        `${scalar(v.manager_id)} launch settings saved. They apply to the next message and do not interrupt a running turn.`,
+        v.account == null
+          ? `${scalar(v.manager_id)} launch settings saved. They apply to the next message and do not interrupt a running turn.`
+          : `${scalar(v.manager_id)} launch settings saved. A present conversation stays on its account. To continue on "${v.account}": panels manager reset ${scalar(v.manager_id)}`,
       );
     }
     case 'manager list':

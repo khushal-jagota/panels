@@ -31,7 +31,7 @@ const CREATE: Record<TicketCreateKey, string> = {
     'Who supervises it: {"kind":"manager","id":"MANAGER_ID"} or {"kind":"chief","id":"chief"}. Default: The Boss.',
   blocked_by_ticket_ids: 'Ticket ids this Ticket waits for.',
   stage_reviewers:
-    'Instead of ceiling and ceiling_holder, give every nonterminal stage id a principal (User, direct supervisor or agent) or null for None. An agent is {"kind":"agent","id":"BACKEND/MODEL/REASONING"}. MODEL and REASONING can be empty. Include at least one review. Workers must use the Brief review path.',
+    'Instead of ceiling and ceiling_holder, give every nonterminal stage id a principal (User, direct supervisor or agent) or null for None. An agent is {"kind":"agent","id":"BACKEND/MODEL/REASONING"}. For a named account, write BACKEND@ACCOUNT. MODEL and REASONING can be empty. Include at least one review. Workers must use the Brief review path.',
   ceiling: 'The first Stage that needs review. Default: Brief.',
   ceiling_holder:
     'Use {"kind":"owner","id":"owner"} or the direct supervisor from manager, or an agent as in stage_reviewers. The creator is the default only if eligible. Otherwise set ceiling_holder explicitly. It replaces the Reviewers of the Worker type. From a Worker, it replaces only the Reviewer of the Brief.',
@@ -57,7 +57,7 @@ const EDIT: Record<TicketEditKey, string> = {
   remove_stages:
     'Ids of stages to remove, ahead of the current one. If a removed stage has a review, it moves to the next stage, or to a new stage in its place.',
   stage_reviewers:
-    'Map unfinished stage ids to Reviewer principals or null. An agent is {"kind":"agent","id":"BACKEND/MODEL/REASONING"}. Only the named stages change. A pending review cannot be removed.',
+    'Map unfinished stage ids to Reviewer principals or null. An agent is {"kind":"agent","id":"BACKEND/MODEL/REASONING"}. For a named account, write BACKEND@ACCOUNT. Only the named stages change. A pending review cannot be removed.',
   expected_stage_reviewers: 'Optional plan from ticket show. An edit fails if reviews changed.',
   ceiling: 'A new review stage.',
   ceiling_holder:
