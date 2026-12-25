@@ -87,6 +87,9 @@ import { page_html_step } from './ts_20270212_page_html.ts';
 import { project_repositories_step } from './ts_20270213_project_repositories.ts';
 import { urgent_message_preference_step } from './ts_20270214_urgent_message_preference.ts';
 import { review_final_page_step } from './ts_20270215_review_final_page.ts';
+import { connections_step } from './ts_20270212_connections.ts';
+import { connection_keys_step } from './ts_20270213_connection_keys.ts';
+import { github_connection_step } from './ts_20270214_github_connection.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
 import { one_attention_step } from './ts_20270106_one_attention.ts';
@@ -242,6 +245,9 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   project_repositories_step,
   urgent_message_preference_step,
   review_final_page_step,
+  connections_step,
+  connection_keys_step,
+  github_connection_step,
   account_readings_step,
   agent_accounts_step,
   removal_notices_step,

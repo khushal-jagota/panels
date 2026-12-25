@@ -255,6 +255,7 @@ export type CommandRunEnded = {
 };
 export type CommandRunEnding =
   'exited' | 'timed_out' | 'interrupted' | 'stopped' | 'not_started' | 'failed';
+export type CommandRunIdentity = { attempt_id: string; ticket_id: string };
 export type CommandRunRequest = {
   attempt_id: string;
   bring_ticket_files?: boolean;
@@ -426,6 +427,7 @@ export type LeaseRequest = {
   command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
   github?: boolean;
+  github_relay?: boolean;
   going_to_sleep?: boolean;
   holds_old_server?: boolean;
   identity: ExecutorIdentity;
@@ -611,6 +613,12 @@ export type ServerLocation = {
   state: 'active' | 'moved';
 };
 export type ServerMoveNotice = { move_id: string };
+export type ServiceCall = {
+  body: JsonObject | null;
+  child: ChildReference | null;
+  command_run: CommandRunIdentity | null;
+  path: string;
+};
 export type StartRun = {
   bring_ticket_files?: boolean;
   canonical_skill_snapshot: CanonicalSkillSnapshot;
@@ -855,6 +863,7 @@ export interface WireTypes {
   LeaseRequest: LeaseRequest;
   LiveEventBatch: LiveEventBatch;
   LiveReadRequest: LiveReadRequest;
+  ServiceCall: ServiceCall;
   MacLocalStatus: MacLocalStatus;
   MacRuntimeManifest: MacRuntimeManifest;
   MacRuntimeSelection: MacRuntimeSelection;
@@ -906,8 +915,6 @@ export interface WireTypes {
   WritePrompt: WritePrompt;
   ServerLocation: ServerLocation;
   BackendRequest: BackendRequest;
-  TicketCodeRequest: TicketCodeRequest;
-  TicketCodeResult: TicketCodeResult;
   WorkMoveSourceRequest: WorkMoveSourceRequest;
   WorkMoveProof: WorkMoveProof;
   WorkMoveSourceResult: WorkMoveSourceResult;
@@ -920,5 +927,7 @@ export interface WireTypes {
   CommandRunCredentialValue: CommandRunCredentialValue;
   TicketFileListLine: TicketFileListLine;
   HomeEntry: HomeEntry;
+  TicketCodeRequest: TicketCodeRequest;
+  TicketCodeResult: TicketCodeResult;
 }
 export type WireRootName = keyof WireTypes;

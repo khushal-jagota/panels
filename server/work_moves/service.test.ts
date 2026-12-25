@@ -71,6 +71,7 @@ import { OWNER, CHIEF, PlannerError } from '../core/contracts.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
 
 function setup() {
   const database = fixture();
@@ -862,6 +863,7 @@ test('browser operation returns before the move, survives reread, rejects duplic
   });
   await app.register(routes, {
     database: services.database,
+    saved_keys: saved_keys_at(services.database, config.db_path),
     config,
     clock: buildClock(config),
     conversationSystem: services.system,

@@ -339,6 +339,12 @@ export function native_wire_fixtures(): WireTypes {
     BackendEvent: backend_event,
     LiveEventBatch: { events: [backend_event] },
     LiveReadRequest: { child, path: '/api/tickets', params: { limit: 2 } },
+    ServiceCall: {
+      child,
+      command_run: null,
+      path: '/api/connections/run',
+      body: { account: 'gmail' },
+    },
     WaitingConversation: waiting,
     WorkingTurn: working,
     WorkerCleanupUncertainty: cleanup_uncertainty,

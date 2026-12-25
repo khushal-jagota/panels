@@ -65,6 +65,7 @@ import { create_test_environment_runtime } from '../environments/testing/composi
 import { HttpRequestScope } from '../core/http/lifetime.ts';
 import { MAX_PENDING_HTTP_WORK_LOG_ENTRIES } from '../core/http/configuration.ts';
 import { observe_promise } from '../core/promise_observer.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
 
 const next_turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -182,6 +183,7 @@ function setup() {
     clock: new TestClock('2026-07-04T10:00:00+00:00'),
     changes: new ChangeSignal(),
     conversationSystem: new InMemoryConversationSystem(),
+    saved_keys: saved_keys_at(database, path),
     assert_database_owned() {},
   };
   configure_conversation_start(database, { db_path: path, workspace_root: dirname(path) });

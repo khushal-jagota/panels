@@ -1,3 +1,4 @@
+import { connection_paths } from '../connections/vault.ts';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,7 +77,7 @@ const refused: Record<string, readonly RouteCase[]> = {
       '/api/credentials',
       { scheme: 'local', name: 'Test', auth_kind: 'bearer', secret: 'sample' },
     ],
-    ['PUT', '/api/credentials/sample/secret', { expected_revision: 1, secret: 'sample' }],
+    ['PUT', '/api/credentials/sample/values/token', { expected_revision: 1, value: 'sample' }],
     ['PATCH', '/api/credentials/sample', { name: 'Sample', expected_revision: 1 }],
     ['DELETE', '/api/credentials/sample'],
     ['POST', '/api/credentials/requests', {}],
@@ -177,11 +178,11 @@ test('the demo has no Apple keys or machine credentials and serves offline machi
   vi.stubEnv('PLAN_APNS_TEAM_ID', 'EXAMPLETEAM');
   try {
     expect(demoConfig(dir, 0, 'a'.repeat(40)).apns).toBeNull();
-    expect(existsSync(config.credential_key_path)).toBe(false);
+    expect(existsSync(connection_paths(config.db_path).key)).toBe(false);
     const database = new BetterSqlite3(config.db_path, { readonly: true });
     try {
       expect(database.prepare('SELECT * FROM machine_executor_credentials').all()).toEqual([]);
-      expect(database.prepare('SELECT * FROM credentials').all()).toEqual([]);
+      expect(database.prepare('SELECT * FROM connection_keys').all()).toEqual([]);
     } finally {
       database.close();
     }

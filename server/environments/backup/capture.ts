@@ -9,6 +9,10 @@ import {
 } from '../../core/database/index.ts';
 import { parseIsoDatetime } from '../../core/clock.ts';
 import {
+  CONNECTIONS_DATABASE_FILE,
+  CONNECTIONS_DIRECTORY,
+} from '../../connections/configuration.ts';
+import {
   alarm_backup_integrity_failure,
   alarm_update_snapshot_failure,
 } from './integrity_alarm.ts';
@@ -52,6 +56,7 @@ export async function managed_file_roots(
     files: join(parent, 'files'),
     'worker-settings': join(parent, 'worker-settings'),
     skills: join(parent, 'skills'),
+    connections: join(parent, CONNECTIONS_DIRECTORY),
   };
 }
 
@@ -69,7 +74,8 @@ async function capture_managed_files(
   destination: string,
 ): Promise<ManagedFilesEvidence | undefined> {
   const roots = await managed_file_roots(source);
-  const present: string[] = [];
+  const logins = join(dirname(await resolved_path(source)), CONNECTIONS_DATABASE_FILE);
+  const present: Exclude<ManagedRootName, 'files'>[] = [];
   for (const name of ['worker-settings', 'skills'] as const) {
     try {
       await fs.stat(roots[name]);
@@ -83,12 +89,17 @@ async function capture_managed_files(
         throw error;
     }
   }
+  if (await is_file(logins)) present.push('connections');
   if (!present.length) return undefined;
   await fs.mkdir(destination, { recursive: true });
   const manifest: ManagedFilesManifest = {};
-  for (const name of present as Exclude<ManagedRootName, 'files'>[]) {
+  for (const name of present) {
     const target = join(destination, name);
-    await copy_managed_tree(roots[name], target);
+    if (name === 'connections') {
+      // The connector can write during the copy. The key is left out, so these logins stay sealed.
+      await fs.mkdir(target);
+      await onlineBackup(logins, join(target, basename(logins)));
+    } else await copy_managed_tree(roots[name], target);
     manifest[name] = await relative_manifest(target);
   }
   const bytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');
