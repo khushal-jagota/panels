@@ -1,3 +1,4 @@
+import type { ProgramAccess } from '../../agent_access/contracts.ts';
 import type { QuotedMessage } from '../../message_delivery/data/moved_messages.ts';
 import type { ToldStages } from '../record/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
@@ -116,8 +117,8 @@ export interface ConversationCoreOptions {
   readonly publish_event?: (event: StoredConversationEvent) => void;
   readonly publish_frame?: (conversation_id: string, frame: ConversationLiveTailFrame) => void;
   readonly publish_status_changed?: (conversation_id: string) => void;
-  /** Whether the owner's Dangerous mode is on now. Absent means off. */
-  readonly dangerous_mode?: () => boolean;
+  /** What the User lets this agent program do now. Absent means a question first. */
+  readonly program_access?: (program: string) => ProgramAccess;
   readonly emit_change?: () => void;
   readonly save_attempt?: SaveAttempt;
   readonly require_runtime_ownership?: () => void;

@@ -335,7 +335,7 @@ export class AcpEvents {
     const ask_id = `${tool.toolCallId}:${++this.asks_raised}`;
     const answer = new Deferred<RequestPermissionResponse>();
     const { detail, offered, withheld } = permission_scope(params);
-    // The child accepts a withheld choice. The home lets only Dangerous mode send one.
+    // The child accepts a withheld choice. The home lets only full access send one.
     turn.parked_asks.set(ask_id, {
       answer,
       request_id: id,

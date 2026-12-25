@@ -9,7 +9,8 @@ import {
   SCHEMA_STEPS,
   select_schema_steps,
 } from '../../../../core/database/schema_steps/contracts.ts';
-import { read_dangerous_mode } from '../../../../dangerous_mode/data.ts';
+import { BUILT_IN_MANIFESTS } from '../../../../drivers/built_in_manifests.ts';
+import { read_agent_access } from '../../../../agent_access/index.ts';
 import { HOME_MACHINE_ID } from '../../../../execution_identity.ts';
 import { read_work_activity } from '../../../../measure_sources/work_activity.ts';
 import { read_resume_attempt } from '../../../../tickets/data/step_attempts.ts';
@@ -76,7 +77,8 @@ const assertions: Record<string, UpgradeAssertion> = {
   },
   ts_20261223_dangerous_mode(tx) {
     assert.equal(tx.get("SELECT 1 FROM sqlite_schema WHERE name='dangerous_mode'"), undefined);
-    return { read: read_dangerous_mode, expected: { enabled: false, changed_at: null } };
+    // A later step replaces the table, so its result covers this one.
+    return { read: () => null, expected: null };
   },
   ts_20261224_simulator_keys(tx) {
     tx.run(
@@ -1957,6 +1959,28 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: {
         tickets: before,
         plan: ['SEARCH tickets USING INDEX idx_tickets_machine_id (machine_id=?)'],
+      },
+    };
+  },
+  ts_20270219_agent_access(tx) {
+    // A switch that is on gives full access to each program that it reached. A home from before the
+    // switch counts as off.
+    const had_switch = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='dangerous_mode'");
+    if (had_switch)
+      tx.run('INSERT OR REPLACE INTO dangerous_mode(id,enabled,changed_at) VALUES(1,1,7)');
+    return {
+      read: (sql) => ({
+        access: read_agent_access(sql).map(({ program, access }) => `${program}: ${access}`),
+        changed: sql.all('SELECT DISTINCT changed_at FROM agent_access'),
+        old: sql.get("SELECT 1 FROM sqlite_schema WHERE name='dangerous_mode'"),
+      }),
+      expected: {
+        access: BUILT_IN_MANIFESTS.map(({ driver_kind, manifest: { access } }) => {
+          const reached = had_switch && access?.choice !== 'always_asks';
+          return `${driver_kind}: ${reached ? 'full' : (access?.starts_with ?? 'ask_first')}`;
+        }),
+        changed: had_switch ? [{ changed_at: 7 }] : [],
+        old: undefined,
       },
     };
   },

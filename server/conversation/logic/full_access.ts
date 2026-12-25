@@ -2,7 +2,7 @@ import type { PermissionAskOption } from '../events.ts';
 
 const ALLOW_KINDS_IN_ORDER = ['allow_once', 'allow_always', 'allow_plan_bypass'];
 
-export function dangerous_mode_option_id(ask: {
+export function full_access_option_id(ask: {
   readonly options: readonly PermissionAskOption[];
   readonly withheld_options: readonly PermissionAskOption[];
 }): string | null {

@@ -123,7 +123,7 @@ export async function take_backend_event_with_receipt(
   let drain = false;
   let applied = false;
   let lost_background_tasks: readonly string[] = [];
-  let dangerous_mode_answer: { ask_id: string; option_id: string } | null = null;
+  let full_access_answer: { ask_id: string; option_id: string } | null = null;
   const background_task_news =
     event instanceof BackgroundTaskStarted ||
     event instanceof BackgroundTaskEnded ||
@@ -285,7 +285,7 @@ export async function take_backend_event_with_receipt(
             event instanceof TurnEnded
               ? host.options.store.open_requests(state.record.conversation_id)
               : [],
-            event instanceof PermissionAskRaised && (host.options.dangerous_mode?.() ?? false),
+            event instanceof PermissionAskRaised && answers.has_full_access(host, state),
           )
         : {
             payloads: [],
@@ -473,8 +473,8 @@ export async function take_backend_event_with_receipt(
     if (!result.taken) return result;
     applied = true;
     const asked = interpreted.payloads[0];
-    if (asked instanceof PermissionAskedEventPayload && asked.dangerous_mode_option_id !== null)
-      dangerous_mode_answer = { ask_id: asked.ask_id, option_id: asked.dangerous_mode_option_id };
+    if (asked instanceof PermissionAskedEventPayload && asked.full_access_option_id !== null)
+      full_access_answer = { ask_id: asked.ask_id, option_id: asked.full_access_option_id };
     if (agent_acted) state.background_tasks_stopped_since_the_agent_last_acted.clear();
     if (model_notice !== null) {
       replaced_model = { previous: failed_model!, selection: replacement!.selection! };
@@ -565,23 +565,23 @@ export async function take_backend_event_with_receipt(
         error,
       );
     }
-  if (dangerous_mode_answer !== null) answer_by_dangerous_mode(host, state, dangerous_mode_answer);
+  if (full_access_answer !== null) answer_by_full_access(host, state, full_access_answer);
   if (drain) host.schedule_drain(state);
   return accepted;
 }
 
-/** The ask was recorded with Dangerous mode's choice. Answer it after this event's lease. */
-function answer_by_dangerous_mode(
+/** The ask was recorded with the choice of full access. Answer it after this event's lease. */
+function answer_by_full_access(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   answer: { ask_id: string; option_id: string },
 ): void {
   const conversation_id = state.record.conversation_id;
   void answers
-    .answer_by_dangerous_mode(host, conversation_id, answer.ask_id, answer.option_id)
+    .answer_by_full_access(host, conversation_id, answer.ask_id, answer.option_id)
     .catch((error: unknown) =>
       console.error(
-        `dangerous mode release failed conversation_id=${conversation_id} ask_id=${answer.ask_id}`,
+        `full access release failed conversation_id=${conversation_id} ask_id=${answer.ask_id}`,
         error,
       ),
     );

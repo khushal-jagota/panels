@@ -1,0 +1,35 @@
+import type { SchemaStepBody } from './contracts.ts';
+
+/** The programs that the one switch reached. The others had full access without it. */
+const REACHED = [
+  'opencode',
+  'kilo',
+  'qoder',
+  'vibe',
+  'hermes_agent',
+  'grok_build',
+  'copilot',
+  'oh_my_pi',
+  'fx',
+  'kimi_code',
+  'cline',
+  'factory_droid',
+  'letta',
+  'mastracode',
+  'maki',
+  'installed_acp',
+];
+/** One value for each agent program in place of one switch. No row means how the program starts. */
+export const agent_access_step: SchemaStepBody = {
+  revision: 'ts_20270219_agent_access',
+  apply(tx) {
+    tx.run(
+      "CREATE TABLE agent_access (program TEXT PRIMARY KEY, access TEXT NOT NULL CHECK (access IN ('full','ask_first')), changed_at INTEGER NOT NULL)",
+    );
+    for (const program of REACHED)
+      tx.run(
+        `INSERT INTO agent_access(program,access,changed_at) SELECT '${program}','full',changed_at FROM dangerous_mode WHERE enabled=1`,
+      );
+    tx.run('DROP TABLE dangerous_mode');
+  },
+};

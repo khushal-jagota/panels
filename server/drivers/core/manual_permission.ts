@@ -5,7 +5,7 @@ import {
 } from '../../conversation/backends/contracts.ts';
 import { PermissionAskOption } from '../../conversation/events.ts';
 
-// Dangerous mode automatically selects allow_once, even from withheld_options.
+// Full access automatically selects allow_once, even from withheld_options.
 // These drivers require an explicit answer for the lifetime of the request.
 export function manual_permission(title: string, detail: string | null) {
   const options = [

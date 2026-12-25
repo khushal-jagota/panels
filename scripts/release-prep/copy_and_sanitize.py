@@ -51,7 +51,9 @@ SANITIZE = ([
     ("executor_child_assignments", "DELETE FROM executor_child_assignments"),
     ("machine_runs", "DELETE FROM machine_runs"),
     ("measure_sources", "UPDATE measure_sources SET enabled=0 WHERE enabled=1"),
-    ("dangerous_mode", "UPDATE dangerous_mode SET enabled=0 WHERE enabled=1"),
+    *([("agent_access", "DELETE FROM agent_access")] if "agent_access" in tables else [
+        ("dangerous_mode", "UPDATE dangerous_mode SET enabled=0 WHERE enabled=1"),
+    ]),
     ("notification_live_activity_events", "DELETE FROM notification_live_activity_events"),
     ("conversation_child_custody", "DELETE FROM conversation_child_custody"),
     ("conversation_background_tasks", "DELETE FROM conversation_background_tasks"),

@@ -35,6 +35,7 @@ import {
   SessionLoadFailed,
   BackendAdapterError,
 } from '../backends/contracts.ts';
+import { has_full_access } from './answers.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import {
   PromptDeliveryRefusalReason as R,
@@ -90,7 +91,7 @@ import { ConversationRecord } from '../record/contracts.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
-export const child_dangerous_mode = new WeakMap<BackendChild, boolean>();
+export const child_full_access = new WeakMap<BackendChild, boolean>();
 function result(values: Partial<DeliveryAttempt> = {}): DeliveryAttempt {
   return {
     refusal_reason: null,
@@ -184,7 +185,7 @@ async function ensure_child(
     // An older machine does not know an account, so the first one is not named.
     ...(account.account_id === program ? {} : { account_id: account.account_id }),
     ...message.selection_change,
-    dangerous_mode: host.options.dangerous_mode?.() ?? false,
+    dangerous_mode: has_full_access(host, state),
   });
   const instance = host.options.backend_registry.require_live(resolved.backend_key);
   const sink = host.make_sink(state);
@@ -194,7 +195,7 @@ async function ensure_child(
     event_sink: sink,
     message_files: host.options.message_files,
   });
-  child_dangerous_mode.set(child, resolved.dangerous_mode);
+  child_full_access.set(child, resolved.dangerous_mode);
   const retained = host.retained_run(state);
   if (retained === null) throw new BackendSpawnFailed('Backend did not retain its run identity');
   state.retained_child_reference = retained.reference;
@@ -579,10 +580,10 @@ export async function deliver_prompt(
     // These backends take no steer, so restarting the child for this message cuts no turn short.
     if (
       had_child &&
-      planner?.capabilities.sessions.fixesDangerousModeAtStart &&
-      child_dangerous_mode.get(child) !== (host.options.dangerous_mode?.() ?? false)
+      planner?.capabilities.sessions.fixesAccessAtStart &&
+      child_full_access.get(child) !== has_full_access(host, state)
     )
-      throw new NeedsRebind(`${planner.driver_kind} restarts so the Dangerous mode switch applies`);
+      throw new NeedsRebind(`${planner.driver_kind} restarts so its access applies`);
     if (had_child && planner !== null) {
       const current = selection_of(child);
       const plan = planner.plan_selection_transition({

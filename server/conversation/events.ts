@@ -520,11 +520,11 @@ export class PermissionAskedEventPayload {
   readonly detail: string | null;
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
-  /** Allow choices that Panels does not show. Only Dangerous mode can choose one. */
+  /** Allow choices that Panels does not show. Only full access can choose one. */
   readonly withheld_options: readonly PermissionAskOption[];
-  /** The choice Dangerous mode made when this ask was recorded. Panels answers with it at once,
+  /** The choice that full access made when this ask was recorded. Panels answers with it at once,
    * so the ask waits for no one and raises no alert. */
-  readonly dangerous_mode_option_id: string | null;
+  readonly full_access_option_id: string | null;
   constructor(values: {
     ask_id: string;
     title: string;
@@ -532,7 +532,7 @@ export class PermissionAskedEventPayload {
     reason?: string | null;
     options: readonly PermissionAskOption[];
     withheld_options?: readonly PermissionAskOption[];
-    dangerous_mode_option_id?: string | null;
+    full_access_option_id?: string | null;
   }) {
     this.ask_id = values.ask_id;
     this.title = values.title;
@@ -540,7 +540,7 @@ export class PermissionAskedEventPayload {
     this.reason = values.reason ?? null;
     this.options = values.options;
     this.withheld_options = values.withheld_options ?? [];
-    this.dangerous_mode_option_id = values.dangerous_mode_option_id ?? null;
+    this.full_access_option_id = values.full_access_option_id ?? null;
   }
 }
 
@@ -552,21 +552,22 @@ export class PermissionAnsweredEventPayload {
   readonly answer_id: string | null;
   /** The caller's own name for this answer. A repeat with the same name gets this row back. */
   readonly operation_id: string | null;
-  readonly answered_by_dangerous_mode: boolean;
+  /** Null: a person answered. The older name is on answers from before each program had its choice. */
+  readonly answered_by: 'full_access' | 'dangerous_mode' | null;
   constructor(values: {
     ask_id: string;
     option_id: string;
     fate?: AnswerFate;
     answer_id?: string | null;
     operation_id?: string | null;
-    answered_by_dangerous_mode?: boolean;
+    answered_by?: 'full_access' | 'dangerous_mode' | null;
   }) {
     this.ask_id = values.ask_id;
     this.option_id = values.option_id;
     this.fate = values.fate === undefined ? AnswerFate.applied : values.fate;
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
-    this.answered_by_dangerous_mode = values.answered_by_dangerous_mode ?? false;
+    this.answered_by = values.answered_by ?? null;
   }
 }
 
@@ -579,10 +580,10 @@ export class AnswerAppliedEventPayload {
 }
 
 /**
- * Dangerous mode did not answer an ask that it claimed: the switch went off first, or the answer
+ * Full access did not answer an ask that it claimed: the choice changed first, or the answer
  * failed. From here the ask waits for a person, with its alert and Review card.
  */
-export class DangerousModeReleasedEventPayload {
+export class FullAccessReleasedEventPayload {
   readonly kind = ConversationEventKind.dangerous_mode_released;
   readonly ask_id: string;
   constructor(values: { ask_id: string }) {
@@ -848,7 +849,7 @@ export type ConversationEventPayload =
   | ToolCallFinishedEventPayload
   | PermissionAskedEventPayload
   | AnswerAppliedEventPayload
-  | DangerousModeReleasedEventPayload
+  | FullAccessReleasedEventPayload
   | PermissionAnsweredEventPayload
   | UserInputRequestedEventPayload
   | UserInputAnsweredEventPayload

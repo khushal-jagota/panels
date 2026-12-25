@@ -400,7 +400,7 @@ export function conversation_event_payload_from_canonical_json(
           stored.withheld_options === undefined
             ? []
             : permission_options(stored, 'withheld_options'),
-        dangerous_mode_option_id: optionalText(stored, 'dangerous_mode_option_id'),
+        full_access_option_id: optionalText(stored, 'dangerous_mode_option_id'),
       });
     case 'permission_answered':
       return new E.PermissionAnsweredEventPayload({
@@ -409,12 +409,17 @@ export function conversation_event_payload_from_canonical_json(
         fate: choice(stored.fate === undefined ? 'applied' : stored.fate, AnswerFate, 'AnswerFate'),
         answer_id: stored.answer_id as string | null | undefined,
         operation_id: stored.operation_id as string | null | undefined,
-        answered_by_dangerous_mode: stored.answered_by_dangerous_mode === true,
+        answered_by:
+          stored.answered_by_full_access === true
+            ? 'full_access'
+            : stored.answered_by_dangerous_mode === true
+              ? 'dangerous_mode'
+              : null,
       });
     case 'answer_applied':
       return new E.AnswerAppliedEventPayload({ answer_id: text(stored, 'answer_id') });
     case 'dangerous_mode_released':
-      return new E.DangerousModeReleasedEventPayload({ ask_id: text(stored, 'ask_id') });
+      return new E.FullAccessReleasedEventPayload({ ask_id: text(stored, 'ask_id') });
     case 'user_input_requested':
       return new E.UserInputRequestedEventPayload({
         request_id: text(stored, 'request_id'),
@@ -709,9 +714,9 @@ export function conversation_event_payload_json_object(
         ...(payload.withheld_options.length === 0
           ? {}
           : { withheld_options: payload.withheld_options.map(stored_permission_option) }),
-        ...(payload.dangerous_mode_option_id === null
+        ...(payload.full_access_option_id === null
           ? {}
-          : { dangerous_mode_option_id: payload.dangerous_mode_option_id }),
+          : { dangerous_mode_option_id: payload.full_access_option_id }),
       };
     case 'permission_answered':
       return {
@@ -719,7 +724,7 @@ export function conversation_event_payload_json_object(
         option_id: payload.option_id,
         ...(payload.answer_id === null ? {} : { fate: payload.fate, answer_id: payload.answer_id }),
         ...(payload.operation_id === null ? {} : { operation_id: payload.operation_id }),
-        ...(payload.answered_by_dangerous_mode ? { answered_by_dangerous_mode: true } : {}),
+        ...(payload.answered_by === null ? {} : { [`answered_by_${payload.answered_by}`]: true }),
       };
     case 'answer_applied':
       return { answer_id: payload.answer_id };

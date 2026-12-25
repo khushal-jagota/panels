@@ -148,7 +148,7 @@ export class LettaChild implements BackendChild {
       'local',
       ...(start.model ? ['--model', start.model] : []),
       '--permission-mode',
-      // Dangerous mode: Letta Code's own full access. Otherwise require explicit consent.
+      // Letta Code has its own full access. Otherwise require explicit consent.
       start.dangerous_mode ? 'unrestricted' : 'standard',
       '-p',
       '--input-format',
