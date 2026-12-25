@@ -86,7 +86,11 @@ class InventedConnector implements Connector {
       return data({ status: 'connected', appId: id });
     }
     if (path === '/api/custom-mcp') return data(method === 'GET' ? [] : { service: 'invented' });
-    if (path.endsWith('/sync')) return data({});
+    if (path.endsWith('/sync')) return data(this.accepts ? {} : { syncError: 'no' });
+    if (method === 'DELETE') {
+      this.logins.delete(sent.connectionName);
+      return data({});
+    }
     if (path.endsWith('/connect/custom-credential')) {
       const id = 'login-' + (this.logins.size + 1);
       this.logins.set(id, { key: this.key, service: 'invented' });
@@ -205,6 +209,10 @@ async function home() {
 
 test('an action reaches the service only as the permissions of its account say', async () => {
   const { operations, connector, sent, call, agent, connect, card } = await home();
+  connector.accepts = false;
+  expect((await connect()).json().error.message).toBe('The service did not accept this key.');
+  expect(connector.logins.size).toBe(0);
+  connector.accepts = true;
   const connected = await connect();
   expect(connected.statusCode, connected.body).toBe(200);
   const { account_id: account, permission } = connected.json();

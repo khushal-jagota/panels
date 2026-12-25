@@ -27,7 +27,11 @@ A Mac app that is too old for its home shows “Update Regular Staff” in place
 
 A problem or version interrupts at once. After the interruption, the same step can return. Defer the next step until the app opens again. A width change or a new screen keeps the same choice.
 
-Keep the × visible on setup and cleanup steps, even on touch screens. Dismissal permanently hides that request on the device. Keep the action in Settings. Give each device its own stable request ID. Problems and versions have no ×.
+Keep the × visible on setup and cleanup steps, even on touch screens. Dismissal permanently hides that request on the device. Keep the action in Settings. Give each device its own stable request ID. Versions have no ×. A problem has none either, except a stopped connection.
+
+## A stopped connection
+
+A connected service that signed out shows a problem card. One account: “Gmail stopped”, and a press opens its sign-in. Two or more: “2 services stopped”, and a press opens Settings, Connections and lights the rows. The × hides the card on this device for those accounts. If one of them works again and stops later, the card shows again. `web/src/lib/connections/stopped.ts` holds the rule.
 
 ## The sticker offer
 
@@ -44,7 +48,7 @@ Every card shows a felt scene, with its words on the empty wall. The images are 
 | Small step or cleanup | 72 px | 80 px | Rail surface, 56 px tile on web or 62 px on iPhone |
 | Quiet notice | 72 px | 80 px | Rail surface without a picture |
 
-A scene carries its own light, so it looks the same in the dark and light themes. Every large problem uses the Can’t reach scene: offline, a failed update and a machine that did not update. An agent of the setup that did not install is a slim card without a picture. Refresh uses the Update scene. On hover, the picture grows to 105%.
+A scene carries its own light, so it looks the same in the dark and light themes. The large problems offline, a failed update and a machine that did not update use the Can’t reach scene. A stopped connection has a scene of its own, and so do two or more. An agent of the setup that did not install is a slim card without a picture. Refresh uses the Update scene. On hover, the picture grows to 105%.
 
 The browser loads the two connection scenes at the start, because a lost server cannot send them. The Mac app carries every picture in its own bundle.
 

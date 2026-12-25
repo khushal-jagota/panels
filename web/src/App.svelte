@@ -24,6 +24,7 @@
   import BoardRoute from "./routes/BoardRoute.svelte";
   import AddIPhone from "./components/AddIPhone.svelte";
   import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
+  import { showStoppedCard } from "./lib/connections/stopped";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ShellStatus from "./components/ShellStatus.svelte";
@@ -32,6 +33,7 @@
   import UpdateConfirm from "./components/UpdateConfirm.svelte";
   import LinkHover from "./components/LinkHover.svelte";
   import { startPagesAhead } from "./lib/pagesAhead";
+  import ConnectSheet from "./components/connections/ConnectSheet.svelte";
   import SignInSheetHost from "./components/settings/SignInSheetHost.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { updateRoute } from "./lib/updates/route";
@@ -261,6 +263,8 @@
     offerStickers(presented.managers.filter(manager => !manager.settled), sidebar.dismiss);
   });
   $effect(() => stickerOfferShown($sidebar));
+  const connections = createQuery(() => queries.connections());
+  $effect(() => { if (connections.data) showStoppedCard(connections.data.accounts); });
   let route = $state<ShellDestination>(parseRoute());
   let reviewTicket = $state<string | null>(null);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
@@ -499,6 +503,7 @@
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />
 <LinkHover />
 <SignInSheetHost />
+<ConnectSheet />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
 <ShortcutSheet />
 <Tooltip />

@@ -69,8 +69,17 @@ export function resolve_account(sql: ReadSql, named: string): AccountRow {
   );
 }
 export function public_account(row: AccountRow): ConnectionAccount {
-  const { account_id, service, service_name, name, auth_type, permission, state, stopped_at } = row;
-  return { account_id, service, service_name, name, auth_type, permission, state, stopped_at };
+  return {
+    account_id: row.account_id,
+    service: row.service,
+    service_name: row.service_name,
+    name: row.name,
+    auth_type: row.auth_type,
+    permission: row.permission,
+    state: row.state,
+    stopped_at: row.stopped_at,
+    updated_at: row.updated_at,
+  };
 }
 export function insert_account(tx: TransactionSql, row: AccountRow): void {
   const columns = Object.keys(row);

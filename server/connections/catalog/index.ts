@@ -1,13 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { PlannerError } from '../../core/contracts.ts';
 import type { CatalogService, ServiceCatalog } from '../../shared/connections.ts';
+import { GROUPS, SUGGESTED } from './suggested.ts';
 import { SIGN_IN_ADDRESSES } from './sign_in_addresses.ts';
 
 let loaded: { catalog: ServiceCatalog; by_service: Map<string, CatalogService> } | undefined;
 function load() {
   if (!loaded) {
     const text = readFileSync(new URL('./services.json', import.meta.url), 'utf8');
-    const catalog = JSON.parse(text) as ServiceCatalog;
+    const listed = JSON.parse(text) as Pick<ServiceCatalog, 'categories' | 'services'>;
+    const catalog = { ...listed, suggested: SUGGESTED, groups: GROUPS };
     const by_service = new Map(catalog.services.map((service) => [service.service, service]));
     loaded = { catalog, by_service };
   }

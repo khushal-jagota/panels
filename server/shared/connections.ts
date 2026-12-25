@@ -19,6 +19,10 @@ export interface CatalogService {
 export interface ServiceCatalog {
   categories: string[];
   services: CatalogService[];
+  /** The services that a person sees first. */
+  suggested: string[];
+  /** The categories that the page offers, each with the services that stand first in it. */
+  groups: Array<{ name: string; first: string[] }>;
 }
 export interface ConnectionAccount {
   account_id: string;
@@ -30,6 +34,7 @@ export interface ConnectionAccount {
   permission: ConnectionPermission;
   state: AccountState;
   stopped_at: number | null;
+  updated_at: number;
 }
 export interface ConnectionTool {
   tool: string;

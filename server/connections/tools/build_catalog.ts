@@ -54,7 +54,7 @@ services.sort((a, b) => a.name.localeCompare(b.name, 'en'));
 for (const service of Object.keys(SIGN_IN_ADDRESSES))
   if (!services.some((known) => known.service === service))
     throw new Error(`No service has the sign-in address of ${service}`);
-const catalog: ServiceCatalog = { categories, services };
+const catalog: Pick<ServiceCatalog, 'categories' | 'services'> = { categories, services };
 writeFileSync(
   fileURLToPath(new URL('../catalog/services.json', import.meta.url)),
   `{"categories":${JSON.stringify(categories)},"services":[\n${catalog.services
