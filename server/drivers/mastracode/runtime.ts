@@ -63,7 +63,11 @@ async function discover(host: Host, executable: string, signal: AbortSignal) {
       typeof id === 'string' ? [model({ model_id: id, display_name: id })] : [],
     );
     if (!models.length)
-      return answer({ diagnoses: ['Sign in through MastraCode on this machine.'] });
+      return answer({
+        diagnoses: [
+          home_key ? 'MastraCode listed no models.' : 'Sign in through MastraCode on this machine.',
+        ],
+      });
     return answer({ models, complete: true });
   } finally {
     await rm(cwd, { recursive: true, force: true });
