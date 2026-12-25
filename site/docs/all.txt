@@ -6,6 +6,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): An app that runs many AI agents for you, and brings you only what needs you.
 - Install it (https://regularstaff.com/docs/install-it): On a Mac, download the app and press Set up. You need no terminal.
 - Your first piece of work (https://regularstaff.com/docs/your-first-piece-of-work): Give your agents one small real task, ask to see the plan, and answer what comes back.
+- Connections (https://regularstaff.com/docs/connections): Connect an account once, and decide what your agents must ask you about.
 - Who does what (https://regularstaff.com/docs/who-does-what): You, The Boss, Managers and Workers: who does which part, and whom to write to.
 - The Boss (https://regularstaff.com/docs/the-boss): The agent at the top. You do not have to know where work belongs.
 - Managers (https://regularstaff.com/docs/managers): An agent that looks after one line of work, so that you do not have to carry it all yourself.
@@ -31,7 +32,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Schedules (https://regularstaff.com/docs/schedules): Ask one time, say when, and the job starts without you.
 - Shortcuts (https://regularstaff.com/docs/shortcuts): The keys, so that you can work without the mouse.
 - AI accounts (https://regularstaff.com/docs/ai-accounts): The AI account that you have is enough. Sign in with it, and choose which model does which job.
-- Connections (https://regularstaff.com/docs/connections): Connect an account once, and decide what your agents must ask you about.
+- Several accounts (https://regularstaff.com/docs/several-accounts): Keep two or more Claude or Codex accounts side by side, and choose which one does the work.
 - Permissions (https://regularstaff.com/docs/permissions): What an agent can reach on your computer, and how to give it less.
 - Privacy and security (https://regularstaff.com/docs/privacy-and-security): Who can see your work, what leaves your computer, and what reaches us.
 - Backups (https://regularstaff.com/docs/backups): What Regular Staff saves each night, and what you must keep yourself.
@@ -63,6 +64,8 @@ All that waits for you is in one place, so you do not have to watch each agent.
 1. **See if it is for you.** What Regular Staff is says why it exists and what you need.
 2. **Put it on your computer.** On a Mac, it is one download. Install it takes you through it.
 3. **Give it one small real task.** Your first piece of work helps you to choose one, and to answer what comes back.
+
+Connect GitHub or your mail, and your agents can do the job there, not only write about it. Connections shows how.
 
 ## Then learn two things
 
@@ -117,6 +120,8 @@ You write to The Boss: "Let people reset their password from the app."
 5. The change goes into your code, and the Worker is done.
 
 You asked once and made two decisions. In between, you did something else.
+
+Your agents can also work with your mail, your calendar or your code on GitHub. You connect an account once, every agent can use it, and you decide what must wait for you.
 
 ## You choose when work stops for you
 
@@ -258,6 +263,82 @@ Open the page of The Boss. If your task waits, it says why: an agent is not read
 
 ---
 
+# Connections
+
+Address: https://regularstaff.com/docs/connections
+
+Connections lets your agents use your mail, your calendar, your code on GitHub and other services. You connect an account once, every agent can use it, and you decide what must wait for you. Regular Staff uses the login for the agent and does not give it to the agent.
+
+## Why it exists
+
+Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without your mail can only write the text. You copy it, paste it and send it yourself. With your mail connected, the agent sends it, and you can have it ask you first.
+
+## Connect an account
+
+Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account. A machine that you added keeps a copy of the login, so its agents can use it for a time while your home is off.
+
+An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
+
+- **Google.** The first time, the app takes you through four steps, partly on a Google page. You do them once for each Google account, for Gmail, Calendar and Drive.
+- **GitHub.** The screen shows a code. Press **Open GitHub** and type the code there. `git` and `gh` then work for your agents on every computer. This is for github.com only.
+- **Slack.** Paste a key, or sign in with an app that you make.
+- **Not in the list.** Choose **Something else** and give the address of its MCP server.
+
+## When an agent must ask
+
+A new account starts on **Ask before changes**. The agent reads your mail without a question. Before it sends the email to Sam, a card shows you what goes out and to whom. The card is in the chat and in Review.
+
+| Answer | What happens |
+| --- | --- |
+| **Allow once** | This one email goes out. |
+| **Always allow** | Every agent can now send email with this account without asking. |
+| **Always allow everything in Gmail** | Nothing asks for this account any more. |
+| **No** | The email does not go out. |
+
+**GitHub is different. It starts on "No permissions", which means that nothing asks. It does not mean that agents can do nothing: they can push your code without a question.** If you want to be asked, change it to **Ask before changes**.
+
+## Choose how much asks
+
+Each account has one of three settings:
+
+| Setting | What happens |
+| --- | --- |
+| **No permissions** | Nothing asks. The agent can read, send, change and delete. |
+| **Ask before changes** | Reading goes ahead. A change asks first. A tool that may change something counts as a change. |
+| **Custom** | You set each tool to **Allow**, **Ask first** or **Off**. A tool that is Off is blocked. |
+
+For your mail, this can mean that agents read freely and ask before they send, and the tool that deletes is Off.
+
+The Boss can change what an account allows too. The change applies at once, the chat shows it, and you can press **Undo**. Only you can answer a card.
+
+**Dangerous mode for connections** stops the questions for all accounts at once. A tool that is Off stays blocked. Only you can turn it on, and it is separate from the Dangerous mode in Permissions.
+
+An agent can also save a script that watches an account. Through the connection, the script can only read.
+
+## Charts that update themselves
+
+Say you want to see the orders of your shop by week. Connect your shop here. Then ask your Manager:
+
+> Show the orders of our shop by week on your page.
+
+The Manager writes a small script that reads the orders through the connection. The next time that you open its page, the chart is there.
+
+The number comes new once a day. If you want it at once, ask the Manager. The script runs on your home, so while the home is off, the chart waits.
+
+## What these settings do not cover
+
+If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so no setting here stops it, not even Off. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
+
+These settings are not a lock against what an agent can reach on the computer itself. Permissions says what that is.
+
+## Keys and voice input
+
+**Keys**, on the same screen, holds keys that agents and scripts use by name. Permissions says what that protects.
+
+Voice input needs one of them, a Groq key. In **Settings**, **Connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.
+
+---
+
 # Who does what
 
 Address: https://regularstaff.com/docs/who-does-what
@@ -335,6 +416,8 @@ A Manager takes that job from you. It is an agent that looks after one line of w
 ## One place for what you know
 
 You talk to a Manager in its own chat. Tell it what the work is for, what matters and how you like things done. It keeps a goal, a page and its own files, so the next piece of work does not start from nothing.
+
+Its page can also show charts, such as the orders of your shop by week. A chart can read a connected account, and then it updates by itself once a day.
 
 ## From a wish to finished work
 
@@ -620,6 +703,12 @@ You can add a note when you approve, too. The Worker reads it before the next st
 
 A message has a reply box, and **Mark read** if it needs no reply. A question shows its choices, or a field for your own words.
 
+## Answer in the result
+
+A result can hold a page where you pick or write. Say a Worker made three pictures for your website and asks which one to use. The three are in the result. You pick the second and press **Approve**, and your choice goes with it. It goes with **Send back** too.
+
+Files such as pictures, films and pages open right there in the result.
+
 ## What comes in, and what goes out
 
 Three things come in:
@@ -756,7 +845,7 @@ Choose a change that you can describe in a few sentences and check yourself. As 
 You need three things. If you chose the first two in the setup, you have them already.
 
 1. **The Coding package.** Open Settings, Packages, and add Coding. You get a Manager that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
-2. **GitHub.** Open Settings, Connections, find GitHub and press **Connect**.
+2. **GitHub.** Open Settings, Connections, find GitHub and press **Connect**. With GitHub connected, your agents can push the change and open the pull request.
 3. **Your code.** Open Settings, Projects, press **Add repositories** and pick it from the list. Each one that you choose becomes a project.
 
 ## 1. Ask for the change
@@ -821,6 +910,8 @@ Write to your Coding Manager. Say what you did, what you saw and what you expect
 > When I save my profile on my phone, the app says "Saved", but my old name is still there after I open it again. It should keep the new name. On my laptop it works. Find out why. Show me the cause, then the fix, and change nothing before I approve the fix.
 
 Say when it happens and when it does not, if you know. "On my laptop it works" tells a lot.
+
+If fault reports come to your mail, connect it. The agent can then read the report itself.
 
 ## 2. Let it look
 
@@ -1607,69 +1698,64 @@ All agents on one account share its limits, so more agents at once reach them so
 
 ---
 
-# Connections
+# Several accounts
 
-Address: https://regularstaff.com/docs/connections
+Address: https://regularstaff.com/docs/several-accounts
 
-Connections lets your agents use your mail, your calendar, your code on GitHub and other services. You connect an account once, every agent can use it, and you decide what must wait for you. Regular Staff uses the login for the agent and does not give it to the agent.
+You can use two or more accounts of Claude or Codex side by side. You choose which one does the work, and Regular Staff never switches for you.
 
 ## Why it exists
 
-Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without your mail can only write the text. You copy it, paste it and send it yourself. With your mail connected, the agent sends it, and you can have it ask you first.
+You have two Claude accounts, or two Codex accounts. With one sign-in, you must sign out of one to use the other. When one is at its limit, the other has room, but your agents cannot use it.
 
-## Connect an account
+Once you add the second account, both stay signed in.
 
-Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account. A machine that you added keeps a copy of the login, so its agents can use it for a time while your home is off.
+## Add an account
 
-An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
+Your accounts are in Backends, the list of the AI programs that run your agents. Open **Settings, Backends**. On the iPhone, open **More, Backends**.
 
-- **Google.** The first time, the app takes you through four steps, partly on a Google page. You do them once for each Google account, for Gmail, Calendar and Drive.
-- **GitHub.** The screen shows a code. Press **Open GitHub** and type the code there. `git` and `gh` then work for your agents on every computer. This is for github.com only.
-- **Slack.** Paste a key, or sign in with an app that you make.
-- **Not in the list.** Choose **Something else** and give the address of its MCP server.
+1. In the menu on the row of Claude or Codex, choose **Add account**.
+2. The app shows this warning. Read it, and accept it:
 
-## When an agent must ask
+   > You use several accounts at your own discretion. Check the provider's terms first.
 
-A new account starts on **Ask before changes**. The agent reads your mail without a question. Before it sends the email to Sam, a card shows you what goes out and to whom. The card is in the chat and in Review.
+   You find the terms on the pages of [Anthropic, for Claude](https://www.anthropic.com/legal), and of [OpenAI, for Codex](https://openai.com/policies/).
+3. Give the account a name of at most 24 characters, such as Work. The first time, you also name the account that you already have, such as Personal.
+4. Sign in on the page of Claude or Codex, as you did the first time.
 
-| Answer | What happens |
-| --- | --- |
-| **Allow once** | This one email goes out. |
-| **Always allow** | Every agent can now send email with this account without asking. |
-| **Always allow everything in Gmail** | Nothing asks for this account any more. |
-| **No** | The email does not go out. |
+The new account starts without the settings, plugins and connections of your first one.
 
-**GitHub is different. It starts on "No permissions", which means that nothing asks. It does not mean that agents can do nothing: they can push your code without a question.** If you want to be asked, change it to **Ask before changes**.
+If you have more than one machine, sign in to each account on each machine where you want to use it. On a machine where an account is not signed in, you cannot choose it, and the app says why.
 
-## Choose how much asks
+The same menu has **Sign in with another account**. That one replaces the login that you have, and old conversations of that login can stop working. To keep both, use **Add account**.
 
-Each account has one of three settings:
+## See how much is left
 
-| Setting | What happens |
-| --- | --- |
-| **No permissions** | Nothing asks. The agent can read, send, change and delete. |
-| **Ask before changes** | Reading goes ahead. A change asks first. A tool that may change something counts as a change. |
-| **Custom** | You set each tool to **Allow**, **Ask first** or **Off**. A tool that is Off is blocked. |
+Each account has its own row, such as **Claude Work**, with how much is left, for example "12% left". If an account has several limits, the number is the lowest one. So before you give out a large piece of work, you can see which account has room for it. Costs and limits says what a limit is.
 
-For your mail, this can mean that agents read freely and ask before they send, and the tool that deletes is Off.
+## Choose the account
 
-The Boss can change what an account allows too. The change applies at once, the chat shows it, and you can press **Undo**. Only you can answer a card.
+One account is the default. It does the work if you do not choose another one.
 
-**Dangerous mode for connections** stops the questions for all accounts at once. A tool that is Off stays blocked. Only you can turn it on, and it is separate from the Dangerous mode in Permissions.
+To choose, open the model menu of a Worker, a Manager or an agent that reviews work. With two accounts of a program, the menu shows their names in place of Claude or Codex. If you change to another account of the same program, the model and the reasoning stay as they are.
 
-An agent can also save a script that watches an account. Through the connection, the script can only read.
+A conversation that you already have with a Manager or The Boss stays on its account. Your new choice counts from the next conversation, and a line above the message box says so. Press **Undo** to keep things as they were, or **New conversation** to use the new account now.
 
-## What these settings do not cover
+## When an account is at its limit
 
-If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so no setting here stops it, not even Off. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
+The work stops, and the app says which account it is and, when it knows, when the limit resets:
 
-These settings are not a lock against what an agent can reach on the computer itself. Permissions says what that is.
+> Claude account "Work" is at its usage limit. It resets on 26 December at 14:00 UTC.
 
-## Keys and voice input
+On a Worker, choose another account next to **Restart and retry**, then press it. You can also wait for the reset, and press it with the same account.
 
-**Keys**, on the same screen, holds keys that agents and scripts use by name. Permissions says what that protects.
+Nothing moves to another account until you choose it. So you always know which account did the work, and you decide what each one is used for.
 
-Voice input needs one of them, a Groq key. In **Settings**, **Connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.
+## Details
+
+- **Rename and default.** The menu of an account has **Rename** and **Make default**.
+- **Remove.** You can remove an account that you added, and the agents that run on it stop at once.
+- **The first sign-in.** AI accounts shows how to connect your first account.
 
 ---
 
@@ -1708,9 +1794,7 @@ Some other agents ask before they act, and the request waits for you in Review. 
 
 ## Keys for other services
 
-When an agent needs a key for another service, a card appears in its chat. The key that you type into the card does not become part of the chat. Regular Staff saves it by its name in **Settings**, **Connections**, under **Keys**, where you can replace or remove it. A script that uses the key can still read it.
-
-For a service such as your mail, connect the account instead. Connections shows how you then decide what must ask you, and it has a Dangerous mode of its own.
+When an agent needs a key for another service, a card appears in its chat. The key that you type into the card does not become part of the chat. A script that uses the key can still read it.
 
 For where your work goes and who can see it, read Privacy and security.
 
@@ -2141,19 +2225,6 @@ If The Boss cannot answer either, [write to us on GitHub](https://github.com/khu
 Address: https://regularstaff.com/docs/what-is-new
 
 This page is for you after an update. It says first what you must do, and then what you can do now.
-
-## DATE OF THE RELEASE
-
-### What you must do
-
-**If your code is on GitHub**, sign in to GitHub once more. Open **Settings**, **Connections**, and press **Sign in again** at GitHub. If GitHub is not in the list, press **Connect** for it. The GitHub sign-ins on your computers no longer count. Until you sign in, your agents cannot open your private code or push to GitHub.
-
-### What you can do now
-
-- **Connect your accounts.** Your agents can use your mail, your calendar, your code on GitHub and other services, and you decide what must wait for you. See Connections.
-- **Let a script watch.** Ask an agent to watch a connected account. The script looks without tokens, and wakes the agent or starts a Worker when it finds something. See Schedules.
-- **Use your accounts on other machines while the home is off.** A machine that you added keeps a copy of your connection logins, which works for seven days at most. Remove a machine that you lose. See More machines.
-- **Speak a message.** To set up voice input in the app, add a Groq key in **Settings**, **Connections**. Connections shows how. A key that was set up before stays.
 
 ## 23 December 2026
 

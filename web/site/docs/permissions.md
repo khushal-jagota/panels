@@ -32,8 +32,6 @@ Some other agents ask before they act, and the request waits for you in [[Review
 
 ## Keys for other services
 
-When an agent needs a key for another service, a card appears in its chat. The key that you type into the card does not become part of the chat. Regular Staff saves it by its name in **Settings**, **Connections**, under **Keys**, where you can replace or remove it. A script that uses the key can still read it.
-
-For a service such as your mail, connect the account instead. [[Connections]] shows how you then decide what must ask you, and it has a Dangerous mode of its own.
+When an agent needs a key for another service, a card appears in its chat. The key that you type into the card does not become part of the chat. A script that uses the key can still read it.
 
 For where your work goes and who can see it, read [[Privacy and security]].

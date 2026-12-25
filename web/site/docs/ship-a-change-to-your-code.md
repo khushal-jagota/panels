@@ -12,7 +12,7 @@ Choose a change that you can describe in a few sentences and check yourself. As 
 You need three things. If you chose the first two in the setup, you have them already.
 
 1. **The Coding package.** Open Settings, Packages, and add Coding. You get a [[Managers|Manager]] that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
-2. **GitHub.** Open Settings, Connections, find GitHub and press **Connect**.
+2. **GitHub.** Open Settings, Connections, find GitHub and press **Connect**. With GitHub [[Connections|connected]], your agents can push the change and open the pull request.
 3. **Your code.** Open Settings, Projects, press **Add repositories** and pick it from the list. Each one that you choose becomes a [[Projects and code|project]].
 
 ## 1. Ask for the change

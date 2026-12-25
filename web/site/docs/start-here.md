@@ -11,6 +11,8 @@ All that waits for you is in one place, so you do not have to watch each agent.
 2. **Put it on your computer.** On a Mac, it is one download. [[Install it]] takes you through it.
 3. **Give it one small real task.** [[Your first piece of work]] helps you to choose one, and to answer what comes back.
 
+Connect GitHub or your mail, and your agents can do the job there, not only write about it. [[Connections]] shows how.
+
 ## Then learn two things
 
 - [[Who does what]] shows which agent to talk to.

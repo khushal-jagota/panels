@@ -49,6 +49,16 @@ For your mail, this can mean that agents read freely and ask before they send, a
 
 An agent can also save a [[Schedules|script]] that watches an account. Through the connection, the script can only read.
 
+## Charts that update themselves
+
+Say you want to see the orders of your shop by week. Connect your shop here. Then ask your [[Managers|Manager]]:
+
+> Show the orders of our shop by week on your page.
+
+The Manager writes a small script that reads the orders through the connection. The next time that you open its page, the chart is there.
+
+The number comes new once a day. If you want it at once, ask the Manager. The script runs on your home, so while the home is off, the chart waits.
+
 ## What these settings do not cover
 
 If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so no setting here stops it, not even Off. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
