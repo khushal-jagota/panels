@@ -183,6 +183,8 @@ export async function remove_once(
           departed_folder: paths.departed_homes,
           warn: console.warn,
         }),
+        // The home no longer answers this machine.
+        deleted_managers: async () => [],
         git: { children: one_shot_children, environment },
         server: () => link.current(),
       }).find(signal);

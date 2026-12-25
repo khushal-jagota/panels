@@ -68,7 +68,7 @@ import { GitHubMachine } from '../../../github/machine.ts';
 import { MachineGitHubAccess } from '../../../github/relay/machine_access.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
 import { failure_detail } from '../failure_detail.ts';
-import { StayAwake } from './stay_awake.ts';
+import { StayAwake, stay_awake_command_path } from './stay_awake.ts';
 import type {
   MachineHostOptions,
   MachineHostBindings,
@@ -265,6 +265,7 @@ export class MachineHostService {
           tickets: this.ticket_file_sync,
           managers: this.manager_file_sync,
           departures: this.home_departures,
+          deleted_managers: (ids, signal) => this.client.deleted_manager_ids(ids, signal),
           git: workspace_git,
           server: () => this.server_link.current(),
         }).find(this.controller.signal),
@@ -405,6 +406,7 @@ export class MachineHostService {
       saved_folders: configuration.paths.server_folders,
       child_processes: this.child_processes,
     });
+    const is_cloud_computer = existsSync(stay_awake_command_path(configuration.paths.root));
     this.stay_awake = new StayAwake({
       root: configuration.paths.root,
       child_processes: this.child_processes,
@@ -427,7 +429,7 @@ export class MachineHostService {
       runner: this.runner,
       deleted_manager_folders: new DeletedManagerFolders({
         paths: configuration.paths,
-        folders_are_served: () => this.work_folders_are_served(),
+        keeps_folders: () => is_cloud_computer || this.work_folders_are_served(),
         client: this.client,
         children: () => this.runner.native_children.retained_children(),
         warn: console.warn,
