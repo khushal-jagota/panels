@@ -12,6 +12,11 @@ export const agent_has_full_access = (
   state: ConversationState,
 ): boolean => host.options.has_full_access?.(state.record.backend_key) === true;
 
+export const answers_by_full_access = (
+  host: { readonly options: Pick<ConversationCoreOptions, 'chose_full_access'> },
+  state: ConversationState,
+): boolean => host.options.chose_full_access?.(state.record.backend_key) === true;
+
 /** Both say the same. An older machine reads the first one only. */
 export const access_at_start = (
   full_access: boolean,

@@ -11,7 +11,7 @@ import {
   select_schema_steps,
 } from '../../../../core/database/schema_steps/contracts.ts';
 import { BUILT_IN_MANIFESTS } from '../../../../drivers/built_in_manifests.ts';
-import { read_agent_access } from '../../../../agent_access/index.ts';
+import { chose_full_access, read_agent_access } from '../../../../agent_access/index.ts';
 import { HOME_MACHINE_ID } from '../../../../execution_identity.ts';
 import { read_work_activity } from '../../../../measure_sources/work_activity.ts';
 import { read_resume_attempt } from '../../../../tickets/data/step_attempts.ts';
@@ -2046,23 +2046,33 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270219_agent_access(tx) {
-    // A switch that is on gives full access to each program that it reached. A home from before the
-    // switch counts as off.
-    const had_switch = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='dangerous_mode'");
-    if (had_switch)
-      tx.run('INSERT OR REPLACE INTO dangerous_mode(id,enabled,changed_at) VALUES(1,1,7)');
+    // A switch that is on is a choice of full access for each program with a choice. Off, nobody
+    // chose, so no program gets an answer by itself. The older releases have it off.
+    const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
+    const on = has('manager_schedules');
+    if (has('dangerous_mode'))
+      tx.run('INSERT OR REPLACE INTO dangerous_mode(id,enabled,changed_at) VALUES(1,?,7)', [
+        Number(on),
+      ]);
     return {
       read: (sql) => ({
         access: read_agent_access(sql).map(({ program, access }) => `${program}: ${access}`),
+        chosen: BUILT_IN_MANIFESTS.map(({ driver_kind }) => driver_kind).filter((program) =>
+          chose_full_access(sql, program),
+        ),
         changed: sql.all('SELECT DISTINCT changed_at FROM agent_access'),
         old: sql.get("SELECT 1 FROM sqlite_schema WHERE name='dangerous_mode'"),
       }),
       expected: {
         access: BUILT_IN_MANIFESTS.map(({ driver_kind, manifest: { access } }) => {
-          const reached = had_switch && access?.choice !== 'always_asks';
-          return `${driver_kind}: ${reached ? 'full' : (access?.starts_with ?? 'ask_first')}`;
+          const chosen = on && access?.choice !== 'always_asks';
+          return `${driver_kind}: ${chosen ? 'full' : (access?.starts_with ?? 'ask_first')}`;
         }),
-        changed: had_switch ? [{ changed_at: 7 }] : [],
+        chosen: BUILT_IN_MANIFESTS.filter(
+          ({ manifest: { access } }) =>
+            on && !['always_asks', 'always_full'].includes(access?.choice ?? 'ask'),
+        ).map(({ driver_kind }) => driver_kind),
+        changed: on ? [{ changed_at: 7 }] : [],
         old: undefined,
       },
     };

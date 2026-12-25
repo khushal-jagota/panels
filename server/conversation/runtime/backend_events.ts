@@ -18,7 +18,7 @@ import {
   ToolCallProgress,
 } from '../backends/contracts.ts';
 import type { BackendEventSink, BackendEventValue, TurnToken } from '../backends/contracts.ts';
-import { agent_has_full_access } from './access.ts';
+import { answers_by_full_access } from './access.ts';
 import { new_running_turn } from './delivery.ts';
 import {
   PermissionAskedEventPayload,
@@ -286,7 +286,7 @@ export async function take_backend_event_with_receipt(
             event instanceof TurnEnded
               ? host.options.store.open_requests(state.record.conversation_id)
               : [],
-            event instanceof PermissionAskRaised && agent_has_full_access(host, state),
+            event instanceof PermissionAskRaised && answers_by_full_access(host, state),
           )
         : {
             payloads: [],
