@@ -3,7 +3,11 @@ export const SERVICE_CALL_PATH = '/api/executor/service-calls';
 /** The IPC operation of the agent's command. */
 export const SERVICE_CALL_OPERATION = 'service.call';
 /** Only these. Another write must keep its order in the chat and survive a broken link. */
-const SERVICE_CALL_ROUTES: readonly string[] = ['/api/connections/run', '/api/connections/files'];
+const SERVICE_CALL_ROUTES: readonly string[] = [
+  '/api/connections/run',
+  '/api/connections/files',
+  '/api/connections/drafts',
+];
 /** What a running command can read: the accounts, their tools, and the file of a result. */
 const SERVICE_READS = /^\/(?:api\/connections(?:\/|$)|files\/connections\/)/;
 export const is_service_read = (path: string): boolean =>

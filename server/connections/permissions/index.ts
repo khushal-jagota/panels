@@ -185,18 +185,17 @@ export class Permissions {
     account_id: string,
     tool: AskedTool,
   ): { reason: string; signed_out: boolean } | null {
-    const decision = this.decide(sql, account_id, [tool], {}, null);
+    const decision = decide(data.read_facts(sql, account_id), {
+      actions: [tool],
+      input: {},
+      script: null,
+    });
     return decision.state === 'blocked'
       ? { reason: decision.reason, signed_out: decision.signed_out === true }
       : null;
   }
   /** The press of the User on Send is the approval of this one draft. */
-  permit_for_draft(
-    ctx: RequestContext,
-    account_id: string,
-    tool: AskedTool,
-    input: Input,
-  ): Permit {
+  permit_for_draft(ctx: RequestContext, account_id: string, tool: AskedTool, input: Input): Permit {
     if (ctx.principal.kind !== 'owner')
       throw new PlannerError('agent_forbidden', 'Only the User can send this.');
     const block = this.runtime.database.read((sql) => this.draft_block(sql, account_id, tool));

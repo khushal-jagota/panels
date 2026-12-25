@@ -821,7 +821,7 @@ async function home_for_drafts() {
       };
     }
     const answer = await call(origin, request);
-    if (request.path === '/v1/actions/invented.add_note')
+    if (request.path === '/v1/actions/invented.add_note' && answer.status === 200)
       went_out.push(JSON.parse(request.body!).input);
     return answer;
   };

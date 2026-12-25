@@ -56,7 +56,10 @@ export class Drafts {
   }
 
   /** Saves the exact request. Only an agent in its conversation makes a draft. */
-  async draft(ctx: RequestContext, { account_id, tool, input }: DraftRequest): Promise<DraftAnswer> {
+  async draft(
+    ctx: RequestContext,
+    { account_id, tool, input }: DraftRequest,
+  ): Promise<DraftAnswer> {
     const { database, cards, files, now, permissions } = this.runtime;
     const asked = await this.runtime.tool(account_id, tool);
     const named = files.name_files(ctx.principal, input);
