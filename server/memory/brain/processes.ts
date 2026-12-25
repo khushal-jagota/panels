@@ -61,10 +61,9 @@ export async function run_command(
   let out = '';
   let err = '';
   const { on_output_line, on_message_line } = options;
-  child.stdout!.setEncoding('utf8').on(
-    'data',
-    on_output_line ? each_line(on_output_line) : (text: string) => (out += text),
-  );
+  child
+    .stdout!.setEncoding('utf8')
+    .on('data', on_output_line ? each_line(on_output_line) : (text: string) => (out += text));
   if (on_message_line) child.stderr!.on('data', each_line(on_message_line));
   child.stderr!.setEncoding('utf8').on('data', (text: string) => (err += text));
   const stop = () => signal_child(child, 'SIGTERM');

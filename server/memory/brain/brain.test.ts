@@ -25,7 +25,7 @@ case "$name $1" in
   "initdb "*) mkdir -p "$2" ;;
   "postgres "*) exec sleep 600 ;;
   "pg_dump "*) while [ "$1" != --file ]; do shift; done; echo dump > "$2"; echo "pg_dump: reading user-defined tables" >&2 ;;
-  "pg_restore --data-only") printf 'COPY t (intent, state, recovery) FROM stdin;\na page\tcommitted\t\\\\N\n\\\\.\n' ;;
+  "pg_restore --data-only") printf 'COPY t (intent, state, recovery) FROM stdin;\na\\342\\200\\250page\tcommitted\t\\\\N\n\\\\.\n' ;;
   "gbrain apply-migrations") [ ! -e "$(dirname "$0")/cut-off" ] || exit 1 ;;
   "gbrain auth") echo gbrain_token ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"}}' ;;

@@ -67,6 +67,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       stop: async () => void (memory_activity = 'off'),
       commands: async () => [],
       use: async (name) => ({ is_error: false, text: name }),
+      bring: async () => null,
       night: async () => null,
       try_again: async () => {},
       tokens: async () => null,
@@ -218,6 +219,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       memory_model: { backend_key: 'claude', model_id: null },
       days_between_nights: 1,
       time_zone: 'UTC',
+      brings_at_start: true,
+      brings_with_messages: true,
       setup_step: null,
     };
     const change_memory = async (change: Partial<typeof choices>) => {

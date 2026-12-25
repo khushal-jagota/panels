@@ -82,7 +82,9 @@ export class MemoryFolder {
       mkdirSync(path, { recursive: true, mode: 0o700 });
   }
   read_choices(): MemoryChoices | null {
-    return read_json<MemoryChoices>(this.choices_file);
+    const saved = read_json<MemoryChoices>(this.choices_file);
+    // Choices that were saved before the two switches count as on.
+    return saved && { ...{ brings_at_start: true, brings_with_messages: true }, ...saved };
   }
   read_state(): MemoryState | null {
     return read_json<MemoryState>(this.state_file);

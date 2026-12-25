@@ -96,6 +96,8 @@ export interface PromptRowBody {
   mode: PromptDeliveryMode;
   sent_at_unix_milliseconds: number;
   worker_step?: ViewWorkerStepOpener;
+  /** Panels added this text from the memory, with so many pages. */
+  memory_pages?: number;
 }
 
 export interface ViewWorkerStepOpener {
