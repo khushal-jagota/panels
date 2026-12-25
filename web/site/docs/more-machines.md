@@ -25,17 +25,17 @@ Your work, [[Review]] and the record of what was said and done stay on the home.
 
 You can add a Mac with Apple silicon and macOS 15 or newer, or a Linux server with Ubuntu 24.04 or Debian 13 on an Intel or AMD processor. Both the home and the new machine must be in your Tailscale account. [[Your other devices]] explains Tailscale.
 
+If your home is a Mac that other devices cannot reach yet, start on the home: open Settings, Machines, choose **Add a machine**, then **Continue**, and turn on sharing.
+
 **A Mac.** If you [[Install it|set up]] your server from this Mac with **My server + this Mac**, the app asked "Should agents work on this Mac too?" If you said yes, the Mac is added already. For another Mac:
 
 1. Install the Mac app on it.
 2. Choose **I already use Regular Staff on another computer**, and connect to your home.
 3. When it asks "Should agents work on this Mac too?", choose **Yes**.
 
-If your home is a Mac, first let other devices reach it: on the home, open Settings, Machines, choose **Add a machine**, then **Continue**, and turn on sharing.
-
 **A Linux server,** or a Mac where the app did not ask:
 
-1. Install what it needs. Both need Python 3.11.8 or newer and `curl`. A Linux server also needs Node 22.
+1. Install what it needs. Both need Python 3.11.8 or newer and `curl`. The Python that comes with macOS is too old. A Linux server also needs Node 22.
 2. On the home, open Settings, Machines, choose **Add a machine**, and give it a name.
 3. On the new machine, run the command that you get, and paste the credential when it asks. The credential is shown only once.
 
