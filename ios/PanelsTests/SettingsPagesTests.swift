@@ -54,6 +54,21 @@ final class SettingsPagesTests: XCTestCase {
                        [.in(nil), .out, .unconfirmed, .unknown, .unknown])
     }
 
+    // Risk: a new account looks signed in with the login of the first one, or a limit that has reset hides a full one.
+    func testAnAccountShowsItsOwnLoginAndItsLowestLimit() throws {
+        let json = #"{"backend_key":"claude","installed":true,"can_sign_in":true,"available_models":[],"diagnoses":[],"identity":{"status":"authenticated","account_label":"ana@home.example"},"accounts":[{"account_id":"acc_w","identity":{"status":"authenticated","account_label":"ana@work.example"},"cached_usage":{"windows":[{"used_percent":40,"remaining_percent":60,"resets_at":"2026-12-25T08:00:00Z"},{"used_percent":81,"remaining_percent":19,"resets_at":"2026-12-28T08:00:00Z"},{"used_percent":100,"remaining_percent":0,"resets_at":"2026-12-24T08:00:00Z"}]}}]}"#
+        let card = try APIClient.decoder().decode(BackendCard.self, from: Data(json.utf8))
+        func account(_ id: String) -> AgentAccounts.Account { .init(accountId: id, program: "claude", name: id, isDefault: false) }
+        func words(_ id: String) -> String? { BackendWords.logins([("Mac 1", true, card.card(for: account(id)))], several: true) }
+        XCTAssertEqual(words("claude"), "Signed in as ana@home.example on Mac 1")
+        XCTAssertEqual(words("acc_w"), "Signed in as ana@work.example on Mac 1")
+        XCTAssertEqual(words("acc_new"), "Not signed in")
+        let now = try XCTUnwrap(PanelsUpdateStatus.timestamp("2026-12-25T07:00:00Z"))
+        XCTAssertEqual(card.accounts?.first?.cachedUsage?.leftText(now: now), "19% left")
+        XCTAssertNil(BackendRow(backend: "claude", label: "Claude", checksForUpdates: true, account: account("claude"), several: true).requestAccount)
+        XCTAssertEqual(BackendRow(backend: "claude", label: "Claude", checksForUpdates: true, account: account("acc_w"), several: true).requestAccount, "acc_w")
+    }
+
     // Risk: one machine that fails stops the others, or a sign-in starts on two machines at the same time.
     @MainActor func testASignInGoesFromMachineToMachineAndKeepsEachResult() async throws {
         let home = SignInHome()

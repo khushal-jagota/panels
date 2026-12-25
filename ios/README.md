@@ -576,6 +576,12 @@ so it goes on when the sheet closes, and the phone only asks again with the same
 When its sheet closes, it cancels the sign-in in progress, also one whose start answers late.
 A code and a return address stay in the sheet and go into no log and no error.
 
+A program with several accounts has one row for each account, and only its first row has the
+version and the update. A model picker then lists the accounts in place of the programs, and
+`PickerRow` gives the ID of a row. A program with one account, and a home without
+`/api/agent-accounts`, name no account. `AddAccountSwitch` hides "Add account" at one place.
+The launch argument `--show-add-account` opens it.
+
 Diagnostics, the VPS page, shows six readings of the home machine with their trends, then the
 services and the processes. One control sets the period of every trend: 5 minutes, 24 hours
 or 30 days. A line breaks at a missing sample and at a restart. Processes of one name are one

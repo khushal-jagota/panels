@@ -51,7 +51,7 @@ struct StaffView: View {
     private func has(_ skill: String) -> Bool { skillsResource.value?.skills.contains { $0.name == skill } == true }
 
     private func member(_ member: StaffMember, title: String, configuration: EmployeeConfiguration?, @ViewBuilder lead: () -> some View) -> some View {
-        let words = configuration.map { store.modelWords($0, in: catalog.value) }
+        let words = configuration.map { store.modelWords($0, in: catalog.value, namesAccount: true) }
         return SettingsLink(route: .settingsPage(.staffMember(member)), copies: [title, words?.text].compactMap { $0 }.joined(separator: "\n")) {
             SettingsRow(title: title, lead: lead) { if let words { SettingsModelValue(words: words) } }
         }

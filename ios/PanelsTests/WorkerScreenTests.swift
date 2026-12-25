@@ -22,6 +22,13 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertNotNil(turn.next)
         let named = limit.replacingOccurrences(of: "Codex is", with: "Codex account \"Work 2\" is")
         XCTAssertEqual(ConversationItemPresentation.turnFailure(named).reason + ".", named)
+        XCTAssertEqual(ConversationItemPresentation.turnFailure(named).next,
+                       "Send a message after the limit resets. Another Codex model does not help, but another account or another backend can, in a new conversation.")
+        XCTAssertEqual(WorkerErrorPresentation(reason: "the turn failed: " + named, feedback: [], machine: "Home").explanation,
+                       named + " Choose another account, or restart the Worker after the limit resets.")
+        let removed = WorkerErrorPresentation(reason: "could not start (account_removed): The account \"Work\" was removed.", feedback: [], machine: "Home")
+        XCTAssertEqual(removed.line, "The account \"Work\" was removed.")
+        XCTAssertEqual(removed.explanation, "Choose another account, then press Restart and retry.")
         let signedOut = "The account \"Work\" is not signed in on Mac 1."
         XCTAssertEqual(WorkerErrorPresentation(reason: "could not start (account_not_signed_in): " + signedOut, feedback: [], machine: "Mac 1").explanation,
                        signedOut)
@@ -29,6 +36,95 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(forModel.reason, "Claude is at its usage limit for this model")
         XCTAssertTrue(forModel.offersAnotherModel)
         XCTAssertNil(forModel.next)
+    }
+
+    private func accounts(_ names: [(id: String, name: String)], standard: String = "claude", removed: String = "") throws -> AgentAccounts {
+        let list = names.map { #"{"account_id":"\#($0.id)","program":"claude","name":"\#($0.name)","is_default":\#($0.id == standard)}"# }.joined(separator: ",")
+        return try APIClient.decoder().decode(AgentAccounts.self, from: Data(#"{"accounts":[\#(list)],"removed_accounts":[\#(removed)]}"#.utf8))
+    }
+    private let studio = #"{"account_id":"acc_s","program":"claude","name":"Studio"}"#
+
+    /// Risk: a person with one account sees account names, or a removed account loses its name.
+    func testAccountNamesShowOnlyWhileAProgramHasSeveral() throws {
+        let one = try accounts([("claude", "Personal")], removed: studio)
+        XCTAssertNil(one.shownName(nil, of: "claude"))
+        XCTAssertNil(one.shownName("claude", of: "claude"))
+        XCTAssertEqual(one.shownName("acc_s", of: "claude"), "Studio")
+        let two = try accounts([("claude", "Personal"), ("acc_w", "Work")], standard: "acc_w")
+        XCTAssertEqual(two.shownName(nil, of: "claude"), "Work")
+        XCTAssertEqual(two.shownName("claude", of: "claude"), "Personal")
+        XCTAssertNil(two.shownName(nil, of: "codex"))
+        XCTAssertTrue(two.isTaken(" work ", in: "claude"))
+        XCTAssertFalse(two.isTaken("Work", in: "claude", except: "acc_w"))
+        XCTAssertEqual(AgentAccounts.typed("Work_2/@ a-" + String(repeating: "x", count: 30)), "Work2 a-" + String(repeating: "x", count: 16))
+    }
+
+    /// Risk: a save moves an agent to another account that nobody chose, or keeps a removed one.
+    func testAPickerRowKeepsOrMovesTheSavedAccount() throws {
+        let part = #""readiness":{"selectable":SELECTABLE,"reason":null,"login":{"state":"STATE","last_good_at":null,"stale":false,"reason":null},"models":{"last_good_at":null,"stale":false,"reason":null}}"#
+        let yes = part.replacingOccurrences(of: "SELECTABLE", with: "true").replacingOccurrences(of: "STATE", with: "signed_in")
+        let no = part.replacingOccurrences(of: "SELECTABLE", with: "false").replacingOccurrences(of: "STATE", with: "signed_out")
+        func catalog(_ parts: String) throws -> TicketBackendCatalog {
+            let json = #"{"backends":[{"backend_key":"claude","installed":true,"default_model_id":"opus","reasoning_effort_options":["low","high"],"available_models":[{"model_id":"opus","enabled":true}],"# + yes + parts + "}]}"
+            return try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(json.utf8))
+        }
+        let several = try catalog(#","accounts":[{"account_id":"claude","name":"Personal","is_default":false,"# + no + #"},{"account_id":"acc_w","name":"Work","is_default":true,"# + yes + "}]")
+        let two = try accounts([("claude", "Personal"), ("acc_w", "Work")], standard: "acc_w", removed: studio)
+        let cards = try XCTUnwrap(several.backends.first).accountCards
+        XCTAssertEqual(cards.map(\.id), ["claude@claude", "claude@acc_w"])
+        XCTAssertEqual(cards.map(\.backendKey), ["claude", "claude"])
+        XCTAssertEqual(cards.map { $0.accountRefusal(machine: "Mac 1") }, ["Not signed in on Mac 1", nil])
+        XCTAssertEqual(several.row("claude", account: nil, in: two), "claude@acc_w")
+        XCTAssertFalse(cards.contains { $0.id == several.row("claude", account: "acc_s", in: two) })
+        XCTAssertNil(cards[1].accountToSave(replacing: nil, of: "claude", in: two), "The default keeps running")
+        XCTAssertEqual(cards[0].accountToSave(replacing: nil, of: "claude", in: two), "claude")
+        XCTAssertEqual(cards[1].accountToSave(replacing: "claude", of: "claude", in: two), "acc_w")
+        var picks = ModelChoice(backend: "claude@claude", model: "opus", effort: "high")
+        picks.selectBackend("claude@acc_w", in: cards)
+        XCTAssertEqual([picks.backend, picks.model, picks.effort], ["claude@acc_w", "opus", "high"])
+
+        let single = try catalog(""), one = try accounts([("claude", "Personal")], removed: studio)
+        let card = try XCTUnwrap(single.backends.first)
+        XCTAssertEqual(card.accountCards.map(\.id), ["claude"])
+        XCTAssertEqual(single.row("claude", account: "claude", in: one), "claude")
+        XCTAssertEqual(single.row("claude", account: "acc_s", in: one), "claude@acc_s")
+        XCTAssertEqual(card.accountToSave(replacing: "acc_s", of: "claude", in: one), "claude")
+        XCTAssertNil(card.accountToSave(replacing: nil, of: "claude", in: nil), "An older home gets no account")
+        let reviewer = Principal.agent(backend: "claude@acc_w", model: "a/b", effort: "high")
+        XCTAssertEqual(reviewer.agentAccount, "acc_w")
+        XCTAssertEqual(reviewer.agentRun?.backend, "claude")
+    }
+
+    /// Risk: the removal hides an agent that stops, or offers no new default where a person must choose.
+    func testRemovalSaysWhatItDoes() throws {
+        func use(_ json: String) throws -> AccountUse { try APIClient.decoder().decode(AccountUse.self, from: Data(json.utf8)) }
+        let busy = try use(#"{"running_agents":[{"title":"Fix login"},{"title":"Write docs"}],"managers":[{"title":"Website"}],"open_ticket_count":3,"reviewing_agent_count":1,"new_default_choices":[{"account_id":"claude","name":"Personal"},{"account_id":"acc_s","name":"Studio"}],"can_sign_out":false}"#)
+        XCTAssertEqual(busy.stops?.bold, "Its 2 running agents stop at once:")
+        XCTAssertEqual(busy.stops?.names, "Fix login and Write docs.")
+        XCTAssertEqual(busy.lines.first, "Website, 3 tasks and 1 reviewing agent use this account and cannot start until you choose another.")
+        XCTAssertEqual(busy.lines.last, "Its login and settings are deleted. The provider can still list the login.")
+        XCTAssertTrue(busy.needsChoice)
+        let idle = try use(#"{"running_agents":[],"managers":[],"open_ticket_count":0,"reviewing_agent_count":0,"new_default_choices":[]}"#)
+        XCTAssertNil(idle.stops)
+        XCTAssertEqual(idle.lines.count, 2)
+        XCTAssertFalse(idle.needsChoice)
+    }
+
+    /// Risk: the page says that an open conversation changes its account.
+    func testTheLineAboveTheMessageBoxNamesTheNextAccount() throws {
+        let two = try accounts([("claude", "Personal"), ("acc_w", "Work")], removed: studio)
+        func note(_ owner: ConversationOwner = .chief, open: Bool = true, present: String?, saved: String?) -> SavedAccountNote? {
+            SavedAccountNote(accounts: two, owner: owner, hasConversation: open, present: present,
+                             saved: .init(employeeBackend: "claude", employeeLaunchModel: "opus", employeeLaunchReasoningEffort: nil, employeeAccountId: saved), chosen: nil)
+        }
+        XCTAssertEqual(note(present: "claude", saved: "acc_w")?.text, "This conversation stays on Personal. The next one uses Work.")
+        XCTAssertEqual(note(present: "claude", saved: "acc_w")?.hasNext, true)
+        XCTAssertNil(note(present: "claude", saved: "claude"))
+        XCTAssertNil(note(present: "claude", saved: nil))
+        XCTAssertNil(note(.ticket("t"), present: "claude", saved: "acc_w"))
+        XCTAssertEqual(note(present: "acc_s", saved: "acc_s")?.text, "The account \"Studio\" was removed. Choose another one in the model menu.")
+        XCTAssertEqual(note(present: "acc_s", saved: "acc_w")?.text, "The next one uses Work.")
+        XCTAssertEqual(note(open: false, present: nil, saved: "acc_s")?.hasNext, false)
     }
 
     /// Risk: a failed command hides its log, or a reason in a form the app does not know.

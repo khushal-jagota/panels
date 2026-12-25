@@ -225,7 +225,7 @@ private struct WorkerErrorCard: View {
     /// Nil restarts on the saved choice.
     private var restartChoice: EmployeeConfiguration? {
         guard let card = pickedCard, card.id != present else { return nil }
-        return EmployeeConfiguration(employeeBackend: ticket.employeeBackend, employeeLaunchModel: ticket.employeeLaunchModel ?? card.defaultModelId,
+        return EmployeeConfiguration(employeeBackend: ticket.employeeBackend, employeeLaunchModel: ticket.employeeLaunchModel ?? card.defaultModelId ?? card.availableModels.first(where: \.enabled)?.modelId,
                                      employeeLaunchReasoningEffort: ticket.employeeLaunchReasoningEffort, employeeAccountId: card.account?.accountId ?? card.backendKey)
     }
 

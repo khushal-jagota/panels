@@ -35,7 +35,6 @@ struct AgentAccounts: Decodable, Sendable {
 
     func of(_ program: String) -> [Account] { accounts.filter { $0.program == program } }
     func several(_ program: String) -> Bool { of(program).count > 1 }
-    var anySeveral: Bool { accounts.contains { several($0.program) } }
 
     func removedName(_ id: String?) -> String? { id.flatMap { id in removedAccounts?.first { $0.accountId == id }?.name } }
 
@@ -195,4 +194,43 @@ extension TicketBackendCatalog {
         if accounts.count > 1 { return PickerRow.id(program, account: account ?? accounts.first(where: \.isDefault)?.accountId) }
         return PickerRow.id(program, account: known?.removedName(account) == nil ? nil : account)
     }
+}
+
+// MARK: - The next conversation
+
+extension ConversationOwner {
+    /// A Manager and The Boss can save an account for the next conversation. A task keeps its account.
+    var savesNextAccount: Bool { if case .ticket = self { false } else { true } }
+    var launchDefaultsID: String? {
+        switch self { case .chief: "chief"; case .manager(let id): id; case .ticket: nil }
+    }
+}
+
+/// What the line above the message box says about the accounts of a conversation.
+struct SavedAccountNote: Equatable {
+    let text: String
+    /// Another account waits for the next conversation.
+    let hasNext: Bool
+
+    /// `present` is the account of the open conversation. Without one, `saved` starts the next.
+    init?(accounts: AgentAccounts?, owner: ConversationOwner, hasConversation: Bool, present: String?, saved: EmployeeConfiguration?, chosen: String?) {
+        guard let accounts else { return nil }
+        guard hasConversation else {
+            guard chosen == nil, let removed = accounts.removedName(saved?.employeeAccountId) else { return nil }
+            text = Self.removed(removed); hasNext = false
+            return
+        }
+        guard owner.savesNextAccount, let present else { return nil }
+        let removed = accounts.removedName(present)
+        if let saved, let next = saved.employeeAccountId, next != present, accounts.removedName(next) == nil,
+           let name = accounts.of(saved.employeeBackend).first(where: { $0.accountId == next })?.name {
+            let stays = accounts.of(saved.employeeBackend).first { $0.accountId == present }?.name
+            text = (removed == nil ? stays.map { "This conversation stays on \($0). " } ?? "" : "") + "The next one uses \(name)."
+            hasNext = true
+            return
+        }
+        guard let removed else { return nil }
+        text = Self.removed(removed); hasNext = false
+    }
+    private static func removed(_ name: String) -> String { "The account \"\(name)\" was removed. Choose another one in the model menu." }
 }

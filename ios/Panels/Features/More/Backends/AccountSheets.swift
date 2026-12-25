@@ -1,31 +1,11 @@
 import SwiftUI
 
-/// One row of Backends: a program, or one of its accounts while it has several.
-struct BackendRow: Identifiable {
-    let backend: String
-    let label: String
-    let checksForUpdates: Bool
-    /// Nil on a home that does not know accounts.
-    var account: AgentAccounts.Account?
-    /// Names show only while the program has several accounts.
-    var several = false
-
-    var id: String { several ? PickerRow.id(backend, account: account?.accountId) : backend }
-    var isFirst: Bool { account?.isFirst ?? true }
-    /// The account in a request. The first one goes without a name, as before accounts.
-    var requestAccount: String? { isFirst ? nil : account?.accountId }
-    var name: String? { several ? account?.name : nil }
-    /// In a sentence, and for VoiceOver.
-    var fullLabel: String { name.map { "\(label) \($0)" } ?? label }
-    /// In a sheet title, where the long form does not fit.
-    var title: String { name ?? label }
-}
-
 /// The name of a new account, after the warning.
 struct AddAccountSheet: View {
     let row: BackendRow
     let added: (AgentAccounts.Account) -> Void
     @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var present: String
     @State private var action = SheetAction()
@@ -75,7 +55,7 @@ struct AddAccountSheet: View {
         }, onSuccess: {
             Task {
                 await store.refreshAgentAccounts()
-                if let account = store.agentAccounts?.of(program).first(where: { $0.name.lowercased() == name.lowercased() }) { added(account) }
+                if let account = store.agentAccounts?.of(program).first(where: { $0.name.lowercased() == name.lowercased() }) { added(account) } else { dismiss() }
             }
         })
     }
