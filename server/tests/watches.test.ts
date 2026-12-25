@@ -62,7 +62,7 @@ function home() {
     saved_keys: saved_keys_at(database, config.db_path, 100),
     small_agent: create_small_agent([driver], new OneShotChildren(), {}),
     connections: {
-      tools: () => Promise.reject(new Error('A look does not list tools.')),
+      only_reads: () => Promise.reject(new Error('A look does not ask this.')),
       accounts: {
         find: (named: string) => {
           if (named !== 'mail')

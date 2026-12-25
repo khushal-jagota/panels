@@ -35,7 +35,7 @@ export interface AreaServices {
   identity: (request: FastifyRequest) => ReturnType<typeof requestContext>;
 }
 export interface OwnedAreaContext extends Omit<AreaServices, 'identity'> {
-  readonly connections?: WatchConnections & Pick<ConnectionOperations, 'tools'>;
+  readonly connections?: WatchConnections & Pick<ConnectionOperations, 'only_reads'>;
   readonly small_agent?: AskSmallAgent;
   changes: ChangeSignal;
   assert_database_owned(): void;

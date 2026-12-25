@@ -143,18 +143,7 @@ export class SourceDispatcher {
         script: { script_id: run.source_id, name, sha256: run.script_sha256 },
       });
     };
-    const only_reads: ScriptService['only_reads'] = async ({ account, tool, input }) => {
-      if (tool === null) {
-        // Some services take another method from a header.
-        const headers = Object.keys(input.headers ?? {});
-        return (
-          /^(GET|HEAD)$/i.test(String(input.method)) &&
-          !headers.some((name) => /override/i.test(name))
-        );
-      }
-      return (await connections!.tools(account, tool)).tools[0]?.effect === 'read';
-    };
-    return { run: run_call, only_reads };
+    return { run: run_call, only_reads: async (call) => await connections!.only_reads(call) };
   }
   private async execute(run: SourceRun): Promise<void> {
     const { context, runtime } = this.options;

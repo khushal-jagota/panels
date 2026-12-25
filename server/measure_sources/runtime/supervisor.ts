@@ -175,8 +175,12 @@ export class Runtime {
     // because its numbers can be incomplete.
     let met = ended as RunFailure | null;
     // The run would start again from its first line, and nothing may change two times.
-    if (met?.code === 'paused' && !(await all_read(run.id, service!, calls)))
-      met = failure('interrupted');
+    if (met?.code === 'paused')
+      for (const call of calls)
+        if (!(await service!.only_reads(call))) {
+          met = failure('interrupted');
+          break;
+        }
     const cause = met && (!waits_for_user(met) || fault !== null) ? met : fault;
     return {
       observations: cause === null ? observations : [],
@@ -188,19 +192,6 @@ export class Runtime {
       },
       metrics,
     };
-  }
-}
-async function all_read(
-  run_id: string,
-  service: ScriptService,
-  calls: ReadonlySet<ServiceCall>,
-): Promise<boolean> {
-  try {
-    for (const call of calls) if (!(await service.only_reads(call))) return false;
-    return true;
-  } catch (error) {
-    console.warn('measure source calls are not known as reads', run_id, error);
-    return false;
   }
 }
 /** `calls` keeps each call that the service can have received, also one that still runs. */
