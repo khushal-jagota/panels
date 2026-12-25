@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { CloudStatusLine } from "../../lib/cloud/words";
   import { unreadMessage } from "../../../../server/shared/conversation";
   import { arrive, leave } from "../../lib/motion/presence";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
@@ -78,6 +79,7 @@
     permissionAvailable = true,
     userInputAvailable = true,
     activityUncertain = false,
+    cloudLine = null,
     destinationName,
     current = { backendKey: null, model: null, reasoningEffort: null },
     readError = null,
@@ -172,6 +174,8 @@
     permissionAvailable?: boolean;
     userInputAvailable?: boolean;
     activityUncertain?: boolean;
+    /** What the cloud computer of this agent does. Null while the agent works. */
+    cloudLine?: CloudStatusLine | null;
     destinationName?: string;
     current?: RunValues;
     readError?: string | null;
@@ -287,7 +291,7 @@
       activity,
       waitingFor: askWaitingFor(reader?.status),
       waitingOnPage,
-      workerSetup: workerSetup !== null,
+      workerSetup: workerSetup !== null && cloudLine === null,
       firstCopy: workerSetup?.first_copy === true,
       runningCommand,
       elapsed: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
@@ -295,12 +299,14 @@
       interrupted: headInterrupted
     };
   }
+  const cloudElapsed = elapsedTurnTime(() => cloudLine?.since_ms ?? null);
   let headStatus = $derived(paneHeadStatus(stateFacts()));
   let dockStatus = $derived(dockStatusFrom({
     conversation: stateFacts(),
     offline: activityUncertain,
     turnClock: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
-    setupClock: setupElapsed.seconds === null ? null : formatDuration(setupElapsed.seconds)
+    setupClock: setupElapsed.seconds === null ? null : formatDuration(setupElapsed.seconds),
+    cloud: cloudLine && { line: cloudLine, clock: cloudElapsed.seconds === null ? null : formatDuration(cloudElapsed.seconds) }
   }));
   let jump = $state<ConversationJump | null>(null);
   let workspaceCopied = $state(false);
@@ -674,6 +680,7 @@
     {models}
     {ownSenderLabel}
     {activityUncertain}
+    cloudLine={!inStage && cloudLine?.since_ms != null ? cloudLine : null}
     {destinationName}
     {conversationState}
     {emptyState}
