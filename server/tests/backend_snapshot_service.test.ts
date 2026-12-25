@@ -1,4 +1,6 @@
-import type { BackendUpdateResult } from '../conversation/snapshot/contracts.ts';
+import type { BackendUpdateResult, InstallProgress } from '../conversation/snapshot/contracts.ts';
+import { believable_progress } from '../conversation/snapshot/install_progress.ts';
+import { decode_machine_update } from '../conversation/snapshot/machine.ts';
 import { BackendLaunchGuard } from '../executor/machine/runner/backend_launch_guard.ts';
 import { BackendUpdates } from '../executor/machine/catalog/backend_updates.ts';
 import { run_backend_request } from '../executor/backend_controls.ts';
@@ -448,11 +450,13 @@ test('an update uses only its recording environment and distinguishes changed, u
   const agent = parse_backend_instance_id('codex');
   let runs = 0;
   let end!: (result: BackendUpdateResult) => void;
+  let tell!: (progress: InstallProgress | undefined) => void;
   const ask = (id: string) =>
     updates.start(
       agent,
       signal,
-      () => {
+      (_signal, progress) => {
+        tell = progress;
         runs++;
         return new Promise<BackendUpdateResult>((resolve) => (end = resolve));
       },
@@ -462,6 +466,18 @@ test('an update uses only its recording environment and distinguishes changed, u
   expect(await ask('i1')).toMatchObject({ outcome: 'queued', detail: 'Installing…' });
   expect(await ask('i1')).toMatchObject({ outcome: 'queued', update_id: 'i1' });
   expect(await ask('i2')).toMatchObject({ outcome: 'queued', update_id: 'i1' });
+  // The number reaches the page. A wrong one, or a machine that sends none, leaves the rest as it is.
+  const progress = { installed_bytes: 230, total_bytes: 389 };
+  tell(progress);
+  const told = await ask('i1');
+  expect(decode_machine_update(told).progress).toEqual(progress);
+  for (const other of [undefined, { installed_bytes: 390, total_bytes: 389 }])
+    expect(decode_machine_update({ ...told, progress: other })).not.toHaveProperty('progress');
+  const believable = believable_progress(389);
+  expect([0, 1, 20, 389, 390].map((bytes) => believable(bytes, 0)?.installed_bytes)).toEqual([
+    ...[undefined, 1, 20, 389, undefined],
+  ]);
+  expect([believable(200, 9_000), believable(200, 10_000)].map(Boolean)).toEqual([true, false]);
   end(failed);
   await updates.settled();
   expect([await ask('i1'), await ask('i2'), runs]).toEqual([failed, failed, 1]);

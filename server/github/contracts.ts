@@ -4,6 +4,8 @@ export interface GitHubStatus {
   readonly gh_installed: boolean;
   /** A Mac without Git, which Apple's tools can install. */
   readonly apple_tools?: true;
+  /** A Linux system without Git, when we know the command that installs it. */
+  readonly git_command?: string;
   /** 'unknown': GitHub did not answer, so nobody can say. */
   readonly state: 'connected' | 'not_connected' | 'unknown';
   readonly account: string | null;
