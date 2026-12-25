@@ -99,7 +99,7 @@ const pages = docs(!!preview), font = /url\(data:font\/woff2;base64,([^)]+)\)/, 
 const part_of = (/** @type {RegExp} */ pattern, text = landing) => Buffer.from(piece(text, pattern).replace(pattern, "$1"), "base64");
 files.set("docs/inter.woff2", part_of(font));
 files.set("docs/logo.webp", part_of(logo, parts.brand));
-files.set("docs/docs.css", piece(landing, /@font-face{[^}]*}/).replace(font, "url(./inter.woff2)") + "\n" + tokens() + read("docs.css") + read("ask.css"));
+files.set("docs/docs.css", piece(landing, /@font-face{[^}]*}/).replace(font, "url(./inter.woff2)") + "\n" + tokens() + read("docs.css") + read("ask.css").replaceAll("./pictures/", "../pictures/"));
 files.set("docs/docs.js", await script("docs.ts", "../"));
 files.set("docs/all.txt", docs_text(pages));
 for (const page of pages) files.set(`docs/${page.address === "./" ? "index" : page.slug}.html`, docs_page(page, pages));
