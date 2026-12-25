@@ -3,7 +3,6 @@
  * what the permission module is asked, and that a Ticket without a sign-in waits and goes on.
  */
 import { Readable } from 'node:stream';
-import type { ServerResponse } from 'node:http';
 import { expect, test } from 'vitest';
 import { create as create_ticket, fixture } from '../tests/ticket_fixture.ts';
 import type { RequestContext } from '../core/contracts.ts';
@@ -18,7 +17,7 @@ import * as data from './data.ts';
 import { create_project_together } from './projects.ts';
 import { judge } from './logic/request.ts';
 import type { RelayRequest } from './relay/contracts.ts';
-import type { Refusal, RelayHandler } from './relay/home.ts';
+import type { Refusal, RelayHandler, RelayOutput } from './relay/home.ts';
 
 const AGENT: RequestContext = { principal: { kind: 'chief', id: 'chief' }, conversationId: 'talk' };
 const agent: GitHubCaller = { ctx: AGENT, ticket_id: null };
@@ -69,7 +68,6 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
   /** What GitHub answers to the next request. */
   let status = 200;
   const runtime = {
-    database: db,
     client: {
       access: async (login: string, repository: string) =>
         opens.get(`${login} ${repository.toLowerCase()}`) ?? null,
@@ -85,7 +83,7 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
       serve: async (
         request: RelayRequest,
         _source: Readable,
-        _response: ServerResponse,
+        _output: RelayOutput,
         handle: RelayHandler,
       ) => {
         let authorization: string | null | undefined;
@@ -121,7 +119,7 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
       },
     },
   } as unknown as GitHubAccessRuntime;
-  const access = new HomeGitHubAccess(runtime);
+  const access = new HomeGitHubAccess(db, runtime);
   let current_body: Buffer | null = null;
   const decide = async (
     caller: GitHubCaller,
@@ -130,7 +128,7 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
   ): Promise<Heard> => {
     current_body = body;
     status = github;
-    await access.serve(caller, request, Readable.from([]), {} as ServerResponse, {});
+    await access.serve(caller, request, Readable.from([]), {} as RelayOutput);
     return heard!;
   };
   const login = async (...args: Parameters<typeof decide>) => {

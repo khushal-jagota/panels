@@ -471,7 +471,7 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     }
   }
   const gateway = new AgentGateway({
-    home: { near: async () => true },
+    connections: {} as GatewayOptions['connections'],
     runner: {
       admission_stopped: false,
       authenticate: () =>
@@ -524,6 +524,19 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     expect(seen).toEqual([JSON.parse(source)]);
     // The age limit of a relayed command counts from this saved time.
     expect(relayed_at).toEqual([expect.any(Number)]);
+    // Risk: an agent that waits for the home is never told, because the message came late.
+    await new ConnectedOutbox(store).add(
+      {
+        operation: 'cli.request',
+        arguments: { method: 'PATCH', path: '/api/probe', body: {} },
+        child: made.child,
+        turn: null,
+      },
+      'runs-late',
+      null,
+      true,
+    );
+    expect(relayed_at.at(-1)).toBeUndefined();
     const list = (...flags: string[]) =>
       run_schedule_command({
         ...invocation,
@@ -542,7 +555,7 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
             json_body: parse_numeric_json(`{"nested":[${number}]}`),
           }),
         ).rejects.toThrow('safe integer range');
-    expect(seen).toHaveLength(1);
+    expect(seen).toHaveLength(2);
     expect(store.pending_count()).toBe(0);
   } finally {
     await gateway.stop({ deadline: performance.now() / 1000 + 10 });

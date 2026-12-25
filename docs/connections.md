@@ -2,7 +2,7 @@
 
 Connections holds the logins and keys that people and agents use for outside services. What stays outside is [at the end](#what-does-not-go-through-connections). There are two kinds:
 
-- **An account** of a service, such as a mail account. The User connects it once, and every agent on every machine can use it. Agents never see the login. The home keeps it, renews it and sends each action itself.
+- **An account** of a service, such as a mail account. The User connects it once, and every agent on every machine can use it. Regular Staff uses the login and does not give it to an agent. The home keeps it, renews it and sends each action itself.
 - **A saved key** with a name, for a service that is not in the list. A script or a command asks for it by name.
 
 ## The parts
@@ -99,6 +99,27 @@ A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that bega
 A service can take minutes, so a call from a joined machine does not go through the ordered writes of its chat. It has its own way to the home (`server/executor/service_calls.ts`). The chat continues, and two calls run at the same time. The machine sends a call one time only. If the link breaks after that, or if the service does not answer in time, the agent hears "No answer came back. It can have happened." A change also ends so when the service answers with a fault of its own (5xx), or with an answer that the connector cannot read. A clear refusal and a read stay "failed".
 
 One part of the machine knows if the home is near: `near()` in `server/executor/machine/transport/presence.ts`. "Away" starts when a lease fails or when a ping of 2 seconds before a call fails. It ends at the next accepted lease. So a silent home costs 2 seconds one time. When the home refuses a request before it does anything, such as in a pause, an update or a move, its answer has one mark (`server/core/http/not_taken.ts`). Only that mark, or a connection that never opened, tells the agent "Nothing was sent" or "Nothing was done". A status such as 502 does not.
+
+## While the home is away
+
+Each machine that joined, and the computer of the home itself, keeps a copy of what an agent needs. If the home is away or does not take a request, the machine does it with its copy. The agent does not see which of the two answered.
+
+```
+ agent ──► door of the machine ── home near ──► home: rule ──► act ──► service
+           (replica/door.ts)   └─ home away ──► copy: rule ──► act ──► service
+```
+
+Both sides ask the same rule (`permissions/logic/decide.ts`) and act through the same part (`act.ts`).
+
+**What is in a copy.** The accounts and their logins, the permission choices, the approved scripts, Dangerous mode, and what `git` needs to choose an account. One file decides which part of a login goes out: `replica/what_travels.ts`. Only the home renews a login, so a login from a sign-in goes out without its refresh key and its setup secret. Google is the one exception, because it keeps the same refresh key. That list has the names of the Google services, and a test fails if another service gets a refresh key or a secret into a copy. A key or a set of fields that the User entered goes out as it is. A program of ours goes into a copy only if it has `facts_for_machine`. Saved keys, files, cards and history never go out.
+
+**How it stays fresh.** Each accepted lease brings the hash of the copy that the machine must have. If it differs, the machine gets the new copy at once. The copy is encrypted, with its key beside it, as at the home. It lives for 7 days after the last contact. The machine looks at its age at each start and one time each hour. A removed machine deletes it as soon as the home says that it is removed, also if the machine keeps work that is not pushed. The home remembers which accounts each machine has (`connection_copies`), also after the machine is lost, so Settings → Machines can name them. The home renews those logins early, so they work for long after it goes away.
+
+**What waits for the home.** An action that asks the User, a file for a tool, a login that ended, a service that signs each call with the secret of its setup, and a machine whose connector or list of services is another one than at the home. Nothing is done, and the agent hears why. When the home is back, it tells each waiting conversation one time for each account, and the agent then does it again. The home does no late action itself. The command of a stage has no chat, so it only fails and says why.
+
+**When no answer came back.** A request that only reads goes out again with the copy. A change does not, because it can have happened. If a home goes silent in the middle of a request and no bytes move, the machine notices it after 10 to 30 seconds. If the home stops, it notices at once.
+
+What an agent did with a copy goes to the log of the home: when, which conversation, which account and which tool. It has no input and no result. While a machine is away, Settings → Machines says since when, and until when its copy works.
 
 ## Files of a tool
 

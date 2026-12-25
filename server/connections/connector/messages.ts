@@ -12,6 +12,8 @@ export interface ConnectorSetup {
   directory: string;
   public_origin: string;
   encryption_key: string;
+  /** Only these services can renew a login here. Null: all of them. */
+  renews_only: readonly string[] | null;
 }
 export interface ConnectorCall {
   kind: 'call';

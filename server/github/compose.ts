@@ -1,7 +1,4 @@
 /** What the home runs for GitHub. The login stays in this process and in its thread for GitHub. */
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import type { ServiceProgram } from '../connections/contracts.ts';
@@ -12,11 +9,10 @@ import type { MachineBackendControls } from '../executor/backend_control_relay.t
 import type { Database } from '../core/database/contracts.ts';
 import type { OwnedChildProcesses, StopOptions } from '../lifecycle/contracts.ts';
 import { HomeGitHubAccess, send_allowed } from './access.ts';
-import { GitHubClient } from './client.ts';
 import { GITHUB_CONTROL_KEY } from './contracts.ts';
-import { HomeGitHubRelay } from './relay/home.ts';
-import { GitHubOutgoing } from './relay/outgoing.ts';
-import { PROGRAM_TOOLS } from './logic/tools.ts';
+import { facts_for_machine } from './data.ts';
+import { GitHubLine } from './line.ts';
+import { GIT_TOOLS } from './logic/tools.ts';
 import { GitHubShortCode } from './short_code.ts';
 
 /** The connect sheet waits one minute for its code. */
@@ -29,18 +25,12 @@ export interface HomeGitHubOptions {
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
 }
 export class HomeGitHub {
-  private readonly client: GitHubClient;
+  private readonly line = new GitHubLine();
   private readonly short_code: GitHubShortCode;
   private readonly options: HomeGitHubOptions;
-  private readonly relay: HomeGitHubRelay;
-  private outgoing: Promise<{ readonly thread: GitHubOutgoing; readonly folder: string }> | null =
-    null;
   private stopping: Promise<void> | null = null;
   constructor(options: HomeGitHubOptions) {
     this.options = options;
-    const address = async () => (await this.speak()).thread.address();
-    this.client = new GitHubClient(address);
-    this.relay = new HomeGitHubRelay({ outgoing: address });
     this.short_code = new GitHubShortCode({
       environment: options.environment ?? process.env,
       gh: () => this.gh(),
@@ -49,29 +39,19 @@ export class HomeGitHub {
   }
   /** What the connection of GitHub needs beside the connector. */
   readonly program: ServiceProgram = {
-    tools: Object.values(PROGRAM_TOOLS).map((tool) => ({
-      ...tool,
-      input_schema: { type: 'object' },
-    })),
+    tools: GIT_TOOLS,
+    facts_for_machine,
     use_instead: 'Use git or gh for this.',
-    send: (login, input) => send_allowed(this.client, login, input),
-    login_works: (login) => this.client.login_works(login),
+    send: (login, input) => send_allowed(this.line.client, login, input),
+    login_works: (login) => this.line.client.login_works(login),
     sign_in: {
       start: () => this.short_code.start(),
-      end: (login) => this.client.end_login(login),
+      end: (login) => this.line.client.end_login(login),
     },
   };
   connect(database: Database, connections: ConnectionOperations): HomeGitHubAccess {
-    const { client, relay } = this;
-    return new HomeGitHubAccess({ database, connections, client, relay });
-  }
-  /** A socket path is short, so the folder is not in the data folder of the home. */
-  private speak() {
-    if (this.stopping) throw new Error('GitHub access is stopping.');
-    return (this.outgoing ??= mkdtemp(join(tmpdir(), 'panels-github-')).then((folder) => ({
-      thread: new GitHubOutgoing(join(folder, 'out.sock')),
-      folder,
-    })));
+    const { client, relay } = this.line;
+    return new HomeGitHubAccess(database, { connections, client, relay });
   }
   private async gh(): Promise<string> {
     const find = () => backend_executable_path('gh', this.options.environment ?? process.env);
@@ -108,11 +88,9 @@ export class HomeGitHub {
   }
   close(options?: StopOptions): Promise<void> {
     return (this.stopping ??= (async () => {
-      this.relay.close();
+      this.line.relay.close();
       await this.short_code.shutdown(options);
-      const outgoing = await this.outgoing;
-      await outgoing?.thread.close();
-      if (outgoing) await rm(outgoing.folder, { recursive: true, force: true });
+      await this.line.close();
     })());
   }
   settled(): Promise<void> {

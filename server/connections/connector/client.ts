@@ -98,6 +98,8 @@ export const FIELDS_REFUSED =
 export function login_state(outcome: ConnectorOutcome): 'works' | 'dead' | 'unsure' {
   if (outcome.ok) return 'works';
   if (LOGIN_IS_DEAD.has(outcome.code)) return 'dead';
+  // A service at its own address has no code for this.
+  if (outcome.status === 401) return 'unsure';
   return LOGIN_CAN_BE_DEAD.has(outcome.code) ? 'unsure' : 'works';
 }
 
