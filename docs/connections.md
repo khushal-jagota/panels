@@ -29,11 +29,11 @@ Connections holds every login and key that Regular Staff keeps for outside servi
 
 ## Permissions
 
-| Choice | Reading | Changing and deleting | Tools that do not say |
-| --- | --- | --- | --- |
-| No permissions | run | run | run |
-| Ask before changes | run | ask | ask |
-| Custom | per tool | per tool | per tool |
+| Choice             | Reading  | Changing and deleting | Tools that do not say |
+| ------------------ | -------- | --------------------- | --------------------- |
+| No permissions     | run      | run                   | run                   |
+| Ask before changes | run      | ask                   | ask                   |
+| Custom             | per tool | per tool              | per tool              |
 
 A new account starts on "Ask before changes". GitHub starts on "No permissions". The first Custom starts from what the account does at that moment, and a later Custom brings back its earlier choices. Under Custom, each tool is Allow, Ask or Off.
 
