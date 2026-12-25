@@ -9,14 +9,14 @@ Regular Staff has no AI of its own. It runs Claude Code and Codex on your comput
 
 So the limits of your plan still apply. All your agents on one account share them, and so does your own use of Claude Code or Codex. The more agents work at once, the sooner you reach a limit.
 
-Your AI company decides what each plan includes, and that can change.
+The terms of your plan still apply: [Anthropic's](https://www.anthropic.com/legal/consumer-terms) and [OpenAI's](https://openai.com/policies/terms-of-use/).
 
 ## What to do
 
-**Sign in during the setup.** Choose Claude Code, Codex or both. If an agent is already signed in on that computer, it is ready. If not, press Sign in, which also installs an agent that is missing. If your agents run on a Linux server, you sign in for the server, also if you are signed in on your Mac.
+**Sign in during the setup.** Choose Claude, Codex or both. If an agent is already signed in with your plan on that computer, it is ready. If not, press Sign in, which also installs an agent that is missing. If your agents run on a Linux server, you sign in for the server, also if you are signed in on your Mac.
 
-**See what is left.** Open Settings, Usage. Limits shows each account that your agents use, and how much it has left. Press Refresh for new figures.
+**See what is left.** Open Settings, Usage, Limits. It shows each account that your agents use, and how much it has left. Press Refresh for new figures.
 
-**If you reach a limit,** the agent stops and says so, often with the time when the limit resets. Send it a message after that time, or choose a model that still has room.
+**If you reach a limit,** the agent stops and says so, often with the time when the limit resets. Send it a message after that time, or choose another model.
 
 For other agents and for API keys, see [[AI accounts]]. To make your plan last longer, see [[Costs and limits]].
