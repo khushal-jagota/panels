@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
   import type { ConnectionAccount } from "../../../../server/shared/connections";
-  import { changeSources } from "../../lib/memory/sources";
+  import { changeSources, costOf } from "../../lib/memory/sources";
   import { queries } from "../../lib/queryCatalogue";
   import ChannelsButton from "../memory/ChannelsButton.svelte";
   import SettingsSwitchRow from "../settings/SettingsSwitchRow.svelte";
@@ -19,7 +19,7 @@
   <div class="learn">
     <SettingsSwitchRow label="Learn from this account" rowId={`learn:${account.account_id}`} checked={source.learns}
       save={learns => changeSources({ account_id: account.account_id, learns })}>
-      {#snippet description()}{about} The permissions above do not change this.{#if source.channels !== null && source.learns && source.state === "active"}{" "}<ChannelsButton account={source} />{/if}{/snippet}
+      {#snippet description()}{[about, costOf(account.service), "The permissions above do not change this."].filter(Boolean).join(" ")}{#if source.channels !== null && source.learns && source.state === "active"}{" "}<ChannelsButton account={source} />{/if}{/snippet}
     </SettingsSwitchRow>
   </div>
 {/if}

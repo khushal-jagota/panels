@@ -116,15 +116,14 @@ test('X and Quo are read on their times, and again when a page was not saved', a
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   const asked: Array<Record<string, unknown>> = [];
   let refused = false;
+  let asked_who = 0;
   const x = (endpoint: unknown, query: Record<string, string>) => {
     asked.push(query);
     if (refused)
       return { state: 'failed', message: 'slow', status: 429, headers: { 'retry-after': '7200' } };
     const post = { id: '7', author_id: '1', created_at: '2026-12-24T09:00:00Z', text: 'We open.' };
     const own = endpoint === '/users/1/tweets' && !query.since_id;
-    const data = own
-      ? { data: [post], includes: { users: [{ id: '1', name: 'Mira', username: 'mira' }] } }
-      : {};
+    const data = own ? { data: [post] } : {};
     return {
       state: 'done',
       result: { status: 200, data: { ...data, meta: own ? { newest_id: '7' } : {} } },
@@ -150,7 +149,10 @@ test('X and Quo are read on their times, and again when a page was not saved', a
     },
   };
   const { sources, connect, wait } = home((tool, input) => {
-    if (tool === 'user_lookup_me') return { user: { id: '1', username: 'mira' } };
+    if (tool === 'user_lookup_me') {
+      asked_who += 1;
+      return { user: { id: '1', name: 'Mira', username: 'mira' } };
+    }
     if (tool === null) return x(input.endpoint, input.query as Record<string, string>);
     asked.push(input);
     return quo[tool];
@@ -189,6 +191,8 @@ test('X and Quo are read on their times, and again when a page was not saved', a
   expect(asked).toEqual([]);
   await wait(60);
   expect(asked).not.toEqual([]);
+  // X charges for this answer. The second one is from the page that was not saved.
+  expect(asked_who).toBe(2);
 
   await sources.change({ account_id: 'x', learns: false });
   await sources.change({ account_id: 'quo', learns: true });

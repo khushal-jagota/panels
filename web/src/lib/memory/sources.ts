@@ -11,6 +11,8 @@ const SLACK_LIMIT_MS = 60_000;
 export const OFFERED = ["gmail", "googlecalendar", "googlecontacts", "slack", "fireflies", "github", "circleback", "twitter", "quo"] as const;
 export const FIRST_OFFERED = 4;
 export const WHAT_IT_LEARNS = "Your staff learns your people, promises and plans. It only reads. All your agents can use what it learns.";
+/** What a person must know before the memory reads this service. */
+export const costOf = (service: string): string | null => service === "twitter" ? "X charges you for each post that is read." : null;
 /** What it learns from now, in a few words. Null for nothing. */
 export function learnsFrom(view: MemorySourcesView | undefined): string | null {
   const services = (view?.accounts ?? []).filter(({ learns }) => learns).map(({ service_name }) => service_name);

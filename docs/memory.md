@@ -67,6 +67,7 @@ The owner chooses them on the page of self-improving staff, or with "Learn from 
 - If another person signs in to the account, its switch goes off and its channels are forgotten.
 - A pasted key of Slack or X cannot read, so the page asks for a sign-in.
 - Public links to videos, podcasts and blogs need no account.
+- X charges for each post that is read, and possibly for the author of each mention. The screens say so before a person turns it on. The first reading stops at 500 posts of the person and 500 mentions, and later ones read only what is new. Quo, Circleback and Fireflies name no charge for reading in their own documents (25 December 2026).
 - "Off" for agents on the page of the account does not stop the memory. Only "Learn from this account" does.
 - **All agents of the home can find what it read,** also a private Slack channel that the person chose and a private event. GBrain hides these pages from agents by itself, and the setting `search.remote_private_pages` shows them.
 

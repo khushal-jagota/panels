@@ -6,32 +6,46 @@ import { list_of, page_part, record_of, text_of } from './records.ts';
 /** X charges for each post, so the first read stops after this many pages of 100. */
 const MAXIMUM_PAGES = 5;
 
+interface Person {
+  id: string;
+  name: string;
+  username: string;
+}
 interface LastRead {
+  /** X charges for this answer too, so it is asked one time. Another person starts without it. */
+  person: Person;
   /** The newest post that was read, for each list. */
   tweets?: string;
   mentions?: string;
 }
 export const read_x: Reader = async (ask, saved) => {
-  const last = (saved ?? {}) as LastRead;
-  const { user } = (await ask.tool('user_lookup_me', {})) as { user?: unknown };
-  const id = text_of(user, 'id');
-  const username = text_of(user, 'username');
-  if (!id || !username) throw new Error('X did not say whose account this is.');
-  const own = await new_posts(ask, `/users/${id}/tweets`, last.tweets);
-  const mentions = await new_posts(ask, `/users/${id}/mentions`, last.mentions);
+  const last = saved as LastRead | null;
+  const person = last?.person ?? (await who_is_it(ask));
+  const { id, username } = person;
+  const own = await new_posts(ask, `/users/${id}/tweets`, last?.tweets, person);
+  const mentions = await new_posts(ask, `/users/${id}/mentions`, last?.mentions);
   return {
     // A post of the person that also names them is in both lists.
     pages: [
       ...mentions.posts.map((post) => page(post, `Post to @${username} on X`)),
       ...own.posts.map((post) => page(post, `Post by @${username} on X`)),
     ],
-    last_read: { tweets: own.newest, mentions: mentions.newest } satisfies LastRead,
+    last_read: { person, tweets: own.newest, mentions: mentions.newest } satisfies LastRead,
   };
 };
+async function who_is_it(ask: AskService): Promise<Person> {
+  const { user } = (await ask.tool('user_lookup_me', {})) as { user?: unknown };
+  const id = text_of(user, 'id');
+  const username = text_of(user, 'username');
+  if (!id || !username) throw new Error('X did not say whose account this is.');
+  return { id, name: text_of(user, 'name'), username };
+}
+/** X can charge for each author that comes with the posts, so it gives them only when unknown. */
 async function new_posts(
   ask: AskService,
   endpoint: string,
   since: string | undefined,
+  author?: Person,
 ): Promise<{ posts: Array<{ post: unknown; author: string }>; newest: string | undefined }> {
   const posts: Array<{ post: unknown; author: string }> = [];
   let newest = since;
@@ -40,13 +54,12 @@ async function new_posts(
     const answer = await ask.direct(endpoint, {
       max_results: '100',
       'tweet.fields': 'created_at,author_id,note_tweet',
-      expansions: 'author_id',
-      'user.fields': 'username,name',
+      ...(author ? {} : { expansions: 'author_id', 'user.fields': 'username,name' }),
       ...(since ? { since_id: since } : {}),
       ...(next ? { pagination_token: next } : {}),
     });
     const authors = new Map(
-      list_of(record_of(answer, 'includes'), 'users').map((user) => [
+      (author ? [author] : list_of(record_of(answer, 'includes'), 'users')).map((user) => [
         text_of(user, 'id'),
         `${text_of(user, 'name')} (@${text_of(user, 'username')})`,
       ]),

@@ -2,7 +2,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import type { MemoryAccount } from "../../../../server/memory_sources/contracts";
   import { signInAgain } from "../../lib/connections/connect";
-  import { changeSources, connectSource, FIRST_OFFERED, OFFERED, signInWithoutKey, WHAT_IT_LEARNS } from "../../lib/memory/sources";
+  import { changeSources, connectSource, costOf, FIRST_OFFERED, OFFERED, signInWithoutKey, WHAT_IT_LEARNS } from "../../lib/memory/sources";
   import { queries } from "../../lib/queryCatalogue";
   import Button from "../Button.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
@@ -50,12 +50,12 @@
       {:else}
         <SettingsSwitchRow label={account.service_name} switchLabel={`Learn from ${account.service_name}${account.name ? `, ${account.name}` : ""}`} {lead} rowId={`memory:${account.account_id}`}
           checked={account.learns} save={learns => changeSources({ account_id: account.account_id, learns })}>
-          {#snippet description()}{account.name ?? ""}{#if account.channels !== null && account.learns}{account.name ? ", " : ""}<ChannelsButton {account} />{/if}{/snippet}
+          {#snippet description()}{[account.name, costOf(account.service)].filter(Boolean).join(". ")}{#if account.channels !== null && account.learns}{account.name ? ", " : ""}<ChannelsButton {account} />{/if}{/snippet}
         </SettingsSwitchRow>
       {/if}
     {/each}
     {#each all ? missing : missing.slice(0, FIRST_OFFERED) as service (service)}
-      <SettingsRow label={nameOf(service)} rowId={`memory:connect:${service}`}>
+      <SettingsRow label={nameOf(service)} description={costOf(service) ?? undefined} rowId={`memory:connect:${service}`}>
         {#snippet lead()}<ServiceIcon {service} name={nameOf(service)} size={20} />{/snippet}
         {#snippet control()}<Button variant="ghost" aria-label={`Connect ${nameOf(service)}`} onclick={() => connectSource(service, nameOf(service), service === "slack" ? nowChoose : nowLearns)}>Connect</Button>{/snippet}
       </SettingsRow>
