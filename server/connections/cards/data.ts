@@ -58,6 +58,15 @@ export function pending_cards(
     [conversation_id],
   );
 }
+/** Cards that wait, or whose agent can still use its "Allow once". */
+export function open_cards(sql: ReadSql): ConnectionCardRow[] {
+  return sql.all<ConnectionCardRow>(
+    `SELECT * FROM connection_cards WHERE json_extract(body,'$.state')='pending'
+      OR (json_extract(body,'$.state')='allowed_once'
+        AND json_extract(body,'$.card.done_by')='agent' AND json_extract(body,'$.card.used')=0)
+      ORDER BY created_at,card_id`,
+  );
+}
 export function pending_connection_card(
   sql: ReadSql,
   conversation_id: string,
