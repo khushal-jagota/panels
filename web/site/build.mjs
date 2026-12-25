@@ -1,6 +1,6 @@
 /**
  * Writes the parts of `site/` that come from the app: the packages section, the packages page,
- * the docs, the characters and the light colours of the app on the landing page. It also writes the content security policy, which names each inline script. With `--check` it writes nothing and fails if one of them is old.
+ * the docs, the sitemap, the characters and the light colours of the app on the landing page. It also writes the content security policy, which names each inline script. With `--check` it writes nothing and fails if one of them is old.
  * `--preview FOLDER` writes a copy of the whole website there, with the held pages of the docs.
  */
 import { createHash } from "node:crypto";
@@ -9,7 +9,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { docs } from "./docs.mjs";
-import { docs_page, docs_text } from "./docs_page.mjs";
+import { HELD } from "./docs/list.mjs";
+import { docs_page, docs_text, sitemap } from "./docs_page.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), site = resolve(here, "../../site");
 const read = (/** @type {string} */ path) => readFileSync(resolve(here, path), "utf8");
@@ -119,6 +120,8 @@ files.set("docs/logo.webp", part_of(logo, parts.brand));
 files.set("docs/docs.css", piece(landing, /@font-face{[^}]*}/).replace(font, "url(./inter.woff2)") + "\n" + tokens() + frame_colours() + read("docs.css") + read("ask.css").replaceAll("./pictures/", "../pictures/"));
 files.set("docs/docs.js", await script("docs.ts", "../"));
 files.set("docs/all.txt", docs_text(pages));
+// A preview has the held pages, but its sitemap does not.
+files.set("sitemap.xml", sitemap(pages.filter((page) => !HELD.includes(page.title))));
 for (const page of pages) files.set(`docs/${page.address === "./" ? "index" : page.slug}.html`, docs_page(page, pages));
 
 const inline_scripts = [...files.keys()].filter((name) => name.endsWith(".html")).flatMap((name) =>
