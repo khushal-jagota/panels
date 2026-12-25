@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ConnectionOperations } from '../connections/service.ts';
-import { boxes_of_accounts } from './compose.ts';
+import { boxes_of_accounts, fly_program } from './compose.ts';
 import { boxes_key, FlySignIn } from './sign_in.ts';
 
 /** Fly as its own page describes it, with one person and one sign-in. */
@@ -115,6 +115,9 @@ test('a sign-in waits for the person, renews, and leaves no login at Fly when it
 
 test('only a clear answer of Fly ends a login', async () => {
   approved = makes_keys = true;
+  // While the cloud is off, nothing goes to Fly.
+  const off = fly_program({ task_count: () => 0, can_sign_in: () => false, sign_in });
+  await expect(off.sign_in.start({ email: 'mira@example.com' })).rejects.toThrow('are off');
   const first = await (await sign_in.start('mira@example.com')).poll();
   if (first.state !== 'approved') throw new Error(first.state);
   away = true;
