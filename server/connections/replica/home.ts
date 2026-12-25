@@ -67,7 +67,7 @@ export function make_replica(
           auth_type: row.auth_type,
           updated_at: row.updated_at,
           connector_service: row.connector_service,
-          is_mcp: row.mcp_address !== null,
+          mcp_address: row.mcp_address,
           login: saved && value !== null ? { ...saved, value } : null,
           program_login:
             account.state === 'active' &&

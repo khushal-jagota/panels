@@ -12,6 +12,8 @@ import type {
 } from './contracts.ts';
 import { AppValidationError } from './contracts.ts';
 import {
+  DIGEST_FILES_AT_ONCE,
+  DIGEST_WHOLE_FILE_BYTES,
   FILE_CHUNK_BYTES,
   NODE_RUNTIME_EXECUTABLES,
   RUNTIME_CONTRACT_PATH,
@@ -69,7 +71,8 @@ async function digest_tree(
   include_python_cache_before_ns?: bigint,
 ): Promise<string> {
   const root = await resolved_path(app),
-    digest = createHash('sha256');
+    digest = createHash('sha256'),
+    included: string[] = [];
   for (const path of await app_tree_paths(root)) {
     if (path === join(root, 'manifest.json')) continue;
     const parts = relative(root, path).split(sep);
@@ -84,16 +87,32 @@ async function digest_tree(
         throw error;
       }
     }
-    const info = await lstat(path);
-    const name = parts.join('/');
-    if (info.isSymbolicLink()) {
-      await assert_link(root, path);
-      digest.update(name + '\0SYMLINK\0' + (await readlink(path)) + '\0');
-    } else if (info.isFile() && !path.split(sep).includes('.git')) {
-      digest.update(name + '\0');
-      for await (const chunk of createReadStream(path, { highWaterMark: FILE_CHUNK_BYTES }))
-        digest.update(chunk);
-      digest.update('\0');
+    included.push(path);
+  }
+  // One stream for each small file takes about five times as long.
+  for (let start = 0; start < included.length; start += DIGEST_FILES_AT_ONCE) {
+    const entries = await Promise.all(
+      included.slice(start, start + DIGEST_FILES_AT_ONCE).map(async (path) => {
+        const info = await lstat(path);
+        const is_hashed_file = info.isFile() && !path.split(sep).includes('.git');
+        const whole =
+          is_hashed_file && info.size <= DIGEST_WHOLE_FILE_BYTES ? await readFile(path) : null;
+        return { path, info, is_hashed_file, whole };
+      }),
+    );
+    for (const { path, info, is_hashed_file, whole } of entries) {
+      const name = relative(root, path).split(sep).join('/');
+      if (info.isSymbolicLink()) {
+        await assert_link(root, path);
+        digest.update(name + '\0SYMLINK\0' + (await readlink(path)) + '\0');
+      } else if (is_hashed_file) {
+        digest.update(name + '\0');
+        if (whole) digest.update(whole);
+        else
+          for await (const chunk of createReadStream(path, { highWaterMark: FILE_CHUNK_BYTES }))
+            digest.update(chunk);
+        digest.update('\0');
+      }
     }
   }
   return digest.digest('hex');

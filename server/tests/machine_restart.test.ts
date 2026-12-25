@@ -238,6 +238,12 @@ test.each(['socket', 'https'] as const)(
       );
       const original_child = (before.children as JsonObject[])[0]!.reference;
       const original_turn = before.turn;
+      const copy_size = () =>
+        stat(join(state_root, 'connections-copy', 'copy')).then(
+          ({ size }) => size,
+          () => 0,
+        );
+      const without_accounts = await until(copy_size, (size) => size > 0);
       // This account signs in on the home only, so its actions wait for the home.
       server.context.database.write((tx) =>
         tx.run(
@@ -246,15 +252,7 @@ test.each(['socket', 'https'] as const)(
       );
       const list = () =>
         command('ipc', { kind: 'read', payload: { path: '/api/connections', params: {} } });
-      const copy_file = join(state_root, 'connections-copy', 'copy');
-      await until(
-        async () =>
-          stat(copy_file).then(
-            ({ size }) => size,
-            () => 0,
-          ),
-        (size) => size > 300,
-      );
+      await until(copy_size, (size) => size > without_accounts);
       await server.stop();
       server = undefined;
       target = '';

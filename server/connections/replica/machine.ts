@@ -17,7 +17,7 @@ import { ConnectorClient, LOGIN_IS_DEAD } from '../connector/client.ts';
 import type { ConnectorTool } from '../connector/client.ts';
 import { ConnectorProcess } from '../connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connector/process.ts';
-import { failed } from '../contracts.ts';
+import { failed, SIGNED_OUT } from '../contracts.ts';
 import type {
   Acted,
   ActionRequest,
@@ -181,9 +181,13 @@ export class MachineConnections {
         actions: tool ? [tool] : 'request',
         input: request.input,
         script: request.script ?? null,
+        only_reads: request.only_reads,
       },
     );
-    if (decision.state === 'blocked') throw new PlannerError('agent_forbidden', decision.reason);
+    if (decision.state === 'blocked') {
+      if (decision.signed_out) return failed(SIGNED_OUT, decision.reason);
+      throw new PlannerError('agent_forbidden', decision.reason);
+    }
     if (decision.state === 'ask') return waits(account, 'the User must allow this');
     if (takes_a_file(request.input)) return waits(account, 'the file is there');
     if (!account.login) return waits(account, 'its login is only there');
@@ -241,7 +245,7 @@ export class MachineConnections {
   }
   private async all_tools(account: CopiedAccount): Promise<readonly ConnectorTool[]> {
     const listed = await this.use(() =>
-      this.client.tools(account.connector_service, account.is_mcp),
+      this.client.tools(account.connector_service, account.mcp_address !== null),
     );
     return [...listed, ...(this.programs[account.service] ?? [])];
   }

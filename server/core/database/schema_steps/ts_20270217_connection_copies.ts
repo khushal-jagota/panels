@@ -2,7 +2,7 @@
 import type { SchemaStepBody } from './contracts.ts';
 
 export const connection_copies_step: SchemaStepBody = {
-  revision: 'ts_20270215_connection_copies',
+  revision: 'ts_20270217_connection_copies',
   apply(tx) {
     // The names stay here, because a person can disconnect an account after a machine is lost.
     tx.run(

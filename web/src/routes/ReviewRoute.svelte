@@ -4,6 +4,7 @@
   import { is_brief_field } from "../../../server/shared/workflow";
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ViewerTarget } from "../lib/filePreview";
+  import { keepLayer } from "../lib/phone/travel.svelte";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
@@ -541,6 +542,7 @@
     dismissConversation: () => undefined,
     root: () => screenElement,
   });
+  keepLayer("file", () => heldFile !== null, (open) => { if (!open) void artifact.close(); });
   // The owner's own act finished the card under its file, such as a decision that waits.
   $effect(() => {
     if (!heldFile || landing || !now.finished) return;
@@ -661,9 +663,20 @@
   function reviewerOpen(): boolean {
     return Boolean(screenElement?.querySelector('[data-reviewer-heading][aria-expanded="true"]'));
   }
+  // A proposal that ends elsewhere takes its open Reviewer popover away. The next key was meant for
+  // the popover, so the keys wait until the User presses in the card or moves the focus there.
+  let popoverTaken = false;
+  let popoverPart: string | undefined;
+  $effect.pre(() => {
+    const newest = newestProposal?.id;
+    const before = cardParts.find(({ id }) => id === popoverPart);
+    if (showFinal) popoverTaken = false;
+    else if (before?.ended && newest !== popoverPart && reviewerOpen()) popoverTaken = true;
+    popoverPart = newest;
+  });
   /** While the Reviewer popover is open, no key acts on the page, wherever the focus is. */
   function keysHeld(): boolean {
-    return reviewerOpen();
+    return popoverTaken || reviewerOpen();
   }
 
   // Review's keys (lib/keyboard/layer.svelte.ts): ⌘↩ approves (or sends a reply), ⇧⌘↩ sends it
@@ -727,6 +740,7 @@
   $effect(() => {
     const forgetNote = (event: Event): void => {
       const target = event.target instanceof Element ? event.target : null;
+      if (target && decisionScope()?.contains(target)) popoverTaken = false;
       if (event.type === "focusin" && isPageBox(target)) return;
       if (!target?.closest("[data-ceiling-picker-panel]")) noteFollows = false;
     };

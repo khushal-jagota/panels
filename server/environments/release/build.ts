@@ -4,6 +4,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rename,
   rm,
   rmdir,
@@ -21,6 +22,7 @@ import type {
 import { AppValidationError } from './contracts.ts';
 import {
   APP_FORMAT,
+  NEVER_LOADED_PACKAGE_FILE,
   PRODUCTION_PACKAGE_EXCLUDED_PATHS,
   unused_in_packages,
 } from './configuration.ts';
@@ -138,6 +140,7 @@ async function install_app_dependencies(
     assert_release_execution(execution);
     await rm(join(root, 'server/node_modules', name), { recursive: true, force: true });
   }
+  await remove_never_loaded_files(join(root, 'server/node_modules'), execution);
   for (const name of [
     'web/node_modules',
     ...BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.pruned_paths ?? []),
@@ -153,6 +156,16 @@ async function install_app_dependencies(
       await remove_owned_tree(unused_dependency);
       console.error(`Unused dependency removed before sealing: ${name}: ${removed_bytes} bytes`);
     }
+  }
+}
+/** Each file of a package is copied, hashed and flushed many times in a build and an update. */
+async function remove_never_loaded_files(root: string, execution: ReleaseExecution): Promise<void> {
+  for (const path of (await app_tree_paths(root)).reverse()) {
+    assert_release_execution(execution);
+    const info = await lstat(path);
+    if (info.isDirectory()) {
+      if (!(await readdir(path)).length) await rmdir(path);
+    } else if (info.isFile() && NEVER_LOADED_PACKAGE_FILE.test(path)) await unlink(path);
   }
 }
 async function remove_unused_source(root: string): Promise<void> {

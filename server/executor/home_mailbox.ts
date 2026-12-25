@@ -400,6 +400,20 @@ export class SqliteCommandMailbox {
           const rows = this.database.read((sql) =>
             data.read_fetch_rows(sql, identity.executor_incarnation, cursor, this.machine_id),
           );
+          if (rows.passed) {
+            this.database.write(
+              (tx) =>
+                data.renumber_waiting_commands(
+                  tx,
+                  identity.executor_incarnation,
+                  cursor,
+                  this.machine_id,
+                ),
+              { changeSignal: 'silent' },
+            );
+            this.high = null;
+            continue;
+          }
           let result = data.idle_fetch(rows, this.clock(), arrived);
           if (result === null) {
             prepared = await data.prepare_fetch(rows, prepared?.held);

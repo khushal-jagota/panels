@@ -54,6 +54,8 @@ export async function run(
         return await (await import('../packages/cli.ts')).run_package_command(invocation);
       case 'schedule':
         return await (await import('../schedules/cli.ts')).run_schedule_command(invocation);
+      case 'watch':
+        return await (await import('../watches/cli.ts')).run_watch_command(invocation);
       case 'measure-source':
         return await (
           await import('../measure_sources/cli/index.ts')

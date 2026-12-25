@@ -131,19 +131,19 @@ class InventedConnector implements Connector {
       return data(
         [...this.logins].filter(([, saved]) => saved.key === this.key).map(([id]) => login(id)),
       );
-    if (path.startsWith('/v1/actions?'))
-      return data(
-        [
-          ['list_notes', 'read'],
-          ['add_note', 'write'],
-          ['unlabelled', 'destructive'],
-        ].map(([name, operationType]) => ({
-          name,
-          operationType,
-          description: name,
-          inputSchema: { type: 'object' },
-        })),
-      );
+    if (path.startsWith('/api/providers/') || path.startsWith('/v1/actions?')) {
+      const actions = [
+        ['list_notes', 'read'],
+        ['add_note', 'write'],
+        ['unlabelled', 'destructive'],
+      ].map(([name, operationType]) => ({
+        name,
+        operationType,
+        description: name,
+        inputSchema: { type: 'object' },
+      }));
+      return data(path.startsWith('/api/') ? { actions } : actions);
+    }
     if (method === 'POST' && this.logins.has(headers['x-oo-connector-app-id']!)) {
       const called = path.startsWith('/v1/proxy/') ? 'direct' : path.split('.').at(-1)!;
       if (!this.accepts || called === this.refuses)
@@ -725,11 +725,22 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
     await home();
   const { account_id: account, service: name } = (await connect()).json();
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  // Risk: a script that watches a service changes something on an account that allows everything.
+  const read_only = async (tool: string) =>
+    await operations.run(
+      { principal: { kind: 'ticket', id: ticket_id }, conversationId: null },
+      { account, tool, input: {}, only_reads: true },
+    );
+  expect((await read_only('list_notes')).state).toBe('done');
+  for (const tool of ['add_note', 'unlabelled'])
+    await expect(read_only(tool)).rejects.toThrow('can only read');
+  expect(connector.calls).toEqual(['list_notes']);
   await connector.stop();
   rmSync(connection_paths(config.db_path).key);
 
   await operations.accounts.check();
   expect(operations.accounts.list()[0]).toMatchObject({ state: 'signed_out', permission: 'none' });
+  expect(await read_only('list_notes')).toMatchObject({ state: 'failed', code: 'signed_out' });
   const asked = (await agent('/sign-in-requests', { service: name, reason: 'Read notes' })).json();
   expect(asked.state).toBe('waiting');
   const next = (await connect({ account_id: account })).json();
@@ -765,7 +776,9 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   stopped.mockRestore();
   operations.start_checks();
   await vi.waitFor(async () => expect((await card(old.card_id)).state).toBe('canceled'));
-  expect((await agent('/run', { account, tool: 'list_notes', input: {} })).statusCode).toBe(400);
+  expect((await agent('/run', { account, tool: 'list_notes', input: {} })).json().code).toBe(
+    'signed_out',
+  );
   expect(connector.calls).toHaveLength(earlier);
   connector.accepts = true;
   await operations.cards.settled();

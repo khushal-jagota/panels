@@ -199,7 +199,7 @@ export async function check_machine_without_home(): Promise<void> {
     service,
     service_name: service,
     connector_service: service,
-    is_mcp: false,
+    mcp_address: null,
     state: 'active',
     permissions: { permission: 'changes', custom_base: null, choices: {} },
     scripts: [],
@@ -221,7 +221,10 @@ export async function check_machine_without_home(): Promise<void> {
       account('airtable', HOUR),
       account('linear', -HOUR, { permissions: none }),
       account('gmail', -HOUR),
-      account('mcp_invented', HOUR, { is_mcp: true, permissions: none }),
+      account('mcp_invented', HOUR, {
+        mcp_address: 'https://mcp.invented.example/mcp',
+        permissions: none,
+      }),
     ],
     mcp_services: [
       {

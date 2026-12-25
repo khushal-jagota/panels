@@ -4,17 +4,23 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, expect, test, vi } from 'vitest';
 import { run } from '../cli/main.ts';
 import { createDatabase, onlineBackup } from '../core/database/index.ts';
 import type { Database } from '../core/database/contracts.ts';
-import { open_executor_link } from '../core/http/executor_link.ts';
+import { executor_link_socket_path, open_executor_link } from '../core/http/executor_link.ts';
 import { create_database_backup } from '../environments/backup/capture.ts';
 import { restore_database_snapshot } from '../environments/backup/restore.ts';
+import { LINUX_EXECUTOR_SERVICE_NAME } from '../environments/linux_executor/configuration.ts';
+import type { LinuxExecutorInstallation } from '../environments/linux_executor/contracts.ts';
+import { render_service } from '../environments/linux_executor/units.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
+import { credential_path, write_credential } from '../executor/credential_file.ts';
+import { executor_paths } from '../executor/machine/configuration.ts';
+import { mac_installation_assets, mac_installation_paths } from '../executor/machine/platform.ts';
 import { CONNECTORS } from '../executor/machine/transport/http.ts';
 import { HttpSessions, read_bounded } from '../executor/machine/transport/sessions.ts';
 import type { MachineCredentialGrant } from '../machines/contracts.ts';
@@ -75,13 +81,17 @@ async function private_home() {
   const origin = `https://127.0.0.1:${await serve(Fastify({ https }) as unknown as FastifyInstance)}`;
   const local = Fastify();
   await serve(local);
-  const socket = join(root, 'l/server.sock');
+  const socket = executor_link_socket_path(path);
   const link = await open_executor_link(local.server, socket);
   cleanups.push(() => link?.close());
 
   /** Each call is a new start of the machine code. It returns the machine that got the lease. */
-  const lease = async (grant: MachineCredentialGrant, address: string) => {
-    const saved = new MachineServerLink(join(root, 'machines', grant.machine_id), address);
+  const lease = async (
+    grant: MachineCredentialGrant,
+    address: string,
+    state = join(root, 'machines', grant.machine_id),
+  ) => {
+    const saved = new MachineServerLink(state, address);
     const sessions = new HttpSessions(address, CONNECTORS, {
       tls: { ca: readFileSync(certificate) },
       server_link: saved,
@@ -104,7 +114,8 @@ async function private_home() {
       );
     try {
       // The first answer after a move only tells the machine the new number.
-      return await ask().catch(ask);
+      await ask().catch(() => {});
+      return await ask();
     } finally {
       await sessions.close();
     }
@@ -162,6 +173,13 @@ async function private_home() {
         ],
         { HOME: root, PLAN_TEST_MODE: '1' },
       );
+      database = createDatabase(path);
+      return result;
+    },
+    async take_over(...confirm: string[]) {
+      database.close();
+      const command = ['environment', 'take-over-machines', '--database', path, '--live-stopped'];
+      const result = await run([...command, ...confirm], { HOME: root, PLAN_TEST_MODE: '1' });
       database = createDatabase(path);
       return result;
     },
@@ -250,7 +268,7 @@ async function other_restores_stay_exact() {
   const damaged = await home.restore(snapshot, () => writeFileSync(home.path, 'not a database'));
   expect(damaged.exit_code).toBe(0);
   expect(damaged.stderr).toContain('Machines and apps can refuse this home.');
-  expect(damaged.stderr).toContain('A backup from after the last move');
+  expect(damaged.stderr).toContain('panels environment take-over-machines');
   expect(home.location()).toMatchObject({ move_number: 0, state: 'active' });
 
   home.database.write((tx) =>
@@ -274,8 +292,89 @@ async function other_restores_stay_exact() {
   expect(readdirSync(home.folder).filter((name) => name.includes('.restore-'))).toEqual([]);
 }
 
-test('a restore keeps the place of the home, and every other restore gives the exact backup', async () => {
+function joined_start_file(home: string, data: string, executor_id: string) {
+  const server_url = 'https://home.example';
+  if (process.platform === 'darwin')
+    return {
+      file: mac_installation_paths(home).plist,
+      content: mac_installation_assets({
+        home,
+        revision: REVISION,
+        executor_id,
+        server_url,
+        backend_path: '/usr/bin',
+      }).launch_agent,
+    };
+  const installation = join(home, 'joined');
+  return {
+    file: join(home, '.config/systemd/user', LINUX_EXECUTOR_SERVICE_NAME),
+    content: render_service(
+      {
+        installation,
+        data,
+        home,
+        node_executable: process.execPath,
+        executor_id,
+        revision: REVISION,
+        server_url,
+      } as LinuxExecutorInstallation,
+      join(installation, 'runtime'),
+    ),
+  };
+}
+
+async function a_person_takes_the_machines_over() {
+  const home = await private_home();
+  const joined = home.join('Joined');
+  const other = home.join('Other home');
+  home.move_to(other);
+  // The backup names another machine as the home, and it does not know the machine of this home.
+  const snapshot = await home.backup();
+  const local = home.join('Local');
+  home.move_to(local);
+  const other_home = join(home.root, 'other-home.db');
+  await onlineBackup(home.path, other_home);
+  const state = join(home.root, 'machine/data');
+  await write_credential(credential_path(state), local.credential);
+  writeFileSync(join(state, 'identity.json'), JSON.stringify({ machine_id: local.machine_id }));
+  const connects = async () => {
+    expect(await home.lease(joined, home.origin)).toBe(joined.machine_id);
+    expect(await home.lease(local, home.socket, state)).toBe(local.machine_id);
+  };
+  await connects();
+
+  await home.restore(snapshot, () => writeFileSync(home.path, 'not a database'));
+  await expect(home.lease(joined, home.origin)).rejects.toThrow('older move number');
+  const refused = await home.take_over();
+  expect(refused.exit_code).toBe(1);
+  expect(refused.stderr).toContain('Stop every other copy of this home first');
+  expect(home.location().move_number).toBe(1);
+
+  expect(await home.take_over('--yes')).toMatchObject({ exit_code: 0, stderr: '' });
+  expect(home.location()).toMatchObject({ server_url: null, state: 'active' });
+  expect(home.home_machine()).toBe(local.machine_id);
+  await connects();
+
+  // A home that moved here uses the machine code that joined, and only its start file has its ID.
+  const { root: joined_state } = executor_paths({ HOME: home.root });
+  await write_credential(credential_path(joined_state), other.credential);
+  await home.lease(other, home.origin, joined_state);
+  rmSync(state, { recursive: true });
+  const { file, content } = joined_start_file(home.root, joined_state, other.machine_id);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, content);
+  expect(await home.take_over('--yes')).toMatchObject({ exit_code: 0, stderr: '' });
+  expect(home.home_machine()).toBe(other.machine_id);
+  expect(await home.lease(other, home.socket, joined_state)).toBe(other.machine_id);
+
+  home.wake(createDatabase(other_home));
+  await expect(home.lease(joined, home.origin)).rejects.toThrow('older move number');
+  await expect(home.lease(other, home.socket, joined_state)).rejects.toThrow('older move number');
+}
+
+test('a restore keeps the place of the home, other restores give the exact backup, and a person can take the machines over', async () => {
   await machines_connect_after_a_restore();
   await the_right_place_wins();
   await other_restores_stay_exact();
+  await a_person_takes_the_machines_over();
 });

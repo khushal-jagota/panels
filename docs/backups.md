@@ -22,9 +22,15 @@ The place in the backup stays in these cases:
 
 - The folder has no database, or it has the database of another home.
 - The present home is active and the backup has a higher move number. This repairs a home that got an old number from an earlier restore.
-- The present place cannot be read, or the backup is from before homes had an identity. The restore continues and prints a warning, because machines and apps can then refuse the home. A backup from after the last move does not have this problem.
+- The present place cannot be read, or the backup is from before homes had an identity. The restore continues and prints a warning, because machines and apps can then refuse the home. The warning names the command below.
 
 An update that goes back restores its snapshot exactly.
+
+**A person can take the machines over.** A restore cannot always keep the place of the home: its machine is lost, its database cannot be read, or an earlier version restored an old backup. The machines then refuse the restored home. `panels environment take-over-machines` says "this is my home now", on the stopped home. It gives the home a move number from the present time in seconds, always above the last number that the database and the machine code of this computer know. It also clears the old address and makes this computer the home's own machine. A restore or a start never does this. The person must first stop every other copy of the home, because a copy that still runs loses each machine that changes over. The command changes nothing without `--yes`. The [runbook](../ops/panels-environments/backup-restore.md#machines-that-refuse-the-home-after-a-restore) gives the steps.
+
+The command does not bring back Ticket files or agent folders of a lost computer. The restored home also does not know a machine that joined after the backup.
+
+**New work after a restore.** A restored home counts its commands on from the backup, so a machine can already be past the numbers of new work. When the machine asks for work, the home gives the waiting work new numbers in the same order. This holds for every kind of restore.
 
 The previous app refuses a database at a different schema revision. To go back by hand after a schema step, you need that update's snapshot, and **data written after the step is lost**.
 
@@ -38,5 +44,6 @@ Test a snapshot on isolated copies, never on live, and never stop production for
 - [Mac source installation](../ops/mac-home/installation.md): the Mac backup schedule.
 - `server/environments/backup/`: capture, verification and restore.
 - `server/server_link/home_place.ts`: the place of the home that a restore keeps.
-- `server/environments/cli.ts`: the `environment backup`, `backup-current` and `restore` commands.
+- `server/server_link/take_over.ts`: how a person takes the machines over.
+- `server/environments/cli.ts`: the `environment backup`, `backup-current`, `restore` and `take-over-machines` commands.
 - `ops/panels-environments/panels-db-backup.*`: the Linux nightly unit.

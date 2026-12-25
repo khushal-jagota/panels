@@ -454,6 +454,18 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('live_stopped', '--live-stopped', boolean, { required: true }),
     ],
   );
+  command(
+    'environment take-over-machines',
+    'Make this stopped home the one that its machines accept. Stop every other copy of it first.',
+    [
+      option('database', '--database <FILE>', readable_path('file', true), { required: true }),
+      option('live_stopped', '--live-stopped', boolean, { required: true }),
+      option('yes', '--yes', boolean, {
+        default: false,
+        description: 'Confirm that no other copy of this home runs.',
+      }),
+    ],
+  );
   command('environment run', 'Replace this process with panels serve for one prepared instance.', [
     ...environment_inputs(['staging']),
     option('test_mode', '--test-mode', boolean, { default: false, hidden: true }),
@@ -807,6 +819,39 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       ],
     );
   }
+  group('watch', 'Look at connected services on a timer with a small script.', 'everyone');
+  const watchName = () => argument('name', '<NAME>', text);
+  command('watch guide', 'Read how to write a script, with an example.', [json_output()]);
+  command('watch list', 'List your scripts, and the reads of all scripts by service.', [
+    json_output(),
+  ]);
+  command('watch show', 'Read one script with its memory and its last test.', [
+    watchName(),
+    json_output(),
+  ]);
+  command('watch save', 'Save a new script, or change its text or its timer.', [
+    watchName(),
+    option('file', '--file <FILE>', readable_file, {
+      description: 'Read the script from this file, or - for stdin.',
+    }),
+    option('every', '--every <MINUTES>', integer(1), {
+      description: 'Minutes between two looks. The shortest timer is 1.',
+    }),
+    json_output(),
+  ]);
+  command('watch test', 'Run a script one time. It wakes nobody and saves nothing.', [
+    watchName(),
+    option('memory', '--memory <JSON>', text, {
+      description: 'Use this memory for the test. Default: the saved memory.',
+    }),
+    json_output(),
+  ]);
+  command('watch on', 'Put a script with a good test on its timer.', [watchName(), json_output()]);
+  command('watch off', 'Take a script off its timer. It keeps its memory.', [
+    watchName(),
+    json_output(),
+  ]);
+  command('watch delete', 'Delete a script and its memory.', [watchName(), json_output()]);
   group('measure-source', 'Configure measure sources and their runs.', 'data');
   command('measure-source create', 'Create a measure source from a JSON definition.', [
     json_input(),

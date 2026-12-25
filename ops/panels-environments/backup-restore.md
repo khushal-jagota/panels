@@ -91,7 +91,33 @@ If verification fails, keep live stopped and select another snapshot.
 The snapshot can be from before a move of the home. The command keeps the present move number,
 address and home machine, so machines connect again with no extra step. A home that moved away stays
 moved. If the command warns that it could not keep the move number and address, machines and apps can
-refuse the home. If they do, stop live and restore a snapshot from after the last move.
+refuse the home. If they do, use the steps below.
+
+### Machines that refuse the home after a restore
+
+The machine code logs `This server has an older move number.` Use these steps only if this copy must
+be your home from now on.
+
+1. Stop every other copy of this home, also on another computer. A copy that still runs loses each
+   machine that changes over.
+2. Stop this home and its own machine code. Run the command in the account that runs Regular Staff:
+
+   ```sh
+   systemctl --user stop panels-live.service
+   "$HOME/Deployments/Panels/current/app/bin/panels-launcher" environment take-over-machines \
+     --database "$HOME/Deployments/Panels/current/data/planner.db" \
+     --live-stopped --yes
+   ```
+
+   Without `--yes`, the command only says what it does. If it does not find the machine code of this
+   home, it changes nothing and says so.
+3. Start this home and its machine code. At the same address, the joined machines connect with no
+   step on them.
+4. At a new address, copy the line from Settings → Machines for each joined machine, and run it on
+   that machine.
+
+The computer that runs the command is now the home's own machine. If the earlier home machine is lost
+and is still in Settings → Machines, open its page and say that it is gone, to move its Tickets.
 
 The restore keeps the logins in `connections/` if the key in `connection-secrets/key` opens
 them. It takes the copy from the snapshot only if they are missing or cannot be read. If you

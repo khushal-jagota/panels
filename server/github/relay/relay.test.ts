@@ -40,7 +40,7 @@ const copy_of_home: Replica = {
   accounts: [
     {
       ...{ account_id: 'mira', name: 'mira', service: 'github', service_name: 'GitHub' },
-      ...{ auth_type: 'short_code', updated_at: 1, connector_service: 'github', is_mcp: false },
+      ...{ auth_type: 'short_code', updated_at: 1, connector_service: 'github', mcp_address: null },
       ...{ state: 'active', scripts: [], login: null, program_login: 'the-login-of-the-copy' },
       permissions: {
         permission: 'custom',

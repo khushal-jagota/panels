@@ -25,7 +25,7 @@ type TestWindow = Window & {
 };
 
 async function settleArtifactDock(page: Page): Promise<void> {
-  await page.locator('[data-conversation-box]').evaluate(async (box, timeout) => {
+  await page.locator('[data-conversation-box]:not([data-page-copy] *)').evaluate(async (box, timeout) => {
     const deadline = performance.now() + timeout;
     const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     let previous = '';
@@ -62,7 +62,7 @@ async function proveDockArtifactRetention(page: Page, label: string, evidence: s
   const artifact = page.locator('[data-ticket-artifact]');
   const iframe = artifact.locator(CURRENT_HTML_FILE);
   const frame = artifact.frameLocator(CURRENT_HTML_FILE);
-  const pane = page.locator('[data-conversation-pane]');
+  const pane = page.locator('[data-conversation-pane]:not([data-page-copy] *)');
   const draft = pane.locator('[data-conversation-input]');
   const settledDock = page
     .locator('[data-conversation-dock-state="rest"]:not([data-conversation-dock-transition])')

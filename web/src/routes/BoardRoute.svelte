@@ -2,6 +2,11 @@
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../lib/compactLayout";
+  import { startPhoneFrame } from "../lib/phone/frame";
+  import { chooseInSidebar, closeSidebar, goOut, knowTicketManagers, phonePageLevel, phonePlace, replaceAddress } from "../lib/phone/travel.svelte";
+  import { phoneTopButton } from "../lib/phone/topButton.svelte";
+  import PhoneTopButton from "../components/phone/PhoneTopButton.svelte";
+  import { registerEscapeCloser } from "../lib/keyboard/layer.svelte";
   import { workspaceRailWash } from "../lib/workspaceRailWash";
   import { viewWindow } from "../lib/navigation/views/owner";
   import { createLongList, holdTopRow } from "../lib/longList/longList";
@@ -44,7 +49,7 @@
   import StageBottomCard from "../components/stage/StageBottomCard.svelte";
   import StageSeams from "../components/stage/StageSeams.svelte";
   import { workingCrews } from "../lib/crew/workingCrews.svelte";
-  import { railFocus } from "../lib/railFocus.svelte";
+  import { shownRailFocus } from "../lib/railFocus.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { isDesktopWindow, stagePackageColour, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
@@ -76,7 +81,7 @@
   $effect(() => { if (shownPage.startsWith("ticket:")) releasePageAhead(navigation); });
   let workspace = $state.raw<NavigationPresentation | null>(null);
   let displayedPublication = $state.raw<NavigationPublication | null>(null);
-  const crews = workingCrews(() => railFocus.setting === 0 ? workspace?.workingTickets ?? null : null);
+  const crews = workingCrews(() => shownRailFocus() === 0 ? workspace?.workingTickets ?? null : null);
   $effect(() => {
     const effective = navigation.selectors.effective;
     if (effective) {
@@ -104,7 +109,7 @@
   );
   $effect(() => {
     const corrected = correctedWorkspaceAddress(address, (id) => managerIds.has(id));
-    if (corrected !== null) window.location.replace(corrected);
+    if (corrected !== null) replaceAddress(corrected);
   });
   const avatars = createQuery(() => queries.avatars());
   const seamTicketColour = $derived.by(() => {
@@ -129,7 +134,7 @@
     const replacement = selection.kind === "manager"
       ? { ...selection, id: current }
       : { ...selection, openedFromManagerId: current };
-    window.location.replace(workspaceAddress(replacement, address.openFile, address.selectedConversationId));
+    replaceAddress(workspaceAddress(replacement, address.openFile, address.selectedConversationId));
   });
   let allCards = $derived(workspace?.tickets ?? []);
   let railStarts=$state({parents:0,settled:0});
@@ -231,6 +236,35 @@
   onMount(() => isDesktopWindow() ? startPageSwipe({ frame: pageFrame!, page: pageElement!, layer: pageCopies!,
     copyStands: (hash) => !hash.startsWith("#/review") || reviewCopyStands(),
     readAhead: (hash) => { const place = parseWorkspaceAddress(hash); if (place) readPage(whatTheAddressOpens(place), navigation); } }) : undefined);
+  let scrimElement = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (!phonePlace.on || !railElement || !scrimElement || !pageFrame || !pageElement || !pageCopies) return;
+    const parts = { sidebar: railElement, scrim: scrimElement, frame: pageFrame, page: pageElement, copies: pageCopies };
+    return untrack(() => startPhoneFrame(parts, (hash) => !hash.startsWith("#/review") || reviewCopyStands()));
+  });
+  $effect(() => {
+    phoneTopButton.reviewWaits = reviewCount > 0;
+    phoneTopButton.unreachable = unreachable;
+  });
+  knowTicketManagers((id) => workspace?.rawTicketsById.get(id)?.value.manager_id ?? null);
+  const phoneSidebarOpen = $derived(phonePlace.layer === "sidebar");
+  $effect(() => registerEscapeCloser(() => {
+    if (phonePlace.layer !== "sidebar") return false;
+    closeSidebar();
+    return true;
+  }));
+  /** A link in the sidebar opens its page in the place of the sidebar. */
+  function pressedInSidebar(event: MouseEvent): void {
+    if (!phoneSidebarOpen || event.defaultPrevented || !opensInPlace(event)) return;
+    const link = (event.target as Element).closest<HTMLAnchorElement>("a[href^='#/']");
+    if (!link || link.target) return;
+    event.preventDefault();
+    chooseInSidebar(link.hash);
+  }
+  function openHash(hash: string): void {
+    if (phoneSidebarOpen) chooseInSidebar(hash);
+    else window.location.hash = hash;
+  }
   let railHiddenBefore: boolean | null = null;
   $effect.pre(() => {
     const hidden = railHidden;
@@ -375,15 +409,17 @@
     if (event.key === "Home") { event.preventDefault(); setWidth(null); }
   }
   function openFileOnTicket(file: ViewerTarget | null): void {
-    window.location.hash = workspaceAddress(address.selection, file, address.selectedConversationId);
+    // On a phone the file has its own entry, so to close it is to go back.
+    if (!file && phonePlace.on && !phonePlace.layer) goOut();
+    else window.location.hash = workspaceAddress(address.selection, file, address.selectedConversationId);
   }
   const chiefHref = workspaceAddress({ kind: "chief" });
   function ticketHref(id: string, insideItemId: string | null): string {
     return workspaceAddress(insideItemId ? { kind: "ticket", id, openedFromManagerId: insideItemId } : { kind: "ticket", id });
   }
   function managerHref(id: string): string { return workspaceAddress({ kind: "manager", id }); }
-  function selectCard(id: string, insideItemId: string | null): void { window.location.hash = ticketHref(id, insideItemId); }
-  function selectItem(id: string): void { window.location.hash = managerHref(id); }
+  function selectCard(id: string, insideItemId: string | null): void { openHash(ticketHref(id, insideItemId)); }
+  function selectItem(id: string): void { openHash(managerHref(id)); }
 
   let rowMenu = $state<{ key: number; target: RailRowMenuTarget; at: { x: number; y: number } | null; row: HTMLElement; byKeyboard: boolean } | null>(null);
   let deletion: TicketDeletionDialog;
@@ -476,12 +512,15 @@
       <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
         {#if wideLayout.current}<StageSeams colour={seamColour} />{/if}
         <StageTopCard {reviewCount} {unreachable} />
-        <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace" style:--rail-status-height={`${railStatusHeight}px`}>
+        <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+        <div class="phone-scrim" bind:this={scrimElement} data-phone-scrim onclick={closeSidebar}></div>
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events, a11y_no_noninteractive_tabindex -->
+        <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace" tabindex="-1" onclick={pressedInSidebar} style:--rail-status-height={`${railStatusHeight}px`}>
           <div class="rail-work">
           <ResourceState shape="block" layout="fill" loading={!workspace} hasData={Boolean(workspace)} loadingText="Loading workspace...">
           <div class="rail-work">
             <div role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll class:paged={managersPaged} bind:this={railScroll}>
-            <WorkspaceRailCard id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? CHIEF_LABEL} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} workingTickets={crews.of("chief")} onSelect={() => window.location.hash = chiefHref} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? CHIEF_LABEL,holder:{ kind:"chief", id:"chief" }}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+            <WorkspaceRailCard id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? CHIEF_LABEL} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} workingTickets={crews.of("chief")} onSelect={() => openHash(chiefHref)} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? CHIEF_LABEL,holder:{ kind:"chief", id:"chief" }}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {#if managersPaged}<LongListGap rows={drawnParents?.first_position ?? 0} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={navigation.retry} />{/if}
             {#each rail.items as item (item.id)}
               <WorkspaceRailCard id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} workingTickets={crews.of(item.id)} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
@@ -513,8 +552,8 @@
         </section>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
         <div tabindex="0" class="rail-grip" role="separator" aria-label="Resize workspace panel" aria-orientation="vertical" aria-valuemin={RAIL_MIN_WIDTH} aria-valuemax={RAIL_MAX_WIDTH} aria-valuenow={Math.round(measuredRailWidth)} onpointerdown={resizePointer} onpointermove={resizeMove} onpointerup={() => resizing = false} onpointercancel={() => resizing = false} onlostpointercapture={() => resizing = false} onkeydown={resizeKey} ondblclick={() => setWidth(null)}></div>
-        <!-- The page's place in the window. The Mac app's page swipe moves the page and its copies in it. -->
-        <div class="page-frame" bind:this={pageFrame}>
+        <!-- The page's place in the window. The page and its copies move in it: a phone's pages (lib/phone), and the page swipe of the Mac app. -->
+        <div class="page-frame" bind:this={pageFrame} inert={phoneSidebarOpen}>
         <section
           class:board-workspace-right--destination={Boolean(externalPane)}
           class:board-workspace-right--ticket={Boolean(opening.markedTicketId)}
@@ -524,6 +563,7 @@
           bind:this={pageElement}
           aria-label={opening.chiefMarked && !managerId ? "The Boss conversation" : itemPane ? "Manager workspace" : "Workspace inspector"}
         >
+          {#if phonePlace.on && phoneTopButton.shown === 0 && !phonePageLevel(phonePlace.hash).file}<div class="phone-line"><PhoneTopButton standIn /></div>{/if}
           {#if externalPane}
             {@render externalPane()}
           {:else if opening.chiefMarked && !managerId}
@@ -577,6 +617,7 @@
 
 <WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} {pageTicketRow} rail={pageTicketRow ? hoverTarget : railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onHeadlineOpen={dismissHover} />
 <style>
+  .phone-scrim { display:none; }
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }
   /* Keep the rail's isolated wash layers above pane content without moving native controls out of DOM order. */
   .workspace-rail { position:relative; z-index:1; }
@@ -675,14 +716,18 @@
       animation-range:0 var(--rail-edge-fade), calc(100% - var(--rail-edge-fade)) 100% !important; }
   }
   @media(max-width:720px) {
-    .rail-status { display:none; }
-    .approved-rail-shell { grid-template-columns:1fr; }
-    .page-frame { display:contents; }
+    .approved-rail-shell { grid-template-columns:minmax(0,1fr); }
     .rail-grip { display:none; }
-    .board-workspace-shell--chief .approved-rail,
-    .board-workspace-shell--item .approved-rail,
-    .board-workspace-shell--ticket .approved-rail,
-    .board-workspace-shell--destination .approved-rail { display:none; }
-    .board-workspace-right--destination { display:flex; padding:0; }
+    .page-frame { position:relative; min-width:0; min-height:0; overflow:clip; touch-action:pan-y pinch-zoom; }
+    .page-frame:global([data-phone-page-moves]) { pointer-events:none; }
+    .board-workspace-right { height:100%; }
+    .phone-line { flex:none; display:flex; align-items:center; height:var(--page-band-height); padding-inline:var(--page-gutter); margin-top:var(--page-top); }
+    .page-copies > :global(.phone-page-ground) { position:absolute; inset:0; background:var(--surface-1); }
+    /* The sidebar is a drawer over the page (lib/phone/sidebar). */
+    .workspace-rail { position:absolute; z-index:51; top:0; bottom:0; left:0; width:min(85%,400px); background:var(--stage-ground); transform:translateX(-104%); visibility:hidden; will-change:transform; touch-action:pan-y pinch-zoom; }
+    .workspace-rail:focus { outline:0; }
+    .workspace-rail:global([data-phone-drawer]) { visibility:visible; transform:none; }
+    .phone-scrim { display:block; position:absolute; z-index:50; inset:0; background:var(--scrim); opacity:0; visibility:hidden; touch-action:pan-y pinch-zoom; }
+    .phone-scrim:global([data-phone-drawer]) { visibility:visible; opacity:1; }
   }
 </style>

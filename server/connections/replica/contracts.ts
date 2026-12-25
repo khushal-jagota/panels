@@ -15,7 +15,7 @@ export interface CopiedAccount extends AccountFacts {
   auth_type: string;
   updated_at: number;
   connector_service: string;
-  is_mcp: boolean;
+  mcp_address: string | null;
   /** Null: this login stays on the home, so its actions wait for the home. */
   login: CopiedLogin | null;
   /** The login that a program of ours adds itself, such as the one for `git`. */
