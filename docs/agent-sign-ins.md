@@ -47,6 +47,8 @@ Claude does not say when a normal key ends, so `ends_at` is null.
 
 Codex gets a model provider whose sign-in is a command (`server/drivers/codex/runtime/home_sign_in.ts`). The command is `print_sign_in.ts`. It asks the machine code through a private socket and prints the token. Codex runs it again after one minute, and also when OpenAI refuses a token. So a new token reaches a turn that already runs.
 
+Claude gets the same command as its `apiKeyHelper` setting (`server/drivers/claude/runtime/home_sign_in.ts`), as an argument at its start and in no settings file. So its tools do not inherit the key. Claude runs the command again after five minutes, and also when Claude's service refuses the key. The card shows no plan usage for a key. The Claude Console shows its use.
+
 An agent that takes a key only from its environment gets it from `secret()` on `HomeSignInOnMachine`, at its launch. It gets a replaced key at its next launch. Never put the key in `role_materials`, because that goes into the database.
 
 - **The home is away.** A token stays good until its end. After that the command waits, and so does the turn. It goes on when the home is back. The card still shows the agent as signed in.
