@@ -38,6 +38,15 @@ case "$name $1" in
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null}]}' ;;
   "gbrain sync") if [ -e "$(dirname "$0")/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
+  "gbrain call") echo '[{"slug":"a","title":"Shop floor"}]' ;;
+  "gbrain takes") case "$GBRAIN_SOURCE $3 $4" in
+    "slack-1 --json --limit") echo '[{"id":7,"source_id":"slack-1","page_slug":"a","claim_text":"Rye sells","holder":"brain","weight":0.8,"proposed_at":"2026-12-25T00:00:10Z"}]' ;;
+    *" --json --limit") echo '[]' ;;
+    "slack-1 --accept 7") ;;
+    *" 9") echo "Error [page_not_found]: The accepted page no longer exists." >&2; exit 1 ;;
+    *" 8") echo "Proposal #8 is already 'accepted' (acted on)" >&2; exit 1 ;;
+    *) echo "The page is still being written" >&2; exit 1 ;;
+  esac ;;
   "gbrain migrate")
     [ -e "$(dirname "$0")/service-is-away" ] && exit 1
     echo '{"db_plane":{"model":null},"column_dims":1024,"plan":{"worst_case_authorization":{"usd":1,"prior_debited_usd":0}}}' ;;
@@ -61,6 +70,7 @@ const SETTINGS = {
   },
   search: null,
   answers: { address: 'http://127.0.0.1:1/v1', key: 'key' },
+  suggests_claims: false,
 };
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -200,10 +210,32 @@ test('a restored copy loads once, with its notes and a new token', async () => {
 });
 
 // Risk: agents do not find a page from outside, or a stop waits for the hours of a first reading.
+// Risk: claims use tokens while they are off, never come from outside, or a lost answer looks saved.
 test('a reading adds its source once, and a stop ends it', async () => {
   const { brain: make, folder, calls, reads_for_hours } = home();
   const brain = make('1');
   await brain.run(SETTINGS);
+  const nights = () => calls().filter((call) => call.startsWith('gbrain dream'));
+  await brain.night();
+  expect(calls()).toContain('gbrain config set cycle.propose_takes.enabled false');
+  expect(nights()).toEqual(['gbrain dream --source default --json']);
+  await brain.run({ ...SETTINGS, suggests_claims: true });
+  await brain.night();
+  expect(nights().slice(2)).toEqual(
+    ['quo-1', 'gmail-1', 'slack-1'].map(
+      (id) => `gbrain dream --source ${id} --phase propose_takes --json`,
+    ),
+  );
+  const claims = await brain.claims();
+  expect(claims).toEqual([
+    {
+      ...{ id: 7, source_id: 'slack-1', page: 'Shop floor', text: 'Rye sells', holder: 'brain' },
+      ...{ weight: 0.8, found_at: Date.UTC(2026, 11, 25, 0, 0, 10) / 1000 },
+    },
+  ]);
+  const accepts = (id: number) => brain.judge({ ...claims[0]!, id }, true);
+  expect([await accepts(7), await accepts(8), await accepts(9)]).toEqual([true, true, false]);
+  await expect(brain.judge(claims[0]!, false)).rejects.toThrow('still being written');
   const page = { slug: 'x/7', type: 'tweet', title: 'A "post"', date: '2026-12-24' } as const;
   const read = (text: string, id = 'x-1') =>
     brain.read({ id, from: { pages: [{ ...page, text }] } });

@@ -30,6 +30,7 @@ const CHOICES_SCHEMA = {
     time_zone: { type: 'string', minLength: 1 },
     brings_at_start: { type: 'boolean' },
     brings_with_messages: { type: 'boolean' },
+    suggests_claims: { type: 'boolean' },
     setup_step: { enum: [...SETUP_STEPS, null] },
     /** Absent keeps the saved key. Null removes it. */
     search_key: {
@@ -54,6 +55,15 @@ const MACHINE_SCHEMA = {
   additionalProperties: false,
   required: ['machine_id'],
   properties: { machine_id: { type: ['string', 'null'] } },
+} as const;
+const JUDGE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['claims', 'accepted'],
+  properties: {
+    claims: { type: 'array', items: { type: 'integer' } },
+    accepted: { type: 'boolean' },
+  },
 } as const;
 type ChoicesBody = Parameters<MemoryService['change']>[0] & {
   readonly search_key?: SearchKey | null;
@@ -97,6 +107,13 @@ export function create_memory_routes({
       only_the_user(request);
       learning.allow_removal();
       return view();
+    });
+    app.get('/memory/claims', async () => ({ claims: memory.claims() }));
+    app.post('/memory/claims/judge', { schema: { body: JUDGE_SCHEMA } }, async (request) => {
+      only_the_user(request);
+      const { claims, accepted } = request.body as { claims: number[]; accepted: boolean };
+      memory.judge(claims, accepted);
+      return { claims: memory.claims() };
     });
     app.put(
       '/memory/mac-sources/:source',

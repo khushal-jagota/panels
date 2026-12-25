@@ -763,26 +763,33 @@ async function review(inv: Invocation): Promise<CommandResult> {
   }
   if (inv.values.as_json) return emit(data, true, '');
   const cards: Body[] = data.cards;
-  if (!cards.length) return raw('Nothing waits on the User.\n');
+  const { claims } = data;
+  if (!cards.length && !claims) return raw('Nothing waits on the User.\n');
   const label = (card: Body) =>
     card.kind === 'chief'
       ? CHIEF_LABEL
       : `${card.kind === 'manager' ? 'Manager' : 'Ticket'} ${JSON.stringify(scalar(card.title))}`;
-  const table = columns(
-    cards.map((card, index) => [
-      String(index + 1),
-      label(card),
-      (card.skipped ? 'skipped' : 'new') + (card.placed ? ', placed' : ''),
-      (card.waits as string[]).join(', '),
-      card.waiting_since == null ? '-' : age_text(card.waiting_since),
-    ]),
-  );
-  const head = `${cards.length === 1 ? '1 card waits' : `${cards.length} cards wait`} on the User, ${cards.some((card) => card.placed) ? 'placed cards first, then ' : ''}oldest first: ${review_counts(data)}.`;
+  const rows = cards.map((card) => [
+    label(card),
+    (card.skipped ? 'skipped' : 'new') + (card.placed ? ', placed' : ''),
+    (card.waits as string[]).join(', '),
+    card.waiting_since == null ? '-' : age_text(card.waiting_since),
+  ]);
+  if (claims)
+    rows.push([
+      'Claims',
+      claims.skipped ? 'skipped' : 'new',
+      `${scalar(claims.claims)} to judge`,
+      age_text(claims.waiting_since),
+    ]);
+  const table = columns(rows.map((row, index) => [String(index + 1), ...row]));
+  const head = `${rows.length === 1 ? '1 card waits' : `${rows.length} cards wait`} on the User, ${cards.some((card) => card.placed) ? 'placed cards first, then ' : ''}oldest first: ${review_counts(data)}.`;
   return raw([head, ...table].join('\n') + '\n');
 }
 function review_counts(data: Body): string {
-  const skipped = data.cards.filter((card: Body) => card.skipped).length;
-  return `${data.cards.length - skipped} new, ${skipped} skipped`;
+  const cards: Body[] = data.claims ? [...data.cards, data.claims] : data.cards;
+  const skipped = cards.filter((card) => card.skipped).length;
+  return `${cards.length - skipped} new, ${skipped} skipped`;
 }
 async function move_review_cards(inv: Invocation): Promise<CommandResult> {
   const { to, ticket_ids, manager_ids, chief, as_json } = inv.values;

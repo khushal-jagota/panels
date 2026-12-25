@@ -68,6 +68,7 @@
   import { officeLater } from "./lib/homeSetup/officeLater.svelte";
   import { joinedMachine } from "./lib/homeSetup/address";
   import DeviceRemovedCover from "./components/DeviceRemovedCover.svelte";
+  import { claimsCards } from "./lib/review/claimsCards";
   import { browserRemoved } from "./lib/deviceRemoval";
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
   const blockUpdateKeys = (event: KeyboardEvent): void => {
@@ -110,7 +111,7 @@
       return ticket?.awaiting_approval && !ticket.conversation_signal?.message_for_owner && ticket.group !== "awaiting_answer";
     });
     const archiving = presented?.messages.filter(message => message.kind === "manager" && leavingManagers.has(message.id)).length ?? 0;
-    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length - archiving);
+    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length - archiving) + $claimsCards;
   });
 
   // A server receipt can predate the Mac restart, or a dismissed failure.
