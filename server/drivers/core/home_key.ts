@@ -1,0 +1,30 @@
+import type { OfferedModel } from '../../agent_sign_ins/contracts.ts';
+
+/** The key that a person makes one time for an agent. The home keeps it for all marked machines. */
+export interface HomeKey {
+  /** The name of the company in the words for a person. */
+  readonly company: string;
+  /** Where the person makes the key. */
+  readonly page: string;
+  /** `plan_first`: the plan of the person, and then pay by use. */
+  readonly pays: 'plan' | 'plan_first' | 'use';
+  /** The agent reads the key from this variable. Absent: its driver gives it in another way. */
+  readonly environment_name?: string;
+  /** One request that costs nothing. An answer that is not named here says nothing about the key. */
+  readonly test: {
+    readonly address: string;
+    /** Absent: `Authorization: Bearer`. */
+    readonly key_header?: string;
+    readonly headers?: Readonly<Record<string, string>>;
+    /** Present: a POST with this JSON. */
+    readonly body?: (key: string) => unknown;
+    /** Besides 2xx. */
+    readonly works?: readonly number[];
+    /** `says`: only if the answer holds this text. */
+    readonly refused: readonly { readonly status: number; readonly says?: string }[];
+    /** The header that holds the end date of the key. */
+    readonly end_header?: string;
+  };
+  /** Reads the JSON answer of the test, or gives a fixed list. The best model is first. */
+  models(answer: unknown): readonly OfferedModel[];
+}

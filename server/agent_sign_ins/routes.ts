@@ -36,6 +36,15 @@ export function create_agent_sign_in_routes(
         return sign_ins.finish(request.params.backend_key, return_address.trim());
       },
     );
+    app.post<{ Params: { backend_key: string } }>(
+      '/agent-sign-ins/:backend_key/key',
+      async (request) => {
+        require_person(request);
+        const key = field(request, 'key');
+        if (typeof key !== 'string') throw new PlannerError('validation', 'key is required.');
+        return sign_ins.save_key(request.params.backend_key, key);
+      },
+    );
     app.delete<{ Params: { backend_key: string } }>(
       '/agent-sign-ins/:backend_key',
       async (request, reply) => {
