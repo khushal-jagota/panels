@@ -40,13 +40,13 @@ A driver names its account in `account_name`. An agent that Regular Staff cannot
 
 ## The first task
 
-The home keeps the task in the file and sends it to The Boss as a message of the person (`server/home_setup/first_task.ts`). It waits while the agent of The Boss is not ready, or while the Coding package has no project with code. Each change of the home makes it look again. The home never changes the agent that the person chose.
+The home keeps the task in the file and sends it to The Boss as a message of the person (`server/home_setup/first_task.ts`). It waits while the agent of The Boss is not ready. It does not wait for code, because the home cannot tell from the text if a task needs it. Each change of the home makes it look again. The home never changes the agent that the person chose.
 
 The wait holds only while The Boss has no conversation. If the person writes to him first, the task goes out right after that message.
 
 The task is sent once. It has its message ID before the send, and the message record holds each message before an agent gets it. A home that stops between the send and the end of the file finds the ID in the record, and does not send again. A start that failed goes again with a new ID, after 30 seconds at the earliest. The third failed start is the last one, and its refused message stays in the conversation. A Stop ends the task.
 
-Until The Boss has a conversation, his page says what the task waits for. "Choose your agents" and "Connect GitHub" open those steps again over the app. Without a task, he asks for one.
+Until The Boss has a conversation, his page says what the task waits for. "Choose your agents" opens that step again over the app. Without a task, he asks for one. If the Coding package then has no project with code, he offers "Connect GitHub".
 
 ## Known limits
 

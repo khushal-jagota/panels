@@ -10,7 +10,7 @@ const os = require('node:os');
 const { join } = require('node:path');
 
 const { ThisMacQuestion } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/question.js'));
-const { ThisMacSetup } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/setup.js'));
+const { canJoinHome, ThisMacSetup } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/setup.js'));
 const MARK = 'installation-unfinished.json';
 
 /** The installer stand-in records its request and answers as the test asks. */
@@ -19,7 +19,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const request = JSON.parse(readFileSync(0, 'utf8'));
 const folder = process.env.PANELS_TEST_SETUP_FOLDER;
 writeFileSync(folder + '/request.json', JSON.stringify(request));
-console.log('Starting the server.');
+console.log('Starting Regular Staff.');
 const refusal = readFileSync(folder + '/refusal', 'utf8');
 if (refusal) { console.error('Home setup refused: ' + refusal); process.exitCode = 1; }
 else console.log('Installed Regular Staff at ' + request.root + '.\\nNext steps: see ops/mac-home/installation.md, After the install.');
@@ -89,10 +89,10 @@ function fixture(t) {
     localAddress: () => 'http://127.0.0.1:45678',
     answers: async (address) => servers[address] === 'here',
     moved: async (address) => servers[address]?.problem ? servers[address] : null,
-    fetch: async (url) => {
+    fetch: async (url, init) => {
       requested.push(url);
       if (answer) return typeof answer === 'function' ? answer() : answer;
-      if (url.startsWith(fixed)) return fixedAnswers[url.slice(fixed.length)]?.() ?? new Response('', { status: 404 });
+      if (url.startsWith(fixed)) return fixedAnswers[url.slice(fixed.length)]?.(init) ?? new Response('', { status: 404 });
       if (url.includes('releases?')) return Response.json([release]);
       if (url.endsWith('assets/7')) return Response.json(publication);
       if (url.endsWith('assets/42') || url.endsWith('assets/44')) return new Response(null, { status: 302, headers: { location: store } });
@@ -119,7 +119,7 @@ function fixture(t) {
 test('setup hands the checked release to its installer, and shows what the installer refuses', async (t) => {
   const mac = fixture(t);
   assert.deepEqual(await mac.setup.start(), {
-    ...mac.setup.view(), phase: 'done', address: 'http://127.0.0.1:45678', detail: 'Starting the server.', problem: null,
+    ...mac.setup.view(), phase: 'done', address: 'http://127.0.0.1:45678', detail: 'Starting Regular Staff.', problem: null,
   });
   const request = mac.installed();
   assert.equal(request.root, mac.root);
@@ -234,7 +234,7 @@ test('setup opens the server that is active in any folder, or offers the address
 test('setup refuses a download that a redirect takes off HTTPS', async (t) => {
   const mac = fixture(t);
   mac.storeAt('http://store.example/mac-home.zip');
-  assert.equal((await mac.setup.start()).problem, 'The release download redirect must use HTTPS.');
+  assert.equal((await mac.setup.start()).problem, 'GitHub sent the download to an address that is not safe, so it stopped.');
   assert.equal(mac.installed(), null);
 });
 
@@ -353,9 +353,9 @@ test('setup needs no release list, and asks it only when GitHub gives nothing at
   mac.fixedAnswers[packageFile] = mac.zip;
   const wrongHash = { ...mac.publication, mac_home: { ...mac.publication.mac_home, archive_sha256: 'd'.repeat(64) } };
   for (const [answer, problem] of [
-    [() => Response.json(wrongHash), /checksum differs/],
-    [() => new Response('{'), /failed its trust check/],
-    [() => new Response(null, { status: 302, headers: { location: 'http://store.example/newest.json' } }), /must use HTTPS/],
+    [() => Response.json(wrongHash), /download is damaged/],
+    [() => new Response('{'), /failed its safety check/],
+    [() => new Response(null, { status: 302, headers: { location: 'http://store.example/newest.json' } }), /not safe/],
   ]) {
     mac.fixedAnswers[file] = answer;
     const refused = await mac.setup.start();
@@ -372,4 +372,46 @@ test('setup needs no release list, and asks it only when GitHub gives nothing at
   let first = true;
   mac.githubAnswers(() => { if (!first) return offline(); first = false; return cutOff(); });
   assert.equal((await mac.setup.start()).problem, 'The download stopped, because this Mac is offline.');
+});
+
+// Risk: a lost line ends the setup, or a continued file has a hole, a repeated part or an old address.
+test('a download goes on from its last byte at the fixed address, and starts again when the server sends the whole file', async (t) => {
+  const mac = fixture(t);
+  const bytes = Buffer.from(await mac.zip().arrayBuffer());
+  const cut = (from, to) => {
+    let sent = false;
+    return new ReadableStream({ pull: (stream) => {
+      if (sent) return stream.error(new TypeError('terminated'));
+      sent = true;
+      stream.enqueue(bytes.subarray(from, to));
+    } });
+  };
+  const ranges = [];
+  const answers = [
+    () => new Response(cut(0, 100)),
+    () => new Response(cut(100, 250), { status: 206, headers: { 'content-range': `bytes 100-${bytes.length - 1}/${bytes.length}` } }),
+    () => new Response(bytes),
+  ];
+  mac.fixedAnswers['installation-files/newest.json'] = () => Response.json(mac.publication);
+  mac.fixedAnswers[`server-${mac.sha}-123-1/mac-home.zip`] = (init) => { ranges.push(init.headers.Range); return answers.shift()(); };
+  const view = await mac.setup.start();
+  assert.equal(view.phase, 'done', view.problem);
+  assert.equal(view.downloaded, bytes.length);
+  assert.deepEqual(ranges, [undefined, 'bytes=100-', 'bytes=250-']);
+});
+
+test('a full disk or an old macOS stops the setup before the download, and an old Mac takes no agents', async (t) => {
+  const mac = fixture(t);
+  const space = t.mock.method(require('node:fs/promises'), 'statfs', async () => ({ bavail: 700_000_000, bsize: 1 }));
+  assert.equal((await mac.setup.start()).problem, 'Regular Staff needs 1.1 GB of free disk space. This Mac has 0.7 GB.');
+  assert(mac.views.every((view) => view.downloaded === 0));
+  space.mock.restore();
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+  t.after(() => Object.defineProperty(process, 'platform', platform));
+  assert.equal(mac.setup.view().mac_too_old, undefined);
+  os.release.mock.mockImplementation(() => '23.6.0');
+  assert.equal(mac.setup.view().mac_too_old, true);
+  assert.equal(canJoinHome(), false);
+  assert.equal((await mac.setup.start()).problem, 'Regular Staff needs macOS 15 or newer on this Mac.');
 });
