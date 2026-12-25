@@ -89,8 +89,8 @@ class ServerWithoutHostNode(unittest.TestCase):
             )
             def run(*arguments, **kwargs):
                 self.assertNotIn("node", " ".join(arguments))
-                output = "yes" if arguments[0] == "loginctl" else "not-found"
-                return subprocess.CompletedProcess(arguments, 0 if arguments[0] == "loginctl" else 1, output, "Could not find service")
+                ready = "show-environment" in arguments
+                return subprocess.CompletedProcess(arguments, 0 if ready else 1, "not-found", "Could not find service")
             def which(name, **kwargs):
                 self.assertNotEqual(name, "node")
                 return "/usr/bin/" + name
@@ -117,7 +117,7 @@ class ServerWithoutHostNode(unittest.TestCase):
                     (home / f"new-{number}/data").mkdir(parents=True)
                     (home / f"new-{number}/data/planner.db").touch()
                 for target in ("linux", "darwin"):
-                    with self.assertRaisesRegex(ValueError, "already has a Regular Staff server: .*/new-10[.].*another name"):
+                    with self.assertRaisesRegex(ValueError, "folder already exists: .*/new-10[.].*another folder"):
                         panels_install.preflight(args, target)
                 for number in (2, 10):
                     shutil.rmtree(home / f"new-{number}")
@@ -139,8 +139,79 @@ class ServerWithoutHostNode(unittest.TestCase):
                         panels_install.preflight(args, target)
                     leftover.unlink()
                 resolved.return_value = Path(limit + "x")
-                with self.assertRaisesRegex(ValueError, "executor socket path.*103.*shorter --root"):
+                with self.assertRaisesRegex(ValueError, "too long.*shorter one with --root"):
                     panels_install.preflight(args, "darwin")
+
+
+class ExistingInstall(unittest.TestCase):
+    """Each state of the install folder needs another next step from the person."""
+
+    def test_says_what_is_there_and_where(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(Path, "home", return_value=Path(temporary)):
+            root = Path(temporary) / "panels-home"
+            (root / "data").mkdir(parents=True)
+            unit = Path(temporary) / ".config/systemd/user/proof.service"
+            unit.parent.mkdir(parents=True)
+            unit.write_text('Environment="PLAN_PORT=18999"\n')
+
+            def said() -> str:
+                with self.assertRaises(ValueError) as refusal:
+                    panels_install.refuse_existing(root, "proof", 8767, "linux")
+                return str(refusal.exception)
+
+            self.assertIn("Move it away", said())
+            (root / "data/planner.db").touch()
+            with patch("urllib.request.OpenerDirector.open", return_value=io.BytesIO()):
+                self.assertIn("it runs. Open http://127.0.0.1:18999", said())
+            with patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
+                self.assertIn("systemctl --user start proof.service proof.machine.service", said())
+            (root / "installation-unfinished.json").touch()
+            self.assertIn("did not finish", said())
+
+
+class HostChecks(unittest.TestCase):
+    def test_the_names_for_an_old_python_are_the_accepted_systems(self) -> None:
+        contract = (
+            Path(__file__).parents[1] / "server/environments/updates/logic/runtime_contract.ts"
+        ).read_text()
+        accepted = re.findall(r"distribution: '(\w+)', version: '([\d.]+)', minimum_glibc", contract)
+        self.assertEqual(
+            sorted(panels_install.LINUX_SYSTEMS),
+            sorted(f"{name.capitalize()} {version}" for name, version in accepted),
+        )
+
+    def test_another_system_is_refused_before_the_download(self) -> None:
+        receipt = {"artifact_id": 1, "manifest": {"runtime_contract": {
+            "system": "linux",
+            "platforms": [{"distribution": "ubuntu", "version": "24.04", "minimum_glibc": "2.39"}],
+        }}}
+        with patch.object(panels_install.platform, "freedesktop_os_release", return_value={
+            "ID": "fedora", "NAME": "Fedora Linux", "VERSION_ID": "45",
+        }), patch.object(panels_install, "_get") as download:
+            with self.assertRaisesRegex(
+                ValueError, "does not run on Fedora Linux 45. It runs on Ubuntu 24.04."
+            ):
+                panels_install.download_release(receipt, "home", Path("/nonexistent"))
+        download.assert_not_called()
+
+    def test_each_disk_has_its_own_need(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "new/panels-home"
+            for free, refused in ((2_600_000_000, False), (2_400_000_000, True)):
+                usage = shutil._ntuple_diskusage(0, 0, free)
+                with patch.object(panels_install.shutil, "disk_usage", return_value=usage):
+                    if refused:
+                        with self.assertRaisesRegex(ValueError, "2.4 GB free.*needs 2.5 GB"):
+                            panels_install.check_free_space(root)
+                    else:
+                        panels_install.check_free_space(root)
+
+    def test_lingering_that_the_system_refuses_gives_one_command(self) -> None:
+        answers = subprocess.CompletedProcess([], 1, "no", "Access denied")
+        with patch.object(panels_install, "_run", return_value=answers):
+            with self.assertRaisesRegex(ValueError, "sudo loginctl enable-linger"):
+                panels_install.turn_on_lingering()
 
 
 class BootstrapEntryPath(unittest.TestCase):
@@ -169,6 +240,7 @@ class BootstrapEntryPath(unittest.TestCase):
                     )),
                     patch.object(panels_install, "extract_bootstrap", side_effect=unpack),
                     patch.object(panels_install, "run_installer") as launch,
+                    patch.object(panels_install, "open_browser", return_value=False),
                 ):
                     panels_install.main()
                     node, entry = map(Path, launch.call_args.args[0])
@@ -282,6 +354,10 @@ class PermanentReleaseSource(unittest.TestCase):
             ],
         }
         self.requests: list[str] = []
+        # HostChecks covers this check. These tests also run on a Mac.
+        host = patch.object(panels_install, "check_linux_contract")
+        host.start()
+        self.addCleanup(host.stop)
 
     def api(self, path, destination=None, accept="application/vnd.github+json", limit=0):
         self.requests.append(path)
@@ -337,12 +413,15 @@ class PermanentReleaseSource(unittest.TestCase):
         fixed = panels_install.RELEASE_FILES
         app = f"{fixed}/server-{self.sha}-123-2/app.zip"
         given: dict[str, bytes] = {}
+        promised: dict[str, int] = {}
 
         def respond(_opener, request, timeout):
             address = request.full_url
             self.requests.append(address)
             if address in given:
-                return io.BytesIO(given[address])
+                response = io.BytesIO(given[address])
+                response.length = promised.get(address, len(given[address]))
+                return response
             raise urllib.error.HTTPError(address, 429, "Too Many Requests", {}, None)
 
         package = io.BytesIO()
@@ -370,6 +449,13 @@ class PermanentReleaseSource(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, message):
                         panels_install.fetch_newest_release("linux", "home", None, Path(temporary))
                 self.assertEqual(any("api.github.com" in item for item in self.requests), uses_list)
+            # A line that ends early must not look like a wrong package, and must not lead to the list.
+            given, promised[app] = {newest: proof, app: package.getvalue()}, 10_000
+            self.requests.clear()
+            with tempfile.TemporaryDirectory() as temporary:
+                with self.assertRaisesRegex(ValueError, "connection was lost"):
+                    panels_install.fetch_newest_release("linux", "home", None, Path(temporary))
+            self.assertFalse([item for item in self.requests if "api.github.com" in item])
 
     def test_a_redirect_to_http_is_refused(self) -> None:
         request = urllib.request.Request("https://api.github.com/release")
