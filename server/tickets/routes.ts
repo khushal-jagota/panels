@@ -28,6 +28,7 @@ import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { resolve_destination } from '../machines/data.ts';
 import { CLOUD_DESTINATION, cloud_computers, with_machine } from '../cloud/bound.ts';
 import { require_cloud_on } from '../cloud/switch.ts';
+import { ask_for_cloud_setup } from '../cloud_setup/bound.ts';
 import { TITLE_MAX_CHARS } from './contracts.ts';
 import type { TicketEdit } from './contracts.ts';
 import type { WorkflowDefinition, TicketWorkflowDefinition } from '../worker_types/contracts.ts';
@@ -358,7 +359,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.post('/tickets', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const raw = request.body;
-    const { principal, conversationId } = services.identity(request);
+    const identity = services.identity(request);
+    const { principal, conversationId } = identity;
     const body = await discover_ticket_model(services.database, raw);
     const create = (tx: TransactionSql) =>
       write_create_ticket(
@@ -372,7 +374,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       conversationId,
       (tx) => {
         const ticket = create(tx);
-        return { value: ticket, payloads: [ticket_created_event(ticket)] };
+        const setup = ask_for_cloud_setup(services.database, tx, identity, ticket);
+        return { value: ticket, payloads: [ticket_created_event(ticket), ...setup] };
       },
       () => services.database.write(create),
     );

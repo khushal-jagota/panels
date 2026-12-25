@@ -258,7 +258,7 @@ export const queries = {
   connections: () => jsonQuery<{ accounts: ConnectionAccount[]; cloud_accounts: CloudAccount[] }>(["connections"], "/api/connections"),
   /** `on` is the switch of the whole home. A computer that exists stays in the list while it is off. */
   cloudComputers: () => jsonQuery<{ on: boolean; computers: import("../../../server/shared/cloud").CloudComputerRow[] }>(["cloud-computers"], "/api/cloud-computers"),
-  agentSignIns: () => jsonQuery<{ sign_ins: import("./cloud/setupSteps").AgentSignIn[] }>(["agent-sign-ins"], "/api/agent-sign-ins"),
+  agentSignIns: () => jsonQuery<{ sign_ins: import("../../../server/agent_sign_ins/contracts").ListedSignIn[] }>(["agent-sign-ins"], "/api/agent-sign-ins"),
   /** The setup card of the chat that waits for this task. Null when no agent asked for it. */
   cloudSetupCard: (ticketId: string) => jsonQuery<{ card: import("../../../server/shared/conversationView").ConnectionCardRowBody | null }>(["cloud-setup-card", ticketId], `/api/cloud-setup/tickets/${encodeURIComponent(ticketId)}`),
   savedKeys: () => queryOptions({ queryKey: ["saved-keys"], queryFn: readSavedKeys, retry: false }),

@@ -1,9 +1,8 @@
 import type { CloudAccount, ConnectionAccount } from "../../../../server/shared/connections";
+import type { ListedSignIn } from "../../../../server/agent_sign_ins/contracts";
 import { cloudAccount, CLOUD_SELLER, type Drivers } from "./words";
 
-/** The sign-in that the home keeps for one agent (server/agent_sign_ins/contracts.ts). */
-export type AgentSignIn = { backend_key: string; state: "signed_in" | "ended" | "none"; account_label: string | null; task_count: number };
-export type SetupFacts = { accounts: readonly ConnectionAccount[]; cloudAccounts: readonly CloudAccount[]; signIns: readonly AgentSignIn[]; drivers: Drivers };
+export type SetupFacts = { accounts: readonly ConnectionAccount[]; cloudAccounts: readonly CloudAccount[]; signIns: readonly ListedSignIn[]; drivers: Drivers };
 
 export type SetupStep = {
   key: string;
@@ -18,6 +17,8 @@ export type SetupStep = {
   | { kind: "code"; account_id: string | null; email: boolean }
   /** The person signs in on the page of the agent, and brings back the address of its last page. */
   | { kind: "address" }
+  /** The person makes a key at `page` and pastes it. */
+  | ({ kind: "key" } & Pick<ListedSignIn, "company" | "page" | "pays">)
 );
 
 const CODE_HOST = "github";
@@ -32,13 +33,14 @@ export function setupSteps(agent: string, facts: SetupFacts): SetupStep[] {
   const computers = connected(facts.cloudAccounts, CLOUD_SELLER.key, CLOUD_SELLER.name, "Runs the computers", CLOUD_SELLER.icon);
   const code = connected(facts.accounts, CODE_HOST, "GitHub", "Holds the code", CODE_HOST);
   const signIn = facts.signIns.find(item => item.backend_key === agent);
-  const work: SetupStep = { key: agent, ...cloudAccount(agent, facts.drivers), does: "Does the work", kind: "address", done: signIn?.state === "signed_in", account: signIn?.account_label ?? null };
+  const work: SetupStep = { key: agent, ...cloudAccount(agent, facts.drivers), does: "Does the work", done: signIn?.state === "signed_in", account: signIn?.account_label ?? null,
+    ...(signIn?.kind === "key" ? { kind: "key", company: signIn.company, page: signIn.page, pays: signIn.pays } : { kind: "address" }) };
   return [...(code.done ? [code, computers] : [computers, code]), work];
 }
 
-/** The agent of the one setup, when no task names one: the one that is signed in, or the first that can. */
+/** The agent of the one setup, when no task names one: the one that is signed in, or first one that needs no key. */
 export function cloudAgent({ signIns }: SetupFacts): string | null {
-  return (signIns.find(({ state }) => state === "signed_in") ?? signIns[0])?.backend_key ?? null;
+  return (signIns.find(({ state }) => state === "signed_in") ?? signIns.find(({ kind }) => kind === "address") ?? signIns[0])?.backend_key ?? null;
 }
 
 /** An address that Panels already has. The person can change it. */

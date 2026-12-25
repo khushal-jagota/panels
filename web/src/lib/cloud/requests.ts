@@ -32,5 +32,9 @@ export function finishAgentSignIn(agent: string, returnAddress: string): Promise
   const { path, options } = signIn(agent, "finish", { return_address: returnAddress });
   return mutateJson(path, options);
 }
+export function saveAgentKey(agent: string, key: string): Promise<unknown> {
+  const { path, options } = signIn(agent, "key", { key });
+  return mutateJson(path, options);
+}
 export const endAgentSignIn = (agent: string): Promise<unknown> =>
   mutateJson(`/api/agent-sign-ins/${encodeURIComponent(agent)}`, { method: "DELETE" });

@@ -1,4 +1,5 @@
 import type { CloudComputerRow, CloudProblem, CloudView } from "../../../../server/shared/cloud";
+import type { ListedSignIn } from "../../../../server/agent_sign_ins/contracts";
 import type { KeptWorkView } from "../../../../server/machines/contracts";
 import type { DriverPresentation } from "../drivers/contracts";
 import { backendLabel, driverFor } from "../drivers/presentation";
@@ -46,12 +47,12 @@ export type CloudProblemWords = {
   work: { kept: readonly KeptWorkView[]; count: number } | null;
   steps: readonly { step: CloudStep; label: string; variant: "primary" | "secondary" | "ghost" }[];
 };
-export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, drivers: Drivers): CloudProblemWords {
+export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, drivers: Drivers, isKey = false): CloudProblemWords {
   const noun = owner === "ticket" ? "task" : "Manager";
   const seller = CLOUD_SELLER.name;
   switch (problem.kind) {
-    case "sign_in": return { tone: "red", line: `${cloudAccount(problem.account, drivers).name} needs a new sign-in.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
-      steps: [{ step: "sign_in", label: "Sign in again", variant: "primary" }] };
+    case "sign_in": return { tone: "red", line: `${cloudAccount(problem.account, drivers).name} needs a new ${isKey ? "key" : "sign-in"}.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
+      steps: [{ step: "sign_in", label: isKey ? "Use a new key" : "Sign in again", variant: "primary" }] };
     case "payment": return { tone: "red", line: `${seller} stopped the computer. It needs a payment.`, body: `Nothing is lost. The ${noun} goes on after you pay.`, work: null,
       steps: [{ step: "try_again", label: "Try again", variant: "secondary" }, { step: "open_billing", label: `Open billing at ${seller} ↗`, variant: "primary" }] };
     case "plan_full": return { tone: "neutral", line: `All cloud computers of your ${seller} plan are in use.`, body: `This ${noun} starts by itself when one is free.`, work: null,
@@ -79,6 +80,19 @@ export function cloudComputersLine(computers: readonly Pick<CloudComputerRow, "s
   const working = computers.filter(({ state }) => state === "starting" || state === "working" || state === "waking").length;
   const asleep = computers.length - working;
   return [working && `${working} working`, asleep && `${asleep} asleep`].filter(Boolean).join(", ") || "Starts one for each task";
+}
+/** What the work of an agent costs, before a person gives its key. */
+export function whoPays({ company, pays }: Pick<ListedSignIn, "company" | "pays">): string {
+  switch (pays) {
+    case "use": return `You pay ${company} for what you use. This does not use your ${company} plan.`;
+    case "plan": return `This uses your ${company} plan.`;
+    case "plan_first": return `This uses your ${company} plan first. After that, you pay for what you use.`;
+  }
+}
+/** What the sign-in or the key of an agent does, in the list of connections. */
+export function agentWorksLine(signIn: Pick<ListedSignIn, "company" | "pays" | "kind">): string {
+  const works = "Works on cloud computers.";
+  return signIn.kind === "address" ? works : `${works} ${signIn.pays === "use" ? "You pay for what you use." : whoPays(signIn)}`;
 }
 /** Why an account of the cloud stays. */
 export const tasksRunThere = (count: number): string =>

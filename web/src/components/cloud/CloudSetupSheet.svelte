@@ -12,6 +12,7 @@
   import MachineSymbol from "../machines/MachineSymbol.svelte";
   import CloudAddressStep from "./CloudAddressStep.svelte";
   import CloudCodeStep from "./CloudCodeStep.svelte";
+  import CloudKeyStep from "./CloudKeyStep.svelte";
 
   /* The one sheet that sets up the cloud, or signs one of its accounts in again. It opens on CLOUD_SETUP_EVENT. */
   const heading = $props.id();
@@ -37,7 +38,7 @@
   const openStep = $derived(steps?.find(({ done }) => !done) ?? null);
   const finished = $derived(steps !== null && openStep === null);
   const again = $derived(request?.again === undefined ? null : steps?.[0] ?? null);
-  const title = $derived(again ? (finished ? `${again.name} works again` : `Sign in to ${again.name} again`) : finished ? "The cloud is ready" : "Set up the cloud");
+  const title = $derived(again ? (finished ? `${again.name} works again` : again.kind === "key" ? "Use a new key" : `Sign in to ${again.name} again`) : finished ? "The cloud is ready" : "Set up the cloud");
   const line = $derived(again ? (finished ? "The task goes on now." : "For your cloud computers")
     : !finished ? "Once, for all your tasks and Managers" : request?.waiting ? `“${request.waiting}” starts now.` : "You do not do this again.");
 
@@ -96,6 +97,7 @@
   {@const done = () => void change(() => { ended = [...ended, step.key]; })}
   {#key step.key}
     {#if step.kind === "code"}<CloudCodeStep {step} email={facts ? knownEmail(facts) : ""} {change} ondone={done} />
+    {:else if step.kind === "key"}<CloudKeyStep {step} {change} ondone={done} />
     {:else}<CloudAddressStep {step} {change} ondone={done} />{/if}
   {/key}
 {/snippet}

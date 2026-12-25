@@ -22,7 +22,9 @@
   } = $props();
   const problem = $derived(cloud?.problem ?? null);
   const drivers = createQuery(() => queries.drivers());
-  const words = $derived(problem && cloudProblemWords(problem, owner.kind, drivers.data?.drivers));
+  const signIns = createQuery(() => ({ ...queries.agentSignIns(), enabled: problem?.kind === "sign_in" }));
+  const isKey = $derived(problem?.kind === "sign_in" && signIns.data?.sign_ins.find(({ backend_key }) => backend_key === problem.account)?.kind === "key");
+  const words = $derived(problem && cloudProblemWords(problem, owner.kind, drivers.data?.drivers, isKey));
   /** A new problem or other work opens the line again and takes back a first press. */
   const what = $derived(JSON.stringify([owner, problem]));
   let open = $state(true);
