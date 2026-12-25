@@ -43,7 +43,7 @@ Open Settings, **Self-improving staff**, or press the card in the sidebar. Then 
 
 You can leave the setup and continue later. After it starts, the same page in Settings has the switches, the accounts, the models, how often it runs and the tokens that it used.
 
-No page shows you the whole memory. To find out what it knows, ask any agent. To correct it, say what you want now: the newer thing replaces the older one. You can also change the guidance in Settings.
+No page shows you the whole memory. To find out what it knows, ask any agent. To correct it, tell an agent what you want now: the newer thing replaces the older one. You can also change the guidance in Settings.
 
 ## Details
 
