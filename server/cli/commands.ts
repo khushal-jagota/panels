@@ -874,7 +874,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
-  command('project list', 'List projects.', [...page_inputs(), json_output()]);
+  command('project list', 'List projects with their repositories.', [
+    ...page_inputs(),
+    json_output(),
+  ]);
   command('project set', 'Change one project field.', [
     argument('project_id', '<PROJECT_ID>', text, {}),
     argument(

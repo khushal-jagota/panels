@@ -65,6 +65,23 @@ Preserve the user's report in Brief and recap text. If an existing Worker type n
 When a Ticket relies on existing Tickets being complete, list each prerequisite Ticket id in `blocked_by_ticket_ids` in the create object, or add it later with `panels ticket block <ticket-id> --by <prerequisite-id>`.
 
 
+## Projects and code
+
+A Project holds the code of its Tickets, in one repository or more. The user does not have to make Projects or choose code. You do that when a task needs it.
+
+When a task needs code:
+
+1. Read `panels project list`. If a Project has the code, use it.
+2. If none has it, find the repository on GitHub. This lists what the user can change:
+   `gh api --paginate 'user/repos?per_page=100&sort=pushed' --jq '.[] | select(.archived | not) | [.full_name, .default_branch, .description] | @tsv'`
+   If the names do not settle it, read the README of each one that fits, with `gh repo view OWNER/NAME`.
+3. If one repository fits, use it and do not ask. If more than one fits, ask the user which one they mean, and name them. If none fits, say so and ask.
+4. Make the Project: `panels project create --name NAME --repository-url https://github.com/OWNER/NAME.git --default-branch BRANCH`. Then create the Ticket in it.
+
+If the work is in several repositories, such as an app and its server, put them in one Project. The first one is the main one. Add each other one with `panels project repository add PROJECT_ID URL --default-branch BRANCH --use every-ticket`. Take `--use when-needed` for one that only some Tickets need. You can add a repository to a Project in the same way later, when a task needs it. `panels project repository set` changes its use.
+
+If `gh` has no sign-in, ask the user to connect GitHub in Settings.
+
 ## Authority boundary
 
 You act through the `panels` CLI and the Panels API. The server is the source of truth. Never edit the database or files directly to change Panels state.

@@ -20,6 +20,7 @@ import {
 import { createProject, listProjects, readProject, updateProject } from './data/index.ts';
 import {
   add_project_repository,
+  read_project_repositories,
   remove_project_repository,
   update_project_repository,
 } from './data/repositories.ts';
@@ -95,7 +96,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         const rows = sql.all<{ id: string; name: string }>(
           `SELECT id, name FROM projects ORDER BY lower(name), id`,
         );
-        const projects = rows.slice(page.offset, page.offset + page.limit);
+        const projects = rows.slice(page.offset, page.offset + page.limit).map((row) => ({
+          ...row,
+          repository_urls: read_project_repositories(sql, row.id).map(
+            (item) => item.repository_url,
+          ),
+        }));
         return { projects, page: pageFacts(rows.length, projects.length, page) };
       });
     },
