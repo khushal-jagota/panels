@@ -118,6 +118,29 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
     Date.UTC(2100, 0) / 1000,
   );
 
+  // One key of OpenAI serves three agents, and a sign-out of one ends it for all.
+  company = () =>
+    Response.json({
+      data: [
+        { id: 'gpt-5.6-sol', created: 1 },
+        { id: 'gpt-6-sol', created: 2 },
+        { id: 'gpt-6-realtime', created: 3 },
+        { id: 'gpt-6-sol-2026-11-01', created: 4 },
+        { id: 'text-embedding-3-large', created: 5 },
+      ],
+    });
+  await sign_ins.save_key('maki', 'invented-openai-key');
+  const sharing = (await sign_ins.offers()).filter(({ backend_key }) =>
+    ['oh_my_pi', 'maki', 'mastracode'].includes(backend_key),
+  );
+  expect(sharing.map(({ models }) => models.map(({ model_id }) => model_id))).toEqual(
+    Array(3).fill(['openai/gpt-6-sol', 'openai/gpt-5.6-sol']),
+  );
+  await sign_ins.sign_out('mastracode');
+  await expect(sign_ins.material('oh_my_pi', machine_id)).rejects.toMatchObject({
+    code: 'agent_sign_in_needed',
+  });
+
   // Risk: the files of a program are open to others, or stay after a sign-out.
   const { folder } = program.host;
   program.order({ token_seconds: 120 });

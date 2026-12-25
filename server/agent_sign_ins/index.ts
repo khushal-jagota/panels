@@ -1,6 +1,7 @@
 /** The sign-ins that the home keeps for agents on machines that have none of their own. */
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 import { default_instance_id_for_driver } from '../drivers/core/identity.ts';
+import type { HomeKey } from '../drivers/core/home_key.ts';
 import type { DriverManifest, HomeSignInKind } from '../drivers/core/manifest.ts';
 import type { PrivateTexts } from '../connections/private_texts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -74,9 +75,18 @@ export class AgentSignIns {
     this.database = database;
     const now_ms = options.now_ms ?? Date.now;
     const addresses = options.openai ?? OPENAI;
-    // One account of ChatGPT serves each agent that takes it. A key belongs to one agent.
+    // One account of ChatGPT serves each agent that takes it. A key belongs to one agent, if its
+    // driver does not share it.
     const chatgpt = new ChatGptSignIn(private_texts, now_ms, addresses);
     const openai = new OpenAiRequests(addresses, now_ms);
+    const keys = new Map<string, KeySignIn>();
+    const key_of = (name: string, kind: HomeKey): KeySignIn => {
+      const send = options.send ?? fetch;
+      const key =
+        keys.get(name) ?? new KeySignIn(`agent_key:${name}`, kind, private_texts, now_ms, send);
+      keys.set(name, key);
+      return key;
+    };
     this.sign_ins = new Map(
       [...AGENTS].map(([backend_key, { kind, ...agent }]) => [
         backend_key,
@@ -84,13 +94,7 @@ export class AgentSignIns {
           ? chatgpt
           : 'kind' in kind
             ? new OwnProgramAtHome(backend_key, agent, kind, programs, now_ms, openai)
-            : new KeySignIn(
-                `agent_key:${backend_key}`,
-                kind,
-                private_texts,
-                now_ms,
-                options.send ?? fetch,
-              ),
+            : key_of(kind.shared_as ?? backend_key, kind),
       ]),
     );
   }
@@ -195,8 +199,13 @@ export class AgentSignIns {
         })),
     ];
   }
+  /** The tasks of all agents that use the same sign-in. */
   private task_count(backend_key: string): number {
-    return this.database.read((sql) => data.task_count(sql, backend_key));
+    const sign_in = this.sign_ins.get(backend_key);
+    const sharing = [...this.sign_ins].filter(([, other]) => other === sign_in);
+    return this.database.read((sql) =>
+      sharing.reduce((count, [key]) => count + data.task_count(sql, key), 0),
+    );
   }
   private of(backend_key: string): HomeSignIn {
     const sign_in = this.sign_ins.get(backend_key);

@@ -1,6 +1,7 @@
 import { ACP_CHILD_CAPABILITIES } from '../core/capabilities.ts';
 import { NO_DRIVER_CONFIG, type AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
+import { openai_key } from '../core/openai_key.ts';
 import { acp_selection_transition } from '../core/selection.ts';
 
 export const oh_my_pi_driver: AgentDriver<null> = {
@@ -26,6 +27,7 @@ export const oh_my_pi_driver: AgentDriver<null> = {
       program: '.local/bin/omp',
       needs: ['curl', 'openssl'],
     },
+    home_sign_in: openai_key,
     status_recipe: {
       executable_name: 'omp',
       missing_binary_diagnosis:
