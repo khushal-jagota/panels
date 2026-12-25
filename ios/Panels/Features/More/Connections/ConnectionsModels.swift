@@ -1,0 +1,300 @@
+import Foundation
+
+struct ConnectionAccount: Codable, Sendable, Identifiable, Equatable {
+    let accountId: String
+    let service: String
+    let serviceName: String
+    /// The address that the service gives. Nil when the service gives none.
+    let name: String?
+    let authType: String
+    let permission: String
+    let state: String
+    let stoppedAt: Double?
+    var id: String { accountId }
+    var isStopped: Bool { state == "signed_out" }
+    var label: String { name ?? serviceName }
+}
+struct ConnectionAccounts: Codable, Sendable { let accounts: [ConnectionAccount] }
+
+/// One row of the Connected list: a service with all of its accounts.
+struct ConnectedService: Identifiable, Equatable {
+    let service: String
+    let accounts: [ConnectionAccount]
+    var id: String { service }
+    var name: String { accounts[0].serviceName }
+    var stopped: ConnectionAccount? { accounts.first(where: \.isStopped) }
+
+    static func group(_ accounts: [ConnectionAccount]) -> [ConnectedService] {
+        var order: [String] = [], byService: [String: [ConnectionAccount]] = [:]
+        for account in accounts {
+            if byService[account.service] == nil { order.append(account.service) }
+            byService[account.service, default: []].append(account)
+        }
+        return order.map { ConnectedService(service: $0, accounts: byService[$0]!) }
+    }
+}
+
+enum ConnectionPermission: String, CaseIterable, Sendable {
+    case none, changes, custom
+    var label: String {
+        switch self {
+        case .none: "No permissions"
+        case .changes: "Ask before changes"
+        case .custom: "Custom"
+        }
+    }
+}
+enum ConnectionToolChoice: String, CaseIterable, Codable, Sendable {
+    case allow, ask, off
+    var label: String {
+        switch self {
+        case .allow: "Allow"
+        case .ask: "Ask first"
+        case .off: "Off"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .allow: "checkmark"
+        case .ask: "questionmark"
+        case .off: "nosign"
+        }
+    }
+}
+struct ConnectionTool: Codable, Sendable, Identifiable, Equatable {
+    let tool: String
+    let description: String
+    let effect: String
+    var choice: String
+    var id: String { tool }
+    var title: String { ConnectionWords.tool(tool) }
+}
+struct ConnectionTools: Codable, Sendable, Equatable {
+    var account: ConnectionAccount
+    var tools: [ConnectionTool]
+
+    struct Group: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let tools: [ConnectionTool]
+        /// Nil when the tools of the group differ.
+        var choice: ConnectionToolChoice? {
+            let choices = Set(tools.map(\.choice))
+            return choices.count == 1 ? choices.first.flatMap(ConnectionToolChoice.init(rawValue:)) : nil
+        }
+    }
+    var groups: [Group] {
+        [("read", "Reading"), ("change", "Changing"), ("delete", "Deleting"), ("unknown", "Does not say")].compactMap { effect, title in
+            let found = tools.filter { $0.effect == effect }
+            return found.isEmpty ? nil : Group(id: effect, title: title, tools: found)
+        }
+    }
+}
+
+enum ConnectionWords {
+    /// "send_email" and "GMAIL_SEND_EMAIL" both read as "Send email".
+    static func tool(_ id: String) -> String {
+        let words = id.split(whereSeparator: { "_-. ".contains($0) }).map { $0.lowercased() }.joined(separator: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+    static func list(_ names: [String]) -> String {
+        names.count < 3 ? names.joined(separator: " and ") : names.dropLast().joined(separator: ", ") + " and " + names.last!
+    }
+}
+
+struct ConnectionService: Codable, Sendable, Identifiable, Equatable {
+    let service: String
+    let name: String
+    let aliases: [String]
+    let categories: [Int]
+    /// The place of the icon in the sprite, in pixels. Nil shows the first letter.
+    let icon: [Double]?
+    /// The recommended way first.
+    let ways: [String]
+    var id: String { service }
+}
+struct ConnectionServiceList: Codable, Sendable {
+    struct Group: Codable, Sendable { let name: String; let services: [String] }
+    let categories: [String]
+    let services: [ConnectionService]
+    var suggested: [String]?
+    var groups: [Group]?
+}
+
+/// The services in the order that the page shows them.
+struct ConnectionServiceIndex: Sendable {
+    static let popular = "Popular"
+    let count: Int
+    let byID: [String: ConnectionService]
+    let chips: [String]
+    private let services: [ConnectionService]
+    private let searchable: [(name: String, others: [String])]
+    private let inChip: [String: [ConnectionService]]
+
+    init(_ list: ConnectionServiceList) {
+        count = list.services.count
+        services = list.services
+        searchable = list.services.map { ($0.name.lowercased(), $0.aliases.map { $0.lowercased() } + [$0.service.replacingOccurrences(of: "_", with: " ")]) }
+        let byID = Dictionary(list.services.map { ($0.service, $0) }, uniquingKeysWith: { first, _ in first })
+        self.byID = byID
+        var inChip: [String: [ConnectionService]] = [:]
+        func add(_ chip: String, first: [String], rest: [ConnectionService]) {
+            let leading = first.compactMap { byID[$0] }, seen = Set(leading.map(\.service))
+            inChip[chip] = leading + rest.filter { !seen.contains($0.service) }
+        }
+        var chips: [String] = []
+        if let suggested = list.suggested, !suggested.isEmpty {
+            add(Self.popular, first: suggested, rest: [])
+            chips.append(Self.popular)
+        }
+        let groups = list.groups ?? list.categories.map { .init(name: $0, services: []) }
+        for group in groups where group.name != Self.popular {
+            let category = list.categories.firstIndex(of: group.name)
+            add(group.name, first: group.services, rest: category.map { index in list.services.filter { $0.categories.contains(index) } } ?? [])
+            chips.append(group.name)
+        }
+        self.inChip = inChip
+        self.chips = chips
+    }
+
+    /// A name that starts with the search comes first.
+    func find(_ search: String) -> [ConnectionService] {
+        let wanted = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !wanted.isEmpty else { return [] }
+        var starts: [ConnectionService] = [], holds: [ConnectionService] = [], others: [ConnectionService] = []
+        for (service, words) in zip(services, searchable) {
+            if words.name.hasPrefix(wanted) { starts.append(service) }
+            else if words.name.contains(wanted) { holds.append(service) }
+            else if words.others.contains(where: { $0.contains(wanted) }) { others.append(service) }
+        }
+        return starts + holds + others
+    }
+    /// Popular leaves out what is connected, as its place is above.
+    func list(_ chip: String, connected: Set<String>) -> [ConnectionService] {
+        let found = inChip[chip] ?? []
+        return chip == Self.popular ? found.filter { !connected.contains($0.service) } : found
+    }
+}
+
+struct ConnectionSetupField: Codable, Sendable, Identifiable, Equatable {
+    let key: String
+    let label: String
+    let inputType: String
+    let required: Bool
+    let secret: Bool
+    let placeholder: String?
+    let description: String?
+    var id: String { key }
+}
+struct ConnectionSetup: Codable, Sendable, Equatable {
+    struct KeyWay: Codable, Sendable, Equatable {
+        let authType: String
+        let fields: [ConnectionSetupField]
+        /// The help text of the service names the page that makes its key.
+        var keyPage: URL? {
+            for text in fields.compactMap(\.description) {
+                guard let range = text.range(of: #"https://[^\s)\]"'<>]+"#, options: .regularExpression) else { continue }
+                let address = String(text[range]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:"))
+                if !address.contains("{"), let url = URL(string: address), url.host != nil { return url }
+            }
+            return nil
+        }
+    }
+    struct Saved: Codable, Sendable, Equatable, Identifiable {
+        let accountId: String
+        let name: String?
+        var id: String { accountId }
+    }
+    let service: String
+    let keyWays: [KeyWay]
+    let clientFields: [ConnectionSetupField]
+    let returnAddress: String
+    let savedSetups: [Saved]
+}
+struct ConnectionSignIn: Codable, Sendable, Equatable {
+    let attemptId: String
+    let signInUrl: String
+    let expiresAt: Double
+}
+struct ConnectionSignInResult: Codable, Sendable, Equatable {
+    let attemptId: String
+    let state: String
+    let accountId: String?
+}
+
+struct ConnectionSignInBody: Encodable, Sendable, Equatable {
+    var service: String?
+    var mcpAddress: String?
+    var accountId: String?
+    var client: [String: String]?
+    var setupOf: String?
+    let returnTo = "iphone_app"
+    enum CodingKeys: String, CodingKey {
+        case service, client, mcpAddress = "mcp_address", accountId = "account_id", setupOf = "setup_of", returnTo = "return_to"
+    }
+}
+struct ConnectionKeyBody: Encodable, Sendable, Equatable {
+    var service: String?
+    var mcpAddress: String?
+    var accountId: String?
+    let authType: String
+    let fields: [String: String]
+    enum CodingKeys: String, CodingKey {
+        case service, fields, mcpAddress = "mcp_address", accountId = "account_id", authType = "auth_type"
+    }
+}
+
+enum ConnectionResources {
+    static let accounts = ResourceRegistration<ConnectionAccounts>(key: "/api/connections", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+    static let dangerousMode = ResourceRegistration<SettingsDangerousMode>(key: "/api/connections/dangerous-mode", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+    static func tools(_ account: String) -> ResourceRegistration<ConnectionTools> {
+        .init(key: "/api/connections/accounts/" + account + "/tools", versioned: false)
+    }
+}
+
+extension APIClient {
+    func connectionServices() async throws -> ConnectionServiceList { try await get("/api/connections/catalog") }
+    func connectionSetup(_ service: String) async throws -> ConnectionSetup { try await get("/api/connections/services/\(service)/setup") }
+    func connectionSignIn(_ attempt: String) async throws -> ConnectionSignInResult { try await get("/api/connections/sign-ins/\(attempt)") }
+    func startConnectionSignIn(_ body: ConnectionSignInBody) async throws -> ConnectionSignIn {
+        try await connectionWrite("/api/connections/sign-ins", method: "POST", body: body)
+    }
+    func connectWithKey(_ body: ConnectionKeyBody) async throws -> ConnectionAccount {
+        try await connectionWrite("/api/connections/keys", method: "POST", body: body)
+    }
+    func disconnect(_ account: String) async throws {
+        struct Done: Decodable, Sendable { let disconnected: Bool }
+        let _: Done = try await connectionWrite("/api/connections/accounts/\(account)", method: "DELETE", body: String?.none)
+    }
+    func setConnectionPermission(_ account: String, permission: ConnectionPermission? = nil, choices: [String: ConnectionToolChoice]? = nil) async throws {
+        struct Body: Encodable { let permission: String?; let choices: [String: String]? }
+        struct Done: Decodable, Sendable {}
+        let _: Done = try await connectionWrite("/api/connections/accounts/\(account)/permissions", method: "PATCH",
+                                                body: Body(permission: permission?.rawValue, choices: choices?.mapValues(\.rawValue)))
+    }
+    func setConnectionDangerousMode(enabled: Bool) async throws -> SettingsDangerousMode {
+        try await connectionWrite("/api/connections/dangerous-mode", method: "PUT", body: ["enabled": enabled])
+    }
+    func undoConnectionChange(_ card: String) async throws -> ConversationBody { try await connectionCard(card, "undo") }
+    func retryConnectionDelivery(_ card: String) async throws -> ConversationBody { try await connectionCard(card, "retry-delivery") }
+    func answerConnectionCard(_ card: String, answer: String) async throws -> ConversationBody {
+        try await connectionWrite("/api/connections/cards/\(card)/answer", method: "POST", body: ["answer": answer])
+    }
+    private func connectionCard(_ card: String, _ action: String) async throws -> ConversationBody {
+        try await connectionWrite("/api/connections/cards/\(card)/\(action)", method: "POST", body: [String: String]())
+    }
+
+    private func connectionWrite<Body: Encodable, Answer: Decodable>(_ path: String, method: String, body: Body?) async throws -> Answer {
+        var request = try self.request(try url(path))
+        request.httpMethod = method
+        // The service itself must answer before the home does.
+        request.timeoutInterval = 60
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(body)
+        }
+        let (data, response) = try await self.data(for: request)
+        try Self.validate(response, data: data)
+        return try Self.decoder().decode(Answer.self, from: data)
+    }
+}

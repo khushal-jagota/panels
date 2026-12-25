@@ -118,6 +118,9 @@ struct RouteDestination: View {
         case .archived: ArchivedManagersView()
         case .machines: MachinesView()
         case .backends: BackendsView()
+        case .connections: ConnectionsView()
+        case .connection(let service): ConnectionServiceView(service: service, accountID: nil)
+        case .connectionAccount(let service, let account): ConnectionServiceView(service: service, accountID: account)
         }
     }
 }

@@ -1,0 +1,228 @@
+import Foundation
+
+/// What the person connects: a service of the list, or an address of their own.
+struct ConnectRequest: Identifiable, Sendable, Equatable {
+    /// Nil for "Something else".
+    let service: String?
+    let name: String
+    /// The account that signs in again.
+    var account: ConnectionAccount?
+    var ways: [String] = []
+    var id: String { (service ?? "mcp") + "|" + (account?.accountId ?? "") }
+    var title: String { service == nil ? "Something else" : name }
+
+    static let address = ConnectRequest(service: nil, name: "the service")
+    static func new(_ service: ConnectionService) -> ConnectRequest {
+        .init(service: service.service, name: service.name, ways: service.ways)
+    }
+    static func again(_ account: ConnectionAccount, in service: ConnectionService?) -> ConnectRequest {
+        .init(service: account.service, name: account.serviceName, account: account, ways: service?.ways ?? [])
+    }
+}
+
+/// The step and the ID of a Google setup outlive the app. The secret is never stored.
+struct GoogleSetupDraft: Codable, Equatable {
+    var step = 0
+    var values: [String: String] = [:]
+
+    static func key(server: String, service: String) -> String { "connections.setup.\(server).\(service)" }
+    static func read(_ key: String, in defaults: UserDefaults) -> GoogleSetupDraft? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
+    }
+    func save(_ key: String, in defaults: UserDefaults) { defaults.set(try? JSONEncoder().encode(self), forKey: key) }
+}
+
+/// One sheet, from the first press to "Done".
+@MainActor @Observable final class ConnectRun {
+    enum Way: Equatable { case signIn, key, google, ownSetup, address }
+    enum Phase: Equatable { case loading, form, opening, signingIn, checking, done }
+    enum WindowEnd: Equatable { case returned, closed, failed }
+    struct Home: Sendable {
+        var setup: @Sendable (String) async throws -> ConnectionSetup
+        var start: @Sendable (ConnectionSignInBody) async throws -> ConnectionSignIn
+        var result: @Sendable (String) async throws -> ConnectionSignInResult
+        var saveKey: @Sendable (ConnectionKeyBody) async throws -> ConnectionAccount
+        var pause: @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(1)) }
+
+        init(_ client: APIClient) {
+            setup = { try await client.connectionSetup($0) }
+            start = { try await client.startConnectionSignIn($0) }
+            result = { try await client.connectionSignIn($0) }
+            saveKey = { try await client.connectWithKey($0) }
+        }
+        init(setup: @escaping @Sendable (String) async throws -> ConnectionSetup,
+             start: @escaping @Sendable (ConnectionSignInBody) async throws -> ConnectionSignIn,
+             result: @escaping @Sendable (String) async throws -> ConnectionSignInResult,
+             saveKey: @escaping @Sendable (ConnectionKeyBody) async throws -> ConnectionAccount) {
+            self.setup = setup; self.start = start; self.result = result; self.saveKey = saveKey; pause = {}
+        }
+    }
+    static let notApproved = "You did not approve. Nothing changed."
+    static let outOfTime = "The sign-in ran out of time."
+    static let notFinished = "The sign-in did not finish."
+    static let keyRefused = "The service did not accept this key."
+    static let googleSteps = 4
+
+    let request: ConnectRequest
+    private(set) var way: Way
+    private(set) var phase = Phase.form
+    private(set) var problem: String?
+    private(set) var setup: ConnectionSetup?
+    private(set) var setupFailure: String?
+    private(set) var step = 0
+    /// Another Google account needs its own setup, although a setup is there.
+    private(set) var makesNewSetup = false
+    var client: [String: String] = [:] { didSet { if client != oldValue { saveDraft() } } }
+    var key: [String: String] = [:]
+    var address = ""
+    private let home: Home
+    private let defaults: UserDefaults
+    private let draftKey: String
+
+    init(_ request: ConnectRequest, server: String, home: Home, defaults: UserDefaults = .standard) {
+        self.request = request; self.home = home; self.defaults = defaults
+        draftKey = GoogleSetupDraft.key(server: server, service: request.service ?? "")
+        way = Self.ways(request).first ?? .key
+        if [.key, .google, .ownSetup].contains(way) { phase = .loading }
+        if way == .google, let draft = GoogleSetupDraft.read(draftKey, in: defaults) { step = draft.step; client = draft.values }
+    }
+
+    /// The ways that the sheet can offer, the best one first. A stopped account keeps its own way.
+    static func ways(_ request: ConnectRequest) -> [Way] {
+        guard request.service != nil else { return [.address, .key] }
+        let listed: [Way] = request.ways.compactMap {
+            switch $0 {
+            case "sign_in": .signIn
+            case "key": .key
+            case "google": .google
+            case "service_setup": .ownSetup
+            default: nil
+            }
+        }
+        guard let account = request.account else { return listed }
+        let own: Way = account.authType == "oauth2" ? listed.first { $0 != .key } ?? .signIn : .key
+        return [own] + listed.filter { $0 != own }
+    }
+
+    var otherWay: Way? {
+        let ways = Self.ways(request)
+        guard phase == .form || phase == .loading else { return nil }
+        return way == .key ? ways.first { $0 != .key } : ways.first { $0 == .key }
+    }
+    var otherWayTitle: String { way == .key ? "Use sign-in instead" : "Use a key instead" }
+    func use(_ next: Way) {
+        way = next; problem = nil
+        if needsSetup { Task { await loadSetup() } } else { phase = .form }
+    }
+
+    private var isAddress: Bool { request.service == nil || request.service?.hasPrefix("mcp:") == true }
+    private var needsSetup: Bool { !isAddress && setup == nil && [.key, .google, .ownSetup].contains(way) }
+    func loadSetup() async {
+        guard needsSetup, let service = request.service else { if phase == .loading { phase = .form }; return }
+        phase = .loading; setupFailure = nil
+        do { setup = try await home.setup(service); phase = .form }
+        catch { setupFailure = ServerActionFailure.readMessage(error) }
+    }
+
+    /// The setups that the home can use again for this sign-in.
+    var savedSetups: [ConnectionSetup.Saved] {
+        guard !makesNewSetup, let setup else { return [] }
+        // An account signs in again with its own setup, which the list for a new account leaves out.
+        if let account = request.account, setup.savedSetups.isEmpty || setup.savedSetups.contains(where: { $0.accountId == account.accountId }) {
+            return [.init(accountId: account.accountId, name: account.name)]
+        }
+        return setup.savedSetups
+    }
+    func makeNewSetup() { makesNewSetup = true; problem = nil }
+    var showsGoogleSteps: Bool { way == .google && setup != nil && savedSetups.isEmpty }
+    func move(to next: Int) {
+        step = min(max(0, next), Self.googleSteps - 1); problem = nil
+        saveDraft()
+    }
+    private func saveDraft() {
+        guard way == .google, showsGoogleSteps, phase != .done else { return }
+        let secrets = Set(setup?.clientFields.filter(\.secret).map(\.key) ?? [])
+        GoogleSetupDraft(step: step, values: client.filter { !secrets.contains($0.key) }).save(draftKey, in: defaults)
+    }
+
+    var keyFields: [ConnectionSetupField] {
+        if isAddress { return [.init(key: "apiKey", label: "Key", inputType: "password", required: true, secret: true, placeholder: nil, description: nil)] }
+        return keyWay?.fields ?? []
+    }
+    var keyWay: ConnectionSetup.KeyWay? {
+        guard let ways = setup?.keyWays else { return nil }
+        return ways.first { $0.authType == request.account?.authType } ?? ways.first
+    }
+    static func filled(_ values: [String: String], _ fields: [ConnectionSetupField]) -> Bool {
+        !fields.isEmpty && fields.allSatisfy { !$0.required || !(values[$0.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+    var mcpAddress: String? {
+        let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text), ["https", "http"].contains(url.scheme), url.host != nil else { return nil }
+        return text
+    }
+    private var needsAddress: Bool { request.service == nil }
+    var canConfirm: Bool {
+        guard phase == .form, !needsAddress || mcpAddress != nil else { return false }
+        return switch way {
+        case .key: Self.filled(key, keyFields)
+        case .google, .ownSetup: !savedSetups.isEmpty || Self.filled(client, setup?.clientFields ?? [])
+        case .signIn, .address: true
+        }
+    }
+
+    /// `open` shows the page of the service and returns when its window is gone.
+    func signIn(with saved: ConnectionSetup.Saved? = nil, open: (URL) async -> WindowEnd) async {
+        guard phase == .form else { return }
+        phase = .opening; problem = nil
+        var body = ConnectionSignInBody(service: request.service, mcpAddress: needsAddress ? mcpAddress : nil, accountId: request.account?.accountId)
+        if way == .google || way == .ownSetup {
+            if let saved = saved ?? savedSetups.first { body.setupOf = saved.accountId }
+            else { body.client = client.compactMapValues { let text = $0.trimmingCharacters(in: .whitespacesAndNewlines); return text.isEmpty ? nil : text } }
+        }
+        do {
+            let started = try await home.start(body)
+            guard let page = URL(string: started.signInUrl) else { throw URLError(.badURL) }
+            phase = .signingIn
+            let end = await open(page)
+            await finish(started, end)
+        } catch { fail(ServerActionFailure.readMessage(error)) }
+    }
+
+    /// A closed window proves nothing: the person can have approved before.
+    private func finish(_ started: ConnectionSignIn, _ end: WindowEnd) async {
+        let tries = end == .returned ? 20 : 1
+        for attempt in 1...tries {
+            do {
+                switch try await home.result(started.attemptId).state {
+                case "connected": return done()
+                case "not_approved": return fail(Self.notApproved)
+                case "timed_out": return fail(Self.outOfTime)
+                case "failed": return fail(Self.notFinished)
+                default: break
+                }
+            } catch { if attempt == tries { return fail(ServerActionFailure.readMessage(error)) } }
+            if attempt < tries { await home.pause() }
+        }
+        fail(end == .closed ? Self.notApproved : Self.notFinished)
+    }
+
+    func saveKey() async {
+        guard phase == .form, canConfirm else { return }
+        phase = .checking; problem = nil
+        let fields = key.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty }
+        do {
+            _ = try await home.saveKey(.init(service: request.service, mcpAddress: needsAddress ? mcpAddress : nil, accountId: request.account?.accountId,
+                                             authType: isAddress ? "api_key" : keyWay?.authType ?? "api_key", fields: fields))
+            done()
+        } catch let error as APIError where (400..<500).contains(error.status) && !error.isUpdateRequired { fail(Self.keyRefused) }
+        catch { fail(ServerActionFailure.message(error)) }
+    }
+
+    private func done() {
+        phase = .done; problem = nil
+        key = [:]; client = [:]
+        defaults.removeObject(forKey: draftKey)
+    }
+    private func fail(_ words: String) { phase = .form; problem = words }
+}

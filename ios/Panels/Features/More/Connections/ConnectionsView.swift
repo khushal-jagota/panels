@@ -1,0 +1,181 @@
+import SwiftUI
+
+struct ConnectionsView: View {
+    @Environment(AppStore.self) private var store
+    @State private var editor = DangerousModeEditor.connections()
+    @State private var connecting: ConnectRequest?
+    @State private var search = ""
+    @State private var chip: String?
+    @State private var shown = Self.firstRows
+    private static let firstRows = 5
+    private var accounts: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
+    private var dangerousMode: ResourceHandle<SettingsDangerousMode> { store.resources.handle(ConnectionResources.dangerousMode) }
+    private var catalog: ConnectionCatalog { store.connectionCatalog }
+
+    var body: some View {
+        List {
+            connected
+            if dangerousMode.value != nil {
+                Section { ConnectionsDangerousModeRow(editor: editor) }.listRowBackground(PanelsTheme.raised)
+            }
+            addService
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .panelsNavigationTitle("Connections").panelsScreen()
+        .resourceDemand(accounts).resourceDemand(dangerousMode)
+        .task(id: store.baseURL) { await catalog.load(using: store.client) }
+        .panelsRefreshable {
+            async let list: Void = accounts.refreshNow()
+            async let mode: Void = dangerousMode.refreshNow()
+            async let services: Void = catalog.load(using: store.client)
+            _ = await (list, mode, services)
+        }
+        .onChange(of: store.baseURL) { _, _ in editor.resetError(); connecting = nil }
+        .sheet(item: $connecting) { ConnectSheet($0, store: store) }
+    }
+
+    private var connected: some View {
+        Section {
+            if let accounts = accounts.value?.accounts {
+                let services = ConnectedService.group(accounts)
+                if services.isEmpty { Text("Nothing is connected yet.").foregroundStyle(PanelsTheme.muted) }
+                ForEach(services) { service in
+                    NavigationLink(value: AppRoute.settingsPage(.connection(service: service.service))) {
+                        ConnectionRow(service: service.service, name: service.name, title: service.name,
+                                      detail: service.stopped == nil ? nil : "Signed out") {
+                            if let stopped = service.stopped {
+                                SignInAgainKey(name: service.name) { connecting = .again(stopped, in: catalog.index?.byID[service.service]) }
+                            } else {
+                                let value = service.accounts.count > 1 ? "\(service.accounts.count) accounts" : service.accounts[0].name
+                                if let value { Text(value).font(.subheadline).foregroundStyle(PanelsTheme.faint).lineLimit(1).truncationMode(.middle) }
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("connection.\(service.service)")
+                }
+            } else {
+                ConnectionPlaceholderRows(count: 4, error: accounts.error, words: "Could not load the services.") { await accounts.refreshNow() }
+            }
+        } header: { SettingsHeading("Connected") }.listRowBackground(PanelsTheme.raised)
+    }
+
+    @ViewBuilder private var addService: some View {
+        Section {
+            HStack(spacing: PanelsTheme.Space.sm) {
+                Image(systemName: "magnifyingglass").foregroundStyle(PanelsTheme.faint).accessibilityHidden(true)
+                TextField(prompt, text: $search, prompt: .panelsPrompt(prompt))
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+                    .accessibilityLabel("Search services").accessibilityIdentifier("connections.search")
+                if !search.isEmpty {
+                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(PanelsTheme.faint).frame(width: 32, height: 32) }
+                        .buttonStyle(.borderless).accessibilityLabel("Clear the search")
+                }
+            }
+            .listRowBackground(PanelsTheme.recessed)
+        } header: { SettingsHeading("Add a service") }
+        Section {
+            if let index = catalog.index {
+                let found = results(index)
+                if found.isEmpty { Text("No service has that name.").foregroundStyle(PanelsTheme.muted) }
+                ForEach(found.prefix(shown)) { service in
+                    ConnectionRow(service: service.service, name: service.name, title: service.name) {
+                        Button(connectedServices.contains(service.service) ? "Add account" : "Connect") { connecting = .new(service) }
+                            .buttonStyle(ConnectionKeyStyle()).fixedSize()
+                            .accessibilityLabel("\(connectedServices.contains(service.service) ? "Add account to" : "Connect") \(service.name)")
+                            .accessibilityIdentifier("connect.\(service.service)")
+                    }
+                }
+                if found.count > shown {
+                    Button("Show more") { withAnimation(PanelsTiming.move.animation) { shown += 20 } }
+                        .frame(maxWidth: .infinity).foregroundStyle(PanelsTheme.text)
+                }
+                Button { connecting = .address } label: {
+                    SettingsRow("Something else", symbol: "plus", detail: "By its MCP address").contentShape(Rectangle())
+                }.foregroundStyle(PanelsTheme.text).accessibilityIdentifier("connect.address")
+            } else {
+                ConnectionPlaceholderRows(count: Self.firstRows, error: catalog.failure, words: "Could not load the services.") {
+                    await catalog.load(using: store.client)
+                }
+            }
+        } header: {
+            if let index = catalog.index, search.isEmpty { chips(index).textCase(nil).listRowInsets(EdgeInsets()) }
+        }.listRowBackground(PanelsTheme.raised)
+        .onChange(of: search) { _, _ in shown = Self.firstRows * 4 }
+    }
+
+    private var prompt: String { catalog.index.map { "Search \($0.count.formatted()) services" } ?? "Search services" }
+    private var connectedServices: Set<String> { Set(accounts.value?.accounts.map(\.service) ?? []) }
+    private func results(_ index: ConnectionServiceIndex) -> [ConnectionService] {
+        guard search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return index.find(search) }
+        return index.list(chip ?? index.chips.first ?? "", connected: connectedServices)
+    }
+
+    private func chips(_ index: ConnectionServiceIndex) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: PanelsTheme.Space.sm) {
+                ForEach(index.chips, id: \.self) { name in
+                    let isOn = name == (chip ?? index.chips.first)
+                    Button { chip = name; shown = Self.firstRows; Haptics.play(.selection) } label: {
+                        Text(name).panelsScaledFont(size: 13, relativeTo: .footnote, weight: isOn ? .semibold : .regular)
+                            .foregroundStyle(isOn ? PanelsTheme.ink : PanelsTheme.muted)
+                            .padding(.horizontal, 13).frame(minHeight: 32)
+                            .background(isOn ? PanelsTheme.accent : PanelsTheme.raised, in: Capsule())
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityAddTraits(isOn ? .isSelected : [])
+                }
+            }
+            .animation(PanelsTiming.state.animation, value: chip)
+        }
+        .scrollClipDisabled()
+    }
+}
+
+/// The icon, the name and one thing at the end.
+struct ConnectionRow<Ending: View>: View {
+    let service: String
+    let name: String
+    let title: String
+    var detail: String?
+    @ViewBuilder let ending: Ending
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(spacing: PanelsTheme.Space.md) {
+            ConnectionIcon(service: service, name: name).frame(minWidth: 24)
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) { words; ending }.frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                words.frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
+                ending
+            }
+        }.padding(.vertical, PanelsTheme.Space.xs)
+    }
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).lineLimit(typeSize.isAccessibilitySize ? 2 : 1).foregroundStyle(PanelsTheme.text)
+            if let detail { Text(detail).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
+        }
+    }
+}
+
+struct ConnectionPlaceholderRows: View {
+    let count: Int
+    let error: String?
+    let words: String
+    let retry: () async -> Void
+    var body: some View {
+        if error != nil {
+            Text(words).foregroundStyle(PanelsTheme.muted)
+            ScreenRetryButton(retry: retry).frame(maxWidth: .infinity)
+        } else {
+            ForEach(0..<count, id: \.self) { row in
+                HStack(spacing: PanelsTheme.Space.md) {
+                    RoundedRectangle(cornerRadius: 6).fill(PanelsTheme.Item.control).frame(width: 22, height: 22)
+                    RoundedRectangle(cornerRadius: 4).fill(PanelsTheme.Item.control).frame(width: 110 + CGFloat(row * 37 % 80), height: 12)
+                }
+                .frame(minHeight: 32).accessibilityHidden(row > 0).accessibilityLabel("Loading")
+            }
+        }
+    }
+}
