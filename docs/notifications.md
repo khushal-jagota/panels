@@ -143,6 +143,11 @@ and the app both test. A text that is too long is cut at a complete character.
 | `unavailable`, or no answer | Tried again for five minutes. | Waits for `retry_after`, or one minute. |
 | `bad_request` | Dropped, with a line in the log. | An update waits for the next change of Review. An end is not sent again. |
 
+**The number of a card.** Each start has a number, `generation`, which is its time in milliseconds. The app shows only
+the card with the highest one. The home, the service and the app refuse a number that is more than 24 hours ahead of
+their own clock. After a report with such a number, the home starts no card until a report without it. Else the app
+would end each new card at once.
+
 **Turn it off.** Set `push_service_url: ''` in `data/config.yaml` of the home, or leave its value empty, and restart the server. Use this file and
 not only the variable `PLAN_PUSH_SERVICE_URL` of the server. The stall watchdog and the backup run as jobs of their own,
 and a variable of the server does not reach them. They all read the file. From then on the home sends nothing to the

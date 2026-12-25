@@ -37,6 +37,8 @@ export function load_apns_config(
 
 /** End before ActivityKit's eight-hour limit; replacing an activity needs a phone report. */
 export const LIVE_ACTIVITY_LIFETIME_SECONDS = 7.5 * 3600;
+/** A card number is the time of its start. The phone and the push service have the same limit. */
+export const LIVE_ACTIVITY_GENERATION_AHEAD_SECONDS = 24 * 3600;
 export const LIVE_ACTIVITY_ATTRIBUTES_TYPE = 'ReviewActivityAttributes';
 export const LIVE_ACTIVITY_HISTORY_SECONDS = 7 * 24 * 3600;
 export const LIVE_ACTIVITY_HISTORY_LIMIT = 10000;

@@ -21,8 +21,15 @@ import {
 export const PHONE_COLUMNS =
   'phone.device_id,phone.device_token,phone.bundle_id,phone.environment,phone.registration_version,phone.updated_at,phone.message_key';
 export function read_phones(sql: ReadSql): APNsDevice[] {
+  // During an update, an alarm of the new release can read the database before its step ran.
+  const has_key = sql.get(
+    "SELECT 1 FROM pragma_table_info('notification_apns_devices') WHERE name='message_key'",
+  );
+  const columns = has_key
+    ? PHONE_COLUMNS
+    : PHONE_COLUMNS.replace('phone.message_key', 'NULL AS message_key');
   return sql.all<APNsDevice>(
-    `SELECT ${PHONE_COLUMNS} FROM notification_apns_devices phone ORDER BY phone.created_at,phone.device_id`,
+    `SELECT ${columns} FROM notification_apns_devices phone ORDER BY phone.created_at,phone.device_id`,
   );
 }
 export function register_device(

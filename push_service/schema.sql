@@ -2,13 +2,14 @@
 CREATE TABLE passes (
   id TEXT PRIMARY KEY,
   key_hash TEXT NOT NULL,
+  -- The hash of the alert token, which the phone proved. All limits of a phone use it.
+  phone TEXT NOT NULL,
   revision INTEGER NOT NULL,
   renewed_at INTEGER NOT NULL,
   used_on TEXT NOT NULL,
-  -- Apple accepted a message for this pass.
-  proven INTEGER NOT NULL DEFAULT 0,
   deleted INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX passes_phone ON passes(phone);
 CREATE TABLE addresses (
   hash TEXT PRIMARY KEY,
   pass_id TEXT NOT NULL REFERENCES passes(id),
@@ -19,8 +20,7 @@ CREATE TABLE addresses (
   paused_until INTEGER,
   UNIQUE (pass_id, kind)
 );
-CREATE INDEX addresses_token ON addresses(token);
--- The subject is the hash of an Apple token, or the new passes of the day.
+-- The subject is a phone with a kind of address, its new passes, or an alert token that asked for a proof.
 CREATE TABLE counts (
   day TEXT NOT NULL,
   subject TEXT NOT NULL,

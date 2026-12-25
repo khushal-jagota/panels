@@ -593,3 +593,35 @@ test('HTTP reports require the new inventory contract and only the owner and Chi
     await app.close();
   }
 });
+
+test('a card number that no clock gives starts no card, and a stored one is ignored', () => {
+  const { database, report, row, reserve } = setup();
+  const now = 2_000_000;
+  const most = (now + 24 * 3600) * 1000;
+  const huge = (generation: number, state: 'active' | 'dismissed' = 'active') =>
+    report(
+      {
+        observed_generation: generation,
+        activities: [{ id: 'other', generation, state }],
+        selected_activity_id: 'other',
+        update_token: 'dd',
+      },
+      now,
+    );
+  expect(huge(Number.MAX_SAFE_INTEGER)).toMatchObject({ applied: true, generation: 0 });
+  expect(reserve([card('a')], now)).toBeNull();
+  // The app can remember the number after the card is gone, and it then ends each new card.
+  expect(report({ observed_generation: most + 1 }, now)).toMatchObject({ generation: 0 });
+  expect(reserve([card('a')], now)).toBeNull();
+  report({}, now);
+  expect(row().can_start).toBe(true);
+
+  database.write((sql) =>
+    sql.run('UPDATE notification_live_activities SET generation=?', [Number.MAX_SAFE_INTEGER]),
+  );
+  expect(reserve([card('a')], now)!.plan).toMatchObject({ kind: 'start', generation: now * 1000 });
+  expect(row().generation).toBe(now * 1000);
+  // A number inside the limit counts, as before.
+  huge(most);
+  expect(row()).toMatchObject({ generation: most, phase: 'active' });
+});
