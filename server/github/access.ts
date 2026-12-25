@@ -16,8 +16,7 @@ import type { GitHubAccount } from './data.ts';
 import type { AccountRepository } from './contracts.ts';
 import { graphql_facts } from './logic/request.ts';
 import type { JudgedRequest } from './logic/request.ts';
-import { github_tool } from './listed_tools.ts';
-import { tools_of } from './logic/tools.ts';
+import { PROGRAM_TOOLS, tools_of } from './logic/tools.ts';
 import type { RelayRequest } from './relay/contracts.ts';
 import { HomeGitHubRelay } from './relay/home.ts';
 import type { RelayDecision } from './relay/home.ts';
@@ -83,9 +82,9 @@ export class HomeGitHubAccess {
     if (account?.state !== 'active')
       return await this.without_login(caller, request, judged, repository, account);
     if (caller.ctx === null) {
-      if (judged.effect !== 'read')
+      if (judged.kind !== 'read')
         return refused('only an agent or a command can change something on GitHub.');
-      return this.run(request, account, permissions.for_regular_staff(account.account_id), {
+      return this.run(request, account, await this.own_read(account, shown(request, judged)), {
         repository,
         itself: true,
       });
@@ -94,7 +93,7 @@ export class HomeGitHubAccess {
     const answer = await permissions.ask({
       ctx: caller.ctx,
       account_id: account.account_id,
-      actions: tools_of(judged).map(github_tool),
+      actions: tools_of(judged),
       input: sent ?? shown(request, judged),
       after_allow: sent ? 'home_does_it' : 'agent_repeats_it',
     });
@@ -146,7 +145,7 @@ export class HomeGitHubAccess {
       );
       return 'GitHub is signed out, and the User has the request in the chat. You get a message after the sign-in. Then do this again.';
     };
-    if (judged.effect !== 'read' || request.host !== 'github.com') return refused(await ask());
+    if (judged.kind !== 'read' || request.host !== 'github.com') return refused(await ask());
     return {
       state: 'run',
       authorization: null,
@@ -237,12 +236,19 @@ export class HomeGitHubAccess {
       });
     return found;
   }
+  /** For a read that no agent asked for. */
+  private own_read(account: GitHubAccount, input: Record<string, unknown>): Promise<Permit> {
+    return this.runtime.permissions.for_regular_staff(
+      account.account_id,
+      [PROGRAM_TOOLS.read.tool],
+      input,
+    );
+  }
   private async with_login<T>(
     account: GitHubAccount,
     use: (login: string) => Promise<T>,
   ): Promise<T> {
-    const { accounts, permissions } = this.runtime;
-    return await use(accounts.program_login_for(permissions.for_regular_staff(account.account_id)));
+    return await use(this.runtime.accounts.program_login_for(await this.own_read(account, {})));
   }
 
   // Regular Staff's own use
@@ -268,7 +274,8 @@ export class HomeGitHubAccess {
     return [...first.values()];
   }
   /** Sends a change of `gh` that the person allowed after the program ended. */
-  perform = async (permit: Permit, input: Record<string, unknown>): Promise<ConnectorOutcome> => {
+  perform = async (permit: Permit): Promise<ConnectorOutcome> => {
+    const { input } = permit;
     const login = this.runtime.accounts.program_login_for(permit);
     const sent = this.runtime.client.call(login, {
       host: String(input.host),

@@ -207,6 +207,15 @@ export function createConnectionRoutes(
         return accounts.show(account_id);
       },
     );
+    app.delete<{ Params: { account_id: string; approval_id: string } }>(
+      '/connections/accounts/:account_id/scripts/:approval_id',
+      async (request) => {
+        require_owner(request, 'Only the User can take back an approval.');
+        const { account_id, approval_id } = request.params;
+        await active().permissions.take_back(account_id, approval_id);
+        return active().accounts.show(account_id);
+      },
+    );
     app.post<{ Params: { card_id: string } }>(
       '/connections/cards/:card_id/answer',
       async (request) => {

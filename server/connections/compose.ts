@@ -7,6 +7,7 @@ import { ConnectorClient } from './connector/client.ts';
 import { open_connector_key, seal, unseal } from './connector/key.ts';
 import { ConnectorProcess } from './connector/process.ts';
 import type { Connector, ConnectorSettings } from './connector/process.ts';
+import { take_restored_mark } from './restored.ts';
 import { ConnectionOperations } from './service.ts';
 import type { ConnectionRuntime } from './service.ts';
 
@@ -39,6 +40,7 @@ export function create_connections(
     programs,
     client: new ConnectorClient(connector),
     service: describe_service,
+    was_restored: () => take_restored_mark(paths.directory),
     seal: (text) => seal(paths.key, text),
     unseal: (sealed) => unseal(paths.key, sealed),
   });

@@ -5,6 +5,7 @@
   import { nextChoice } from "../../lib/connections/nextChoice";
   import { errorMessage } from "../../lib/ui";
   import type { Snippet } from "svelte";
+  import ApprovedScripts from "./ApprovedScripts.svelte";
   import DangerButton from "./DangerButton.svelte";
   import Fold from "./Fold.svelte";
   import ToolChoices from "./ToolChoices.svelte";
@@ -55,6 +56,7 @@
   {/each}
 </div>
 <Fold open={shown === "custom"}><ToolChoices {account} /></Fold>
+<Fold open={account.scripts.length > 0}><ApprovedScripts {account} /></Fold>
 {#if error}<p class="permission-error" role="alert">{error}</p>{/if}
 <div class="permission-foot">
   <span>{@render start?.()}</span>

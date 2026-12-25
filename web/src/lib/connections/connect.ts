@@ -36,6 +36,9 @@ export const disconnect = (accountId: string): Promise<{ ended: boolean | null }
   mutateJson(`${ROOT}/accounts/${accountId}`, { method: "DELETE", limitMs: CONNECT_LIMIT_MS });
 export const changePermissions = (accountId: string, body: { permission?: ConnectionPermission; choices?: Record<string, ToolChoice> }): Promise<ConnectionAccount> =>
   mutateJson(`${ROOT}/accounts/${accountId}/permissions`, { method: "PATCH", body });
+/** The script asks again. A built-in script is off until a person approves it again. */
+export const takeBackScript = (accountId: string, approvalId: string): Promise<ConnectionAccount> =>
+  mutateJson(`${ROOT}/accounts/${accountId}/scripts/${approvalId}`, { method: "DELETE" });
 export const saveConnectionDangerousMode = (enabled: boolean): Promise<unknown> =>
   mutateJson(`${ROOT}/dangerous-mode`, { method: "PUT", body: { enabled } });
 export type CardAnswer = "once" | "always" | "everything" | "decline";

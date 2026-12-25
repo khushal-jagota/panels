@@ -1,6 +1,5 @@
 import { Kind, parse, valueFromASTUntyped, visit as visit_graphql } from 'graphql';
 import type { ArgumentNode, DocumentNode } from 'graphql';
-import type { ToolEffect } from '../../shared/connections.ts';
 
 /** GitHub hosts that take the login. A request to another host goes out without one. */
 export const LOGIN_HOSTS: ReadonlySet<string> = new Set([
@@ -26,7 +25,6 @@ export interface GitHubRequest {
 export type NeededBody = 'none' | 'json' | 'push';
 export interface JudgedRequest {
   readonly kind: 'read' | 'push' | 'delete_ref' | 'api';
-  readonly effect: ToolEffect;
   /** `owner/name`, when the request names one. */
   readonly repository: string | null;
   /** What GitHub calls the actions: `createIssue`, or `POST /repos/{owner}/{repo}/issues`. */
@@ -59,7 +57,6 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
   const name = path.split('?')[0]!;
   const read = (repository = repository_of(request)): JudgedRequest => ({
     kind: 'read',
-    effect: 'read',
     repository,
     actions: [],
     updates: [],
@@ -74,7 +71,6 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
       const deletes = updates?.some(({ after }) => /^0+$/.test(after)) ?? false;
       return {
         kind: deletes ? 'delete_ref' : 'push',
-        effect: deletes ? 'delete' : 'change',
         repository: repository_of(request),
         actions: [],
         updates: updates ?? [],
@@ -88,7 +84,6 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
     if (actions?.length === 0) return read(null);
     return {
       kind: 'api',
-      effect: actions?.some((action) => /^(?:delete|remove)/i.test(action)) ? 'delete' : 'change',
       repository: null,
       actions: actions ?? [],
       updates: [],
@@ -97,7 +92,6 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
   if (host === 'api.github.com' && /^\/markdown(?:\/raw)?$/.test(name)) return read();
   return {
     kind: 'api',
-    effect: method === 'DELETE' ? 'delete' : 'change',
     repository: repository_of(request),
     actions: [`${method} ${name}`],
     updates: [],

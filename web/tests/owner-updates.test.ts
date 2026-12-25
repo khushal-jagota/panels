@@ -107,7 +107,7 @@ describe("the update cover and sidebar", () => {
 
     // The × hides a stopped connection until another one stops, or the same one stops again.
     const account = (account_id: string, service_name: string, stopped_at: number | null) => ({ account_id, service: account_id, service_name, name: null,
-      auth_type: "oauth2", permission: "changes", state: stopped_at === null ? "active" : "signed_out", stopped_at, updated_at: 0 }) as const;
+      auth_type: "oauth2", permission: "changes", scripts: [], state: stopped_at === null ? "active" : "signed_out", stopped_at, updated_at: 0 }) as const;
     const stopped = () => Object.values(get(sidebarRequests))[0];
     showStoppedCard([account("gmail", "Gmail", 5), account("notion", "Notion", null)]);
     expect(stopped()).toMatchObject({ kind: "problem", title: "Gmail stopped", action: "Sign in again" });

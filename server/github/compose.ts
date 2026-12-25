@@ -56,7 +56,7 @@ export class HomeGitHub {
     use_instead: 'Use git or gh for this.',
     start_sign_in: () => this.short_code.start(),
     end_login: (login) => this.client.end_login(login),
-    perform: (permit, input) => this.access!.perform(permit, input),
+    perform: (permit) => this.access!.perform(permit),
   };
   connect(
     database: Database,

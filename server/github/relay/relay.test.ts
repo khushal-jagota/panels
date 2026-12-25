@@ -84,7 +84,7 @@ beforeEach(async () => {
     outgoing: async () => ({ hostname: '127.0.0.1', port }),
   });
   const check: RelayCheck = async (judged) =>
-    allow_changes || judged.effect === 'read'
+    allow_changes || judged.kind === 'read'
       ? { state: 'run', authorization: HOME_LOGIN }
       : { state: 'refused', status: 403, message: 'The User must allow this.' };
   const home_port = await listen((request, response) => {
@@ -176,30 +176,29 @@ it('reads what an API request changes, and calls each unclear one a change', () 
       body ? Buffer.from(JSON.stringify(body)) : null,
     );
   const graphql = (query: string) => api('POST', '/graphql', { query });
-  expect(graphql('query A($q:String="mutation {"){viewer{login}}').effect).toBe('read');
+  expect(graphql('query A($q:String="mutation {"){viewer{login}}').kind).toBe('read');
   expect(
     graphql(
       '# hi\nmutation A($i:X!){ a: createIssue(input:$i){issue{id}} deleteRef(input:{refId:"}"}){x} }',
     ),
   ).toMatchObject({
-    effect: 'delete',
+    kind: 'api',
     actions: ['createIssue', 'deleteRef'],
   });
   expect(mutations('mutation { ...Hidden }')).toBeNull();
   expect(
-    graphql('mutation { ...Hidden } fragment Hidden on Mutation { deleteRef { x } }').effect,
-  ).toBe('change');
+    graphql('mutation { ...Hidden } fragment Hidden on Mutation { deleteRef { x } }').kind).toBe('api');
   // A quotation mark in a comment must not hide the change after it.
   expect(
     graphql('mutation { # """\n deleteRef(input:{refId:"x"}) { clientMutationId } # """\n }'),
-  ).toMatchObject({ effect: 'delete', actions: ['deleteRef'] });
-  expect(graphql('query { viewer { login }').effect).toBe('change');
+  ).toMatchObject({ kind: 'api', actions: ['deleteRef'] });
+  expect(graphql('query { viewer { login }').kind).toBe('api');
   const inline = { query: '{repository(owner:"a",name:"b"){issue(number:1){id}}}' };
   expect(graphql_facts(Buffer.from(JSON.stringify(inline))).repository).toBe('a/b');
   expect(graphql('query A{viewer{login}} mutation B{createIssue{x}}').actions).toEqual([
     'createIssue',
   ]);
-  expect(api('POST', '/graphql').effect).toBe('change');
-  expect(api('DELETE', '/repos/a/b')).toMatchObject({ effect: 'delete', repository: 'a/b' });
-  expect(api('GET', '/repos/a/b/issues?state=open').effect).toBe('read');
+  expect(api('POST', '/graphql').kind).toBe('api');
+  expect(api('DELETE', '/repos/a/b')).toMatchObject({ kind: 'api', repository: 'a/b' });
+  expect(api('GET', '/repos/a/b/issues?state=open').kind).toBe('read');
 });

@@ -82,7 +82,7 @@ function start(answer: (request: Question) => PermissionAnswer | null = () => nu
         asked.push(request);
         return answer(request) ?? { state: 'run', permit: permit(request.account_id) };
       },
-      for_regular_staff: permit,
+      for_regular_staff: async (id: string) => permit(id),
     },
     accounts: {
       program_login_for: login_for,
@@ -165,7 +165,7 @@ test('the permission module gets the action, and its answer reaches the program'
   expect(asked.at(-1)).toMatchObject({
     ctx: AGENT,
     account_id: 'one',
-    actions: [{ tool: 'merge_pull_request', effect: 'delete' }],
+    actions: ['merge_pull_request'],
     input: { method: 'PUT', body: { merge_method: 'squash' } },
     after_allow: 'home_does_it',
   });
@@ -182,7 +182,7 @@ test('the permission module gets the action, and its answer reaches the program'
   next = { state: 'waiting', card_id: 'card-1' };
   expect(await login(agent, push)).toContain('card-1');
   expect(asked.at(-1)).toMatchObject({
-    actions: [{ tool: 'push_with_git', effect: 'change' }],
+    actions: ['push_with_git'],
     input: {
       repository: 'acorn-books/shop',
       changes: [{ ref: 'refs/heads/fix', before: null, after: commit }],

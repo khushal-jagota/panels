@@ -155,7 +155,7 @@ function matching_tool(action: string): string {
 }
 /** The names of the lines in the tool list that one request needs. */
 export function tools_of(judged: JudgedRequest): string[] {
-  if (judged.effect === 'read') return [PROGRAM_TOOLS.read.tool];
+  if (judged.kind === 'read') return [PROGRAM_TOOLS.read.tool];
   if (judged.kind !== 'api') {
     const deletes = judged.updates.filter(({ after }) => /^0+$/.test(after)).length;
     return [

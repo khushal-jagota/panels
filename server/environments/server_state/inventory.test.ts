@@ -26,6 +26,8 @@ async function fixture() {
   }
   await put('record.sqlite', 'checkpointed database image');
   await put('credential-secrets/key', 'key');
+  await put('connection-secrets/key', 'key of the logins');
+  await put('connections/connect.sqlite', 'sealed logins');
   await put('files/tickets/example/artifacts/evidence.png', 'image');
   await put('skills/example/SKILL.md', 'possibly unmanaged disk-only skill');
   await put('skills/example/references/guide.md', 'support file');
@@ -43,6 +45,7 @@ test('the full inventory covers the five state classes and verifies the same byt
     'updates/attempt.json',
     'metrics.sqlite',
     'backups/old/database.sqlite',
+    'connections/files/passing',
     'executor-uploads/abandoned',
     'worker-settings/settings.json',
     'skills/.publication.lock',
@@ -64,6 +67,8 @@ test('the full inventory covers the five state classes and verifies the same byt
   });
   expect(left_out).toEqual(['files/chief/AGENTS.md']);
   expect(Object.keys(manifest)).toEqual([
+    'connection-secrets/key',
+    'connections/connect.sqlite',
     'credential-secrets/key',
     'files/tickets/example/artifacts/back\\slash.txt',
     'files/tickets/example/artifacts/evidence.png',
