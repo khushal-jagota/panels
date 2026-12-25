@@ -1623,6 +1623,37 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270214_urgent_message_preference(tx) {
+    // An earlier fixture can already hold these switches.
+    for (const [subject, type, enabled] of [
+      ['managers', 'awaiting_reply', 0],
+      ['panels', 'stall_alarm', 0],
+      ['tickets', 'assigned', 1],
+    ])
+      tx.run('INSERT OR REPLACE INTO notification_preferences VALUES(?,?,?,214)', [
+        subject,
+        type,
+        enabled,
+      ]);
+    return {
+      read: (sql) => ({
+        switches: sql.all(
+          'SELECT subject_key,notification_type,enabled FROM notification_preferences WHERE updated_at=214 ORDER BY subject_key',
+        ),
+        accepts_urgent: sql.get(
+          "SELECT sql LIKE '%''urgent''%' AND sql LIKE '%''urgent_message''%' AS yes FROM sqlite_schema WHERE name='notification_preferences'",
+        ),
+      }),
+      expected: {
+        switches: [
+          { subject_key: 'managers', notification_type: 'awaiting_reply', enabled: 0 },
+          { subject_key: 'panels', notification_type: 'stall_alarm', enabled: 0 },
+          { subject_key: 'tickets', notification_type: 'assigned', enabled: 1 },
+        ],
+        accepts_urgent: { yes: 1 },
+      },
+    };
+  },
 };
 
 function pending(revision: string) {

@@ -1029,6 +1029,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description: "Send to a Ticket's Worker.",
       }),
       option('manager_id', '--manager <MANAGER_ID>', text, { description: 'Send to a Manager.' }),
+      option('urgent', '--urgent', boolean, {
+        default: false,
+        description:
+          'Only with --owner. Use it only when something breaks or is lost while it waits for the User.',
+      }),
       option('mode', '--mode <CHOICE>', choice(['queue', 'steer', 'send_now']), {
         default: 'steer',
         description: 'Steer into the running turn, queue behind it, or interrupt it.',
@@ -1041,6 +1046,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       ...text_input(),
       json_output(),
     ],
+    { audience: 'everyone' },
+  );
+  command(
+    'iphone-code',
+    'Make the code that connects the iPhone of the User, as a picture and a link for a message.',
+    [out_folder()],
     { audience: 'everyone' },
   );
   command('serve', 'Start the Regular Staff web server and its background work.', [], {
