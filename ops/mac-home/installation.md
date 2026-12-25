@@ -56,6 +56,7 @@ It uses the official public releases. Anyone can download them without a GitHub 
 It selects the newest [trusted release](../../docs/deployment.md#which-release-is-trusted) that has a package for this machine.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
 It refuses an existing installation root, service name, or occupied port. It also refuses a Mac account that already does work for another home.
+If the home in that root is off, or a part of it is, the command turns it on again and changes nothing else.
 It also refuses if a numbered folder next to the root, such as `PanelsHome-2`, holds a server that moved back to this machine.
 Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
 If the path exceeds that limit, choose a shorter `--root`.
@@ -239,6 +240,34 @@ The line fits a standard installation. For another one:
 [Join the Regular Staff beta on TestFlight](https://testflight.apple.com/join/xggptFBx) on your iPhone. The native app requires iOS 18 or later.
 
 Set up [remote access](#4-reach-the-home-from-a-different-device) for your Regular Staff home first. Sign in to Tailscale on your iPhone with the allowed login. In Regular Staff, enter your home's HTTPS address from Tailscale Serve and tap **Continue**. Use the same address you open in Safari.
+
+## Turn the home off and on
+
+Off means that no part of the home runs, no agent of its machine code runs, and nothing of it starts at the next login. All files stay. Regular Staff keeps no record of "off": the system says it. On a Mac, the login folder has no file of the home and launchd has no job of it. On Linux, no unit of the home is enabled or active.
+
+There is no button yet. The home's own program reads one request and prints one answer, each as one line of JSON:
+
+```sh
+cd "$HOME/Library/Application Support/PanelsHome"   # Linux: ~/.local/share/panels-home
+echo '{"command":"list"}' | app/node/bin/node app/server/installation/home_control_main.ts
+echo "{\"command\":\"turn_off\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+echo "{\"command\":\"turn_on\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+```
+
+| Answer | Meaning |
+|---|---|
+| `homes` | Each home of this account: folder, service, address and state. The state is `on`, `off`, `partly` or `moved`. A damaged home is left out, with its reason on stderr. |
+| `off` | The home is off. |
+| `on` | The home answers at `address`. |
+| `refused` | Nothing changed. `reason` says why and what to do. |
+| `not_finished` | A part or an agent still runs after its stop limit, the home does not answer, or launchd or systemd stopped answering. `reason` says what is left. The same request goes on from there. |
+
+- Each request can run again, also after a crash. The home leaves the login before anything stops, so a restart in the middle starts nothing.
+- Both refuse while an update that a person started, an update of the machine code, or a move of the server runs. An update or move that is stuck does not stop them. After turn on, the home repairs it as after a crash. A background download of a release does not stop them.
+- If launchd or systemd does not answer, nobody knows what runs. Then both refuse, and the list ends with an error. On Linux, `systemctl --user` needs `XDG_RUNTIME_DIR`. The program sets it when the shell does not, for example after `su`.
+- Turn off refuses a home in a folder that a person chose. Both refuse a home that moved to another computer.
+- Turn off stops only the machine code that works for this home. A second home and a machine that works for a home elsewhere go on.
+- The install command turns on a home that is off.
 
 ## Stop, restart, and backup
 

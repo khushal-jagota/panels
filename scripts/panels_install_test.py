@@ -181,6 +181,25 @@ class ExistingInstall(unittest.TestCase):
                 self.assertIn("it runs. Open http://127.0.0.1:18999", said())
             with patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
                 self.assertIn("systemctl --user start proof.service proof.machine.service", said())
+            for state, answer, words in (
+                ("off", {"answer": "refused", "reason": "An update runs."}, "An update runs."),
+                ("on", None, "systemctl --user start"),
+            ):
+                homes = {"homes": [{"root": str(root.resolve()), "state": state}]}
+                with patch.object(panels_install, "ask_home", side_effect=[homes, answer]), \
+                     patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
+                    self.assertIn(words, said())
+            failed = panels_install.HomeDidNotAnswer("The home did not answer.")
+            with patch.object(panels_install, "ask_home", side_effect=failed), \
+                 patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
+                self.assertIn("systemctl --user start", said())
+            homes["homes"][0]["state"] = "off"
+            with patch.object(panels_install, "ask_home", side_effect=[
+                homes, {"answer": "on", "address": "http://127.0.0.1:18999"},
+            ]) as asked, self.assertRaises(SystemExit) as end:
+                panels_install.refuse_existing(root, "proof", 8767, "linux")
+            self.assertEqual(end.exception.code, 0)
+            self.assertEqual(asked.call_args.args[1], {"command": "turn_on", "root": str(root)})
             (root / "installation-unfinished.json").touch()
             self.assertIn("did not finish", said())
 
