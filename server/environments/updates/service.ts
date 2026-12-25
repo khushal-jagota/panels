@@ -1,3 +1,4 @@
+import { is_cloud_computer } from '../../cloud/data.ts';
 import { has_home_credential } from '../../machines/executor_credentials.ts';
 import { require_snapshot_space, SnapshotSpaceShortage } from './installer/snapshot_space.ts';
 import { is_staged_copy, remove_staged_copies } from '../backup/capture.ts';
@@ -35,6 +36,7 @@ import {
   ATTEMPT_OBSERVER_SECONDS,
   STAGED_APP_PREFIX,
   UPDATE_AVAILABILITY_REFRESH_SECONDS,
+  UPDATE_CHECK_QUIET_SECONDS,
   UPDATE_CONFIRMATION_SECONDS,
   UPDATE_HEALTH_TIMEOUT_SECONDS,
   UPDATE_SEND_DRAIN_SECONDS,
@@ -56,6 +58,7 @@ import type {
 } from './contracts.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
 import { UntrustedRelease } from '../release/source.ts';
+import { UpdateProviderUnavailable } from './contracts.ts';
 
 export const RESTARTED_DETAIL =
   'Regular Staff restarted before the update began, so nothing changed.';
@@ -151,6 +154,8 @@ export class UpdateService {
   private readonly record_now: () => string;
   private ready: PublishedUpdate | null = null;
   private last_checked = 0;
+  /** When the first of the failed checks in a row ended. A good check clears it. */
+  private failing_since: number | null = null;
   /** Why the newest release is refused, in words for the person. */
   private refused_release: string | null = null;
   private discovery: 'not_checked' | 'check_unavailable' | 'up_to_date' = 'not_checked';
@@ -272,8 +277,15 @@ export class UpdateService {
     const incarnation = this.incarnation;
     const flight = Promise.resolve()
       .then(() => this.prefetch_release(incarnation))
+      .then(() => {
+        this.failing_since = null;
+      })
       .catch((error: unknown) => {
-        if (this.active(incarnation)) {
+        this.failing_since ??= this.now();
+        const may_pass =
+          error instanceof UpdateProviderUnavailable &&
+          this.now() - this.failing_since < UPDATE_CHECK_QUIET_SECONDS;
+        if (this.active(incarnation) && !may_pass) {
           this.discovery = 'check_unavailable';
           this.refused_release =
             error instanceof UntrustedRelease
@@ -343,6 +355,12 @@ export class UpdateService {
     }
     validate_release(release);
     if (JSON.stringify(release) === JSON.stringify(this.ready)) return;
+    // Staging deletes the files of the release that waits, also when the new download then fails.
+    if (this.ready !== null) {
+      this.ready = null;
+      this.prepare_snapshot(null);
+      this.options.changes.emit();
+    }
     const staged = await this.options.staging.stage(provider, release, this.options.current_root);
     if (!this.active(incarnation)) return;
     const steps = await this.options.installer.node_schema_steps_pending(
@@ -423,8 +441,8 @@ export class UpdateService {
     return {
       writes_admitted: this.options.write_admission?.writes_admitted ?? true,
       write_pause_reason: this.options.write_admission?.reason ?? null,
-      machines,
-      available_machines,
+      machines: this.shown(machines),
+      available_machines: this.shown(available_machines),
       interruption,
       state: state === 'up_to_date' ? this.discovery : state,
       allowed_actions,
@@ -434,6 +452,14 @@ export class UpdateService {
       detail,
       deadline_at,
     };
+  }
+  /** A cloud computer updates when it wakes. A person sees it only when that failed. */
+  private shown(machines: readonly MachineUpdateState[]): MachineUpdateState[] {
+    return this.options.runtime.database.read((sql) =>
+      machines.filter(
+        ({ machine_id, state }) => state === 'failed' || !is_cloud_computer(sql, machine_id),
+      ),
+    );
   }
   private interruption(machines: readonly MachineUpdateState[]): UpdateInterruption {
     // Until the server and its machine run separately, a server restart stops home work.

@@ -172,12 +172,19 @@ export function resolve_chief_launch_defaults(
   const { employee_account_id: named, ...rest } = raw;
   const defaults = validate_launch_defaults(rest);
   const saved = read_chief_settings(sql).launch_defaults;
-  const employee_account_id = account_choice(sql, named, defaults.employee_backend, saved);
+  const machine_id = agent_machine_id(sql, { kind: 'chief' });
+  const employee_account_id = account_choice(
+    sql,
+    named,
+    defaults.employee_backend,
+    saved,
+    machine_id,
+  );
   require_usable_model(
     sql,
     require_conversation_backend_key(defaults.employee_backend),
     defaults.employee_launch_model,
-    agent_machine_id(sql, { kind: 'chief' }),
+    machine_id,
     employee_account_id,
   );
   return { ...defaults, employee_account_id };

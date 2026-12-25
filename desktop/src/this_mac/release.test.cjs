@@ -32,7 +32,7 @@ for (const item of shared.cases) {
     for (const [name, wanted] of [['darwin_home', 'mac_home'], ['darwin_executor', 'mac']]) {
       if (!(name in item.answers)) continue;
       const answer = await findMacRelease(read, wanted, item.revision)
-        .then((found) => found.assetId, (error) => error.message.includes('failed its trust check') ? 'refused' : 'none');
+        .then((found) => found.assetId, (error) => error.message.includes('failed its safety check') ? 'refused' : 'none');
       assert.equal(answer, item.answers[name], name);
     }
   });
@@ -44,7 +44,7 @@ for (const item of shared.fixed_address_cases) {
     for (const [name, wanted] of [['darwin_home', 'mac_home'], ['darwin_executor', 'mac']]) {
       let answer;
       try { answer = macReleaseAtFixedAddress(file, wanted, item.revision)?.assetId ?? 'list'; } catch (error) {
-        assert.match(error.message, /failed its trust check/);
+        assert.match(error.message, /failed its safety check/);
         answer = 'refused';
       }
       assert.equal(answer, item.answers[name], name);

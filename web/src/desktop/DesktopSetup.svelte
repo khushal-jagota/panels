@@ -38,6 +38,7 @@
   /** What setting up this Mac shows over the step that asked. A new try keeps it until there is news. */
   let thisMac = $state<{ page: "progress" | "found" | "stopped"; view: ThisMacSetupView } | null>(null);
   let settingUp = $state(false);
+  let macTooOld = $state(false);
   let serverBusy = $state(false);
   let serverRuns = $state(false);
   let stopWatching: (() => void) | undefined;
@@ -61,6 +62,7 @@
       desktopBridge().thisMacQuestion!(),
     ]);
     stored = address;
+    macTooOld = view.mac_too_old === true;
     sharing = share;
     if (asks) step = "this-mac-too";
     if (sharing?.rename) step = "share";
@@ -213,7 +215,8 @@
           <OfficeLine state={state(1)}>Checking</OfficeLine>
           <OfficeLine state={state(2)}>Installing{#if at === 2 && view.detail}<span class="now">{view.detail.replace(/\.$/, "")}</span>{/if}</OfficeLine>
         </div>
-        {#if quiet}<p class="quiet" role="status">Still at work. This can take a few minutes.</p>{/if}
+        {#if view.no_connection}<p class="quiet" role="status">No connection. The download goes on when it is back.</p>
+        {:else if quiet}<p class="quiet" role="status">Still at work. This can take a few minutes.</p>{/if}
         {#if view.kept_command_note}<p class="kept">{view.kept_command_note}</p>{/if}
       </OfficeStep>
     {:else if thisMac?.page === "found"}
@@ -241,7 +244,7 @@
       <OfficeStep name="where" wide onback={saysHello && !busy && !settingUp ? () => { step = "hello"; } : undefined} title="Where should Regular Staff live?"
         lead={removed ? "This Mac was removed from your Regular Staff. It erased what it kept." : stored !== null ? `Connected to ${stored}` : undefined}>
         <OfficeCards {picked} onpick={place => void pick(place)} cards={[
-          { value: "mac", pictures: ["mac"], title: "This Mac", line: "It works while this Mac is awake." },
+          { value: "mac", pictures: ["mac"], title: "This Mac", off: macTooOld, line: macTooOld ? "This needs macOS 15 or newer." : "It works while this Mac is awake." },
           { value: "server", pictures: ["server", "mac"], title: "My server + this Mac", line: "It works day and night." },
         ]} />
         <button type="button" class="office-link" disabled={busy || settingUp} onclick={() => void joinExisting()}>I already use Regular Staff on another computer</button>

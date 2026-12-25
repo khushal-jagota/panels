@@ -1,6 +1,7 @@
 /** What Accounts knows of a way to sign in. How a service does it stays behind this. */
 import type { ConnectStarted } from '../../../shared/connections.ts';
 import type { ConnectorAuth } from '../../connector/client.ts';
+import type { LoginRenewal } from '../../contracts.ts';
 import type { AccountRow } from '../data.ts';
 
 export interface NewLogin {
@@ -8,8 +9,9 @@ export interface NewLogin {
   readonly mcp_address: string | null;
   /** The ID and secret that the person made at the service. */
   readonly setup: Record<string, string> | null;
-  /** The login in the connector. */
-  readonly login_id: string;
+  /** The login in the connector. Null: the connector gets no copy, and `person` says whose it is. */
+  readonly login_id: string | null;
+  readonly person?: string;
   /** Null: the connector knows it. */
   readonly auth_type: string | null;
   /** The login itself, only for a service whose own program adds it to its requests. */
@@ -54,4 +56,6 @@ export interface WaysToSignIn {
    * nothing to end, because a key belongs to the person.
    */
   end(row: AccountRow): Promise<boolean | null>;
+  /** Only for a login that the home itself must renew. */
+  renew?(login: string): Promise<LoginRenewal>;
 }

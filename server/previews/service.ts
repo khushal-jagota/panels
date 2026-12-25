@@ -1,5 +1,6 @@
 import { RemotePreviews, type PreviewMachine } from './remote.ts';
 import type { Database } from '../core/database/contracts.ts';
+import { awake } from '../cloud/bound.ts';
 import { PreviewError, type PreviewRecord } from './contracts.ts';
 import type { PreviewRequest } from '../executor/wire.generated.ts';
 import { eligibility } from './data.ts';
@@ -26,8 +27,9 @@ export class PreviewService {
     if (!this.machines) throw new PreviewError('Machine previews are unavailable.', 503);
     return this.database.read((sql) => eligibility(sql, ticket_id)).machine_id;
   }
-  prepare(ticket_id: string): object {
+  async prepare(ticket_id: string): Promise<object> {
     const machine_id = this.ticket_machine(ticket_id);
+    await awake(this.database, machine_id);
     return this.remote.prepare(ticket_id, this.machines!.preview_machine(machine_id));
   }
   async register(ticket_id: string, port: number): Promise<object> {

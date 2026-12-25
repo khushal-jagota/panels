@@ -16,6 +16,8 @@ export type WorkerErrorWords = {
   body: string[];
   warn: string | null;
   action?: string;
+  /** The task can start only on an account of the menu here. */
+  choosesAccount?: true;
   /** The button that tries again: a Worker restarts, and a command reruns. The request says which
    *  one the button named, so a late press of Rerun cannot restart the Worker of the next stage. */
   retry: { label: string; busyLabel: string; request: RestartRequest };
@@ -43,11 +45,15 @@ const RERUN: WorkerErrorWords["retry"] = { label: "Rerun", busyLabel: "Rerunning
 /** What a person can cure, from the sentences of `server/ticket_workspaces/start_failures.ts`:
  *  the first sentence is the red line, and the cure goes under it. The fixed agent failures of
  *  `server/conversation/backends/safe_failures.ts` name their own cure. */
-function startCure(cause: string, detail: string): Pick<WorkerErrorWords, "line" | "body" | "action"> | null {
+function startCure(cause: string, detail: string): Pick<WorkerErrorWords, "line" | "body" | "action" | "choosesAccount"> | null {
   if (cause === "output_line_limit" || cause === "resume_option_unsupported")
     return { line: "This task couldn’t start.", body: [detail] };
   if (cause === "account_removed")
     return { line: detail, body: ["Choose another account, then press Restart and retry."] };
+  if (cause === "account_not_in_cloud") {
+    const [, line = detail, choose = "Choose another account"] = /^(.*?"\.) (Choose the account "[^"\n]+")/.exec(detail) ?? [];
+    return { line, body: [`${choose} here, then press Restart and retry.`], choosesAccount: true };
+  }
   if (cause === "account_not_signed_in" || cause === "machine_code_old")
     return { line: detail, body: ["This task couldn’t start."] };
   // A machine's own name can hold a full stop.
@@ -108,6 +114,6 @@ export function workerErrorWords(
   const next = limit === null ? null
     : limit.thisModelOnly
       ? `Choose another model in the conversation${limit.severalAccounts ? " or another account here" : ""}, or press Restart and retry after the limit resets.`
-    : `Press Restart and retry after the limit resets${limit.severalAccounts ? ", or choose another account" : ""}. Another ${limit.tool} model does not help, but another backend can, in a new conversation.`;
+    : `Press Restart and retry after the limit resets${limit.severalAccounts ? ", or choose another account" : ""}. Another ${limit.tool} model does not help, but a backend that does not use this account can, in a new conversation.`;
   return { line: "This task is stuck.", body: [why, ...(next ? [next] : []), ...(resumeDetail ? [resumeDetail] : []), ...(reached ? [reached] : [])], warn: null, retry: RESTART };
 }

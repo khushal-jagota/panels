@@ -172,12 +172,11 @@ async function ensure_child(
   }
   const { account_id, ...previous } = state.record.resolved_start();
   const program = previous.backend_key;
+  const machine_id = host.options.store.start_admission_database.read(
+    (sql) => conversation_machine_id(sql, previous.conversation_id) ?? home_machine_id(sql),
+  );
   const account = host.options.store.start_admission_database.read((sql) =>
-    account_for_start(sql, {
-      program,
-      account_id: account_id ?? program,
-      machine_id: conversation_machine_id(sql, previous.conversation_id) ?? home_machine_id(sql),
-    }),
+    account_for_start(sql, { program, account_id: account_id ?? program, machine_id }),
   );
   if ('refusal' in account) throw new BackendSpawnFailed(account.refusal);
   const resolved = new ResolvedConversationStart({
@@ -233,7 +232,7 @@ async function ensure_child(
     if (error instanceof BackendSpawnFailed && error.message === ACCOUNT_NOT_SIGNED_IN) {
       // The machine does not know the name of the account.
       const name = host.options.store.start_admission_database.read((sql) =>
-        account_name_to_show(sql, program, account.account_id),
+        account_name_to_show(sql, program, account.account_id, machine_id),
       );
       if (name !== null) throw new BackendSpawnFailed(account_not_signed_in(name));
     }

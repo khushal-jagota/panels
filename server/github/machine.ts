@@ -1,9 +1,11 @@
 /** The programs that work with GitHub needs on one machine. The sign-in is at the home. */
+import { readFile } from 'node:fs/promises';
 import { BackendCommands } from '../conversation/snapshot/commands.ts';
 import { driver_environment } from '../drivers/core/environment.ts';
 import { SignInUnavailable } from '../drivers/core/sign_in.ts';
 import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import type { GitHubPrograms } from './contracts.ts';
+import { git_install_command } from './logic/git_command.ts';
 
 const ANSWER_SECONDS = 15;
 
@@ -21,10 +23,14 @@ export class GitHubMachine {
   }
   async status(): Promise<GitHubPrograms> {
     const git_installed = await this.git_is_installed();
+    const git_command = git_installed
+      ? undefined
+      : git_install_command(await readFile('/etc/os-release', 'utf8').catch(() => ''));
     return {
       git_installed,
       gh_installed: this.options.executable_path('gh') !== null,
       ...(!git_installed && process.platform === 'darwin' ? { apple_tools: true as const } : {}),
+      ...(git_command === undefined ? {} : { git_command }),
     };
   }
   /** Opens Apple's own window on the Mac. The person agrees there, and Apple installs its tools. */

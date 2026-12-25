@@ -25,12 +25,12 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
     employee_account_id,
   });
   const ticket = await create(work);
-  const refused = async (reason: string) => {
+  const refused = async (reason: string, notice = 'could not start') => {
     await world.settle();
     const detail = await world.ticket(ticket);
     expect(detail).toMatchObject({ needs: 'errored', worker_error_reason: reason });
     expect(world.take()).toMatchObject([
-      { to: 'chief', kind: 'notice', ticket, text: expect.stringContaining('could not start') },
+      { to: 'chief', kind: 'notice', ticket, text: expect.stringContaining(notice) },
     ]);
   };
   const { name: machine } = (await world.ticket(ticket)).machine ?? { name: 'Home' };
@@ -118,4 +118,27 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   world.remove_account(team);
   expect((await owner.restart_worker(ticket)).status).toBe(200);
   await refused('could not start (account_removed): The account "Team 2" was removed.');
+
+  // The machine of a Ticket with an added account becomes a cloud computer. A restart keeps the
+  // account of the person, and the reason names the account that can run there.
+  expect((await owner.restart_worker(ticket, run_on(work))).status).toBe(200);
+  await world.settle();
+  world.take();
+  world.machine_is_in_the_cloud();
+  const reason =
+    'could not start (account_not_in_cloud): A cloud computer cannot use the account "Work". ' +
+    'Choose the account "Personal" (--account "Personal").';
+  expect((await owner.restart_worker(ticket)).status).toBe(200);
+  await refused(reason, reason);
+  expect(await world.ticket(ticket)).toMatchObject({ employee_account_id: work });
+  for (const chosen of [undefined, 'codex']) {
+    expect(
+      (await owner.restart_worker(ticket, { ...run_on(null), employee_account_id: chosen })).status,
+    ).toBe(200);
+    await world.settle();
+    expect(await world.ticket(ticket)).toMatchObject({
+      needs: 'working',
+      employee_account_id: 'codex',
+    });
+  }
 }, 20_000);

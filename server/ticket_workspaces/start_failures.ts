@@ -5,6 +5,7 @@ export type StartFailureCause =
   | 'github_no_access'
   | 'account_removed'
   | 'account_not_signed_in'
+  | 'account_not_in_cloud'
   | 'machine_code_old';
 
 export const GIT_MISSING = 'Git is missing on this machine.';
@@ -18,6 +19,10 @@ export const MACHINE_CODE_OLD = 'Update Regular Staff on this machine first.';
 export const ACCOUNT_NOT_SIGNED_IN = 'This account is not signed in on this machine.';
 export function account_not_signed_in(name: string): string {
   return ACCOUNT_NOT_SIGNED_IN.replace('This account', () => `The account "${name}"`);
+}
+/** A cloud computer uses only the sign-in that the home gives it. */
+export function account_not_in_cloud(name: string, first_name: string): string {
+  return `A cloud computer cannot use the account "${name}". Choose the account "${first_name}" (--account "${first_name}").`;
 }
 export function account_removed(name: string): string {
   return `The account "${name}" was removed.`;
@@ -35,6 +40,10 @@ const SENTENCES: readonly (readonly [StartFailureCause, RegExp])[] = [
   [
     'account_not_signed_in',
     /(?:This account|The account "[^"\n]{1,24}") is not signed in on this machine\./,
+  ],
+  [
+    'account_not_in_cloud',
+    /A cloud computer cannot use the account "[^"\n]{1,24}"\. Choose the account "([^"\n]{1,24})" \(--account "\1"\)\./,
   ],
   ['machine_code_old', /Update Regular Staff on this machine first\./],
 ];

@@ -6,7 +6,7 @@ import { queries } from "../src/lib/queryCatalogue";
 import { queryClient } from "../src/lib/queryClient";
 import ChooseAgents from "./fixtures/ChooseAgentsWithQueryClient.svelte";
 import { DRIVERS } from "./support/drivers";
-import { AgentWatch } from "../src/lib/homeSetup/agentWatch.svelte";
+import { AgentWatch, homeAgents } from "../src/lib/homeSetup/agentWatch.svelte";
 import { agentRow } from "../src/lib/homeSetup/agentRow";
 import type { BackendSnapshot } from "../src/lib/conversation/wire";
 import type { DriverPresentation } from "../src/lib/drivers/contracts";
@@ -83,6 +83,40 @@ it("shows the warning beside a ready agent, and Continue still works", async () 
     watch.stop();
   } finally {
     await unmount(app);
+    queryClient.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+// Risk: an install fails behind the closed line, and the person never learns of it.
+it("keeps an install that runs or failed above the line, and those that a person installs last", async () => {
+  const agent = (key: string, facts: Partial<DriverPresentation> = {}) => ({ ...DRIVERS[0]!, driver_kind: key, label: key, ...facts });
+  const missing = (key: string, facts: Partial<BackendSnapshot> = {}) => card({ backend_key: key, installed: false, can_install: true, ...facts });
+  const drivers = [agent("by_person", { installed_by_person: { how: "", page: "" } }), agent("other"), agent("failed"), agent("runs"), agent("ready"), agent("first", { first_in_setup: true })];
+  const backends = [
+    missing("by_person", { can_install: false }), missing("other"), missing("failed", { install_failure: "The disk is full." }),
+    missing("runs", { pending_update: { outcome: "queued", update_id: "u" } as BackendSnapshot["pending_update"] }),
+    card({ backend_key: "ready", available_models: models, readiness: readiness("signed_in") }), missing("first"),
+  ];
+  vi.stubGlobal("fetch", async (input: string | Request) => (typeof input === "string" ? input : input.url).includes("/backends")
+    ? new Response(JSON.stringify({ backends }), { headers: { "content-type": "application/json" } }) : new Promise<Response>(() => {}));
+  queryClient.setQueryData(queries.drivers().queryKey, { drivers, default_backend_instance_id: "codex" });
+  const app = mount(ChooseAgents, { target: document.body, props: { onchosen: async () => {} } });
+  const keys = (rows: Iterable<HTMLElement>) => [...rows].map(row => row.dataset.agent);
+  try {
+    await vi.waitFor(() => { flushSync(); expect(document.querySelector("[aria-controls]")).not.toBeNull(); });
+    const line = document.querySelector<HTMLButtonElement>("[aria-controls]")!;
+    const behind = document.getElementById(line.getAttribute("aria-controls")!)!;
+    const all = keys(document.querySelectorAll<HTMLElement>("[data-agent]"));
+    expect(all).toEqual(["ready", "first", "failed", "runs", "other", "by_person"]);
+    expect(keys(behind.querySelectorAll<HTMLElement>("[data-agent]"))).toEqual(["other", "by_person"]);
+    expect([line.textContent, line.getAttribute("aria-expanded"), behind.inert]).toEqual(["2 more agents", "false", true]);
+    line.click();
+    flushSync();
+    expect([line.getAttribute("aria-expanded"), behind.inert]).toEqual(["true", false]);
+  } finally {
+    await unmount(app);
+    homeAgents.stop();
     queryClient.clear();
     vi.unstubAllGlobals();
   }
