@@ -10,7 +10,7 @@ import type { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import type { PreviewRequest, PreviewResult } from '../executor/wire.generated.ts';
 import { PreviewError, PreviewListenerLost, type ProcessIdentity } from './contracts.ts';
 import { process_inspector } from './platform.ts';
-import { PreviewRelay, preview_end_reason } from './relay.ts';
+import { MachineRelay, relay_end_reason } from '../executor/relay.ts';
 import { require_port } from './logic/eligibility.ts';
 import {
   CONNECT_SECONDS,
@@ -23,7 +23,7 @@ interface Prepared {
   ended: boolean;
   generation: string;
   worktree: string;
-  relay?: PreviewRelay;
+  relay?: MachineRelay;
   process?: ProcessIdentity;
   restart_deadline?: number;
 }
@@ -98,10 +98,10 @@ export class MachinePreviews {
       socket.terminate();
       throw new PreviewError('The preview registration was replaced.');
     }
-    const relay = new PreviewRelay(socket, (stream) => this.own(this.connect(entry, stream)));
+    const relay = new MachineRelay(socket, (stream) => this.own(this.connect(entry, stream)));
     entry.relay = relay;
     socket.once('close', (code, reason) => {
-      const stated = preview_end_reason(code, reason);
+      const stated = relay_end_reason(code, reason);
       if (stated) return this.end(entry, stated);
       console.info('Preview channel closed without a reason on machine', ticket_id, generation, {
         code,

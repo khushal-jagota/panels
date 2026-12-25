@@ -38,6 +38,8 @@ GBrain chooses by names and titles, without a model. It sees the last 4 turns, a
 
 The text goes beside the message with the mark "From the memory" and says that it is data and that nobody says it. Its row in the chat is from Regular Staff, never from the User, so the notes can leave it out: `memory_pages` in the row holds the number of pages. Full shows the line "The memory added 2 pages", which opens. Focus and Team do not show it.
 
+**A message does not come by itself.** Any person can write one. GBrain marks each page from iMessage as private, and `volunteer_context` leaves out every private page, also when the agents may search it. It does so because the memory has a named owner. Contacts are private in the same way, so an agent also finds those only with a search. A saved fact is different: a private fact about an ordinary page comes with the card of that page. GBrain makes no facts from messages while `cycle.conversation_facts_backfill.enabled` is off, which is its default. An agent that found a message with a search can save a fact from it, and that fact can come.
+
 Settings has one switch for the start and one for each message. Both are on from the start. With both off, agents can still search. If GBrain is off, the server does not even read the conversation. If it is broken or slow, the message goes without the text. The limits are those of GBrain's own hooks: 0.8 seconds for a message and 1.5 seconds for a start. If only the cards are slow, the agent gets the short list of pages.
 
 ## The setup
@@ -121,6 +123,29 @@ Without a key, GBrain searches by words. With a key of Voyage, OpenAI, Google or
 - The first key and each change of the service send all pages to the service once, with `gbrain migrate embeddings`. Searches and saves work meanwhile. If it does not finish, each night tries again.
 - A service that is away does not keep the memory off.
 
+## iMessage and Apple Contacts
+
+The owner turns each one on for one Mac, on the page of self-improving staff. Both start off. GBrain reads them with its own small app, GBrain Helper, which comes unchanged in the Mac package.
+
+```
+GBrain ──► local address ──► home end ══► machine end ──► GBrain Helper ──► messages, contacts
+ (home)      (mac/home.ts)                 (mac/machine.ts)      (the Mac)
+```
+
+- **All agents can read them.** GBrain shows messages and contacts only to its owner, so the login of the agents belongs to that owner. The page says so before the owner connects.
+- **Only four reads can pass.** GBrain Helper also sends messages and changes contacts, and it trusts each question from its own Mac. So the machine end lets four reads through and answers all others itself.
+- "Connect" puts the app in the Applications folder of the person and starts it. macOS then asks for the contacts. For messages, the person turns on GBrain Helper under Full Disk Access. Nothing is read while the memory is off.
+- The server reads every 15 minutes. It asks nothing when the source is off or the Mac is away. The first read takes 30 days of messages.
+- "Away" is a Mac that does not answer the home. "No access" is an answer of GBrain Helper. A Mac that is the home takes the same path.
+- Off stops the reads, and the pages stay. If a read already has its answers from the Mac, the memory goes off only when GBrain has saved them. After a cut-off read, GBrain can keep unfinished work for minutes, and then there is no new copy for the backup. When both are off, GBrain Helper stops, and the next Connect starts it. If the Mac was away, it hears this when it is back.
+- **To remove GBrain Helper and its access from a Mac,** also after Regular Staff is gone from there: in System Settings, turn it off under Login Items, remove it under Full Disk Access and switch it off under Contacts. Then delete `GBrain Helper` in the folders `Applications` and `Library/Application Support` of the person. The pages stay in the memory.
+- **An agent that works on that Mac can use GBrain Helper too.** It runs as the same person, so it can write its own key into the settings file of the helper. Then it can read all messages and change contacts, without Touch ID. To send a message, the helper asks for Touch ID. The page says this before the person allows the access.
+- **A source stays with its Mac.** GBrain takes the last 7 days of messages again at each read, and removes the pages of messages that it does not find. So a new Mac without the messages of the last week removes those pages. If macOS gives a group another internal name on the new Mac, its older days come twice. We did not check on real Macs if this happens. To change the Mac all the same, remove the old one under Machines, and connect when Messages on the new Mac shows the last week.
+- The Mac has only a check value of the key, and gets a new one with each key. The backup holds which Mac was chosen, without the key.
+- GBrain cannot change the address of the contacts, so a new address removes that source and reads all contacts again.
+
+GBrain Helper must carry our signature, because macOS ties the access to it. [Take in a new GBrain](../ops/runbooks/gbrain-update.md#sign-gbrain-helper) says how. Without a signed helper in `release.json`, the release has no helper, and the page shows nothing about iMessage and Apple Contacts.
+
 ## Files, backup and restore
 
 Everything is in `data/memory`. The pages are in `pages`, the database is in `database`, and `logs` holds the last night.
@@ -148,19 +173,20 @@ It shows no card and no page for this yet.
 
 ## Code
 
-`server/memory/` is one module with three submodules. Nothing goes around these entry points.
+`server/memory/` is one module with five submodules. Nothing goes around these entry points.
 
 | Part                    | Its one job                                                                              | Entry points                                                                                                                      |
 | ----------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `try_again`, `commands`, `use`, `use_for_learning`, `run_agent`, `reading`, `bring`, `tokens`, `start`, `close` |
+| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `connect`, `allow`, `try_again`, `commands`, `use`, `use_for_learning`, `run_agent`, `reading`, `bring`, `tokens`, `start`, `close` |
 | `search/search.ts`      | Holds the key of the search service, and lets only a search go out with it               | `check`, `start`, `stop`, `refused`                                                                                               |
-| `brain/brain.ts`        | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `use_for_learning`, `read`, `bring`, `night`, `try_again`, `tokens`                             |
+| `brain/brain.ts`        | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `use_for_learning`, `read`, `read_mac`, `bring`, `night`, `try_again`, `tokens`                             |
 | `agents/agents.ts`      | Knows which agent gives each model, and answers GBrain                                   | `options`, `models`, `check`, `run`, `start`, `stop`                                                                              |
 | `learning/learning.ts`  | Turns finished work into pages, lessons and guidance                                     | `start`, `close`, `learn_from`, `try_again`, `allow_removal`, `view`                                                              |
+| `mac/home.ts` and `mac/machine.ts` | Get GBrain Helper onto a Mac, and carry the reads from there | Home: `macs`, `settle`, `state`, `show`, `address`, `close`. Machine: one request from the home, and the bytes |
 | `backup.ts`             | The one door for a backup, a restore and a move of the home                              | `memory_backup(database_path)`: `folder`, `refresh`, `read`, `restored`                                                           |
 
 `memory.ts` holds the front and the learning together. The versions, the locks and the text that waits belong to the Worker types (`server/worker_types/versions.ts`), so the guidance works with the memory off.
 
 `brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
 
-`server/memory_sources/` holds the accounts, the Slack channels and the public links. It has five ways in: `view`, `channels`, `change`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page.
+`server/memory_sources/` holds the accounts, the Slack channels and the public links. It has five ways in: `view`, `channels`, `change`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page. `MacSources.svelte` puts the two rows of the Mac there.

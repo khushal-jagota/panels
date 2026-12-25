@@ -41,6 +41,7 @@ import type {
   PreviewRequest,
   TicketCodeRequest,
   TicketCodeResult,
+  MacSourcesRequest,
   ServerMoveNotice,
   KeptWork,
   WorkMoveSourceRequest,
@@ -49,9 +50,11 @@ import type {
 import { CommandRunReceiverSlot } from '../command_runs/home.ts';
 import { CommandRunRefused } from '../command_runs/contracts.ts';
 import type { CommandRunReceiver } from '../command_runs/contracts.ts';
+import { RelayChannels, type MachineRelay } from './relay.ts';
 import type { PreviewMachine } from '../previews/remote.ts';
 import { PreviewError } from '../previews/contracts.ts';
 import {
+  MAC_SOURCES_LIMIT_SECONDS,
   PREVIEW_REGISTRATION_LIMIT_SECONDS,
   WORK_MOVE_FILES_LIMIT_SECONDS,
 } from './configuration.ts';
@@ -73,6 +76,7 @@ export class HomeExecutorRegistry {
   /** Includes an endpoint whose asynchronous start did not finish. */
   private readonly owned = new Set<HomeExecutor>();
   readonly command_runs = new CommandRunReceiverSlot();
+  readonly channels: RelayChannels;
   private readonly moving_homes: MovingHomes;
   private readonly pending = new Map<string, Promise<HomeExecutor>>();
   private configuration:
@@ -97,6 +101,7 @@ export class HomeExecutorRegistry {
     this.options = options;
     this.db_path = options.db_path;
     this.moving_homes = new MovingHomes(options.db_path);
+    this.channels = new RelayChannels(database);
     void this.completion.promise.catch(() => {});
   }
 
@@ -340,6 +345,46 @@ export class HomeExecutorRegistry {
       const result = await endpoint.mailbox.wait_result(command.command_id, limit_seconds);
       return result?.ticket_code_result ?? null;
     } finally {
+      await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
+    }
+  }
+
+  /** Which machines hold the reader of messages and contacts, and if they are there now. */
+  mac_sources_presence(machine_id: string): 'present' | 'away' | null {
+    const presence = this.get(machine_id)?.presence;
+    if (!presence?.supports_mac_sources()) return null;
+    return presence.is_present() ? 'present' : 'away';
+  }
+  /**
+   * Null when the machine is away. A mailbox command is saved, so the messages go only through
+   * the channel.
+   */
+  async ask_mac_sources(
+    machine_id: string,
+    request: Omit<MacSourcesRequest, 'channel'>,
+    opens_channel: boolean,
+  ): Promise<{ readonly error: string | null; readonly relay: MachineRelay | null } | null> {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    if (!endpoint || this.mac_sources_presence(machine_id) !== 'present') return null;
+    const channel = this.channels.expect(machine_id);
+    const command = await endpoint.mailbox.put_mac_sources_request({
+      ...request,
+      channel: opens_channel ? channel.id : null,
+    });
+    try {
+      const result = await endpoint.mailbox.wait_result(
+        command.command_id,
+        MAC_SOURCES_LIMIT_SECONDS,
+      );
+      const relay = channel.take();
+      if (!result?.mac_sources_result) {
+        relay?.close();
+        return null;
+      }
+      return { ...result.mac_sources_result, relay };
+    } finally {
+      channel.take();
       await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
     }
   }

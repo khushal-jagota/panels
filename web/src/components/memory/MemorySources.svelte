@@ -6,12 +6,14 @@
   import { queries } from "../../lib/queryCatalogue";
   import Button from "../Button.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
-  import SignInAgainKey from "../connections/SignInAgainKey.svelte";
+  import StoppedRowKey from "../connections/StoppedRowKey.svelte";
   import SettingsRead from "../settings/SettingsRead.svelte";
   import SettingsRow from "../settings/SettingsRow.svelte";
   import SettingsSection from "../settings/SettingsSection.svelte";
   import SettingsSwitchRow from "../settings/SettingsSwitchRow.svelte";
   import ChannelsButton from "./ChannelsButton.svelte";
+  import MacSources from "./MacSources.svelte";
+  import MacSourceSheet from "./MacSourceSheet.svelte";
   import NowLearns from "./NowLearns.svelte";
   import PublicLinks from "./PublicLinks.svelte";
 
@@ -20,9 +22,15 @@
   const sources = createQuery(() => queries.memorySources());
   const connections = createQuery(() => queries.connections());
   const catalog = createQuery(() => queries.connectionCatalog());
+  /* A query tells only about the parts that were read. With "&&", a list that comes first is never shown. */
+  const ready = $derived([sources.data, catalog.data].every(data => data !== undefined));
   const accounts = $derived(sources.data?.accounts ?? []);
-  const missing = $derived(OFFERED.filter(service => !accounts.some(account => account.service === service)));
+  const isMissing = (service: string) => !accounts.some(account => account.service === service);
+  const first = OFFERED.slice(0, FIRST_OFFERED);
+  const others = OFFERED.slice(FIRST_OFFERED);
   let more = $state(false);
+  let macSheet = $state<MacSourceSheet>();
+  const memory = createQuery(() => queries.memory());
   const all = $derived(!setup || more);
   const nameOf = (service: string) => catalog.data?.byId.get(service)?.name ?? "";
   function again(account: MemoryAccount): void {
@@ -34,14 +42,21 @@
 {#snippet nowLearns(accountId: string)}<NowLearns {accountId} {setup} slack={false} />{/snippet}
 {#snippet nowChoose(accountId: string)}<NowLearns {accountId} {setup} slack />{/snippet}
 
+{#snippet offered(service: typeof OFFERED[number])}
+  <SettingsRow label={nameOf(service)} description={costOf(service) ?? undefined} rowId={`memory:connect:${service}`}>
+    {#snippet lead()}<ServiceIcon {service} name={nameOf(service)} size={20} />{/snippet}
+    {#snippet control()}<Button variant="ghost" aria-label={`Connect ${nameOf(service)}`} onclick={() => connectSource(service, nameOf(service), service === "slack" ? nowChoose : nowLearns)}>Connect</Button>{/snippet}
+  </SettingsRow>
+{/snippet}
+
 {#snippet rows()}
-  <SettingsRead error={sources.error ?? catalog.error} hasData={sources.data !== undefined && catalog.data !== undefined}
+  <SettingsRead error={sources.error ?? catalog.error} hasData={ready}
     onRetry={() => Promise.all([sources.refetch(), catalog.refetch()])} loadingText="Loading your accounts…">
     {#each accounts as account (account.account_id)}
       {#snippet lead()}<ServiceIcon service={account.service} name={account.service_name} size={20} />{/snippet}
       {#if account.state === "signed_out"}
         <SettingsRow label={account.service_name} description={account.name ?? ""} {lead} rowId={`memory:${account.account_id}`}>
-          {#snippet actions()}<span class="again"><SignInAgainKey name={account.name ?? account.service_name} onclick={() => again(account)} /></span>{/snippet}
+          {#snippet actions()}<span class="again"><StoppedRowKey name={account.name ?? account.service_name} onclick={() => again(account)} /></span>{/snippet}
         </SettingsRow>
       {:else if account.needs_sign_in}
         <SettingsRow label={account.service_name} description={`${account.name ? `${account.name}. ` : ""}Connected with a key, so your staff cannot learn from it.`} {lead} rowId={`memory:${account.account_id}`}>
@@ -54,19 +69,17 @@
         </SettingsSwitchRow>
       {/if}
     {/each}
-    {#each all ? missing : missing.slice(0, FIRST_OFFERED) as service (service)}
-      <SettingsRow label={nameOf(service)} description={costOf(service) ?? undefined} rowId={`memory:connect:${service}`}>
-        {#snippet lead()}<ServiceIcon {service} name={nameOf(service)} size={20} />{/snippet}
-        {#snippet control()}<Button variant="ghost" aria-label={`Connect ${nameOf(service)}`} onclick={() => connectSource(service, nameOf(service), service === "slack" ? nowChoose : nowLearns)}>Connect</Button>{/snippet}
-      </SettingsRow>
-    {/each}
-    {#if all}<PublicLinks links={sources.data?.links ?? []} />
+    {#each first.filter(isMissing) as service (service)}{@render offered(service)}{/each}
+    <MacSources sheet={macSheet} />
+    {#if all}{#each others.filter(isMissing) as service (service)}{@render offered(service)}{/each}
+      <PublicLinks links={sources.data?.links ?? []} />
     {:else}<button type="button" class="more" onclick={() => { more = true; }}>Show more</button>{/if}
   </SettingsRead>
 {/snippet}
 
 {#if setup}<div class="memory-card">{@render rows()}</div>
 {:else}<SettingsSection title="Learn from these accounts" note={WHAT_IT_LEARNS}>{@render rows()}</SettingsSection>{/if}
+{#if memory.data}<MacSourceSheet bind:this={macSheet} view={memory.data} changed={() => memory.refetch()} />{/if}
 
 <style>
   .again { display:flex; margin:-10px calc(-1 * var(--space-4)) -10px 0; }

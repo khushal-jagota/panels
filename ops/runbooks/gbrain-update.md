@@ -43,13 +43,24 @@ tar --transform 's,.*,gbrain,' -cJf gbrain-darwin-arm64.tar.xz bin/gbrain-darwin
 
 If `build:flag-registry` changes a file, commit it. For a new Postgres, get both files of [theseus-rs/postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries/releases) and pack each one with `server/memory/repack_postgres.sh`. Read its list of removed libraries against the new file. Stay on Postgres 17. A new main version needs a change in our code, because it cannot read the old database folder.
 
+## Sign GBrain Helper
+
+A Mac reads messages and contacts with GBrain Helper. macOS ties the access of the person to its signature, so we sign it once for each GBrain version. **Ask the owner first.** The file is public and carries their signature. The certificate stays in this repository and never goes to `khushal-jagota/gbrain`.
+
+1. Write the new GBrain commit in `server/memory/release.json` on a branch, and push it.
+2. Run `gh workflow run desktop.yml --ref <branch> -f gbrain_helper=true`. It builds the helper of that commit without a change, signs it and lets Apple check it.
+3. Download `gbrain-helper` from the run. Put `gbrain-helper-darwin-arm64.zip` with the files of step 4.
+4. Write its address and sum as `gbrain.files.helper` in `release.json`.
+
+`server/memory/mac/build_helper.sh` builds the same app on a Mac. `-` as the identity gives a test signature, for a try on your own machine only.
+
 ## 4. Publish the files
 
-Put the five files and `SHA256SUMS` in a new release of our repository. Copy the text of the last one and correct it. Never change the files of an old release.
+Put the files and `SHA256SUMS` in a new release of our repository. Copy the text of the last one and correct it. Never change the files of an old release.
 
 ```sh
 git push origin gbrain main
-gh release create build-<version>-<count> --repo khushal-jagota/gbrain --target main --notes-file notes.md *.tar.* SHA256SUMS
+gh release create build-<version>-<count> --repo khushal-jagota/gbrain --target main --notes-file notes.md *.tar.* *.zip SHA256SUMS
 ```
 
 ## 5. Change Regular Staff

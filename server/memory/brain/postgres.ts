@@ -4,13 +4,8 @@ import type { ChildProcess } from 'node:child_process';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import { DATABASE_NAME, DATABASE_USER, START_LIMIT_SECONDS } from './configuration.ts';
 import type { MemoryFolder } from '../folder.ts';
-import {
-  MemoryCommandFailed,
-  run_command,
-  runs,
-  start_program,
-  type RecordedProcesses,
-} from './processes.ts';
+import { MemoryCommandFailed, run_command } from '../command.ts';
+import { runs, start_program, type RecordedProcesses } from './processes.ts';
 import type { MemoryPrograms } from './programs.ts';
 
 type CommandOptions = NonNullable<Parameters<typeof run_command>[3]>;

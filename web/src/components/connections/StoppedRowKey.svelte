@@ -1,13 +1,13 @@
 <script lang="ts">
   /* The key at the end of a stopped row. It has the look of a step's Reviewer key (StageReviewer.svelte). */
-  let { name, onclick }: { name: string; onclick: () => void } = $props();
+  let { name, state = "Signed out", action = "Sign in again", onclick }: { name: string; state?: string; action?: string; onclick: () => void } = $props();
 </script>
 
 <span class="stage-reviewer">
-  <button type="button" class="reviewer-key" aria-label={`${name}, signed out. Sign in again`} {onclick}>
-    <span class="label">Signed out</span>
+  <button type="button" class="reviewer-key" aria-label={`${name}, ${state.toLowerCase()}. ${action}`} {onclick}>
+    <span class="label">{state}</span>
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5H13v11H9.5M2.5 8H10M7 5l3 3-3 3" /></svg>
-    <span>Sign in again</span>
+    <span>{action}</span>
   </button>
 </span>
 

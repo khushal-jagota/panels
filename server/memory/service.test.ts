@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { CHIEF } from '../core/contracts.ts';
-import type { MemoryActivity, MemoryChoices, MemoryProblem, Talk } from './contracts.ts';
+import type {
+  MacSourceState,
+  MemoryActivity,
+  MemoryChoices,
+  MemoryProblem,
+  Talk,
+} from './contracts.ts';
 import { MemoryFolder } from './folder.ts';
 import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './service.ts';
 
@@ -46,6 +52,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
       stop: async () => {},
     },
     search: { refused: false, stop: async () => {} },
+    mac: { settle: async () => {}, macs: () => [], close: () => {} },
     agents_work: () => agents_work,
     works_without: () => false,
     now: () => new Date(now),
@@ -115,6 +122,8 @@ test('the setup starts nothing before the last step, and a failed one names the 
       start: async () => ({ service: 'voyage', key: 'pass', address: '' }),
       stop: async () => {},
     },
+    mac: { settle: async () => {}, macs: () => [], close: () => {} },
+    has_mac_helper: false,
     agents_work: () => true,
     now: () => new Date(),
     announce: () => {},
@@ -138,6 +147,7 @@ test('the setup starts nothing before the last step, and a failed one names the 
     expect(await change(half, { service: 'openai', key: 'good' })).toMatchObject({
       search_service: 'openai',
       problem: null,
+      mac_sources: null,
     });
     const on = { ...CHOICES, setup_step: 'on' } as const;
     expect(await change(on)).toMatchObject({
@@ -245,6 +255,7 @@ test('the page names the day of a copy that is old or does not load, also when t
       stop: async () => {},
     },
     search: { refused: false, stop: async () => {} },
+    mac: { settle: async () => {}, macs: () => [], close: () => {} },
     agents_work: () => false,
     now: () => new Date(),
     announce: () => {},
@@ -271,3 +282,107 @@ test('the page names the day of a copy that is old or does not load, also when t
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+/** A front with one Mac, which counts what it is asked. */
+async function with_mac(
+  use: (given: {
+    readonly memory: MemoryService;
+    readonly state: ReturnType<typeof vi.fn>;
+    readonly read: ReturnType<typeof vi.fn>;
+    minutes(count: number): Promise<void>;
+  }) => Promise<void>,
+) {
+  const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
+  vi.useFakeTimers();
+  let activity: MemoryActivity = 'off';
+  const state = vi.fn(async (): Promise<MacSourceState> => ({ kind: 'ready' }));
+  const read = vi.fn(async () => {});
+  const memory = new MemoryService({
+    folder: new MemoryFolder(join(root, 'planner.db')),
+    brain: {
+      available: true,
+      get activity() {
+        return activity;
+      },
+      run: async () => void (activity = 'on'),
+      stop: async () => void (activity = 'off'),
+      read_mac: read,
+    },
+    agents: {
+      options: async () => [{ backend_key: 'first' }],
+      models: async () => ({ models: {}, problem: null }),
+      check: async () => null,
+      start: async () => ({ address: '', key: '' }),
+      stop: async () => {},
+    },
+    search: { refused: false, stop: async () => {} },
+    mac: {
+      macs: () => [{ machine_id: 'mac', name: 'Mac', is_away: false }],
+      settle: async () => {},
+      state,
+      show: async () => {},
+      address: async () => ({ port: 1, key: '' }),
+      close: () => {},
+    },
+    has_mac_helper: true,
+    agents_work: () => true,
+    now: () => new Date(),
+    announce: () => {},
+  } as unknown as MemoryServiceOptions);
+  try {
+    memory.start();
+    await use({
+      memory,
+      state,
+      read,
+      minutes: async (count) => {
+        await vi.advanceTimersByTimeAsync(count * 60_000);
+        await memory.settled();
+      },
+    });
+  } finally {
+    vi.useRealTimers();
+    await memory.close({ deadline: 0 });
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// Risk: the setup reads the messages of a person who did not turn the memory on.
+test('nothing is read from a Mac before the memory is on', () =>
+  with_mac(async ({ memory, state, read, minutes }) => {
+    await memory.change({ ...CHOICES, enabled: false, setup_step: 'search' });
+    memory.connect('imessage', 'mac');
+    await minutes(40);
+    expect(state).toHaveBeenCalled();
+    expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'ready' });
+    expect(read).not.toHaveBeenCalled();
+    await memory.change({ ...CHOICES, setup_step: 'on' });
+    await minutes(1);
+    expect(read).toHaveBeenCalledTimes(1);
+  }));
+
+// Risk: the Mac still gives its messages after the person turned the source off.
+// Risk: a Mac that sleeps during a read looks broken, and its messages wait although it is back.
+test('a source that is off asks its Mac nothing, and a Mac that sleeps in a read is only away', () =>
+  with_mac(async ({ memory, state, read, minutes }) => {
+    await memory.change(CHOICES);
+    memory.connect('imessage', 'mac');
+    await minutes(31);
+    expect(read.mock.calls.length).toBeGreaterThan(1);
+    // The Mac sleeps in the middle of a read, and comes back.
+    read.mockImplementationOnce(async () => {
+      state.mockResolvedValueOnce({ kind: 'away' });
+      throw new Error('The Mac went away');
+    });
+    await minutes(14);
+    expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'away' });
+    await minutes(1);
+    expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'ready' });
+    memory.connect('imessage', null);
+    state.mockClear();
+    read.mockClear();
+    await minutes(60);
+    expect(state).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect((await memory.view()).activity).toBe('on');
+  }));
