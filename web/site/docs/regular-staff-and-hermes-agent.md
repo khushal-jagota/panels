@@ -1,13 +1,13 @@
 ---
 description: Hermes Agent is an agent of your own that goes where you go. Regular Staff runs jobs that stop for your yes at the steps you chose.
 ---
-Choose [Hermes Agent](https://hermes-agent.nousresearch.com/) if you want an agent of your own that remembers you and goes where you go. Choose Regular Staff if you want to hand out jobs, and say yes to each one at the steps that you chose.
+Choose [Hermes Agent](https://hermesagent.com/) if you want an agent of your own that remembers you and goes where you go. Choose Regular Staff if you want to hand out jobs, and say yes to each one at the steps that you chose.
 
 ## What Hermes does better
 
-Hermes, from Nous Research, remembers you from one talk to the next, and writes down how it solved a problem so that it can do it again. You can write to it in [more than 20 chat apps](https://hermes-agent.nousresearch.com/compare). It can stay on in [Hermes Cloud](https://hermes-agent.nousresearch.com/) while your laptop is closed. It runs on Windows, works with hundreds of models, and has iPhone and Android apps that [notify you](https://hermesagent.com/docs/user-guide/mobile). Before it runs a command that looks dangerous, it [checks it](https://hermesagent.com/docs/user-guide/security), and asks you when it is not sure.
+Hermes, from Nous Research, remembers you from one talk to the next, and writes down how it solved a problem so that it can do it again. You can write to it in [more than 20 chat apps](https://hermesagent.com/compare). It can stay on in [Hermes Cloud](https://hermesagent.com/) while your laptop is closed. It runs on Windows, works with hundreds of models, and has iPhone and Android apps that [notify you](https://hermesagent.com/docs/user-guide/mobile). Before it runs a command that looks dangerous, it [checks it](https://hermesagent.com/docs/user-guide/security), and asks you when it is not sure.
 
-Regular Staff runs your agents on your own computer, so [[Does my computer have to stay on?|that computer must stay on]]. It [[Can I use it on Windows?|does not install on Windows]], and its [[iPhone|iPhone app]] does not send notifications yet.
+Regular Staff runs your agents on your own computer, so [[Does my computer have to stay on?|that computer must stay on]]. It [[Can I use it on Windows?|does not install on Windows]], and its [[iPhone|iPhone app]] does not send notifications. [[Notifications|The browser version does]].
 
 ## Your part in a job
 
@@ -37,6 +37,6 @@ A menu is one job. With ten, the question is how much comes to you. Give the sma
 
 ## You can have both
 
-Regular Staff runs agents that you may know already, such as Claude Code and Codex. [[AI accounts|Hermes Agent is one of them]]. You install it on the computer yourself, and then you can give it jobs that have stages like the others.
+Regular Staff runs agents that you may know already, such as Claude Code and Codex. [[AI accounts|Hermes Agent is one of them]]. You install it on the computer yourself, and then you can choose it as the agent that does a job, with the same stages.
 
 *Checked on 25 December 2026.*
