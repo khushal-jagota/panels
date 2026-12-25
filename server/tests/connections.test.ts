@@ -658,6 +658,7 @@ test('a chart script uses a service through the same permissions as its agent', 
       config,
       connections: operations,
       saved_keys: runtime.saved_keys,
+      conversationSystem: f.core,
       assert_database_owned() {},
     },
     runtime: new Runtime(),
@@ -668,11 +669,11 @@ test('a chart script uses a service through the same permissions as its agent', 
     await dispatcher.settled();
     return f.database.read((sql) => read_run_detail(sql, run_id)).run.failure;
   };
-  const run = async () =>
+  const run = async (mode: 'test' | 'collection' = 'test') =>
     await finish(
       f.database.write((tx) =>
         request_run(tx, source.id, {
-          mode: 'test',
+          mode,
           history: null,
           expected_script_revision: read_source(tx, source.id).active_script!.revision,
           principal,
@@ -687,14 +688,14 @@ test('a chart script uses a service through the same permissions as its agent', 
 
   submit(`const {done} = await service(account, 'list_notes');
     if (!done.endsWith('list_notes')) throw new Error('wrong result');`);
-  expect((await run())?.code).not.toBe('service_failed');
+  expect(await run()).toBeNull();
   expect(connector.calls).toEqual(['list_notes']);
   expect(cards()).toEqual([]);
 
   const direct = "await service(account, null, {method: 'GET', endpoint: '/notes'});";
   submit(direct);
   expect(await run()).toMatchObject({
-    code: 'service_failed',
+    code: 'needs_user',
     response_body: expect.stringContaining('The User must allow this script first.'),
   });
   await run();
@@ -702,22 +703,73 @@ test('a chart script uses a service through the same permissions as its agent', 
   expect(connector.calls).toEqual(['list_notes']);
   await call('POST', `/cards/${cards()[0]}/answer`, { answer: 'once' });
   await operations.cards.settled();
-  expect((await run())?.code).not.toBe('service_failed');
+  expect(await run()).toBeNull();
   expect(connector.calls).toEqual(['list_notes', 'direct']);
+
+  const daily = (date: string) => {
+    clock.set(`${date}T12:00:00Z`);
+    const local_now = clock.now();
+    const slot = source_slot(local_now);
+    return f.database.write((tx) => {
+      tx.run('UPDATE measure_sources SET enabled=1,local_time=? WHERE id=?', [slot[1], source.id]);
+      return admit_scheduled_run(tx, source.id, { local_now, now: clock.nowUnix(), slot }).id;
+    });
+  };
+  const notices = () =>
+    f.database.read((sql) =>
+      sql
+        .all<{ summary: string }>(
+          "SELECT summary FROM needs WHERE kind='source_failure_notice' ORDER BY rowid",
+        )
+        .map(({ summary }) => summary),
+    );
+  // Risk: a daily run that meets the pause of an update loses its day.
+  submit("await service(account, 'list_notes');");
+  const paused = daily('2026-10-15');
+  const { write_admission } = f.core;
+  expect(dispatcher.poll_once()).toEqual([paused]);
+  write_admission.close('update', 'sealed');
+  await dispatcher.settled();
+  expect(f.database.read((sql) => read_run_detail(sql, paused)).run).toMatchObject({
+    status: 'pending',
+    failure: null,
+  });
+  write_admission.reopen('update');
+  write_admission.close('update', 'writes_closed');
+  expect(dispatcher.poll_once()).toEqual([]);
+  write_admission.reopen('update');
+  expect(await finish(paused)).toBeNull();
+  expect(notices()).toEqual([]);
+  connector.calls.length = 0;
 
   // A changed script has no approval, and its night run has no chat to ask in.
   submit(`${direct} // changed`);
-  const slot = source_slot(new Date(now * 1000));
-  const scheduled = f.database.write((tx) => {
-    tx.run('UPDATE measure_sources SET enabled=1,local_time=? WHERE id=?', [slot[1], source.id]);
-    return admit_scheduled_run(tx, source.id, { local_now: new Date(now * 1000), now, slot });
-  });
-  expect(await finish(scheduled.id)).toMatchObject({
-    code: 'service_failed',
+  expect(await finish(daily('2026-10-16'))).toMatchObject({
+    code: 'needs_user',
     response_body: expect.stringContaining('An agent must run it'),
   });
   expect(cards()).toHaveLength(1);
-  expect(connector.calls).toEqual(['list_notes', 'direct']);
+  expect(connector.calls).toEqual([]);
+
+  // Risk: the agent repairs a script that only waits for the User.
+  expect((await run('collection'))?.code).toBe('needs_user');
+  connector.accepts = false;
+  f.database.write((tx) => tx.run('UPDATE connection_accounts SET checked_at=NULL'));
+  await operations.accounts.check();
+  submit(`try { await service(account, 'list_notes'); } catch { throw new Error('mine'); }`);
+  expect((await run('collection'))?.code).toBe('signed_out');
+  expect(notices()).toEqual([
+    expect.stringContaining('An agent must run it'),
+    expect.stringContaining('signed out'),
+  ]);
+  for (const notice of notices()) {
+    expect(notice).toContain('The script is fine');
+    expect(notice).not.toMatch(/repair/i);
+  }
+  submit(`throw new Error('mine');`);
+  await run('collection');
+  expect(notices()).toHaveLength(3);
+  expect(notices()[2]).toContain('Repair the source script');
 });
 
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {

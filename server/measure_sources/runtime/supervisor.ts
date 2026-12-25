@@ -6,16 +6,18 @@ import { parse_result, validate_result } from '../../datasets/logic/validation.t
 import type { CandidateDatasetResult } from '../../datasets/contracts.ts';
 import type { CredentialResolver } from '../../connections/keys/index.ts';
 import { PlannerError } from '../../core/contracts.ts';
+import { SIGNED_OUT } from '../../connections/contracts.ts';
 import { ScriptRunner } from '../../script_runner/index.ts';
 import type { ScriptAnswer, ScriptOperation } from '../../script_runner/index.ts';
 import type {
   CandidateObservation,
   FailureCode,
   RunAdmission,
+  RunFailure,
   RunResult,
   ScriptService,
 } from '../contracts.ts';
-import { failure } from '../contracts.ts';
+import { failure, waits_for_user } from '../contracts.ts';
 import { FAILED_REPLY_EXCERPT_CHARACTERS } from '../configuration.ts';
 
 const HELPERS = new URL('./helpers.ts', import.meta.url);
@@ -23,6 +25,9 @@ const HELPERS = new URL('./helpers.ts', import.meta.url);
 const HELPER_FAULTS: readonly FailureCode[] = [
   'credential_unavailable',
   'service_failed',
+  'signed_out',
+  'needs_user',
+  'paused',
   'transport_failure',
   'http_error',
   'invalid_json',
@@ -75,6 +80,7 @@ export class Runtime {
     const { run, limits, deadline_monotonic } = admission;
     const observations: NumericJSON<CandidateObservation[]> = [];
     const datasets: NumericJSON<CandidateDatasetResult[]> = [];
+    let ended: RunFailure | null = null;
     const refused = (what: string, error: unknown, code: FailureCode): ScriptAnswer => {
       console.warn(`measure source ${what}`, run.id, error);
       return { fault: failure(code) };
@@ -98,7 +104,12 @@ export class Runtime {
           return refused('agent activity refused', error, 'invalid_output');
         }
       },
-      service: async (raw) => await use_service(run.id, service, raw),
+      service: async (raw) => {
+        const answer = await use_service(run.id, service, raw);
+        const met = answer.fault as RunFailure | null;
+        if (met?.code === 'paused' || (ended === null && waits_for_user(met))) ended = met;
+        return answer;
+      },
       latest({ measure_id }) {
         if (!run.required_outputs.some((o) => o.measure_id === measure_id))
           return { fault: failure('invalid_output') };
@@ -158,13 +169,17 @@ export class Runtime {
       fault_codes: HELPER_FAULTS,
       excerpt_characters: FAILED_REPLY_EXCERPT_CHARACTERS,
     });
+    // The script can catch a fault and end with another one. A pause counts also when it ends well,
+    // because its numbers can be incomplete.
+    const met = ended as RunFailure | null;
+    const cause = met && (met.code === 'paused' || fault !== null) ? met : fault;
     return {
-      observations: fault === null ? observations : [],
-      dataset_results: fault === null ? datasets : [],
-      failure: fault && {
-        ...failure(fault.code as FailureCode),
-        ...fault,
-        code: fault.code as FailureCode,
+      observations: cause === null ? observations : [],
+      dataset_results: cause === null ? datasets : [],
+      failure: cause && {
+        ...failure(cause.code as FailureCode),
+        ...cause,
+        code: cause.code as FailureCode,
       },
       metrics,
     };
@@ -176,6 +191,7 @@ async function use_service(
   raw: Record<string, unknown>,
 ): Promise<ScriptAnswer> {
   let value: unknown = null;
+  let code: FailureCode = 'service_failed';
   let refused: string | null = null;
   try {
     if (!service) throw new Error('connected services are unavailable');
@@ -190,17 +206,26 @@ async function use_service(
       input: plain(raw.input),
     });
     if (answer.state === 'done') value = answer.result;
-    else if (answer.state === 'failed') refused = answer.message;
-    else
+    else if (answer.state === 'failed') {
+      refused = answer.message;
+      if (answer.code === SIGNED_OUT) code = 'signed_out';
+    } else {
+      code = 'needs_user';
       refused =
         'The User must allow this script first. The request is in the chat of the agent that ran it. Run it again after the answer.';
+    }
   } catch (error) {
     console.warn('measure source service refused', run_id, error);
     refused = error instanceof PlannerError ? error.message : 'It could not run.';
+    if (error instanceof PlannerError) {
+      if (error.code === 'update_in_progress') code = 'paused';
+      // The permissions of the account refuse it, and only the User changes those.
+      else if (error.code === 'agent_forbidden') code = 'needs_user';
+    }
   }
   return {
     value,
-    fault: refused === null ? null : failure('service_failed', { response_body: refused }),
+    fault: refused === null ? null : failure(code, { response_body: refused }),
     counted: true,
   };
 }

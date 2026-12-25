@@ -86,7 +86,8 @@ export class SourceDispatcher {
     const claimed: string[] = [];
     for (const row of rows) {
       if (this.stopped) break;
-      const admission = context.conversationSystem?.write_admission?.lease('save');
+      // A run that starts in the pause of an update can be cut by the stop of the server, so it waits.
+      const admission = context.conversationSystem?.write_admission?.lease('write');
       if (admission && !admission.admitted) {
         admission.release();
         break;

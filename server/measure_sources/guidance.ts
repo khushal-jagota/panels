@@ -68,7 +68,9 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
           'The permissions of the account apply. If the script needs something that asks, a run that you request puts one ' +
           'approval in your chat and fails. Run it again after the answer. A changed script asks again. ' +
           'So test the final script yourself before its daily run, because a daily run cannot ask. ' +
-          'A refusal fails with service_failed, and failure.response_body holds the reason.',
+          'If the User must allow something, the run fails with needs_user, and if the account is signed out, with signed_out. ' +
+          'The script is fine then. Another refusal fails with service_failed. failure.response_body holds the reason. ' +
+          'A run that meets the pause of an update waits and starts again after it.',
       },
       agent_activity: {
         signature:

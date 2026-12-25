@@ -56,6 +56,11 @@ export type FailureCode =
   | 'malformed_protocol'
   | 'credential_unavailable'
   | 'service_failed'
+  /** The next two wait for the User. The script itself is fine. */
+  | 'signed_out'
+  | 'needs_user'
+  /** An update or a move holds writes back. The run waits again, so no record has this code. */
+  | 'paused'
   | 'transport_failure'
   | 'http_error'
   | 'invalid_json'
@@ -63,6 +68,8 @@ export type FailureCode =
   | 'stale_definition'
   | 'budget_exhausted'
   | 'interrupted';
+export const waits_for_user = (failure: { code: string } | null): boolean =>
+  failure?.code === 'signed_out' || failure?.code === 'needs_user';
 export interface RunFailure extends ScriptFault<FailureCode> {
   measure_id: string | null;
   date: string | null;
