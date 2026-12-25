@@ -4,8 +4,18 @@ import { answer } from '../../conversation/snapshot/catalogs/readers.ts';
 import { identity } from '../../conversation/snapshot/identity.ts';
 import { probe_card } from '../../conversation/snapshot/probe.ts';
 import type { HomeSignInOnMachine } from './executor.ts';
+import { HOME_SIGN_IN_ENVIRONMENT_NAME } from './home_sign_in_addon.ts';
 import type { DriverManifest } from './manifest.ts';
 import type { DriverStatus } from './status.ts';
+
+/** What `home_token` in an add-on of the agent reads. */
+export const home_sign_in_environment = ({
+  command,
+  args,
+}: HomeSignInOnMachine): readonly [string, string] => [
+  HOME_SIGN_IN_ENVIRONMENT_NAME,
+  JSON.stringify([command, ...args]),
+];
 
 /** `status` stays in use on each machine that has its own sign-in. */
 export function with_home_sign_in(

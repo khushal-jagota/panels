@@ -305,7 +305,16 @@ export class ServerServices {
     saved_keys.move_old_values();
     move_voice_key(saved_keys, config);
     this.agent_sign_ins.own(
-      new AgentSignIns(database, new PrivateTexts(database, config.db_path, () => clock.nowUnix())),
+      new AgentSignIns(
+        database,
+        new PrivateTexts(database, config.db_path, () => clock.nowUnix()),
+        {
+          folder: join(dirname(config.db_path), 'agent-sign-ins'),
+          environment: process.env,
+          child_processes,
+          one_shot_children,
+        },
+      ),
     );
     const context: ConversationCompositionContext = {
       ...before_record,

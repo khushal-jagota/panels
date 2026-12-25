@@ -5,10 +5,10 @@ import type { ReadSql } from '../../core/database/contracts.ts';
 import { SIGN_IN_NEEDED_CODE } from '../contracts.ts';
 import type {
   AgentSignInMaterial,
-  HomeSignIn,
   HomeSignInFacts,
   HomeSignInView,
   OfferedModel,
+  PageSignIn,
 } from '../contracts.ts';
 import { AGENT_NAME, NEW_CLIENT, PLAN_SCOPE, SCOPES, USED_UP_CODES } from './configuration.ts';
 import { ReturnPage } from './return_page.ts';
@@ -32,7 +32,7 @@ const refused = (message: string): PlannerError => new PlannerError('validation'
 const random = (): string => randomBytes(32).toString('base64url');
 
 /** The one lasting "Sign in with ChatGPT" of this home. */
-export class ChatGptSignIn implements HomeSignIn {
+export class ChatGptSignIn implements PageSignIn {
   private readonly texts: PrivateTexts;
   private readonly now_ms: () => number;
   private readonly addresses: OpenAiAddresses;

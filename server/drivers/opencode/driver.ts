@@ -1,4 +1,5 @@
 import { ACP_CHILD_CAPABILITIES } from '../core/capabilities.ts';
+import { opencode_home_program } from './home_program.ts';
 import { NO_DRIVER_CONFIG, type AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
 import { acp_selection_transition } from '../core/selection.ts';
@@ -37,6 +38,7 @@ export const opencode_driver: AgentDriver<null> = {
       native_update_command: ['opencode', 'upgrade'],
       manual_only_detail: 'Update OpenCode on the machine that runs it.',
     },
+    home_sign_in: opencode_home_program,
     sign_in: {
       kind: 'command',
       // Without `--standalone`, OpenCode 2 leaves a background service running after its login.

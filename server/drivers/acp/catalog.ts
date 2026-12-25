@@ -26,8 +26,9 @@ import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from './configuration.ts';
 import type { ExecutorCatalogCustody, ExecutorDriverHost } from '../core/executor.ts';
 import type { DriverStatus } from '../core/status.ts';
 import type { AnyAgentDriver } from '../core/driver.ts';
+import { home_sign_in_environment, with_home_sign_in } from '../core/home_sign_in.ts';
 
-type Host = Pick<ExecutorDriverHost, 'environment' | 'child_processes'>;
+type Host = Pick<ExecutorDriverHost, 'environment' | 'child_processes' | 'home_sign_in'>;
 export interface AcpCatalog extends Partial<ModelListRecipe> {
   driver: AnyAgentDriver;
   readonly launch_args: readonly string[];
@@ -39,6 +40,14 @@ export interface AcpCatalog extends Partial<ModelListRecipe> {
   /** For an agent that does not give its models as session options. */
   read_models?(session: NewSessionResponse): Promise<CatalogAnswer>;
   sign_in_error?(error: unknown): string | null;
+  /** On a machine that uses the sign-ins of the home. */
+  readonly home_sign_in?: {
+    /** Such as `ChatGPT sign-in`. */
+    readonly name: string;
+    /** The words when only a person at the home can help. */
+    readonly needed: string;
+    readonly environment: readonly (readonly [string, string])[];
+  };
   /**
    * A driver's own recognition of a setup error raised while it computes the child environment,
    * before any process starts. It returns fixed, trusted guidance for an error it recognizes by
@@ -47,6 +56,12 @@ export interface AcpCatalog extends Partial<ModelListRecipe> {
    */
   environment_error?(error: unknown): string | null;
 }
+
+/** More variables for an agent that uses the sign-in of the home. */
+export const home_environment = (catalog: AcpCatalog, host: Pick<Host, 'home_sign_in'>) =>
+  catalog.home_sign_in && host.home_sign_in
+    ? [...catalog.home_sign_in.environment, home_sign_in_environment(host.home_sign_in)]
+    : [];
 
 export function acp_command(catalog: AcpCatalog, executable: string) {
   return [executable, ...catalog.launch_args];
@@ -121,7 +136,10 @@ async function probe(
   let client: AcpClient | undefined;
   try {
     const environment = acp_child_environment(
-      await catalog.environment(host.environment, cwd, signal),
+      [
+        ...(await catalog.environment(host.environment, cwd, signal)),
+        ...home_environment(catalog, host),
+      ],
       { role_materials: null },
       host.environment,
     );
@@ -252,7 +270,7 @@ export function create_catalog(
         : { ...failure, identity: failure.identity ?? progress.login ?? null };
     }
   }
-  const status: DriverStatus = {
+  const own_status: DriverStatus = {
     version_detects_upgrade: true,
     probe: (context) =>
       probe_card(
@@ -266,7 +284,14 @@ export function create_catalog(
       ),
   };
   return {
-    status,
+    status: catalog.home_sign_in
+      ? with_home_sign_in(own_status, {
+          ...catalog.driver,
+          ...catalog.home_sign_in,
+          read_catalog: ({ executable_path, signal }) => read(executable_path, signal),
+          home_sign_in: () => host?.home_sign_in,
+        })
+      : own_status,
     async shutdown(options?: StopOptions) {
       stop = options;
       closing.abort();
