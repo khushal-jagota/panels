@@ -520,6 +520,10 @@ export class MachinePresenceService {
       (!operation?.startsWith('github_') || record.lease.github_relay === true)
     );
   }
+  /** Older machine code ignores the name of an account and uses the machine's own login. */
+  takes_accounts(): boolean {
+    return this.get_record()?.lease?.agent_accounts === true;
+  }
   supports_ticket_previews(): boolean {
     return this.get_record()?.lease?.ticket_previews === true;
   }

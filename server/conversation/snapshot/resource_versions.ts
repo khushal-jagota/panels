@@ -21,6 +21,7 @@ export function account_cards(
   sql: ReadSql,
   machine_id: string,
   card: BackendCard,
+  state: ReturnType<typeof backend_card_state>,
 ) {
   const program = card.backend_key;
   const readings = new Map(
@@ -28,7 +29,6 @@ export function account_cards(
       .filter((row) => row.machine_id === machine_id)
       .map((row) => [row.account_id, row]),
   );
-  const state = backend_card_state(sql, runtime.backend_state?.usage_refresh.view() ?? null);
   const machine_too_old = machine_takes_accounts(sql, machine_id)
     ? null
     : read_machine(sql, machine_id).name;
@@ -47,6 +47,7 @@ export function picker_cards(
   sql: ReadSql,
   machine_id: string,
   cards: readonly BackendCard[],
+  state = backend_card_state(sql, runtime.backend_state?.usage_refresh.view() ?? null),
 ) {
   const used = new Set(
     sql
@@ -60,7 +61,7 @@ export function picker_cards(
     ...card,
     used_in_conversation: used.has(card.backend_key),
     ...(list_accounts(sql, card.backend_key).length > 1
-      ? { accounts: account_cards(runtime, sql, machine_id, card) }
+      ? { accounts: account_cards(runtime, sql, machine_id, card, state) }
       : {}),
   }));
 }
@@ -129,9 +130,9 @@ export class BackendPickerResources implements ResourceProvider {
         this.runtime.machine_backends !== undefined && !present
           ? { ...saved, diagnoses: [...saved.diagnoses, MACHINE_AWAY_DIAGNOSIS] }
           : saved;
-      return snapshot_json(answer, state, { driver, ...facts }, machine_id);
+      return snapshot_json(answer, state, { driver, ...facts }, machine_id, backend_key);
     });
-    const body = { backends: picker_cards(this.runtime, sql, machine_id, backends) };
+    const body = { backends: picker_cards(this.runtime, sql, machine_id, backends, state) };
     const revision = createHash('sha256')
       .update(JSON.stringify([machine_id, present, sources, body]))
       .digest('hex');
