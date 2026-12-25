@@ -23,4 +23,6 @@ export interface RestoreOptions {
    * connector cannot always read what the newer one wrote.
    */
   readonly keep_live_logins?: boolean;
+  /** Changes the checked copy before it replaces the database. Without it, the copy is exact. */
+  readonly prepare_copy?: (copy_path: string, database_path: string) => Promise<void>;
 }

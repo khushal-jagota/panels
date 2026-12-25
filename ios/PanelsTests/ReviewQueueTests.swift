@@ -40,38 +40,55 @@ final class ReviewQueueTests: XCTestCase {
                         holding: holding, unsettled: { _ in unsettled })
     }
 
-    func testMarkReadHidesOldQueueThroughRepeatedOfflineReads() {
+    /// Risk: after an answer to the first message, the late one is lost, or the answered one shows again
+    /// while the old queue still holds it.
+    func testAMessageThatWasNotSeenIsTheNextCardWithoutTheFinishedOnes() {
         var queue = ReviewQueue()
         var card = chiefMessage
+        card.ownerReadThroughSequence = 60
+        card.latestOwnerMessageSequence = 66
+        queue.startPass(.new, in: [proposal, card])
+        queue.skip(proposal); reconcile(&queue, [card])
+        reconcile(&queue, [proposal, card])
         card.latestOwnerMessageSequence = 67
-        queue.startPass(.new, in: [card])
-        reconcile(&queue, [card])
-        queue.resolve(card, coverage: .markRead(through: 66))
-        queue.finishExit(card)
+        reconcile(&queue, [proposal, card])
+        queue.resolve(card, coverage: .messages(through: 66)); queue.finishExit(card)
         for _ in 0..<2 {
-            reconcile(&queue, [card])
-            XCTAssertTrue(queue.cards([card], refusals: []).isEmpty)
+            reconcile(&queue, [proposal, card])
+            XCTAssertEqual(queue.shown?.id, card.id, "Before the older proposal")
+            XCTAssertEqual(queue.shown?.ownerReadThroughSequence, 66)
         }
+        // The server applies the reply. The first unread message is now a later one.
+        var applied = ReviewItem(reviewItemType: "message", title: "Chief", waitingSince: 9, conversationId: "chief", ownerKind: "chief", ownerId: "chief",
+                                 ownerReadThroughSequence: 66)
+        applied.latestOwnerMessageSequence = 67
+        reconcile(&queue, [proposal, applied])
+        XCTAssertNil(queue.notice, "The card still waits")
+        XCTAssertEqual(queue.shown, applied)
+        queue.resolve(applied, coverage: .messages(through: 67)); queue.finishExit(applied)
+        reconcile(&queue, [proposal, applied])
+        XCTAssertEqual(queue.shown?.id, proposal.id)
         let refusal = ReviewRefusal(item: card, note: "Refused", refusalID: "refused")
         reconcile(&queue, [card], refusals: [refusal])
-        XCTAssertEqual(queue.cards([card], refusals: [refusal]), [card])
+        XCTAssertEqual(queue.cards([card], refusals: [refusal]), [card], "A refusal brings all of them back")
     }
 
-    func testMarkReadReleasesSameSecondMessageWhenQueueCatchesUp() {
+    func testMarkReadReleasesNewMessageWhenQueueCatchesUp() {
         var queue = ReviewQueue()
         var card = chiefMessage
         card.latestOwnerMessageSequence = 66
         queue.startPass(.new, in: [card])
         reconcile(&queue, [card])
-        queue.resolve(card, coverage: .markRead(through: 66))
+        queue.resolve(card, coverage: .messages(through: 66))
         queue.finishExit(card)
+        reconcile(&queue, [card])
+        XCTAssertTrue(queue.cards([card], refusals: []).isEmpty)
         queue.reconcile([], refusals: [], moved: { _ in nil }, window: [card])
         card.latestOwnerMessageSequence = 67
         card.ownerReadThroughSequence = 65
         reconcile(&queue, [card])
-        XCTAssertTrue(queue.cards([card], refusals: []).isEmpty)
+        XCTAssertEqual(queue.cards([card], refusals: []).map(\.ownerReadThroughSequence), [66])
         card.ownerReadThroughSequence = 66
-        XCTAssertEqual(card.id, chiefMessage.id)
         reconcile(&queue, [card])
         XCTAssertEqual(queue.cards([card], refusals: []), [card])
     }

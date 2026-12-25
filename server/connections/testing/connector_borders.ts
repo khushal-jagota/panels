@@ -14,6 +14,8 @@ import {
   login_state,
   LOGIN_CAN_BE_DEAD,
   LOGIN_IS_DEAD,
+  NAMED_BY_TOOL,
+  NOT_SENT,
   OTHER_WAY_IN,
 } from '../connector/client.ts';
 import type { Connector } from '../connector/process.ts';
@@ -70,6 +72,12 @@ export async function check_connector_borders(
   for (const code of [...LOGIN_IS_DEAD, ...LOGIN_CAN_BE_DEAD]) expect(codes).toContain(`${code}`);
   expect(source('connection-service.js')).toContain('credential_verification_failed');
   expect('Connect slack with OAuth first.').toMatch(OTHER_WAY_IN);
+  expect('provider network request failed (ENOTFOUND)').toMatch(NOT_SENT);
+  expect(source('providers/provider-runtime.js')).toContain('` (${code})`');
+  expect('invented MCP tool add_note returned an error: no').toMatch(NAMED_BY_TOOL);
+  expect(source('providers/mcp-tools.js')).toContain(
+    '${service} MCP tool ${toolName} returned an error: ',
+  );
   expect(source('providers/provider-credentials.js')).toContain('with OAuth first.');
 
   await client.save_client('gmail', { clientId: 'invented', clientSecret: 'invented' });

@@ -109,3 +109,5 @@ export const SIGNED_OUT = 'signed_out';
 export const NO_ANSWER = 'no_answer';
 export const NO_ANSWER_MESSAGE =
   'No answer came back. It can have happened. Look at the service before you do it again.';
+export const unclear_message = (said: string): string =>
+  `No clear answer came back: ${said.replace(/\.$/, '')}. It can have happened. Look at the service before you do it again.`;

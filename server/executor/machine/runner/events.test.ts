@@ -85,6 +85,11 @@ test('offline event publication preserves every delta and its order with complet
       openai,
       `xoxb-${'123456789012'}-${body.slice(0, 24)}`,
       aws,
+      `AI${'za'}${body.slice(0, 35)}`,
+      `ya${'29'}.${body}`,
+      `ya${'29'}.c.${body}`,
+      `1//${'0'}${body}`,
+      `AQ.${'Ab'}${body.slice(0, 48)}`,
       `${pem('RSA ')}\n${pem_line}\n${pem_line}\nMIIE==\n-----END RSA PRIVATE KEY-----`,
       `${pem('')}\n+MC4C${pem_line.slice(4)}\n+-----END PRIVATE KEY-----`,
       `${pem('EC ')}\nMHcC${pem_line.slice(4)}\n${pem_line}\n-----END EC PRIVATE KEY-----`,
@@ -97,6 +102,9 @@ test('offline event publication preserves every delta and its order with complet
       'task-0123456789abcdef0123456789abcdef',
       `const start = '${pem('')}'; const end = '-----END PRIVATE KEY-----';`,
       'unidentified Zq7_',
+      // Near misses of the Google forms: too short, or inside a path or a longer word.
+      `AI${'za'}${body.slice(0, 34)} x${'AIza'}${body.slice(0, 35)} ya29.short`,
+      `https://host.test/v1//${'0'}${body} 1//${'0'}${body.slice(0, 20)} AQ.Ab.${body}`,
       `grep "${pem('')}" src\n/home/user/${'folder/'.repeat(12)}a.ts\nindex ${'0a1b'.repeat(16)}`,
     ].join('\n');
     const printed = `\u001b[32m${openai}\u001b[0m Credential=${aws}/20261222/x\n${keys.map((key) => `{"out":"a\\n${key}"}`).join('\n')}\n${normal}`;

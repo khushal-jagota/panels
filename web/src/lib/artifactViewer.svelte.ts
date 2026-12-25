@@ -6,6 +6,7 @@ import { TIMINGS, cssTiming } from "./motion/timings";
 import { isPlainLinkClick, type LinkClick } from "./linkClick";
 import { appPageHash, panelsOrigin } from "./appPreview";
 import { watchFrameDocuments } from "./framePage";
+import { frameLink, readFrameMessage, type FramePress } from "./proposalCard/frame";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
 import { watchPagesAhead } from "./pagesAhead";
 
@@ -396,4 +397,21 @@ export function watchArtifactFrame(
     detach?.();
     detach = null;
   };
+}
+
+/** Hear the presses on links to Panels in an HTML file that the server sealed (`sealed_page.ts`).
+ *  The page cannot leave its frame, and our own script in it speaks first. */
+export function hearFileLinks(frame: HTMLIFrameElement, open: (hash: string) => void): () => void {
+  let presses: MessagePort | null = null;
+  function hear({ source, data, ports }: MessageEvent): void {
+    if (presses || source !== frame.contentWindow || readFrameMessage(data)?.kind !== "start" || !ports[0]) return;
+    presses = ports[0];
+    presses.onmessage = ({ data: press }: MessageEvent<FramePress>) => {
+      if (press.href === undefined || !press.direct || navigator.userActivation?.isActive === false) return;
+      const link = frameLink(press.href, { origins: [location.origin, panelsOrigin()], files: new Set() });
+      if (link?.kind === "page") open(link.href);
+    };
+  }
+  addEventListener("message", hear);
+  return () => { removeEventListener("message", hear); presses?.close(); };
 }
