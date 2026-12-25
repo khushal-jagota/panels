@@ -52,7 +52,8 @@
   import { retryLiveSocket } from "../lib/liveSocket";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, reviewPlaceOwner, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
-  import { leaveReview, returnToReview, scrollBackTo, withKeptMessages, withoutMessages, type KeptMessages } from "../lib/review/returnPlace";
+  import { leaveReview, returnToReview, scrollBackTo, withKeptMessages, withoutMessages, type KeptMessages, type ReviewPass } from "../lib/review/returnPlace";
+  import { staffOf } from "../lib/reviewPage/facts";
   import type { ReviewSummary } from "../lib/navigation/contracts";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
   import { isTextBox, shortcutCaps, type ShortcutId } from "../lib/keyboard/shortcuts";
@@ -90,8 +91,8 @@
 
   // Cards skipped in this pass. They stay hidden until the next pass starts.
   let skippedInVisit = $state<Record<string, boolean>>(back?.place.skippedInVisit ?? {});
-  // Which pass this is, and for the skipped pass, the cards it holds. The set stays as it was when the pass began.
-  let pass = $state<'new' | 'skipped'>(back?.place.pass ?? 'new');
+  // Which pass this is, and the cards it holds if it is not over the new ones. The set stays as it was when the pass began.
+  let pass = $state.raw<ReviewPass>(back?.place.pass ?? 'new');
   let passKeys = $state<ReadonlySet<string>>(back?.place.passKeys ?? new Set());
 
   // The parts that a reply or an answer keeps busy: a message by its part, an ask by its conversation.
@@ -100,7 +101,7 @@
   let screenElement = $state<HTMLElement | null>(null);
   let returning = $state(false);
   let returnError = $state<unknown>(null);
-  let chiefMessageBusy = $state(false);
+  let finalMessageBusy = $state(false);
 
   // A card can stay on screen while the queue cannot be read, and its press must still be saved.
   let lastScope: string | null = null;
@@ -144,8 +145,10 @@
   /** Not part of this pass: skipped in this visit, or in the wrong pass. */
   function hidden(card: WebReviewCard): boolean {
     if (skippedInVisit[card.key]) return true;
-    if (pass === 'skipped') return !passKeys.has(card.key);
-    return card.skipped;
+    return pass === 'new' ? card.skipped : !passKeys.has(card.key);
+  }
+  function cardsOf(next: ReviewPass, all: readonly WebReviewCard[]): WebReviewCard[] {
+    return all.filter((card) => typeof next === 'object' ? staffOf(card) === next.staff : card.skipped === (next === 'skipped'));
   }
 
   function holdsProposal(item: ReviewItem, ticket: WorkspaceTicket | undefined): boolean {
@@ -285,16 +288,16 @@
   // The key hints stand below the parts that arrived with the top part.
   const keysBelow = $derived(currentPage?.groups[0]?.at(-1)?.id);
 
-  const passActionDisabled = $derived(returning || (showFinal ? chiefMessageBusy : messageBusy));
-  const reviewNew = $derived<ReviewPassAction | null>(finalSummary?.new && (showFinal || pass === 'skipped')
+  const passActionDisabled = $derived(returning || (showFinal ? finalMessageBusy : messageBusy));
+  const reviewNew = $derived<ReviewPassAction | null>(finalSummary?.new && (showFinal || pass !== 'new')
     ? { label: NEW_RETURN_LABEL, phoneLabel: 'New', shortcut: 'reviewNew', run: () => void startPass('new'), disabled: passActionDisabled }
     : null);
-  const reviewSkipped = $derived<ReviewPassAction | null>(finalSummary?.skipped && (showFinal || pass === 'new')
+  const reviewSkipped = $derived<ReviewPassAction | null>(finalSummary?.skipped && (showFinal || pass !== 'skipped')
     ? { label: SKIPPED_RETURN_LABEL, shortcut: 'reviewSkipped', run: () => void startPass('skipped'), disabled: passActionDisabled }
     : null);
   setContext(REVIEW_PASS_CONTEXT, {
     // Only the way back to the new cards. The skipped cards start from the final page.
-    action: () => pass === 'skipped' ? reviewNew : null,
+    action: () => pass === 'new' ? null : reviewNew,
     refresh: () => outOfDate || refreshing ? { run: () => void refresh(), busy: refreshing, disabled: passActionDisabled || refreshing } : null,
   });
 
@@ -382,8 +385,7 @@
     }
   }
 
-  /** Start a pass over the new cards or over the skipped ones. */
-  async function startPass(next: 'new' | 'skipped', readFirst = outOfDate || reviewQueueQuery.isFetching): Promise<void> {
+  async function startPass(next: ReviewPass, readFirst = outOfDate || reviewQueueQuery.isFetching): Promise<void> {
     if (returning) return;
     returning = true;
     returnError = null;
@@ -394,9 +396,9 @@
       const fresh = projectWebReviewQueue(queue, outbox);
       if (!fresh.available) throw new Error('Review queue is unavailable');
       pass = next;
-      passKeys = next === 'skipped' ? new Set(fresh.cards.filter((card) => card.skipped).map((card) => card.key)) : new Set();
+      const waiting = cardsOf(next, fresh.cards);
+      passKeys = new Set(waiting.map((card) => card.key));
       skippedInVisit = {};
-      const waiting = fresh.cards.filter((card) => (next === 'skipped' ? passKeys.has(card.key) : !card.skipped));
       const first = chooseShown({ waiting, keyOf: (card) => card.key, lastWindow: true }, null);
       // Every later card is read while the card before it shows. The first one is read here, so
       // it too arrives with what it shows and does not grow while it fades in.
@@ -554,6 +556,14 @@
     });
   });
 
+  /** One card. The other new ones follow it, or the other skipped ones if it was skipped. */
+  function showCard(card: WebReviewCard): void {
+    pass = card.skipped ? 'skipped' : 'new';
+    passKeys = new Set(cardsOf(pass, cards).map((each) => each.key));
+    skippedInVisit = Object.fromEntries(Object.entries(skippedInVisit).filter(([key]) => key !== card.key));
+    shown = { kind: 'card', key: card.key };
+  }
+
   // "Open it" on the connection card. With no card here, another Reviewer has the proposal now.
   let requested: number | null = null;
   $effect(() => {
@@ -563,10 +573,7 @@
     requested = at;
     untrack(() => {
       if (!card) { window.location.hash = workspaceAddress({ kind: 'ticket', id: ticketId }); return; }
-      pass = card.skipped ? 'skipped' : 'new';
-      passKeys = card.skipped ? new Set(cards.filter((each) => each.skipped).map((each) => each.key)) : new Set();
-      skippedInVisit = Object.fromEntries(Object.entries(skippedInVisit).filter(([key]) => key !== card.key));
-      shown = { kind: 'card', key: card.key };
+      showCard(card);
     });
   });
   $effect(() => { onTicket?.(!showFinal && currentItem?.review_item_type === 'ticket' ? currentItem.ticket_id : null); });
@@ -816,7 +823,8 @@
           {/snippet}
           {#key coverEpoch}
           {#if showFinal}
-            <ReviewFinalState bind:element={finalPage} summary={finalSummary} pending={reviewQueueQuery.isPending} {runningWorkerCount} {returnError} {reviewNew} {reviewSkipped} bind:messageBusy={chiefMessageBusy} />
+            <ReviewFinalState bind:element={finalPage} summary={finalSummary} pending={reviewQueueQuery.isPending} {runningWorkerCount} {returnError} {reviewNew} {reviewSkipped} {cards}
+              onOpenCard={(key) => { const card = cardsByKey.get(key); if (card && !passActionDisabled) showCard(card); }} onReviewStaff={(staff) => { if (!passActionDisabled) void startPass({ staff }); }} bind:messageBusy={finalMessageBusy} />
           {:else if currentItem}
             {#if currentItem.review_item_type === "message"}
               {@const message = currentItem}

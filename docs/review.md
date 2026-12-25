@@ -70,7 +70,7 @@ An ask shows in the same card style as a proposal. A permission ask answers with
 
 If the index is unreliable, Review says “Unavailable.” If a queue refresh fails, the browser keeps the open card and file in place. So it does while the index is unreliable. The final page shows “Unavailable” until a successful read restores the counts and return buttons.
 
-On iPhone, Review and its badge share a snapshot of saved outgoing work. A card that ends elsewhere stays open and in place with its decision off, until the owner leaves it or opens the new version ([iPhone Review](../ios/Review.md#the-queue)).
+On iPhone, Review and its badge share a snapshot of saved outgoing work. A card that ends elsewhere stays open and in place with its decision off, until the owner leaves it or opens the new version ([iPhone Review](../ios/Review.md#the-queue)). A message that comes in while its card is open shows below in a card of its own, as in the browser, but one reply box serves both.
 
 ## The outbox
 
@@ -123,6 +123,21 @@ Review is a primary destination in the browser, with a count, and the root page 
 
 A file linked from a card opens over that card, inside Review. Under it stand the controls of what held the link: the note, Send back and Approve for a proposal, or the reply for a message. They are the card's own controls and keep the same note. The file's bar has the viewer's Back, Forward, Open outside and Close, as on a Ticket (see [the desktop app](desktop.md#links-and-the-artifact-viewer)). Close or Escape returns to the card. While a decision or reply is sending, the file stays and its bar is busy. When it succeeds and the card is finished, the next card comes in over the open file, and the old card does not show again. Skip does the same. When part of the card is left, such as messages after a decided proposal, the file goes back to the card, and only the decided part leaves. A refused decision and a refused or uncertain reply keep the file open and show the warning in its bar. The draft stays editable. A decision that waits for the connection moves on as a success does. A decided card leaves before the queue's refresh confirms it. A reload shows the card without the file. On iPhone, the file viewer also keeps the proposal controls. Review returns to the queue after the phone saves the decision.
 
+## A final page that The Boss makes
+
+On a computer, The Boss can replace the final page with one HTML file. `panels review-page guide` gives The Boss a copy of the standard page and the rules, `preview` makes pictures of a page in several windows, and `save` puts it in place. Only the owner and The Boss can save it. The database keeps one page, with its action buttons and who its message box can write to.
+
+```
+saved page ──> sealed frame <── live facts: counts, cards, staff
+                    │ a press only names something
+                    ▼
+     Panels: start a pass, open a card or an agent, run a saved action
+```
+
+The HTML stands in the same [sealed frame](tickets.md) as the HTML of a proposal. It cannot act and cannot scroll. It can start a pass over the new cards, the skipped ones, or the cards of one agent, and it can use the [action buttons](managers.md) that are saved with it. Such a button works for The Boss, or for the Manager that its action names. It cannot decide or skip a card. The message box is not in the HTML: Panels draws it over the place that the page leaves for it.
+
+The standard page shows when no page is saved, on a phone, while the queue is unavailable, and when the page of The Boss fails. It fails if it does not load or answer, if one of its two return buttons is not there to press, or if it would need less than 80% of its size to fit. **Standard page** in the top line shows it at any time.
+
 ## How it moves
 
 Each card is a whole page: its owner, its scroll and the count of cards left move with it. The next page comes from the right and covers the last one, which moves under it at a slower pace and under a shade. This is the move of the [page swipe](desktop.md#the-page-swipe), with the same values, and every action goes this way. The actions on the top line keep still, so the next press can follow at once in the same place. Review prepares the next card in advance. It reuses each part only if it still matches the queue. If the reader moves on early, the title and available parts appear right away. The rest appear as they arrive. The final screen arrives the same way, and so does the way back from the final screen: every move comes in from the right. A decision that finishes the card sends its open file under the next card. Otherwise, wider than a phone, a file fades in and fades out to the card, and a decided part leaves only after the fade. On a phone a file is a layer on the other axis: it rises to open and drops to close. On a Ticket with a proposal and messages, a decided part leaves to the left and the rest of the card closes the gap. The deck moves the original card. Every move runs on the move timing of the [motion engine](design.md#motion). If the reader acts while a card still arrives, it goes on from its position and under the next one. With reduced motion every change is a short fade, and a file appears and goes at once.
@@ -140,6 +155,7 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 - `server/navigation/`: the index, Review membership (`views/review.ts`) and card order (`logic/review_cards.ts`). `views/review_cards.ts` builds the one Review queue read, with skips, marks and counts.
 - `web/src/routes/ReviewRoute.svelte` and `web/src/components/Review*.svelte`: the pass and its cards. `web/src/lib/review/shown.ts` owns what is shown, a card or the final page. `ReviewAskCard.svelte` draws and answers an ask.
 - `web/src/lib/outbox/`: `outbox.svelte.ts` holds work that is safe to repeat, `countedOutbox.ts` holds work that must count once, `messages.ts` keeps the shared message queue, and `sender.ts` schedules sends. `web/src/lib/review/` tells them about skips (`skipStore.svelte.ts`), read marks (`readMarks.svelte.ts`) and decisions (`decision.ts`).
+- `web/src/components/reviewPage/` and `web/src/lib/reviewPage/`: the final page of The Boss. `insidePage.js` runs in the frame. `server/managers/review_final_page.ts` saves the page, and `server/managers/review_page_cli/` holds its commands, its guide and the standard page to start from.
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
 - `ios/Panels/Features/Review/`: the native pass and its saved-work snapshot.
 

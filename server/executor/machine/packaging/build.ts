@@ -1,13 +1,12 @@
 import {
+  chmod,
   cp,
   lstat,
   mkdir,
-  open,
   readFile,
   readdir,
   readlink,
   realpath,
-  rm,
   stat,
   writeFile,
 } from 'node:fs/promises';
@@ -15,45 +14,25 @@ import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { create as create_tar } from 'tar';
 import { hash_archive, write_hardlinks_as_files } from '../../../environments/release/archive.ts';
 import { digest_machine_build } from '../../../environments/release/machine_identity.ts';
-import {
-  ARCHIVE_GZIP_LEVEL,
-  PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES,
-} from '../../../environments/release/configuration.ts';
+import { ARCHIVE_GZIP_LEVEL } from '../../../environments/release/configuration.ts';
+import { checked_source, export_app } from '../../../environments/release/build.ts';
+import type { ReleaseExecution } from '../../../environments/release/contracts.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
-import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
 import { mac_launcher_bundle, MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
 import {
   MAC_RUNTIME_ARCHIVE_NAME,
   MAX_MAC_RUNTIME_ARCHIVE_BYTES,
   MAX_MAC_RUNTIME_EXPANDED_BYTES,
 } from '../configuration.ts';
-import { MAC_STATIC_FILES, MAC_REQUIRED_FILES, MAC_RUNTIME_CONSOLE } from './configuration.ts';
+import { macho_arm64, node_version, paths } from './native_files.ts';
+import { MAC_RUNTIME_CONSOLE } from './configuration.ts';
 
 export interface MacPackageOptions {
   readonly source_root: string;
   readonly node_distribution: string;
-  readonly production_node_modules: string;
   readonly output: string;
   readonly revision: string;
   readonly launcher_app: string;
-}
-export async function macho_arm64(path: string, executable = false): Promise<void> {
-  const info = await lstat(path);
-  if (!info.isFile() || (executable && !(info.mode & 0o111)))
-    throw new Error(`Required native file is not regular/executable: ${path}`);
-  const file = await open(path, 'r');
-  try {
-    const bytes = Buffer.alloc(8),
-      { bytesRead } = await file.read(bytes, 0, 8, 0);
-    if (
-      bytesRead !== 8 ||
-      bytes.readUInt32LE(0) !== 0xfeedfacf ||
-      bytes.readUInt32LE(4) !== 0x100000c
-    )
-      throw new Error(`Expected thin Darwin arm64 Mach-O: ${path}`);
-  } finally {
-    await file.close();
-  }
 }
 /**
  * The launcher app is checked for shape here, and its signature is checked only where code may
@@ -72,96 +51,37 @@ async function mac_launcher_app(app: string): Promise<void> {
       throw new Error(`The launcher app contains an unsupported entry: ${path}`);
   }
 }
-export async function paths(root: string): Promise<string[]> {
-  const result: string[] = [];
-  for (const entry of await readdir(root, { withFileTypes: true })) {
-    const path = join(root, entry.name);
-    result.push(path);
-    if (entry.isDirectory()) result.push(...(await paths(path)));
-  }
-  return result;
-}
-export async function node_version(root: string): Promise<string> {
-  const header = await readFile(join(root, 'include/node/node_version.h'), 'utf8');
-  const numbers = ['MAJOR', 'MINOR', 'PATCH'].map((name) =>
-    Number(new RegExp(`NODE_${name}_VERSION\\s+(\\d+)`).exec(header)?.[1] ?? NaN),
-  );
-  if (
-    !(numbers[0] === 24 || (numbers[0] === 22 && numbers[1]! >= 18)) ||
-    !numbers.every(Number.isSafeInteger)
-  )
-    throw new Error('Mac runtime needs Node 22.18+ or Node 24.');
-  return numbers.join('.');
-}
-const excluded = new Set(['node_modules', 'testing', 'tests', '.git']);
-export function packaged_server_source(name: string): boolean {
-  return (
-    !name.split('/').some((part) => excluded.has(part)) &&
-    !name.endsWith('.test.ts') &&
-    name !== 'test_host.ts'
-  );
-}
-
-export async function assemble_mac_runtime(options: MacPackageOptions) {
-  if (!/^[0-9a-f]{40}$/.test(options.revision))
-    throw new Error('An exact source revision is required.');
-  const source = await realpath(options.source_root),
-    node = await realpath(options.node_distribution),
-    modules = await realpath(options.production_node_modules),
-    launcher = await realpath(options.launcher_app);
+export async function assemble_mac_runtime(
+  options: MacPackageOptions,
+  execution: ReleaseExecution,
+) {
+  const checked = await checked_source(options.source_root, options.revision, execution);
   if (!isAbsolute(options.output)) throw new Error('Package output must be absolute.');
   const output = join(await realpath(dirname(options.output)), basename(options.output));
-  if ([source, node, modules, launcher].some((root) => path_is_within(root, output)))
+  const inputs = await Promise.all(
+    [checked.source, options.node_distribution, options.launcher_app].map((path) => realpath(path)),
+  );
+  if (inputs.some((root) => path_is_within(root, output)))
     throw new Error('Package output must be outside its inputs.');
-  await macho_arm64(join(node, 'bin/node'), true);
-  const version = await node_version(node);
-  const package_json = JSON.parse(await readFile(join(source, 'server/package.json'), 'utf8')) as {
-    dependencies: Record<string, string>;
-  };
-  const installed = JSON.parse(await readFile(join(modules, '.package-lock.json'), 'utf8')) as {
-    packages: Record<string, { dev?: boolean }>;
-  };
-  if (Object.values(installed.packages).some((entry) => entry.dev))
-    throw new Error('Provide node_modules prepared with npm ci --omit=dev.');
-  for (const [name, version] of Object.entries(package_json.dependencies)) {
-    const dependency = JSON.parse(await readFile(join(modules, name, 'package.json'), 'utf8')) as {
-      version: string;
-    };
-    if (dependency.version !== version)
-      throw new Error(`Production dependency does not match the source pin: ${name}`);
-  }
-  for (const path of MAC_REQUIRED_FILES)
-    if (!(await lstat(join(source, path))).isFile())
-      throw new Error(`Missing runtime source: ${path}`);
-  await mac_launcher_app(launcher);
   await mkdir(output, { mode: 0o700 });
   const runtime = join(output, 'runtime');
-  await mkdir(runtime);
-  await cp(join(source, 'server'), join(runtime, 'server'), {
-    recursive: true,
-    verbatimSymlinks: true,
-    filter: (path) => packaged_server_source(relative(join(source, 'server'), path)),
-  });
-  await cp(modules, join(runtime, 'server/node_modules'), {
-    recursive: true,
-    verbatimSymlinks: true,
-    filter: (path) => !PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES.includes(relative(modules, path)),
-  });
-  for (const path of BUILT_IN_MANIFESTS.flatMap(
-    ({ manifest }) => manifest.install?.pruned_paths ?? [],
-  ))
-    await rm(join(runtime, path), { recursive: true, force: true });
+  await export_app(checked, runtime, true, execution);
+  await chmod(runtime, 0o755);
+  return { output, ...(await complete_mac_runtime(runtime, options)) };
+}
+/** Adds the files that only a Mac has to the files that every package has. */
+export async function complete_mac_runtime(
+  runtime: string,
+  options: Pick<MacPackageOptions, 'node_distribution' | 'launcher_app' | 'revision'>,
+) {
+  const node = await realpath(options.node_distribution),
+    launcher = await realpath(options.launcher_app);
+  await macho_arm64(join(node, 'bin/node'), true);
+  const version = await node_version(node);
+  await mac_launcher_app(launcher);
   await mkdir(join(runtime, 'node/bin'), { recursive: true });
   await cp(join(node, 'bin/node'), join(runtime, 'node/bin/node'));
   await cp(join(node, 'LICENSE'), join(runtime, 'node/LICENSE'));
-  for (const path of MAC_STATIC_FILES) {
-    await mkdir(dirname(join(runtime, path)), { recursive: true });
-    await cp(join(source, path), join(runtime, path));
-  }
-  await cp(join(source, 'server/skills/seeds'), join(runtime, 'server/skills/seeds'), {
-    recursive: true,
-    verbatimSymlinks: true,
-  });
   await cp(launcher, join(runtime, MAC_RUNTIME_LAUNCHER_APP), {
     recursive: true,
     verbatimSymlinks: true,
@@ -216,10 +136,17 @@ export async function assemble_mac_runtime(options: MacPackageOptions) {
     join(runtime, 'mac-runtime.json'),
     JSON.stringify({ ...marker, build_id }) + '\n',
   );
-  return { output, runtime, version, build_id };
+  return { runtime, version, build_id };
 }
-export async function build_mac_package(options: MacPackageOptions) {
-  const { output, runtime, version, build_id } = await assemble_mac_runtime(options);
+export async function build_mac_package(options: MacPackageOptions, execution: ReleaseExecution) {
+  const { output, ...completed } = await assemble_mac_runtime(options, execution);
+  return archive_mac_runtime(output, options.revision, completed);
+}
+export async function archive_mac_runtime(
+  output: string,
+  revision: string,
+  { runtime, version, build_id }: Awaited<ReturnType<typeof complete_mac_runtime>>,
+) {
   const archive = join(output, MAC_RUNTIME_ARCHIVE_NAME);
   await create_tar(
     {
@@ -234,7 +161,7 @@ export async function build_mac_package(options: MacPackageOptions) {
   if ((await stat(archive)).size > MAX_MAC_RUNTIME_ARCHIVE_BYTES)
     throw new Error('Mac runtime exceeds its archive size limit.');
   const result = {
-    application_revision: options.revision,
+    application_revision: revision,
     build_id,
     launcher_sha256: await digest_machine_build(join(runtime, MAC_RUNTIME_LAUNCHER_APP)),
     node_version: version,
