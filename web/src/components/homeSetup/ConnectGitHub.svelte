@@ -1,7 +1,8 @@
 <script lang="ts">
   /** Connects GitHub on each machine, then the person chooses the code. Only Coding needs it. */
   import { createQueries, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { addProjects, githubQuery, installGit, readRepositories, type GitHubRepository } from "../../lib/github/github";
+  import { addProjects, githubQuery, installGit, readRepositories, type GitHubRepository, type GitHubStatus } from "../../lib/github/github";
+  import { copyToClipboard } from "../../lib/clipboard";
   import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
@@ -16,14 +17,18 @@
   const client = useQueryClient();
   const machines = createQuery(() => queries.machines());
   const available = $derived((machines.data?.machines ?? []).filter(machine => machine.available));
-  let installing = $state(false);
-  const reads = createQueries(() => ({ queries: available.map(machine => ({ ...githubQuery(machine.machine_id), ...(installing ? { refetchInterval: LOOK_FOR_GIT_MS } : {}) })) }));
+  const reads = createQueries(() => ({ queries: available.map(machine => {
+    const query = githubQuery(machine.machine_id);
+    return { ...query, refetchInterval: (read: { state: { data?: GitHubStatus } }) => {
+      const { git_installed, installing_gh } = read.state.data ?? {};
+      return git_installed === false || installing_gh ? LOOK_FOR_GIT_MS : false;
+    } };
+  }) }));
   const known = $derived(available.map((machine, index) => ({ machine, status: reads[index]?.data ?? null, error: reads[index]?.error ?? null })));
   const connected = $derived(known.find(item => item.status?.state === "connected"));
   const withoutGit = $derived(known.find(item => item.status && !item.status.git_installed));
   const canConnect = $derived(known.filter(item => item.status?.git_installed));
   const reread = (machineId: string) => client.invalidateQueries({ queryKey: githubQuery(machineId).queryKey });
-  $effect(() => { if (!withoutGit) installing = false; });
 
   let signIn: GitHubSignInSheet;
   function connect(): void {
@@ -32,12 +37,15 @@
   }
 
   let problem = $state<string | null>(null);
+  /** The person asked for Apple's window. They can close it, so the button stays. */
+  let asked = $state(false);
   async function installWithApple(): Promise<void> {
     problem = null;
-    installing = true;
-    try { await installGit(withoutGit!.machine.machine_id); }
-    catch (cause) { problem = errorMessage(cause); installing = false; }
+    try { await installGit(withoutGit!.machine.machine_id); asked = true; }
+    catch (cause) { problem = errorMessage(cause); }
   }
+  let copied = $state(false);
+  async function copy(command: string): Promise<void> { copied = await copyToClipboard(command); }
 
   let repositories = $state.raw<GitHubRepository[] | null>(null);
   let chosen = $state<string[]>([]);
@@ -76,11 +84,14 @@
 {:else}
   <OfficeStep name="github" title="Connect GitHub." lead="The Boss, Managers and staff can then read and change your code on GitHub." {onback}>
     {#if withoutGit}
-      <p class="looks" role="status">
-        {#if installing}<StageMark state="current-running" aria-hidden="true" />Installing Git
-        {:else}{withoutGit.status?.apple_tools && available.length === 1 ? "This Mac" : withoutGit.machine.name} has no Git yet.
-          {#if withoutGit.status?.apple_tools}<button type="button" class="office-link" onclick={() => void installWithApple()}>Install it with Apple's tools</button>{/if}{/if}
-      </p>
+      {@const { git_command: command, apple_tools: apple } = withoutGit.status!}
+      <div class="git">
+        <p><b>{canConnect.length ? "Git is missing." : "First, install Git."}</b>
+          {withoutGit.machine.is_home ? `The ${apple ? "Mac" : "computer"} that runs Regular Staff` : withoutGit.machine.name} needs it to work with your code.{command ? " Run this in a terminal there:" : ""}</p>
+        {#if command}<div class="command"><code>{command}</code><Button onclick={() => void copy(command)}>{copied ? "Copied" : "Copy"}</Button></div>
+        {:else if apple}<Button onclick={() => void installWithApple()}>{asked ? "Open Apple's window again" : "Install it with Apple's tools"}</Button>{/if}
+        <p class="looks" role="status"><StageMark state="current-running" aria-hidden="true" />Looking for Git. This page goes on by itself.</p>
+      </div>
     {/if}
     {#snippet buttons()}
       <Button variant="primary" disabled={canConnect.length === 0} onclick={connect}>Connect GitHub</Button>
@@ -94,6 +105,10 @@
 <style>
   .code { --tone-secondary: var(--office-card-secondary); --tone-tertiary: var(--office-card-secondary); border-radius: var(--radius-lg); background: var(--surface-1); }
   .looks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--tone-secondary); font: 14px/20px var(--font-ui); }
-  .looks :global(.office-link) { margin: 0; font-size: 14px; }
+  .git { --tone-secondary: var(--office-card-secondary); display: grid; justify-items: start; gap: 12px; padding: 14px 16px; border-radius: 12px; background: var(--surface-1); color: var(--tone-primary); }
+  .git p { margin: 0; color: var(--tone-secondary); font: 14px/21px var(--font-ui); }
+  .git b { color: var(--tone-primary); font-weight: 500; }
+  .command { display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box; padding: 6px 6px 6px 12px; border-radius: 8px; background: var(--surface-2); }
+  code { flex: 1; min-width: 0; font: 13px/20px var(--font-mono); overflow-wrap: anywhere; user-select: all; }
   span { color: var(--tone-secondary); font: 14px/20px var(--font-ui); }
 </style>

@@ -1,5 +1,5 @@
 /** `gh` keeps the sign-in. No text of `gh` or Git that can hold a token is logged or returned. */
-import { access, appendFile, mkdir, rm } from 'node:fs/promises';
+import { access, appendFile, mkdir, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { managed_root } from '../conversation/snapshot/bundled.ts';
@@ -24,6 +24,7 @@ import {
 } from '../ticket_workspaces/start_failures.ts';
 import type { TicketPullRequest } from '../executor/wire.generated.ts';
 import type { GitHubRepository, GitHubStatus } from './contracts.ts';
+import { git_install_command } from './logic/git_command.ts';
 import { github_repository, uses_github_sign_in } from './logic/repository.ts';
 
 const HOST = 'github.com';
@@ -97,10 +98,14 @@ export class GitHubMachine {
       this.git_is_installed(),
       gh_installed ? this.login() : ({ status: 'unauthenticated', account: null } as const),
     ]);
+    const git_command = git_installed
+      ? undefined
+      : git_install_command(await readFile('/etc/os-release', 'utf8').catch(() => ''));
     return {
       git_installed,
       gh_installed,
       ...(!git_installed && process.platform === 'darwin' ? { apple_tools: true as const } : {}),
+      ...(git_command === undefined ? {} : { git_command }),
       state:
         login.status === 'authenticated'
           ? 'connected'

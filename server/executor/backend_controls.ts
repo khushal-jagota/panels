@@ -6,6 +6,7 @@ import type {
   BackendInstaller,
   BackendSnapshotServiceContract,
   BackendUpdateResult,
+  InstallProgress,
 } from '../conversation/snapshot/contracts.ts';
 import type { ExecutorCatalogSource } from '../drivers/core/executor.ts';
 import {
@@ -77,7 +78,9 @@ export async function run_backend_request(
       const perform =
         request.backend_key === GITHUB_CONTROL_KEY
           ? install_gh
-          : install_agent && ((signal?: AbortSignal) => install_agent(key, { signal }));
+          : install_agent &&
+            ((signal?: AbortSignal, progress?: (value: InstallProgress | undefined) => void) =>
+              install_agent(key, { signal, progress }));
       if (perform === undefined) throw new SignInUnavailable('This machine cannot install agents.');
       // The same job list as updates: the install goes on when the asker leaves, and an install
       // and an update of one agent never run together.

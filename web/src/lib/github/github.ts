@@ -11,6 +11,7 @@ export type GitHubStatus = {
   /** GitHub's own tool, which keeps the sign-in. */
   gh_installed: boolean;
   apple_tools?: true;
+  git_command?: string;
   /** "unknown": GitHub did not answer. */
   state: "connected" | "not_connected" | "unknown";
   account: string | null;
