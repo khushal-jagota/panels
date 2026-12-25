@@ -1,10 +1,12 @@
 /** What waits for one machine. A machine that sleeps on purpose wakes for it. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { conversation_machine_id } from '../machines/conversation_machine.ts';
+import { agent_machine_id, conversation_machine_id } from '../machines/conversation_machine.ts';
 import { conversations_with_messages_to_deliver } from '../message_delivery/data/messages.ts';
-import { open_step_tickets } from '../needs/data.ts';
+import type { NoticeRecipient } from '../needs/contracts.ts';
+import { open_step_tickets, recipients_with_due_notices } from '../needs/data.ts';
 import { worker_step_is_due } from '../runtime/worker_step_readiness.ts';
+import { reviewedStage } from '../shared/agentReviewer.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { now_ms } from './clock.ts';
 import { tracked_waits } from './data/mailbox.ts';
@@ -23,6 +25,14 @@ function step_is_due(sql: ReadSql, ticket_id: string, machine_id: string): boole
     throw error;
   }
 }
+/** An agent that reviews a Ticket runs on the machine of the Ticket. */
+function machine_of(sql: ReadSql, { kind, id }: NoticeRecipient): string | undefined {
+  if (kind === 'chief') return agent_machine_id(sql, { kind });
+  if (kind === 'manager') return agent_machine_id(sql, { kind, id });
+  const ticket_id = kind === 'ticket' ? id : reviewedStage(id).ticket_id;
+  return sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [ticket_id])
+    ?.machine_id;
+}
 export function waiting_work(sql: ReadSql, machine_id: string): boolean {
   const now = now_ms();
   const lease = read_presence(sql, machine_id)?.lease;
@@ -36,10 +46,12 @@ export function waiting_work(sql: ReadSql, machine_id: string): boolean {
     conversations_with_messages_to_deliver(sql).some(
       (id) => conversation_machine_id(sql, id) === machine_id,
     ) ||
-    // The first message of a Ticket can come before its conversation.
-    sql.get(
-      "SELECT 1 FROM messages m JOIN tickets t ON m.recipient_kind='ticket' AND t.id=m.recipient_id WHERE t.machine_id=? AND m.state='waiting' AND m.conversation_id IS NULL",
-      [machine_id],
-    ) !== undefined
+    [
+      ...recipients_with_due_notices(sql, Math.floor(now / 1000)),
+      // The first message can come before its conversation.
+      ...sql.all<NoticeRecipient>(
+        "SELECT DISTINCT recipient_kind AS kind,recipient_id AS id FROM messages WHERE state='waiting' AND conversation_id IS NULL AND recipient_kind IN ('ticket','manager')",
+      ),
+    ].some((recipient) => machine_of(sql, recipient) === machine_id)
   );
 }

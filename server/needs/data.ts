@@ -705,6 +705,11 @@ export function notice_recipients(
   );
 }
 
+/** Who has a notice that goes when its machine is there. A machine that is away delays it a little. */
+export function recipients_with_due_notices(sql: ReadSql, now: number): NoticeRecipient[] {
+  return notice_recipients(sql, { now: now + FIRST_WAIT_SECONDS });
+}
+
 export interface NoticeSubmission {
   readonly submission_id: string;
   readonly recipient: NoticeRecipient;
