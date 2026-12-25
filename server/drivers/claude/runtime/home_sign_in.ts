@@ -2,8 +2,7 @@ import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
 
 /** The words for a person when only a new key at the home helps. */
-export const HOME_KEY_NEEDED =
-  'Claude needs a new key. Save it at the home with `panels agent-sign-in key claude`.';
+export const HOME_KEY_NEEDED = 'Claude needs a new key.';
 
 /** Claude ends the command after 10 minutes and tries it two more times. */
 const HOME_DID_NOT_ANSWER = 'The home did not answer for its Claude key. Try again when it is on.';

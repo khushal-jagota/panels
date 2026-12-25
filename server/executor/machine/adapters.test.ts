@@ -18,12 +18,14 @@ import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import { AntigravityModelCatalog } from '../../drivers/antigravity/runtime/catalog.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
-import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
+import { BackendSpawnFailed, TurnEnded } from '../../conversation/backends/contracts.ts';
+import type { BackendEventSink } from '../../conversation/backends/contracts.ts';
 import { create_machine_adapter_host, load_executor_drivers } from './adapters.ts';
 import type { MachineAdapterOptions } from './adapters.ts';
 import { BUILT_IN_DRIVERS } from '../../drivers/built_in.ts';
 
-const { claude_launches, antigravity_flavors } = vi.hoisted(() => ({
+const { claude_launches, claude_sinks, antigravity_flavors } = vi.hoisted(() => ({
+  claude_sinks: [] as BackendEventSink[],
   claude_launches: [] as ClaudeAgentSdkChildLaunch[],
   antigravity_flavors: [] as { options: AntigravityLaunchOptions; flavor: AcpFlavor }[],
 }));
@@ -31,7 +33,8 @@ vi.mock('../../drivers/claude/runtime/adapter.ts', async (original) => ({
   ...(await original<typeof import('../../drivers/claude/runtime/adapter.ts')>()),
   create_claude_backend_child_factory: (launch: ClaudeAgentSdkChildLaunch) => {
     claude_launches.push(launch);
-    return () => {
+    return ({ event_sink }: { event_sink: BackendEventSink }) => {
+      claude_sinks.push(event_sink);
       throw new Error('This proof must not start Claude.');
     };
   },
@@ -115,7 +118,27 @@ test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishe
   } finally {
     rmSync(folder, { recursive: true });
   }
+  check_missing_sign_in();
 });
+/** A failed turn waits for a new sign-in only if the sign-in was the one of the home. */
+function check_missing_sign_in() {
+  const ended = (state: HomeSignInOnMachine['state'] | null, ending: 'failed' | 'completed') => {
+    const home_sign_in = state === null ? undefined : ({ state } as HomeSignInOnMachine);
+    const host = mac_host({}, 'linux', { for_agent: () => home_sign_in });
+    return [false, true].map((sign_in_needed) => {
+      const report = vi.fn(async (_turn: unknown, _event: unknown) => {});
+      const make = host.factory({ backend_key: 'claude' } as ResolvedConversationStart);
+      expect(() => make({ event_sink: { report } } as never)).toThrow('must not start');
+      void claude_sinks.at(-1)!.report(null, new TurnEnded({ ending, sign_in_needed }));
+      return (report.mock.calls[0]![1] as TurnEnded).sign_in_needed;
+    });
+  };
+  expect(ended(null, 'failed')).toEqual([false, false]);
+  expect(ended('unknown', 'failed')).toEqual([false, false]);
+  expect(ended('signed_in', 'failed')).toEqual([false, true]);
+  expect(ended('signed_out', 'failed')).toEqual([true, true]);
+  expect(ended('signed_out', 'completed')).toEqual([false, false]);
+}
 
 test('a CLAUDE_CONFIG_DIR that is set goes to Claude unchanged, except the default folder on Linux', () => {
   const configured = '/synthetic/configured-claude';

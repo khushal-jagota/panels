@@ -773,7 +773,10 @@ it('ends a turn without a prompt id, and a cancelled turn, on a result that name
   });
   result('refused-key', [], { is_error: true, api_error_status: 401 });
   await vi.waitFor(() => expect(turn_endings).toHaveLength(3));
-  expect(turn_endings[2]!.error_summary).toContain('Claude needs a new key');
+  expect(turn_endings[2]).toMatchObject({
+    error_summary: 'Claude needs a new key.',
+    sign_in_needed: true,
+  });
   await child.stop();
 });
 

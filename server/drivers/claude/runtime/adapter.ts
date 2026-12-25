@@ -753,6 +753,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
             ending === ConversationTurnEnding.failed && turn.rate_limited
               ? claude_account_limit(this.rate_limit_info, new Date())
               : null,
+          sign_in_needed: ending === ConversationTurnEnding.failed && turn.sign_in_refused,
         }),
       );
     } finally {
@@ -1013,9 +1014,10 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       message.terminal_reason === 'aborted_tools'
     ) {
       await this.end_turn(turn, ConversationTurnEnding.interrupted, null);
-    } else if (message.is_error)
+    } else if (message.is_error) {
+      turn.sign_in_refused = message.api_error_status === 401;
       await this.end_turn(turn, ConversationTurnEnding.failed, this.result_error_summary(message));
-    else {
+    } else {
       await this.events.flush_replies(turn);
       await this.end_turn(turn, ConversationTurnEnding.completed, null);
     }

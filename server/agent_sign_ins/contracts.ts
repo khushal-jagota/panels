@@ -46,6 +46,8 @@ export interface OfferedAgent {
 export interface HomeSignIn {
   /** Inside a read or a write, give its `sql`. */
   view(sql?: ReadSql): HomeSignInView;
+  /** When a person last signed in, or 0. A renewal does not change it. */
+  signed_in_at_ms(sql?: ReadSql): number;
   facts(): HomeSignInFacts;
   sign_out(): Promise<void>;
   material(): Promise<AgentSignInMaterial>;

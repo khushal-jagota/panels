@@ -33,6 +33,7 @@ A problem is on the Ticket or the Manager, in the field `cloud`. The kinds are i
 - **Work that is not pushed** keeps the box. The home looks again after the agent worked. A person can also delete the box with its work, after they saw the list. The home checks again directly before that, and refuses if the list changed.
 - **A lost box** is one that the seller says does not exist. The home makes no new one by itself. A person decides, and the work then starts again from what is pushed.
 - **The account is gone.** A person can disconnect an account that is signed out, also while it has boxes, because they can lose it for ever. Its boxes stay at the seller. A Ticket that had one shows a lost box, and a finished Ticket lets go of it. An active account cannot be disconnected before its boxes are deleted.
+- **A turn failed without a sign-in of the home.** The Ticket or the Manager shows that the agent needs a new sign-in. The box can sleep. After the new sign-in, the agent gets one message that tells it to go on, one time for each failed turn. If someone wrote to the agent after the failure, the home sends nothing. An agent that reviews a Ticket gets no such message, because the User or the Manager takes over its review.
 - **The link breaks while the box is not marked as asleep.** The home opens it again, because the box can hold a result.
 - **A step fails again and again.** If no problem is shown, the stall checker gives the alarm `cloud_computer_failing` after three minutes.
 
