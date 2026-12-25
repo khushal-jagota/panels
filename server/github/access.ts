@@ -1,32 +1,32 @@
-/** Which GitHub account one request of `git` or `gh` uses, and if it can go out now. */
+/** One request of `git` or `gh`: which account, the question, and what the program hears. */
 import type { Readable } from 'node:stream';
 import type { OutgoingHttpHeaders, ServerResponse } from 'node:http';
+import { connected_accounts } from '../connections/connected.ts';
+import type { ConnectedAccount } from '../connections/connected.ts';
+import { NO_ANSWER, NO_ANSWER_MESSAGE } from '../connections/contracts.ts';
+import type { Acted, ConnectorOutcome } from '../connections/contracts.ts';
+import type { ConnectionOperations } from '../connections/service.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
+import { HttpError } from '../core/http/errors.ts';
 import { is_record } from '../core/records.ts';
 import type { TicketPullRequest } from '../executor/wire.generated.ts';
-import type { ConnectorOutcome } from '../connections/connector/client.ts';
-import type { Accounts } from '../connections/accounts/index.ts';
-import type { Permissions, Permit } from '../connections/permissions/index.ts';
-import { NO_ANSWER, NO_ANSWER_MESSAGE } from '../connections/contracts.ts';
 import { github_no_access, github_not_connected } from '../ticket_workspaces/start_failures.ts';
-import { authorization, type GitHubClient } from './client.ts';
+import { AccountChoice } from './account_choice.ts';
+import { authorization } from './client.ts';
+import type { GitHubAnswer, GitHubClient } from './client.ts';
 import * as data from './data.ts';
-import type { GitHubAccount } from './data.ts';
 import type { AccountRepository } from './contracts.ts';
-import { graphql_facts } from './logic/request.ts';
 import type { JudgedRequest } from './logic/request.ts';
 import { PROGRAM_TOOLS, tools_of } from './logic/tools.ts';
 import { ticket_pull_requests, ticket_pull_requests_question } from './pull_requests.ts';
 import type { RelayRequest } from './relay/contracts.ts';
-import { HomeGitHubRelay } from './relay/home.ts';
-import type { RelayDecision } from './relay/home.ts';
+import type { HeldAnswer, HomeGitHubRelay, Refusal, SendWithLogin } from './relay/home.ts';
 
 const NO_REFUSAL = { status: null, retry_after: null, link: null };
-const KNOWN_ACCESS_MS = 10 * 60 * 1000;
-const refused = (message: string, status = 403): RelayDecision => ({
-  state: 'refused',
+const NO_ACCESS = [401, 403, 404];
+const refused = (message: string, status = 403): Refusal => ({
   status,
   message: `Regular Staff: ${message}`,
 });
@@ -41,16 +41,20 @@ export interface GitHubAccessRuntime {
   readonly database: Database;
   readonly client: GitHubClient;
   readonly relay: HomeGitHubRelay;
-  readonly permissions: Pick<Permissions, 'ask' | 'for_regular_staff'>;
-  readonly accounts: Pick<Accounts, 'program_login_for' | 'mark_signed_out' | 'request_sign_in'>;
+  readonly connections: Pick<ConnectionOperations, 'use' | 'ask_for_sign_in'>;
 }
 
 export class HomeGitHubAccess {
   private readonly runtime: GitHubAccessRuntime;
-  private readonly known_access = new Map<string, { account_id: string; until: number }>();
-  private readonly known_names = new Map<string, { name: string; until: number }>();
+  private readonly choice: AccountChoice;
   constructor(runtime: GitHubAccessRuntime) {
     this.runtime = runtime;
+    const { client, database } = runtime;
+    this.choice = new AccountChoice({
+      client,
+      facts: data.choice_facts(database),
+      with_login: (account, ask) => this.with_login(account, ask),
+    });
   }
   async serve(
     caller: GitHubCaller,
@@ -63,241 +67,139 @@ export class HomeGitHubAccess {
       request,
       source,
       response,
-      async (judged, body) => {
+      async (judged, body, send) => {
         try {
-          return await this.decide(caller, request, judged, body);
+          return await this.answer(caller, request, judged, body, send);
         } catch (error) {
-          if (error instanceof PlannerError) return refused(error.message);
+          // Both come before anything goes to GitHub, also when the home pauses or stops.
+          if (error instanceof PlannerError || error instanceof HttpError)
+            return refused(error.message);
           throw error;
         }
       },
       headers,
     );
   }
-  private async decide(
+  /** Null when the program got the answer of GitHub. */
+  private async answer(
     caller: GitHubCaller,
     request: RelayRequest,
     judged: JudgedRequest,
     body: Buffer | null,
-  ): Promise<RelayDecision> {
-    const { permissions } = this.runtime;
-    const { account, repository } = await this.choose(caller, request, judged, body);
+    send: SendWithLogin,
+  ): Promise<Refusal | null> {
+    const { ctx, ticket_id } = caller;
+    const { account, repository } = await this.choice.choose(ticket_id, request, judged, body);
     if (account?.state !== 'active')
-      return await this.without_login(caller, request, judged, repository, account);
-    if (caller.ctx === null) {
-      if (judged.kind !== 'read')
-        return refused('only an agent or a command can change something on GitHub.');
-      return this.run(
-        request,
-        account,
-        await this.own_read(account, shown(request, judged, repository)),
-        caller,
-        repository,
-      );
-    }
+      return await this.without_login(ctx, request, judged, repository, account, send);
+    if (ctx === null && judged.kind !== 'read')
+      return refused('only an agent or a command can change something on GitHub.');
     const sent = home_can_send(request, judged, repository, body);
-    const answer = await permissions.ask({
-      ctx: caller.ctx,
-      account_id: account.account_id,
-      actions: tools_of(judged),
-      input: sent ?? shown(request, judged, repository),
-      after_allow: sent ? 'home_does_it' : 'agent_repeats_it',
-    });
-    if (answer.state === 'run')
-      return this.run(request, account, answer.permit, caller, repository);
-    if (answer.state === 'blocked') return refused(answer.reason);
-    return refused(
-      `The User must allow this. Card ${answer.card_id} waits in the chat. ` +
-        (sent
-          ? 'After the answer, Regular Staff does it one time and sends you the result. Do not send it again.'
-          : 'After the answer you get a message. Then do the same again.'),
-    );
-  }
-  private run(
-    request: RelayRequest,
-    account: GitHubAccount,
-    permit: Permit,
-    caller: GitHubCaller,
-    repository: string | null,
-  ): RelayDecision {
-    const login = this.runtime.accounts.program_login_for(permit);
-    return {
-      state: 'run',
-      authorization: authorization(request.host, login),
-      explain: async (status) => {
-        if (status === 401 && !(await this.runtime.client.login_works(login))) {
-          this.runtime.accounts.mark_signed_out(account.account_id);
-          if (caller.ctx === null) return repository && this.not_connected(repository);
-          return `Regular Staff: ${await this.ask_for_sign_in(caller.ctx, repository, account)}`;
-        }
-        return caller.ctx === null && repository
-          ? github_no_access(repository, account.name ?? 'GitHub')
-          : null;
-      },
+    const pass = async (answer: HeldAnswer): Promise<Refusal | null> => {
+      // A checkout reads one line of words, and not the page of GitHub.
+      if (ctx === null && repository && NO_ACCESS.includes(answer.status))
+        return {
+          status: answer.status,
+          message: github_no_access(repository, account.name ?? 'GitHub'),
+        };
+      await answer.pass_on();
+      return null;
     };
+    const used = await this.runtime.connections.use(
+      ctx,
+      {
+        account_id: account.account_id,
+        tools: tools_of(judged),
+        input: sent ?? shown(request, judged, repository),
+        after_allow: sent ? 'home_does_it' : 'agent_repeats_it',
+        sign_in_reason: reason_for(repository),
+      },
+      async (login): Promise<Acted<Refusal | null>> => {
+        const answer = await send(authorization(request.host, login));
+        return answer.status === 401
+          ? { signed_in: false, pass_on: () => pass(answer) }
+          : { signed_in: true, value: await pass(answer) };
+      },
+    );
+    switch (used.state) {
+      case 'done':
+        return used.value;
+      case 'blocked':
+        return refused(used.reason);
+      case 'signed_out':
+        return ctx === null && repository
+          ? { status: 401, message: this.not_connected(repository) }
+          : refused(used.message, 401);
+      case 'waiting':
+        return refused(
+          `The User must allow this. Card ${used.card_id} waits in the chat. ` +
+            (sent
+              ? 'After the answer, Regular Staff does it one time and sends you the result. Do not send it again.'
+              : 'After the answer you get a message. Then do the same again.'),
+        );
+    }
   }
   /** Public code opens without a login. Everything else waits for the person. */
   private async without_login(
-    { ctx }: GitHubCaller,
+    ctx: RequestContext | null,
     request: RelayRequest,
     judged: JudgedRequest,
     repository: string | null,
-    account: GitHubAccount | null,
-  ): Promise<RelayDecision> {
-    if (judged.kind !== 'read' || request.host !== 'github.com')
-      return refused(await this.ask_for_sign_in(ctx, repository, account));
-    return {
-      state: 'run',
-      authorization: null,
-      explain: async () =>
-        ctx === null
-          ? repository && this.not_connected(repository)
-          : `Regular Staff: ${await this.ask_for_sign_in(ctx, repository, account)}`,
-    };
-  }
-  private async ask_for_sign_in(
-    ctx: RequestContext | null,
-    repository: string | null,
-    account: GitHubAccount | null,
-  ): Promise<string> {
-    if (ctx?.conversationId == null) return 'GitHub is signed out. The User must sign in to it.';
-    await this.runtime.accounts.request_sign_in(
-      ctx,
-      'github',
-      repository ? `To work with ${repository}` : 'To work with GitHub',
-      account?.account_id ?? null,
-    );
-    return 'GitHub is signed out, and the User has the request in the chat. You get a message after the sign-in. Then do this again.';
+    account: ConnectedAccount | null,
+    send: SendWithLogin,
+  ): Promise<Refusal | null> {
+    const ask = async (): Promise<string> =>
+      await this.runtime.connections.ask_for_sign_in(
+        ctx,
+        'github',
+        reason_for(repository),
+        account?.account_id ?? null,
+      );
+    if (judged.kind !== 'read' || request.host !== 'github.com') return refused(await ask());
+    const answer = await send(null);
+    if (!NO_ACCESS.includes(answer.status)) {
+      await answer.pass_on();
+      return null;
+    }
+    const { status } = answer;
+    return ctx === null && repository
+      ? { status, message: this.not_connected(repository) }
+      : refused(await ask(), status);
   }
   private not_connected(repository: string): string {
     this.runtime.database.write((tx) => data.repository_needs_sign_in(tx, repository));
     return github_not_connected(repository);
   }
-
-  // Which account
-
-  /**
-   * The account that the agent named. Then the account that the repository was added from. Then one
-   * that can open the repository. Then the account of the agent's Project, or else the first.
-   */
-  private async choose(
-    caller: GitHubCaller,
-    request: RelayRequest,
-    judged: JudgedRequest,
-    body: Buffer | null,
-  ): Promise<{ account: GitHubAccount | null; repository: string | null }> {
-    const { database } = this.runtime;
-    const accounts = database.read(data.github_accounts);
-    const by_id = (id: string | null) => accounts.find(({ account_id }) => account_id === id);
-    const facts = request.path.startsWith('/graphql') ? graphql_facts(body) : null;
-    const active = accounts.filter(({ state }) => state === 'active');
-    let repository = judged.repository ?? facts?.repository ?? null;
-    if (judged.repository_id !== null)
-      repository = await this.repository_with_id(judged.repository_id, active);
-    if (request.account !== null) {
-      const wanted = request.account.toLowerCase();
-      const named =
-        by_id(request.account) ?? accounts.find(({ name }) => name?.toLowerCase() === wanted);
-      if (!named)
-        throw new PlannerError(
-          'not_found',
-          `There is no GitHub account ${request.account}. \`panels service list\` shows the accounts.`,
-        );
-      return { account: named, repository };
-    }
-    const { project_id, project_account } = database.read((sql) => {
-      const project_id = caller.ticket_id && data.project_of_ticket(sql, caller.ticket_id);
-      const [main] = caller.ticket_id ? data.repositories_of_ticket(sql, caller.ticket_id) : [];
-      const kept = main ? data.account_of_repository(sql, main, project_id) : null;
-      return { project_id, project_account: by_id(kept) };
-    });
-    const usual = project_account?.state === 'active' ? project_account : active[0];
-    const order = [...new Set([...(usual ? [usual] : []), ...active])];
-    if (repository === null && facts?.ids.length && accounts.length > 1)
-      for (const account of order) {
-        repository = await this.with_login(account, (login) =>
-          this.runtime.client.repository_of_nodes(login, facts.ids),
-        );
-        if (repository !== null) break;
-      }
-    if (repository !== null) {
-      const name = repository;
-      // Its own account counts also when it is signed out, so that no other person acts there.
-      const { kept, in_project } = database.read((sql) => ({
-        kept: by_id(data.account_of_repository(sql, name, project_id)),
-        in_project: data.is_project_repository(sql, name),
-      }));
-      if (kept) return { account: kept, repository };
-      if (in_project || accounts.length > 1) {
-        const able = await this.account_that_opens(name, order);
-        if (able && in_project)
-          database.write((tx) => data.keep_account_of_repository(tx, name, able.account_id));
-        if (able) return { account: able, repository };
-      }
-    }
-    return { account: project_account ?? usual ?? accounts[0] ?? null, repository };
-  }
-  private async repository_with_id(
-    id: string,
-    accounts: readonly GitHubAccount[],
-  ): Promise<string | null> {
-    const known = this.known_names.get(id);
-    if (known && known.until > Date.now()) return known.name;
-    for (const account of accounts) {
-      const name = await this.with_login(account, (login) =>
-        this.runtime.client.repository_of_id(login, id),
-      );
-      if (name === null) continue;
-      this.known_names.set(id, { name, until: Date.now() + KNOWN_ACCESS_MS });
-      return name;
-    }
-    return null;
-  }
-  /** One that can push goes before one that can only read, because both can open public code. */
-  private async account_that_opens(
-    repository: string,
-    order: readonly GitHubAccount[],
-  ): Promise<GitHubAccount | undefined> {
-    const key = repository.toLowerCase();
-    const known = this.known_access.get(key);
-    const still = order.find(({ account_id }) => account_id === known?.account_id);
-    if (still && known!.until > Date.now()) return still;
-    const access = await Promise.all(
-      order.map((account) =>
-        this.with_login(account, (login) => this.runtime.client.access(login, repository)),
-      ),
-    );
-    const place = access.findIndex((found) => found?.push);
-    const found = order[place >= 0 ? place : access.findIndex((item) => item !== null)];
-    if (found)
-      this.known_access.set(key, {
-        account_id: found.account_id,
-        until: Date.now() + KNOWN_ACCESS_MS,
-      });
-    return found;
-  }
   /** For a read that no agent asked for. */
-  private own_read(account: GitHubAccount, input: Record<string, unknown>): Promise<Permit> {
-    return this.runtime.permissions.for_regular_staff(
-      account.account_id,
-      [PROGRAM_TOOLS.read.tool],
-      input,
-    );
-  }
   private async with_login<T>(
-    account: GitHubAccount,
-    use: (login: string) => Promise<T>,
+    { account_id }: ConnectedAccount,
+    ask: (login: string) => Promise<T>,
   ): Promise<T> {
-    return await use(this.runtime.accounts.program_login_for(await this.own_read(account, {})));
+    const used = await this.runtime.connections.use(
+      null,
+      {
+        account_id,
+        tools: [PROGRAM_TOOLS.read.tool],
+        input: {},
+        after_allow: 'agent_repeats_it',
+        sign_in_reason: reason_for(null),
+      },
+      async (login) => ({ signed_in: true, value: await ask(login) }),
+    );
+    if (used.state !== 'done') throw new PlannerError('validation', 'GitHub is signed out.');
+    return used.value;
   }
 
   // Regular Staff's own use
 
+  private active_accounts(): ConnectedAccount[] {
+    return this.runtime.database
+      .read((sql) => connected_accounts(sql, 'github'))
+      .filter(({ state }) => state === 'active');
+  }
   /** The repositories of each connected account, with the account that a new Project keeps. */
   async repositories(): Promise<AccountRepository[]> {
-    const accounts = this.runtime.database
-      .read(data.github_accounts)
-      .filter(({ state }) => state === 'active');
+    const accounts = this.active_accounts();
     if (accounts.length === 0)
       throw new PlannerError('validation', 'GitHub is not connected. Connect it in Connections.');
     const lists = await Promise.all(
@@ -316,9 +218,7 @@ export class HomeGitHubAccess {
   }
   /** What each connected account finds, or null when GitHub did not answer one of them. */
   async pull_requests(ticket_id: string): Promise<TicketPullRequest[] | null> {
-    const accounts = this.runtime.database
-      .read(data.github_accounts)
-      .filter(({ state }) => state === 'active');
+    const accounts = this.active_accounts();
     if (accounts.length === 0) return null;
     const body = ticket_pull_requests_question(ticket_id);
     const answers = await Promise.all(
@@ -335,11 +235,19 @@ export class HomeGitHubAccess {
     }
     return [...found.values()];
   }
-  /** Sends a change of `gh` that the person allowed after the program ended. */
-  perform = async (permit: Permit): Promise<ConnectorOutcome> => {
-    const { input } = permit;
-    const login = this.runtime.accounts.program_login_for(permit);
-    const sent = this.runtime.client.call(login, {
+}
+
+const reason_for = (repository: string | null): string =>
+  repository ? `To work with ${repository}` : 'To work with GitHub';
+
+/** Sends a change of `gh` that the person allowed after the program ended. */
+export async function send_allowed(
+  client: Pick<GitHubClient, 'call'>,
+  login: string,
+  input: Readonly<Record<string, unknown>>,
+): Promise<Acted<ConnectorOutcome>> {
+  const answer = await client
+    .call(login, {
       host: String(input.host),
       method: String(input.method),
       path: String(input.path),
@@ -348,35 +256,40 @@ export class HomeGitHubAccess {
         : input.body == null
           ? {}
           : { body: JSON.stringify(input.body) }),
-    });
-    const answer = await sent.catch(() => null);
-    if (answer === null)
-      return { ok: false, ...NO_REFUSAL, code: NO_ANSWER, message: NO_ANSWER_MESSAGE };
-    let result: unknown = answer.text;
-    try {
-      result = JSON.parse(answer.text);
-    } catch {
-      // Some answers are empty or plain text.
-    }
-    const errors = is_record(result) && Array.isArray(result.errors) ? result.errors : [];
-    // GraphQL says 200 also when it refused the change.
-    if (answer.status < 400 && !(String(input.path).startsWith('/graphql') && errors.length))
-      return { ok: true, data: result };
-    const [first] = errors as Array<{ message?: unknown }>;
+    })
+    .catch(() => null);
+  if (answer === null)
     return {
-      ok: false,
-      ...NO_REFUSAL,
-      status: answer.status,
-      code: 'github_refused',
-      message: String(
-        (is_record(result) ? result.message : null) ??
-          first?.message ??
-          `GitHub answered ${answer.status}.`,
-      ),
+      signed_in: true,
+      value: { ok: false, ...NO_REFUSAL, code: NO_ANSWER, message: NO_ANSWER_MESSAGE },
     };
+  const value = outcome_of(String(input.path), answer);
+  return answer.status === 401
+    ? { signed_in: false, pass_on: () => value }
+    : { signed_in: true, value };
+}
+function outcome_of(path: string, { status, text }: GitHubAnswer): ConnectorOutcome {
+  let result: unknown = text;
+  try {
+    result = JSON.parse(text);
+  } catch {
+    // Some answers are empty or plain text.
+  }
+  const errors = is_record(result) && Array.isArray(result.errors) ? result.errors : [];
+  // GraphQL says 200 also when it refused the change.
+  if (status < 400 && !(path.startsWith('/graphql') && errors.length))
+    return { ok: true, data: result };
+  const [first] = errors as Array<{ message?: unknown }>;
+  return {
+    ok: false,
+    ...NO_REFUSAL,
+    status,
+    code: 'github_refused',
+    message: String(
+      (is_record(result) ? result.message : null) ?? first?.message ?? `GitHub answered ${status}.`,
+    ),
   };
 }
-
 /** The whole request, when the home can send it again itself. A file or a push it cannot. */
 function home_can_send(
   { host, method, path }: RelayRequest,
