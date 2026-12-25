@@ -20,9 +20,10 @@ You also need an account with an AI company, such as Claude or ChatGPT. See [[AI
 
 You need a Mac with Apple silicon and macOS 15 or newer.
 
-1. [Download the Mac app](https://github.com/khushal-jagota/panels/releases/latest). The file to take ends in **.dmg**. It still has the older name, Panels.
-2. Open the app. It asks where Regular Staff should live. Choose **This Mac**.
-3. Wait. The app downloads the home, about 800 MB, and installs it. This can take a few minutes.
+1. [Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg). The file has the older name, Panels.
+2. Open it and start the app. Press **Set up**.
+3. The app asks where Regular Staff should live. Choose **This Mac**.
+4. Wait. The app downloads about 800 MB and sets up everything itself. This can take a few minutes.
 
 You need no terminal.
 
@@ -30,7 +31,7 @@ You need no terminal.
 
 You need a server with an Intel or AMD processor, Ubuntu 24.04 or Debian 13, 2 GB of memory and 9 GB of free disk. You also need a [Tailscale](https://tailscale.com) account, a private network for your own devices. It is how you reach the server safely. See [[Your other devices]].
 
-In the Mac app, choose **My server + this Mac**. Give the server's address and password, or leave the password empty if your Mac already has a key for the server. The app installs the home, adds the server to your Tailscale account and opens it. It does not save the password.
+In the Mac app, press **Set up** and choose **My server + this Mac**. Give the server's address and password, or leave the password empty if your Mac already has a key for the server. The app installs the home, adds the server to your Tailscale account and opens it. It does not save the password.
 
 If you have no Mac, the [install notes](https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md) give one command to run on the server.
 
@@ -48,4 +49,4 @@ The Mac app itself can also install its own new version when you quit it.
 
 ## To remove it
 
-This version has no button that removes a home from your computer. The [install notes](https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md#stop-restart-and-backup) give the steps.
+This version has no button that removes a home from your computer.
