@@ -1,24 +1,33 @@
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { PrivateTexts } from '../connections/private_texts.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import { AgentSignIns, uses_home_sign_ins } from './index.ts';
 import { TOKEN_SECONDS, open_test_openai } from './testing/openai.ts';
+import { open_test_program } from './testing/program.ts';
 
 let openai: Awaited<ReturnType<typeof open_test_openai>>;
-let now = Date.now();
+let program: ReturnType<typeof open_test_program>;
+let now = 0;
 /** What the company of a key answers to a test. */
 let company: () => Response | Promise<Response>;
 let tests: Request[] = [];
 beforeEach(async () => {
+  now = Date.now();
+  program = open_test_program();
   openai = await open_test_openai(() => now);
 });
-afterEach(() => openai.close());
+afterEach(() => {
+  openai.close();
+  program.close();
+});
 
 function home() {
   const database = fixture();
   const texts = new PrivateTexts(database, fixture_path(database), () => 1);
-  const sign_ins = new AgentSignIns(database, texts, {
+  const sign_ins = new AgentSignIns(database, texts, program.host, {
     now_ms: () => now,
     openai: openai.addresses,
     send: async (address, init) => {
@@ -27,19 +36,24 @@ function home() {
     },
   });
   const machine_id = database.read(home_machine_id);
-  const sign_in = () => {
-    const address = sign_ins.start('codex', { another_account: false });
+  const sign_in = async () => {
+    const address = await sign_ins.start('codex', { another_account: false });
     return sign_ins.finish('codex', openai.person_signs_in(address));
   };
-  return { database, sign_ins, machine_id, sign_in };
+  /** The program of the agent signs in and keeps it. */
+  const program_signs_in = async () => {
+    const address = await sign_ins.start('opencode', { another_account: false });
+    return sign_ins.finish('opencode', program.person_signs_in(address));
+  };
+  return { database, sign_ins, machine_id, sign_in, program_signs_in };
 }
 
 // Risk: two renewals at one time use up the lasting sign-in, a machine without the mark gets a
 // token, or a token or a key is readable in the database.
 test('one sign-in gives each marked machine a token, and one renewal serves all that ask', async () => {
-  const { database, sign_ins, machine_id } = home();
-  const older = openai.person_signs_in(sign_ins.start('codex', { another_account: false }));
-  const newest = sign_ins.start('codex', { another_account: false });
+  const { database, sign_ins, machine_id, program_signs_in } = home();
+  const older = openai.person_signs_in(await sign_ins.start('codex', { another_account: false }));
+  const newest = await sign_ins.start('codex', { another_account: false });
   await expect(sign_ins.finish('codex', older)).rejects.toThrow('from another sign-in');
   expect(sign_ins.list()[0]).toMatchObject({ state: 'none' });
   expect(await sign_ins.finish('codex', openai.person_signs_in(newest))).toEqual({
@@ -85,16 +99,39 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
     ends_in_ms: null,
   });
 
+  // Risk: the files of a program are open to others, or stay after a sign-out.
+  const { folder } = program.host;
+  program.order({ token_seconds: 120 });
+  expect(await program_signs_in()).toEqual({
+    state: 'signed_in',
+    account_label: 'person@example.invalid',
+  });
+  const own = join(folder, 'opencode');
+  expect(readdirSync(folder)).toEqual(['opencode']);
+  expect(statSync(own).mode & 0o777).toBe(0o700);
+  for (const entry of readdirSync(own, { recursive: true, withFileTypes: true }))
+    if (entry.isFile())
+      expect(statSync(join(entry.parentPath, entry.name)).mode & 0o777).toBe(0o600);
+  program.order({ token_seconds: 3600 });
+  const renewals = program.calls('models');
+  const given = await Promise.all([1, 2, 3].map(() => sign_ins.material('opencode', machine_id)));
+  expect(program.calls('models')).toBe(renewals + 1);
+  expect(new Set(given.map(({ secret }) => secret)).size).toBe(1);
+  openai.state.secrets.push(given[0]!.secret);
+
   const saved = JSON.stringify(
     database.read((sql) => sql.all('SELECT * FROM connection_private_texts')),
   );
   for (const secret of [...openai.state.secrets, 'invented-key'])
     expect(saved).not.toContain(secret);
   // The browser of the person runs on the home, so the answer comes by itself.
-  const back = openai.person_signs_in(sign_ins.start('codex', { another_account: false }));
+  const back = openai.person_signs_in(await sign_ins.start('codex', { another_account: false }));
   expect(await (await fetch(back)).text()).toContain('You are signed in');
-  expect((await sign_ins.material('codex', machine_id)).secret).toBe(openai.state.secrets[4]);
+  expect((await sign_ins.material('codex', machine_id)).secret).toBe(openai.state.secrets[5]);
   await expect(fetch(back)).rejects.toThrow();
+  await sign_ins.sign_out('opencode');
+  expect(program.calls('auth logout openai login')).toBe(1);
+  expect(existsSync(own)).toBe(false);
   await sign_ins.sign_out('codex');
   expect(sign_ins.list()[0]).toMatchObject({ state: 'ended', task_count: 0 });
 });
@@ -103,7 +140,7 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
 // tried again and again.
 test('a fault of a company keeps the sign-in, and a refused one asks for a person', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const { database, sign_ins, machine_id, sign_in } = home();
+  const { database, sign_ins, machine_id, sign_in, program_signs_in } = home();
   database.write((tx) => sign_ins.use_on(tx, machine_id));
   await sign_in();
   const { secret, renew_in_ms, ends_in_ms } = await sign_ins.material('codex', machine_id);
@@ -156,6 +193,30 @@ test('a fault of a company keeps the sign-in, and a refused one asks for a perso
   company = () => Response.json({ data: [] });
   await sign_ins.save_key('claude', 'other-key');
   expect((await ask()).secret).toBe('other-key');
-  for (const token of [...openai.state.secrets, 'invented-key', 'other-key'])
+
+  // The home must have the program of the agent, in a version that can sign in.
+  await expect(sign_ins.start('pi_coding_agent', { another_account: false })).rejects.toThrow(
+    'Pi is not installed on the home.',
+  );
+  now = Date.now();
+  program.order({ version: '1.19.6' });
+  await expect(program_signs_in()).rejects.toThrow('The home has OpenCode 1.19.6. Update it');
+  program.order({ version: '2.6.7', token_seconds: 200 });
+  await program_signs_in();
+  program.order({ renewal: 'broken' });
+  const borrowed = () => sign_ins.material('opencode', machine_id);
+  const present = await borrowed();
+  expect((await borrowed()).secret).toBe(present.secret);
+  expect(program.calls('models')).toBe(2);
+  now += 201_000;
+  await expect(borrowed()).rejects.toMatchObject({ code: 'retry_later' });
+  program.order({ renewal: 'refused' });
+  now += 31_000;
+  await expect(borrowed()).rejects.toMatchObject({ code: 'agent_sign_in_needed' });
+  expect(sign_ins.list().find(({ backend_key }) => backend_key === 'opencode')).toMatchObject({
+    state: 'ended',
+    company: 'ChatGPT',
+  });
+  for (const token of [...openai.state.secrets, present.secret, 'invented-key', 'other-key'])
     expect(JSON.stringify(warn.mock.calls)).not.toContain(token);
 });
