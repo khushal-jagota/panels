@@ -20,7 +20,7 @@ Coding brings a Manager that splits your idea into pieces, gives each one to a [
 | Planner | Splits a large piece of work into smaller ones. |
 | Initiative reviewer | Checks that the finished parts work as one. |
 
-And it brings rules for what the Manager must ask you about. You decide what the work is for and how it looks, and the Manager decides how it works. Before a step that is hard to take back, such as a release, its rules tell it to stop and ask you.
+And it brings rules for what the Manager must ask you about. You decide what the work is for and how it looks, and the Manager decides how it works. Before a release, or another step that is hard to take back, it asks you.
 
 ## Add it
 
