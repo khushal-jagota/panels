@@ -17,6 +17,8 @@ export const pi_driver: AgentDriver<null> = {
       isolated_directory_name: 'pi',
       skills: { directory: 'skills', form: 'links' },
     },
+    // The login is in `auth.json`.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_PI_EXECUTABLE'],
     reserved_environment_prefixes: ['PI_'],
     cli_floor: {

@@ -49,7 +49,7 @@
   }
 
   let sheet: BackendSignInSheet;
-  const ports = createSheetPorts(() => watch.read(true));
+  const ports = createSheetPorts(() => watch.read(true), undefined);
   function signIn(driver: DriverPresentation, snapshot: BackendSnapshot): void {
     if (!machine) return;
     watch.start(driver.driver_kind);

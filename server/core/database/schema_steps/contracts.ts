@@ -1,3 +1,5 @@
+import { agent_accounts_step } from './ts_20270216_agent_accounts.ts';
+import { account_readings_step } from './ts_20270215_account_readings.ts';
 import { ticket_sources_step } from './ts_20261221_ticket_sources.ts';
 /** TypeScript schema steps: an ordered chain on top of the frozen Python baseline. */
 import { open_backend_keys_step } from './ts_0001_open_backend_keys.ts';
@@ -247,6 +249,8 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   connection_keys_step,
   github_connection_step,
   check_waits_step,
+  account_readings_step,
+  agent_accounts_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

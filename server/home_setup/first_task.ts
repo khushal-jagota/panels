@@ -137,7 +137,12 @@ function waits_for(sql: ReadSql): FirstTask['waits_for'] {
 const boss_agent = (sql: ReadSql): string =>
   read_chief_settings(sql).launch_defaults.employee_backend;
 function is_ready(sql: ReadSql, key: string): boolean {
-  const card = stored_catalog(sql, home_machine_id(sql), require_conversation_backend_key(key));
+  const card = stored_catalog(
+    sql,
+    home_machine_id(sql),
+    require_conversation_backend_key(key),
+    null,
+  );
   return card !== null && agent_is_ready(card);
 }
 interface RecordedSend {

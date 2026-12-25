@@ -17,6 +17,8 @@ export const mastracode_driver: AgentDriver<null> = {
       isolated_directory_name: 'mastracode',
       skills: { directory: 'skills', form: 'links' },
     },
+    // The login is in `auth.json`.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_MASTRACODE_EXECUTABLE'],
     reserved_environment_prefixes: ['MASTRACODE_', 'MASTRA_'],
     cli_floor: {

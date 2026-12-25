@@ -55,12 +55,12 @@ import {
   createSignInReturnRoute,
 } from '../connections/routes.ts';
 import { createCredentialRequestRoutes } from '../connections/keys/requests/routes.ts';
-import { makeUsageService } from '../conversation/usage/composition.ts';
+import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
+import { refresh_route } from '../agent_accounts/routes.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
 import { UsageAccountResources } from '../conversation/backend_usage/resource_versions.ts';
 import { RecordedUsageWindows } from '../conversation/usage/recorded_windows.ts';
 import { RecordedUsageResources } from '../conversation/usage/resource_versions.ts';
-import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
@@ -126,11 +126,6 @@ export class ServerServices {
       : []),
   ]);
   readonly conversationWrites = new ConversationHttpWriteScope();
-  readonly recorded_usage = this.resources.service<RecordedUsageService>(
-    'recorded usage',
-    (value, stop) => value.stop?.(stop),
-    (value) => value.settled(),
-  );
   readonly background = this.resources.service<ComposedBackgroundService>(
     'background services',
     (value, stop) => value.close(stop),
@@ -379,10 +374,6 @@ export class ServerServices {
     );
     this.assert_startup_open();
     const conversationSystem = options.conversationSystem ?? core;
-    const usage =
-      options.createUsageService?.(context) ?? makeUsageService(config, { now: () => clock.now() });
-    this.recorded_usage.own(usage);
-    this.assert_startup_open();
     if (core)
       areas.bindRuntimeFacts(async (conversation_id) => ({
         running: await core.is_running(conversation_id),
@@ -412,7 +403,6 @@ export class ServerServices {
       conversation_http,
       backendServices,
       conversationSystem,
-      usage,
       testContext,
     };
   }
@@ -483,7 +473,6 @@ export class ServerServices {
       conversation_http,
       backendServices,
       conversationSystem,
-      usage,
       testContext,
     } = conversation;
     const { media_lifetime, request_lifetime } = this.lifetime;
@@ -496,6 +485,16 @@ export class ServerServices {
     this.assert_startup_open();
     const background = this.create_background(testContext, environments);
     const application_ready = begin_startup_phase('HTTP composition');
+    const usage: UsageHttpRuntime = {
+      conversation_runtime_available: conversationSystem !== undefined,
+      backend_state: backendServices.backend_state,
+      backend_ids: backendServices.backend_ids,
+      machine_backends: options.createUsageControls?.(context) ?? backendServices.machine_backends,
+      recorded_windows: this.recorded_usage_windows,
+      announce: () => changes.emit(),
+      run: async (operation) => await conversationWrites.run(operation),
+      allowance_refresh: { backends: backendServices },
+    };
     const app = await createApp(config, {
       own_app: (created) => {
         this.app.own(created);
@@ -514,29 +513,14 @@ export class ServerServices {
           prefix: '/api/conversation',
           routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
         },
+        { prefix: '/api', routes: refresh_route(usage) },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
         {
           prefix: '/api/conversation/usage',
-          routes: createUsageRoutes({
-            conversation_runtime_available: conversationSystem !== undefined,
-            recorded_usage: {
-              readSummary: async (input) =>
-                await conversationWrites.run(() => usage.readSummary(input)),
-              refreshRates: async () => await conversationWrites.run(() => usage.refreshRates()),
-              finish_operations: (stop) => usage.finish_operations(stop),
-              settled: () => usage.settled(),
-            },
-            backend_state: backendServices.backend_state,
-            backend_ids: backendServices.backend_ids,
-            machine_backends: backendServices.machine_backends,
-            recorded_windows: this.recorded_usage_windows,
-            announce: () => changes.emit(),
-            run: async (operation) => await conversationWrites.run(operation),
-            allowance_refresh: { backends: backendServices },
-          }),
+          routes: createUsageRoutes(usage),
         },
         {
           prefix: '/api/conversation/attachment-uploads',

@@ -1,4 +1,5 @@
 import { isReviewerKind, reviewerLabel } from '../../shared/identity.ts';
+import { require_account } from '../../agent_accounts/choice.ts';
 import { agentReviewerChoice, reviewedStage } from '../../shared/agentReviewer.ts';
 import { CHIEF_ID, ORDINARY_MANAGERS, supervisor_with_id } from '../../managers/supervisors.ts';
 import { end_messages_without_conversation } from '../../message_delivery/data/messages.ts';
@@ -144,8 +145,10 @@ function review_holder(sql: ReadSql, p: Principal, id: string, manager_id: strin
 /** A new choice of an agent. A saved one stays, also when its model goes away later. */
 function usable_agent(sql: ReadSql, p: Principal, machine_id: string) {
   if (p.kind !== 'agent') return;
-  const { backend_key, model } = agentReviewerChoice(p.id)!;
-  require_usable_model(sql, require_conversation_backend_key(backend_key), model, machine_id);
+  const { backend_key, account_id = null, model } = agentReviewerChoice(p.id)!;
+  const program = require_conversation_backend_key(backend_key);
+  require_account(sql, program, account_id);
+  require_usable_model(sql, program, model, machine_id, account_id);
 }
 export const TICKET_STORED_COLUMNS = [
   'id',
@@ -155,6 +158,7 @@ export const TICKET_STORED_COLUMNS = [
   'employee_backend',
   'employee_launch_model',
   'employee_launch_reasoning_effort',
+  'employee_account_id',
   'stage',
   'deadline',
   'starting_branch',
@@ -237,6 +241,7 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     employee_backend: String(r.employee_backend),
     employee_launch_model: r.employee_launch_model as string | null,
     employee_launch_reasoning_effort: r.employee_launch_reasoning_effort as string | null,
+    employee_account_id: r.employee_account_id as string | null,
     stage: r.stage,
     deadline: r.deadline as string | null,
     starting_branch: r.starting_branch as string | null,
@@ -379,6 +384,8 @@ export interface CreationOptions {
   employee_launch_model?: string | null;
   /** Absent keeps the Worker type's effort; null names the model's default. */
   employee_launch_reasoning_effort?: string | null;
+  /** Absent or null: nobody named an account, so the default runs. */
+  employee_account_id?: string | null;
   model_source_is_historical?: boolean;
   blocked_by_ticket_ids?: string[] | null;
   stage_review_questions?: Record<string, string[]>;
@@ -390,7 +397,10 @@ export function requested_ticket_launch_configuration(
   worker_type: string | null,
   o: Pick<
     CreationOptions,
-    'employee_backend' | 'employee_launch_model' | 'employee_launch_reasoning_effort'
+    | 'employee_backend'
+    | 'employee_launch_model'
+    | 'employee_launch_reasoning_effort'
+    | 'employee_account_id'
   > = {},
 ): EmployeeLaunchConfiguration {
   const effort = o.employee_launch_reasoning_effort;
@@ -401,6 +411,7 @@ export function requested_ticket_launch_configuration(
     );
   const named: NamedChoice = {
     backend_key: o.employee_backend ? require_conversation_backend_key(o.employee_backend) : null,
+    account_id: o.employee_account_id ?? null,
     model: o.employee_launch_model,
     reasoning_effort: effort,
   };
@@ -411,11 +422,17 @@ export function requested_ticket_launch_configuration(
         'validation',
         'a custom Ticket without a preset requires an explicit backend and model',
       );
-    base = { backend_key: named.backend_key, model: named.model, reasoning_effort: null };
+    base = {
+      backend_key: named.backend_key,
+      account_id: null,
+      model: named.model,
+      reasoning_effort: null,
+    };
   } else {
     const profile = configured_worker_type_registry().require(worker_type).worker_profile;
     base = {
       backend_key: require_conversation_backend_key(profile.default_backend),
+      account_id: null,
       model: profile.default_model,
       reasoning_effort: profile.default_reasoning_effort ?? null,
     };
@@ -436,6 +453,7 @@ export function requested_ticket_launch_configuration(
     employee_backend: choice.backend_key,
     employee_launch_model: choice.model,
     employee_launch_reasoning_effort: choice.reasoning_effort,
+    employee_account_id: choice.account_id,
   };
 }
 export function resolve_ticket_draft_context(
@@ -450,7 +468,15 @@ export function resolve_ticket_draft_context(
   const launch_configuration = requested_ticket_launch_configuration(o.worker_type, o);
   const backend = require_conversation_backend_key(launch_configuration.employee_backend);
   const { machine_id, locale } = resolve_destination(sql, o.machine_id ?? null, backend);
-  require_usable_model(sql, backend, launch_configuration.employee_launch_model!, machine_id);
+  const { employee_account_id } = launch_configuration;
+  if (employee_account_id !== null) require_account(sql, backend, employee_account_id);
+  require_usable_model(
+    sql,
+    backend,
+    launch_configuration.employee_launch_model!,
+    machine_id,
+    employee_account_id,
+  );
   let p = o.project_id ?? null;
   const m = o.manager_id ?? CHIEF_ID;
   if (p === null) p = manager_project(sql, m);
@@ -557,7 +583,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   }
   const launch = context.launch_configuration;
   tx.run(
-    "INSERT INTO tickets (id,title,worker_type,workflow_json,employee_backend,employee_launch_model,employee_launch_reasoning_effort,stage,deadline,project_id,manager_id,recap,stage_reviewers,ceiling,ceiling_holder,conversation_id,field_values,field_approvals,pending_proposal,proposal_id,created_at,updated_at,locale,machine_id) VALUES (?,?,?,?,?,?,?,?,?,?,?, '',?,?,?,NULL,?,?,?,?,?,?,?,?)",
+    "INSERT INTO tickets (id,title,worker_type,workflow_json,employee_backend,employee_launch_model,employee_launch_reasoning_effort,employee_account_id,stage,deadline,project_id,manager_id,recap,stage_reviewers,ceiling,ceiling_holder,conversation_id,field_values,field_approvals,pending_proposal,proposal_id,created_at,updated_at,locale,machine_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, '',?,?,?,NULL,?,?,?,?,?,?,?,?)",
     [
       id,
       o.title,
@@ -566,6 +592,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       launch.employee_backend,
       launch.employee_launch_model,
       launch.employee_launch_reasoning_effort,
+      launch.employee_account_id,
       stage,
       o.deadline ?? null,
       context.project_id,
@@ -1307,6 +1334,7 @@ export function ticket_run_choice(t: EmployeeLaunchConfiguration & { id: string 
   return {
     backend_key: require_conversation_backend_key(t.employee_backend),
     model: t.employee_launch_model,
+    account_id: t.employee_account_id,
     reasoning_effort: t.employee_launch_reasoning_effort,
   };
 }
@@ -1315,6 +1343,7 @@ export function employee_launch_configuration(t: Ticket): EmployeeLaunchConfigur
     employee_backend: t.employee_backend,
     employee_launch_model: t.employee_launch_model,
     employee_launch_reasoning_effort: t.employee_launch_reasoning_effort,
+    employee_account_id: t.employee_account_id,
   };
 }
 export function employee_configuration_editable(t: Ticket): boolean {
@@ -1329,7 +1358,7 @@ export function write_employee_configuration(
 ): Ticket {
   const backend = require_conversation_backend_key(o.employee_backend);
   const t = load_ticket_for_write(tx, id);
-  require_usable_model(tx, backend, o.employee_launch_model!, t.machine_id);
+  require_usable_model(tx, backend, o.employee_launch_model!, t.machine_id, o.employee_account_id);
   const current = employee_launch_configuration(t),
     d = employee.normalize_employee_launch_configuration(current, o);
   if (equal(current, d)) return t;
@@ -1340,8 +1369,15 @@ export function write_employee_configuration(
       { ticket_id: id },
     );
   tx.run(
-    'UPDATE tickets SET employee_backend=?,employee_launch_model=?,employee_launch_reasoning_effort=?,updated_at=? WHERE id=?',
-    [d.employee_backend, d.employee_launch_model, d.employee_launch_reasoning_effort, o.now, id],
+    'UPDATE tickets SET employee_backend=?,employee_launch_model=?,employee_launch_reasoning_effort=?,employee_account_id=?,updated_at=? WHERE id=?',
+    [
+      d.employee_backend,
+      d.employee_launch_model,
+      d.employee_launch_reasoning_effort,
+      d.employee_account_id,
+      o.now,
+      id,
+    ],
   );
   return load_ticket_for_write(tx, id);
 }
@@ -1545,15 +1581,19 @@ export function write_ticket_last_chosen_configuration(
     reasoning_effort: string | null;
     now: number;
     employee_backend?: string | null;
+    /** Absent keeps the saved account. */
+    employee_account_id?: string | null;
   },
 ): boolean {
   load_ticket_for_write(tx, id);
   return !!tx.run(
-    'UPDATE tickets SET employee_backend=COALESCE(?,employee_backend),employee_launch_model=?,employee_launch_reasoning_effort=?,updated_at=? WHERE id=? AND conversation_id=?',
+    'UPDATE tickets SET employee_backend=COALESCE(?,employee_backend),employee_launch_model=?,employee_launch_reasoning_effort=?,employee_account_id=IIF(?,?,employee_account_id),updated_at=? WHERE id=? AND conversation_id=?',
     [
       o.employee_backend ?? null,
       o.model,
       o.reasoning_effort,
+      Number(o.employee_account_id !== undefined),
+      o.employee_account_id ?? null,
       o.now,
       id,
       o.expected_conversation_id,
