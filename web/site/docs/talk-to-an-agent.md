@@ -23,7 +23,9 @@ While an agent works, you choose how your message reaches it:
 
 Some agents cannot take a message in the middle of their work. With them, you see only **Queue** and **Send now**.
 
-The [[iPhone|iPhone app]] sends with **Steer** where it can. If a message has to wait, you can press **Send now** on it in the **Full** view of the chat.
+A message that waits stands above the message box. There you can send it now, change it or remove it.
+
+The [[iPhone|iPhone app]] sends with **Steer** where it can.
 
 ## Show it what you see
 
@@ -33,6 +35,6 @@ You can add files and pictures to a message. If the reset page looks wrong on yo
 
 The answer comes back as a message in the same chat, and also in [[Review]]. So you can write, and then do something else.
 
-The chat opens in **Focus**, which keeps to what you and the agent say to each other and leaves out most of the work. To see each step, choose **Full**.
+At first the chat is in **Focus**, which keeps to what you and the agent say to each other and leaves out most of the work. To see each step, choose **Full**.
 
 You can also write to a Worker that is done, for example to ask why it built something in that way. Its answer stays in its chat and does not come to Review.
