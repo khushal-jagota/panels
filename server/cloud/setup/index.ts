@@ -49,7 +49,7 @@ root="$(dirname "$0")"
 # An update of the machine code writes its new folder into the unit.
 runtime=$(sed -n 's/^Environment=.*PLAN_APP_ROOT=\\([^"]*\\)"*$/\\1/p' "$unit" 2>/dev/null | head -n 1)
 [ -f "$runtime/${LINUX_EXECUTOR_ENTRYPOINT}" ] || runtime="$root/first"
-exec "$root/node/bin/node" "$runtime/${LINUX_EXECUTOR_ENTRYPOINT}" executor link --listen "0.0.0.0:${LINK_PORT}" --socket "$root/link/home.sock"
+exec "$root/node/bin/node" "$runtime/${LINUX_EXECUTOR_ENTRYPOINT}" executor link --listen "127.0.0.1:${LINK_PORT}" --socket "$root/link/home.sock"
 LINK
 printf '%s' "$HOME"
 `;
