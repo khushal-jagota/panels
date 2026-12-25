@@ -3,6 +3,7 @@ import type {
   ConnectionCardRowBody,
   ConnectionCardWords,
 } from '../../../shared/conversationView.ts';
+import { request_words } from './request_words.ts';
 
 const PERMISSION_WORDS: Record<ConnectionPermission, string> = {
   none: 'no permissions',
@@ -26,10 +27,23 @@ export function tool_label(service: string, tool: string): string {
 }
 
 /** The web and the iPhone app both show these words as they are. */
-export function card_words({
+export function card_words(
+  body: Pick<ConnectionCardRowBody, 'card' | 'state'>,
+): ConnectionCardWords {
+  const { card } = body;
+  const request =
+    card.type === 'action'
+      ? request_words(card.input, card.tool === null)
+      : { about: null, recipients: null };
+  return { ...own_words(body), ...request };
+}
+function own_words({
   card,
   state,
-}: Pick<ConnectionCardRowBody, 'card' | 'state'>): ConnectionCardWords {
+}: Pick<ConnectionCardRowBody, 'card' | 'state'>): Omit<
+  ConnectionCardWords,
+  'about' | 'recipients'
+> {
   const who = card.account_name ?? card.service_name;
   if (card.type === 'sign_in')
     return {
