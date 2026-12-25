@@ -19,6 +19,8 @@ export const copilot_driver: AgentDriver<null> = {
       isolated_directory_name: 'copilot',
       skills: { directory: 'skills', form: 'links' },
     },
+    // Copilot can keep its login in the keychain of the computer, outside this home.
+    accounts: 'one',
     launcher_environment_names: [
       'PLAN_COPILOT_EXECUTABLE',
       'COPILOT_OFFLINE',

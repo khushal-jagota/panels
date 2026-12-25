@@ -22,7 +22,7 @@ import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
 import type { Logins } from './logins.ts';
 import { own_account_id } from './logic/account_identity.ts';
-import type { NewLogin, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
+import type { NewLogin, SignInState, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
 
 interface Attempt {
   readonly sign_in: StartedSignIn;
@@ -95,18 +95,23 @@ export class Accounts {
    * login on another machine works for long after the home goes away.
    */
   async renew_early(account_ids: ReadonlySet<string>): Promise<void> {
-    const { database, client } = this.runtime;
+    const { database, client, cards } = this.runtime;
     const logins = this.runtime.renewable_logins();
     for (const row of database.read(data.list_accounts)) {
       const login = row.state === 'active' && logins.get(row.connector_id!);
       if (!login || !account_ids.has(row.account_id)) continue;
       if (login.ends_at - this.runtime.now() * 1000 >= login.lifetime / 2) continue;
       try {
-        await this.runtime.logins.heard(
-          row,
-          await client.renew(row.connector_service, row.connector_id!, login.ends_at),
+        // Each on its own, so that a pause of the home waits for one login and not for all.
+        await cards.shield_operation(async () =>
+          this.runtime.logins.heard(
+            row,
+            await client.renew(row.connector_service, row.connector_id!, login.ends_at),
+          ),
         );
       } catch (error) {
+        // The copy of a move already has this login, and a renewal here can end it there.
+        if (error instanceof NotTaken) return;
         console.warn('one login was not renewed early', row.service, String(error));
       }
     }
@@ -205,13 +210,18 @@ export class Accounts {
   }
   /** The person can close the app before they type the code, and the sign-in must still count. */
   private async follow(attempt_id: string): Promise<void> {
+    const { expires_at } = this.attempts.get(attempt_id)!.sign_in.started;
+    let last_fault = '';
     for (;;) {
       await delay(FOLLOW_MILLISECONDS, undefined, { ref: false });
       try {
         if ((await this.attempt(attempt_id)).state !== 'waiting') return;
       } catch (error) {
-        console.warn('a sign-in did not finish', error instanceof Error ? error.name : '');
-        return;
+        if (expires_at <= this.runtime.now()) return;
+        // The next look can work. The same fault is told once.
+        const fault = error instanceof Error ? error.name : '';
+        if (fault !== last_fault) console.warn('a look at a sign-in failed', fault);
+        last_fault = fault;
       }
     }
   }
@@ -285,12 +295,23 @@ export class Accounts {
   private async finish_attempt(attempt: Attempt): Promise<void> {
     const { sign_in, service, target } = attempt;
     const { attempt_id } = sign_in.started;
-    const answer = await sign_in.poll();
+    const answer = await sign_in.poll().catch((error: unknown): SignInState => {
+      if (sign_in.started.expires_at > this.runtime.now()) throw error;
+      return { state: 'timed_out' };
+    });
     if (answer.state === 'waiting') return;
-    if (answer.state === 'approved') {
+    if (answer.state !== 'approved') {
+      attempt.result = { attempt_id, account_id: null, ...answer };
+      return;
+    }
+    try {
       const { account_id } = await this.adopt(service, target, answer.login);
       attempt.result = { attempt_id, state: 'connected', account_id };
-    } else attempt.result = { attempt_id, account_id: null, ...answer };
+    } catch (error) {
+      // The service gives its approval only one time, so another look brings nothing.
+      console.warn('an approved sign-in was not saved', error instanceof Error ? error.name : '');
+      attempt.result = { attempt_id, state: 'failed', account_id: null };
+    }
   }
   /** The browser comes back from the service. */
   async finish_sign_in(
@@ -456,6 +477,7 @@ export class Accounts {
   async check(restored = false): Promise<void> {
     const { database, client, now } = this.runtime;
     if (!restored && database.read((sql) => data.list_accounts(sql)).length === 0) return;
+    const named = new Set(database.read(data.list_accounts).map((row) => row.connector_id));
     const saved = await client.logins();
     await this.settle_unnamed_logins(saved);
     const logins = new Map(saved.map((login) => [login.id, login]));
@@ -464,8 +486,10 @@ export class Accounts {
     );
     for (const row of rows) {
       const login = row.connector_id ? logins.get(row.connector_id) : undefined;
+      // The User signed in after the list was made, so the list says nothing about this login.
+      if (!login && !named.has(row.connector_id)) continue;
       if (!login || login.status !== 'active') {
-        this.runtime.database.write((tx) => data.stop_account(tx, row.account_id, now()));
+        await this.runtime.logins.stop(row);
         continue;
       }
       if (row.checked_at !== null && row.checked_at > now() - CHECK_INTERVAL_SECONDS) continue;

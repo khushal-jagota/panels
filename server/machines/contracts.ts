@@ -36,6 +36,17 @@ export interface MachineView extends Machine {
   waiting_tickets: number;
   /** For a joined machine that is away: the line that gives it the address of this home. */
   server_address_command: string | null;
+  works_alone: WorksAlone | null;
+}
+/** A login that a machine has a copy of. */
+export interface CopiedLogin {
+  service_name: string;
+  account_name: string | null;
+}
+/** A machine that is away works with its copy of the connections until then. */
+export interface WorksAlone {
+  since_ms: number;
+  until_ms: number;
 }
 export interface MachineCredentialGrant {
   machine_id: string;
@@ -66,6 +77,9 @@ export interface MachineRemovalView {
   joined: boolean;
   available: boolean;
   last_seen_at_ms: number | null;
+  works_alone: WorksAlone | null;
+  /** The connections that this machine has a login of. */
+  logins: CopiedLogin[];
   /** This machine has the folder of a server that moved away. Remove deletes it too. */
   had_server: boolean;
   work: MachineWork[];
@@ -73,7 +87,7 @@ export interface MachineRemovalView {
   destinations: { machine_id: string; name: string; available: boolean; cannot_run: string[] }[];
   check: MachineRemovalCheck | null;
 }
-/** A removed machine that came back and holds work that nobody else has. */
+/** A removed machine that still holds work or logins. */
 export interface RemovedMachineWithWork {
   machine_id: string;
   name: string;
@@ -81,6 +95,7 @@ export interface RemovedMachineWithWork {
   color: MachineColor;
   kept: KeptWorkView[];
   count: number;
+  logins: CopiedLogin[];
   /** Regular Staff stopped there, but could not delete everything. It tries again. */
   erase_error: string | null;
 }

@@ -3,6 +3,8 @@ import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 
 export interface RunChoice {
   readonly backend_key: BackendInstanceId;
+  /** Null: nobody named an account, so the default runs. A conversation always has one. */
+  readonly account_id: string | null;
   readonly model: string;
   readonly reasoning_effort: string | null;
 }
@@ -12,6 +14,8 @@ export interface SelectionChange {
 }
 export interface NamedChoice {
   readonly backend_key?: BackendInstanceId | null;
+  /** Null names the default account. Absent names none. */
+  readonly account_id?: string | null;
   readonly model?: string | null;
   readonly reasoning_effort?: string | null;
 }
@@ -19,13 +23,23 @@ export interface NamedChoice {
 function same_choice(a: RunChoice, b: RunChoice): boolean {
   return (
     a.backend_key === b.backend_key &&
+    a.account_id === b.account_id &&
     a.model === b.model &&
     a.reasoning_effort === b.reasoning_effort
   );
 }
 
 export function names_a_choice(named: NamedChoice): boolean {
-  return named.backend_key != null || named.model != null || named.reasoning_effort !== undefined;
+  return (
+    named.backend_key != null ||
+    named.account_id !== undefined ||
+    named.model != null ||
+    named.reasoning_effort !== undefined
+  );
+}
+/** A choice that names no account keeps the saved one. Null is a choice too: the default. */
+export function kept_account(named: string | null | undefined, saved: string | null) {
+  return named === undefined ? saved : named;
 }
 export function whole_pick(
   named: NamedChoice,
@@ -40,12 +54,21 @@ export function whole_pick(
       'a conversation keeps its backend; start a new conversation to use another one',
       { backend_key, current_backend_key: base.backend_key },
     );
+  if (options.backend_fixed && named.account_id != null && named.account_id !== base.account_id)
+    throw new PlannerError(
+      'validation',
+      'a conversation keeps its account; start a new conversation to use another one',
+      { account_id: named.account_id, current_account_id: base.account_id },
+    );
   if (!same_backend && (named.model == null || !named.model.trim()))
     throw new PlannerError('validation', 'a choice of another backend has to name its model', {
       backend_key,
     });
   const pick: RunChoice = {
     backend_key,
+    account_id: options.backend_fixed
+      ? base.account_id
+      : kept_account(named.account_id, same_backend ? base.account_id : null),
     model: named.model != null && named.model.trim() ? named.model : base.model,
     reasoning_effort:
       named.reasoning_effort !== undefined
@@ -98,7 +121,12 @@ export function selection_change_from_wire(
   return selection_change_of(
     whole_pick(
       { model: fields.model_change, reasoning_effort: effort },
-      { backend_key, model: running.model, reasoning_effort: running.reasoning_effort },
+      {
+        backend_key,
+        account_id: null,
+        model: running.model,
+        reasoning_effort: running.reasoning_effort,
+      },
       { backend_fixed: true },
     ),
   );

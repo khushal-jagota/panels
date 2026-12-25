@@ -1,3 +1,4 @@
+import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -48,20 +49,12 @@ function home(options: Parameters<typeof setup>[0] = {}) {
   } as unknown as AreaServices;
   const card = (key: string, ready: boolean) =>
     core.database.write((tx) =>
-      tx.run(
-        'INSERT OR REPLACE INTO machine_backend_snapshots(machine_id,backend_key,snapshot_json) VALUES(?,?,?)',
-        [
-          HOME_MACHINE_ID,
-          key,
-          JSON.stringify({
-            backend_key: key,
-            installed: ready,
-            identity: { status: 'authenticated', detail: null },
-            available_models: ready ? [{ model_id: key + '-m', resolved_model_id: null }] : [],
-            default_model_id: ready ? key + '-m' : null,
-          }),
-        ],
-      ),
+      seed_card(tx, HOME_MACHINE_ID, key, {
+        installed: ready,
+        identity: { status: 'authenticated' },
+        available_models: ready ? [{ model_id: key + '-m', resolved_model_id: null }] : [],
+        default_model_id: ready ? key + '-m' : null,
+      }),
     );
   const sent = () =>
     core.database

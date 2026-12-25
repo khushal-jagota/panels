@@ -1,4 +1,7 @@
 import type { QueryKey } from "@tanstack/svelte-query";
+import { get } from "svelte/store";
+import { shownConnection } from "./connectionSign";
+import { installedOnPhone } from "./phone/isInstalled";
 import { queries } from "./queryCatalogue";
 import { queryClient } from "./queryClient";
 import { holderPageQuery } from "./pageKit/holderEditing";
@@ -62,6 +65,8 @@ let stopAhead = () => {};
 
 function ticketsCardRead(navigation: NavigationApplication | undefined, owner: ViewOwner): PageReads {
   if (!navigation || ticketsCardWindows(navigation, owner).ready) return settled();
+  // Without a server, the list never comes. The app on a phone then shows the rest of the saved page.
+  if (installedOnPhone() && get(shownConnection) !== "connected") return settled();
   stopAhead();
   let stop = () => {};
   const done = new Promise<void>((resolve) => {

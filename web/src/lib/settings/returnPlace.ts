@@ -1,4 +1,4 @@
-import { replaceAddress } from "../phone/phoneHistory";
+import { replacePage } from "../phone/travel.svelte";
 import { parseWorkspaceAddress, workspaceAddress } from "../workspaceAddress";
 
 function ticketAt(hash: string): string | null {
@@ -16,7 +16,7 @@ export function leaveDeletedTicket(id: string, managerId: string | null): void {
   if (ticketAt(placeOutsideSettings) === id) placeOutsideSettings = parent;
   if (ticketAt(location.hash) === id) {
     current = null;
-    replaceAddress(previous ?? parent);
+    replacePage(previous ?? parent);
   }
 }
 
@@ -29,7 +29,7 @@ export function leaveDeletedManager(id: string): void {
   if (previous && isGone(previous)) previous = null;
   if (isGone(placeOutsideReview)) placeOutsideReview = chief;
   if (isGone(placeOutsideSettings)) placeOutsideSettings = chief;
-  if (isGone(location.hash)) replaceAddress(chief);
+  if (isGone(location.hash)) replacePage(chief);
 }
 
 let placeOutsideSettings = "#/workspace";

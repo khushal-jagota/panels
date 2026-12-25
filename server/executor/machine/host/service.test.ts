@@ -261,6 +261,7 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
       invocation = owners;
       const adapters = create_machine_adapter_host({
         ...owners,
+        executor_root: configuration.paths.root,
         drivers,
         panels_server_url: configuration.panels_server_url,
         environment,
