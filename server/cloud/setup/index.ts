@@ -55,6 +55,8 @@ printf '%s' "$HOME"
 `;
 const join = (home: string, request: LinuxExecutorJoinRequest): string => `set -eu
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+# The home refuses this path. Its answer shows that the link carries requests now, and a join asks only once.
+curl -sS -o /dev/null --retry 15 --retry-delay 1 --retry-all-errors --unix-socket "${home}/.regular-staff/link/home.sock" http://home/
 "${home}/.regular-staff/node/bin/node" "${home}/.regular-staff/first/${JOIN_PROGRAM}" <<'REQUEST'
 ${JSON.stringify(request)}
 REQUEST

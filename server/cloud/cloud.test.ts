@@ -13,6 +13,8 @@ import type { EmptyBox } from './contracts.ts';
 import { BoxRefusal } from './host/contracts.ts';
 import type { BoxSeller } from './host/contracts.ts';
 import { replace_cloud_computer } from '../work_moves/removed_machine.ts';
+import { create_operation } from '../work_moves/operations.ts';
+import { OWNER } from '../core/contracts.ts';
 import { bind_cloud_computers } from './bound.ts';
 import { CLOUD_ACCOUNT } from './data.ts';
 import { CloudComputers } from './index.ts';
@@ -240,6 +242,13 @@ test('three failed tries stop with the reason, a refusal of the seller is no fai
   await at.until(() =>
     expect(at.view()?.problem).toEqual({ kind: 'sign_in', account: at.ticket.employee_backend }),
   );
+  const move = () =>
+    create_operation({ database: at.database, principal: OWNER } as never, 'cloud', {
+      kind: 'ticket',
+      id: at.ticket.id,
+    });
+  expect(move).toThrow('not set up yet');
+  expect(await at.cloud.destination()).toMatchObject({ machine_id: 'cloud', ready: false });
   at.signed_in.agent = true;
   at.refuse.make = new BoxRefusal('plan_full', 'full');
   await at.until(() => expect(at.view()?.state).toBe('waits_for_computer'));

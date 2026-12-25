@@ -27,6 +27,7 @@ import { read_unanswered_messages } from '../conversation/reads.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { resolve_destination } from '../machines/data.ts';
 import { CLOUD_DESTINATION, cloud_computers, with_machine } from '../cloud/bound.ts';
+import { require_cloud_on } from '../cloud/switch.ts';
 import { TITLE_MAX_CHARS } from './contracts.ts';
 import type { TicketEdit } from './contracts.ts';
 import type { WorkflowDefinition, TicketWorkflowDefinition } from '../worker_types/contracts.ts';
@@ -303,12 +304,14 @@ class QueryBooleanError extends Error {
     };
   }
 }
+const SETUP_WAITS = 'It waits until a person sets up the cloud. The Ticket shows a card for that.';
 /** A cloud computer does not exist yet, so the sign-in at the home says what its agent can run. */
 async function offered_model(
   database: AreaServices['database'],
   backend: string,
   model: string,
 ): Promise<string> {
+  database.read(require_cloud_on);
   if (model) return model;
   const agent = (await cloud_computers(database).offers()).find(
     ({ backend_key }) => backend_key === backend,
@@ -364,7 +367,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         principal,
         services.clock.nowUnix(),
       );
-    return write_with_chat_rows(
+    const created = await write_with_chat_rows(
       services.conversationSystem,
       conversationId,
       (tx) => {
@@ -373,6 +376,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       },
       () => services.database.write(create),
     );
+    if (body.machine_id !== CLOUD_DESTINATION) return created;
+    const waits = services.database.read((sql) =>
+      cloud_computers(services.database).needs_setup(sql, String(created.employee_backend)),
+    );
+    return waits
+      ? { ...created, supervision_receipt: `${created.supervision_receipt} ${SETUP_WAITS}` }
+      : created;
   });
   app.get('/tickets', async (request, reply) => {
     const q = query_values(request),

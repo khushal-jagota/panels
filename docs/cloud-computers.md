@@ -10,6 +10,10 @@ Cloud computers are off in a home until the User or The Boss turns them on. Whil
 echo '{"on":true}' | panels api PUT /api/cloud-computers/switch --input-json -
 ```
 
+## Naming it
+
+People and agents name the destination `cloud`. While the switch is on, `panels machine list` shows it in one row, ready or not set up. The boxes are not in that list. A new Ticket with `cloud` waits for a missing setup and shows a card. A move with a missing setup is refused at once, because the work stays on its old machine until the end of the move.
+
 ## Its life
 
 - **Reserved.** A new Ticket, or a move, names the destination `cloud`. The same write makes the machine, so the work has its computer from the start. No box exists yet.

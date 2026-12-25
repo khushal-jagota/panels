@@ -3,7 +3,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
-import { cloud_computers } from './bound.ts';
+import { cloud_computers, cloud_destination } from './bound.ts';
 import type { KeptCloudWork } from './index.ts';
 import { cloud_is_on, turn_cloud } from './switch.ts';
 import { cloud_computer_rows } from './view.ts';
@@ -25,6 +25,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get('/cloud-computers', () =>
     database.read((sql) => ({ on: cloud_is_on(sql), computers: cloud_computer_rows(sql) })),
   );
+  /** For `panels machine list`. The boxes themselves are not in that list. */
+  app.get('/cloud-computers/destination', async () => ({
+    destination: await cloud_destination(database),
+  }));
   app.put<{ Body: { on: boolean } }>(
     '/cloud-computers/switch',
     {

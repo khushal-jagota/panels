@@ -6,6 +6,7 @@ import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { cloud_computers, CLOUD_DESTINATION } from '../cloud/bound.ts';
+import { require_cloud_on } from '../cloud/switch.ts';
 import { read_present_machine, refuse_used_cloud_computer } from '../machines/data.ts';
 import { read_manager } from '../managers/data.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
@@ -136,6 +137,7 @@ export function create_operation(
   return services.database.write((tx) => {
     requireAbove(tx, services.principal, workTarget(owner));
     const to_cloud = machine_id === CLOUD_DESTINATION;
+    if (to_cloud) refuse_without_setup(services.database, tx, owner);
     if (!to_cloud) {
       read_present_machine(tx, machine_id);
       if (owner === undefined || read_work(tx, owner).machine_id !== machine_id)
@@ -162,6 +164,16 @@ export function create_operation(
     const destination = to_cloud ? cloud_computers(services.database).reserve(tx) : machine_id;
     return write_new_operation(tx, destination, owners, owner === undefined);
   });
+}
+/** The work stays on its old machine until the end of a move, so no card can ask for the setup. */
+function refuse_without_setup(database: Database, tx: ReadSql, owner?: WorkMoveOwner): void {
+  const cloud = cloud_computers(database);
+  require_cloud_on(tx);
+  if (owner !== undefined && cloud.needs_setup(tx, read_work(tx, owner).backend))
+    throw new PlannerError(
+      'validation',
+      'The cloud is not set up yet, so the work stays where it is. A person sets it up in Settings, Machines, Cloud, "Set up". Then try the move again.',
+    );
 }
 export function write_new_operation(
   tx: TransactionSql,

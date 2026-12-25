@@ -1,7 +1,7 @@
 /** The cloud computers of a home, for the parts that have only its database. */
 import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import type { CloudComputers, KeptCloudWork } from './index.ts';
+import type { CloudComputers, CloudDestination, KeptCloudWork } from './index.ts';
 
 /** The destination that asks for a new cloud computer. */
 export const CLOUD_DESTINATION = 'cloud';
@@ -14,6 +14,10 @@ export function cloud_computers(database: Database): CloudComputers {
   const computers = homes.get(database);
   if (!computers) throw new PlannerError('validation', 'This home has no cloud computers.');
   return computers;
+}
+/** Null while people and agents cannot choose the cloud. */
+export async function cloud_destination(database: Database): Promise<CloudDestination | null> {
+  return (await homes.get(database)?.destination()) ?? null;
 }
 /** Does nothing for an ordinary machine. */
 export async function awake(database: Database, machine_id: string): Promise<void> {

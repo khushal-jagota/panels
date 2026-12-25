@@ -12,7 +12,7 @@ import { CLOUD_DESTINATION } from './bound.ts';
 import type { CloudParts } from './contracts.ts';
 import { connected_account, insert_cloud_computer, is_cloud_computer } from './data.ts';
 import { CloudLife } from './life/index.ts';
-import { cloud_is_on } from './switch.ts';
+import { cloud_is_on, require_cloud_on } from './switch.ts';
 import { cloud_view } from './view.ts';
 
 export type { CloudParts } from './contracts.ts';
@@ -21,6 +21,11 @@ export type { CloudParts } from './contracts.ts';
 export interface KeptCloudWork {
   readonly kept: readonly KeptWorkView[];
   readonly count: number;
+}
+export interface CloudDestination {
+  readonly machine_id: string;
+  readonly name: string;
+  readonly ready: boolean;
 }
 /** A person waits for the answer. */
 const ANSWER_MS = 60_000;
@@ -34,8 +39,7 @@ export class CloudComputers {
   }
   /** The machine for one Ticket or Manager, which names it in the same write. Its box is made when work waits. */
   reserve(tx: TransactionSql): string {
-    if (!cloud_is_on(tx))
-      throw new PlannerError('validation', 'Cloud computers are off in this home.');
+    require_cloud_on(tx);
     const machine_id = insert_cloud_computer(tx, connected_account(tx), now_ms());
     this.parts.sign_ins.use_on(tx, machine_id);
     this.life.reserved_now(machine_id);
@@ -51,6 +55,21 @@ export class CloudComputers {
   async offers(): Promise<readonly OfferedAgent[]> {
     const { database, sign_ins } = this.parts;
     return database.read(cloud_is_on) ? sign_ins.offers() : [];
+  }
+  /** True until a person connected the account for computers and signed this agent in. */
+  needs_setup(sql: ReadSql, backend_key: string): boolean {
+    return connected_account(sql) === null || !this.parts.sign_ins.is_signed_in(sql, backend_key);
+  }
+  /** The destination that people and agents can name, or null while cloud computers are off. */
+  async destination(): Promise<CloudDestination | null> {
+    const { database, sign_ins } = this.parts;
+    const { on, connected } = database.read((sql) => ({
+      on: cloud_is_on(sql),
+      connected: connected_account(sql) !== null,
+    }));
+    if (!on) return null;
+    const ready = connected && (await sign_ins.offers()).length > 0;
+    return { machine_id: CLOUD_DESTINATION, name: 'Cloud', ready };
   }
   try_again(machine_id: string): void {
     this.life.try_again(machine_id);
