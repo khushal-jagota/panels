@@ -27,3 +27,17 @@ The driver manifest names the kind of sign-in that an agent takes (`home_sign_in
 - If OpenAI does not answer, the home gives the present token until its end. The sign-in stays.
 - If OpenAI says that the sign-in is used up, the home does not try again. The state is `ended`, and a person must sign in again. This also happens after a restore of an old backup, or if the key of Connections is lost.
 - A lasting sign-in ends after 30 days without use, so the home renews it each day.
+
+## On the machine
+
+`MachineSignIns` in `server/agent_sign_ins/machine/index.ts` asks the home for a token when an agent needs one. It keeps the token in memory only. No file, database, log, environment variable or argument of a process holds it.
+
+Codex gets a model provider whose sign-in is a command (`server/drivers/codex/runtime/home_sign_in.ts`). The command is `print_sign_in.ts`. It asks the machine code through a private socket and prints the token. Codex runs it again after one minute, and also when OpenAI refuses a token. So a new token reaches a turn that already runs.
+
+- **The home is away.** A token stays good until its end. After that the command waits, and so does the turn. It goes on when the home is back. The card still shows the agent as signed in.
+- **The sign-in ended.** The command fails, and the turn says to sign in again at the home. The next turn asks again.
+- **After a restart** the machine still knows that it has the mark, from the empty file `run/uses-home-sign-ins`.
+
+The Codex card does not offer a sign-in on that machine. It shows no usage, because Codex cannot read it with this sign-in. ChatGPT shows it.
+
+An agent can run the command itself. The events of the agent then show `[redacted:AGENT_SIGN_IN]` or `[redacted]`, so the conversation and the home do not get the token. Codex writes the output of each command into its own session file on that machine, and there the token stays. It ends within the hour.
