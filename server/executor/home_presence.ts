@@ -46,6 +46,7 @@ import {
   read_presence,
   record_contact,
   record_refusal,
+  record_sleep,
   same_identity,
 } from './home_presence_store.ts';
 import {
@@ -65,6 +66,7 @@ function empty_record(): PresenceRecord {
     last_contact_at_ms: null,
     last_lease_at_ms: null,
     continuous_since_ms: null,
+    asleep_since_ms: null,
     lease: null,
     refusal: null,
   };
@@ -152,6 +154,18 @@ export class MachinePresenceService {
       reject(error);
     }
     return result;
+  }
+  /** Call it only after the link to the machine closed. A later lease says that it woke. */
+  fell_asleep(): void {
+    this.admit();
+    const now = this.clock();
+    const recorded = this.database.write((tx) => record_sleep(tx, now, this.machine_id), {
+      changeSignal: 'silent',
+    });
+    if (!recorded) return;
+    this.set_record({ ...this.get_record()!, asleep_since_ms: now });
+    this.schedule_presence_change();
+    this.options.changes.emit();
   }
   /** The removal deleted the stored record. */
   machine_removed(): void {
