@@ -339,7 +339,12 @@ export function native_wire_fixtures(): WireTypes {
     BackendEvent: backend_event,
     LiveEventBatch: { events: [backend_event] },
     LiveReadRequest: { child, path: '/api/tickets', params: { limit: 2 } },
-    ServiceCall: { child, path: '/api/connections/run', body: { account: 'gmail' } },
+    ServiceCall: {
+      child,
+      command_run: null,
+      path: '/api/connections/run',
+      body: { account: 'gmail' },
+    },
     WaitingConversation: waiting,
     WorkingTurn: working,
     WorkerCleanupUncertainty: cleanup_uncertainty,
@@ -497,6 +502,7 @@ export function native_wire_fixtures(): WireTypes {
       error_summary: 'fixture summary',
       standard_error_tail: 'fixture stderr',
       model_not_found: true,
+      account_limit: { resets_at: '2026-12-26T14:00:00.000Z', this_model_only: true },
     },
     VendorSessionCursorRebound: { vendor_session_cursor: 'cursor' },
     ComposerCatalogReported: {

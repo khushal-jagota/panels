@@ -180,7 +180,7 @@ A Ticket with [several repositories](projects.md#what-the-folder-and-repository-
 The home and the machine check ownership and active work before removal. Cleanup waits for Worker setup, turns, open requests and background tasks. The same rule protects the home copy of another machine’s artifacts. If work runs past day seven, the next safe pass can clear the files after that work ends.
 
 - On the first safe pass after Done, Regular Staff clears the private `build-cache/` and untracked and ignored checkout files. Shared caches keep their own schedules.
-- Regular Staff records the branch and commit in `logs/` before checkout removal. A branch, tag or pull request on origin proves publication. If Git cannot confirm that, only the code and its history wait until day seven.
+- Regular Staff records the branch and commit in `logs/` before checkout removal. A branch, tag or pull request on origin proves publication. If Git cannot confirm that, or a checkout holds a Git stash, only the code and its history wait until day seven.
 - At day seven, Regular Staff clears everything except `logs/`, even unpublished work. This includes the artifacts. Stage text and proposals survive, but links to removed files expire. `panels file get` says when that is the reason.
 - Deletion skips the wait and the Git check. A deletion marker tells cleanup that a folder belongs to a deleted Ticket. Unknown folders stay in place.
 

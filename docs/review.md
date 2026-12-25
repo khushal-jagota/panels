@@ -32,9 +32,11 @@ In the browser and desktop app, the top line shows **Refresh** only while the op
 
 In the browser and desktop app, Skip and the three dots stay together at the right of every card’s top line. The dots open the actions from the Ticket, Manager or Chief page. On narrow panels, the pass switch and then Open move into that menu. Delete asks for confirmation. After deletion or backlog, Review advances to the next card or the summary.
 
-A Ticket's card opens with the question first, then the proposal, then the messages. Everything that arrives while the card is on screen goes below the parts already there, so nothing that the owner reads or types moves (`web/src/lib/review/arrivals.ts`). A new version of a proposal and the next question also count as arrivals. A newer message in a conversation that the card already shows waits in the place of that conversation. The order holds until the owner leaves the card for another one, also after an open file or a visit to another page. The keys pressed on the page act on the top part only. In a note or a reply they act on that box. A part that arrives behind an open file gets no controls under the file.
+A Ticket's card opens with the question first, then the proposal, then the messages. Everything that arrives while the card is on screen goes below the parts already there, so nothing that the owner reads or types moves (`web/src/lib/review/arrivals.ts`). A new version of a proposal and the next question also count as arrivals. A newer message in a conversation that the card already shows is an arrival too: it gets a card of its own, with the heading **New message** and its own reply box. The cards of Managers and Chief do the same. The order holds until the owner leaves the card for another one, also after an open file or a visit to another page. The keys pressed on the page act on the top part only. In a note or a reply they act on that box. A part that arrives behind an open file gets no controls under the file.
 
-Decisions, replies, read marks and answers use the same commands as their own pages. Each clears only what the card showed. A card takes one snapshot of its messages when it appears. Later messages stay new after Mark read, a reply or Skip, even from the bar under a file.
+Decisions, replies, read marks and answers use the same commands as their own pages. Each clears only what the card showed. The messages that were there when the card appeared stand together. Mark read and a reply finish only the messages of their own card. Skip covers every message on the page, but not one that came in behind an open file.
+
+The server keeps one read mark for each conversation. If the owner finishes a new message first, the older one above it stays, and the mark moves only when the older one is finished too. Until then the new message counts as unread on other devices, and after a reload it shows again. When a new message's card goes away unfinished, the words and files in its box move to the box of the conversation.
 
 In one browser tab, Review, workspace pages, and file previews share the words and files in each [composer](conversations.md#one-composer). A reply belongs to a Ticket, Manager, or Chief. Each proposal and each question has its own draft. Skip and reload keep the words and the file references. Uploads continue when the User leaves a page in the app. A successful send or decision clears only the submitted words and files. A refusal or an uncertain result keeps it.
 
@@ -56,7 +58,7 @@ An ask shows in the same card style as a proposal. A permission ask answers with
 
 If the index is unreliable, Review says “Unavailable.” If a queue refresh fails, the browser keeps the open card and file in place. The final page shows “Unavailable” until a successful read restores the counts and return buttons.
 
-On iPhone, Review and its badge share a snapshot of saved outgoing work. If the phone learns of a replacement before the queue refreshes, the open card becomes read-only. Its messages and draft stay intact.
+On iPhone, Review and its badge share a snapshot of saved outgoing work. A card that ends elsewhere stays open and in place with its decision off, until the owner leaves it or opens the new version ([iPhone Review](../ios/Review.md#the-queue)).
 
 ## The outbox
 

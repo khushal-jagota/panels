@@ -13,6 +13,17 @@ final class WorkerScreenTests: XCTestCase {
         let lost = WorkerErrorPresentation(reason: "delivery uncertain", feedback: feedback, machine: "Home")
         XCTAssertEqual(lost.line, "The Boss's approval of Brief may not have reached the Worker.")
         XCTAssertTrue(lost.uncertain)
+        let limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC."
+        XCTAssertEqual(WorkerErrorPresentation(reason: "the turn failed: " + limit, feedback: [], machine: "Home").explanation,
+                       limit + " Restart the Worker after the limit resets. Another Codex model does not help, but another backend can, in a new conversation.")
+        let turn = ConversationItemPresentation.turnFailure(limit)
+        XCTAssertEqual(turn.reason + ".", limit)
+        XCTAssertFalse(turn.offersAnotherModel)
+        XCTAssertNotNil(turn.next)
+        let forModel = ConversationItemPresentation.turnFailure("Claude is at its usage limit for this model.")
+        XCTAssertEqual(forModel.reason, "Claude is at its usage limit for this model")
+        XCTAssertTrue(forModel.offersAnotherModel)
+        XCTAssertNil(forModel.next)
     }
 
     /// Risk: a failed command hides its log, or a reason in a form the app does not know.

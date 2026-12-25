@@ -349,6 +349,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
       expect(body !== null && typeof body === 'object' && !Array.isArray(body)).toBe(true);
       submitted.push(body);
       await connectedMessage(server, conversation, sender, 'This newer message stays unread.');
+      await expect(ticketCard.getByText('This newer message stays unread.')).toBeVisible();
       await route.continue();
     },
     { times: 1 },
@@ -384,12 +385,10 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   let snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(bound);
   await expect(card.locator('[data-review-outgoing]')).toHaveCount(0);
-  await expect(card.locator('[data-review-reply]')).toHaveCount(0);
+  await expect(card.locator('[data-review-reply]')).toHaveCount(1);
   expect(snapshot.held_prompts).toEqual([]);
   await captureSuccess(page, 'review-reply-steered.png');
   await post(server, `/api/test/signals/${conversation}/finish`);
-  await expect(reviewFront(page).locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
-  await reviewFront(page).locator('[data-review-return="new"]').click();
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
   await expect(card.locator('[data-review-message-sequence]')).toHaveCount(1);
   await expect(card.locator('.review-message-run')).toHaveText('This newer message stays unread.');
@@ -514,6 +513,8 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
     { timeout: WAIT_MS },
   );
   await expect(worker.locator('.rail-mark-name')).toHaveText('Needs your permission');
+  await worker.locator('.rail-mark').hover();
+  await expect(worker.locator('.rail-mark-name')).toBeHidden();
   await expect(preview.locator('.doing .current')).toContainText('Needs your permission at');
   await captureSuccess(page, join(evidence, 'permission-sidebar.png'));
   const group = page.locator('[data-manager-children="chief:chief"] [data-workspace-group="awaiting_answer"]');
@@ -577,6 +578,11 @@ test("test_a_created_ticket_line_opens_the_workspace_hover_card", async ({
   );
   await expect(card.locator("[data-request-recap]")).toBeVisible();
   await expect(page.locator("[data-link-hover]")).toHaveCount(0);
+  // The title has a `title` of its own, whose tooltip would stand beside the card.
+  await line.locator("[data-conversation-item-preview]").hover();
+  await page.waitForTimeout(1200); // Longer than the tooltip takes.
+  await expect(card).toBeVisible();
+  await expect(page.locator("[data-tooltip]:popover-open")).toHaveCount(0);
   await captureSuccess(page, join(evidence, "created-ticket-card.png"));
   await post(server, `/api/test/signals/${chat}/finish`);
 });

@@ -29,6 +29,7 @@ import { LifecycleOperation as O, LifecycleStatus as S } from '../record/lifecyc
 import { ConversationRecord } from '../record/contracts.ts';
 import { LifecycleKind as K } from '../record/lifecycle.ts';
 import { interpret_backend_event, is_late_turn_event } from '../logic/backend_events.ts';
+import { account_limit_message } from '../logic/account_limit.ts';
 import type { SelectionChange } from '../logic/run_choice.ts';
 import type { InterpretedBackendEvent } from '../logic/backend_events.ts';
 import type { AcceptedRecordEvent, RecordCommitParticipant } from '../record/contracts.ts';
@@ -52,6 +53,7 @@ import {
 } from './configuration.ts';
 import { queue_notice, read_queue } from '../../message_delivery/data/messages.ts';
 import { replace_model } from '../backend_state.ts';
+import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import {
   model_replaced_notice,
   task_completion_notice,
@@ -251,6 +253,14 @@ export async function take_backend_event_with_receipt(
             replace_model(sql, state.record, failed_model),
           )
         : null;
+    const limit_message =
+      event instanceof TurnEnded && event.ending === 'failed' && event.account_limit
+        ? account_limit_message(
+            built_in_driver_of(state.record.backend_key)?.client.label ?? state.record.backend_key,
+            event.account_limit,
+            new Date(),
+          )
+        : null;
     const agent_acted = live && token !== null;
     if (agent_acted) {
       await host.accept_automatic_start(state, token!);
@@ -334,15 +344,16 @@ export async function take_backend_event_with_receipt(
             }
             // An agent that was stopped meanwhile does not go on, so it keeps the tool's own words.
             const says_replacement = replacement && (!replacement.selection || model_notice);
+            const error_summary = says_replacement ? replacement.message : limit_message;
             let written = host.options.store.append_in_transaction(
               tx,
               conversation_id,
-              says_replacement
+              error_summary !== null
                 ? interpreted.payloads.map((payload) =>
                     payload instanceof TurnEndedEventPayload
                       ? new TurnEndedEventPayload({
                           ...payload,
-                          error_summary: replacement.message,
+                          error_summary,
                         })
                       : payload,
                   )

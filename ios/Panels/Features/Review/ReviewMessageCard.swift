@@ -13,6 +13,7 @@ struct ReviewMessageCard: View {
     let onSkip: (CGFloat?) -> Void
     let onResolve: ReviewMessageActions.Resolution
     @Environment(AppStore.self) private var store
+    @Environment(\.reviewEnded) private var ended
     @State private var actions = ReviewMessageActions()
     private var live: ReviewItem { store.reviewMessageFacts(item) }
 
@@ -55,7 +56,7 @@ struct ReviewMessageCard: View {
         // Read again as the card is shown. A reply can only cover the run that was
         // on screen when the owner tapped Send.
         .task(id: "\(isActive):\(store.connectionSession)") {
-            guard isActive else { return }
+            guard isActive, ended == nil || !decision.loaded else { return }
             await decision.load(item: live, api: store.client, shownAt: .now)
             guard !Task.isCancelled, decision.error == nil else { return }
             if let through = decision.acceptedReplyThrough {
@@ -119,6 +120,7 @@ struct ReviewMessageDock: View {
     let onSkip: () -> Void
     let onResolve: ReviewMessageActions.Resolution
     @Environment(AppStore.self) private var store
+    @Environment(\.reviewEnded) private var ended
     private var live: ReviewItem { store.reviewMessageFacts(item) }
 
     var body: some View {
@@ -142,15 +144,16 @@ struct ReviewMessageDock: View {
                                      triesAgain: back?.triesAgain(draft: draft, attachments: attachments) == true,
                                      actUndelivered: act, onCaptureChanged: { actions.capturing = $0 })
                     .disabled(!decision.loaded || decision.messages.isEmpty || decision.busy || actions.finished
-                              || decision.accepted)
-                ReviewButtonRow {
+                              || decision.accepted || ended != nil)
+                    .opacity(ended == nil ? 1 : 0.5)
+                ReviewDecisionRow(held: actions.capturing) {
                     skipButton
                     Button("Mark read") { actions.markReadWithFeedback(decision, onResolve: onResolve) }
                         .buttonStyle(ReviewButtonStyle()).accessibilityIdentifier("review.markRead")
                         .disabled(!markReadAllowed || decision.markReadThrough == 0 || decision.busy || actions.capturing || actions.finished)
                 }
             } else {
-                skipButton
+                ReviewDecisionRow { skipButton }
             }
         }
         .onChange(of: live.addressCurrent, initial: true) { _, current in decision.updateAddressCurrent(current) }
