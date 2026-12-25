@@ -21,6 +21,8 @@ interface Kept {
   readonly secret: string;
   readonly ends_at: number;
   readonly renew_at: number;
+  /** By the clock that stands still while a computer sleeps. */
+  readonly answered_at: number;
 }
 interface Agent {
   kept: Kept | null;
@@ -28,6 +30,15 @@ interface Agent {
   asking: Promise<void> | null;
 }
 const RETRY_MS = 5_000;
+/** An agent can keep a token for some seconds, and its request can take longer to begin. */
+const MUST_LIVE_MS = 2 * 60_000;
+/**
+ * After a sleep, the time of day can be late for some seconds, so an ended token can look good. A
+ * cloud computer sleeps 30 seconds after its last work, so no sleep hides in this shorter time.
+ */
+const TRUSTED_MS = 20_000;
+/** The home can be away. Then a token that lives long enough goes out without its answer. */
+const HOME_ANSWER_MS = 10_000;
 /** A failed turn can still print one of the last secrets. */
 const REMEMBERED_SECRETS = 8;
 const PRINT_SIGN_IN = fileURLToPath(new URL('./print_sign_in.ts', import.meta.url));
@@ -69,7 +80,7 @@ export class MachineSignIns {
       },
       secret: () => this.secret(backend_key, this.stopping.signal),
       check: async () => {
-        if (current(agent) === null) await this.ask(backend_key, agent);
+        if (usable(agent) === null) await this.ask(backend_key, agent);
         return agent.state;
       },
     };
@@ -136,15 +147,20 @@ export class MachineSignIns {
     if (!this.in_use) return null;
     const agent = this.agent(backend_key);
     while (!signal.aborted) {
-      const kept = current(agent);
-      if (kept !== null) {
+      const kept = usable(agent);
+      if (kept?.ends_at === Infinity) {
         if (Date.now() >= kept.renew_at) void this.ask(backend_key, agent);
         return kept.secret;
       }
-      await this.ask(backend_key, agent);
+      if (kept !== null && performance.now() < kept.answered_at + TRUSTED_MS) return kept.secret;
+      const answer = this.ask(backend_key, agent);
+      await (kept === null
+        ? answer
+        : Promise.race([answer, sleep(HOME_ANSWER_MS, undefined, { ref: false })]));
       if (agent.state === 'signed_out') return null;
-      if (current(agent) === null)
-        await sleep(this.options.retry_ms ?? RETRY_MS, undefined, { signal }).catch(() => {});
+      const next = usable(agent);
+      if (next !== null) return next.secret;
+      await sleep(this.options.retry_ms ?? RETRY_MS, undefined, { signal }).catch(() => {});
     }
     return null;
   }
@@ -165,6 +181,7 @@ export class MachineSignIns {
             secret,
             ends_at: now + (ends_in_ms ?? Infinity),
             renew_at: now + (renew_in_ms ?? Infinity),
+            answered_at: performance.now(),
           };
         },
         (error: unknown) => {
@@ -178,5 +195,5 @@ export class MachineSignIns {
     return agent.asking;
   }
 }
-const current = ({ kept }: Agent): Kept | null =>
-  kept !== null && Date.now() < kept.ends_at ? kept : null;
+const usable = ({ kept }: Agent): Kept | null =>
+  kept !== null && Date.now() + MUST_LIVE_MS < kept.ends_at ? kept : null;
